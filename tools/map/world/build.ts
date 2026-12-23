@@ -733,13 +733,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     const from = j.kind === 'ground' ? survey?.ground : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
     if (from) j.notes = { ...j.notes, survey: from };
   }
-  // the same for the lanes of OpenStreetMap; the matching is for the report only, so another one builds nothing
-  const lanesDates = [...new Set(lanes.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
-  const newerDates = [...new Set(newer.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
+  // the same for the lanes and the newer roads of OpenStreetMap; the matching is for the report only, so another one builds nothing
+  const daysOf = (files: readonly AdditionsFile[]): string[] => [...new Set(files.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
+  const shaping = additions.filter((a) => lanes.includes(a) || newer.includes(a));
+  const [lanesDates, newerDates] = [daysOf(shaping), daysOf(newer)];
   const roadsOsm = tlm && (layers.has('terrain') || layers.has('roads')) ? lanesDates : (state.jobs.roads?.result.lanes as string[] | undefined);
   for (const j of jobs) {
     const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.id === 'rails' || j.deps.includes('roads') ? roadsOsm : j.id === 'nav' || j.id === 'address' || (j.kind === 'map' && !j.id.startsWith('map:n:')) ? newerDates : undefined;
-    if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: lanes.map((a) => readMatching(a.file)) } : {}) };
+    if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: shaping.map((a) => readMatching(a.file)) } : {}) };
   }
 
   const preview = previewJobs(jobs, state, out);

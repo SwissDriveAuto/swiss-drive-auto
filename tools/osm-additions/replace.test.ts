@@ -1,12 +1,17 @@
 /** Roads of OpenStreetMap in the place of older ones of swissTLM3D, on made-up junctions. */
 import assert from 'node:assert/strict';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { parseGpkgLines } from '../map/geopackage.ts';
 import { editedRows } from '../map/newer-roads.ts';
-import { gpkgLine } from '../map/test-helpers.ts';
+import { readSwisstopoFiles } from '../map/sources.ts';
+import { FIXTURE_CENTRE, fixtureHeight, gpkgLine, writeFixture } from '../map/test-helpers.ts';
+import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
-import { editsOfCut, newerCutOf } from './cut.ts';
+import { cutAdditions, editsOfCut, newerCutOf } from './cut.ts';
+import { readRoadGroups } from './format.ts';
 import { newerRoads, type GroupResult } from './replace.ts';
 
 type XY = readonly [number, number];
@@ -14,9 +19,9 @@ const [E, N] = [2600000, 1200000];
 const day = (d: string): number => Date.parse(d) / 1000;
 
 /** An extract whose degrees are LV95 metres already, all of it edited on one day. */
-function osm(nodes: Record<number, XY>, ways: Record<number, readonly [Tags, readonly number[]]>, edited = '2026-05-01'): LocalMap {
+function osm(nodes: Record<number, XY>, ways: Record<number, readonly [Tags, readonly number[]]>, edited = '2026-05-01', [e0, n0]: XY = [E, N]): LocalMap {
   const extract = {
-    positions: new Map(Object.entries(nodes).map(([id, [x, y]]) => [Number(id), [E + x, N + y]])),
+    positions: new Map(Object.entries(nodes).map(([id, [x, y]]) => [Number(id), [e0 + x, n0 + y]])),
     nodes: [],
     ways: new Map(Object.entries(ways).map(([id, [tags, refs]]) => [Number(id), { id: Number(id), tags, refs: [...refs], edited: day(edited) }])),
     relations: [],
@@ -40,8 +45,8 @@ const MAIN: Tags = { highway: 'primary', name: 'Dorfstrasse' };
 /** A straight street with a side road, where a roundabout with three roads was built a little to the north. */
 const CROSSROADS = [row('west', [[-400, 0], [0, 0]]), row('east', [[0, 0], [400, 0]]), row('side', [[0, 0], [0, -400]], { objektart: '6m Strasse', verkehrsbedeutung: 'Verbindungsstrasse' })];
 const ring = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [10 + i, [18 * Math.cos((i * Math.PI) / 6), 25 + 18 * Math.sin((i * Math.PI) / 6)] as const]));
-const roundabout = (edited?: string) =>
-  osm({ ...ring, 1: [-400, 0], 2: [-100, 0], 3: [-60, 10], 4: [400, 0], 5: [100, 0], 6: [60, 10], 7: [0, -400], 8: [0, -40] }, { 1: [MAIN, [1, 2, 3, 16]], 2: [MAIN, [10, 6, 5, 4]], 3: [{ highway: 'tertiary' }, [19, 8, 7]], 4: [{ ...MAIN, junction: 'roundabout' }, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 10]] }, edited);
+const roundabout = (edited?: string, centre?: XY) =>
+  osm({ ...ring, 1: [-400, 0], 2: [-100, 0], 3: [-60, 10], 4: [400, 0], 5: [100, 0], 6: [60, 10], 7: [0, -400], 8: [0, -40] }, { 1: [MAIN, [1, 2, 3, 16]], 2: [MAIN, [10, 6, 5, 4]], 3: [{ highway: 'tertiary' }, [19, 8, 7]], 4: [{ ...MAIN, junction: 'roundabout' }, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 10]] }, edited, centre);
 
 test('a crossroads that became a roundabout: its ring and its arms come, and each old road meets its arm in one node', async () => {
   const [only, ...more] = await run(roundabout(), CROSSROADS);
@@ -99,4 +104,37 @@ test('blocks beside each other change the same, and the rows are those of the ta
   assert.deepEqual(rows.filter((r) => ['west', 'other'].includes(r.uuid as string)).length, 2, 'the rest of the old street, and what no change touches');
   assert.ok(rows.filter((r) => (r.uuid as string).startsWith('osm')).every((r) => r.extra === null && lineOf(r).length >= 6));
   assert.deepEqual(editedRows(CROSSROADS, undefined, [], AROUND), CROSSROADS);
+});
+
+test('a build with --osm has the new junction in the roads, the map and the route graph; without it nothing changes', async (t) => {
+  const [e0, n0] = [FIXTURE_CENTRE.e, FIXTURE_CENTRE.n - 500];
+  const at = (x: number, y: number): [number, number, number] => [e0 + x, n0 + y, fixtureHeight(e0 + x, n0 + y)];
+  const old = { objektart: '8m Strasse', verkehrsbedeutung: 'Hauptstrasse', year: 2019 };
+  const fx = await writeFixture({ roads: [{ ...old, points: [at(-400, 0), at(0, 0)] }, { ...old, points: [at(0, 0), at(400, 0)] }, { ...old, objektart: '6m Strasse', points: [at(0, 0), at(0, -400)] }] });
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: FIXTURE_CENTRE.e - 1000, minN: FIXTURE_CENTRE.n - 1000, maxE: FIXTURE_CENTRE.e + 1000, maxN: FIXTURE_CENTRE.n + 1000 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, area);
+  await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map: roundabout(undefined, [e0, n0]), date: '2026-06-01T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} });
+  const files = await read();
+  assert.deepEqual(readRoadGroups(files.additions[0]!.file).map((g) => [g.tlm, g.osm, g.kept]), [['2019-12', '2026-05', null]]);
+
+  const out = path.join(fx.dataDir, 'world');
+  const base: WorldBuildOptions = { files, origin: { e0: FIXTURE_CENTRE.e, n0: FIXTURE_CENTRE.n }, area, out, layers: ['terrain', 'roads', 'map', 'address'], shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
+  const contents = async () => {
+    const names = (await readdir(out, { recursive: true })).filter((f) => /^(roads|terrain|nav|map|address)\/.*\.\w+$/.test(f)).sort();
+    return new Map(await Promise.all(names.map(async (f) => [f, (await readFile(path.join(out, f))).toString('base64')] as const)));
+  };
+  const plain = await buildWorld(base);
+  const before = await contents();
+  const newer = await buildWorld({ ...base, osm: true });
+  assert.deepEqual(newer.run.failed, []);
+  const day = ['2026-06-01'];
+  assert.deepEqual(newer.manifest.osm, { address: day, map: day, roadLines: day, roads: day, terrain: day, tunnels: day });
+  assert.deepEqual(Object.keys(newer.manifest.osmFiles!).filter((k) => newer.manifest.osmFiles![k]!.length).sort(), Object.keys(newer.manifest.osm!).sort());
+  const changed = new Set([...(await contents())].filter(([f, x]) => before.get(f) !== x).map(([f]) => f.split('/')[0]));
+  for (const layer of ['roads', 'nav', 'map']) assert.ok(changed.has(layer), layer);
+  assert.equal((await buildWorld({ ...base, osm: true })).run.built, 0, 'built once');
+  const again = await buildWorld(base);
+  assert.deepEqual(await contents(), before);
+  assert.deepEqual([again.manifest.osm, again.manifest.attribution], [undefined, plain.manifest.attribution]);
 });

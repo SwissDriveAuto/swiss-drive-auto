@@ -137,8 +137,8 @@ export function changedRoads(map: LocalMap, rows: readonly Record<string, unknow
     const osmDate = medianDate(edits);
     const out: ChangedGroup = { ...g, rect, tlmDate, osmDate, newer };
     const near = g.added.flatMap((x) => [...stretchPoints(x)]).map((p) => !tlm.near(p, AROUND).next().done);
-    if (Math.max(rect.maxE - rect.minE, rect.maxN - rect.minN) > LARGEST_GROUP) out.kept = 'too large';
-    else if (!tlmDate || near.filter(Boolean).length < INSIDE * near.length) out.kept = 'no road of swissTLM3D near it, as beyond the border';
+    if (!tlmDate || near.filter(Boolean).length < INSIDE * near.length) out.kept = 'no road of swissTLM3D near it, as beyond the border';
+    else if (Math.max(rect.maxE - rect.minE, rect.maxN - rect.minN) > LARGEST_GROUP) out.kept = 'too large';
     else if (newer < NEWER) out.kept = 'swissTLM3D is newer';
     return [out.kept ? out : { ...out, ...closely(g) }];
   });

@@ -3,6 +3,7 @@
  * date (tools/osm-additions/replace.ts writes them into the additions file):
  * some lines of the road table go, others come.
  */
+import { DatabaseSync } from 'node:sqlite';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import { endKeys } from './road-rings.ts';
@@ -60,7 +61,12 @@ export function readRoadEdits(files: readonly string[]): RoadEdits | undefined {
   const old = new Set<string>();
   const roads = new Map<string, { row: Row; box: Rect }>();
   for (const file of files) {
-    for (const r of featuresInRect(file, OLD_ROADS_TABLE, ['line'], EVERYWHERE)) old.add(r.line as string);
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      for (const r of db.prepare(`SELECT line FROM ${OLD_ROADS_TABLE}`).all() as { line: string }[]) old.add(r.line);
+    } finally {
+      db.close();
+    }
     for (const row of featuresInRect(file, NEW_ROADS_TABLE, NEW_ROAD_COLUMNS, EVERYWHERE)) roads.set(idOf(row)!, { row, box: boxOf(parseGpkgLines(row.geom as Uint8Array)[0]!) });
   }
   return old.size || roads.size ? { old, roads: [...roads].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, x]) => x) } : undefined;
