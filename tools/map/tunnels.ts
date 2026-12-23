@@ -54,7 +54,7 @@ export interface TubeSection {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 11.3 × 6.1 m for a motorway carriageway (its `walkway`, tunnel-lanes.ts). `roof`: a flat roof that high over the deck instead of the arch. `walkway`: the room between the verge and the wall. */
+/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 11.9 × 6.3 m for a motorway carriageway (its `walkway`, tunnel-lanes.ts). `roof`: a flat roof that high over the deck instead of the arch. `walkway`: the room between the verge and the wall. */
 export function tubeSection(width: number, shoulder = 0, roof?: number, walkway = TUBE_WALKWAY): TubeSection {
   const halfWidth = width / 2 + shoulder + walkway;
   if (roof !== undefined) return { halfWidth, wallHeight: roof, rise: 0, height: roof };

@@ -11,11 +11,13 @@
  *   railway, as wide as it is beside it.
  * - **Two bores:** each carriageway of a motorway or an expressway has a bore
  *   of its own. Its drawn road has a hard shoulder, which a real tunnel lacks,
- *   so the walls stand close to it and leave rock between the two bores.
+ *   so the walls stand at its verge and leave rock between the two bores. A
+ *   bore is nowhere narrower than what leads into it.
  * - **Taper:** the open road widens before the mouth to the width of the tunnel.
  */
 import { classWidthOf, type RoadLine } from './roads.ts';
-import type { LineEnd, RoadNetwork } from './road-network.ts';
+import { ownHeightAt } from './road-heights.ts';
+import { outward, pointAt, stationAt, tubeOf, type LineEnd, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 
 /** The class that is one or two lanes by its width. */
 const TWO_LANE_CLASS = '4m Strasse';
@@ -23,8 +25,12 @@ const TWO_LANE_CLASS = '4m Strasse';
 export const TWO_LANES = 6;
 /** A road that the survey measured below this has one lane, m (the lower end of the class). */
 export const ONE_LANE = 4.2;
-/** The walls of a separated carriageway stand this far beside the drawn verge, m: in the verge, at 15 cm from the road's edge line (the carriageways lie at least 11.6 m apart). */
-export const BORE_WALKWAY = -0.3;
+/** The walls of a separated carriageway stand this far beside the drawn verge, m: where the rails of a bridge stand too (`fitBores` moves them). */
+export const BORE_WALKWAY = 0;
+/** ... and so much nearer where the other bore is too close for that, m: 30 cm beside the drawn road (the carriageways lie at least 11.65 m apart). */
+const CLOSE_BORES = 0.15;
+/** The least rock between two bores, m. */
+const ROCK = 0.04;
 
 /** Whether a tunnel line is the road of a tunnel with two lanes that its class draws too narrow. An import's classes come from its own lane tags. */
 function hasTwoLanes(l: RoadLine): boolean {
@@ -53,6 +59,114 @@ export function layTunnelLanes(lines: RoadLine[]): { widened: number; bores: num
     if (l.markings === 'none') l.markings = 'centre-dashed';
   }
   return out;
+}
+
+/** The roads at a node that go on in each other turn less than this (cosine of 30°). */
+const STRAIGHT = 0.866;
+/** Two bores run side by side where their directions differ by less than this (cosine of 20°) and their decks by less than 2 m. */
+const PARALLEL = 0.94;
+const SIDE_BY_SIDE = 2;
+const STEP = 2;
+const CELL = 40;
+
+/**
+ * The walls of the bores (the tunnel lines with a `walkway`), one half width
+ * for all lines of a bore: that of the widest road with its verge in it or
+ * leading into it, so who drives in along the edge of the road or a bridge's
+ * rail meets no head wall, and no step in the wall further in. Two bores that
+ * would touch by a few centimetres get narrower.
+ */
+export function fitBores(net: RoadNetwork): void {
+  const bore = new Map<number, number>();
+  const bores: { lines: number[]; half: number; rail: boolean; close: boolean }[] = [];
+  net.lines.forEach((l, i) => {
+    if (!l.tunnel || l.walkway === undefined || bore.has(i)) return;
+    const b = { lines: [i], half: 0, rail: false, close: false };
+    bore.set(i, bores.push(b) - 1);
+    for (const k of b.lines) {
+      b.half = Math.max(b.half, net.lines[k]!.ext + BORE_WALKWAY);
+      for (const o of straightOn(net, k)) {
+        const line = net.lines[o]!;
+        if (line.tunnel && line.walkway !== undefined) {
+          if (!bore.has(o)) {
+            bore.set(o, bores.length - 1);
+            b.lines.push(o);
+          }
+        } else {
+          b.half = Math.max(b.half, line.tunnel ? tubeOf(line).halfWidth : line.ext);
+          b.rail ||= line.carried;
+        }
+      }
+    }
+  });
+  for (const [a, b, apart] of besideEachOther(net, bore)) {
+    const [p, q] = [bores[a]!, bores[b]!];
+    const over = p.half + q.half + ROCK - apart;
+    if (over > 0 && over <= 2 * CLOSE_BORES && !p.rail && !q.rail) p.close = q.close = true;
+  }
+  for (const b of bores) for (const i of b.lines) net.lines[i]!.walkway = Math.round((b.half - (b.close ? CLOSE_BORES : 0) - net.lines[i]!.ext) * 100) / 100;
+}
+
+/** The lines that a line goes on in, at both ends. */
+function straightOn(net: RoadNetwork, i: number): number[] {
+  const out: number[] = [];
+  for (const atStart of [true, false]) {
+    const node = net.nodes[net.lines[i]!.nodes[atStart ? 0 : 1]];
+    if (!node) continue;
+    const d = outward(net, { line: i, atStart });
+    for (const e of node.ends) {
+      if (e.line === i) continue;
+      const o = outward(net, e);
+      if (-(d[0] * o[0] + d[1] * o[1]) > STRAIGHT) out.push(e.line);
+    }
+  }
+  return out;
+}
+
+/** The pairs of bores that run side by side, and the least distance between their centre lines, m. */
+function besideEachOther(net: RoadNetwork, bore: ReadonlyMap<number, number>): [number, number, number][] {
+  interface Spot { p: P2; d: P2; h: number; bore: number }
+  const cells = new Map<string, Spot[]>();
+  const spots: Spot[] = [];
+  for (const [i, of] of bore) {
+    const l = net.lines[i]!;
+    for (let s = STEP / 2; s < l.length; s += STEP) {
+      const p = pointAt(l, s);
+      const { off } = stationAt(l, s);
+      const u = Math.hypot(off[0], off[1]);
+      const spot: Spot = { p, d: [off[1] / u, -off[0] / u], h: ownHeightAt(l, s), bore: of };
+      const key = `${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`;
+      const list = cells.get(key);
+      if (list) list.push(spot);
+      else cells.set(key, [spot]);
+      spots.push(spot);
+    }
+  }
+  const least = new Map<string, [number, number, number]>();
+  for (const a of spots)
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const b of cells.get(`${Math.floor(a.p[0] / CELL) + i},${Math.floor(a.p[1] / CELL) + j}`) ?? []) {
+          if (b.bore <= a.bore || Math.abs(a.h - b.h) > SIDE_BY_SIDE || Math.abs(a.d[0] * b.d[0] + a.d[1] * b.d[1]) < PARALLEL) continue;
+          const [x, y] = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
+          if (Math.abs(x * a.d[0] + y * a.d[1]) > STEP / 2 + 0.1) continue;
+          const apart = Math.abs(y * a.d[0] - x * a.d[1]);
+          const key = `${a.bore},${b.bore}`;
+          const known = least.get(key);
+          if (!known || apart < known[2]) least.set(key, [a.bore, b.bore, apart]);
+        }
+  return [...least.values()];
+}
+
+/** A short open link that became part of a tunnel between two pieces of the same class gets their lanes. */
+export function takeLanes(link: NetLine, a: NetLine, b: NetLine): void {
+  const from = a.width <= b.width ? a : b;
+  if (link.surface !== 'paved' || a.kind !== link.kind || b.kind !== link.kind || from.width <= link.width) return;
+  link.classWidth ??= link.width;
+  link.width = from.width;
+  link.ext += from.hw - link.hw;
+  link.hw = from.hw;
+  link.markings = from.markings;
 }
 
 /** The open road widens to the tunnel over this length, m. */

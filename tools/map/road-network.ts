@@ -58,7 +58,7 @@ import { openingsOf, type Opening } from './road-openings.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
-import { flareAt, mostFlare, taperToTunnels, type Flare } from './tunnel-lanes.ts';
+import { fitBores, flareAt, mostFlare, takeLanes, taperToTunnels, type Flare } from './tunnel-lanes.ts';
 import { tubeSection, type TubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
 
@@ -448,7 +448,9 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     if (name !== undefined) l.name = name;
     const walkway = a.walkway ?? b.walkway;
     if (walkway !== undefined) l.walkway = walkway;
+    takeLanes(l, a, b);
   });
+  fitBores(net);
 
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();
@@ -521,7 +523,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
 }
 
 /** Unit direction leaving `node` along the line of end e (towards a point up to 3 m along it, so a tiny first segment does not decide). */
-function outward(net: RoadNetwork, e: LineEnd): P2 {
+export function outward(net: RoadNetwork, e: LineEnd): P2 {
   const l = net.lines[e.line]!;
   const a = Math.min(3, l.length / 2);
   return e.atStart ? unit(sub(pointAt(l, a), l.pts[0]!)) : unit(sub(pointAt(l, l.length - a), l.pts[l.pts.length - 1]!));

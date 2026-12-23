@@ -74,20 +74,48 @@ describe('the two bores of a motorway', () => {
   it('stay two, with rock between them, where the carriageways lie side by side', () => {
     const net = buildRoadNetwork(carriageways(11.7), area, { heightAt: tunnelHill });
     const [a, b] = net.lines.filter((l) => l.tunnel);
-    assert.equal(a!.walkway, BORE_WALKWAY);
-    assert.ok(tubeOf(a!).halfWidth + tubeOf(b!).halfWidth < 11.7 - 0.3);
+    assert.equal(a!.walkway, -0.15, 'nearer to the road, as the other bore is close');
+    assert.ok(tubeOf(a!).halfWidth + tubeOf(b!).halfWidth < 11.7);
     assert.ok(tubeOf(a!).halfWidth > a!.hw, 'the whole road stays inside');
     const { portals } = tunnelPortals(net, { heightAt: tunnelHill, origin });
     assert.equal(portals.length, 4);
-    assert.equal(portals[0]!.walkway, BORE_WALKWAY);
+    assert.equal(portals[0]!.walkway, -0.15);
     assert.equal(mouthGroups(portals).length, 4);
     assert.equal(mergeMouths(portals).length, 4);
-    assert.equal(roadCentrelines(net, square, origin).file.lines.filter((l) => l.tunnel?.walkway === BORE_WALKWAY).length, 2);
+    assert.equal(roadCentrelines(net, square, origin).file.lines.filter((l) => l.tunnel?.walkway === -0.15).length, 2);
+  });
+
+  it('keep their walls at the verge where there is room for the rock', () => {
+    const net = buildRoadNetwork(carriageways(12), area, { heightAt: tunnelHill });
+    assert.deepEqual(net.lines.filter((l) => l.tunnel).map((l) => l.walkway), [BORE_WALKWAY, BORE_WALKWAY]);
+    assert.equal(mergeMouths(tunnelPortals(net, { heightAt: tunnelHill, origin }).portals).length, 4);
+  });
+
+  it('are as wide as the widest road that leads in, over the whole length', () => {
+    const [before, tunnel, after] = carriageways(100);
+    const mid = { ...tunnel!, width: 9 };
+    // a wide road, a narrow bore of two lines, a narrow road
+    const net = buildRoadNetwork([before!, { ...mid, points: mid.points.slice(0, 6) }, { ...mid, points: mid.points.slice(3) }, { ...after!, width: 9 }], area, { heightAt: tunnelHill });
+    const wide = net.lines.find((l) => !l.tunnel && l.width === 11)!;
+    const bores = net.lines.filter((l) => l.tunnel);
+    assert.equal(bores.length, 2);
+    for (const l of bores) assert.ok(Math.abs(tubeOf(l).halfWidth - wide.ext) < 0.01, `${tubeOf(l).halfWidth}`);
   });
 
   it('are one hall where the drawn roads overlap', () => {
     const net = buildRoadNetwork(carriageways(9), area, { heightAt: tunnelHill });
     assert.equal(mergeMouths(tunnelPortals(net, { heightAt: tunnelHill, origin }).portals).length, 2);
+  });
+});
+
+describe('a short open link inside a tunnel with two lanes', () => {
+  it('has the two lanes too', () => {
+    const [before, , after] = tunnelLines();
+    const all = [before!, fixtureRoad([[-100, 0, 500], [-1, 0, 502]], { tunnel: true }), fixtureRoad([[-1, 0, 502], [1, 0, 502]]), fixtureRoad([[1, 0, 502], [100, 0, 500]], { tunnel: true }), after!];
+    layTunnelLanes(all);
+    const inside = buildRoadNetwork(all, area, { heightAt: tunnelHill }).lines.filter((l) => l.tunnel);
+    assert.equal(inside.length, 3);
+    for (const l of inside) assert.deepEqual([l.width, l.hw, l.classWidth, l.markings], [TWO_LANES, TWO_LANES / 2, 5, 'centre-dashed']);
   });
 });
 

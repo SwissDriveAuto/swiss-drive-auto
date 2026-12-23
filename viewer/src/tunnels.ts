@@ -379,10 +379,12 @@ export class Tunnels {
 
   /** The road that passes over an open portal at (x, z), for a walker at about height y: it is drawn there without the terrain under it (between the openings of two bores over terrain that can lie lower). */
   private roadOver(x: number, y: number, z: number): number | undefined {
-    for (const b of this.active) {
-      const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
-      if (insideOpening(b, x, deck, z, BESIDE_OPENING)) return this.network.roadOverTunnel(x, z, y, this.terrainAt(x, z), deck);
-    }
+    for (const beside of [0, BESIDE_OPENING])
+      for (const b of this.active) {
+        const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
+        const road = insideOpening(b, x, deck, z, beside) ? this.network.roadOverTunnel(x, z, y, this.terrainAt(x, z), deck) : undefined;
+        if (road !== undefined) return road;
+      }
     return undefined;
   }
 
