@@ -99,8 +99,28 @@ test('the same lamps shine again after a way round, and when the map loads in pi
   other.dispose();
 });
 
+test('a square whose new look was put off by a move of the camera is looked up again', (t) => {
+  version = 10;
+  loaded = 0;
+  const lights = new StreetLights(lampLightUniforms());
+  assert.equal(shine(lights, 0).length, 0);
+  // everything is loaded now, but there is time for one square a frame only
+  let clock = 0;
+  const slow = t.mock.method(performance, 'now', () => (clock += 1));
+  loaded = Infinity;
+  version = 11;
+  shine(lights, 0, 1, 30_000);
+  slow.mock.restore();
+  const moved = shine(lights, 80, 300, 31_000);
+  const fresh = new StreetLights(lampLightUniforms());
+  assert.deepEqual(moved, shine(fresh, 80, 300, 0));
+  assert.ok(moved.length > 30);
+  lights.dispose();
+  fresh.dispose();
+});
+
 test('no lamp shines by day or where none is drawn', () => {
-  version = 4;
+  version = 20;
   const uniforms = lampLightUniforms();
   const lights = new StreetLights(uniforms);
   shine(lights, 0);

@@ -247,7 +247,7 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   return m;
 }
 
-const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 } });
+const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 }, street: { value: 1 } });
 
 const srgb = (hex: number): Vector3 => {
   const c = new Color(hex);
@@ -711,7 +711,8 @@ export class Graphics {
       this.lamps.vehicle.light.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
     }
     // (the house has walls and the light no shadows: seen from inside, none of it comes in, but it still lights the land outside)
-    this.lamps.rooms.beam.value = 1 - k;
+    this.lamps.rooms.beam.value = this.lamps.rooms.street.value = 1 - k;
+    this.lamps.vehicle.street.value = 1 - this.inTunnel;
     this.headlights.update(state.headlights, night?.headlights, dt, night?.tail);
     if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
   }

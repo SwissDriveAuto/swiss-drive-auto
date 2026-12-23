@@ -1,10 +1,12 @@
 /** The night: a step over any weather, and the headlights of the vehicle. Without a GPU. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BufferGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { FACADE_UNIT } from '../../tools/map/facade-style.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { headlightReach, Headlights, lightAtNight, nightUniforms, type HeadlightPose } from './headlights.ts';
 import { Graphics } from './lighting.ts';
+import { createRoadMaterials } from './road-material.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { disposeObject, WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
@@ -105,7 +107,7 @@ describe('headlights', () => {
       const m = make();
       let before = 0;
       m.onBeforeCompile = () => void before++;
-      const lamps = { light: { value: new Vector3() }, beam: { value: 1 } };
+      const lamps = { light: { value: new Vector3() }, beam: { value: 1 }, street: { value: 1 } };
       lightAtNight(m, uniforms, { lamps });
       const shader = { uniforms: {}, ...lib } as WebGLProgramParametersWithUniforms;
       m.onBeforeCompile(shader, {} as WebGLRenderer);
@@ -113,7 +115,7 @@ describe('headlights', () => {
       assert.equal(shader.uniforms.vtHeadReach, uniforms.vtHeadReach);
       assert.equal(shader.uniforms.vtLamps, lamps.light);
       assert.equal(shader.uniforms.vtLampsBeam, lamps.beam);
-      assert.ok(shader.fragmentShader.includes('directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace) + vtStreetLit(vtFrom, vtFace))'));
+      assert.ok(shader.fragmentShader.includes('directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace) * vtLampsBeam + vtStreetLit(vtFrom, vtFace) * VT_OPEN * vtLampsStreet)'));
       assert.ok(shader.fragmentShader.includes('indirectDiffuse += diffuseColor.rgb * vtLamps'));
       const plain = make();
       lightAtNight(plain, uniforms);
@@ -124,6 +126,20 @@ describe('headlights', () => {
       unlit.onBeforeCompile(own, {} as WebGLRenderer);
       assert.ok(own.fragmentShader.includes('outgoingLight *= vtUnlit'));
     }
+  });
+
+  it('lets no street lamp shine on the road in a tunnel, but the headlights and the tunnel lamps', () => {
+    const roads = createRoadMaterials();
+    for (const m of [roads.textured, roads.designed]) {
+      lightAtNight(m, nightUniforms());
+      const shader = { ...ShaderLib.standard, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
+      m.onBeforeCompile(shader, {} as WebGLRenderer);
+      const text = shader.fragmentShader;
+      const [open, use] = [text.indexOf('#define VT_OPEN (1.0 - vtInTunnel)'), text.indexOf('(vtHeadlights(vtFrom, vtFace) + vtStreetLit(vtFrom, vtFace) * VT_OPEN)')];
+      assert.ok(open > text.indexOf('float vtInTunnel') && use > open, `${open} ${use}`);
+      assert.ok(text.includes('vtTunnelLight * vtInTunnel'));
+    }
+    roads.dispose();
   });
 });
 
@@ -191,13 +207,10 @@ describe('the light of one game', () => {
     assert.ok((read(room.material).vtLampsBeam!.value as number) > 0.99);
   });
 
-  it('reaches the walls and roofs of every building look before a tile shows them', () => {
-    const lit = new Set<Material>();
-    const g = game();
-    const fade = g.fadeAtEdge.bind(g);
-    g.fadeAtEdge = (m) => (lit.add(m), fade(m));
+  /** A world of one terrain tile, nothing loaded. */
+  const world = (g: Graphics): WorldStreamer => {
     const manifest = { origin: { e0: 0, n0: 0 }, area: { minX: 0, maxX: 1, minZ: 0, maxZ: 1 }, attribution: 'invented', sources: [], version: 2, levels: [{ level: 0, metresPerPixel: 1 }], grid: {}, terrain: { files: 't/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 0, 1, 0, 0]] }, posts: 2 } as unknown as WorldManifest;
-    const w = new WorldStreamer(manifest, {
+    return new WorldStreamer(manifest, {
       renderer: { capabilities: { getMaxAnisotropy: () => 1 } } as unknown as WebGLRenderer,
       loader: {} as WorldOptions['loader'],
       graphics: g,
@@ -206,8 +219,50 @@ describe('the light of one game', () => {
       quality: () => 'high',
       cutMaterial: () => {},
     });
+  };
+
+  it('reaches the walls and roofs of every building look before a tile shows them', () => {
+    const lit = new Set<Material>();
+    const g = game();
+    const fade = g.fadeAtEdge.bind(g);
+    g.fadeAtEdge = (m) => (lit.add(m), fade(m));
+    const w = world(g);
     const { wallMat, roofMat } = w as unknown as { wallMat: Material; roofMat: Material };
     assert.ok(lit.has(wallMat) && lit.has(roofMat));
     for (const m of [wallMat, roofMat]) assert.ok(read(m).vtHeadReach);
+  });
+
+  it('works out the light of the windows on the ground again when terrain comes in, and not else', () => {
+    const w = world(game());
+    const u = (m: number): number => Math.round(m / FACADE_UNIT);
+    // a wall 10 m long and 9 m high with its foot at 20 m
+    const corners = [[0, 0], [10, 0], [10, 9], [0, 9]] as const;
+    const g = new BufferGeometry().setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('position', new Float32BufferAttribute(corners.flatMap(([x, y]) => [x, 20 + y, 0]), 3));
+    g.setAttribute('vtFacade', new Float32BufferAttribute(corners.flatMap(([x, y]) => [u(x), u(y), 0, u(10)]), 4));
+    g.setAttribute('vtFacadeShape', new Float32BufferAttribute(corners.flatMap(() => [u(9), 0, u(9), 1 << 7]), 4));
+    const box = { minX: 0, maxX: 10, minY: 0, maxY: 40, minZ: -5, maxZ: 5 };
+    type Tile = { spill: Float32Array };
+    const inner = w as unknown as { buildingStyle: string; items: Map<string, unknown>; camPos: Vector3; spillsNear(): Tile[]; makeReady(it: unknown): void; readyTileAt(): unknown };
+    inner.buildingStyle = 'facades';
+    inner.camPos.set(0, 20, 0);
+    inner.items.set('buildings:b', { kind: 'buildings', state: 'ready', facades: true, box, walls: { geometry: g } });
+    let height: number | undefined;
+    inner.readyTileAt = () => ({ heights: { at: () => height } });
+    const terrain = (h: number): Tile[] => {
+      height = h;
+      inner.makeReady({ kind: 'terrain', id: 't', key: 'terrain:t', box, textures: [], object: new Mesh(), bytes: 0 });
+      return inner.spillsNear();
+    };
+    // no terrain yet: nobody knows
+    assert.equal(inner.spillsNear()[0]!.spill.length, 0);
+    // the wall stands on the ground of the coarse terrain
+    const lit = terrain(19);
+    assert.equal(lit[0]!.spill.length, 8);
+    // finer terrain that says the same: the same light, nothing to paint
+    assert.equal(terrain(19.5), lit);
+    assert.equal(inner.spillsNear(), lit);
+    // the finest: it stands on a roof
+    assert.equal(terrain(8)[0]!.spill.length, 0);
   });
 });

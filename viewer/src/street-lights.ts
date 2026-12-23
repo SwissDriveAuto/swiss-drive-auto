@@ -47,6 +47,8 @@ interface Cell {
   x: number;
   z: number;
   lamps: LampHead[];
+  /** What was loaded when they were looked up (`StreetSource.version`). */
+  version: number;
 }
 
 /** A map of the light and where it was last painted. */
@@ -192,17 +194,16 @@ export class StreetLights {
     const version = src.version();
     const moved = Math.hypot(eye.x - l.x, eye.z - l.z) > CELL / 2;
     if (moved || (version !== l.version && now - l.t > 700)) {
-      // (while the camera moves in a loaded map, only the squares not looked up yet)
-      const again = version !== l.version;
       this.listed = { version, x: eye.x, z: eye.z, t: now };
       for (const [key, c] of this.cells) if (away(c, eye) > reach + CELL) this.cells.delete(key);
       this.queue = [];
       const r = Math.ceil(reach / CELL) + 1;
       const [ex, ez] = [Math.floor(eye.x / CELL), Math.floor(eye.z / CELL)];
+      // only the squares not looked up yet in the map as it is now: a look that a move of the camera put off comes again
       for (let i = ex - r; i <= ex + r; i++)
         for (let j = ez - r; j <= ez + r; j++) {
           const cell = { key: `${i},${j}`, x: (i + 0.5) * CELL, z: (j + 0.5) * CELL };
-          if (away(cell, eye) <= reach && (again || !this.cells.has(cell.key))) this.queue.push(cell);
+          if (away(cell, eye) <= reach && this.cells.get(cell.key)?.version !== version) this.queue.push(cell);
         }
       this.queue.sort((a, b) => away(b, eye) - away(a, eye));
     }
@@ -212,7 +213,7 @@ export class StreetLights {
       const inside = (px: number, pz: number): boolean => Math.floor(px / CELL) === Math.floor(x / CELL) && Math.floor(pz / CELL) === Math.floor(z / CELL);
       const lamps = lampsNear(src, x, z, CELL / 2, inside).map(headOf);
       const before = this.cells.get(key)?.lamps ?? [];
-      this.cells.set(key, { x, z, lamps });
+      this.cells.set(key, { x, z, lamps, version });
       if (!same(before, lamps)) this.changed();
     }
   }
