@@ -167,6 +167,63 @@ describe('Motorways off the terrain', () => {
     ends(west).forEach((v, i) => assert.ok(Math.abs(v - ends(east)[i]!) < 0.01));
   });
 
+  /** What the networks of two blocks that share the edge at e = 0 differ by near it, m. Each sees `reach` past the edge. */
+  const apart = (line: RoadLine, ground: Ground, reach: number): number => {
+    const wide = { ...area, minE: E - 3000, maxE: E + 3000 };
+    const [west, east] = [build([line], ground, {}, { ...wide, maxE: E + reach }), build([line], ground, {}, { ...wide, minE: E - reach })];
+    return Math.max(...Array.from({ length: 121 }, (_, k) => Math.abs(offAt(west, k - 60) - offAt(east, k - 60))));
+  };
+
+  it('judges how even a long stretch is near each place, so two blocks agree', () => {
+    // 3 m above flat ground; the survey is even up to 700 m, and uneven further east
+    const line = ramp(-2000, 2000, (e) => 500 + (e > 700 ? (Math.round(e / 20) % 2 ? 0.35 : -0.35) : 0));
+    const ground: Ground = () => 497;
+    assert.ok(apart(line, ground, 640) < 0.011, `they differ by ${apart(line, ground, 640)} m`);
+    const net = build([line], ground, {}, { ...area, minE: E - 2500, maxE: E + 2500 });
+    assert.ok(Math.abs(offAt(net, 0)) < 0.05, 'the even part keeps its heights');
+    assert.ok(Math.abs(offAt(net, 1510)) > 2, 'the uneven part does not');
+  });
+
+  it('does not take the point where a block cuts a line for a surveyed one', () => {
+    // one straight line between two points 1000 m apart, over a smooth dip
+    const dale: Ground = (e) => 500 - 2.5 * Math.sin(Math.PI * Math.max(0, Math.min(1, (e + 350) / 1000)));
+    const line = road([[-700, 0, 500], [-350, 0, 500], [650, 0, 500], [1000, 0, 500]], MOTORWAY);
+    assert.ok(apart(line, dale, 430) < 0.03, `they differ by ${apart(line, dale, 430)} m`);
+    assert.ok(build([line], dale, {}, { ...area, maxE: E + 430 }).lines.every((l) => !l.carried));
+  });
+
+  it('gives a taper a deck only where the road it lies on has one', () => {
+    const connector = (from: number[], to: number[]): RoadLine => road([from, to], { kind: 'Verbindung', width: 0, connector: true });
+    const lines = (host: number): RoadLine[] => [ramp(-300, 0, () => host, { kind: 'Autobahn', width: 11 }), ramp(0, 300, () => host, { kind: 'Autobahn', width: 11 }), connector([0, 0, host], [0, -12, host + 2]), road([[0, -12, host + 2], [60, -14, host + 2], [300, -60, host + 2]], MOTORWAY)];
+    const flat: Ground = () => 500;
+    const net = build(lines(500), flat);
+    // the taper runs back beside the motorway from the ramp's start
+    const taper = (n: RoadNetwork): NetLine[] => n.lines.filter((l) => l.kind === 'Ausfahrt' && l.pts.every((p) => p[0] <= E + 0.1));
+    assert.ok(taper(net).length > 0);
+    assert.ok(taper(net).every((l) => !l.carried), 'on the ground beside a motorway on the ground');
+    for (const e of [-24, -14]) for (const n of [-4, 4]) assert.ok(fitted(net, flat).heightAt(E + e, N + n) > 499.8, `the ground at ${e}, ${n}: ${fitted(net, flat).heightAt(E + e, N + n)}`);
+    // the motorway 3 m above the ground carries it
+    assert.ok(taper(build(lines(503), flat)).some((l) => l.carried));
+  });
+
+  it('runs evenly over both ends of a deck', () => {
+    const steep = (e: number): number => 500 - 0.07 * e;
+    const net = build([ramp(-300, 300, steep)], (e) => steep(e) - (Math.abs(e) < 60 ? 3 : 0));
+    assert.equal(net.lines.filter((l) => l.carried).length, 1);
+    const h = (e: number): number => offAt(net, e) + steep(e);
+    for (let e = -90; e <= 90; e++) assert.ok(Math.abs((h(e + 1) - h(e - 1)) / 2 + 0.07) < 0.006, `grade ${(h(e + 1) - h(e - 1)) / 2} at ${e}`);
+  });
+
+  it('ends its deck before a sharp bend too, which is a patch', () => {
+    const ground: Ground = () => 497;
+    const net = build([ramp(-300, 100, () => 500), road([[100, 0], [100, 300]], MOTORWAY)], ground);
+    const node = net.nodes.find((n) => n.kind === 'junction')!;
+    assert.equal(node.ends.length, 2);
+    assert.ok(node.ends.every((e) => !net.lines[e.line]!.carried), 'on the ground');
+    assert.ok(net.lines.some((l) => l.carried));
+    assert.ok(Math.abs(fitted(net, ground).heightAt(E + 100, N) - 500) < 0.15);
+  });
+
   it('changes nothing beside a marked bridge, where a road has its own heights anyway', () => {
     const bridge = (motorway: boolean): NetLine[] => build([ramp(-300, 0, () => 500, { motorway }), ramp(0, 40, () => 500, { carried: true, motorway }), ramp(40, 300, () => 500, { motorway })], (e) => (e > -20 && e < 60 ? 494 : 500)).lines;
     assert.deepEqual(bridge(true), bridge(false));

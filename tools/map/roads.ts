@@ -302,6 +302,8 @@ export interface ClippedLine {
   points: Polyline3;
   cutStart: boolean;
   cutEnd: boolean;
+  /** How far its first and its last segment go on beyond the cut, m. */
+  beyond: [number, number];
 }
 
 /** The parts of a polyline inside `rect` (Liang–Barsky per segment), heights interpolated. */
@@ -337,13 +339,15 @@ export function clipPolyline(points: Polyline3, rect: Rect): ClippedLine[] {
       cur = undefined;
       continue;
     }
+    const length = Math.hypot(dx, dy);
     if (!cur || t0 > 0) {
       if (cur) out.push(cur);
-      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false };
+      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false, beyond: [t0 * length, 0] };
     }
     cur.points.push(...at(i, t1, i + 1));
     if (t1 < 1) {
       cur.cutEnd = true;
+      cur.beyond[1] = (1 - t1) * length;
       out.push(cur);
       cur = undefined;
     }
