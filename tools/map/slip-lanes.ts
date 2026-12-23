@@ -22,6 +22,7 @@
  * whole lane up to B and the inner edge runs straight on.
  */
 import type { Polyline3 } from './geopackage.ts';
+import { shouldersOf } from './hard-shoulders.ts';
 import { classWidthOf, type RoadLine } from './roads.ts';
 
 type P2 = [number, number];
@@ -51,6 +52,10 @@ const LOOK = 200;
 /** A longer lane is a lane of the motorway that ends at the exit, m; only its last metres are marked as a slip lane. */
 const LONG = 450;
 const MARKED = 250;
+/** Beside the lanes that go through there is a slip lane where the survey has so much paved ground, m: more than any hard shoulder. */
+const SLIP_PAVED = 3.25;
+/** A ramp takes over at most so many lanes. */
+const MOST_SLIPS = 2;
 /** A slip lane depends on the lines up to this far from it, m: from its far end to the ramp, and what the lane is looked for beyond. */
 export const SLIP_REACH = GORE.most + LONG + LOOK;
 /** Two places nearer than this are one, m. */
@@ -62,6 +67,12 @@ const CONNECTOR = 50;
 /** Roads whose heights differ by more than the first are not one surface, by more than the second pass over each other, m. */
 const LEVELS = [0.3, 3.5] as const;
 const STEP = 5;
+/** A road is beside the carriageway where it is in the way at so many places, STEP apart. */
+const BESIDE = 3;
+/** One that crosses it does so up to this far beyond the stretch, m. */
+const CROSSING = 50;
+/** Between two places across the road, m: no road is narrower. */
+const ACROSS = 2;
 const NODE_GRID = 0.02;
 
 /** What a slip lane leads to, or comes from. */
@@ -150,8 +161,12 @@ interface Stretch {
   /** How many of the lanes are slip lanes. */
   of?: number;
   change?: 1 | -1;
+  /** The width of the hard shoulder, where it is not the one of the class, m. */
+  shoulder?: number;
 }
 
+/** The class of a carriageway is made for so many lanes: its width always has room. */
+const CLASS_LANES = 2;
 const lanesOf = (l: RoadLine): number => (l.lanes ? l.lanes[0] + l.lanes[1] : Math.max(1, Math.floor((classWidthOf(l) - MOTORWAY_PAINT.edge) / MOTORWAY_PAINT.lane)));
 
 /** How far to the right of the line of a carriageway the place lies that is so many lanes from its left edge line, m. */
@@ -248,7 +263,10 @@ function rampsOf(lines: readonly RoadLine[], roads: readonly Carriageway[]): Ram
   return out;
 }
 
-/** The lanes along a carriageway as OpenStreetMap counts them, where there is room for them. */
+/** The width of a carriageway with so many lanes, and with the hard shoulder of its class. */
+const usualWidth = (l: RoadLine, lanes: number): number => l.width + (lanes - lanesOf(l)) * LANE;
+
+/** The lanes along a carriageway as OpenStreetMap counts them. Where there is no room for them beside a road at another height, the hard shoulder goes first, then a lane. */
 function lanesAlong(lines: readonly RoadLine[], road: Carriageway, ramps: ReadonlySet<number>): Stretch[] {
   const out: Stretch[] = [];
   for (const { line, from, length } of road.lines) {
@@ -256,36 +274,61 @@ function lanesAlong(lines: readonly RoadLine[], road: Carriageway, ramps: Readon
     const runs = l.tunnel || !l.laneRuns ? [[0, lanesOf(l)] as const] : l.laneRuns;
     runs.forEach(([at, mapped], i) => {
       const to = from + Math.min(length, runs[i + 1]?.[0] ?? length);
-      const more = mapped - lanesOf(l);
-      const lanes = more > 0 && isBlocked(lines, road, ramps, from + at, to, l.width - LINE_INSIDE + more * LANE) ? lanesOf(l) : mapped;
+      // (also under what it has more than the class, not only at its edge: a narrow road can lie between)
+      const least = classWidthOf(l) - LINE_INSIDE;
+      const fits = (edge: number): boolean => {
+        for (let right = edge; right > least || right === edge; right -= ACROSS) if (isBlocked(lines, road, ramps, from + at, to, right)) return false;
+        return true;
+      };
+      let lanes = mapped;
+      let shoulder: number | undefined;
+      if (!l.tunnel && lanes > CLASS_LANES && !fits(usualWidth(l, lanes) - LINE_INSIDE)) {
+        shoulder = BESIDE_SLIP;
+        while (lanes > CLASS_LANES && !fits(laneRight(lanes) + BESIDE_SLIP)) lanes--;
+        if (lanes === CLASS_LANES) shoulder = undefined;
+      }
       const last = out[out.length - 1];
-      if (last?.lanes === lanes) last.to = to;
-      else if (to > from + at) out.push({ from: from + at, to, lanes });
+      if (last?.lanes === lanes && last.shoulder === shoulder) last.to = to;
+      else if (to > from + at) out.push({ from: from + at, to, lanes, ...(shoulder === undefined ? {} : { shoulder }) });
     });
   }
   return out;
 }
 
-/** Whether a road that reaches `edge` m to the right of the line would lie on or over a road or a path at another height. */
-function isBlocked(lines: readonly RoadLine[], road: Carriageway, ramps: ReadonlySet<number>, from: number, to: number, edge: number): boolean {
+/**
+ * Whether a road that reaches `edge` m to the right of the line would lie on
+ * or over a road at another height that runs beside it. One that
+ * crosses the whole road is under or over it however wide that is, and the
+ * end of one that only comes up to it is no reason to take a lane away. Nor
+ * is a path, but with `paths`, for a lane that OpenStreetMap does not count.
+ */
+function isBlocked(lines: readonly RoadLine[], road: Carriageway, ramps: ReadonlySet<number>, from: number, to: number, edge: number, paths = false): boolean {
   const own = new Set(road.lines.map((x) => x.line));
-  const places: number[][] = [];
-  for (let s = from; s <= to; s += STEP) {
-    const { at, dir } = placeAt(road.points, s);
-    places.push([at[0] + dir[1] * edge, at[1] - dir[0] * edge, at[2]]);
-  }
+  const placesAt = (right: number, a: number, b: number): number[][] => {
+    const out: number[][] = [];
+    for (let s = a; s <= b; s += STEP) {
+      const { at, dir } = placeAt(road.points, s);
+      out.push([at[0] + dir[1] * right, at[1] - dir[0] * right, at[2]]);
+    }
+    return out;
+  };
+  const places = placesAt(edge, from, to);
+  let inner: number[][] | undefined;
   const [es, ns] = [places.map((p) => p[0]!), places.map((p) => p[1]!)];
   const box = [Math.min(...es) - 20, Math.max(...es) + 20, Math.min(...ns) - 20, Math.max(...ns) + 20] as const;
   return lines.some((l, i) => {
-    if (own.has(i) || ramps.has(i) || l.connector || l.tunnel) return false;
+    if (own.has(i) || ramps.has(i) || l.connector || l.tunnel || (!paths && l.kind.endsWith('Weg'))) return false;
     let [w, e, s, n] = [Infinity, -Infinity, Infinity, -Infinity];
     for (let k = 0; k < l.points.length; k += 3) [w, e, s, n] = [Math.min(w, l.points[k]!), Math.max(e, l.points[k]!), Math.min(s, l.points[k + 1]!), Math.max(n, l.points[k + 1]!)];
     if (w > box[1] || e < box[0] || s > box[3] || n < box[2]) return false;
-    return places.some((p) => {
+    const hits = (at: readonly number[][]): number => at.filter((p) => {
       const f = footOn(l.points, p);
       const above = Math.abs(f.z - p[2]!);
       return f.beside && Math.abs(f.right - l.axisOffset) < l.width / 2 && above > LEVELS[0] && above < LEVELS[1];
-    });
+    }).length;
+    if (hits(places) < BESIDE) return false;
+    inner ??= placesAt(0, Math.max(0, from - CROSSING), Math.min(road.length, to + CROSSING));
+    return !hits(inner);
   });
 }
 
@@ -294,6 +337,12 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
   const out: ReturnType<typeof plan> = { slips: [], through: [], gores: [], none: 0 };
   const own = new Set(ramps.map((r) => r.line));
   const lanesAt = (s: number): number => (base.find((x) => s < x.to) ?? base[base.length - 1]!).lanes;
+  /** How far the survey has paved ground to the right of the line, m. */
+  const pavedAt = (s: number): number | undefined => {
+    const own = road.lines.find((x) => s >= x.from && s < x.from + x.length);
+    const reach = own && lines[own.line]!.paved;
+    return reach?.[Math.min(reach.length - 1, Math.floor(((s - own!.from) / own!.length) * reach.length))] ?? undefined;
+  };
   const tunnels = road.lines.filter(({ line }) => lines[line]!.tunnel).map(({ from, length }) => [from, from + length] as const);
   for (const ramp of ramps) {
     /** Along the carriageway from the ramp towards the slip lane. */
@@ -317,9 +366,9 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
       through = Math.min(after, lanesAt(Math.max(0, Math.min(road.length, ramp.at + way * goreFor(after)))));
     }
     if (edge !== undefined) {
-      const ramped = lines[ramp.line]!.lanes;
+      // (as many as the road has more beside the gore: a ramp that is one lane in the data often has two at its end)
       const mapped = lanesAt(Math.max(0, Math.min(road.length, edge + way * SLIP_CHANGE))) - through;
-      of = Math.max(1, Math.min(mapped, ramped ? ramped[0] + ramped[1] : 1));
+      of = Math.max(1, Math.min(mapped, MOST_SLIPS));
     }
     const length = goreFor(through);
     const tip = ramp.at + way * length;
@@ -327,8 +376,17 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     if (edge !== undefined) {
       // to the other end of the lane
       far = edge;
-      while (inside(far) && lanesAt(far) > through && (far - tip) * way <= LONG + STEP) far += way * STEP;
+      while (inside(far) && lanesAt(far) >= through + of && (far - tip) * way <= LONG + STEP) far += way * STEP;
       if ((far - tip) * way < LEAST) far = tip + way * LEAST;
+    } else {
+      // where the survey has no paved ground for one more lane, it is over (its last metres are narrower: there it opens)
+      const lane = laneRight(through) + SLIP_PAVED;
+      for (let s = tip; inside(s) && (s - tip) * way < STANDARD; s += way * STEP) {
+        const wide = pavedAt(s);
+        if (wide === undefined || wide >= lane) continue;
+        far = tip + way * Math.min(STANDARD, Math.max(LEAST, (s - tip) * way + SLIP_CHANGE / 2));
+        break;
+      }
     }
     far = Math.max(0, Math.min(road.length, far));
     for (const [a, b] of tunnels) {
@@ -336,9 +394,12 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
       if ((near - ramp.at) * way > 0 && (far - near) * way > 0) far = near;
     }
     const span = (a: number, b: number): { from: number; to: number } => ({ from: Math.min(a, b), to: Math.max(a, b) });
+    const blocked = (): boolean => isBlocked(lines, road, own, span(tip, far).from, span(tip, far).to, laneRight(through + of) + BESIDE_SLIP, edge === undefined);
+    // (a short one where the usual one would lie on another road)
+    if (edge === undefined) while ((far - tip) * way - 2 * STEP >= NO_ROOM && blocked()) far -= way * 2 * STEP;
     const room = (far - tip) * way;
     const isLong = room > LONG;
-    if (length < NO_GORE || room < NO_ROOM || isBlocked(lines, road, own, span(tip, far).from, span(tip, far).to, laneRight(through + of) + BESIDE_SLIP)) {
+    if (length < NO_GORE || room < NO_ROOM || blocked()) {
       out.none++;
       continue;
     }
@@ -352,10 +413,47 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
 }
 
 /** The width of a line of a carriageway when it has so many lanes. */
-function widthWith(l: RoadLine, { lanes, slip, of = 1 }: Stretch): number {
-  const normal = (n: number): number => l.width + (n - lanesOf(l)) * LANE;
-  const width = slip ? Math.max(normal(lanes - of), MOTORWAY_PAINT.edge + MOTORWAY_PAINT.lane * lanes + BESIDE_SLIP) : normal(lanes);
+function widthWith(l: RoadLine, { lanes, slip, of = 1, shoulder }: Stretch): number {
+  const painted = MOTORWAY_PAINT.edge + MOTORWAY_PAINT.lane * lanes;
+  const width = slip ? Math.max(usualWidth(l, lanes - of), painted + BESIDE_SLIP) : shoulder === undefined ? usualWidth(l, lanes) : painted + shoulder;
   return Math.round(width * 100) / 100;
+}
+
+/**
+ * The stretches of a carriageway with the hard shoulders that the survey has
+ * beside the lanes. Not where the road is `taken`, by a slip lane or beside a
+ * gore, nor where there is no room for one; and never wider than that of the
+ * class, from which the viewer lets a slip lane open. Each line of the
+ * carriageway for itself, so that two blocks which share it agree; one that the
+ * survey does not know (a bridge) is like the road around it.
+ */
+function withShoulders(lines: readonly RoadLine[], road: Carriageway, base: readonly Stretch[], taken: readonly Stretch[]): Stretch[] {
+  const reach = road.lines.flatMap(({ line, from, length }) => {
+    const l = lines[line]!;
+    return l.tunnel ? [] : (l.paved ?? []).map((r, i, all) => [from + ((i + 0.5) * length) / all.length, r] as const);
+  });
+  if (!reach.length) return [...base];
+  return base.flatMap((x) => {
+    if (x.shoulder !== undefined) return [x];
+    // the parts of it that are free
+    let free = [x];
+    for (const t of taken) free = free.flatMap((f) => (t.to <= f.from || t.from >= f.to ? [f] : [...(t.from > f.from ? [{ ...f, to: t.from }] : []), ...(t.to < f.to ? [{ ...f, from: t.to }] : [])]));
+    const line = lines[(road.lines.find((o) => x.from < o.from + o.length) ?? road.lines[0]!).line]!;
+    const painted = MOTORWAY_PAINT.edge + MOTORWAY_PAINT.lane * x.lanes;
+    const places = reach.map(([s, r]) => [s, r === null ? null : r + LINE_INSIDE - painted] as const);
+    const most = Math.max(BESIDE_SLIP, usualWidth(line, x.lanes) - painted);
+    const pieces = road.lines.filter(({ line: i }) => !lines[i]!.tunnel).flatMap((o) => free.map((f) => [Math.max(f.from, o.from), Math.min(f.to, o.from + o.length)] as const)).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+    const own = pieces.flatMap(([a, b]) => (shouldersOf(a, b, places, BESIDE_SLIP, most) ?? []).map((s): Stretch => ({ from: s.from, to: s.to, lanes: x.lanes, shoulder: s.width })));
+    // (what is between them keeps the shoulder of the class)
+    const out: Stretch[] = [];
+    let at = x.from;
+    for (const s of own) {
+      if (s.from > at) out.push({ ...x, from: at, to: s.from });
+      out.push(s);
+      at = s.to;
+    }
+    return at < x.to ? [...out, { ...x, from: at }] : out;
+  });
 }
 
 /** The lines of a carriageway, cut where its lanes change. */
@@ -370,14 +468,17 @@ function cutLines(lines: readonly RoadLine[], road: Carriageway, base: readonly 
     if (own.length) return { ...(own.find((x) => x.slip === 'exit') ?? own[0]!), lanes: Math.max(...own.map((x) => x.lanes)) };
     const under = through.filter((x) => covers(x, s));
     const known = base.find((x) => covers(x, s)) ?? base[base.length - 1]!;
-    return under.length ? { ...known, lanes: Math.min(...under.map((x) => x.lanes)) } : known;
+    return under.length ? { from: known.from, to: known.to, lanes: Math.min(...under.map((x) => x.lanes)) } : known;
   };
-  /** On which side of a place the width changes: as the slip lane that begins or ends there has it. */
-  const changeAt = (s: number): 1 | -1 | undefined => slips.find((x) => snap(x.from) === s || snap(x.to) === s)?.change;
+  /** On which side of a place the width changes: as the slip lane that begins or ends there has it, else where the road is the wider one. */
+  const changeAt = (s: number, by = 0): 1 | -1 | undefined => slips.find((x) => snap(x.from) === s || snap(x.to) === s)?.change ?? (Math.abs(by) < 0.05 ? undefined : by > 0 ? 1 : -1);
   const out = new Map<number, RoadLine[]>();
+  /** The width of the piece before; none behind a tunnel, whose own ends are not moved. */
+  let before: number | undefined;
   for (const { line, from, length } of road.lines) {
     const l = lines[line]!;
     if (l.tunnel) {
+      before = undefined;
       const change = changeAt(from);
       if (change) out.set(line, [{ ...l, change }]);
       continue;
@@ -388,10 +489,11 @@ function cutLines(lines: readonly RoadLine[], road: Carriageway, base: readonly 
     for (let i = 1; i < cuts.length; i++) {
       const own = at(start);
       const next = i + 1 < cuts.length ? at(cuts[i]!) : undefined;
-      if (next && next.lanes === own.lanes && next.slip === own.slip && next.of === own.of) continue;
-      const change = changeAt(start);
+      if (next && next.lanes === own.lanes && next.slip === own.slip && next.of === own.of && next.shoulder === own.shoulder) continue;
       const width = widthWith(l, own);
-      const { laneRuns: _, ...rest } = l;
+      const change = changeAt(start, before === undefined ? 0 : width - before);
+      before = width;
+      const { laneRuns: _, paved: _paved, ...rest } = l;
       pieces.push({
         ...rest,
         ...(Math.abs(width - l.width) < 0.05 ? {} : { width, classWidth: classWidthOf(l), widthSource: 'lanes' as const, axisOffset: width / 2 - LINE_INSIDE }),
@@ -424,7 +526,7 @@ export function laySlipLanes(lines: readonly RoadLine[]): { lines: RoadLine[]; s
     const { slips, through, gores, none } = plan(lines, road, ramps[i]!, base);
     out.none += none;
     out.slips += gores.length;
-    for (const [line, pieces] of cutLines(lines, road, base, slips, through)) changed.set(line, pieces);
+    for (const [line, pieces] of cutLines(lines, road, withShoulders(lines, road, base, [...slips, ...through]), slips, through)) changed.set(line, pieces);
     for (const { ramp, gore } of gores) {
       const own = changed.get(ramp.line)?.[0] ?? lines[ramp.line]!;
       changed.set(ramp.line, [{ ...own, gore: ramp.slip === 'exit' ? [gore, own.gore?.[1]] : [own.gore?.[0], gore] }]);

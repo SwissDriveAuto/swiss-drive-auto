@@ -41,7 +41,7 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
-import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
+import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 23, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 8, objects: 9, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 21, 'address-national': 2 } as const;
@@ -346,7 +346,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}), ...(newer.length ? { newer: newer.map((a) => a.file) } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
-  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}` : '';
+  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}${opts.survey?.cut.tables[PAVED_TABLE] ? `:paved=${opts.survey.cut.tables[PAVED_TABLE]}` : ''}` : '';
   // (the rings of an import are not moved, so its packages stay as they are; one with a strip of the other country can have both)
   const ringsKey = tlm && (!path.basename(tlm.file).startsWith('osm_') || hasMovedRings(await extractFirstEntry(tlm.file, log))) ? `:rings=${RINGS_VERSION}` : '';
   const coverKey = opts.survey ? `:cover=${COVER_VERSION},${opts.survey.cut.tables.cover},${opts.survey.cut.tables.coverage}` : '';
