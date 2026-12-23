@@ -9,7 +9,8 @@
  *    that the border cuts off at both ends and that meets no other road.
  * 2. **Pairs:** an open and a Swiss road end near each other that go on in
  *    each other's direction are the same road. The best pairs come first,
- *    each end in one pair. What is left may join a Swiss node or line close by.
+ *    each end in one pair. What is left may join a Swiss node or line close by,
+ *    a lane also the carriageway that runs beside it in the same direction.
  * 3. **Place:** the open node moves onto the Swiss one, and the roads behind
  *    it with it, less and less with the distance along them. Before that, an
  *    overlap along the road is cut off, and a gap is closed with a straight piece.
@@ -57,14 +58,20 @@ export const SLIVER = 0.05;
 /** An open end this close to the border was cut there, m; a Swiss road may end this far before it. */
 const AT_BORDER = 0.1;
 const SHORT_OF_BORDER = 10;
+/** A slip road or a carriageway may start again further inside the country, as swissTLM3D ends it at the lane it leaves, m (both must be one-way). */
+const SLIP_GAP = 30;
 /** Most two ends of one road may lie apart, across it and along it, m, and how far they may turn. */
 const ACROSS = 10;
 const ALONG = 25;
 const TURN = Math.PI / 4;
 /** An end without a partner joins a Swiss node or line at most this far away, m. */
 const SIDE = 6;
-/** Beside a bridge or a tunnel it joins only what lies at most this far over or under it, m (the open heights are estimates). */
+/** A one-way lane without a partner joins a carriageway beside it that runs in the same direction, up to this far away, m (a motorway line is the inner edge of its lanes); lanes that join within `MERGE_NODE` m along it share a node. */
+const MERGE = 12;
+const MERGE_NODE = 5;
+/** Beside a bridge or a tunnel, or further than `SIDE` away, it joins only what lies at most this far over or under it, m (the open heights are estimates). So does a bridge with a road on the ground that ends further inside the country; two bridges may be as far off there as the estimate of a deck over other roads, m. */
 const SIDE_HEIGHT = 3;
+const DECK_HEIGHT = 8;
 /** The direction of a road at its end is taken over this length, m, also across nodes. */
 const CHORD = 12;
 /** A double runs at most this far beside the Swiss line, m, in the same direction, for at least this share of its length. */
@@ -381,10 +388,12 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
 
   // ---- pairs of ends that go on in each other's direction
   const swissEnds = new Map<string, string[]>();
+  const inland = new Set<string>();
   for (const [key, list] of own.nodes) {
     const p = own.point(list[0]!);
-    const d = toBorder([p[0], p[1]], SHORT_OF_BORDER);
-    if (d > AT_BORDER && !(d <= SHORT_OF_BORDER && list.length === 1)) continue;
+    const d = toBorder([p[0], p[1]], SLIP_GAP);
+    if (d > AT_BORDER && !(list.length === 1 && (d <= SHORT_OF_BORDER || (d <= SLIP_GAP && swiss[list[0]!.road]!.oneWay)))) continue;
+    if (d > SHORT_OF_BORDER) inland.add(key);
     const cell = `${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`;
     swissEnds.set(cell, [...(swissEnds.get(cell) ?? []), key]);
   }
@@ -400,21 +409,25 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
         for (const to of swissEnds.get(`${Math.floor(p[0] / CELL) + x},${Math.floor(p[1] / CELL) + y}`) ?? []) {
           const q = own.point(own.nodes.get(to)![0]!);
           const gap: P = [q[0] - p[0], q[1] - p[1]];
-          if (Math.hypot(...gap) > ACROSS + ALONG) continue;
+          if (Math.hypot(...gap) > ACROSS + SLIP_GAP) continue;
           let best: { out: P; same: boolean; cost: number } | undefined;
           for (const e of own.nodes.get(to)!) {
             const [o, d] = [swiss[e.road]!, own.leaving(e)];
             for (const a of arms) {
               // both leave the border, away from each other; of two carriageways one arrives and one goes on
               const turn = angle(a.d, [-d[0], -d[1]]);
-              if (turn > TURN || (a.road.oneWay && o.oneWay && a.atStart === e.atStart)) continue;
+              if (turn > TURN || (a.road.oneWay && o.oneWay && a.atStart === e.atStart) || (inland.has(to) && !a.road.oneWay)) continue;
               const out = unit([a.d[0] - d[0], a.d[1] - d[1]]);
               const along = dot(gap, out);
               const across = Math.abs(gap[0] * out[1] - gap[1] * out[0]);
-              if (across > ACROSS || Math.abs(along) > ALONG) continue;
+              if (across > ACROSS || Math.abs(along) > (inland.has(to) ? SLIP_GAP : ALONG)) continue;
+              // an end further inside may belong to a road under or over this one
+              const off = Math.abs(q[2] - p[2]);
+              const mixed = a.road.own !== o.own;
+              if (inland.has(to) && off > (mixed ? SIDE_HEIGHT : DECK_HEIGHT)) continue;
               const same = alike(a.road.width, o.width);
               // a bridge beside a road on the ground: rather each with its own kind
-              const level = a.road.own !== o.own && Math.abs(q[2] - p[2]) > SIDE_HEIGHT ? ACROSS : 0;
+              const level = mixed && off > SIDE_HEIGHT ? ACROSS : 0;
               const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width) + level;
               if (!best || (same === best.same ? cost < best.cost : same)) best = { out, same, cost };
             }
@@ -444,11 +457,19 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
         const d = net.leaving(e);
         return open[e.road]!.oneWay && angle(e.atStart ? d : [-d[0], -d[1]], x.dir) > Math.PI - TURN;
       });
+    /** Whether one of them is a lane that runs beside a carriageway, with its traffic. */
+    const merges = (x: Beside): boolean =>
+      swiss[x.road]!.oneWay &&
+      list.some((e) => {
+        const d = net.leaving(e);
+        return open[e.road]!.oneWay && angle(e.atStart ? d : [-d[0], -d[1]], x.dir) <= BESIDE_TURN;
+      });
     // a road never ends on a path, nor one bridge on the road under it
-    const near = beside.near([p[0], p[1]], SIDE).filter((x) => {
+    const near = beside.near([p[0], p[1]], MERGE).filter((x) => {
       const o = swiss[x.road]!;
+      if (x.distance > SIDE && !merges(x)) return false;
       if (o.oneWay && against(x)) return false;
-      return (o.width >= width || alike(o.width, width)) && (!(structure || o.own) || Math.abs(x.h - p[2]) <= SIDE_HEIGHT);
+      return (o.width >= width || alike(o.width, width)) && (!(structure || o.own || x.distance > SIDE) || Math.abs(x.h - p[2]) <= SIDE_HEIGHT);
     });
     if (!near.length) {
       stats.loose++;
@@ -463,7 +484,7 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
       continue;
     }
     const at = nodesAt.get(x.road) ?? [];
-    let node = at.find((o) => Math.abs(o.s - x.s) < 1.5);
+    let node = at.find((o) => Math.abs(o.s - x.s) < (x.distance > SIDE ? MERGE_NODE : 1.5));
     if (!node) at.push((node = { s: x.s, p: pointAt(line, x.s) }));
     nodesAt.set(x.road, at);
     joins.set(key, { key, to: node.p, own: swiss[x.road]!.own });

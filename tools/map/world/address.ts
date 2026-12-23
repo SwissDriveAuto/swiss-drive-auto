@@ -12,7 +12,9 @@ import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect, Ring } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from '../geopackage.ts';
+import { roadRowsInRect } from '../road-rows.ts';
 import { clipPolyline } from '../roads.ts';
+import type { RoadWidth } from '../../survey/format.ts';
 import type { Origin } from '../terrain.ts';
 import { firstZipEntryStream } from '../zip.ts';
 import { ADDRESS_TILE_FORMAT, EXIT_KINDS, type AddressTileFile, type ExitKind } from './address-format.ts';
@@ -291,8 +293,8 @@ const NUMBERED_ROUTES = ['HLS Bund', 'HLS Kanton', 'Europastrasse', 'Hauptstrass
  * `tlm_strassen_strassenname`) and route number (`tlm_strassen_strassenroute`
  * through its link table). Link tables a GeoPackage lacks are skipped.
  */
-export function readAddressRoads(gpkg: string, rect: Rect): AddressRoad[] {
-  return addressRoadsOf(gpkg, featuresInRect(gpkg, ROADS, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname'], rect, 'geom', OPTIONAL));
+export function readAddressRoads(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): AddressRoad[] {
+  return addressRoadsOf(gpkg, roadRowsInRect(gpkg, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname'], rect, { ...OPTIONAL, ...(widths ? { widths } : {}) }));
 }
 
 /** `readAddressRoads` for road rows read already (with `uuid`, the graph's attributes, `strassenname` and `geom`). */

@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { roadCentrelines } from '../../tools/map/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/map/road-network.ts';
 import { tunnelHill as hill, tunnelLines } from '../../tools/map/tunnel-fixture.ts';
+import { layTunnelLanes } from '../../tools/map/tunnel-lanes.ts';
 import { insideOpening, TUBE_COLLAR, tubeSection } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { tunnelPortals } from '../../tools/map/tunnel-portals.ts';
@@ -263,6 +264,29 @@ describe('road tunnels in the viewer', () => {
     assert.ok(col.pushOut(new Vector3(0, 502.5, -(sec.halfWidth - 0.1)), new Vector3(0, 503.5, -(sec.halfWidth - 0.1)), 0.3), 'the wall');
     assert.equal(tunnels.nameAt(0, 503, 0), 'Fictional Tunnel');
     assert.equal(tunnels.nameAt(0, 551, 0), undefined);
+  });
+
+  it('lets a car that keeps to the edge of the road, or slides along a rail, into the bore of a motorway', () => {
+    for (const [name, open, bore, carried] of [['a road into a narrower class', 11, 9, false], ['a bridge', 11, 11, true]] as const) {
+      const lines = tunnelLines().map((l, i) => ({ ...l, kind: 'Autobahn', width: i === 1 ? bore : open, carried: carried && i !== 1, markings: 'motorway' as const, axisOffset: 5 }));
+      layTunnelLanes(lines);
+      const net = buildRoadNetwork(lines.map((l) => ({ ...l, axisOffset: 0 })), area, { heightAt: hill });
+      const file = roadCentrelines(net, square, origin).file;
+      const roads = RoadNetwork.fromFile(file);
+      const tunnels = new Tunnels(roads, terrain);
+      tunnels.setPortals([tunnelPortals(net, { heightAt: hill, origin })]);
+      tunnels.addTile('t', file);
+      tunnels.update(-100, 0);
+      const walls = tunnels.collision();
+      for (const lane of [4, 4.4, 5]) {
+        const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls });
+        d.switchTo('car');
+        d.active = true;
+        d.placeAt(-180, lane, -Math.PI / 2);
+        for (let i = 0; i < 60 * 20 && d.vehicle.position.x < -60; i++) d.update(1 / 60, { throttle: 0.6, steer: 0, handbrake: false });
+        assert.ok(d.vehicle.position.x >= -60, `${name}, ${lane} m from the centre: stopped at ${d.vehicle.position.x.toFixed(1)}`);
+      }
+    }
   });
 
   it('reads tunnel files and refuses others; a network without tunnels has none', () => {

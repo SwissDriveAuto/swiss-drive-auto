@@ -25,18 +25,19 @@ import { filesRect } from '../blocks/build.ts';
 import { cutAdditions } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, cityGml, extendWalls, swissModel, type BuildingModel } from './buildings.ts';
+import { buildings, cityGml, extendWalls, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
-import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
-import { dugGround, limitGrades } from './grades.ts';
+import { isMapped, passagesOf } from './passages.ts';
+import { crossesEdge, edgeHeights, holdEdges, MARGIN } from './edges.ts';
+import { dugGround, landEnds, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 import { swissBuildings } from './swiss-buildings.ts';
 import { GROUND_GSD, joinHeights, lakeAt, measureOffsets, OFFSET_MARGIN, stillWater, SwissGround, treeShare, type Seam } from './seam.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
+import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells, swissRoads } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -201,12 +202,15 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const land = landTables(map);
   const municipality = municipalities(land);
   const roads = roadTables(map, ground, municipality);
-  const volumes = buildings(map, ground, strip ? swissModel : undefined);
+  /** How a building looks: like those beside it in a strip. */
+  const look = strip ? swissModel : undefined;
+  const volumes = buildings(map, ground, look);
   if (strip) {
     // outside the country, and not where swisstopo has the building already (it maps some just beyond the border)
     const keep = volumes.outlines.map((p) => mostlyOutside(strip.border, p) && !strip.hasBuilding(p));
     volumes.models = volumes.models.filter((_, i) => keep[i]);
     volumes.outlines = volumes.outlines.filter((_, i) => keep[i]);
+    volumes.plans = volumes.plans.filter((_, i) => keep[i]);
   }
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
   // (spread into a new list: as arguments, a town's many rows would overflow the stack)
@@ -224,11 +228,13 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
   if (strip) addressList.push(...strip.addresses);
   const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  /** Whether every road at a place was read: a bridge that ends further out goes on. */
+  const isRead = (e: number, n: number): boolean => area.cells.some((c) => e >= c.minE - MARGIN && e <= c.maxE + MARGIN && n >= c.minN - MARGIN && n <= c.maxN + MARGIN);
   // (a strip does it after its roads are joined to the Swiss ones)
   if (!strip) {
     // blocks imported on their own meet at one height
     const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
-    all.tlm_strassen_strasse = limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed);
+    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n), lv95 ? crossesEdge(area.cells) : undefined);
   }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
@@ -300,16 +306,21 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (partly) log(`imagery: ${partly} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
   const years = [...new Set([...used].map((i) => sceneDate(i).slice(0, 4)))].sort();
   let graded: readonly Row[] = tables.tlm_strassen_strasse!;
+  /** The Swiss roads near the border: a building on it can stand over one, with the open copy of the road cut off. */
+  let swiss: readonly Row[] = [];
   if (strip) {
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground);
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead);
       graded = n.roads;
+      swiss = swissRoads(file, strip.rects, strip.border);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
       log(`roads at the border: ${n.joined} ends joined to a Swiss road, ${n.doubles} pieces beside a Swiss line left out, ${n.loose} ends without a Swiss road`);
     };
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
+  const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => isMapped(r.pass))), look);
+  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {

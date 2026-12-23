@@ -5,7 +5,7 @@ import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.
 import { ownHeightAt } from '../map/road-heights.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
-import { dugGround, limitGrades, MAX_GRADE } from './grades.ts';
+import { dugGround, landEnds, limitGrades, MAX_GRADE, maxGrade } from './grades.ts';
 import { keyOf } from './joins.ts';
 
 type Point = [number, number, number];
@@ -221,6 +221,76 @@ test('the ground is dug down to a lowered road, with a slope beside it', () => {
   assert.equal(dug(0, 0), 96);
   assert.ok(dug(12, 0) > 96 && dug(12, 0) < 100);
   assert.deepEqual([dug(16, 0), dug(40, 0), dug(200, 0), dug(0, 80)], [100, 100, 100, 100]);
+});
+
+test('a road does not end in the air: a ramp comes to the ground, a bridge to nowhere is left out', () => {
+  const ground: Ground = () => 100;
+  const ramp = { ramp: true };
+  // a bridge on ramps, with a side road from the ramp that ends 4 m up, and two decks in a row that lead nowhere
+  const rows = [
+    row([-60, 0, 100, -20, 0, 105.5], BRIDGE, ramp), row([-20, 0, 105.5, 20, 0, 105.5], BRIDGE), row([20, 0, 105.5, 60, 0, 104], BRIDGE, ramp),
+    row([60, 0, 104, 60, 60, 104], BRIDGE, ramp), row([60, 0, 104, 160, 0, 100], BRIDGE, ramp),
+    row([20, 0, 105.5, 20, 30, 106], BRIDGE), row([20, 30, 106, 20, 60, 107], BRIDGE), row([-300, 0, 100, -60, 0, 100]),
+    row([-20, 0, 105.5, -20, 20, 105.5], { kunstbaute: 'Steg', objektart: '2m Weg' }),
+  ];
+  const out = landEnds(rows, ground);
+  assert.deepEqual(out.map((r) => rows.findIndex((o) => o.line === r.line)), [0, 1, 2, -1, 4, 7, 8]);
+  assert.deepEqual([out[3]!.values.kunstbaute, out[3]!.ramp], ['Keine', undefined]);
+  for (const i of [0, 1, 2, 4, 5, 6]) assert.ok(rows.includes(out[i]!));
+  // where a road of the country goes on, nothing changes
+  assert.equal(landEnds(rows, ground, (k) => k === keyOf(20, 60)).length, 9);
+  // nor outside the area whose roads are known
+  assert.equal(landEnds(rows, ground, (_, e, n) => n > 50).length, 9);
+  // the map build has the side road up on the ramp at one end and on the ground at the other
+  const long = landEnds([row([20, 0, 105.5, 20, 200, 104], BRIDGE, ramp)], ground, (k) => k === keyOf(20, 0))[0]!;
+  const lines = [rows[1]!, long].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), points: r.line! }));
+  const side = buildRoadNetwork(lines, { minE: -400, minN: -400, maxE: 400, maxN: 400 }, { heightAt: ground }).lines.find((l) => !l.carried)!;
+  assert.ok(Math.abs(profileAt(side.profile, 0).h - 105.5) < 0.1);
+  assert.ok(Math.abs(profileAt(side.profile, side.length).h - 100) < 0.1);
+});
+
+test('a short ramp without a road at its end goes down as steeply as its class allows', () => {
+  const ground: Ground = () => 100;
+  const [bridge, ramp] = [row([-20, 0, 105.5, 20, 0, 105.5], BRIDGE), row([20, 0, 105.5, 20, 20, 104.3], BRIDGE, { ramp: true })];
+  const from = (rows: Row[]): number[] => landEnds(rows, ground, (k) => k === keyOf(-20, 0))[1]!.line!;
+  const grade = maxGrade(ramp);
+  assert.ok(grade > 0.06);
+  const line = from([bridge, ramp]);
+  assert.deepEqual(line.slice(0, 3), [20, 0, 105.5]);
+  assert.ok(Math.abs(line.at(-1)! - (105.5 - 20 * grade)) < 1e-9);
+  // the same when it is drawn the other way
+  const back = from([bridge, row([20, 20, 104.3, 20, 0, 105.5], BRIDGE, { ramp: true })]);
+  assert.deepEqual([back[2], back.at(-1)], [line.at(-1), 105.5]);
+  // a longer one ends on the ground, not under it
+  const long = from([bridge, row([20, 0, 105.5, 20, 90, 100.5], BRIDGE, { ramp: true })]);
+  assert.equal(long.at(-1), 100);
+  assert.ok(long.every((h, i) => i % 3 !== 2 || h >= 100));
+});
+
+test('what goes on at the end of a bridge or a ramp', () => {
+  const ground: Ground = () => 100;
+  const ramp = { ramp: true };
+  const west = keyOf(-50, 0);
+  const kinds = (rows: Row[], goesOn = (k: string) => k === west, keep?: (r: Row) => boolean): string[] => {
+    const out = landEnds(rows, ground, goesOn, keep);
+    return rows.map((r) => out.find((o) => o.values === r.values || o.values.uuid === r.values.uuid)?.values.kunstbaute ?? 'gone');
+  };
+  const named = (uuid: string, line: number[], values: Record<string, string>, more = {}): Row => row(line, { ...BRIDGE, ...values, uuid }, more);
+  const deck = named('deck', [-50, 0, 105, 0, 0, 105], {});
+  // a pedestrian street on a bridge is a way for walkers
+  assert.deepEqual(kinds([deck, named('street', [0, 0, 105, 50, 0, 105], { objektart: '4m Strasse', kunstbaute: 'Steg' })]), ['Bruecke', 'Steg']);
+  // a footpath alone does not carry a ramp for cars on, but a bridge that ends at one stays
+  const path = named('path', [50, 0, 104, 60, 0, 104], { objektart: '2m Weg', kunstbaute: 'Steg' });
+  const side = named('side', [0, 0, 105, 50, 0, 104], {}, ramp);
+  assert.deepEqual(kinds([deck, side, path]), ['Bruecke', 'Keine', 'Steg']);
+  assert.equal(landEnds([deck, side, path], ground, (k) => k === west)[1]!.line!.at(-1), 104);
+  assert.deepEqual(kinds([deck, named('span', [0, 0, 105, 50, 0, 104], {}), path]), ['Bruecke', 'Bruecke', 'Steg']);
+  // a bridge that goes on from a Swiss one stays, one that starts at a Swiss road on the ground does not
+  assert.deepEqual(kinds([deck]), ['Bruecke']);
+  assert.deepEqual(kinds([named('low', [-50, 0, 100, 0, 0, 104], {})]), ['gone']);
+  // what another import has as well stays as it is
+  assert.deepEqual(kinds([deck], () => false), ['gone']);
+  assert.deepEqual(kinds([deck], () => false, (r) => r.values.uuid === 'deck'), ['Bruecke']);
 });
 
 test('a crossing at the last point of a road lowers that end, whichever way the line runs', () => {

@@ -21,6 +21,7 @@ import { Mesh } from '../house/mesh.ts';
 import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
+import { flareAt, flareStations, mostFlare } from './tunnel-lanes.ts';
 import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
 
 export interface RoadMeshOptions {
@@ -93,7 +94,7 @@ const TWIST_TOLERANCE = 0.01;
  */
 function stations(line: NetLine, s0: number, s1: number): number[] {
   const out = [s0];
-  const inner = [...line.cum, ...line.profile.s].filter((s) => s > s0 + 1e-6 && s < s1 - 1e-6).sort((a, b) => a - b);
+  const inner = [...line.cum, ...line.profile.s, ...flareStations(line)].filter((s) => s > s0 + 1e-6 && s < s1 - 1e-6).sort((a, b) => a - b);
   for (const s of inner) if (s - out[out.length - 1]! > 1e-3) out.push(s);
   if (s1 - out[out.length - 1]! > 1e-6) out.push(s1);
   else out[out.length - 1] = s1;
@@ -192,8 +193,9 @@ function ribbonSurface(net: RoadNetwork, line: NetLine, capSegments: number): Dr
   const [from, to] = [line.trim[0], line.length - line.trim[1]];
   for (const s of to - from < 0.01 ? [] : stations(line, from, to)) {
     const { c, off } = stationAt(line, s);
+    const wide = half + flareAt(line, s);
     const corner = (u: number): Corner => [c[0] + off[0] * u, c[1] + off[1] * u, surfaceAt(line, s, u)];
-    const next: [Corner, Corner] = [corner(half), corner(-half)];
+    const next: [Corner, Corner] = [corner(wide), corner(-wide)];
     if (prev) triangles.push([prev[0], prev[1], next[1]], [prev[0], next[1], next[0]]);
     prev = next;
   }
@@ -223,7 +225,7 @@ function patchSurface(net: RoadNetwork, node: NetNode, ring: NonNullable<NetNode
 
 /** Per bridge line (by its index), the drawn surfaces of the other roads around it, tunnels apart. */
 function drawnSurfaces(net: RoadNetwork, capSegments: number): (self: number) => DrawnSurface[] {
-  const boxes = net.lines.map((l) => boxOf(l.pts, 2 * l.ext));
+  const boxes = net.lines.map((l) => boxOf(l.pts, 2 * (l.ext + mostFlare(l))));
   const ribbons = new Map<number, DrawnSurface>();
   let patches: DrawnSurface[] | undefined;
   return (self) => {
@@ -310,11 +312,15 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
       for (const s of stations(line, s0, s1)) {
         const st = stationAt(line, s);
         const { h, b: bank } = profileAt(line.profile, s);
-        const l = [st.c[0] + st.off[0] * line.ext, st.c[1] + st.off[1] * line.ext] as P2;
-        const r = [st.c[0] - st.off[0] * line.ext, st.c[1] - st.off[1] * line.ext] as P2;
-        const hl = h + bank * line.ext;
-        const hr = h - bank * line.ext;
-        const next: [number, number] = [vertex(l, hl, line.ext, s, line.hw, code, colour), vertex(r, hr, -line.ext, s, line.hw, code, colour)];
+        // wider towards a tunnel
+        const flare = flareAt(line, s);
+        const hw = line.hw + flare;
+        const ext = line.ext + flare;
+        const l = [st.c[0] + st.off[0] * ext, st.c[1] + st.off[1] * ext] as P2;
+        const r = [st.c[0] - st.off[0] * ext, st.c[1] - st.off[1] * ext] as P2;
+        const hl = h + bank * ext;
+        const hr = h - bank * ext;
+        const next: [number, number] = [vertex(l, hl, ext, s, hw, code, colour), vertex(r, hr, -ext, s, hw, code, colour)];
         if (prev) {
           tri(prev[0], prev[1], next[1]);
           tri(prev[0], next[1], next[0]);
@@ -428,7 +434,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const o = own[k] ? line.joinOffset[k] : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];

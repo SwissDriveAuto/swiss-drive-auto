@@ -11,7 +11,7 @@ import type { SurveyCut } from '../swisstopo-download/manifest.ts';
 
 export const CUT_FORMAT = formatId('survey-cut');
 /** Raise it when the tables or what goes into them change: the blocks are then cut again. */
-export const CUT_VERSION = 5;
+export const CUT_VERSION = 7;
 export const CUT_COLLECTION = 'ch.geodienste.av.cut';
 /** How far a cut reaches over the edge of its block, m. */
 export const CUT_MARGIN = 100;
@@ -22,9 +22,8 @@ export type CoverKind = (typeof COVER_KINDS)[keyof typeof COVER_KINDS];
 
 /**
  * The classes that are measured. Motorways, expressways, ramps, access roads
- * and squares never are, nor are roundabouts and divided carriageways: their
- * line runs beside the middle of the ring, or along the inner edge of the
- * carriageway.
+ * and squares never are, nor are divided carriageways: their line runs along
+ * the inner edge of the carriageway. A roundabout has a rule of its own.
  */
 export const MEASURED_CLASSES: ReadonlySet<string> = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse']);
 

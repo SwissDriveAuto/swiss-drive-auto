@@ -10,7 +10,7 @@ import type { Tables } from './features.ts';
 import { MAX_GRADE } from './grades.ts';
 import { hasOldImportLines } from '../map/roads.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells } from './strip.ts';
+import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells, swissRoads } from './strip.ts';
 
 /** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
 const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
@@ -85,6 +85,8 @@ test('the joined file holds the Swiss side with its names and the open data outs
     const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
     // rectangles that overlap copy a feature once
     const { roads: written, ...stats } = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border, () => 1);
+    // the Swiss roads near the border, for the buildings that stand on it
+    assert.deepEqual(swissRoads(file, [rect, { ...rect, minE: 2608500 }], border).map((r) => [r.values.uuid, r.pass]), [['in', 'public']]);
     assert.equal(hasOldImportLines(file), false);
     assert.deepEqual(stats, { swiss: 1, open: 3, cut: 1, left: 1, joined: 1, doubles: 0, loose: 0 });
     assert.equal(written.length, 1);

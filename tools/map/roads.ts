@@ -108,7 +108,7 @@ export interface RoadLine {
   kind: string;
   surface: RoadSurface;
   width: number;
-  /** The width of its class, where `width` was measured in the cadastral survey; it still says the road's markings, surface and rank. */
+  /** The width of its class, where `width` was measured in the cadastral survey or is that of a tunnel with two lanes (tunnel-lanes.ts); it still says the road's markings, surface and rank. */
   classWidth?: number;
   /** How `width` was found, where it was measured. */
   widthSource?: WidthSource;
@@ -121,6 +121,10 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
+  /** One carriageway of a road with separated carriageways, or a one-way road. */
+  oneWay?: boolean;
+  /** In a tunnel: the room between the verge and the wall, m, where it is not TUBE_WALKWAY (tunnel-lanes.ts). */
+  walkway?: number;
   /** Part of a motorway or an expressway with surveyed heights: a carriageway, a ramp, an access road, a service area. */
   motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
@@ -208,12 +212,13 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const width = roadWidth(a);
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
-  // a roundabout on an expressway has its line in the middle of the ring
+  // (the ring of a roundabout is in the middle of its road when it gets here: road-rows.ts)
   const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
   if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
   if (tunnel) line.tunnel = true;
+  if ((tunnel || (a.kunstbaute && COVERED[a.kunstbaute])) && a.richtungsgetrennt === 'Wahr') line.oneWay = true;
   if (isSurveyedMotorway(a)) line.motorway = true;
   if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
@@ -270,12 +275,6 @@ export interface RoadsRead {
 export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'] as const;
 /** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel), and the id, which tells an imported road. */
 export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name', 'uuid'] as const;
-
-/** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
-export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
-  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths ? ['uuid'] : [])];
-  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional: !!opts.tunnels }), opts);
-}
 
 /**
  * How the OpenStreetMap import places its motorway lines, as the GeoPackage's

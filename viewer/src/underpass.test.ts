@@ -276,6 +276,33 @@ describe('levels over an underpass', () => {
     assert.ok(w.position.x > 14);
   });
 
+  it('carries the walker over the strip of lower ground between the openings of two bores', () => {
+    const s = setup(3.6, false, 0.45);
+    const half = s.sec.halfWidth + 0.3;
+    // the opening of each mouth in two, with 0.9 m of ground between them
+    const portals = s.portals.map((p) => ({ ...p, openings: p.openings.flatMap((b) => [-1, 1].map((side) => b.map((v, i) => (i === 0 ? (side * (half + 0.45)) / 2 : i === 5 ? (half - 0.45) / 2 : v)) as typeof b)) }));
+    s.tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
+    s.tunnels.update(0, 0);
+    assert.ok(!s.tunnels.hidesTerrain(0, s.terrain(0, 3), 3) && s.tunnels.hidesTerrain(1, s.terrain(1, 3), 3));
+    const w = s.walker();
+    w.teleport(-3, s.top, 3);
+    for (let i = 0; i < 120; i++) {
+      w.step(1 / 60, 0.05, 0);
+      assert.ok(Math.abs(w.position.y - s.top) < 0.05 && Math.abs(w.position.z - 3) < 0.05, `at x ${w.position.x.toFixed(1)} (y ${w.position.y.toFixed(2)})`);
+    }
+    assert.ok(w.position.x > 2.5);
+  });
+
+  it('carries the walker beside an opening whose deck is too near under the road', () => {
+    const s = setup(3.6);
+    // another mouth beside, with its deck just under the road: it says nothing about the road over the first one
+    const beside: TunnelPortal = { ...s.portals[0]!, x: 0.5, y: s.top - 0.5, openings: [[-3, 3, 0, -1, 6, 3.5, s.top - 0.5, 0, OPENING_BELOW, 5]] };
+    s.tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals: [beside, ...s.portals], lines: 2, length: 4 * HALF }]);
+    s.tunnels.update(0, 0);
+    const boxes = [-1, 0.2, 1, 2].map((x) => s.tunnels.collision().groundAt(x, 3, s.top + 0.3, 1.5));
+    assert.deepEqual(boxes, boxes.map(() => s.top));
+  });
+
   it('leaves the car on the deck where the hillside at the mouth is just above it', () => {
     const { roads } = setup(3.2);
     for (const bank of [0.3, 0.8, 1.5]) assert.equal(roads.groundAt(0, HALF - 1, DECK + 0.7, DECK + bank), DECK, `a bank of ${bank} m`);

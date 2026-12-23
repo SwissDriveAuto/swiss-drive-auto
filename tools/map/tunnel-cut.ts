@@ -9,8 +9,7 @@
  */
 import type { Mesh } from '../house/mesh.ts';
 import type { RoadNetwork } from './road-network.ts';
-import { profileAt } from './road-network.ts';
-import { tubeSection } from './tunnels.ts';
+import { profileAt, tubeOf } from './road-network.ts';
 
 /** How far the cut reaches beyond the tube: sideways and past a segment's ends, over the crown and under the deck, m. */
 const SIDE = 0.3;
@@ -34,7 +33,7 @@ export function tubeBoxes(net: RoadNetwork, origin: { e0: number; n0: number }):
   const out: TubeBox[] = [];
   for (const line of net.lines) {
     if (!line.tunnel) continue;
-    const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
+    const sec = tubeOf(line);
     const hw = sec.halfWidth + SIDE;
     for (let i = 0; i + 1 < line.pts.length; i++) {
       const [ea, na] = line.pts[i]!;
