@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Polygon, Rect } from '../lib/geometry.ts';
-import { builtShare, builtShareFrom, isStreet, PAVEMENT, pavementAreas } from './pavements.ts';
+import { builtShare, builtShareFrom, isStreet, partsOf, PAVEMENT, pavementAreas } from './pavements.ts';
 
 /** Fictional houses of 12 × 12 m every 40 m, 1 km around a corner of the grid. */
 const E = 2_600_000;
@@ -60,4 +60,12 @@ test('no pavement along a stretch that is left out, and none reaches into it', (
   const areas = pavementAreas([E, N, 0, E + 40, N, 0, E + 100, N, 0], 7, () => 1, { without: [[30, 60]] });
   const inside = areas.filter((p) => p[0]!.some(([e]) => e > E + 30.001 && e < E + 59.999) || (Math.min(...p[0]!.map(([e]) => e)) < E + 31 && Math.max(...p[0]!.map(([e]) => e)) > E + 59));
   assert.deepEqual([areas.length, inside.length], [2, 0]);
+});
+
+test('a line is cut at the ends of its stretches', () => {
+  const line = [E, N, 0, E + 40, N, 4, E + 100, N, 10];
+  const of = (stretches: [number, number][]) => partsOf(line, stretches).map(({ points, on }) => [on, ...points.map((v, i) => Math.round((v - [E, N, 0][i % 3]!) * 1000) / 1000)]);
+  assert.deepEqual(of([]), [[false, 0, 0, 0, 40, 0, 4, 100, 0, 10]]);
+  assert.deepEqual(of([[30, 60]]), [[false, 0, 0, 0, 30, 0, 3], [true, 30, 0, 3, 40, 0, 4, 60, 0, 6], [false, 60, 0, 6, 100, 0, 10]]);
+  assert.deepEqual(of([[0, 100]]), [[true, 0, 0, 0, 40, 0, 4, 100, 0, 10]]);
 });
