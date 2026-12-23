@@ -104,6 +104,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Uçuş hızı {kmh} km/h (koşma tuşuyla en fazla {max} km/h)',
   'game.hint.flying': 'Uçuyorsun: inip yürümek için {fly}, eve girmek için {first}…{last}',
   'game.hint.flyingNoHouse': 'Uçuyorsun: inip yürümek için {fly}',
+  'game.house.failed': 'Ev yüklenemedi. Oyun onsuz devam ediyor.',
   'game.hint.onFoot': 'Yaya: yürüyorsun (uçmak için {fly}, yeniden sürmek için {drive})',
   'game.crouch.on': 'Çömeliyorsun',
   'game.crouch.off': 'Ayaktasın',

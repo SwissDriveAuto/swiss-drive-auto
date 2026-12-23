@@ -106,6 +106,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Skrydžio greitis {kmh} km/h (su bėgimo klavišu iki {max} km/h)',
   'game.hint.flying': 'Skrendi: {fly} – nusileisti ir eiti, {first}…{last} – įeiti į namą',
   'game.hint.flyingNoHouse': 'Skrendi: {fly} – nusileisti ir eiti',
+  'game.house.failed': 'Nepavyko įkelti namo. Žaidimas tęsiasi be jo.',
   'game.hint.onFoot': 'Pėsčiomis: eini ({fly} – skristi, {drive} – vėl vairuoti)',
   'game.crouch.on': 'Tupi',
   'game.crouch.off': 'Stovi',

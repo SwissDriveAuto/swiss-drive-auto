@@ -106,6 +106,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Скорость полёта {kmh} km/h (с клавишей бега до {max} km/h)',
   'game.hint.flying': 'Полёт: {fly} — приземлиться и идти пешком, {first}…{last} — войти в дом',
   'game.hint.flyingNoHouse': 'Полёт: {fly} — приземлиться и идти пешком',
+  'game.house.failed': 'Не удалось загрузить дом. Игра продолжается без него.',
   'game.hint.onFoot': 'Пешком ({fly} — летать, {drive} — снова за руль)',
   'game.crouch.on': 'Присед',
   'game.crouch.off': 'Стоя',

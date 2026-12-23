@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createLocalStore, serveLocalObject } from './local.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 function setup() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'local-store-'));
+  const dir = testFolder('local-store-');
   const store = createLocalStore({ dir: path.join(dir, 'bucket'), secret: 'test-secret', urlPrefix: '/objects/' });
   return { dir, store };
 }

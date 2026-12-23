@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "units": "m",
-  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the stair, the stair hole and the roof were added by hand. All dimensions are invented.",
+  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the straight stair was replaced by one with a landing, and the roof was given exact heights. All dimensions are invented.",
   "defaults": {
     "wall": {
       "color": "#f4f1ea",
@@ -212,6 +212,12 @@
       "width": 1,
       "height": 2.1,
       "sill": 0,
+      "leaves": 1,
+      "hinge": "end",
+      "opensTo": "right",
+      "finish": {
+        "color": "#4f6b5a"
+      },
       "source": "Home.xml#g-front-door"
     },
     {
@@ -222,6 +228,9 @@
       "width": 0.9,
       "height": 2.05,
       "sill": 0,
+      "leaves": 1,
+      "hinge": "start",
+      "opensTo": "right",
       "source": "Home.xml#g-inner-door"
     },
     {
@@ -232,6 +241,8 @@
       "width": 1.5,
       "height": 1.3,
       "sill": 0.9,
+      "leaves": 2,
+      "opensTo": "right",
       "source": "Home.xml#g-window-south"
     },
     {
@@ -242,6 +253,7 @@
       "width": 1.5,
       "height": 1.3,
       "sill": 0.9,
+      "leaves": 2,
       "source": "Home.xml#g-window-north"
     },
     {
@@ -339,6 +351,102 @@
       ],
       "name": "Living room",
       "source": "Home.xml#g-living"
+    },
+    {
+      "id": "L0-r2",
+      "level": "L0",
+      "outline": [
+        [
+          5.06,
+          0.15
+        ],
+        [
+          7.85,
+          0.15
+        ],
+        [
+          7.85,
+          5.85
+        ],
+        [
+          5.06,
+          5.85
+        ]
+      ],
+      "name": "Entrance hall",
+      "source": "Home.xml#g-hall"
+    },
+    {
+      "id": "L1-r1",
+      "level": "L1",
+      "outline": [
+        [
+          0.15,
+          0.15
+        ],
+        [
+          4.94,
+          0.15
+        ],
+        [
+          4.94,
+          2.95
+        ],
+        [
+          0.15,
+          2.95
+        ]
+      ],
+      "name": "Bedroom",
+      "source": "Home.xml#u-bedroom"
+    },
+    {
+      "id": "L1-r2",
+      "level": "L1",
+      "outline": [
+        [
+          0.15,
+          3.05
+        ],
+        [
+          4.94,
+          3.05
+        ],
+        [
+          4.94,
+          5.85
+        ],
+        [
+          0.15,
+          5.85
+        ]
+      ],
+      "name": "Study",
+      "source": "Home.xml#u-study"
+    },
+    {
+      "id": "L1-r3",
+      "level": "L1",
+      "outline": [
+        [
+          5.06,
+          0.15
+        ],
+        [
+          7.85,
+          0.15
+        ],
+        [
+          7.85,
+          5.85
+        ],
+        [
+          5.06,
+          5.85
+        ]
+      ],
+      "name": "Landing",
+      "source": "Home.xml#u-landing"
     }
   ],
   "slabs": [

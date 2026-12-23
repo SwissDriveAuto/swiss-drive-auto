@@ -98,6 +98,7 @@ A world package built with the `map` layer (`tools/map/README.md`) has a full-sc
 Below the frame-rate box (or in its place when it is hidden) a small panel can show where you are. Both lines are switched on and off on the settings page (General → Display) and remembered with the settings; both actions can also be given a key there (none by default).
 
 - **Location line** (on by default; world packages built with the `address` layer, see `tools/map/README.md`): on a street, the street with the nearest house number on that street within 80 m and its postcode and locality ("Street Name 37, 9999 Town"); on a street with no house of its own near, the street and the settlement (or its municipality); on a motorway, expressway or ramp its signed numbers ("A2 · E35") and the exit or junction within 600 m ("exit 49 Name"); on a numbered main road without a street name "Road 13"; elsewhere the nearest address within 50 m, else the settlement you are in, else nothing; more than 60 m above the ground (flying) only the settlement. You are on a road within 20 m of its centreline; the road you are on is kept while another is at most 4 m nearer, so the line does not jump between two streets at a corner. The map's side panel shows the same line. World packages without the layer show no line.
+- **Room name** (with the location line on): on foot inside the house, the line starts with the name of the room in `plan.json` you are in ("Living room · …"), also without a map. The name is shown as written there, in every language. It stays in a doorway, up to 0.4 m outside the room, and of rooms that lie in each other the smallest counts (`src/rooms.ts`). It is shown on the desktop panel only, not on the map and not in VR; a house package without named rooms shows nothing.
 - **Coordinates** (off by default): WGS84 latitude and longitude (5 decimals, from swisstopo's approximate formulas, about 1 m), LV95 east and north and the height above sea level (LN02) of your feet, or of the car while driving. Works in every world package.
 - **Cost:** the address tiles (1 km, 10–40 kB each) load around you as needed, at most 36 kept; a lookup reads only the tiles within 600 m, four times a second, and takes about 0.2 ms on the densest tiles of the 40 × 40 km package (decoding a tile about 1.5 ms). A new line is shown only when two lookups in a row agree (so it changes at most twice a second). Measured with the line on and off while walking on the map: 60 fps both ways.
 - Desktop only: the VR panel shows the frame-rate box and messages as before.
@@ -328,9 +329,18 @@ The road meshes carry road coordinates (see `tools/map/README.md`) and are drawn
 
 **Edit map**, to the right of the map's search, is the menu of the tools that change the map (`MapTool` in `src/map-screen.ts`; an overlay gives its entries with `mapTools`). It is off while a race is edited or driven. Its first entry is Road styles.
 
-Open Road styles there and click two road points. The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
+**One click shows a road, two clicks select a stretch.** There is no mode to choose. Each click on a road shows its box; the first click is also the first point of a new style. The second click selects the stretch between the two points and opens the choice of the style. The third click starts again with a first point. When no way joins the two points, the second one becomes the first point, so you can click one road after another to look at them. × or Escape closes the box or drops the preview, the next Escape closes the tool, and the next one the map.
 
-Cantonal, village, worn rural, country and two or three lane motorway presets set initial markings and surface. Change either independently. Choose fresh or worn asphalt, compacted dirt, gravel, rounded cobbles, straight or fan setts, or slabs. Close the map to inspect the preview while driving. Reopen it to apply, reset the selected span to map style or cancel. Apply, reset, undo and redo save the layer. Undo history lasts for the visit.
+- **The box of a road** (`src/road-facts.ts`) shows the name, the type, a bridge or a tunnel, and one-way traffic at once, from the route graph. The width, the painted lanes, the surface and the source come from the road line, whose tile is loaded first when it is far away. The box leaves out what the map does not say:
+  - The type is the class of the data. For swissTLM3D a class is a range of widths: "Main road" is an 8 m or 10 m road, "Road" a 6 m, "Street" a 4 m and "Narrow road" a 3 m road.
+  - The width says if it comes from the cadastral survey, from OpenStreetMap or from the class. The lanes and these two sources need a map whose roads were built with this version or later ([tools/map/README.md](../tools/map/README.md)); lanes also need `--osm`.
+  - One-way is shown for separated carriageways and roundabouts, the only ones that swissTLM3D marks. The box never says that a road has two ways.
+  - The source is missing in an older package that joins the data of two countries.
+- **Your changes:** a click on a road with your style marks the whole change. The icons in the box edit it or reset it to the map style. Edit changes the layout, the surface or the markings of the whole change; its place stays. Without a clicked road the panel lists your changes, the newest first, with the icons Show on map, Edit and Reset.
+
+The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
+
+Cantonal, village, worn rural, country and two or three lane motorway presets set initial markings and surface. Change either independently. Choose fresh or worn asphalt, compacted dirt, gravel, rounded cobbles, straight or fan setts, or slabs. Close the map to inspect the preview while driving. Reopen it to apply, to reset the selected stretch to the map style, or to drop the preview with ×. Apply, reset, undo and redo save the layer. Undo history lasts for the visit.
 
 The local viewer saves the styles in the user folder, collection `roads`, one document per map: `roads/lv95.json` for all Swiss maps (a place has the same coordinates in each, also in a test map), `roads/local-<latitude>-<longitude>.json` for a map with a projection of its own. Other hosts opt in and can supply read-only storage (see [`ENGINE.md`](ENGINE.md)). The format (`src/road-changes.ts`) is `{ format: "yourmap-roads", version: 2, id, revision, replaces?, copied: [], changes: [{ id, kind: "style", layout, surface, paint, parts: [{ line: [[east, north, height], …], cls, flags, against?, phase }] }] }`:
 
@@ -487,6 +497,25 @@ Press **P** (desktop) or right **A** (VR) to record 30 s. The summary — averag
 
 From the console: `await vt.measure(30000)` returns the same summary; `vt.stats()` gives the current values.
 
+## Browser tests
+
+`npm run test:browser` plays the game in a real browser (Chromium, without a window) and tests what a script can decide: the keys, walking and driving, the map, the settings, making and driving races, road styles, the languages and the panels. What a person must see, hear or feel is not part of it. It needs its browser once; `npm install` does not download it:
+
+```sh
+npx playwright install --only-shell chromium   # once, and after an update of @playwright/test
+npm run test:browser                           # all tests
+npm run test:browser -- race                   # the files with "race" in their name
+npm run test:browser -- -g "teleport"          # the tests with "teleport" in their title
+```
+
+On a new Linux computer the browser may need libraries of the system: `npx playwright install-deps chromium`.
+
+- **The map** is made by the code (`viewer/browser-tests/make-map.ts`) with the real map build: 2 × 2 km, nothing real, with a ring road, a street with houses, a bridge, a tunnel, a forest and a lake. No download, and nothing under `data/` is read or written. The map, the built viewer and the user folders are in a temporary folder that goes away at the end.
+- **At the same time:** half of the processors, at most four tests; each worker has its own server and its own user folder, empty at the start of each test. `BROWSER_TEST_WORKERS=2` sets the number, `BROWSER_TEST_PORT` the first port (5400).
+- **Graphics:** the graphics card, or software drawing on a Linux computer without one. `BROWSER_TEST_GPU=0` always draws in software; that is much slower.
+- **When a test fails**, the message says what did not happen. The picture of the moment and a trace are in `viewer/browser-tests/results/`; the output has the command that opens the trace. An error in the console, an error that nobody caught and a failed request fail a test too.
+- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
+
 ## How it works
 
 ### Architecture: engine and local app
@@ -500,7 +529,7 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 
 ### Modules
 
-- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
+- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files; `src/house-package.ts` reads and checks a package from URLs a host gives (`house: { resolve }`, [ENGINE.md](ENGINE.md)).
 - `src/scenery.ts` is what the viewer needs from a world package; `src/tiles.ts` chooses the world tiles to draw, load and unload (pure, tested); `src/world-package.ts` streams them (loads, uploads, visibility, disposal, collision, house cut).
 - `src/house-placer.ts` is the tool that places the house by hand; `src/house-place.ts` is the saved place, its steps and its undo history (pure, tested).
 - `src/terrain-cut.ts` cuts the terrain under the house out of the ground material; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
