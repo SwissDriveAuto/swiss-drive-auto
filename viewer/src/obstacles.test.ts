@@ -6,7 +6,7 @@ import { DEFAULT_OPTIONS } from './settings.ts';
 const kinds = Object.keys(OBSTACLES) as ObstacleKind[];
 const stands = { share: 1, solid: true };
 /** Free drive settings with nothing in the way. */
-const clear = { parkedCars: 2, guardrails: false };
+const clear = { parkedCars: 2, guardrails: false, night: false };
 
 test('by default every kind stands in a free drive', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
@@ -28,5 +28,13 @@ test('races do not follow the settings of the free drive; the rails of a bridge 
     assert.deepEqual(obstacleRules(mode, clear).bridgeRails, stands);
   }
   for (const k of kinds) assert.deepEqual(obstacleRules('realistic', clear)[k], stands, k);
+  // the night changes what is drawn in an arcade race, never what is solid; elsewhere nothing
+  assert.deepEqual(obstacleRules('arcade', { ...clear, night: true }).streetLamps, { share: 1, solid: false }, 'lit, and driven through');
+  for (const mode of ['free', 'arcade', 'realistic'] as const)
+    for (const k of kinds) {
+      const [day, night] = [obstacleRules(mode, clear)[k], obstacleRules(mode, { ...clear, night: true })[k]];
+      if (mode === 'arcade' && k === 'streetLamps') assert.equal(night.solid, day.solid);
+      else assert.deepEqual(night, day, `${mode} ${k}`);
+    }
   for (const k of kinds) if (k !== 'bridgeRails') assert.deepEqual(obstacleRules('arcade', DEFAULT_OPTIONS)[k], { share: 0, solid: false }, k);
 });

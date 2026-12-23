@@ -85,6 +85,8 @@ import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { Grass, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
+import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
+import { townLightsOn, windowSpill } from './town-lights.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
@@ -246,7 +248,7 @@ export function checkWorld(manifest: unknown): WorldManifest {
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
   if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('world: no root terrain tile is built yet');
-  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
+  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files, m.objects?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
   return m;
 }
 
@@ -267,6 +269,9 @@ const DRIVE_LINES_REACH = 100;
 /** In a realistic race, so must the land cover within this (it places the parked cars and lamps), m; it is loaded from farther. */
 const DRIVE_COVER_REACH = 100;
 const COVER_LOAD_REACH = 400;
+
+/** Whether two boxes come within `reach` m of each other in plan. */
+const boxesMeet = (a: Box3Like, b: Box3Like, reach: number): boolean => a.minX - reach <= b.maxX && a.maxX + reach >= b.minX && a.minZ - reach <= b.maxZ && a.maxZ + reach >= b.minZ;
 
 interface Item {
   key: string;
@@ -291,6 +296,10 @@ interface Item {
   count?: number;
   /** Buildings: whether the walls carry facade attributes (tiles built since v0.17). */
   facades?: boolean;
+  /** Buildings: what their windows light on the ground at night, once worked out. */
+  spill?: TileSpill;
+  /** Terrain came in near it since: to be worked out again (until then the light stays as it is). */
+  spillStale?: boolean;
   /** Far: the hide mask uniform. */
   hide?: { value: number[] };
   lines?: RoadLinesFile;
@@ -566,6 +575,8 @@ export class WorldStreamer implements Scenery {
   private season: TreeSeason = 'summer';
   private readonly street: StreetLife;
   private readonly streetSource: StreetSource;
+  private readonly lights: StreetLights;
+  private spills: TileSpill[] = [];
   private readonly grass: Grass;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
@@ -602,6 +613,7 @@ export class WorldStreamer implements Scenery {
     // (bound to the shared amount here: with the facades shown, no tile brings this material to `Graphics`)
     opts.graphics.snowOn(this.roofMat, { rims: true });
     // (and to the edge fade and the night's lights, as `adoptBuildings` does for what a tile shows)
+    townLightsOn(this.wallMat);
     for (const m of [this.wallMat, this.roofMat]) {
       opts.graphics.fadeAtEdge(m);
       m.shadowSide = BackSide;
@@ -636,8 +648,10 @@ export class WorldStreamer implements Scenery {
     // the trunks of the trees drawn near the player: a collision part over the whole area
     const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.plantsTrees);
     opts.world.add({ name: 'trees', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => trunks });
-    this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat));
+    this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat), opts.graphics.night.vtStreetLight);
     this.root.add(this.street.root);
+    this.lights = new StreetLights(opts.graphics.night);
+    this.root.add(this.lights.mesh);
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), version: () => this.loadVersion + this.linesVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
@@ -875,6 +889,32 @@ export class WorldStreamer implements Scenery {
     }
   }
 
+  /** The street lamps give light: by night, where they can stand. */
+  private get lampsShine(): boolean {
+    return this.opts.graphics.dark && this.obstaclesStand;
+  }
+
+  /** What the windows near the camera light on the ground (the facades have some), worked out for one more building tile per frame; the same array while nothing changed. */
+  private spillsNear(): readonly TileSpill[] {
+    const out: TileSpill[] = [];
+    let busy = false;
+    if (this.buildingStyle === 'facades')
+      for (const it of this.items.values()) {
+        const g = it.walls?.geometry;
+        if (it.kind !== 'buildings' || it.state !== 'ready' || !it.facades || !g?.index || boxDistanceXz(it.box, this.camPos.x, this.camPos.z) > SPILL_REACH) continue;
+        if ((!it.spill || it.spillStale) && !busy) {
+          busy = true;
+          it.spillStale = false;
+          const spill = windowSpill(g.getAttribute('position').array, g.getAttribute('vtFacade').array, g.getAttribute('vtFacadeShape').array, g.index.array, this.terrainHeightAt);
+          // (the same light: the same object, so nothing is painted again)
+          if (!it.spill || it.spill.spill.length !== spill.length || it.spill.spill.some((v, i) => v !== spill[i])) it.spill = { spill };
+        }
+        if (it.spill) out.push(it.spill);
+      }
+    if (out.length !== this.spills.length || out.some((s, i) => s !== this.spills[i])) this.spills = out;
+    return this.spills;
+  }
+
   /** Whether any loaded building tile has facades (none: the package was built before v0.17). */
   get facadeTiles(): number {
     let n = 0;
@@ -919,6 +959,7 @@ export class WorldStreamer implements Scenery {
   setObstacles(rules: ObstacleRules, awaited = false): void {
     this.obstaclesAwaited = awaited;
     this.street.setRules(rules);
+    this.lights.setShare(rules.streetLamps.share);
     this.network.railsSolid = rules.bridgeRails.solid;
   }
 
@@ -1087,6 +1128,7 @@ export class WorldStreamer implements Scenery {
       } else count++;
     });
     it.removed = removed;
+    delete it.spill;
     it.count = count;
     // collision per group of about 250 m, built on first use
     for (let k = 0; this.opts.world.remove(`buildings/${it.id}/${k}`); k++);
@@ -1393,6 +1435,12 @@ export class WorldStreamer implements Scenery {
         // back in the imagery look: tiles loaded without their image are loaded again with it
         if (this.look !== 'game' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
+      // by night, what says where the lamps stand as far as they shine (most of it is there for the trees)
+      if (this.lampsShine)
+        for (const n of this.coverNear(p.x, p.z, LIGHT_REACH[this.opts.quality()])) {
+          const priority = boxDistanceXz(n.box, p.x, p.z) + 200;
+          if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
+        }
       // what a realistic race's vehicle waits for (drivableAt), whatever level of the terrain is drawn
       if (this.obstaclesAwaited && this.obstaclesStand)
         for (const n of this.coverNear(focus.x, focus.z, COVER_LOAD_REACH)) {
@@ -1473,6 +1521,10 @@ export class WorldStreamer implements Scenery {
     }
     if (this.opts.graphics.snowLies) this.rimRoofs();
     if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
+    if (this.lampsShine) {
+      this.lights.setSpills(this.spillsNear());
+      this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
+    } else this.lights.off();
     if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
@@ -1695,7 +1747,11 @@ export class WorldStreamer implements Scenery {
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
-    if (it.kind === 'terrain') this.pendingRoots.delete(it.id);
+    if (it.kind === 'terrain') {
+      this.pendingRoots.delete(it.id);
+      // which walls stand on the ground: the houses' walls can reach over the edge of their tile
+      for (const b of this.items.values()) if (b.spill && boxesMeet(b.box, it.box, 100)) b.spillStale = true;
+    }
     if (it.kind === 'ground' || it.kind === 'imagery') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;
@@ -1977,6 +2033,7 @@ export class WorldStreamer implements Scenery {
     this.trees.dispose();
     this.cards.dispose();
     this.street.dispose();
+    this.lights.dispose();
     this.grass.dispose();
     this.tunnels?.dispose();
     this.groundLook?.detailA.dispose();
@@ -2209,6 +2266,7 @@ function farMaterial(hide: { value: number[] }, look: { value: number }): MeshLa
   };
   m.customProgramCacheKey = () => 'vt-far-boxes';
   snowOn(m);
+  townLightsOn(m);
   return m;
 }
 

@@ -7,10 +7,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { formatId } from '../lib/format-id.ts';
 import type { Rect } from '../lib/geometry.ts';
+import type { SurveyCut } from '../swisstopo-download/manifest.ts';
 
 export const CUT_FORMAT = formatId('survey-cut');
 /** Raise it when the tables or what goes into them change: the blocks are then cut again. */
-export const CUT_VERSION = 1;
+export const CUT_VERSION = 4;
 export const CUT_COLLECTION = 'ch.geodienste.av.cut';
 /** How far a cut reaches over the edge of its block, m. */
 export const CUT_MARGIN = 100;
@@ -18,6 +19,44 @@ export const CUT_MARGIN = 100;
 /** The kinds of the table `cover`, in the order of its rows, by the class of the survey. */
 export const COVER_KINDS = { Strasse_Weg: 'road', Trottoir: 'pavement', Verkehrsinsel: 'island', uebrige_befestigte: 'paved', Reben: 'vineyard' } as const;
 export type CoverKind = (typeof COVER_KINDS)[keyof typeof COVER_KINDS];
+
+/**
+ * The classes that are measured. Motorways, expressways, ramps, access roads
+ * and squares never are, nor are roundabouts and divided carriageways: their
+ * line runs beside the middle of the ring, or along the inner edge of the
+ * carriageway.
+ */
+export const MEASURED_CLASSES: ReadonlySet<string> = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse']);
+
+/** How a width was found: measured, at the lower or upper limit of its class, that of the roads at the ends of a bridge or a tunnel, or that of the roads beside a short piece. */
+export type WidthSource = 'measured' | 'least' | 'most' | 'structure' | 'between';
+
+/** A row of the table `road_width`: the width of a swissTLM3D line, measured in the survey (widths.ts). */
+export interface RoadWidth {
+  /** The swissTLM3D line. */
+  uuid: string;
+  width: number;
+  /** Share of the stations that were valid. */
+  share: number;
+  source: WidthSource;
+}
+
+/** A cut on disk and what the manifest says about it: what a build with the survey gets. */
+export interface CutFile {
+  file: string;
+  cut: SurveyCut;
+}
+
+/** The measured widths of a cut, by the `uuid` of their lines. */
+export function readRoadWidths(file: string): Map<string, RoadWidth> {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT uuid, width, share, source FROM road_width').all() as unknown as RoadWidth[];
+    return new Map(rows.map((r) => [r.uuid, { ...r }]));
+  } finally {
+    db.close();
+  }
+}
 
 /**
  * Where the survey has data: one bit per cell of `cell` metres, set when the

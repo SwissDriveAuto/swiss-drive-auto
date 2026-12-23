@@ -4,11 +4,15 @@
  * and the incremental rebuild.
  */
 import assert from 'node:assert/strict';
-import { readFile, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { readSwisstopoFiles } from '../sources.ts';
+import { writeCut } from '../../survey/cut.ts';
+import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../../survey/format.ts';
+import { readWidthStats } from '../road-report.ts';
+import { fingerprint, readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, roadHeightsKey, terrainKey, type WorldBuildOptions } from './build.ts';
@@ -335,6 +339,67 @@ describe('world build', () => {
     // a package without road tiles gets none
     const bare = await buildWorld({ ...o, out: path.join(fx.dataDir, 'world-terrain-only'), layers: ['terrain'], dryRun: true });
     assert.equal(bare.preview!['roads-tile'], undefined);
+  });
+
+  it('draws the roads and the ground with the widths of a survey cut, and without it as before', async () => {
+    const dir = path.join(fx.dataDir, 'world-widths');
+    const o: WorldBuildOptions = { ...opts, out: dir, layers: ['terrain', 'roads', 'ground'] };
+    const file = path.join(fx.dataDir, 'cut.gpkg');
+    const rows: RoadWidth[] = [{ uuid: '{ROAD 1}', width: 6.4, share: 0.9, source: 'measured' }];
+    writeCut(file, { features: { cover: [], wall_area: [], wall_line: [] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows, roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] });
+    assert.deepEqual([...readRoadWidths(file).values()], rows);
+    const cut = { version: CUT_VERSION, cantons: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02', sha256: 's', terms: 't' })), tables: { road_width: 'sum' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] } };
+    const contents = async () => {
+      const names = (await readdir(dir, { recursive: true })).filter((f) => /^(roads|ground|terrain)\//.test(f) && /\.\w+$/.test(f)).sort();
+      return new Map(await Promise.all(names.map(async (f) => [f, createHash('sha256').update(await readFile(path.join(dir, f))).digest('hex')] as const)));
+    };
+    const linesOf = async () => {
+      const files = (await readdir(path.join(dir, 'roads', 'lines'))).map((f) => path.join(dir, 'roads', 'lines', f));
+      return (await Promise.all(files.map(async (f) => (JSON.parse(await readFile(f, 'utf8')) as { lines: { kind: string; width: number; classWidth?: number }[] }).lines))).flat();
+    };
+    const plain = await buildWorld(o);
+    const before = await contents();
+    assert.equal(plain.manifest.survey, undefined);
+
+    const wide = await buildWorld({ ...o, survey: { file, cut } });
+    assert.deepEqual(wide.run.failed, []);
+    assert.ok((await linesOf()).some((l) => l.kind === '4m Strasse' && l.width === 6.4 && l.classWidth === 5));
+    const roadsId = (m: WorldManifest) => m.raceBuild![0]!.groups.roads;
+    assert.notEqual(roadsId(wide.manifest), roadsId(plain.manifest), 'a run on it is on another build');
+    const after = await contents();
+    const changed = [...after].filter(([f, sum]) => before.get(f) !== sum).map(([f]) => f.split('/')[0]!);
+    for (const layer of ['roads', 'ground']) assert.ok(changed.includes(layer), `the ${layer} follow the width`);
+    assert.deepEqual(wide.manifest.survey, { roads: [{ canton: 'XX', date: '2026-12-02' }], ground: [{ canton: 'XX', date: '2026-12-02' }] }, 'only the canton that gave a width');
+    assert.match(wide.manifest.attribution, /XX/);
+    const stats = readWidthStats(dir)!.find((s) => s.kind === '4m Strasse')!;
+    assert.deepEqual([stats.width, stats.limit, stats.change], [5, 0, [1.4, 1.4, 1.4, 1.4, 1.4]]);
+    assert.ok(stats.measured > 590 && stats.measured < 610);
+    assert.equal((await buildWorld({ ...o, survey: { file, cut } })).run.built, 0);
+
+    // the same widths from a newer extract: nothing to build, but the source is the new one
+    const newer = { ...cut, cantons: cut.cantons.map((x) => ({ ...x, date: '2027-01-08' })) };
+    const recut = await buildWorld({ ...o, survey: { file, cut: newer } });
+    assert.equal(recut.run.built, 0);
+    assert.deepEqual(recut.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }], ground: [{ canton: 'XX', date: '2027-01-08' }] });
+
+    // the terrain alone, without the survey: the road tiles are built with it (their tunnels fit its openings), so only the ground still has the widths
+    const terrain = await buildWorld({ ...o, layers: ['terrain'] });
+    assert.ok(!(await linesOf()).some((l) => l.width === 6.4));
+    assert.deepEqual(terrain.manifest.survey, { ground: recut.manifest.survey!.ground });
+    assert.match(terrain.manifest.attribution, /XX/);
+    // the roads and the ground alone: then the terrain still has them
+    await buildWorld({ ...o, survey: { file, cut: newer } });
+    const roadsOnly = await buildWorld({ ...o, layers: ['roads', 'ground'] });
+    assert.deepEqual(roadsOnly.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }] }, 'the terrain');
+
+    const again = await buildWorld(o);
+    assert.deepEqual(await contents(), before);
+    assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);
+    assert.equal(again.manifest.survey, undefined);
+    assert.equal(again.manifest.attribution, plain.manifest.attribution);
+
+    await assert.rejects(buildWorld({ ...o, survey: { file, cut: { ...cut, version: 1 } } }), /another version.*survey-cut/);
+    await assert.rejects(buildWorld({ ...o, survey: { file, cut: { ...cut, widths: { roads: 'other', cantons: [] } } } }), /another swissTLM3D release.*survey-cut/);
   });
 
   it('builds only a sub-area and only some levels when asked', async () => {

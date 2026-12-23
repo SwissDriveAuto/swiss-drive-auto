@@ -145,11 +145,17 @@ export class Driving {
     return true;
   }
 
+  /** Switches the rear lights of both vehicles on for the night. */
+  set night(on: boolean) {
+    this.model.tail.set({ night: on });
+    this.bikeModel.tail.set({ night: on });
+  }
+
   /** The vehicle in use as its headlights need it (left standing, it keeps the speed it had: the light is that of a parked one). */
   headlights(): HeadlightPose {
     const v = this.vehicle;
     const { x, y, z } = v.position;
-    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: this.active ? v.speed : 0 };
+    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: this.active ? v.speed : 0, braking: this.active && v.braking };
   }
 
   private showModels(): void {
