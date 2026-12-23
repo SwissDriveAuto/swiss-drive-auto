@@ -10,6 +10,7 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { tunnelPortals } from '../../tools/map/tunnel-portals.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
+import { joinTubes } from './tunnel-joints.ts';
 import { tubeGeometry } from './tunnel-mesh.ts';
 import { checkTunnels, MAX_BOXES, Tunnels } from './tunnels.ts';
 import type { VehicleInput } from './vehicle.ts';
@@ -99,7 +100,7 @@ describe('road tunnels in the viewer', () => {
 
   it('builds the tube with its inside facing in', () => {
     const { file } = setup();
-    const g = tubeGeometry(file.lines)!;
+    const g = tubeGeometry(joinTubes(file.lines))!;
     assert.ok(g, 'a tube');
     const pos = g.getAttribute('position');
     const idx = g.getIndex()!;
@@ -118,13 +119,13 @@ describe('road tunnels in the viewer', () => {
       walls++;
     }
     assert.ok(walls > 4);
-    assert.equal(tubeGeometry(file.lines.filter((l) => !l.tunnel)), undefined, 'no tube without tunnels');
+    assert.equal(tubeGeometry(joinTubes(file.lines.filter((l) => !l.tunnel))), undefined, 'no tube without tunnels');
   });
 
   it('draws two tunnel lines in one bore as one tube, without the walls between them', () => {
     // two eastbound carriageways 3 m apart at 500 m, each 7 m wide (the walls 4.5 m and more from each centreline)
     const line = (z: number): RoadCentreline => ({ kind: 'Autobahn', surface: 'paved', width: 7, carried: false, tunnel: {}, points: [0, 500, z, 100, 500, z], profile: [0, 500, 0, 100, 500, 0], shoulder: 0 });
-    const both = tubeGeometry([line(0), line(-3)])!;
+    const both = tubeGeometry(joinTubes([line(0), line(-3)]))!;
     const hw = tubeSection(7, 0).halfWidth;
     const pos = both.getAttribute('position');
     const idx = both.getIndex()!;
@@ -161,16 +162,16 @@ describe('road tunnels in the viewer', () => {
       return n;
     };
     // the collar encloses the first 8 m
-    const covered = (x: number) => x < 8;
-    assert.ok(wallsUpTo(tubeGeometry([line]), 6.5) > 0, 'drawn without a mouth');
-    assert.equal(wallsUpTo(tubeGeometry([line], (x) => covered(x)), 6.5), 0, 'not drawn inside the collar');
-    assert.ok(wallsUpTo(tubeGeometry([line], (x) => covered(x)), 30) > 0, 'drawn beyond it');
+    const covered = (x: number): [number, number] | undefined => (x < 8 ? [490, 520] : undefined);
+    assert.ok(wallsUpTo(tubeGeometry(joinTubes([line])), 6.5) > 0, 'drawn without a mouth');
+    assert.equal(wallsUpTo(tubeGeometry(joinTubes([line]), [covered]), 6.5), 0, 'not drawn inside the collar');
+    assert.ok(wallsUpTo(tubeGeometry(joinTubes([line]), [covered]), 30) > 0, 'drawn beyond it');
   });
 
   it('keeps the walls of a long segment whose two ends lie inside other tubes', () => {
     // a 4 m tube from x = 0 to 30 with a wider tube ending at each end: its end stations are inside them, its middle is not
     const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });
-    const g = tubeGeometry([line(4, 0, 30), line(8, -10, 0), line(8, 30, 40)])!;
+    const g = tubeGeometry(joinTubes([line(4, 0, 30), line(8, -10, 0), line(8, 30, 40)]))!;
     const hw = tubeSection(4, 0).halfWidth;
     const pos = g.getAttribute('position');
     const idx = g.getIndex()!;
@@ -189,12 +190,12 @@ describe('road tunnels in the viewer', () => {
   it('closes the step where a wide tube ends against a narrow one, facing in', () => {
     // a 7 m tube east to x = 100, where a 3 m tube continues: the ring of quads between them is drawn in the plane x = 100, and faces into the wide tube
     const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });
-    const joined = tubeGeometry([line(7, 0, 100), line(3, 100, 200)])!;
-    const alone = tubeGeometry([line(7, 0, 100)])!;
+    const joined = tubeGeometry(joinTubes([line(7, 0, 100), line(3, 100, 200)]))!;
+    const alone = tubeGeometry(joinTubes([line(7, 0, 100)]))!;
     assert.ok(joined.getIndex()!.count > alone.getIndex()!.count + 3 * 2 * 10, 'the joint adds quads');
     // an equal tube there adds none
-    const same = tubeGeometry([line(7, 0, 100), line(7, 100, 200)])!;
-    const sameAlone = tubeGeometry([line(7, 0, 100)])!.getIndex()!.count + tubeGeometry([line(7, 100, 200)])!.getIndex()!.count;
+    const same = tubeGeometry(joinTubes([line(7, 0, 100), line(7, 100, 200)]))!;
+    const sameAlone = tubeGeometry(joinTubes([line(7, 0, 100)]))!.getIndex()!.count + tubeGeometry(joinTubes([line(7, 100, 200)]))!.getIndex()!.count;
     assert.equal(same.getIndex()!.count, sameAlone);
     // every joint triangle faces into the wide tube
     const pos = joined.getAttribute('position');

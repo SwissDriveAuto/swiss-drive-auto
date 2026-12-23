@@ -1,0 +1,365 @@
+/**
+ * The bores of the road tunnels as one space. Each tube, and each mouth's
+ * collar, is a closed volume; where several meet (a node with three tubes, a
+ * wide tube that goes on as a narrow one, two carriageways in one mouth) the
+ * open space is the union of them:
+ *
+ * - what of one volume's walls lies inside another is not there (`Cover`);
+ * - a tube's end at such a node is closed only where no other tube goes on
+ *   behind it (`endWalls`), never across another tube's bore;
+ * - where tubes meet at an angle without a mitre, their ends reach a little
+ *   past the node (`joinTubes`), so the outside of the bend is open too.
+ *
+ * The mesh (tunnel-mesh.ts), the collision (tunnels.ts) and the deck under
+ * the wheels (roadnet.ts) all use this, so what is drawn is what stops.
+ */
+import { COLLAR_IN, collarOf, portalLocal, portalSection, roofAt, tubeSection, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
+import type { Extent } from './roadnet.ts';
+
+/** A point of a tube's line: its deck, the offset to its left (longer than 1 where the ends are mitred) and the distance along the line. */
+export interface Station {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  s: number;
+}
+
+/** The floor lies this far under the deck (the road is drawn on it), m. */
+export const FLOOR = 0.05;
+
+/** The heights (from the deck to the roof) that a volume holds over a point in plan, or undefined beside it. */
+export type Cover = (x: number, z: number) => readonly [number, number] | undefined;
+
+export interface Tube {
+  /** Its line's index in the file. */
+  line: number;
+  sec: TubeSection;
+  /** Its stations, with one past the node at each end that is lengthened. */
+  stations: Station[];
+  /** How far its start and its end are lengthened past the node, m. */
+  past: [number, number];
+  /** Whether another tube, and no open road, meets it at its start and at its end. */
+  joint: [boolean, boolean];
+  /** Its volume; it goes on a little past the ends where no other tube meets it (a mouth, the next road tile). */
+  cover: Cover;
+  /** Its bounds with its walls. */
+  box: Extent;
+}
+
+/** A piece of wall seen from above, from (x0, z0) to (x1, z1), its lower and upper edge at both ends, and the side it faces (into the bore). */
+export interface WallPiece {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  low: [number, number];
+  high: [number, number];
+  nx: number;
+  nz: number;
+}
+
+/** Left unit normal of the direction (dx, dz) in the world frame (x east, z south). */
+export const leftOf = (dx: number, dz: number): [number, number] => {
+  const l = Math.hypot(dx, dz) || 1;
+  return [dz / l, -dx / l];
+};
+
+/** The stations of a centreline: its points (y is the deck with a profile), left offsets mitred at bends (at most twice), the files' end offsets where given. */
+function stationsOf(line: RoadCentreline): Station[] {
+  const p = line.points;
+  const n = p.length / 3;
+  if (n < 2) return [];
+  const normals = Array.from({ length: n - 1 }, (_, i) => leftOf(p[i * 3 + 3]! - p[i * 3]!, p[i * 3 + 5]! - p[i * 3 + 2]!));
+  let s = 0;
+  return Array.from({ length: n }, (_, i) => {
+    if (i > 0) s += Math.hypot(p[i * 3]! - p[i * 3 - 3]!, p[i * 3 + 2]! - p[i * 3 - 1]!);
+    let o: [number, number];
+    const given = i === 0 ? line.endOffsets?.[0] : i === n - 1 ? line.endOffsets?.[1] : undefined;
+    if (given) o = [given[0], given[1]];
+    else if (i === 0) o = normals[0]!;
+    else if (i === n - 1) o = normals[n - 2]!;
+    else {
+      const a = normals[i - 1]!;
+      const c = normals[i]!;
+      const mx = a[0] + c[0];
+      const mz = a[1] + c[1];
+      const l = Math.hypot(mx, mz);
+      const k = l < 1e-9 ? 1 : 1 / Math.max((mx * c[0] + mz * c[1]) / l, 0.5);
+      o = l < 1e-9 ? c : [(mx / l) * k, (mz / l) * k];
+    }
+    return { x: p[i * 3]!, y: p[i * 3 + 1]!, z: p[i * 3 + 2]!, nx: o[0], nz: o[1], s };
+  });
+}
+
+/** A tube goes on this far past an end where no other meets it, m. */
+const OPEN_END = 2;
+/** The station OPEN_END past `end`, seen from the one next to it. */
+function beyond(end: Station, next: Station): Station {
+  const l = Math.hypot(end.x - next.x, end.z - next.z) || 1;
+  const k = OPEN_END / l;
+  return { ...end, x: end.x + (end.x - next.x) * k, y: end.y + (end.y - next.y) * k, z: end.z + (end.z - next.z) * k, s: end.s + Math.sign(end.s - next.s) * OPEN_END };
+}
+
+/** The bounds of a tube with its walls. */
+function boxOf(sec: TubeSection, stations: readonly Station[]): Extent {
+  const reach = sec.halfWidth * 2 + 1;
+  const xs = stations.map((s) => s.x);
+  const zs = stations.map((s) => s.z);
+  return { minX: Math.min(...xs) - reach, maxX: Math.max(...xs) + reach, minZ: Math.min(...zs) - reach, maxZ: Math.max(...zs) + reach };
+}
+export const meet = (a: Extent, b: Extent, r = 0): boolean => a.minX - r <= b.maxX && a.maxX + r >= b.minX && a.minZ - r <= b.maxZ && a.maxZ + r >= b.minZ;
+
+/** The volume of a tube along its stations; between two of them it is bounded by their offsets, so a mitred bend has no gap. */
+function coverOf(sec: TubeSection, stations: readonly Station[], box: Extent): Cover {
+  const reach = sec.halfWidth * 2 + 1;
+  return (x, z) => {
+    if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) return undefined;
+    let best: [number, number] | undefined;
+    for (let i = 0; i + 1 < stations.length; i++) {
+      const a = stations[i]!;
+      const c = stations[i + 1]!;
+      if (Math.min(Math.hypot(x - a.x, z - a.z), Math.hypot(x - c.x, z - c.z)) > c.s - a.s + reach) continue;
+      // how far behind a's offset line, and before c's, the point is
+      const da = (z - a.z) * a.nx - (x - a.x) * a.nz;
+      const dc = (c.z - z) * c.nx - (c.x - x) * c.nz;
+      if (da < 0 || dc < 0 || da + dc < 1e-9) continue;
+      const t = da / (da + dc);
+      const nx = a.nx + (c.nx - a.nx) * t;
+      const nz = a.nz + (c.nz - a.nz) * t;
+      const u = ((x - a.x - (c.x - a.x) * t) * nx + (z - a.z - (c.z - a.z) * t) * nz) / (nx * nx + nz * nz);
+      if (Math.abs(u) > sec.halfWidth) continue;
+      const deck = a.y + (c.y - a.y) * t;
+      const roof = deck + roofAt(sec, u);
+      if (!best || roof > best[1]) best = [deck, roof];
+    }
+    return best;
+  };
+}
+
+/** Line ends closer than this, in plan and in height, are one node of the road network, m. */
+const JOINT_PLAN = 0.3;
+const JOINT_HEIGHT = 0.5;
+/** Tubes that turn by less than this need no longer ends (radians); by more than MAX_TURN one does not go on as the other. */
+const MIN_TURN = 0.01;
+const MAX_TURN = 1.75;
+
+/** The tubes of a file's tunnel lines, joined at the nodes where they meet. */
+export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
+  const tubes: Tube[] = [];
+  lines.forEach((l, line) => {
+    if (!l.tunnel) return;
+    const stations = stationsOf(l);
+    if (stations.length < 2) return;
+    tubes.push({ line, sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof), stations, past: [0, 0], joint: [false, false], cover: () => undefined, box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } });
+  });
+  if (!tubes.length) return tubes;
+  const near = (a: { x: number; y: number; z: number }, x: number, y: number, z: number) => Math.hypot(a.x - x, a.z - z) <= JOINT_PLAN && Math.abs(a.y - y) <= JOINT_HEIGHT;
+  // each end: where it is and which way the tube goes from it
+  const ends = tubes.flatMap((t) =>
+    ([0, 1] as const).map((k) => {
+      const at = t.stations[k ? t.stations.length - 1 : 0]!;
+      const next = t.stations[k ? t.stations.length - 2 : 1]!;
+      const l = Math.hypot(next.x - at.x, next.z - at.z) || 1;
+      return { t, k, at, dx: (next.x - at.x) / l, dz: (next.z - at.z) / l, mitred: !!lines[t.line]!.endOffsets?.[k] };
+    }),
+  );
+  const longer: { t: Tube; k: 0 | 1; at: Station }[] = [];
+  for (const e of ends) {
+    const others = ends.filter((o) => o !== e && o.t !== e.t && near(o.at, e.at.x, e.at.y, e.at.z));
+    if (!others.length) continue;
+    // where an open road leads in too the end is a mouth
+    if (lines.some((l) => !l.tunnel && [0, l.points.length - 3].some((i) => near(e.at, l.points[i]!, l.points[i + 1]!, l.points[i + 2]!)))) continue;
+    e.t.joint[e.k] = true;
+    if (e.mitred) continue;
+    // how the others turn from this one's direction out of its end; one on each side closes the bend between them
+    const turns = others
+      .map((o) => ({ o, turn: Math.atan2(-e.dx * o.dz + e.dz * o.dx, -(e.dx * o.dx + e.dz * o.dz)) }))
+      .filter((q) => Math.abs(q.turn) < MAX_TURN)
+      .sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn));
+    const first = turns[0];
+    if (!first || Math.abs(first.turn) < MIN_TURN || turns.some((q) => q.turn * first.turn < 0)) continue;
+    const past = Math.max(e.t.sec.halfWidth, first.o.t.sec.halfWidth) * Math.tan(Math.min(Math.abs(first.turn), Math.PI / 2) / 2);
+    e.t.past[e.k] = past;
+    longer.push({ t: e.t, k: e.k, at: { ...e.at, x: e.at.x - e.dx * past, z: e.at.z - e.dz * past, s: e.at.s + (e.k ? past : -past) } });
+  }
+  for (const { t, k, at } of longer) {
+    if (k) t.stations.push(at);
+    else t.stations.unshift(at);
+  }
+  for (const t of tubes) {
+    t.box = boxOf(t.sec, t.stations);
+    const on = [...t.stations];
+    if (!t.joint[0]) on.unshift(beyond(on[0]!, on[1]!));
+    if (!t.joint[1]) on.push(beyond(on.at(-1)!, on.at(-2)!));
+    t.cover = coverOf(t.sec, on, boxOf(t.sec, on));
+  }
+  return tubes;
+}
+
+/** Points closer than this to a volume's walls are on them, not inside it, m. */
+const ON_WALL = 0.05;
+/** Who is in one volume goes on into another whose deck is at most this much higher than their feet, m. */
+const STEP = 0.6;
+
+/** Whether (x, y, z) is inside the space of the volumes together, off its walls. */
+export function insideCover(covers: readonly Cover[], x: number, y: number, z: number): boolean {
+  const open = (px: number, pz: number) =>
+    covers.some((cover) => {
+      const c = cover(px, pz);
+      return !!c && y >= c[0] - ON_WALL && y <= c[1] - ON_WALL;
+    });
+  return open(x, z) && open(x + ON_WALL, z) && open(x - ON_WALL, z) && open(x, z + ON_WALL) && open(x, z - ON_WALL);
+}
+
+/**
+ * The parts of an upright wall across a bore that no volume goes through. The
+ * wall stands on the line p + n·u for u from `from` to `to`, from `foot(u)`
+ * to `top(u)`; `covers` are asked `ahead` (the side it does not face), a
+ * little behind it.
+ */
+export function wallPieces(
+  p: { x: number; y: number; z: number; nx: number; nz: number }, ahead: readonly [number, number],
+  from: number, to: number, foot: (u: number) => number, top: (u: number) => number, covers: readonly Cover[],
+): WallPiece[] {
+  const [ax, az] = ahead;
+  /** The wall left over at u: under and over what goes through it. */
+  const left = (u: number): [number, number][] => {
+    const x = p.x + p.nx * u + ax * ON_WALL;
+    const z = p.z + p.nz * u + az * ON_WALL;
+    const [f, t] = [foot(u), top(u)];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const cover of covers) {
+      const c = cover(x, z);
+      if (!c || c[0] > t) continue;
+      lo = Math.min(lo, c[0]);
+      hi = Math.max(hi, c[1]);
+    }
+    if (hi <= f) return [[f, t], [t, t]];
+    return [[f, Math.max(f, Math.min(lo, t))], [Math.min(hi, t), t]];
+  };
+  const steps = Math.max(8, Math.ceil((to - from) / 0.6));
+  const cuts: number[] = [];
+  const differ = (a: [number, number][], b: [number, number][]) => a.some((q, k) => Math.abs(q[0] - b[k]![0]) > 0.4 || Math.abs(q[1] - b[k]![1]) > 0.4);
+  const out: WallPiece[] = [];
+  const add = (u0: number, u1: number) => {
+    if (u1 - u0 < 1e-6) return;
+    const [a, b] = [left(u0 + (u1 - u0) * 1e-3), left(u1 - (u1 - u0) * 1e-3)];
+    for (const k of [0, 1]) {
+      if (a[k]![1] - a[k]![0] < ON_WALL * 1.2 && b[k]![1] - b[k]![0] < ON_WALL * 1.2) continue;
+      out.push({ x0: p.x + p.nx * u0, z0: p.z + p.nz * u0, x1: p.x + p.nx * u1, z1: p.z + p.nz * u1, low: [a[k]![0], b[k]![0]], high: [a[k]![1], b[k]![1]], nx: -ax, nz: -az });
+    }
+  };
+  for (let k = 0; k <= steps; k++) {
+    const u = from + ((to - from) * k) / steps;
+    if (k) {
+      // the edge of a volume between two samples
+      let [a, b] = [from + ((to - from) * (k - 1)) / steps, u];
+      const la = left(a);
+      if (differ(la, left(b))) {
+        for (let i = 0; i < 12; i++) {
+          const m = (a + b) / 2;
+          if (differ(la, left(m))) b = m;
+          else a = m;
+        }
+        cuts.push((a + b) / 2);
+      }
+    }
+    cuts.push(u);
+  }
+  for (let k = 0; k + 1 < cuts.length; k++) add(cuts[k]!, cuts[k + 1]!);
+  // a sliver between two bores that touch is no wall
+  return out.filter((w) => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) > 0.02);
+}
+
+/** The wall that closes an end of a tube where it meets other tubes, as far as nothing (`others`) goes on behind it. */
+export function endWall(t: Tube, k: 0 | 1, others: readonly Cover[]): WallPiece[] {
+  if (!t.joint[k]) return [];
+  const at = t.stations[k ? t.stations.length - 1 : 0]!;
+  const l = Math.hypot(at.nx, at.nz) || 1;
+  // out of the tube, square to its end
+  const ahead: [number, number] = k ? [-at.nz / l, at.nx / l] : [at.nz / l, -at.nx / l];
+  return wallPieces(at, ahead, -t.sec.halfWidth, t.sec.halfWidth, () => at.y - FLOOR, (u) => at.y + roofAt(t.sec, u), others);
+}
+
+/** The volume of a mouth's collar. */
+export function collarCover(p: TunnelPortal): Cover {
+  const sec = portalSection(p);
+  const [a0, a1] = [-collarOf(p), COLLAR_IN + (p.reach ?? 0)];
+  return (x, z) => {
+    const { a, u, deck } = portalLocal(p, x, z);
+    return a < a0 || a > a1 || Math.abs(u) > sec.halfWidth ? undefined : [deck, deck + roofAt(sec, u)];
+  };
+}
+
+/** Whether (x, z) is in the open just in front of a mouth's head wall. */
+export function beforeMouth(p: TunnelPortal, x: number, z: number): boolean {
+  const { a, u } = portalLocal(p, x, z);
+  const front = -collarOf(p) - a;
+  return front >= -1e-3 && front < 2 && Math.abs(u) < portalSection(p).halfWidth + wingOf(p) + 2;
+}
+
+/** A mouth's collar: its section, its stations by the distance into the tunnel, and the wall at its inner end around the tubes that a merged mouth leads into (`others`). */
+export function mouthOf(p: TunnelPortal, others: readonly Cover[]): { sec: TubeSection; at: (a: number) => Station; inner: WallPiece[] } {
+  const sec = portalSection(p);
+  const [nx, nz] = leftOf(p.dx, p.dz);
+  const at = (a: number): Station => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
+  // (without its tubes loaded there is nothing to go around)
+  const end = at(COLLAR_IN + (p.reach ?? 0));
+  const inner = p.reach && others.length ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roofAt(sec, u), others) : [];
+  return { sec, at, inner };
+}
+
+/** A vehicle passes where a roof is this much over its collision ball's foot, m. */
+const LOW_ROOF = 0.5;
+/** Directions in which a capsule looks for walls, and the closer looks around the nearest. */
+const LOOKS = 24;
+
+/**
+ * The push that keeps an upright capsule (axis at x, z from `lo` to `hi`,
+ * `radius`) in the space of `rooms`, or undefined where it is clear of the
+ * walls. `outside` when (x, z) is in none of them. `ahead`: free places next
+ * to them that are no bore (in front of a mouth).
+ */
+export function spacePush(rooms: readonly Cover[], x: number, z: number, lo: number, hi: number, radius: number, ahead: (x: number, z: number) => boolean = () => false): { x: number; z: number; deck: number } | 'outside' | undefined {
+  const deckAt = (px: number, pz: number): number | undefined => {
+    for (const room of rooms) {
+      const c = room(px, pz);
+      // (a vehicle's collision ball reaches higher than the vehicle, and than a flat roof)
+      if (c && c[0] <= lo - radius + STEP && (c[1] >= hi || c[1] >= lo - radius + LOW_ROOF)) return c[0];
+    }
+    return undefined;
+  };
+  const deck = deckAt(x, z);
+  if (deck === undefined) return 'outside';
+  const free = (dx: number, dz: number, d: number) => deckAt(x + dx * d, z + dz * d) !== undefined || ahead(x + dx * d, z + dz * d);
+  /** How far the wall is in the direction `yaw`, at most `radius`. */
+  const wall = (yaw: number): number => {
+    const [dx, dz] = [Math.sin(yaw), -Math.cos(yaw)];
+    if (free(dx, dz, radius) && free(dx, dz, radius / 2)) return radius;
+    let [a, b] = [0, radius];
+    for (let i = 0; i < 10; i++) {
+      const m = (a + b) / 2;
+      if (free(dx, dz, m)) a = m;
+      else b = m;
+    }
+    return a;
+  };
+  let best = radius;
+  let yaw = 0;
+  const look = (w: number) => {
+    const d = wall(w);
+    if (d < best - 1e-9) [best, yaw] = [d, w];
+  };
+  for (let i = 0; i < LOOKS; i++) look((i / LOOKS) * 2 * Math.PI);
+  if (best >= radius) return undefined;
+  for (let w = Math.PI / LOOKS; w > 0.005; w /= 2) {
+    const y = yaw;
+    look(y - w);
+    look(y + w);
+  }
+  return { x: -Math.sin(yaw) * (radius - best), z: Math.cos(yaw) * (radius - best), deck };
+}

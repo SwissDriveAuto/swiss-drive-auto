@@ -9,6 +9,7 @@
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
+import { joinTubes } from './tunnel-joints.ts';
 import { exposed, railPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
@@ -159,6 +160,8 @@ interface TileParts {
   segments: number[];
   lines: number[];
   junctions: number[];
+  /** Where its tubes reach past their nodes, and the grid cells of each. */
+  passages: { segment: Segment; cells: string[] }[];
 }
 
 /**
@@ -178,6 +181,8 @@ export class RoadNetwork {
   private readonly junctions: (Float64Array | undefined)[] = [];
   private readonly junctionGrid = new Map<string, number[]>();
   private readonly grid = new Map<string, number[]>();
+  /** Per cell the ends of tubes past a node where they meet others at an angle: tube, but no road. */
+  private readonly passages = new Map<string, Segment[]>();
   private readonly tiles = new Map<string, TileParts>();
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
@@ -221,7 +226,7 @@ export class RoadNetwork {
   addTile(id: string, file: { lines: readonly RoadCentreline[]; junctions?: readonly RoadJunction[] }): void {
     if (this.tiles.has(id)) this.removeTile(id);
     const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
-    const parts: TileParts = { bounds, bridges: [], segments: [], lines: [], junctions: [] };
+    const parts: TileParts = { bounds, bridges: [], segments: [], lines: [], junctions: [], passages: [] };
     this.tiles.set(id, parts);
     const cell = this.cell;
     for (const j of file.junctions ?? []) {
@@ -343,6 +348,27 @@ export class RoadNetwork {
       if (s.first && s.capA === undefined) s.capA = meeting.get(endKey(s.ax, s.az)) === 1;
       if (s.last && s.capB === undefined) s.capB = meeting.get(endKey(s.bx, s.bz)) === 1;
     }
+    for (const t of joinTubes(lines))
+      for (const k of [0, 1] as const) {
+        const past = t.past[k];
+        if (!past) continue;
+        const [a, b] = k ? t.stations.slice(-2) : t.stations;
+        const l = lines[t.line]!;
+        const m: [number, number] = k ? [a!.nx, a!.nz] : [b!.nx, b!.nz];
+        const s: Segment = {
+          ax: a!.x, ay: a!.y, az: a!.z, bx: b!.x, by: b!.y, bz: b!.z,
+          half: l.width / 2, surface: l.surface, carried: l.carried, line: local(t.line), s0: a!.s, length: past, ma: m, mb: m, first: false, last: false,
+          tunnel: { section: t.sec, ...(l.tunnel!.name ? { name: l.tunnel!.name } : {}) },
+        };
+        const cells: string[] = [];
+        this.forCells(s, t.sec.halfWidth + WALL_BAND, (key) => {
+          cells.push(key);
+          const list = this.passages.get(key);
+          if (list) list.push(s);
+          else this.passages.set(key, [s]);
+        });
+        parts.passages.push({ segment: s, cells });
+      }
   }
 
   /** Removes the lines and junctions of road file `id`. */
@@ -351,6 +377,12 @@ export class RoadNetwork {
     if (!parts) return;
     this.tiles.delete(id);
     this.invalidateBridges(parts.bounds);
+    for (const { segment, cells } of parts.passages)
+      for (const k of cells) {
+        const list = this.passages.get(k)!.filter((s) => s !== segment);
+        if (list.length) this.passages.set(k, list);
+        else this.passages.delete(k);
+      }
     const c = this.cell;
     for (const i of parts.segments) {
       const s = this.segments[i]!;
@@ -496,6 +528,17 @@ export class RoadNetwork {
         }
   }
 
+  /** `forEachNear` for the tubes only, with their ends past the nodes where they meet (no road is there). */
+  forEachTube(x: number, z: number, r: number, fn: (s: Segment & { tunnel: NonNullable<Segment['tunnel']> }) => void): void {
+    this.forEachNear(x, z, r, (s) => void (s.tunnel && fn(s as Parameters<typeof fn>[0])));
+    if (!this.passages.size) return;
+    const c = this.cell;
+    const seen = new Set<Segment>();
+    for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++)
+      for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) for (const s of this.passages.get(this.key(cx, cz)) ?? []) seen.add(s);
+    for (const s of seen) fn(s as Parameters<typeof fn>[0]);
+  }
+
   /** Closest point of segment `s` to (x, z). */
   static project(s: Segment, x: number, z: number): RoadHit {
     const dx = s.bx - s.ax;
@@ -543,8 +586,8 @@ export class RoadNetwork {
   slabAt(x: number, z: number, y: number, floor = false): number | undefined {
     let best: number | undefined;
     if (this.boxes)
-      this.forEachNear(x, z, 0, (s) => {
-        if (s.tunnel?.section.rise !== 0) return;
+      this.forEachTube(x, z, 0, (s) => {
+        if (s.tunnel.section.rise !== 0) return;
         const at = RoadNetwork.station(s, x, z);
         if (!at || at.past || Math.abs(at.u) > s.tunnel.section.halfWidth + BOX_WALL) return;
         const deck = this.heightOn(s, at.t);
@@ -737,8 +780,7 @@ export class RoadNetwork {
    */
   tubeAt(x: number, z: number, y: number, below = TUBE_BELOW, anyHeight = false): TubeHit | undefined {
     let best: TubeHit | undefined;
-    this.forEachNear(x, z, 0, (s) => {
-      if (!s.tunnel) return;
+    this.forEachTube(x, z, 0, (s) => {
       const at = RoadNetwork.station(s, x, z);
       if (!at || at.past) return;
       const sec = s.tunnel.section;
@@ -767,8 +809,8 @@ export class RoadNetwork {
   tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number; deck: number } | undefined {
     let push: { x: number; z: number; d: number; deck: number } | undefined;
     let inside = false;
-    this.forEachNear(x, z, radius, (s) => {
-      if (inside || !s.tunnel) return;
+    this.forEachTube(x, z, radius, (s) => {
+      if (inside) return;
       const at = RoadNetwork.station(s, x, z);
       if (!at || at.past) return;
       const sec = s.tunnel.section;

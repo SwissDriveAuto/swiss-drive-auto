@@ -1,0 +1,146 @@
+/** Tunnel tubes that meet: one open space, no wall across it, no gap in it, and what is drawn is what stops. Made-up geometry. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { TUNNELS_FORMAT, tubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { ROAD_LINES_FORMAT, type RoadCentreline, type RoadLinesFile } from '../../tools/map/types.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { joinTubes } from './tunnel-joints.ts';
+import { tubeGeometry } from './tunnel-mesh.ts';
+import { Tunnels } from './tunnels.ts';
+
+const DECK = 500;
+type Arm = { w: number; deg: number; roof?: number; length?: number; into?: boolean };
+/** A tunnel line from the node at the origin, `deg` clockwise from north (`into`: digitised towards the node). */
+function arm({ w, deg, roof, length = 80, into = false }: Arm): RoadCentreline {
+  const [x, z] = [Math.sin((deg * Math.PI) / 180) * length, -Math.cos((deg * Math.PI) / 180) * length];
+  return { kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: roof ? { roof } : {}, points: into ? [x, DECK, z, 0, DECK, 0] : [0, DECK, 0, x, DECK, z], profile: [0, DECK, 0, length, DECK, 0], shoulder: 0.4, endOffsets: [null, null] };
+}
+const fileOf = (lines: RoadCentreline[]) => ({ format: ROAD_LINES_FORMAT, version: 1, lines }) as unknown as RoadLinesFile;
+
+function world(arms: Arm[], portals: TunnelPortal[] = [], open: RoadCentreline[] = []) {
+  const file = fileOf([...arms.map(arm), ...open]);
+  const roads = RoadNetwork.fromFile(file);
+  const tunnels = new Tunnels(roads);
+  tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals, lines: arms.length, length: 0 }]);
+  tunnels.addTile('t', file);
+  tunnels.update(0, 0);
+  const g = tubeGeometry(joinTubes(file.lines))!;
+  const mesh = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide }));
+  mesh.updateMatrixWorld();
+  return { roads, tunnels, mesh, walls: tunnels.collision() };
+}
+const NODES: [string, Arm[]][] = [
+  ['two ramps into a wide tube, both off to one side', [{ w: 9, deg: -44 }, { w: 6, deg: 145, into: true }, { w: 6, deg: 171, into: true }]],
+  ['two ramps, one on each side', [{ w: 9, deg: 0 }, { w: 6, deg: 165 }, { w: 6, deg: 200, into: true }]],
+  ['a road with two paths off it', [{ w: 6, deg: 0 }, { w: 2.2, deg: 90 }, { w: 2.2, deg: 260 }]],
+  ['a crossing', [{ w: 3.4, deg: 5 }, { w: 2.2, deg: 95 }, { w: 3.4, deg: 185 }, { w: 2.2, deg: 275, into: true }]],
+  ['a sharp bend of unequal tubes', [{ w: 7, deg: 0 }, { w: 4, deg: 130 }]],
+  ['a flat box beside arches', [{ w: 5, deg: 0, roof: 2.4 }, { w: 6, deg: 170 }, { w: 3.4, deg: 215 }]],
+  ['flat boxes of unequal height', [{ w: 5, deg: 0, roof: 3 }, { w: 3.4, deg: 175, roof: 2.2 }, { w: 3.4, deg: 90, roof: 2.6 }]],
+  ['a wide and a narrow tube, both drawn to the node', [{ w: 7, deg: 180, into: true }, { w: 3, deg: 0, into: true }]],
+];
+const height = (a: Arm) => tubeSection(a.w, 0.4, a.roof).height;
+
+describe('tunnel tubes that meet', () => {
+  for (const [name, arms] of NODES) {
+    it(`leaves ${name} open, and nothing else`, () => {
+      const { mesh } = world(arms);
+      const ray = new Raycaster();
+      // along each tube to the node, across half its width: nothing in the way
+      for (const a of arms) {
+        const [dx, dz] = [Math.sin((a.deg * Math.PI) / 180), -Math.cos((a.deg * Math.PI) / 180)];
+        for (const u of [-0.8, 0, 0.8])
+          for (const h of [0.3, 1.5]) {
+            ray.set(new Vector3(dx * 20 - dz * u, DECK + h, dz * 20 + dx * u), new Vector3(-dx, 0, -dz));
+            ray.far = 20;
+            assert.deepEqual(ray.intersectObject(mesh).map((q) => q.distance.toFixed(2)), [], `${a.w} m tube at ${a.deg}°, ${u} m beside, ${h} m high`);
+          }
+      }
+      // from the node every other look ends at a wall
+      ray.far = 200;
+      for (let yaw = 0.5; yaw < 360; yaw += 3)
+        for (let pitch = -60; pitch <= 80; pitch += 5) {
+          const [y, p] = [(yaw * Math.PI) / 180, (pitch * Math.PI) / 180];
+          const d = new Vector3(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
+          if (Math.abs(pitch) < 8 && arms.some((a) => Math.abs(((yaw - a.deg + 540) % 360) - 180) < 8)) continue;
+          ray.set(new Vector3(0, DECK + 1.2, 0), d);
+          assert.ok(ray.intersectObject(mesh).length, `closed at yaw ${yaw}, pitch ${pitch}`);
+        }
+    });
+
+    it(`holds who walks about in ${name}`, () => {
+      const { walls, roads, mesh } = world(arms);
+      const ray = new Raycaster();
+      const r = 0.3;
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const reached = new Set<number>();
+      for (let run = 0; run < 60; run++) {
+        let [x, z] = [0, 0];
+        let yaw = rnd() * 7;
+        for (let k = 0; k < 150; k++) {
+          const from = new Vector3(x, DECK + 0.6, z);
+          x += Math.sin(yaw) * 0.12;
+          z -= Math.cos(yaw) * 0.12;
+          for (let i = 0; i < 4; i++) {
+            const q = walls.pushOut(new Vector3(x, DECK + r, z), new Vector3(x, DECK + 1.4, z), r);
+            if (!q) break;
+            x += q.x;
+            z += q.z;
+            if (i === 0) yaw += rnd() - 0.4;
+          }
+          const step = new Vector3(x, DECK + 0.6, z).sub(from);
+          ray.far = step.length();
+          if (ray.far > 1e-6) {
+            ray.set(from, step.normalize());
+            assert.equal(ray.intersectObject(mesh).length, 0, `through a drawn wall at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+          }
+          assert.equal(roads.groundAt(x, z, DECK, DECK + 40), DECK, `on the deck at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+          arms.forEach((a, i) => {
+            if ((x * Math.sin((a.deg * Math.PI) / 180) - z * Math.cos((a.deg * Math.PI) / 180)) > 6) reached.add(i);
+          });
+        }
+      }
+      assert.equal(reached.size, arms.length, 'every tube can be reached');
+    });
+  }
+
+  it('does not close a mouth where two tubes and an open road meet', () => {
+    const open: RoadCentreline = { ...arm({ w: 6, deg: 180 }), points: [0, DECK, 0, 0, DECK, 60] };
+    delete open.tunnel;
+    const lines = [arm({ w: 6, deg: 0 }), arm({ w: 3, deg: 60 }), open];
+    assert.ok(joinTubes(lines).every((t) => !t.joint[0] && !t.joint[1]));
+  });
+  it('has low ceilings where its arms have them', () => assert.ok(height({ w: 5, deg: 0, roof: 2.4 }) < height({ w: 5, deg: 0 })));
+});
+
+describe('two tubes in one mouth', () => {
+  const portal = (x: number, z: number, y = 300): TunnelPortal => ({ x, y, z, dx: 0, dz: -1, grade: 0, width: 6, shoulder: 0.45, open: 20, openings: [[x, z - 10, 0, -1, 13, 5, y, 0, 1.5, 7]] });
+  const line = (x: number, z: number, y = 300): RoadCentreline => ({ kind: 'Einfahrt', surface: 'paved', width: 6, carried: false, tunnel: {}, points: [x, y, z, x, y, z - 60], profile: [0, y, 0, 60, y, 0], shoulder: 0.45 });
+  const make = (y2 = 300) => {
+    const file = fileOf([line(0, 0), line(4, -6, y2)]);
+    const tunnels = new Tunnels(RoadNetwork.fromFile(file));
+    tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals: [portal(0, 0), portal(4, -6, y2)], lines: 2, length: 120 }]);
+    tunnels.addTile('t', file);
+    tunnels.update(0, 0);
+    return tunnels;
+  };
+  const push = (t: Tunnels, x: number, z: number, y = 300) => t.collision().pushOut(new Vector3(x, y + 0.9, z), new Vector3(x, y + 1.9, z), 0.9);
+
+  it('has no wall between them, and holds at the outer ones', () => {
+    const t = make();
+    for (const z of [-1, -2, -4, -5.9, -7, -20]) assert.equal(push(t, 4, z), undefined, `free at z ${z}`);
+    const hw = tubeSection(6, 0.45).halfWidth;
+    assert.ok(push(t, 4 + hw - 0.2, -2)!.x < 0);
+    assert.ok(push(t, -hw + 0.2, -2)!.x > 0);
+    assert.ok(push(t, 4 + hw - 0.2, -20)!.x < 0);
+  });
+
+  it('keeps the upper of two bores its own mouth', () => {
+    const t = make(320);
+    assert.equal(t.portalCount, 2);
+    const hw = tubeSection(6, 0.45).halfWidth;
+    assert.ok(push(t, 4 + hw - 0.2, -5, 320)!.x < 0, 'its collar holds');
+  });
+});
