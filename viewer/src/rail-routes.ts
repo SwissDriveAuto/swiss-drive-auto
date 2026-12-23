@@ -160,7 +160,10 @@ export function standAt(route: Pick<Route, 'length' | 'switches'>, stop: RouteSt
   return Math.abs(at - middle) <= length / 2 ? at : undefined;
 }
 
-/** The fastest a train goes between two places, m/s: by the tightest curve of the way there, up to `top`. */
+/**
+ * The fastest a train goes between two stops, m/s: by the tightest curve on the way, up to `top`. The curves near a stop,
+ * as over the switches of a station, do not count where the train is as slow there anyway.
+ */
 export function speedLimit(route: Line, from: number, to: number, top: number): number {
   const [a, b] = [Math.min(from, to), Math.max(from, to)];
   const span = 80;
@@ -169,7 +172,9 @@ export function speedLimit(route: Line, from: number, to: number, top: number): 
     const [p, q] = [placeOn(route, s), placeOn(route, s + span)];
     const turn = Math.abs(Math.atan2(p.dx * q.dz - p.dz * q.dx, p.dx * q.dx + p.dz * q.dz));
     // the track leans in: 1.6 m/s² to the side
-    if (turn > 1e-3) limit = Math.min(limit, Math.sqrt((1.6 * span) / turn));
+    const v = turn > 1e-3 ? Math.sqrt((1.6 * span) / turn) : top;
+    const stop = Math.min(s - a, b - s - span);
+    if (v < limit && v * v < 2 * 0.65 * stop) limit = v;
   }
   return Math.max(8, limit);
 }

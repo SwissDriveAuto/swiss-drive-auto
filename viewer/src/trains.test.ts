@@ -50,8 +50,8 @@ describe('the way of a train', () => {
   });
 
   it('is slower in a curve', () => {
-    const net = new RailNet([file(0, [path(Array.from({ length: 80 }, (_, i) => [300 * Math.sin(i / 40), 0, 300 - 300 * Math.cos(i / 40)]))])]);
-    const v = speedLimit(net.tracks[0]!, 0, 500, 40);
+    const net = new RailNet([file(0, [path(Array.from({ length: 200 }, (_, i) => [300 * Math.sin(i / 40), 0, 300 - 300 * Math.cos(i / 40)]))])]);
+    const v = speedLimit(net.tracks[0]!, 0, 1400, 40);
     assert.ok(Math.abs(v - Math.sqrt(1.6 * 300)) < 1, `${v}`);
   });
 });
