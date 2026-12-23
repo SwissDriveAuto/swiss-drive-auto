@@ -104,21 +104,29 @@ const CELL_U = 1.2;
 /** ... halved at most this often along the other bore's edge. */
 const CUT_DEPTH = 5;
 
+/** Work that is done in small steps, so it can be spread over frames. */
+type Steps<T = void> = Generator<undefined, T>;
+const finish = <T>(steps: Steps<T>): T => {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+};
+
 type P3 = readonly [number, number, number];
 
 /**
  * Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them.
  * What of its walls and vault lies in `others`, the bores beside it, is not drawn: they are cut along the other bore's edge.
  */
-function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, others: readonly Cover[] = []): void {
+function* sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, others: readonly Cover[] = []): Steps {
   const ring = tubeRing(sec);
-  sweepRing(b, ring, ringEdges(ring.length), stations, kind, others);
+  yield* sweepRing(b, ring, ringEdges(ring.length), stations, kind, others);
   if (sec.rise > 0) return;
   const shell = shellRing(sec);
-  sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stations, TUBE_KIND.shell, others);
+  yield* sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stations, TUBE_KIND.shell, others);
 }
 
-function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, others: readonly Cover[] = []): void {
+function* sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, others: readonly Cover[] = []): Steps {
   let prev: { st: Station; ids: number[] } | undefined;
   const [u0, u1] = [Math.min(...ring.map(([u]) => u)) - 0.1, Math.max(...ring.map(([u]) => u)) + 0.1];
   for (const st of stations) {
@@ -138,7 +146,10 @@ function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edg
         const whole = () => b.quad(prev!.ids[i]!, ids[i]!, ids[j]!, prev!.ids[j]!);
         // the floor and the skirts stay (under the road, level with the other tube's)
         if (!near.length || ring[i]![1] < 0 || ring[j]![1] < 0) whole();
-        else cutQuad(b, a, st, ring[i]!, ring[j]!, kind, n, hidden, whole);
+        else {
+          cutQuad(b, a, st, ring[i]!, ring[j]!, kind, n, hidden, whole);
+          yield;
+        }
       }
     }
     prev = { st, ids };
@@ -241,11 +252,14 @@ function drawWalls(b: Builder, walls: readonly WallPiece[], at: { x: number; y: 
  * inside another is not drawn, and a tube's end is closed only where nothing
  * goes on behind it.
  */
-export function tubeGeometry(tubes: readonly Tube[], collars: readonly Cover[] = []): BufferGeometry | undefined {
+export const tubeGeometry = (tubes: readonly Tube[], collars: readonly Cover[] = []): BufferGeometry | undefined => finish(tubeSteps(tubes, collars));
+
+/** The same in steps. */
+export function* tubeSteps(tubes: readonly Tube[], collars: readonly Cover[] = []): Steps<BufferGeometry | undefined> {
   const b = new Builder();
   for (const t of tubes) {
     const others = [...tubes.filter((o) => o !== t && meet(o.box, t.box)).map((o) => o.cover), ...collars];
-    sweep(b, t.sec, t.stations, TUBE_KIND.tube, others);
+    yield* sweep(b, t.sec, t.stations, TUBE_KIND.tube, others);
     for (const k of [0, 1] as const) if (goesOn(t, k, collars)) drawWalls(b, endWall(t, k, others), t.stations[k ? t.stations.length - 1 : 0]!, TUBE_KIND.tube);
   }
   return b.geometry();
@@ -257,7 +271,10 @@ export function tubeGeometry(tubes: readonly Tube[], collars: readonly Cover[] =
  * tubes and the other mouths' collars there), and without the part of its head
  * wall that stands in the way into another mouth (`lanes`).
  */
-export function portalGeometry(portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[] = () => [], lanes: (p: TunnelPortal) => readonly Cover[] = () => []): BufferGeometry | undefined {
+export const portalGeometry = (portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[] = () => [], lanes: (p: TunnelPortal) => readonly Cover[] = () => []): BufferGeometry | undefined => finish(portalSteps(portals, others, lanes));
+
+/** The same in steps. */
+export function* portalSteps(portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[], lanes: (p: TunnelPortal) => readonly Cover[]): Steps<BufferGeometry | undefined> {
   const b = new Builder();
   for (const p of portals) {
     if (p.closed) continue;
@@ -266,7 +283,7 @@ export function portalGeometry(portals: readonly TunnelPortal[], others: (p: Tun
     const collar = collarOf(p);
     const wing = wingOf(p);
     const end = at(COLLAR_IN + (p.reach ?? 0));
-    sweep(b, sec, [at(-collar), end], TUBE_KIND.collar, covers);
+    yield* sweep(b, sec, [at(-collar), end], TUBE_KIND.collar, covers);
     drawWalls(b, inner, end, TUBE_KIND.tube);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
     const w = at(-collar);
@@ -283,6 +300,7 @@ export function portalGeometry(portals: readonly TunnelPortal[], others: (p: Tun
     const back = at(-collar + 0.6);
     const c = (u: number, q: typeof w) => b.vertex(q.x + q.nx * u, top, q.z + q.nz * u, u, top - w.y, 0, TUBE_KIND.headWall);
     b.quad(c(-hw - wing, w), c(hw + wing, w), c(hw + wing, back), c(-hw - wing, back));
+    yield;
   }
   return b.geometry();
 }

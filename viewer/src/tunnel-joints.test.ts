@@ -4,9 +4,11 @@ import { describe, it } from 'node:test';
 import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { TUNNELS_FORMAT, tubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { ROAD_LINES_FORMAT, type RoadCentreline, type RoadLinesFile } from '../../tools/map/types.ts';
+import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import { RoadNetwork } from './roadnet.ts';
-import { drawnRoof, joinTubes } from './tunnel-joints.ts';
+import { drawnRoof, joinTubes, openEnd } from './tunnel-joints.ts';
 import { portalGeometry, tubeGeometry } from './tunnel-mesh.ts';
+import { TREE_BUDGETS, TreeLayer, type TreeSource } from './trees.ts';
 import { Tunnels } from './tunnels.ts';
 
 const DECK = 500;
@@ -216,5 +218,93 @@ describe('a hair of a bend', () => {
   it('stops nobody where two tubes meet nearly straight', () => {
     const { walls } = world([{ w: 7, deg: 0 }, { w: 7, deg: 180.4 }, { w: 5, deg: 270 }]);
     for (let u = -3; u <= 3; u += 0.25) for (let z = -1.5; z <= 1.5; z += 0.01) assert.equal(walls.pushOut(new Vector3(u, DECK + 1.9, z), new Vector3(u, DECK + 1.9, z), 0.9), undefined, `at ${u}, ${z.toFixed(2)}`);
+  });
+});
+
+describe('a tube between its nodes', () => {
+  /** Drives a capsule along the line in steps of `step`, on the road's surface; returns the largest push. */
+  const along = (line: RoadCentreline, deck: (s: number) => number, length: number) => {
+    const file = fileOf([line]);
+    const tunnels = new Tunnels(RoadNetwork.fromFile(file));
+    tunnels.addTile('t', file);
+    const walls = tunnels.collision();
+    let most = 0;
+    for (let s = 1; s < length; s += 0.25) {
+      const y = deck(s);
+      assert.ok(Math.abs(walls.groundAt(0, -s, y + 0.5, 1)! - y) < 0.05, `on the road ${s} m along`);
+      const push = walls.pushOut(new Vector3(0, y + 0.65, -s), new Vector3(0, y + 1.5, -s), 0.3);
+      most = Math.max(most, push ? Math.hypot(push.x, push.z) : 0);
+    }
+    return most;
+  };
+  it('follows the road where its height sags between two points of the line', () => {
+    const line: RoadCentreline = { ...arm({ w: 2.2, deg: 0, length: 30 }), profile: [0, DECK, 0, 5, DECK - 1.2, 0, 20, DECK - 1.8, 0, 30, DECK, 0] };
+    const deck = (s: number) => (s < 5 ? DECK - 0.24 * s : s < 20 ? DECK - 1.2 - 0.04 * (s - 5) : DECK - 1.8 + 0.18 * (s - 20));
+    assert.equal(along(line, deck, 30), 0);
+    // no more stations than the road needs
+    const flat: RoadCentreline = { ...line, profile: [0, DECK, 0, 10, DECK + 0.005, 0, 20, DECK, 0, 30, DECK, 0] };
+    assert.equal(joinTubes([flat])[0]!.stations.length, 2);
+    assert.equal(joinTubes([line])[0]!.stations.length, 4);
+  });
+  for (const into of [false, true])
+    it(`is open at the end where the next tile is not loaded (the line drawn ${into ? 'towards' : 'away from'} it)`, () => {
+      const lines = [arm({ w: 6, deg: 0, into })];
+      const [t] = joinTubes(lines);
+      assert.ok(openEnd(t!, into ? 1 : 0)(0, 1), 'past the end');
+      assert.ok(!openEnd(t!, into ? 1 : 0)(0, -1), 'not before it');
+      const { walls } = world([{ w: 6, deg: 0, into }]);
+      for (const z of [-2, -0.8, -0.4, 0]) assert.equal(walls.pushOut(new Vector3(0, DECK + 1.89, z), new Vector3(0, DECK + 1.9, z), 0.9), undefined, `at ${z} m`);
+    });
+});
+
+describe('a fork just before the edge of a road tile', () => {
+  it('has no wall where the edge cuts its arms close to each other', () => {
+    const line = (w: number, points: number[]): RoadCentreline => ({ ...arm({ w, deg: 0 }), points, profile: [0, DECK, 0, 1, DECK, 0], caps: [false, false] });
+    const at = (x: number, z: number) => [x, DECK, z];
+    const here = [line(9, [...at(0, 60), ...at(0, 2)]), line(6, [...at(0, 2), ...at(-0.1, 0)]), line(6, [...at(0, 2), ...at(0.1, 0)])];
+    const next = [line(6, [...at(-0.1, 0), ...at(-3.1, -60)]), line(6, [...at(0.1, 0), ...at(3.1, -60)])];
+    const roads = new RoadNetwork([]);
+    const tunnels = new Tunnels(roads);
+    [here, next].forEach((lines, i) => {
+      roads.addTile(`${i}`, fileOf(lines));
+      tunnels.addTile(`${i}`, fileOf(lines));
+    });
+    tunnels.update(0, 0);
+    tunnels.root.updateMatrixWorld();
+    tunnels.root.traverse((o) => o instanceof Mesh && (o.material = new MeshBasicMaterial({ side: DoubleSide })));
+    const ray = new Raycaster(new Vector3(0, DECK + 1.5, 30), new Vector3(0, 0, -1), 0, 50);
+    assert.deepEqual(ray.intersectObjects(tunnels.root.children).map((q) => q.point.z.toFixed(2)), []);
+    for (let z = 5; z > -10; z -= 0.25) assert.equal(tunnels.collision().pushOut(new Vector3(0, DECK + 1.89, z), new Vector3(0, DECK + 1.9, z), 0.9), undefined, `at ${z} m`);
+  });
+});
+
+describe('trees over a tunnel', () => {
+  it('stand at the same places whether they or the tunnel came first', () => {
+    const box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
+    const n = GROUND_SIZE;
+    const ground: GroundTile = { size: n, a: new Uint8Array(n * n * 4).map((_, i) => (i % 4 ? 0 : 255)), b: new Uint8Array(n * n * 4), trees: new Uint16Array(0) };
+    const forest: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => DECK + 2, level: 5 }), levelOver: () => 5, version: () => 0 };
+    const planted = (treesFirst: boolean) => {
+      const roads = new RoadNetwork([]);
+      const tunnels = new Tunnels(roads, () => DECK + 2);
+      const file = fileOf([arm({ w: 9, deg: 0, length: 90 })]);
+      const src: TreeSource = { ...forest, blocked: (x, z) => tunnels.blocked(x, z) };
+      const layer = new TreeLayer();
+      const show = (now: number) => layer.update({ eye: new Vector3(0, DECK, 0), ahead: { x: 0, z: 0 }, now }, TREE_BUDGETS.high, src);
+      if (treesFirst) show(0);
+      roads.addTile('t', file);
+      tunnels.addTile('t', file);
+      for (const g of tunnels.growth('t')) layer.replant(g.box, g.blocked);
+      show(5000);
+      show(10000);
+      show(15000);
+      const out: string[] = [];
+      layer.trunksNear(0, 0, 150, (x, z) => void out.push(`${x.toFixed(2)} ${z.toFixed(2)}`));
+      return { trunks: out.sort(), inside: out.filter((q) => tunnels.blocked(...(q.split(' ').map(Number) as [number, number]))) };
+    };
+    const [a, b] = [planted(true), planted(false)];
+    assert.ok(b.trunks.length > 50);
+    assert.deepEqual(b.inside, []);
+    assert.deepEqual(a.trunks, b.trunks);
   });
 });
