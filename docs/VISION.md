@@ -21,7 +21,7 @@ The browser game uses three.js. The same maps could also be driven in Unreal Eng
 
 ### Your own house in the map
 
-You can already import a Sweet Home 3D model of your house and walk through it, placed in the map. The house stays private: it lives in your own folder, never in the repository. Next: better imports (stairs, roofs, doors), placing the house by hand, and sharing it with family and friends through a private link, the same way races are shared.
+You can already import a Sweet Home 3D model of your house and walk through it, placed in the map: see [Build your own house, step by step](build-your-house.md). The house stays private: it lives in your own folder, never in the repository. You can also place the house by hand in the game. Next: better imports (stairs, roofs, doors), and sharing it with family and friends through a private link, the same way races are shared.
 
 ### A map that the community makes real
 
