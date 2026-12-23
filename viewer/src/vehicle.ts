@@ -30,6 +30,7 @@
  * left (counter-clockwise from above).
  */
 import { Vector3 } from 'three';
+import type { Level } from './roadnet.ts';
 import type { RoadSurface } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 
@@ -54,7 +55,9 @@ export const SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
 
 export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
-  groundAt(x: number, z: number, nearY: number): number | undefined;
+  groundAt(x: number, z: number, nearY: number, level?: Level, airborne?: boolean): number | undefined;
+  /** The level at (x, z), y of a vehicle that was on `last` (in a tunnel or on the road over it); none away from tunnels. */
+  levelAt?(x: number, z: number, y: number, last: Level | undefined, airborne: boolean): Level | undefined;
   surfaceAt(x: number, z: number): Surface;
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
@@ -154,7 +157,9 @@ export interface DriveVehicle {
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
   readonly speed: number;
-  place(x: number, z: number, yaw: number, nearY?: number): void;
+  place(x: number, z: number, yaw: number, nearY?: number, level?: Level): void;
+  /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
+  level: Level | undefined;
   startBoost(target: number, seconds: number): void;
   update(dt: number, input: VehicleInput): number;
   /** The model's pose now. */
@@ -219,6 +224,7 @@ export class Vehicle implements DriveVehicle {
   /** Wheel rotation, rad. */
   wheelSpin = 0;
   grounded = true;
+  level: Level | undefined;
   braking = false;
   surface: Surface = 'paved';
   /** Set when the last step touched an obstacle. */
@@ -241,7 +247,9 @@ export class Vehicle implements DriveVehicle {
   }
 
   /** Puts the car at rest on the ground at (x, z), facing `yaw`. */
-  place(x: number, z: number, yaw: number, nearY = Infinity): void {
+  place(x: number, z: number, yaw: number, nearY = Infinity, level?: Level): void {
+    this.level = level;
+    this.grounded = true;
     this.position.set(x, 0, z);
     this.yaw = yaw;
     this.vx = this.vz = this.vy = 0;
@@ -252,7 +260,6 @@ export class Vehicle implements DriveVehicle {
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
     this.roll = g?.roll ?? 0;
-    this.grounded = true;
     this.surface = this.env.surfaceAt(x, z);
   }
 
@@ -378,6 +385,7 @@ export class Vehicle implements DriveVehicle {
     p.z += this.vz * dt;
     collideBody(this, this.env, ox, oz, this.bottom, this.top, CAR, BODY_CIRCLES, 0.15);
 
+    this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y);
     if (!g) {
       // the edge of the world: stay inside
@@ -398,7 +406,7 @@ export class Vehicle implements DriveVehicle {
     const rz = -Math.sin(this.yaw);
     const hl = CAR.wheelbase / 2;
     const ht = CAR.track / 2;
-    const at = (f: number, r: number) => this.env.groundAt(p.x + fx * f + rx * r, p.z + fz * f + rz * r, nearY);
+    const at = (f: number, r: number) => this.env.groundAt(p.x + fx * f + rx * r, p.z + fz * f + rz * r, nearY, this.level, !this.grounded);
     const fl = at(hl, -ht);
     const fr = at(hl, ht);
     const rl = at(-hl, -ht);

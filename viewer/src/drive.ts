@@ -13,7 +13,7 @@ import { barView, Bike, BIKE_CHASE } from './bike.ts';
 import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { RoadNetwork } from './roadnet.ts';
+import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
@@ -79,22 +79,25 @@ export class Driving {
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
+  /** The level of the chase camera over or in a tunnel: its vehicle's. */
+  private camLevel: Level | undefined;
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
 
   constructor(world: DriveWorld) {
     this.world = world;
     const env = {
-      groundAt: (x: number, z: number, nearY: number) => this.groundAt(x, z, nearY),
+      groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
+      levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
       surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
       obstacles: world.obstacles,
-      railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius),
+      railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
     this.bike = new Bike(env);
     for (const v of [this.car, this.bike]) v.onStep = (dt) => this.onStep?.(dt);
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)
-    this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw, this.bike.position.y);
+    this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw, this.bike.position.y, this.bike.level);
     this.model.root.visible = false;
     this.bikeModel.root.visible = false;
   }
@@ -116,7 +119,7 @@ export class Driving {
     this.kind = kind;
     const to = this.vehicle;
     if (this.placed) {
-      to.place(p.x, p.z, from.yaw, p.y + 0.3);
+      to.place(p.x, p.z, from.yaw, p.y + 0.3, from.level);
       if (this.active && speed) {
         to.vx = -Math.sin(to.yaw) * speed;
         to.vz = -Math.cos(to.yaw) * speed;
@@ -145,34 +148,44 @@ export class Driving {
   }
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
-  groundAt(x: number, z: number, nearY: number): number | undefined {
-    const g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z));
+  groundAt(x: number, z: number, nearY: number, level?: Level, airborne?: boolean): number | undefined {
+    const g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
     const extra = this.extraGround?.(x, z, nearY);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
   }
 
-  /** The height by which `RoadNetwork.nearest` tells the roads of this level for someone at (x, y, z): in a tunnel its deck. */
-  private levelAt(x: number, z: number, y: number): number {
-    return this.world.roads.tunnelAt(x, z, y, this.world.terrainHeightAt(x, z))?.deck ?? y;
+  /** In a jump in a tunnel the body is as high as a road over it, where the tunnel's walls do not stop (tunnels.ts): they still stop who is on the tunnel's level. */
+  private tunnelWall(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
+    const v = this.vehicle;
+    return v.level === 'tunnel' && !v.grounded ? this.world.roads.tunnelPush(x, z, y, y + 2 * radius, radius) : undefined;
+  }
+
+  /** The nearest road to someone at (x, y, z) on `level` (default: from the height), not one of the other level. */
+  private roadOf(x: number, z: number, y: number, reach: number, yaw: number, level = this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z))): RoadHit | undefined {
+    const roads = this.world.roads;
+    const deck = level === 'tunnel' ? roads.tubeAt(x, z, y, 1.5, true)?.deck : undefined;
+    return roads.nearest(x, z, reach, yaw, deck ?? y, deck !== undefined);
   }
 
   /**
    * Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. With
-   * `nearY` (the height it was at) not into a tunnel under it.
+   * `nearY` (the height it was at) and `level` it stays on that level of a tunnel and a road over it.
    */
-  placeAt(x: number, z: number, yaw: number, nearY?: number): void {
+  placeAt(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
     const t = this.world.terrainHeightAt(x, z);
     // on a bridge or in a tunnel the deck (as when getting in), elsewhere the road on the ground
-    const hit = this.world.roads.nearest(x, z, 10, yaw, nearY === undefined ? undefined : this.levelAt(x, z, nearY));
-    const near = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? this.world.roads.heightOn(hit.segment, hit.t) : (t ?? 0);
-    const y = this.groundAt(x, z, near) ?? near;
-    this.vehicle.place(x, z, yaw, y + 0.3);
+    const hit = nearY === undefined ? this.world.roads.nearest(x, z, 10, yaw) : this.roadOf(x, z, nearY, 10, yaw, level);
+    const on = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? hit : undefined;
+    const near = on ? this.world.roads.heightOn(on.segment, on.t) : level === 'tunnel' && nearY !== undefined ? nearY : (t ?? 0);
+    const to = on?.segment.tunnel ? 'tunnel' : level;
+    const y = this.groundAt(x, z, near, to) ?? near;
+    this.vehicle.place(x, z, yaw, y + 0.3, to);
     this.camReady = false;
   }
 
   /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
-  placeClear(x: number, z: number, yaw: number, nearY?: number): void {
-    this.placeAt(x, z, yaw, nearY);
+  placeClear(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
+    this.placeAt(x, z, yaw, nearY, level);
     const p = this.vehicle.position;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
@@ -218,7 +231,7 @@ export class Driving {
     for (const s of spots) {
       const x = v.position.x + s[0];
       const z = v.position.z + s[1];
-      const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
+      const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
       if (!this.world.obstacles.pushOut(bottom, top, o.radius)) {
@@ -228,7 +241,7 @@ export class Driving {
     }
     const x = v.position.x + spot[0];
     const z = v.position.z + spot[1];
-    const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
+    const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
     // the car stays parked where it was left, the motorbike with its whole rider (hidden in the view over the bars)
@@ -243,12 +256,12 @@ export class Driving {
   /** Back onto the nearest road (stuck, flipped or lost), facing along it. */
   reset(): boolean {
     const v = this.vehicle;
-    return this.placeOnRoad(v.position.x, v.position.z, v.yaw, v.position.y);
+    return this.placeOnRoad(v.position.x, v.position.z, v.yaw, v.position.y, v.level);
   }
 
-  private placeOnRoad(x: number, z: number, yaw: number, nearY: number): boolean {
+  private placeOnRoad(x: number, z: number, yaw: number, nearY: number, level?: Level): boolean {
     // a tunnel only from inside it (not from the hill or the road above)
-    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw, this.levelAt(x, z, nearY));
+    const hit = this.roadOf(x, z, nearY, ROAD_REACH, yaw, level);
     if (!hit) return false;
     // keep right on a two-lane road
     const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
@@ -257,8 +270,9 @@ export class Driving {
     const s = hit.segment;
     // on a bridge or in a tunnel the deck, elsewhere the road on the ground (not a bridge passing over the road)
     const near = s.carried || s.tunnel ? this.world.roads.heightOn(s, hit.t) : (this.world.terrainHeightAt(px, pz) ?? nearY);
-    const y = this.groundAt(px, pz, near) ?? near;
-    this.vehicle.place(px, pz, hit.yaw, y + 0.3);
+    const to = s.tunnel ? 'tunnel' : 'open';
+    const y = this.groundAt(px, pz, near, to) ?? near;
+    this.vehicle.place(px, pz, hit.yaw, y + 0.3, to);
     this.camReady = false;
     return true;
   }
@@ -308,7 +322,7 @@ export class Driving {
     this.airLook += ((jumping ? 1 : 0) - this.airLook) * (1 - Math.exp(-(jumping ? A.blendIn : A.blendOut) * dt));
     const air = this.airLook;
     const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
-    const under = air > 0 ? this.groundAt(p.x, p.z, p.y) : undefined;
+    const under = air > 0 ? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
     const height = under === undefined ? 0 : Math.max(0, p.y - under);
     const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, height / A.fullHeight));
     const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
@@ -319,6 +333,7 @@ export class Driving {
     const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
     if (!this.camReady) {
       this.cam.copy(want);
+      this.camLevel = v.level;
       this.camReady = true;
     } else {
       this.cam.lerp(want, 1 - Math.exp(-CHASE.follow * dt));
@@ -328,17 +343,17 @@ export class Driving {
     }
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
-    const tube = this.world.roads.tunnelAt(p.x, p.z, p.y + 0.5, this.world.terrainHeightAt(p.x, p.z));
+    const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
+    if (v.level) this.camLevel = v.level;
     if (tube) {
       const roof = this.world.roads.tunnelCeilingAt(this.cam.x, this.cam.z, Math.min(this.cam.y, tube.roof - 0.5));
       this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
     } else {
       const { x, y, z } = this.cam;
-      // behind a car that has left a low underpass the camera stays on the tunnel's level: while it is under that road,
-      // or the deck is nearer to the vehicle's height than that road
-      const behind = this.world.roads.tubeAt(x, z, y, 1.5);
-      const top = this.groundAt(x, z, y);
-      const g = behind && (top === undefined || top > y || Math.abs(behind.deck - p.y) < Math.abs(top - p.y)) ? behind.deck : top;
+      // over a tunnel that the vehicle has left (or not reached) the camera is still on the level the vehicle had there
+      const behind = this.world.roads.tubeAt(x, z, y, 1.5, true);
+      if (!behind && !v.level) this.camLevel = undefined;
+      const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel);
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way

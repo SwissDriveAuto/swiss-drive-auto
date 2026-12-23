@@ -33,6 +33,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
+import type { Level } from './roadnet.ts';
 import { airSpeed, CAR, collideBody, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
@@ -160,6 +161,7 @@ export class Bike implements DriveVehicle {
   steer = 0;
   wheelSpin = 0;
   grounded = true;
+  level: Level | undefined;
   /** The upward speed the suspension holds for a take-off (see BIKE.kickDecay), m/s. */
   private kick = 0;
   braking = false;
@@ -200,7 +202,9 @@ export class Bike implements DriveVehicle {
     this.env = env;
   }
 
-  place(x: number, z: number, yaw: number, nearY = Infinity): void {
+  place(x: number, z: number, yaw: number, nearY = Infinity, level?: Level): void {
+    this.level = level;
+    this.grounded = true;
     this.position.set(x, 0, z);
     this.yaw = yaw;
     this.vx = this.vz = this.vy = this.kick = 0;
@@ -215,7 +219,6 @@ export class Bike implements DriveVehicle {
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.groundPitch = this.pitch = g?.pitch ?? 0;
-    this.grounded = true;
     this.surface = this.env.surfaceAt(x, z);
   }
 
@@ -358,6 +361,7 @@ export class Bike implements DriveVehicle {
       this.startCrash('wall');
       return;
     }
+    this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y);
     if (!g) {
       p.x = ox;
@@ -422,12 +426,12 @@ export class Bike implements DriveVehicle {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const h = BIKE.wheelbase / 2;
-    const front = this.env.groundAt(p.x + fx * h, p.z + fz * h, nearY);
-    const rear = this.env.groundAt(p.x - fx * h, p.z - fz * h, nearY);
+    const front = this.env.groundAt(p.x + fx * h, p.z + fz * h, nearY, this.level, !this.grounded);
+    const rear = this.env.groundAt(p.x - fx * h, p.z - fz * h, nearY, this.level, !this.grounded);
     if (front === undefined || rear === undefined) return undefined;
     const back = this.speed < 0 ? -STEEP_BASE : STEEP_BASE;
     const rise = (at: number, ground: number) => {
-      const before = this.env.groundAt(p.x + fx * (at - back), p.z + fz * (at - back), nearY);
+      const before = this.env.groundAt(p.x + fx * (at - back), p.z + fz * (at - back), nearY, this.level, !this.grounded);
       return before === undefined ? 0 : (ground - before) / STEEP_BASE;
     };
     const steep = Math.max(rise(h, front), rise(-h, rear));
@@ -535,6 +539,7 @@ export class Bike implements DriveVehicle {
     p.x += this.vx * dt;
     p.z += this.vz * dt;
     collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1);
+    this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y + 1);
     if (!g) {
       p.x = ox;
@@ -561,8 +566,8 @@ export class Bike implements DriveVehicle {
     r.x += r.vx * dt;
     r.y += r.vy * dt;
     r.z += r.vz * dt;
-    // not higher than the bike's level: in a low underpass the thrown rider is as high as the road over it
-    const under = this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5));
+    // on the bike's level: in a low underpass the thrown rider is as high as the road over it
+    const under = this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5), this.level);
     if (under !== undefined && r.y <= under) {
       r.y = under;
       r.vy = 0;
@@ -575,7 +580,7 @@ export class Bike implements DriveVehicle {
     if (c.t >= BIKE.crash.time) {
       this.crash = undefined;
       if (this.onRecover) this.onRecover();
-      else this.place(p.x, p.z, this.yaw, p.y + 0.3);
+      else this.place(p.x, p.z, this.yaw, p.y + 0.3, this.level);
     }
   }
 }

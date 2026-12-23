@@ -281,17 +281,19 @@ export class Tunnels {
     material.needsUpdate = true;
   }
 
-  /**
-   * Whether the terrain at (x, h, z) is not drawn (it lies in an open portal's box): it does not collide either,
-   * except under a road that passes over the tunnel there, which is drawn and carries the walker.
-   */
+  /** Whether the terrain at (x, h, z) is not drawn (it lies in an open portal's box): it does not collide either. */
   hidesTerrain(x: number, h: number, z: number): boolean {
-    for (const b of this.active) {
-      if (!insideOpening(b, x, h, z)) continue;
-      const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
-      if (!this.network.coversTunnel(x, z, h + 1, h, deck, true)) return true;
-    }
+    for (const b of this.active) if (insideOpening(b, x, h, z)) return true;
     return false;
+  }
+
+  /** The road that passes over an open portal at (x, z), for a walker at about height y: it is drawn there without the terrain under it. */
+  private roadOver(x: number, y: number, z: number): number | undefined {
+    for (const b of this.active) {
+      const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
+      if (insideOpening(b, x, deck, z)) return this.network.roadOverTunnel(x, z, y, this.terrainAt(x, z), deck);
+    }
+    return undefined;
   }
 
   /**
@@ -402,6 +404,7 @@ export class Tunnels {
         };
         take(this.network.tubeAt(x, z, fromY, depth)?.deck);
         this.near(x, z, 100, (p) => take(collarDeck(p, x, z)));
+        take(this.roadOver(x, fromY, z));
         return best;
       },
       pushOut: (bottom: Vector3, top: Vector3, radius: number) => {
@@ -424,7 +427,7 @@ export class Tunnels {
 
   /** The name of the tunnel at (x, y, z) ("Tunnel" in the player's language when it has none), or undefined outside one. */
   nameAt(x: number, y: number, z: number): string | undefined {
-    const t = this.network.tunnelAt(x, z, y, this.terrainAt(x, z));
+    const t = this.network.tunnelAt(x, z, y, this.terrainAt(x, z), undefined, undefined, true);
     return t ? (t.segment.tunnel?.name ?? tr('world.tunnel.unnamed')) : undefined;
   }
 

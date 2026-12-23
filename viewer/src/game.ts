@@ -985,7 +985,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (overHouse(x, z)) return undefined;
         // in a road tunnel its deck, not the hill above
         const g = v.terrainHeightAt(x, z);
-        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1);
+        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
         if (tube) return tube.deck + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
@@ -2608,7 +2608,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           surface: v.surface,
           grounded: v.grounded,
           hit: v.hit,
-          ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
           treeCollisions: worldPkg?.treeCollisions,

@@ -54,6 +54,9 @@ export interface Segment {
   tunnel?: { section: TubeSection; name?: string };
 }
 
+/** Where a road crosses over a tunnel: in the tunnel, or on the open ground (road, bridge, hill) over it. */
+export type Level = 'tunnel' | 'open';
+
 /** Where a point is inside a tunnel's tube: the deck under it, its lateral offset and the roof over it. */
 export interface TubeHit {
   segment: Segment;
@@ -66,9 +69,9 @@ export interface TubeHit {
 const TUBE_BELOW = 0.6;
 /** Wheels this little above a tunnel's deck stand on it, whatever is above, m. */
 const ON_TUBE_DECK = 0.5;
-/** Open ground over a tunnel carries a car whose wheels are at most this far below it, m (a dip, a slope, a hard landing) ... */
-const TOP_REACH = 1;
-/** ... where it is at least this far above the deck, m, or a road: less is the hillside at a mouth, which the tunnel cuts open. */
+/** In the air a road or bridge at most this far above the wheels can still be landed on, m (one step of a fast fall). */
+const LAND_REACH = 0.5;
+/** Open ground covers a tunnel where it is at least this far above the deck, m, or a road: less is the hillside at a mouth, which the tunnel cuts open. */
 const MIN_COVER = 2;
 /** The walls stop what is within this far outside them (beyond, it is in the rock: the terrain's business), m. */
 const WALL_BAND = 1.5;
@@ -513,31 +516,55 @@ export class RoadNetwork {
    * on a junction patch the patch as drawn; where roads overlap, the one
    * drawn on top (paved over unpaved, then the wider; else the nearest), of those at the wheels when others
    * cross far above or below. In a tunnel its deck; over a low tunnel the
-   * wheels choose the level (`tunnelAt`). A bridge deck within
+   * `level` that a vehicle keeps, or the wheels, choose (`tunnelAt`). A bridge deck within
    * `reach` above the wheels wins over the ground below it. A junction or a
    * road that is not marked as a bridge, but stands more than `reach` above
    * the wheels and the terrain, is overhead: the car drives under it. Without
    * profiles (older packages): the terrain, or a bridge deck above it.
    */
-  groundAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5): number | undefined {
+  groundAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5, level?: Level, airborne = false): number | undefined {
     // in a tunnel the deck is the ground, whatever the terrain far above
-    return this.tunnelAt(x, z, nearY, terrain, reach)?.deck ?? this.openAt(x, z, nearY, terrain, reach);
+    const tube = this.tunnelAt(x, z, nearY, terrain, reach, level, airborne);
+    if (tube) return tube.deck;
+    return this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
   }
 
   /**
-   * The tube that something standing at height y is in, as `tubeAt`, but not
-   * when it stands on the ground over the tube: the roof of a low underpass
-   * reaches above the road that crosses it, so the tube's outline alone
-   * would drop a car on that road into it.
+   * The tube that something at height y is in, as `tubeAt`, but not when it
+   * is on the ground over the tube: the roof of a low underpass reaches above
+   * the road that crosses it, so the tube's outline alone would drop a car on
+   * that road into it. Who knows their `level` stays on it; else the nearer
+   * one counts, and in the air (`airborne`) the first one below y.
    */
-  tunnelAt(x: number, z: number, y: number, terrain: number | undefined, below = TUBE_BELOW): TubeHit | undefined {
-    const tube = this.tubeAt(x, z, y, below);
-    if (!tube || y < tube.deck + ON_TUBE_DECK) return tube;
-    const top = this.openAt(x, z, y, terrain);
+  tunnelAt(x: number, z: number, y: number, terrain: number | undefined, below = TUBE_BELOW, level?: Level, airborne = false): TubeHit | undefined {
+    this.topKnown = false;
+    const tube = this.tubeAt(x, z, y, below, level === 'tunnel');
+    if (!tube || level === 'tunnel' || (level === undefined && y < tube.deck + ON_TUBE_DECK)) return tube;
+    let top = this.openAt(x, z, y, terrain);
+    // a bridge over the road that is over the tunnel: that road stays in the choice
+    const under = this.underDeck;
+    if (top !== undefined && under !== undefined && top > y + LAND_REACH && under >= tube.deck + MIN_COVER && (airborne || y - under <= top - y)) {
+      top = under;
+      this.openRoad = this.underRoad;
+    }
     if (top === undefined) return tube;
     const cover = top - tube.deck;
     if (cover < (this.openRoad ? ON_TUBE_DECK : MIN_COVER)) return tube;
-    return y >= top - Math.min(TOP_REACH, cover / 2) ? undefined : tube;
+    if (level === undefined && y < (airborne ? top - LAND_REACH : tube.deck + cover / 2)) return tube;
+    this.top = top;
+    this.topKnown = true;
+    return undefined;
+  }
+
+  /**
+   * The level of something at (x, z), y that was on level `last` before:
+   * undefined away from the tunnels, so it is chosen again at the next mouth
+   * or crossing.
+   */
+  levelAt(x: number, z: number, y: number, terrain: number | undefined, last?: Level, airborne = false): Level | undefined {
+    const tube = this.tubeAt(x, z, y, 1.5);
+    if (!tube) return undefined;
+    return last === 'tunnel' || this.tunnelAt(x, z, y, terrain, 1.5, last, airborne) ? 'tunnel' : 'open';
   }
 
   /**
@@ -550,14 +577,28 @@ export class RoadNetwork {
     return top !== undefined && y >= top && top >= deck + MIN_COVER && (this.openRoad || !roadOnly);
   }
 
+  /** The road over a tunnel whose deck is at `deck`, if (x, z) is on one for someone at about height y. */
+  roadOverTunnel(x: number, z: number, y: number, terrain: number | undefined, deck: number): number | undefined {
+    const top = this.openAt(x, z, y, terrain);
+    return top !== undefined && this.openRoad && top >= deck + MIN_COVER ? top : undefined;
+  }
+
   /** Whether the last `openAt` found a road (its drawn width, a junction or a bridge deck), not only the terrain or the blend beside a road. */
   private openRoad = false;
+  /** The ground under the bridge deck that the last `openAt` found (undefined without one), and whether a road is on it. */
+  private underDeck: number | undefined;
+  private underRoad = false;
+  /** The open ground that the last `tunnelAt` chose, when it looked for it. */
+  private top: number | undefined;
+  private topKnown = false;
 
   /** `groundAt` without the tunnels. */
   private openAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5): number | undefined {
     if (!this.hasProfiles) {
       const deck = this.deckAt(x, z, nearY, reach);
       this.openRoad = deck !== undefined && (terrain === undefined || deck > terrain);
+      this.underDeck = this.openRoad ? terrain : undefined;
+      this.underRoad = false;
       return deck !== undefined && (terrain === undefined || deck > terrain) ? deck : terrain;
     }
     let deck: number | undefined;
@@ -593,7 +634,9 @@ export class RoadNetwork {
     const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;
     // a deck at the wheels wins even under higher ground (a bridge leaving a tunnel mouth in the hillside)
     const onDeck = deck !== undefined && (ground === undefined || deck > ground || deck >= nearY - reach);
-    this.openRoad = onDeck || best?.w === 1;
+    this.underRoad = best?.w === 1;
+    this.underDeck = onDeck ? ground : undefined;
+    this.openRoad = onDeck || this.underRoad;
     return onDeck ? deck : ground;
   }
 
@@ -650,9 +693,10 @@ export class RoadNetwork {
   /**
    * The tunnel tube that (x, z) at height y is in: within its walls and
    * between its deck (less `below`) and its roof. Where tubes meet, the one
-   * whose deck is highest (and still under y + below).
+   * whose deck is highest (and still under y + below). `anyHeight`: also over
+   * the roof (a wheel beside the middle, where the arch is lower).
    */
-  tubeAt(x: number, z: number, y: number, below = TUBE_BELOW): TubeHit | undefined {
+  tubeAt(x: number, z: number, y: number, below = TUBE_BELOW, anyHeight = false): TubeHit | undefined {
     let best: TubeHit | undefined;
     this.forEachNear(x, z, 0, (s) => {
       if (!s.tunnel) return;
@@ -662,7 +706,7 @@ export class RoadNetwork {
       if (Math.abs(at.u) > sec.halfWidth) return;
       const deck = this.heightOn(s, at.t);
       const roof = deck + roofAt(sec, at.u);
-      if (y < deck - below || y > roof) return;
+      if (y < deck - below || (y > roof && !anyHeight)) return;
       if (!best || deck > best.deck) best = { segment: s, deck, u: at.u, roof };
     });
     return best;
@@ -906,9 +950,10 @@ export class RoadNetwork {
    * Its `yaw` is turned to the side of the road closest to `preferYaw`.
    * With `nearY`, tunnels count only if their deck is about at that height
    * (someone on the hill, or on a road over an underpass, is not put into
-   * the tunnel under it).
+   * the tunnel under it). `inTunnel`: nor do the roads that cross over the
+   * tunnel at that height.
    */
-  nearest(x: number, z: number, maxDistance = 500, preferYaw?: number, nearY?: number): RoadHit | undefined {
+  nearest(x: number, z: number, maxDistance = 500, preferYaw?: number, nearY?: number, inTunnel = false): RoadHit | undefined {
     let best: RoadHit | undefined;
     for (let r = Math.min(this.cell, maxDistance); ; r = Math.min(r * 2, maxDistance)) {
       this.forEachNear(x, z, r, (s) => {
@@ -917,7 +962,7 @@ export class RoadNetwork {
         if (s.tunnel && nearY !== undefined) {
           const deck = this.heightOn(s, h.t);
           if (nearY < deck - 3 || nearY >= deck + MIN_COVER) return;
-        }
+        } else if (inTunnel && nearY !== undefined && this.heightOn(s, h.t) >= nearY + MIN_COVER && this.tubeAt(h.x, h.z, nearY, 3)) return;
         if (h.distance <= maxDistance && (!best || h.distance < best.distance)) best = h;
       });
       // a hit within r is the nearest overall: everything closer lies in the cells searched
