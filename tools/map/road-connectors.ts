@@ -20,7 +20,7 @@
  */
 import type { Polyline3 } from './geopackage.ts';
 import { smoothstep } from './road-shift.ts';
-import { goreWidth, laneRight, type Gore } from './slip-lanes.ts';
+import { goreWidth, laneRight, NO_GORE, type Gore } from './slip-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
 type P2 = [number, number];
@@ -308,7 +308,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     if (slope > 0.05) L = Math.min(L, (3 * rise) / slope);
     L = Math.min(L, arm.stops[arm.stops.length - 1]!.to + lon);
     // (without room for its gore it is a short one)
-    if (L < TAPER_MIN) return gore ? taper(tail, host, null) : false;
+    if (L < (gore ? NO_GORE : TAPER_MIN)) return gore ? taper(tail, host, null) : false;
     const n = Math.ceil(L / TAPER_STEP);
     // the host past the node, where the tail starts further on, then back along its arm: s runs from the node, negative past it
     const next = lon > 0 ? onward(host, w, hostFrom) : undefined;

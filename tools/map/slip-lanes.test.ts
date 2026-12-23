@@ -88,8 +88,8 @@ describe('the plan of a slip lane', () => {
     path.points = path.points.map((v, i) => (i % 3 === 2 ? v - 1.5 : v));
     assert.deepEqual([laySlipLanes([...junction(), path]).slips, laySlipLanes([...junction(), path]).none], [0, 1]);
     const [first, ...rest] = junction();
-    const tunnel = { ...first!, tunnel: true, points: [E - 1200, N, 500, E - 150, N, 500] };
-    const open = { ...first!, points: [E - 150, N, 500, E, N, 500] };
+    const tunnel = { ...first!, tunnel: true, points: [E - 1200, N, 500, E - 100, N, 500] };
+    const open = { ...first!, points: [E - 100, N, 500, E, N, 500] };
     assert.equal(laySlipLanes([tunnel, open, ...rest]).slips, 0);
   });
 });

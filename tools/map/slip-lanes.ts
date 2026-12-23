@@ -42,8 +42,10 @@ const GORE = { least: 20, most: 220 } as const;
 /** Length of a slip lane where OpenStreetMap has none, and the least that one has, m. */
 const STANDARD = 150;
 const LEAST = 120;
-/** With less room than this before a tunnel, m, there is none. */
-const NO_ROOM = 90;
+/** With less room before a tunnel there is none: it would not reach its width. */
+const NO_ROOM = SLIP_CHANGE;
+/** A ramp that leaves at such an angle that its gore would be shorter has none, m. */
+export const NO_GORE = 8;
 /** The lane of OpenStreetMap begins or ends at most so far beyond the gore, m: it often parts the ways where the line between them ends. */
 const LOOK = 200;
 /** A longer lane is a lane of the motorway that ends at the exit, m; only its last metres are marked as a slip lane. */
@@ -334,7 +336,7 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     const span = (a: number, b: number): { from: number; to: number } => ({ from: Math.min(a, b), to: Math.max(a, b) });
     const room = (far - tip) * way;
     const isLong = room > LONG;
-    if (length < GORE.least || room < NO_ROOM || isBlocked(lines, road, own, span(tip, far).from, span(tip, far).to, laneRight(through + of) + BESIDE_SLIP)) {
+    if (length < NO_GORE || room < NO_ROOM || isBlocked(lines, road, own, span(tip, far).from, span(tip, far).to, laneRight(through + of) + BESIDE_SLIP)) {
       out.none++;
       continue;
     }
