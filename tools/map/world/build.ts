@@ -43,7 +43,7 @@ import { parkingLine, type ParkingCounts } from './parking.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 20, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 8, address: 2, rails: 4, dhm25: 1, 'roads-national': 18, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 21, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 8, address: 2, rails: 4, dhm25: 1, 'roads-national': 19, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -140,10 +140,10 @@ interface NationalCell {
   priority: number;
 }
 
-/** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release (the selection takes some seconds). */
-async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
+/** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release and place of the roundabouts (the selection takes some seconds). */
+export async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
   const file = path.join(cache, 'national-road-cells.json');
-  const key = fingerprint(tlm);
+  const key = `${fingerprint(tlm)}:rings=${RINGS_VERSION}`;
   try {
     const c = JSON.parse(await readFile(file, 'utf8')) as { key: string; cells: string[] };
     if (c.key === key) return c.cells;
