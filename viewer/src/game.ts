@@ -1480,7 +1480,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const show = () => {
       if (disposed || shown === layer.items) return;
       shown = layer.items;
-      drawn.set(layer.objects, w.origin);
+      drawn.set(layer.items, w.origin);
     };
     show();
     // seen over the game and over the map, with the tool open or closed, until it is saved
