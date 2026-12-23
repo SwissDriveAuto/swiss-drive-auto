@@ -167,7 +167,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Viele',
   'settings.option.parkedCars.choice.few': 'Wenige',
   'settings.option.parkedCars.choice.none': 'Keine',
-  'settings.option.guardrails.label': 'Leitplanken: Brücken halten das Fahrzeug auf der Strasse',
+  'settings.option.guardrails.label': 'Leitplanken und Mauern: Sie halten das Fahrzeug auf der Strasse',
   'settings.option.guardrails.note': 'freies Fahren; aus: das Fahrzeug fährt hindurch; in Rennen halten sie immer',
   'settings.option.roadHumps.label': 'Kreisel und Bodenwellen: Bäume und Hügel stehen im Weg',
   'settings.option.roadHumps.note': 'freies Fahren; aus: das Fahrzeug fährt auf ebenem Boden geradeaus darüber; in Rennen entscheidet «Realistische Rennen»',

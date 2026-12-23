@@ -165,7 +165,7 @@ export const settings = {
   'settings.option.parkedCars.choice.many': 'Many',
   'settings.option.parkedCars.choice.few': 'Few',
   'settings.option.parkedCars.choice.none': 'None',
-  'settings.option.guardrails.label': 'Guardrails: bridges keep the vehicle on the road',
+  'settings.option.guardrails.label': 'Guardrails and walls: they keep the vehicle on the road',
   'settings.option.guardrails.note': 'free drives; off: the vehicle drives through them; in races they always hold',
   'settings.option.roadHumps.label': 'Roundabouts and road humps: trees and mounds stand in the way',
   'settings.option.roadHumps.note': 'free drives; off: the vehicle drives straight over them, on level ground; in races “Realistic races” decides',

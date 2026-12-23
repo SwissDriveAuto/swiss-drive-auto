@@ -10,7 +10,7 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
-import { exposed, railPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
+import { exposed, railPush, sweptPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -1027,25 +1027,8 @@ export class RoadNetwork {
   /** The guardrails of bridges stop the vehicle (obstacles.ts `bridgeRails`); they are drawn either way. */
   railsSolid = true;
 
-  /** A boost can start after the vehicle chose this frame's subdivisions. Sweep
-   * the body circle at intervals shorter than its radius even in that first frame. */
   railPush(x: number, y: number, z: number, radius: number, dx = 0, dz = 0) {
-    if (!this.railsSolid || !(radius > 0)) return;
-    const step = radius * 0.8;
-    if (dx * dx + dz * dz <= step * step) return this.railAt(x, y, z, radius);
-    const samples = Math.ceil(Math.hypot(dx, dz) / step);
-    for (let j = samples - 1; j >= 0; j--) {
-      const rx = dx * j / samples;
-      const rz = dz * j / samples;
-      const push = this.railAt(x - rx, y, z - rz, radius);
-      if (!push) continue;
-      // Keep the remaining travel along the rail, cancel only motion into it.
-      const dot = rx * push.x + rz * push.z;
-      if (dot >= 0) return push;
-      const scale = 1 - dot / (push.x * push.x + push.z * push.z);
-      return { x: push.x * scale, z: push.z * scale };
-    }
-    return;
+    return this.railsSolid ? sweptPush((px, pz) => this.railAt(px, y, pz, radius), x, z, radius, dx, dz) : undefined;
   }
 
   private railAt(x: number, y: number, z: number, radius: number) {

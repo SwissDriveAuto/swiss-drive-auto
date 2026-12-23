@@ -167,7 +167,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Shumë',
   'settings.option.parkedCars.choice.few': 'Pak',
   'settings.option.parkedCars.choice.none': 'Asnjë',
-  'settings.option.guardrails.label': 'Barrierat mbrojtëse: urat e mbajnë mjetin në rrugë',
+  'settings.option.guardrails.label': 'Barrierat mbrojtëse dhe muret: e mbajnë mjetin në rrugë',
   'settings.option.guardrails.note': 'ngasje e lirë; fikur: mjeti kalon përmes tyre; në gara mbajnë gjithmonë',
   'settings.option.roadHumps.label': 'Rrethrrotullimet dhe gungat e rrugës: pemët dhe kodrinat të dalin përpara',
   'settings.option.roadHumps.note': 'ngasje e lirë; fikur: mjeti kalon drejt përmes tyre, në tokë të rrafshët; në gara vendos «Gara realiste»',

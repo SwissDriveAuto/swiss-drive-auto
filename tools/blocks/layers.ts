@@ -3,7 +3,7 @@ import type { Layer } from '../map/world/build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 
 /** The manifest key that says whether a package has a layer. */
-const KEY: Readonly<Record<Layer, keyof WorldManifest>> = { terrain: 'terrain', imagery: 'imagery', buildings: 'buildings', roads: 'roads', far: 'buildingsFar', map: 'map', ground: 'ground', address: 'address', objects: 'objects', rails: 'rails' };
+const KEY: Readonly<Record<Layer, keyof WorldManifest>> = { terrain: 'terrain', imagery: 'imagery', buildings: 'buildings', roads: 'roads', far: 'buildingsFar', map: 'map', ground: 'ground', address: 'address', objects: 'objects', rails: 'rails', walls: 'walls' };
 
 /** The layers that a change of the roads reaches, and why. (A build of the terrain makes the road network again.) */
 const ON_ROADS: Readonly<Partial<Record<Layer, string>>> = {
@@ -13,12 +13,13 @@ const ON_ROADS: Readonly<Partial<Record<Layer, string>>> = {
   address: 'the location line finds the roads by their place',
   buildings: 'the mouths of the tunnels open the buildings over them',
   objects: 'they stand on the roads',
+  walls: 'they stand beside the drawn roads',
   rails: 'the level crossings have the heights of the roads',
 };
 
 /** The layers with something of the cadastral survey in them, and those with the lanes and widths or objects of OpenStreetMap. */
-const WITH_SURVEY: readonly Layer[] = ['terrain', 'roads', 'ground', 'map', 'address', 'objects', 'rails'];
-const WITH_OSM: readonly Layer[] = ['terrain', 'roads', 'ground', 'objects', 'rails'];
+const WITH_SURVEY: readonly Layer[] = ['terrain', 'roads', 'ground', 'map', 'address', 'objects', 'rails', 'walls'];
+const WITH_OSM: readonly Layer[] = ['terrain', 'roads', 'ground', 'objects', 'rails', 'walls'];
 
 /** What does not fit together after a build of `layers` alone, for the package `built`. */
 export function layerWarnings(layers: readonly Layer[], built: WorldManifest, now: { survey: boolean; osm: boolean }): string[] {

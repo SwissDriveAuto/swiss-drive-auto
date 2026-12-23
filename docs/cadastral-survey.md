@@ -13,7 +13,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
 | 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task (#144). |
 | 5 | Paved yards become paved ground in towns. Parked cars and lamps can then stand on a private forecourt beside a street. Is that good? | Yes for the first version: the viewer needs no change. If a test block shows cars at wrong places, a later task adds a pavement channel so that only pavements get cars and lamps. |
-| 6 | Are walls solid in an arcade race? | Yes by default, decided by the owner (the recommended answer was no). A wall or a fence beside the road keeps the car on the road, as the guardrails of a bridge do, so it is drawn and solid in a race. The player can turn this off (question 11, #148). Two limits: a wall or a fence on a traffic island or in a roundabout is a part of the island, so an arcade race never has it. And the default is fixed only after a test with the saved races (#127). Later, the race editor can take single walls out of one race, for all its racers. |
+| 6 | Are walls solid in an arcade race? | Yes by default (built: `walls` in `viewer/src/obstacles.ts`), decided by the owner (the recommended answer was no). A wall or a fence beside the road keeps the car on the road, as the guardrails of a bridge do, so it is drawn and solid in a race. The player can turn this off (question 11, #148). Two limits: a wall or a fence on a traffic island or in a roundabout is a part of the island, so an arcade race never has it. And the default is fixed only after a test with the saved races (#127). Later, the race editor can take single walls out of one race, for all its racers. |
 | 7 | Traffic islands under a drawn road are not visible in the first version. Is that good? | Yes. The first version paints islands into the ground layer: they show in roundabouts, between divided carriageways and at wide junctions. A later task can draw the others as low kerbed objects on the road. |
 | 8 | Measured widths change race times. #42 holds the step "record the map version with each race result". Do we split it out? | Yes. It is now #145. The width task (#146) needs it; the rest of #42 does not block the survey. |
 | 9 | Do we change the issues as the section "Open tasks" proposes? | Yes: split #126 into three tasks, change the source of #128, add notes to #32, #42, #111 and #127, and change #63 after question 6. Done on 2026-12-22, see the section "Open tasks". |
@@ -65,7 +65,7 @@ For comparison, swissTLM3D has 16,675 walls (`tlm_bauten_mauer`) and 7,817 viney
 
 Differences between the cantons:
 
-- GE has walls only as areas, TI mostly as lines. The wall build must read both.
+- GE has walls only as areas, TI mostly as lines. The wall build must read both. Most of these lines are the edges of a wall, not its middle (found while building #127).
 - On a bridge, some cantons draw the carriageway as a road area and some do not (table below). The bridge object is the more reliable source there.
 - TI is not complete: 1.3% of the canton has no land cover, and 350 km² have provisional quality. Square P shows that the provisional data also has road areas, pavements and walls.
 
@@ -181,7 +181,7 @@ The order of the sources is the same for every kind:
 | Road widths | Yes | Measured per swissTLM3D line in the road areas (rule below) | For a line that is not measured, with or without survey data around it: OpenStreetMap `width`, else lanes × 3.5 m (#42), else the class width of today | Road layer: the width of the line. Everything that reads the width follows: the mesh, the ground, the clearance, the tunnel tube. |
 | Road areas | Yes | `Strasse_Weg` areas within 15 m of a paved road line become asphalt. Other road areas (farm and forest tracks) stay as the line draws them. | The drawn line only, as today | Ground layer. Shows squares, bays and wide junctions beyond the drawn road. The clearance plane counts these areas as road, so the viewer puts no parked car, lamp or tree into a bus bay or the mouth of a junction. |
 | Paved yards | Yes | `uebrige_befestigte` areas: asphalt where the land is built over (the 7% test of the pavement rule), gravel elsewhere. The 3 m gravel ring around buildings is left out. | The 3 m gravel ring, as today | Ground layer |
-| Walls | Yes, first only beside roads | `Mauer` areas and lines within 10 m of a drawn road or track of 2 m or wider | `tlm_bauten_mauer` of swissTLM3D (few) | A new optional layer of wall meshes (#127). Heights come from the terrain. |
+| Walls | Yes, first only beside roads (built, see [tools/map/README.md](../tools/map/README.md#walls)) | `Mauer` areas and lines within 10 m of a drawn road or track of 2 m or wider | `tlm_bauten_mauer` of swissTLM3D (few) | A new optional layer of wall meshes (#127). Heights come from the terrain. |
 | Vineyards | Yes | `Reben` of swissTLM3D, plus `Reben` of the survey | `Reben` of swissTLM3D | Ground layer, a new channel (#128) |
 
 Reasons:

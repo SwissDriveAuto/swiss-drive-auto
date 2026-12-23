@@ -11,14 +11,18 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
+import { LV95_SRS } from '../../lib/geopackage-write.ts';
+import { geometryBlob } from '../../osm-import/package.ts';
 import { writeCut } from '../../survey/cut.ts';
 import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { readWidthStats } from '../road-report.ts';
+import { readGlbInfo } from '../../house/gltf.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, JOB_VERSIONS, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import type { RailsFile } from './rails-format.ts';
+import type { WallExtras } from './walls-format.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
@@ -418,6 +422,45 @@ describe('world build', () => {
 
     await assert.rejects(buildWorld({ ...o, survey: { file, cut: { ...cut, version: 1 } } }), /another version.*survey-cut/);
     await assert.rejects(buildWorld({ ...o, survey: { file, cut: { ...cut, widths: { roads: 'other', cantons: [] } } } }), /another swissTLM3D release.*survey-cut/);
+  });
+
+  it('builds the walls beside the roads from a survey cut, and takes them out again without it', async () => {
+    const dir = path.join(fx.dataDir, 'world-walls');
+    const o: WorldBuildOptions = { ...opts, out: dir, layers: ['terrain', 'roads', 'walls'] };
+    const file = path.join(fx.dataDir, 'walls.gpkg');
+    const wall = geometryBlob({ values: {}, line: [[c.e + 120, c.n + 28], [c.e + 180, c.n + 28]].flatMap(([e, n]) => [e!, n!, 0]) }, LV95_SRS)!;
+    writeCut(file, { features: { cover: [], wall_area: [], wall_line: [{ values: ['XX'], ...wall }] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows: [], roads: fingerprint(opts.files.roads[0]!), cantons: [] });
+    const cut = { version: CUT_VERSION, cantons: [{ canton: 'XX', date: '2026-12-02', sha256: 's', terms: 't' }], tables: { road_width: 'w', cover: 'c', coverage: 'g', wall_area: 'a', wall_line: 'l' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: [] } };
+    const files = async () => (await readdir(path.join(dir, 'walls')).catch(() => [])).sort();
+    const plain = await buildWorld(o);
+    assert.equal(plain.manifest.walls, undefined, 'no layer without the survey');
+
+    const built = await buildWorld({ ...o, survey: { file, cut } });
+    assert.deepEqual(built.run.failed, []);
+    const { tiles } = built.manifest.walls!;
+    assert.equal(tiles.length, 1);
+    assert.ok(Math.abs(tiles[0]![4] - 60) < 2, 'metres of wall');
+    assert.deepEqual(await files(), [`${tiles[0]![0]}_${tiles[0]![1]}.glb`]);
+    const { json } = readGlbInfo(new Uint8Array(await readFile(path.join(dir, 'walls', (await files())[0]!))));
+    const extras = json.nodes.map((n) => n.extras).find((e) => e?.kind === 'walls') as unknown as WallExtras;
+    assert.equal(extras.walls, 'wall');
+    assert.ok(extras.sides >= 2);
+    assert.deepEqual(built.manifest.survey, { walls: [{ canton: 'XX', date: '2026-12-02' }] });
+    assert.match(built.manifest.attribution, /XX/);
+    assert.ok(built.manifest.raceBuild![0]!.groups.walls);
+    assert.equal(built.manifest.raceBuild![0]!.groups.roads, plain.manifest.raceBuild![0]!.groups.roads, 'the roads are the same');
+    // alone, on the roads that are there: nothing changed; another table of walls builds them again
+    const alone = { ...o, layers: ['walls' as const] };
+    assert.equal((await buildWorld({ ...alone, survey: { file, cut } })).run.built, 0);
+    const { preview } = await buildWorld({ ...alone, survey: { file, cut: { ...cut, tables: { ...cut.tables, wall_line: 'other' } } }, dryRun: true });
+    assert.equal(preview!.walls!.skip, 0);
+    await assert.rejects(buildWorld({ ...alone, out: path.join(fx.dataDir, 'world-no-roads'), survey: { file, cut } }), /the walls need the roads/);
+
+    const again = await buildWorld(o);
+    assert.equal(again.manifest.walls, undefined);
+    assert.equal(again.manifest.survey, undefined);
+    assert.deepEqual(await files(), []);
+    assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);
   });
 
   it('gives the streets of a town pavements by the rule, but not in a world of other open data', async () => {

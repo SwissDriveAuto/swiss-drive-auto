@@ -52,6 +52,7 @@ export interface DriveRoads {
   /** Resolves once the road tiles around (x, z) are loaded (a world package). */
   around?(x: number, z: number): Promise<void>;
   collarRoofAt?: DriveWorld['collarRoofAt'];
+  barriers?: DriveWorld['barriers'];
 }
 
 export interface Scenery {
