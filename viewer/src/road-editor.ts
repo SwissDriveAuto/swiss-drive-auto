@@ -1,4 +1,5 @@
-import { DesignLayer, edit, layouts, markings, selection, surfaces, type Span, type Style } from './road-design.ts';
+import type { RoadChange, Style, StylePart } from './road-changes.ts';
+import { changePath, edit, layChanges, layouts, markings, selection, surfaces, type DesignLayer, type Span } from './road-design.ts';
 import { RibbonDesign } from './road-ribbon.ts';
 import type { NavGraph, Snap } from './route.ts';
 import { t } from './locale.ts';
@@ -24,6 +25,8 @@ export class RoadEditor implements MapOverlay {
   readonly panel = document.createElement('div');
   readonly layer: DesignLayer;
   readonly show: (design?: RibbonDesign) => void;
+  /** Whether the world has this point now: only there can a road be gone. */
+  private readonly covers: (x: number, z: number) => boolean;
   redraw?: () => void;
   open = false;
   graph?: NavGraph;
@@ -33,10 +36,12 @@ export class RoadEditor implements MapOverlay {
   private via = false;
   private message = '';
   private preview?: RibbonDesign;
-  private stale = 0;
+  private gone: ReadonlySet<StylePart> = new Set();
+  private saving = false;
   private saved: Span[] = [];
-  constructor(layer: DesignLayer, show: (design?: RibbonDesign) => void) {
+  constructor(layer: DesignLayer, covers: (x: number, z: number) => boolean, show: (design?: RibbonDesign) => void) {
     this.layer = layer;
+    this.covers = covers;
     this.show = show;
     this.panel.className = 'road-editor';
     this.render();
@@ -54,7 +59,7 @@ export class RoadEditor implements MapOverlay {
   /** The editor's entry of the "Edit map" menu (none when the layer is read-only). */
   mapTools(): MapTool[] {
     if (!this.layer.writable) return [];
-    return [{ id: 'roads', label: this.stale ? t('edit.road.openStale', { count: this.stale }) : t('edit.road.open'), open: () => this.openPanel() }];
+    return [{ id: 'roads', label: this.gone.size ? t('edit.road.openStale', { count: this.gone.size }) : t('edit.road.open'), open: () => this.openPanel() }];
   }
   private openPanel() {
     if (this.open) return;
@@ -71,9 +76,9 @@ export class RoadEditor implements MapOverlay {
     const previous = this.path;
     this.path = [];
     if (g) {
-      const active = this.layer.current(g);
+      const { spans: active, gone } = layChanges(g, this.layer.frame.origin, this.layer.changes, this.covers);
       this.saved = active;
-      this.stale = this.layer.spans.length - active.length;
+      this.gone = gone;
       if (this.points.length >= 2) {
         const path = restyle && previous.length ? previous.map((p) => ({ ...p, ...this.style })) : selection(g, this.points, this.style);
         if (path) this.path = path;
@@ -91,6 +96,7 @@ export class RoadEditor implements MapOverlay {
   }
   pick(x: number, z: number, mpp: number) {
     if (!this.open || !this.layer.writable) return false;
+    if (this.saving) return true;
     this.message = '';
     if (!this.graph) {
       this.render();
@@ -115,19 +121,28 @@ export class RoadEditor implements MapOverlay {
   click(x: number, z: number, _ev: PointerEvent, mpp: number) {
     return this.pick(x, z, mpp);
   }
-  private commit(next: Span[], action: 'apply' | 'undo' | 'redo' = 'apply') {
-    if (this.layer.save(next, action)) this.clear(t('edit.road.saved'));
+  private async commit(next: RoadChange[], action: 'apply' | 'undo' | 'redo' = 'apply') {
+    if (this.saving) return;
+    this.saving = true;
+    this.render();
+    const saved = await this.layer.save(next, action);
+    this.saving = false;
+    if (saved) this.clear(t('edit.road.saved'));
     else {
       this.message = this.layer.conflict ? t('edit.road.conflict') : t('edit.road.saveFailed');
       this.render();
     }
+  }
+  /** The changes with the selected path as a new one, or cut out. */
+  private changed(reset = false): RoadChange[] {
+    return changePath(this.graph!, this.layer.frame.origin, this.layer.changes, this.path, reset);
   }
   render() {
     const panel = this.panel,
       layer = this.layer;
     panel.replaceChildren();
     if (!layer.writable) {
-      panel.textContent = layer.error || (this.stale ? t('edit.road.stale', { count: this.stale }) : '');
+      panel.textContent = layer.error || (this.gone.size ? t('edit.road.stale', { count: this.gone.size }) : '');
       panel.hidden = !panel.textContent;
       return;
     }
@@ -180,7 +195,7 @@ export class RoadEditor implements MapOverlay {
     );
     const actions = document.createElement('div');
     actions.className = 'map-buttons';
-    const disabled = !this.path.length || this.via;
+    const disabled = !this.path.length || this.via || this.saving;
     actions.append(
       button(
         t('edit.road.via'),
@@ -190,17 +205,17 @@ export class RoadEditor implements MapOverlay {
         },
         disabled,
       ),
-      button(t('edit.road.apply'), () => this.commit(edit(layer.spans, this.path)), disabled),
-      button(t('edit.road.reset'), () => this.commit(edit(layer.spans, this.path, true)), disabled),
+      button(t('edit.road.apply'), () => void this.commit(this.changed()), disabled),
+      button(t('edit.road.reset'), () => void this.commit(this.changed(true)), disabled),
       button(t('edit.road.cancel'), () => this.clear()),
-      button(t('edit.road.undo'), () => this.commit(layer.undo.at(-1)!, 'undo'), !layer.undo.length),
-      button(t('edit.road.redo'), () => this.commit(layer.redo.at(-1)!, 'redo'), !layer.redo.length),
+      button(t('edit.road.undo'), () => void this.commit(layer.undo.at(-1)!, 'undo'), this.saving || !layer.undo.length),
+      button(t('edit.road.redo'), () => void this.commit(layer.redo.at(-1)!, 'redo'), this.saving || !layer.redo.length),
     );
     panel.append(actions);
     const warning = document.createElement('small');
     warning.textContent = [
       this.message,
-      this.stale ? t('edit.road.stale', { count: this.stale }) : '',
+      this.gone.size ? t('edit.road.stale', { count: this.gone.size }) : '',
       this.preview?.skipped ? t('edit.road.unmatched') : '',
       this.preview?.narrow ? t('edit.road.narrow') : '',
       t('edit.road.widthNote'),
@@ -208,7 +223,7 @@ export class RoadEditor implements MapOverlay {
       .filter(Boolean)
       .join(' ');
     panel.append(warning);
-    if (this.stale && this.graph) panel.append(button(t('edit.road.removeStale'), () => this.commit(layer.current(this.graph!))));
+    if (this.gone.size && this.graph) panel.append(button(t('edit.road.removeStale'), () => void this.commit(layer.without(this.gone)), this.saving));
   }
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number) {
     const g = this.graph;
