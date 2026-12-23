@@ -9,8 +9,9 @@
  * report and stops what it started. The report is saved by the game in the user folder (`benchmarks/`).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { request } from 'node:https';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -67,6 +68,31 @@ export function findChromium(cache = process.env.PLAYWRIGHT_BROWSERS_PATH ?? pat
 
 /** Whether a GPU name is a software renderer. */
 export const isSoftware = (gpu: string): boolean => /swiftshader|llvmpipe|softpipe|software/i.test(gpu);
+
+/** A folder's real path (links followed) where it exists, else its absolute path. */
+const realDir = (dir: string): string => {
+  const abs = path.resolve(dir);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+};
+
+/** Whether `dir` is the person's own user folder: `data/user` of this checkout (through its links) or `USER_DIR`. */
+export function isOwnUserDir(dir: string, env: NodeJS.ProcessEnv = process.env, root = ROOT): boolean {
+  const own = [path.join(root, 'data', 'user'), ...(env.USER_DIR?.trim() ? [path.resolve(root, env.USER_DIR.trim())] : [])].map(realDir);
+  return own.includes(realDir(dir));
+}
+
+/** Resolves when nothing listens on the port (on 127.0.0.1); rejects when something does. */
+function assertPortFree(port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', (err: NodeJS.ErrnoException) => reject(new Error(err.code === 'EADDRINUSE' ? `port ${port} is in use: give another --port, or --url of that server` : err.message)));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()));
+  });
+}
 
 function readReport(file: string): BenchmarkReport {
   return checkBenchmark(JSON.parse(readFileSync(file, 'utf8')));
@@ -125,7 +151,9 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
   const map = str('map');
   const user = str('user');
   if (!str('url') && (!map || !user)) throw new Error('run needs --map and --user (or --url of a server that runs)');
-  if (user && path.resolve(user) === path.resolve(ROOT, 'data', 'user')) throw new Error('--user is your own user folder: copy it first (AGENTS.md, "Test in the viewer")');
+  if (user && isOwnUserDir(user)) throw new Error('--user is your own user folder: copy it first (AGENTS.md, "Test in the viewer")');
+  const seconds = str('seconds') === undefined ? {} : { seconds: Number(str('seconds')) };
+  if (seconds.seconds !== undefined && !(seconds.seconds >= 1)) throw new Error('--seconds takes a number of seconds, at least 1');
   const [width, height] = (str('size') ?? '1280x720').split('x').map(Number) as [number, number];
   if (!(width > 0 && height > 0)) throw new Error('--size takes <width>x<height>');
   const angle = str('angle') ?? 'vulkan';
@@ -140,14 +168,18 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
   const { chromium } = await import('playwright-core');
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const stop = () => server?.exitCode === null && server.kill('SIGTERM');
-  process.once('SIGINT', () => {
-    stop();
-    process.exit(130);
-  });
+  // Ctrl+C, a kill or a closed terminal: stop the server it started (Playwright closes the browser)
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const)
+    process.once(signal, () => {
+      stop();
+      process.exit(code);
+    });
   try {
     if (!url) {
       const port = Number(str('port') ?? 5190);
       url = `https://127.0.0.1:${port}/`;
+      // a server that runs there already would answer instead of this one, with its own map and user folder
+      await assertPortFree(port);
       log(`starting the viewer on port ${port} with the map ${map}`);
       server = spawn(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), '--config', path.join(ROOT, 'viewer', 'vite.config.ts'), '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
         cwd: ROOT,
@@ -188,7 +220,6 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
       await context.close();
       return report;
     };
-    const seconds = str('seconds') ? { seconds: Number(str('seconds')) } : {};
     let report = await play('', { kind, ...seconds, ...(str('route') ? { route: str('route') } : {}), extra });
     if (kind === 'sweep') {
       // antialiasing is chosen when the game starts: the baselines once more in a start without it
@@ -198,7 +229,8 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
       if (status !== 200) log(`the sweep's antialiasing could not be added to the saved report (HTTP ${status})`);
     }
     log('', ...reportText(publicReport(report)));
-    log('', `saved: ${user ? path.join(path.resolve(user), 'benchmarks', `${report.id}.json`) : `benchmarks/${report.id}.json in the server's user folder`}`);
+    // the folder as given: an absolute path would show the user name
+    log('', `saved: ${user ? path.join(user, 'benchmarks', `${report.id}.json`) : `benchmarks/${report.id}.json in the server's user folder`}`);
     return 0;
   } catch (err) {
     if (serverLog.length) log('viewer server output:', ...serverLog.join('').split('\n').slice(-30));

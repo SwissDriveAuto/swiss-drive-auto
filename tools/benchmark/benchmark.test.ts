@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { FrameRecorder, sweepRows, type BenchmarkReport, type SweepItem } from '../../viewer/src/benchmark-report.ts';
-import { isSoftware, run, withAntialias } from './main.ts';
+import { isOwnUserDir, isSoftware, run, withAntialias } from './main.ts';
 
 /** A sweep report with baselines of `base` ms and the steps given (fictional numbers). */
 function sweep(base: number, steps: [SweepItem, number][] = []): BenchmarkReport {
@@ -42,6 +42,18 @@ describe('benchmark tool', () => {
     lines.length = 0;
     await run(['report', a, b], log);
     assert.ok(lines.some((l) => /^sweep\s.*\*$/.test(l)), lines.join('\n'));
+  });
+
+  it('knows the own user folder, also through a link and USER_DIR', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'benchmark-root-'));
+    mkdirSync(path.join(root, 'data', 'user'), { recursive: true });
+    mkdirSync(path.join(root, 'data', 'mine'));
+    mkdirSync(path.join(root, 'copy'));
+    symlinkSync(path.join(root, 'data', 'user'), path.join(root, 'link'));
+    assert.ok(isOwnUserDir(path.join(root, 'link'), {}, root));
+    assert.ok(isOwnUserDir(path.join(root, 'data', 'user'), {}, root));
+    assert.ok(!isOwnUserDir(path.join(root, 'copy'), {}, root));
+    assert.ok(isOwnUserDir(path.join(root, 'data', 'mine'), { USER_DIR: 'data/mine' }, root));
   });
 
   it('knows a software renderer', () => {
