@@ -173,6 +173,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Niciuna',
   'settings.option.guardrails.label': 'Parapete și ziduri: țin vehiculul pe drum',
   'settings.option.guardrails.note': 'condus liber; dezactivate: vehiculul trece prin ele; în curse țin mereu',
+  'settings.option.roadHumps.label': 'Sensuri giratorii și denivelări: copacii și movilele stau în cale',
+  'settings.option.roadHumps.note': 'condus liber; dezactivat: vehiculul trece drept peste ele, pe teren plan; în curse decide „Curse realiste”',
   'settings.option.trains.label': 'Trenuri',
   'settings.option.trains.note': 'condus liber, pe hărți cu șine de cale ferată: un tren așteaptă în gara cea mai apropiată; pornește-l de la unul dintre capete',
   'settings.option.realisticRaces.label': 'Curse realiste: mașinile parcate, felinarele și alte obiecte de pe stradă stau în cale',

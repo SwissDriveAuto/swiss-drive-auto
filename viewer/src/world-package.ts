@@ -82,7 +82,7 @@ import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, te
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
-import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
+import { GroundLook, gridNormals, groundTextures, setPostHeights } from './ground-material.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource } from './grass.ts';
@@ -109,6 +109,7 @@ import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
 import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { Trains } from './trains.ts';
@@ -360,6 +361,8 @@ interface Item {
   abort?: AbortController;
   /** Terrain: the height field (positions of the posts). */
   heights?: HeightField;
+  /** Terrain: the posts on the islands of roundabouts. */
+  islands?: Map<Ring, IslandPosts>;
   /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
   thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
   /** Walls: the meshes that this version knows. */
@@ -533,8 +536,8 @@ export class HeightField {
   }
 }
 
-/** Whether (x, z) is inside the convex ring `ring` (positive signed area in x, z). */
-function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
+/** Whether (x, z) is inside the convex outline `ring` (positive signed area in x, z). */
+function insideOutline(ring: readonly Vec2[], x: number, z: number): boolean {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
@@ -691,6 +694,11 @@ export class WorldStreamer implements Scenery {
   private readonly grass: Grass;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
+  /** The roundabouts whose road lines have been loaded, and whether their trees and mounds stand (obstacles.ts `roundabouts`). */
+  private readonly islands = new Islands();
+  private islandsStand = true;
+  /** Rings with a tree that is left out: only their cells are planted again when the trees come back. */
+  private readonly clearedOfTrees = new Set<Ring>();
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
   /** Counts the road and street object files loaded. */
@@ -764,7 +772,7 @@ export class WorldStreamer implements Scenery {
       heights: (box) => this.heightsOver(box),
       levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
-      blocked: (x, z) => (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z),
+      blocked: (x, z) => this.closedAt(x, z) || this.islandCleared(x, z),
       edits: () => this.treeEdits,
     };
     // the trunks of the trees drawn near the player: a collision part over the whole area
@@ -791,7 +799,7 @@ export class WorldStreamer implements Scenery {
       box: { min: { x: -1e9, y: -big, z: -1e9 }, max: { x: 1e9, y: big, z: 1e9 } },
       make: () => ({
         groundAt: (x, z, fromY, depth) => {
-          if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideRing(this.cut, x, z)) return undefined;
+          if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideOutline(this.cut, x, z)) return undefined;
           const h = this.terrainHeightAt(x, z) ?? this.edgeHeight(x, z);
           // not where a tunnel portal opens the hill
           if (h !== undefined && this.tunnels?.hidesTerrain(x, h, z)) return undefined;
@@ -884,8 +892,51 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  /** Plants the cells again whose trees stand in a tunnel that has come since: the same trees whatever was loaded first. */
-  private clearGrowth(places: readonly { box: Box2; blocked: (x: number, z: number) => boolean }[]): void {
+  /** Nothing grows or stands at (x, z): the house, or a tunnel's mouth. */
+  private closedAt(x: number, z: number): boolean {
+    return (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z);
+  }
+
+  /** A tree at (x, z) is left out: it stands in a roundabout, and those are clear. */
+  private islandCleared(x: number, z: number): boolean {
+    const ring = this.islandsStand ? undefined : this.islands.at(x, z);
+    if (ring) this.clearedOfTrees.add(ring);
+    return !!ring;
+  }
+
+  /** Clears the roundabouts of their trees and mounds, or puts them back, in all that is loaded. */
+  private setIslands(stand: boolean): void {
+    if (stand === this.islandsStand) return;
+    this.islandsStand = stand;
+    for (const it of this.items.values()) for (const p of it.islands?.values() ?? []) this.setIslandHeights(it, p);
+    if (stand) {
+      this.clearGrowth([...this.clearedOfTrees].map(({ box }) => ({ box })));
+      this.clearedOfTrees.clear();
+    } else this.clearGrowth(this.islands.rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
+    this.loadVersion++;
+  }
+
+  /** Finds the posts of a terrain tile on the islands of `rings`, and levels them where the islands are clear. */
+  private addIslands(it: Item, rings: readonly Ring[]): void {
+    if (!it.heights) return;
+    for (const r of rings) {
+      const posts = boxesMeet(it.box, { ...it.box, ...r.box }, 0) ? islandPosts(r, it.heights) : undefined;
+      if (!posts) continue;
+      (it.islands ??= new Map()).set(r, posts);
+      if (!this.islandsStand) this.setIslandHeights(it, posts);
+    }
+  }
+
+  private setIslandHeights(it: Item, p: IslandPosts): void {
+    const heights = this.islandsStand ? p.own : p.level;
+    p.posts.forEach((k, i) => (it.heights!.heights[k] = heights[i]!));
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh) setPostHeights((o as Mesh).geometry, it.heights!.n, p.posts, heights);
+    });
+  }
+
+  /** Plants the cells again whose trees stand where `blocked` is true (a tunnel that has come since: the same trees whatever was loaded first), or all over `box`. */
+  private clearGrowth(places: readonly { box: Box2; blocked?: (x: number, z: number) => boolean }[]): void {
     for (const { box, blocked } of places) {
       this.trees.replant(box, blocked);
       this.cards.replant(box, blocked);
@@ -1201,6 +1252,7 @@ export class WorldStreamer implements Scenery {
     this.street.setRules(rules);
     this.lights.setShare(rules.streetLamps.share);
     this.network.railsSolid = rules.bridgeRails.solid;
+    this.setIslands(rules.roundabouts.solid);
     this.barriers.setRule('wall', rules.walls);
     this.barriers.setRule('island', rules.islandWalls);
     for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
@@ -1494,7 +1546,7 @@ export class WorldStreamer implements Scenery {
 
   /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
   private streetGround(x: number, z: number): StreetGround | undefined {
-    if (this.treeSource.blocked?.(x, z)) return undefined;
+    if (this.closedAt(x, z)) return undefined;
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);
@@ -1517,7 +1569,7 @@ export class WorldStreamer implements Scenery {
     const y = this.terrainHeightAt(x, z);
     if (!n || !g || y === undefined) return undefined;
     // (with its height: the grass asks it under the camera too)
-    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
+    if (this.closedAt(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
     const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
@@ -2076,6 +2128,12 @@ export class WorldStreamer implements Scenery {
         this.tunnels?.addTile(it.id, it.lines);
         // trees planted before the tile came
         this.clearGrowth(this.tunnels?.growth(it.id) ?? []);
+        const rings = this.islands.addTile(it.id, it.lines.lines);
+        for (const t of rings.length ? this.items.values() : []) if (t.kind === 'terrain' && t.state === 'ready') this.addIslands(t, rings);
+        if (rings.length && !this.islandsStand) {
+          this.clearGrowth(rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
+          this.loadVersion++;
+        }
       }
       if (it.objects) this.streetObjects.addTile(it.id, it.box, it.objects);
       this.linesVersion++;
@@ -2086,6 +2144,7 @@ export class WorldStreamer implements Scenery {
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'terrain') {
+      this.addIslands(it, this.islands.rings);
       this.pendingRoots.delete(it.id);
       // which walls stand on the ground: the houses' walls can reach over the edge of their tile
       for (const b of this.items.values()) if (b.spill && boxesMeet(b.box, it.box, 100)) b.spillStale = true;
@@ -2123,7 +2182,7 @@ export class WorldStreamer implements Scenery {
     disposeObject(old.object);
     for (const m of old.materials ?? []) m.dispose();
     this.loadedBytes += up.bytes - old.bytes;
-    Object.assign(old, { object: up.object, textures: up.textures, bytes: up.bytes, heights: up.heights, materials: up.materials, hasImage: true });
+    Object.assign(old, { object: up.object, textures: up.textures, bytes: up.bytes, heights: up.heights, islands: up.islands, materials: up.materials, hasImage: true });
     old.object!.visible = visible;
     this.root.add(old.object!);
   }
@@ -2333,6 +2392,7 @@ export class WorldStreamer implements Scenery {
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
+      this.islands.removeTile(it.id);
       this.tunnels?.removeTile(it.id);
     } else if (it.kind === 'objects') this.streetObjects.removeTile(it.id);
     else if (it.kind === 'ground') {
@@ -2633,7 +2693,7 @@ function hideBoxesInside(g: BufferGeometry, ring: readonly Vec2[]): void {
     }
     if (x < x0 || x > x1 || z < z0 || z > z1) continue;
     // inside the ring, or its centre within the footprint's box (a box is larger than the footprint it replaces)
-    if (!insideRing(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
+    if (!insideOutline(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
     degenerate(g, [(k * BOX_INDICES) / 3, BOX_INDICES / 3]);
     changed = true;
   }

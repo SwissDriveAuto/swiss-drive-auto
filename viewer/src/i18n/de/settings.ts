@@ -169,6 +169,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Keine',
   'settings.option.guardrails.label': 'Leitplanken und Mauern: Sie halten das Fahrzeug auf der Strasse',
   'settings.option.guardrails.note': 'freies Fahren; aus: das Fahrzeug fährt hindurch; in Rennen halten sie immer',
+  'settings.option.roadHumps.label': 'Kreisel und Bodenwellen: Bäume und Hügel stehen im Weg',
+  'settings.option.roadHumps.note': 'freies Fahren; aus: das Fahrzeug fährt auf ebenem Boden geradeaus darüber; in Rennen entscheidet «Realistische Rennen»',
   'settings.option.trains.label': 'Züge',
   'settings.option.trains.note': 'freies Fahren, auf Karten mit Bahngleisen: Am nächsten Bahnhof wartet ein Zug; du startest ihn an einem seiner Enden',
   'settings.option.realisticRaces.label': 'Realistische Rennen: parkierte Autos, Strassenlampen und andere Objekte an der Strasse stehen im Weg',

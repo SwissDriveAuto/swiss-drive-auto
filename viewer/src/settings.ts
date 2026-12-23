@@ -64,6 +64,8 @@ export interface Options {
   parkedCars: number;
   /** Free drives: the guardrails of bridges and the walls beside the roads stop the vehicle; in races they always do. */
   guardrails: boolean;
+  /** Free drives: the trees and mounds of roundabouts stand (and later the humps of the roads); off: a clear, level way. */
+  roadHumps: boolean;
   /** Trains wait at the stations and can be started, on maps with railway tracks. */
   trains: boolean;
   /** Races: parked cars, street lamps and the like stand and stop the vehicle (a race class of its own); off (arcade): they are gone while racing. */
@@ -159,7 +161,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -189,6 +191,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   treeCollisions: 'boolean',
   parkedCars: { min: 0, max: 2, step: 1 },
   guardrails: 'boolean',
+  roadHumps: 'boolean',
   trains: 'boolean',
   realisticRaces: 'boolean',
   ghostCar: 'boolean',

@@ -83,6 +83,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
 | D10 | Look at the car from all sides, in the sun and in the shade. | The car looks good. Its paint mirrors the sky. |
 | D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
+| D12 | Drive as fast as you can straight over the middle of three roundabouts. Fly over them after that. | The car stays on the ground, or nearly. The islands are flat and tidy, without a step at the road. No tree stands in them. |
+| D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
 
 ## B: Motorbike
 

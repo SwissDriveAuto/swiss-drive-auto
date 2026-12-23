@@ -169,6 +169,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Ninguno',
   'settings.option.guardrails.label': 'Guardarraíles y muros: mantienen el vehículo en la carretera',
   'settings.option.guardrails.note': 'conducción libre; desactivados: el vehículo los atraviesa; en las carreras siempre aguantan',
+  'settings.option.roadHumps.label': 'Rotondas y badenes: árboles y montículos estorban el paso',
+  'settings.option.roadHumps.note': 'conducción libre; desactivado: el vehículo pasa recto por encima, sobre suelo llano; en las carreras decide «Carreras realistas»',
   'settings.option.trains.label': 'Trenes',
   'settings.option.trains.note': 'conducción libre, en mapas con vías de tren: un tren espera en la estación más cercana; ponlo en marcha en uno de sus extremos',
   'settings.option.realisticRaces.label': 'Carreras realistas: coches aparcados, farolas y otros objetos de la calle estorban el paso',
