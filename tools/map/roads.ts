@@ -13,6 +13,7 @@ import type { RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
+import { isNewRoad } from './newer-roads.ts';
 import { laneMarkings, lanesThatFit, laneWidth, type Lanes, type LaneWidthSource } from './road-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
@@ -104,6 +105,8 @@ export type MarkingStyle = 'none' | 'centre-dashed' | 'centre-dashed-edges' | 'c
 
 /** Classes whose separated carriageways have their line on the inner edge (`RoadLine.axisOffset`): the two lines lie 1 to 5 m apart. */
 const INNER_EDGE = new Set(['Autobahn', 'Autostrasse']);
+/** Classes of streets and ramps whose separated carriageways have theirs there too (`RoadLine.leftEdge`). */
+const DIVIDED_STREETS = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse', 'Ausfahrt', 'Einfahrt', 'Zufahrt', 'Raststaette']);
 
 export interface RoadLine {
   /** The swissTLM3D class (`objektart`). */
@@ -144,6 +147,14 @@ export interface RoadLine {
    * drawn to its right (road-shift.ts).
    */
   axisOffset: number;
+  /**
+   * One carriageway of a divided street: its line runs along its inner (left)
+   * edge too (measured in the cadastral survey of three cantons), and
+   * street-shift.ts puts it in the middle.
+   */
+  leftEdge?: boolean;
+  /** A piece of a roundabout. */
+  ring?: boolean;
   points: Polyline3;
 }
 
@@ -240,6 +251,8 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
     if (lanes) line.lanes = lanes;
     line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
   }
+  if (a.kreisel === 'Wahr') line.ring = true;
+  else if (surface === 'paved' && a.richtungsgetrennt === 'Wahr' && DIVIDED_STREETS.has(a.objektart)) line.leftEdge = true;
   if (tunnel) line.tunnel = true;
   if ((tunnel || (a.kunstbaute && COVERED[a.kunstbaute])) && a.richtungsgetrennt === 'Wahr') line.oneWay = true;
   if (isSurveyedMotorway(a)) line.motorway = true;
@@ -318,6 +331,15 @@ export function hasOldImportLines(gpkg: string): boolean {
   }
 }
 
+/** Whether a road is one of the OpenStreetMap import, which names its roads by their way. */
+export const isImported = (uuid: unknown): boolean => typeof uuid === 'string' && /^w\d/.test(uuid);
+
+/** What a road's id says about where it comes from: `osm<way>` is one that a build with additions takes from OpenStreetMap instead of swissTLM3D (newer-roads.ts). */
+export function sourceOf(uuid: unknown): Pick<RoadLine, 'open' | 'osm'> {
+  if (isImported(uuid)) return { open: true, osm: true };
+  return typeof uuid === 'string' && isNewRoad(uuid) ? { osm: true } : {};
+}
+
 /** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */
 export function roadsOf(rows: readonly Record<string, unknown>[], opts: ClassifyOptions = {}): RoadsRead {
   const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 }, tunnels: 0 };
@@ -331,11 +353,8 @@ export function roadsOf(rows: readonly Record<string, unknown>[], opts: Classify
     }
     if (!(row.geom instanceof Uint8Array)) continue;
     if (c.tunnel) out.tunnels++;
-    // (the import names its roads by their OpenStreetMap way)
-    const open = typeof row.uuid === 'string' && /^w\d/.test(row.uuid);
-    // (and `osm<way>` is a road that a build with additions takes from there instead of swissTLM3D)
-    const osm = open || (typeof row.uuid === 'string' && /^osm\d/.test(row.uuid));
-    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), ...(osm ? { osm } : {}), points });
+    const source = sourceOf(row.uuid);
+    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...source, points });
   }
   return out;
 }

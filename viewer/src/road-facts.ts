@@ -79,7 +79,8 @@ export function lineAt(g: NavGraph, snap: Pick<Snap, 'edge' | 'along'>, files: r
   const [ux, uz] = [(b[0] - a[0]) / run, (b[1] - a[1]) / run];
   const cls = NAV_CLASSES[g.cls[edge]!]!;
   const oneway = !!(g.flags[edge]! & NAV_FLAG.oneway);
-  const carriageway = oneway && (cls === 'motorway' || cls === 'expressway');
+  // how far inside its left edge the line of a separated carriageway runs: a divided street and a ramp have it on the edge
+  const inside = !oneway || g.flags[edge]! & NAV_FLAG.roundabout ? undefined : cls === 'motorway' || cls === 'expressway' ? INNER_EDGE : 0;
   const found: (FoundLine & { off: number })[] = [];
   for (const file of files)
     for (const line of file.lines) {
@@ -96,9 +97,9 @@ export function lineAt(g: NavGraph, snap: Pick<Snap, 'edge' | 'along'>, files: r
         const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (len * len)));
         const [ox, oz] = [ax + f * dx - x, az + f * dz - z];
         if (Math.abs(p[i - 2]! + f * (p[i + 1]! - p[i - 2]!) - y) > HEIGHT) continue;
-        // a separated carriageway is drawn to the right of its graph line, less far where it comes back to it
+        // it is drawn to the right of its graph line, less far where it comes back to it, or not at all in an older package
         const right = oz * ux - ox * uz;
-        const reach = carriageway ? Math.max(0, Math.min(right, line.width / 2 - INNER_EDGE)) : 0;
+        const reach = inside === undefined ? 0 : Math.max(0, Math.min(right, line.width / 2 - inside));
         off = Math.min(off, Math.hypot(ox + uz * reach, oz - ux * reach));
       }
       if (off > SIDE) continue;

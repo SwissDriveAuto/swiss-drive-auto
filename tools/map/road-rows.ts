@@ -12,10 +12,12 @@ import { pad, pointsBox, rectsOverlap, type Rect } from '../lib/geometry.ts';
 import type { RoadWidth } from '../survey/format.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
-import { editedRows, editsInUse, isNewRoad, lineId, type RoadEdits } from './newer-roads.ts';
+import { editedRows, editsInUse, lineId, type RoadEdits } from './newer-roads.ts';
 import { changedLine, closedRings, joinChanges, moveRing, ringBox, type LineChange, type Piece, type RingLine } from './road-rings.ts';
+import { SHIFT_REACH } from './road-shift.ts';
+import { centreStreets } from './street-shift.ts';
 import { classifyNavRoad, type NavRoadAttributes } from './world/nav-class.ts';
-import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
+import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, sourceOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
 
 /** Raise it when the lines of roundabouts come out differently: it is part of the keys of the jobs that read roads (world/build.ts). */
 export const RINGS_VERSION = 4;
@@ -26,9 +28,6 @@ type Widths = ReadonlyMap<string, RoadWidth>;
 /** The rings are looked up in squares of this size, m. */
 const CELL = 500;
 const NOWHERE: Rect = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
-
-/** The roads of OpenStreetMap (named by their way): their ring is the middle of the road already. */
-const isOpen = (uuid: string): boolean => /^w\d/.test(uuid) || isNewRoad(uuid);
 
 /** The rows of the road table, with the newer roads of OpenStreetMap that the build uses. */
 const tableRows = (gpkg: string, columns: readonly string[], rect: Rect, edits: RoadEdits | undefined, optional = false): Row[] => editedRows(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional }), edits, columns, rect);
@@ -87,7 +86,8 @@ class MovedRings {
       if (!this.columns.length) return;
       // (the whole table, some seconds for the country: the index does not know the roundabouts, and asking it square by square takes longer)
       const rows = db.prepare(`SELECT ${this.columns.join(', ')}, geom FROM ${ROADS_TABLE} WHERE kreisel = 'Wahr'`).all() as Row[];
-      const lines = editedRows(rows, edits && { ...edits, roads: [] }, this.columns, NOWHERE).flatMap((row) => (isOpen(String(row.uuid)) ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
+      // (the ring of a road of OpenStreetMap is the middle of the road already)
+      const lines = editedRows(rows, edits && { ...edits, roads: [] }, this.columns, NOWHERE).flatMap((row) => (sourceOf(row.uuid).osm ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
       for (const ring of closedRings(lines)) for (const k of squares(zoneOf(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
     } finally {
       db.close();
@@ -194,6 +194,25 @@ export function hasMovedRings(gpkg: string): boolean {
 /** The same for rows that are read already (with `uuid` and `geom`). */
 export const movedRows = (gpkg: string, rows: readonly Row[], { widths, graph }: { widths?: Widths; graph?: boolean } = {}): Row[] => ringsOf(gpkg, widths).apply(rows, graph);
 
+/** Road rows (with `ROAD_COLUMNS`, `uuid` and `geom`) that `read` finds in a rectangle, with their lines where the streets are drawn: a carriageway in its middle, and the roads that meet it (street-shift.ts). The carriageways of motorways stay on their lines. */
+export function centredRows(read: (r: Rect) => readonly Row[], rect: Rect, opts: ClassifyOptions = {}): { row: Row; lines: Polyline3[] }[] {
+  const linesOf = (rows: readonly Row[]) => rows.flatMap((row) => (row.geom instanceof Uint8Array ? [{ row, lines: parseGpkgLines(row.geom) }] : []));
+  const drawnAs = (row: Row) => {
+    const c = classifyRoad(row as unknown as RoadAttributes, { ...opts, tunnels: true });
+    return typeof c === 'string' ? undefined : { ...c, ...sourceOf(row.uuid) };
+  };
+  const rows = linesOf(read(rect));
+  if (!rows.some(({ row }) => drawnAs(row)?.leftEdge)) return rows;
+  // where a carriageway lies depends on the roads it goes on in
+  const around = linesOf(read(pad(rect, SHIFT_REACH)));
+  const drawn = around.flatMap(({ row, lines }, of) => {
+    const c = drawnAs(row);
+    return c ? lines.map((points) => ({ ...c, points, of })) : [];
+  });
+  const moved = new Map<number, Polyline3[]>();
+  for (const { of, points } of centreStreets(drawn)) moved.set(of, [...(moved.get(of) ?? []), points]);
+  return around.map((x, i) => ({ ...x, lines: moved.get(i) ?? x.lines })).filter((x) => x.lines.some((l) => rectsOverlap(pointsBox(l), rect)));
+}
 
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
 export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {

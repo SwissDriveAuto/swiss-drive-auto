@@ -26,6 +26,23 @@ const heightAt = (f: RailsFile, k: number, x: number): number => {
 };
 
 describe('the railway lines of a GeoPackage', () => {
+  it('are crossed by a divided street where it is drawn, beside its line', async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'rails-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'tlm.gpkg');
+    writeRailway(file, [[[E + 200, N, 500], [E + 200, N + 300, 500]], [[E, N + 100, 500], [E + 500, N + 100, 500]]], []);
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE tlm_strassen_strasse AS SELECT * FROM tlm_oev_eisenbahn WHERE id = 1; CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy); INSERT INTO rtree_tlm_strassen_strasse_geom SELECT * FROM rtree_tlm_oev_eisenbahn_geom WHERE id = 1; DELETE FROM tlm_oev_eisenbahn WHERE id = 1");
+    for (const [c, v] of Object.entries({ objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr', kreisel: 'Falsch', verkehrsbedeutung: 'k_W', name: '', uuid: 'a' })) {
+      if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('tlm_strassen_strasse', c)) db.exec(`ALTER TABLE tlm_strassen_strasse ADD COLUMN ${c} TEXT`);
+      db.prepare(`UPDATE tlm_strassen_strasse SET ${c} = ?`).run(v);
+    }
+    db.close();
+    const [road] = readRails(file, area).roads;
+    // it runs north: its middle lies to the east
+    assert.ok(Math.abs(road!.points[0]! - (E + 200 + road!.width / 2)) < 0.01, `at ${road!.points[0]! - E}`);
+  });
+
   it('are read with what carries them, their gauge, and as open data where the class is missing', async (t) => {
     const dir = await mkdtemp(path.join(tmpdir(), 'rails-'));
     t.after(() => rm(dir, { recursive: true, force: true }));

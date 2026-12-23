@@ -455,7 +455,7 @@ class Net {
       if (!edge.street || !edge.tlm || edge.tlm.line.level === 'tunnel') continue;
       const { line } = edge.tlm;
       const pts = edge.pts.map((q): P => [q[0], q[1]]);
-      const foot = footOf(line.offset ? drawnPoints({ ...line, pts }) : pts, p);
+      const foot = footOf(drawnPoints({ ...line, pts }), p);
       if (foot.d > reach || (best && foot.d >= best.d)) continue;
       if (dir) {
         const along = placeOn(pts, foot.s).dir;

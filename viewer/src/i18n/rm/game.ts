@@ -41,7 +41,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Leger ils pachets…',
   'game.loading.tiles': 'Chargiar ils quadrels da l\'ambient…',
   'game.loading.tilesCount': 'Chargiar ils quadrels da l\'ambient… {done}/{total}',
-  'game.loading.ground': 'Furmar il terren sut la chasa…',
   'game.loading.house': 'Construir la chasa…',
   'game.loading.view': 'Preparar la vista…',
   'game.status.loaded': 'Chargià: {info}.',

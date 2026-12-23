@@ -5,7 +5,7 @@
  * the roads (lanes, width, one-way) need it for every station of a line.
  */
 import { distance, footOn, placeOn, type P } from '../lib/polyline.ts';
-import { classifyRoad, isMotorwayAccess, ROAD_COLUMNS, type RoadAttributes } from '../map/roads.ts';
+import { classifyRoad, isMotorwayAccess, ROAD_COLUMNS, sourceOf, type RoadAttributes } from '../map/roads.ts';
 import { parseGpkgLines } from '../map/geopackage.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import { isOneWay } from '../osm-import/roads.ts';
@@ -32,6 +32,8 @@ export interface TlmLine {
   length: number;
   /** The drawn road lies this far to the right of the line, m (`axisOffset`). */
   offset: number;
+  /** One carriageway of a divided street, or a ramp: the line is its left edge (`leftEdge`), however wide it is drawn. */
+  leftEdge: boolean;
   /** The width of its class, m. */
   width: number;
   accepts: ReadonlySet<Group>;
@@ -105,6 +107,7 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
         zs,
         length: pts.reduce((s, p, i) => (i ? s + distance(p, pts[i - 1]!) : 0), 0),
         offset: c.axisOffset,
+        leftEdge: !!c.leftEdge && !sourceOf(row.uuid).osm,
         width: c.width,
         accepts: acceptedBy(c.kind, access),
         level: c.tunnel ? 'tunnel' : c.covered ? 'covered' : c.carried ? 'bridge' : 'open',
@@ -117,13 +120,14 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
   });
 }
 
-/** Where the road of a line is drawn, point by point: a carriageway beside its line. */
+/** Where the road of a line is drawn, point by point: a carriageway beside its line, also that of a divided street and a ramp (tools/map/street-shift.ts). */
 export function drawnPoints(l: TlmLine): readonly P[] {
-  if (!l.offset) return l.pts;
+  const offset = l.offset || (l.leftEdge ? l.width / 2 : 0);
+  if (!offset) return l.pts;
   return l.pts.map((p, k) => {
     const [a, b] = [l.pts[Math.max(0, k - 1)]!, l.pts[Math.min(l.pts.length - 1, k + 1)]!];
     const d = distance(a, b) || 1;
-    return [p[0] + ((b[1] - a[1]) / d) * l.offset, p[1] - ((b[0] - a[0]) / d) * l.offset];
+    return [p[0] + ((b[1] - a[1]) / d) * offset, p[1] - ((b[0] - a[0]) / d) * offset];
   });
 }
 

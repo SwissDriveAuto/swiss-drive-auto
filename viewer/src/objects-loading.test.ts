@@ -49,7 +49,6 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
     world: new CompositeWorld([]),
     source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? lines() : more.fetch?.(file)) },
     quality: () => 'low',
-    cutMaterial: () => {},
   });
   const at = new Vector3(500, 10, 500);
   const camera = new PerspectiveCamera();
