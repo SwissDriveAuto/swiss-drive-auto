@@ -68,6 +68,41 @@ export function bbox2(points: readonly Vec2[]): { min: Vec2; max: Vec2 } {
   return { min, max };
 }
 
+/** The convex ring `poly` (positive signed area) moved inwards by `d` m on every edge; outwards when `d` is negative. */
+export function insetConvex(poly: readonly Vec2[], d: number): Vec2[] {
+  const n = poly.length;
+  // each edge's line moved inwards: point and direction
+  const lines = poly.map((a, i) => {
+    const b = poly[(i + 1) % n]!;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ux = (b[0] - a[0]) / l;
+    const uz = (b[1] - a[1]) / l;
+    // inward normal of a positive ring is the left normal (−uz, ux)
+    return { px: a[0] - uz * d, pz: a[1] + ux * d, ux, uz };
+  });
+  return lines.map((cur, i) => {
+    const prev = lines[(i - 1 + n) % n]!;
+    const den = prev.ux * cur.uz - prev.uz * cur.ux;
+    if (Math.abs(den) < 1e-9) return [cur.px, cur.pz];
+    const t = ((cur.px - prev.px) * cur.uz - (cur.pz - prev.pz) * cur.ux) / den;
+    return [prev.px + prev.ux * t, prev.pz + prev.uz * t];
+  });
+}
+
+/** The part of a convex ring where the linear function `side` is ≥ 0. */
+export function clipHalfPlane(poly: readonly Vec2[], side: (p: Vec2) => number): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const sp = side(p);
+    const sq = side(q);
+    if (sp >= 0) out.push(p);
+    if (sp >= 0 !== sq >= 0 && sp !== 0 && sq !== 0) out.push(add2(p, scale2(sub2(q, p), sp / (sp - sq))));
+  }
+  return out;
+}
+
 export const round = (v: number, digits = 3): number => {
   const f = 10 ** digits;
   const r = Math.round(v * f) / f;

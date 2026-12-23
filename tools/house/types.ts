@@ -167,7 +167,22 @@ export interface LeanToRoof extends Annotated {
   overhang?: Overhang;
 }
 
-export type RoofPart = GableRoof | LeanToRoof;
+/** A roof over any convex outline that rises from its edges to one ridge height: hipped, gabled at any angle, or flat. */
+export interface SlopedRoof extends Annotated {
+  type: 'sloped';
+  id: string;
+  /** Convex outline at the eave lines (without overhang). */
+  outline: Vec2[];
+  /** Edges that do not slope (gable walls), by the number of the corner they start at (0 = first corner to second). */
+  gables?: number[];
+  /** Underside height at the sloping edges / at the highest point, above the roof level floor. Equal = a flat roof. */
+  eaveHeight: number;
+  ridgeHeight: number;
+  /** On all sides. */
+  overhang?: number;
+}
+
+export type RoofPart = GableRoof | LeanToRoof | SlopedRoof;
 
 export interface Roof extends Annotated {
   id: string;

@@ -5,14 +5,15 @@
  * house-local frame. Every wall side, floor, ceiling, stair part and roof
  * surface is its own named node with its own material.
  */
-import { EPS, pointInPolygon, type Vec3 } from './geometry.ts';
+import { distToSegment, EPS, pointInPolygon, type Vec3 } from './geometry.ts';
 import { Mesh } from './mesh.ts';
-import { levelMap, nextLevel, roofPartHeight, roofPartRect, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
+import { levelMap, nextLevel, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
+import { roofFaces, roofShape } from './roof.ts';
 import type { SceneNode } from './gltf.ts';
 import { finishOf, node, wallSpace } from './nodes.ts';
 import { buildOpeningNodes } from './openings.ts';
 import { buildStairRailing, buildStairwellRailings } from './railings.ts';
-import type { Level, Opening, Plan, RoofPart, Stair, Vec2, Wall } from './types.ts';
+import type { Level, Opening, Plan, Stair, Vec2, Wall } from './types.ts';
 
 // ---------------------------------------------------------------- walls
 
@@ -167,68 +168,36 @@ export function buildStairNodes(plan: Plan, stair: Stair): SceneNode[] {
 
 // ---------------------------------------------------------------- roof
 
-interface RoofPlane {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  /** Plane edges that are internal (the ridge) and get no edge face. */
-  inner: ('x0' | 'x1' | 'z0' | 'z1')[];
-}
-
-function roofPlanes(part: RoofPart): RoofPlane[] {
-  const r = roofPartRect(part);
-  const all: RoofPlane = { x0: r.min[0], x1: r.max[0], z0: r.min[1], z1: r.max[1], inner: [] };
-  if (part.type !== 'gable') return [all];
-  if (part.ridgeAxis === 'x') {
-    const c = (part.min[1] + part.max[1]) / 2;
-    return [
-      { ...all, z1: c, inner: ['z1'] },
-      { ...all, z0: c, inner: ['z0'] },
-    ];
-  }
-  const c = (part.min[0] + part.max[0]) / 2;
-  return [
-    { ...all, x1: c, inner: ['x1'] },
-    { ...all, x0: c, inner: ['x0'] },
-  ];
-}
-
 export function buildRoofNodes(plan: Plan): SceneNode[] {
   const roof = plan.roof;
   if (!roof) return [];
   const base = levelMap(plan).get(roof.level)!.elevation;
-  const t = roof.thickness;
   const nodes: SceneNode[] = [];
-  for (const part of roof.parts) {
+  for (const [n, faces] of roofFaces(roof.parts).entries()) {
+    const part = roof.parts[n]!;
+    const border = roofShape(part).outline;
+    const onBorder = (p: Vec2, q: Vec2) => border.some((a, i) => [p, q].every((v) => distToSegment(v, a, border[(i + 1) % border.length]!).dist < 1e-5));
     const top = new Mesh();
     const under = new Mesh();
-    for (const pl of roofPlanes(part)) {
-      const h = (x: number, z: number) => base + roofPartHeight(part, x, z);
-      const corners: Vec2[] = [
-        [pl.x0, pl.z0],
-        [pl.x1, pl.z0],
-        [pl.x1, pl.z1],
-        [pl.x0, pl.z1],
-      ];
-      const lo = corners.map((c): Vec3 => [c[0], h(c[0], c[1]), c[1]]);
-      const hi = lo.map((p): Vec3 => [p[0], p[1] + t, p[2]]);
-      under.quad(lo[0]!, lo[1]!, lo[2]!, lo[3]!, [0, -1, 0]);
-      top.quad(hi[0]!, hi[1]!, hi[2]!, hi[3]!, [0, 1, 0]);
-      const sides: [number, number, Vec3, RoofPlane['inner'][number]][] = [
-        [0, 1, [0, 0, -1], 'z0'],
-        [1, 2, [1, 0, 0], 'x1'],
-        [2, 3, [0, 0, 1], 'z1'],
-        [3, 0, [-1, 0, 0], 'x0'],
-      ];
-      for (const [a, b, hint, key] of sides) {
-        if (!pl.inner.includes(key)) top.quad(lo[a]!, lo[b]!, hi[b]!, hi[a]!, hint);
+    for (const face of faces) {
+      const lo = face.outline.map((p): Vec3 => [p[0], base + face.height(p), p[1]]);
+      const hi = lo.map((p): Vec3 => [p[0], p[1] + roof.thickness, p[2]]);
+      for (let i = 1; i + 1 < lo.length; i++) {
+        under.triangle(lo[0]!, lo[i]!, lo[i + 1]!, [0, -1, 0]);
+        top.triangle(hi[0]!, hi[i]!, hi[i + 1]!, [0, 1, 0]);
       }
+      // the sides, only along the edge of the roof, not at ridges and valleys
+      face.outline.forEach((p, i) => {
+        const j = (i + 1) % lo.length;
+        const q = face.outline[j]!;
+        if (onBorder(p, q)) top.quad(lo[i]!, lo[j]!, hi[j]!, hi[i]!, [q[1] - p[1], 0, p[0] - q[0]]);
+      });
     }
     nodes.push(node(`roof/${part.id}/top`, top, finishOf(plan, 'roof', roof.finish), { kind: 'roof-top', id: part.id }));
     nodes.push(node(`roof/${part.id}/underside`, under, finishOf(plan, 'roofUnderside', roof.undersideFinish), { kind: 'roof-underside', id: part.id }));
   }
-  return nodes;
+  // a part may lie wholly under another
+  return nodes.filter((n) => !n.mesh!.isEmpty);
 }
 
 // ---------------------------------------------------------------- house

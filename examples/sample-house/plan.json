@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "units": "m",
-  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the stair, the stair hole and the roof were added by hand. All dimensions are invented.",
+  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the straight stair was replaced by one with a landing, and the roof was given exact heights. All dimensions are invented.",
   "defaults": {
     "wall": {
       "color": "#f4f1ea",

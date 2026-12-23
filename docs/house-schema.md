@@ -22,7 +22,7 @@ npm run house -- validate <dir>
 npm run house -- build <dir>
 ```
 
-- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Other staircases are named in a warning.
+- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Other staircases are named in a warning. Sweet Home 3D has no roofs of its own: a piece of furniture at least 2 m wide and deep whose name says roof (roof, Dach, toit, tetto, tejado) becomes a roof part from its box, hipped, flat, lean-to or gabled by its name (gabled when it says nothing), and the walls of the highest level then reach up to it. The heights are guesses from the box: check them.
 - `validate` runs the JSON Schema and geometry checks: unique ids, references, zero-length walls, openings inside their wall (length and height, after roof clipping), stairs whose total rise equals the level difference, slab holes inside their slab, sane roof parts. Exit code 1 on errors.
 - `build` validates, then writes the GLBs and updates `floors` and `roof` in `manifest.json`.
 
@@ -104,7 +104,9 @@ Turns are expressed by placing the next part where the previous one ends: an L s
 - `gable`: rectangle `min`/`max` at the eave lines, `ridgeAxis` (`x` or `z`; the ridge lies in the middle), `eaveHeight` and `ridgeHeight` of the roof **underside**, `overhang` (a number, or per side `-x`, `+x`, `-z`, `+z`).
 - `lean-to`: rectangle, `lowSide` (`-x`, `+x`, `-z`, `+z`), `lowHeight`, `highHeight` (underside), `overhang`.
 
-Slopes continue into the overhang. Where parts overlap, walls are clipped to the highest one. *Why this shape:* heights at the walls are what the owner can measure from inside (knee-wall height, ridge height), and a rectangle plus two heights is enough for the gable and lean-to roofs of most houses. Hipped roofs, valleys and non-rectangular parts would need a new part type.
+- `sloped`: any convex `outline`, at any angle, whose edges rise to one `ridgeHeight` from one `eaveHeight` (underside). `gables` lists the edges that do not slope, by the number of the corner they start at. `overhang` is one number for all sides. Without `gables` it is a hipped roof (a pyramid over a square); with the two short edges of a rectangle a gable roof; with all edges but one a lean-to; with equal heights a flat roof.
+
+Slopes continue into the overhang. Where parts overlap, the higher one is built, so two crossing parts make an L- or T-shaped roof with its valleys; walls are clipped to the highest one. Inside its eave lines a part takes the place of what is lower there; under its overhang a lower roof goes on up to the wall. *Why this shape:* heights at the walls are what the owner can measure from inside (knee-wall height, ridge height), and one or two parts with two heights each are enough for the roofs of most houses.
 
 ## GLB output
 
@@ -122,7 +124,7 @@ Y up, metres, house-local frame. One root node per file (`level/<id>` or `roof/<
 | `railing/<holeId>/rail`, `railing/<holeId>/balusters` | The same around a stairwell (in the GLB of the upper level) |
 | `window/<id>/frame`, `window/<id>/glass` | Frame with sashes, and the panes (see-through) |
 | `door/<id>/frame`, `door/<id>/leaf-<n>` | Door frame, and one node per leaf at its hinge, with the children `handle` and, for a glass door, `glass` |
-| `roof/<partId>/top`, `roof/<partId>/underside` | Roof covering (with edges) and underside |
+| `roof/<partId>/top`, `roof/<partId>/underside` | Roof covering (with edges) and underside; none for a part that lies wholly under others |
 
 Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant), because some loaders rewrite names: three.js's `GLTFLoader` strips `/` from node names, so look nodes up by `userData.kind` and `userData.id`. `solid: false` marks what the player walks through (door frames and leaves, and the balusters under a handrail that does stop; the viewer opens the leaves when somebody comes near), and a door leaf has the `door` extras described under [Optional furnishings](#optional-furnishings).
 
@@ -130,10 +132,10 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 
 - Wall joins are simple: an end that lies on another wall's centre line is extended by half that wall's thickness, and wall ends inside another wall get no end face. Corners overlap (coplanar tops can z-fight); there are no mitres.
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
-- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows and straight staircases.
+- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows, straight staircases and roofs.
 - Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders and no headroom check. Slab holes without a stair get no railing.
-- Roof parts are axis-aligned rectangles (gable or lean-to); the roof underside is the visible ceiling where a level has `hasCeiling: false`.
+- Each roof part has a convex outline with one eave height and one ridge height: no kinked slopes (mansard, bell-cast eaves), no chimneys, windows or gutters. The roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
 
 ## Optional furnishings

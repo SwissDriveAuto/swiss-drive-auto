@@ -10,7 +10,7 @@ import { basename } from 'node:path';
 import { bbox2, distToSegment, pointInPolygon, round } from './geometry.ts';
 import { wallFrame, type WallFrame } from './model.ts';
 import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
-import type { Level, Manifest, Opening, Plan, Room, Slab, Stair, Vec2, Wall } from './types.ts';
+import type { Level, Manifest, Opening, Plan, Roof, Room, Slab, SlopedRoof, Stair, Vec2, Wall } from './types.ts';
 
 /** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
 export const SH3D_DEFAULT_WALL_HEIGHT = 243.84;
@@ -46,6 +46,11 @@ const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
 const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
 /** Usual height of a step, metres: gives the number of steps of an imported staircase. */
 const RISER = 0.175;
+/** Furniture that is a roof: its name says so, and it is at least this wide and deep (cm). */
+const ROOF_RE = /(^|[^a-z])(roof|toit|toiture|tetto|tejado)([^a-z]|$)|dach([^a-z]|$)/i;
+const MIN_ROOF = 200;
+/** Its box does not tell the thickness, metres. */
+const ROOF_THICKNESS = 0.2;
 /** How far (metres) an opening's centre may lie outside the faces of the wall it is attached to. */
 const NEAR_WALL = 0.3;
 
@@ -256,6 +261,42 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     }
   }
 
+  // ---- roof: furniture named as a roof covers the highest level with walls
+  const roofPieces = sources.flatMap((src) =>
+    src.home.pieces
+      .filter((p) => belongs(src, p.level) && ROOF_RE.test(`${p.catalogId ?? ''} ${p.name ?? ''}`) && Math.min(p.width, p.depth) >= MIN_ROOF)
+      .map((p) => ({ p, y: src.level.elevation + cm(p.elevation), label: src.label })),
+  );
+  const topLevel = sources.map((s) => s.level).findLast((l) => wallsByLevel.get(l.id)?.length);
+  let roof: Roof | undefined;
+  if (roofPieces.length && topLevel) {
+    const color = roofPieces.map((r) => sh3dColor(r.p.color)).find((c) => c);
+    roof = {
+      id: 'roof',
+      level: topLevel.id,
+      thickness: ROOF_THICKNESS,
+      ...(color ? { finish: { color } } : {}),
+      parts: roofPieces.map(({ p, y, label }, i): SlopedRoof => {
+        const low = round(y - topLevel.elevation);
+        const high = round(low + p.height / 100 - ROOF_THICKNESS);
+        const { shape, gables } = roofShapeOf(p);
+        return {
+          type: 'sloped',
+          id: `roof-${i + 1}`,
+          outline: pieceOutline(p),
+          ...(gables.length ? { gables } : {}),
+          eaveHeight: shape === 'flat' ? high : Math.min(low, high),
+          ridgeHeight: high,
+          notes: `Imported from the box of ${label}${p.id ? `#${p.id}` : ''} as a ${shape} roof.`,
+          assumed: true,
+        };
+      }),
+      assumed: ['thickness'],
+    };
+    // the walls under it close the gables
+    for (const w of wallsByLevel.get(topLevel.id)!) w.height ??= 'roof';
+  }
+
   // ---- north / rotation
   let north = opts.northDeg;
   if (north === undefined) {
@@ -279,6 +320,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     ...(rooms.length ? { rooms } : {}),
     slabs,
     ...(stairs.length ? { stairs } : {}),
+    ...(roof ? { roof } : {}),
   };
   const fp = allCorners.length ? bbox2(allCorners) : { min: [0, 0] as Vec2, max: [0, 0] as Vec2 };
   const manifest: Manifest = {
@@ -294,7 +336,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     rotation_deg: round(north, 4),
     plan: 'plan.json',
     floors: sources.map((s, i) => ({ level: s.level.id, ...(s.level.name ? { name: s.level.name } : {}), glb: `build/floor_${i}.glb` })),
-    roof: null,
+    roof: roof ? { glb: 'build/roof.glb' } : null,
   };
   return { plan, manifest, warnings };
 }
@@ -335,6 +377,17 @@ function pieceOutline(p: Sh3dPiece): Vec2[] {
   const at = pieceSpace(p);
   const [w, d] = [p.width / 200, p.depth / 200];
   return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+}
+
+/** The shape of a roof piece from its name, and the edges of its outline (see pieceOutline) that stay upright. */
+function roofShapeOf(p: Sh3dPiece): { shape: 'hipped' | 'flat' | 'lean-to' | 'gable'; gables: number[] } {
+  const label = `${p.catalogId ?? ''} ${p.name ?? ''}`;
+  if (/hip|walm|croupe|padiglione|cuatro aguas|pyramid/i.test(label)) return { shape: 'hipped', gables: [] };
+  if (/flat|flach|\bplat|\bpian[oa]|plan[oa]\b/i.test(label)) return { shape: 'flat', gables: [] };
+  // low at the front of the piece
+  if (/lean|shed|pult|appentis|falda|un agua/i.test(label)) return { shape: 'lean-to', gables: [0, 1, 3] };
+  // the ridge runs along the longer side
+  return { shape: 'gable', gables: p.width >= p.depth ? [1, 3] : [0, 2] };
 }
 
 function wallHeight(w: Sh3dWall, src: SourceLevel, warnings: string[]): number | undefined {

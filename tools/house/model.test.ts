@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { defaultWallHeight, levelMap, roofPartHeight, roofUnderside, stairRise, wallEnds, wallTopAt, wallTopProfile } from './model.ts';
+import { defaultWallHeight, levelMap, stairRise, wallEnds, wallTopAt, wallTopProfile } from './model.ts';
+import { roofPartHeight, roofUnderside } from './roof.ts';
 import { clone, loadSamplePlan } from './test-helpers.ts';
 import type { LeanToRoof, Plan } from './types.ts';
 

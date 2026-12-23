@@ -6,6 +6,7 @@ import { buildHouse } from './build.ts';
 import { importSh3d, type ImportOptions } from './import-sh3d.ts';
 import { parseHomeXml, sh3dColor } from './sh3d.ts';
 import { SAMPLE_HOME_XML } from './test-helpers.ts';
+import type { SlopedRoof } from './types.ts';
 import { validatePlan } from './validate.ts';
 
 const OPTS: ImportOptions = { floorHeight: 2.8, slabThickness: 0.25, anchor: { lv95_e: 2600000, lv95_n: 1200000 } };
@@ -54,7 +55,8 @@ describe('importSh3d', () => {
     );
     assert.equal(plan.walls.length, 11, 'the zero-length wall is dropped');
     assert.ok(warnings.some((w) => w.includes('zero-length')));
-    assert.ok(plan.walls.every((w) => w.height === undefined), 'heights equal to the level height are not repeated per wall');
+    assert.ok(plan.walls.filter((w) => w.level === 'L0').every((w) => w.height === undefined), 'heights equal to the level height are not repeated per wall');
+    assert.ok(plan.walls.filter((w) => w.level === 'L1').every((w) => w.height === 'roof'), 'the walls under the roof reach it');
     const south = plan.walls.find((w) => w.source === 'Home.xml#g-south')!;
     assert.deepEqual(south.left, { color: '#e8d9b5' });
 
@@ -102,6 +104,26 @@ describe('importSh3d', () => {
     assert.deepEqual(plan.slabs[1]!.holes!.map((h) => h.outline), [[[6.93, 0.7], [7.83, 0.7], [7.83, 4.7], [6.93, 4.7]]]);
     const nodes = buildHouse(plan).levels.flatMap((l) => l.root.children!.map((n) => n.name));
     assert.ok(nodes.includes('stair/L0-stair1/rail') && nodes.includes('railing/L0-stair1-hole/rail'));
+  });
+
+  it('makes a roof from the box of a piece named as one', () => {
+    const roofOf = (name: string, attrs = '') => {
+      const xml = sampleXml().replace("name='Gable roof'", `name='${name}' ${attrs}`);
+      const { plan, manifest } = importSh3d([{ label: 'Home.xml', xml }], OPTS);
+      assert.deepEqual(validatePlan(plan, manifest).errors, [], name);
+      return plan.roof;
+    };
+    const gable = roofOf('Gable roof')!;
+    assert.deepEqual([gable.level, gable.finish], ['L1', { color: '#7a3b2e' }]);
+    const part = gable.parts[0]!;
+    assert.ok(part.type === 'sloped');
+    assert.deepEqual([part.gables, part.eaveHeight, part.ridgeHeight], [[1, 3], 2.15, 4.35]);
+    assert.deepEqual(part.outline, [[-0.45, -0.65], [8.45, -0.65], [8.45, 6.65], [-0.45, 6.65]]);
+    const gables = (name: string) => (roofOf(name)!.parts[0] as SlopedRoof).gables;
+    assert.equal(gables('Walmdach'), undefined);
+    assert.equal(roofOf('Flat roof')!.parts[0]!.type === 'sloped' && (roofOf('Flat roof')!.parts[0] as SlopedRoof).eaveHeight, 4.35);
+    assert.equal(roofOf('Roofing nail box'), undefined);
+    assert.equal(roofOf('Bed'), undefined);
   });
 
   it('says which staircases it cannot import', () => {

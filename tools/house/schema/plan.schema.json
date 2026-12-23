@@ -252,6 +252,22 @@
         "assumed": { "$ref": "#/$defs/assumed" }
       }
     },
+    "sloped": {
+      "type": "object",
+      "required": ["type", "id", "outline", "eaveHeight", "ridgeHeight"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "sloped" },
+        "id": { "$ref": "#/$defs/id" },
+        "outline": { "$ref": "#/$defs/polygon" },
+        "gables": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "eaveHeight": { "type": "number" },
+        "ridgeHeight": { "type": "number" },
+        "overhang": { "type": "number", "minimum": 0 },
+        "notes": { "$ref": "#/$defs/notes" },
+        "assumed": { "$ref": "#/$defs/assumed" }
+      }
+    },
     "roof": {
       "type": "object",
       "required": ["id", "level", "thickness", "parts"],
@@ -265,7 +281,7 @@
         "parts": {
           "type": "array",
           "minItems": 1,
-          "items": { "oneOf": [{ "$ref": "#/$defs/gable" }, { "$ref": "#/$defs/leanTo" }] }
+          "items": { "oneOf": [{ "$ref": "#/$defs/gable" }, { "$ref": "#/$defs/leanTo" }, { "$ref": "#/$defs/sloped" }] }
         },
         "notes": { "$ref": "#/$defs/notes" },
         "assumed": { "$ref": "#/$defs/assumed" }

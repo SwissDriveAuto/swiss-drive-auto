@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -32,7 +32,8 @@ describe('house CLI', () => {
     assert.equal(build.code, 0, build.out);
     assert.ok(existsSync(path.join(dir, 'build', 'floor_0.glb')));
     assert.ok(existsSync(path.join(dir, 'build', 'floor_1.glb')));
-    assert.ok(!existsSync(path.join(dir, 'build', 'roof.glb')), 'no roof in an imported plan');
+    assert.ok(existsSync(path.join(dir, 'build', 'roof.glb')));
+    assert.deepEqual(readdirSync(path.join(dir, 'build')).length, 3);
     const manifest = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     assert.deepEqual(
       manifest.floors.map((f: { glb: string }) => f.glb),

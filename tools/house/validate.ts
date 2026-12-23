@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { EPS, pointInPolygon, signedArea } from './geometry.ts';
 import { levelMap, openingClearance, nextLevel, sortedLevels, stairRise, wallFrame } from './model.ts';
+import { isConvex } from './roof.ts';
 import type { Manifest, Plan } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -160,6 +161,13 @@ export function checkPlan(plan: Plan): Issue[] {
     refLevel('roof.level', plan.roof.level);
     for (const [j, p] of plan.roof.parts.entries()) {
       const path = `roof.parts[${j}]`;
+      if (p.type === 'sloped') {
+        if (!isConvex(p.outline)) err(path, `roof part "${p.id}" needs an outline without inner corners; make an L-shaped roof from two parts that overlap`);
+        if (p.gables?.some((g) => g >= p.outline.length)) err(path, `roof part "${p.id}" names a gable edge it does not have (edges 0 to ${p.outline.length - 1})`);
+        else if (p.outline.every((_, i) => p.gables?.includes(i))) err(path, `roof part "${p.id}" needs at least one edge that is not a gable`);
+        if (p.ridgeHeight < p.eaveHeight) err(path, `roof part "${p.id}" has its ridge below its eaves`);
+        continue;
+      }
       if (p.max[0] - p.min[0] < 0.01 || p.max[1] - p.min[1] < 0.01) err(path, `roof part "${p.id}" needs max > min on both axes`);
       if (p.type === 'gable' && p.ridgeHeight < p.eaveHeight) err(path, `gable "${p.id}" has its ridge below its eaves`);
       if (p.type === 'lean-to' && p.highHeight < p.lowHeight) err(path, `lean-to "${p.id}" has highHeight below lowHeight`);

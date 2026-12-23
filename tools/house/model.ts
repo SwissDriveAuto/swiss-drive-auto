@@ -1,9 +1,10 @@
 /**
  * Derived quantities shared by `validate` and `build`: level order, default
- * wall heights, roof heights, wall frames and wall top profiles.
+ * wall heights, wall frames and wall top profiles.
  */
-import { add2, distToSegment, EPS, len2, scale2, sub2, type Vec3 } from './geometry.ts';
-import type { Level, Plan, RoofPart, Side, Stair, Vec2, Wall } from './types.ts';
+import { add2, distToSegment, dot2, EPS, len2, scale2, sub2, type Vec3 } from './geometry.ts';
+import { roofBreaks, roofUnderside } from './roof.ts';
+import type { Level, Plan, Stair, Vec2, Wall } from './types.ts';
 
 export const JOIN_TOLERANCE = 0.01;
 /** Spacing of extra samples along a wall top under a roof, metres. */
@@ -28,76 +29,6 @@ export function nextLevel(plan: Plan, level: Level): Level | undefined {
 export function defaultWallHeight(plan: Plan, level: Level): number {
   const next = nextLevel(plan, level);
   return next ? next.elevation - next.slabThickness - level.elevation : level.ceilingHeight;
-}
-
-// ---------------------------------------------------------------- roof
-
-export function overhangOf(part: RoofPart, side: Side): number {
-  const o = part.overhang;
-  if (o === undefined) return 0;
-  if (typeof o === 'number') return o;
-  return o[side] ?? 0;
-}
-
-/** Roof part rectangle including the overhang. */
-export function roofPartRect(part: RoofPart): { min: Vec2; max: Vec2 } {
-  return {
-    min: [part.min[0] - overhangOf(part, '-x'), part.min[1] - overhangOf(part, '-z')],
-    max: [part.max[0] + overhangOf(part, '+x'), part.max[1] + overhangOf(part, '+z')],
-  };
-}
-
-/** Underside height of a roof part above the roof level floor at (x, z); the slope continues into the overhang. */
-export function roofPartHeight(part: RoofPart, x: number, z: number): number {
-  if (part.type === 'gable') {
-    const axis = part.ridgeAxis === 'x' ? 1 : 0; // the coordinate across the ridge
-    const lo = part.min[axis];
-    const hi = part.max[axis];
-    const half = (hi - lo) / 2;
-    const c = (lo + hi) / 2;
-    const v = axis === 1 ? z : x;
-    return part.ridgeHeight - ((part.ridgeHeight - part.eaveHeight) * Math.abs(v - c)) / half;
-  }
-  const alongX = part.lowSide === '-x' || part.lowSide === '+x';
-  const lo = alongX ? part.min[0] : part.min[1];
-  const hi = alongX ? part.max[0] : part.max[1];
-  const v = alongX ? x : z;
-  let t = (v - lo) / (hi - lo);
-  if (part.lowSide === '+x' || part.lowSide === '+z') t = 1 - t;
-  return part.lowHeight + (part.highHeight - part.lowHeight) * t;
-}
-
-function inRect(p: Vec2, r: { min: Vec2; max: Vec2 }): boolean {
-  return p[0] >= r.min[0] - EPS && p[0] <= r.max[0] + EPS && p[1] >= r.min[1] - EPS && p[1] <= r.max[1] + EPS;
-}
-
-/** Absolute (house-local Y) roof underside at (x, z): the highest part covering the point, or undefined. */
-export function roofUnderside(plan: Plan, p: Vec2): number | undefined {
-  const roof = plan.roof;
-  if (!roof) return undefined;
-  const level = levelMap(plan).get(roof.level);
-  if (!level) return undefined;
-  let best: number | undefined;
-  for (const part of roof.parts) {
-    if (!inRect(p, roofPartRect(part))) continue;
-    const h = level.elevation + roofPartHeight(part, p[0], p[1]);
-    if (best === undefined || h > best) best = h;
-  }
-  return best;
-}
-
-/** Lines x = c (axis 0) and z = c (axis 1) where the roof height function has kinks or ends. */
-function roofBreakLines(plan: Plan): { axis: 0 | 1; c: number }[] {
-  const lines: { axis: 0 | 1; c: number }[] = [];
-  for (const part of plan.roof?.parts ?? []) {
-    const r = roofPartRect(part);
-    lines.push({ axis: 0, c: r.min[0] }, { axis: 0, c: r.max[0] }, { axis: 1, c: r.min[1] }, { axis: 1, c: r.max[1] });
-    if (part.type === 'gable') {
-      const axis = part.ridgeAxis === 'x' ? 1 : 0;
-      lines.push({ axis, c: (part.min[axis] + part.max[axis]) / 2 });
-    }
-  }
-  return lines;
 }
 
 // ---------------------------------------------------------------- walls
@@ -178,11 +109,13 @@ export function wallTopProfile(plan: Plan, wall: Wall, level: Level, s: number, 
   const f = wallFrame(wall);
   const us = new Set<number>([u0, u1, ...extra.filter((u) => u > u0 && u < u1)]);
   if (plan.roof) {
-    const base = wallPoint(f, 0, s);
-    for (const { axis, c } of roofBreakLines(plan)) {
-      const d = f.dir[axis];
-      if (Math.abs(d) < EPS) continue;
-      const u = (c - base[axis]) / d;
+    // u and s of a point in the wall's frame
+    const own = (p: Vec2): Vec2 => [dot2(sub2(p, f.start), f.dir), dot2(sub2(p, f.start), f.left) - s];
+    for (const [a, b] of roofBreaks(plan)) {
+      const [ua, sa] = own(a);
+      const [ub, sb] = own(b);
+      if (Math.abs(sa - sb) < EPS || Math.min(sa, sb) > EPS || Math.max(sa, sb) < -EPS) continue;
+      const u = ua + ((ub - ua) * sa) / (sa - sb);
       if (u > u0 && u < u1) us.add(u);
     }
     const n = Math.ceil((u1 - u0) / ROOF_SAMPLE_STEP);
