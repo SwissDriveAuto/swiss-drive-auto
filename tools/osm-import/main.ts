@@ -341,7 +341,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     },
     // the cuts stay listed, those of the manifest as it is now: one may have been added during the import
   }, (current) => [...current.filter((x) => x.collection === EXTRACT_COLLECTION), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
-  // ---- the crossings and lamps, matched with the roads just written
+  // ---- the street objects, matched with the roads just written
   const { roads: [written] } = await readSwisstopoFiles(sources, area.rect);
   // (a strip read the data round its cells only, and its blocks reach far into the country)
   const units = lv95 ? blocksOfCells(strip?.build ?? keys).map((b) => ({ name: b.id, rect: blockRect(b) })) : [{ name: 'area', rect: area.rect }];

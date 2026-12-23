@@ -230,10 +230,16 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 
 | Table | Contents |
 |---|---|
-| `object` | One point per crossing or lamp, where it is mapped. `kind` (`crossing`, `street-lamp`), `osm` (`n` and the number of the node), `uuid` (the swissTLM3D line of the crossing's road; null when no line was found, and for a lamp), `direction` (degrees clockwise from north: for a crossing that of its OpenStreetMap road, 0 to 180; for a lamp where it points, only when OpenStreetMap says so) and `marked` (a crossing: 1 with paint, 0 without) |
+| `object` | One point per object, where it is mapped. `kind` (`crossing`, `street-lamp`, `traffic-light`, `bench`, `fountain`, `bus-stop`), `osm` (`n` or `w` and the number of the node or way), `uuid` (the swissTLM3D line of the road of a crossing or a traffic light; null when no line was found, and for the other kinds), `direction` (degrees clockwise from north: for a crossing that of its OpenStreetMap road, 0 to 180; for a traffic light, and for a bus stop on a one-way road without a platform, the way its traffic drives; for the others where they point, only when OpenStreetMap says so), `marked` (a crossing: 1 with paint, 0 without), `shelter` and `bench` (a bus stop: 1 or 0) |
 | `meta` | `format` (`yourmap-osm-additions`), `version` and `roads`, the fingerprint of the swissTLM3D file that the lines come from |
 
-- Crossings that are on no street for cars, and objects in a tunnel, are not in the file.
+- Crossings and traffic lights that are on no street for cars, objects in a tunnel, and benches, fountains and bus stops that are indoors, on another floor or private are not in the file.
+- **Traffic lights** (`signals.ts`) come from `highway=traffic_signals`, and from a crossing only when `traffic_signals:direction` says that cars have a light there. The file has one per approach, not one per node:
+  - A light on a road is for the direction of its tag, or of the one-way street. Without either it is for the traffic to the nearest junction within 60 m, or for both directions when there is none (a crossing with lights). Driveways and field tracks count only for a light that is on no street, and a street that splits round an island is no junction.
+  - A light in the middle of a junction gives one for each arm whose traffic comes in, unless the arm has a light of its own for that traffic within 40 m or leads to another node of the same junction.
+  - Lights for the same direction within 20 m along the road and 12 m across it (its lanes) are one: the one on the right, where the traffic stops first.
+- **Bus stops** (`bus-stops.ts`) come from `highway=bus_stop` only. A stop that is a point on the road stands at the platform beside it (within 12 m, of the same name), one per side with a platform. When a stop beside the road is mapped as well, there is only that one; when one of two stops close together has the platforms of both sides, there is only that one too. On a one-way road without a platform the stop is on the right of the traffic. `shelter` and `bench` come from the stop or its platform.
+- **Benches and fountains** come from `amenity=bench`, `fountain` and `drinking_water`, points and ways (the middle of it). A drinking water point in a basin, or within 1 m of it, belongs to the basin.
 - The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `objects` job names the table `object` only, so a later table does not build it again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
@@ -247,23 +253,29 @@ One file per road tile, only for tiles that have an object:
 { "format": "yourmap-objects", "version": 1, "objects": [
   { "kind": "crossing", "osm": "n123", "x": 12.4, "z": -80.1, "heading": 1.57 },
   { "kind": "crossing", "osm": "n124", "x": 40.2, "z": -80.3, "heading": 1.57, "marked": false },
-  { "kind": "street-lamp", "osm": "n125", "x": 20, "z": -75.5, "heading": 0.2 }
+  { "kind": "street-lamp", "osm": "n125", "x": 20, "z": -75.5, "heading": 0.2 },
+  { "kind": "traffic-light", "osm": "n126", "x": 31.5, "z": -76, "heading": 4.71 },
+  { "kind": "bus-stop", "osm": "n127", "x": 60, "z": -84.6, "heading": 3.14, "shelter": true }
 ] }
 ```
 
 | Field | Meaning |
 |---|---|
 | `kind` | A reader skips a kind that it does not know |
-| `osm` | The mapped object. An object without it is guessed (none today) |
+| `osm` | The mapped object. An object without it is guessed (none today). Not unique: a traffic light can give one object at each arm of its junction, a bus stop one on each side of the road |
 | `x`, `z` | World frame, m, rounded to centimetres. No height: take it from the road or the ground |
-| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing: along its road, 0 to π. A lamp: towards the street that it lights; absent when none is near |
+| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. Absent when none is within 20 m, and for a fountain |
 | `marked` | `false` for a crossing without paint |
+| `shelter`, `bench` | `true` for a bus stop that has one |
 
 The `objects` job (`world/objects.ts`) puts each object in its place on the drawn roads:
 
 - **Crossing:** moved to the middle of its road, at most 8 m. When its road has no match, it goes to the one drawn paved road within 8 m that runs in the same direction. When there is none, or more than one, it is left out. So the crossing of a driveway, which swissTLM3D does not have, never lands on the main street beside it. Of two parallel crossings closer than 3 m one stays (the painted one): OpenStreetMap often has two carriageways where the map draws one road.
-  The drawn road is the one that runs where its swissTLM3D line does, in the same direction and at the same height, so never the bridge over it. Two crossings of one road closer than 3 m are one; on two roads above each other both stay.
+  The drawn road is the one that runs where its swissTLM3D line does, in the same direction and at the same height, so never the bridge over it. Two crossings of one road closer than 3 m are one; on two roads above or beside each other both stay.
 - **Lamp:** stays where it is mapped. On a drawn road it moves 0.5 m beyond the edge. It is left out when it then stands on another road or in a building (the building outlines of swissTLM3D).
+- **Traffic light:** a post 0.5 m beyond the right edge of its road, seen in the direction of its traffic. It finds its road as a crossing does, but never takes a path. When there is none, it takes the street that runs the same way, whose edge is within 6 m and that has the light on its right: many lanes have a way of their own in OpenStreetMap and are part of one road here. In a junction the post goes back along the road, at most 25 m (or a little on, when that is much nearer), to the first place that is not in the drawn junction, on no road and in no building. Roads drawn side by side count as one: the post is beyond the last one.
+- **Bench, fountain, bus stop:** they stay where they are mapped, clear of the drawn width: 0.5 m, a fountain 1 m. Else they move beyond the nearest edge, and past the next road if there is one, at most 8 m (a bus stop on a one-way road 12 m, as it goes to the right side). They are left out as a lamp is.
+- The edge is the one of the drawn road, whatever gave its width.
 - **Edges of tiles and blocks:** the job reads 50 m around the tile and keeps what ends up in it. West and south edges belong to the tile, so each object comes once.
 - The log of the build has a line per kind: how many are placed, moved and left out, and why.
 
@@ -272,6 +284,8 @@ The `objects` job (`world/objects.ts`) puts each object in its place on the draw
 **Switch:** the layer is built only with `--osm` (`world` and `blocks -- build`), and always in a world of `osm-import`. A build with this layer but without `--osm` takes an earlier one out, with its files, its entry and its credit. A build of other layers leaves it as it is. `--layers objects` alone needs the current roads of the package and stops without them, also when a build of the terrain alone has made the road network again and the drawn roads are older.
 
 **Races:** in a realistic race the mapped lamps stop a vehicle, they keep the guessed lamps away, and no car is parked where one of them or a painted crossing is. So `objects` is a group of `raceBuild` that counts in realistic races (`standingObjects` in `world/race-build.ts`). It holds only these kinds: a package whose objects are all of other kinds, or crossings without paint, has no such group. A kind that becomes solid must join there. A package without the layer keeps its ids. When a map gets the layer, times of realistic races driven before are marked as from another build; those of arcade races are not.
+
+Traffic lights, benches, fountains and bus stops are data only so far (#57, #157): the viewer does not draw them, nothing hits them, and they are not in the id of the group.
 
 **In the viewer:** `viewer/src/street-objects.ts` holds the loaded objects and says where nothing may be guessed, `viewer/src/street-life.ts` draws them ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
