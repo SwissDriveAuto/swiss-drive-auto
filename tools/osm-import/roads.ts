@@ -361,7 +361,7 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
       },
       line,
       layer: s.layer,
-      ...(s.cls.foot ? {} : { pass: isCovered(t) ? 'covered' as const : !closed && !MINOR.has(t.highway!) ? 'public' as const : 'service' as const }),
+      ...(s.cls.foot ? {} : { pass: t.tunnel === 'building_passage' ? 'passage' as const : isCovered(t) ? 'covered' as const : !closed && !MINOR.has(t.highway!) ? 'public' as const : 'service' as const }),
       ...(raised ? { ramp: true } : {}),
     });
     if (t.name) {

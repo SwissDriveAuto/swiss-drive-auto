@@ -12,7 +12,8 @@
  *   that is mapped as raised, keeps its walls, with an opening as wide as the
  *   road.
  * - **Corner:** where a public road only cuts a corner of the outline, the
- *   building ends beside the lane, so the road stays free.
+ *   building ends beside the lane, so the road stays free. This comes first:
+ *   the rest of the building can still have an opening for another road.
  * - Every other building stays solid: beside a road, at the end of a drive,
  *   and over a service road that is not mapped as a passage.
  */
@@ -51,8 +52,6 @@ const STOREY = 2.5;
 const SAME_ROAD = 4;
 const SAME_WAY = 0.9;
 const CELL = 100;
-/** Lines nearer than this are the same, m. */
-const MM = 1e-3;
 
 /** A stretch of a road as a rectangle, counter-clockwise, with the height of the road at its highest. */
 export interface Lane {
@@ -61,11 +60,13 @@ export interface Lane {
 }
 
 export interface Passage {
-  /** `corner`: the building stops beside the lanes (`withoutLanes`). */
+  /** `corner`: only its corners are in the way. */
   kind: 'roof' | 'opening' | 'corner';
   /** The rectangles that stay free, and those that no post stands on. */
   lanes: Lane[];
   clear: Lane[];
+  /** The lanes that cut a corner of the building: it stops beside them (`withoutLanes`). */
+  corners?: Lane[];
 }
 
 interface Stretch {
@@ -85,6 +86,11 @@ const isYard = (t: Tags): boolean => t.barrier === 'border_control' || t.barrier
 /** Whether a building is mapped as raised over what is under it. */
 const isRaised = (t: Tags): boolean => Number(t.layer ?? 0) > 0 || Number(t.min_height ?? 0) > 2 || Number(t['building:min_level'] ?? 0) > 0;
 
+/** Whether the tags leave open what a building is, and do not make it a house of some storeys. */
+const saysNothing = (t: Tags): boolean => t.building === 'yes' && !(Number.parseFloat(t['building:levels'] ?? '') >= 2) && !(Number.parseFloat(t.height ?? '') > 8);
+/** Whether a road is mapped as a passage or as under a roof. */
+export const isMapped = (pass: Row['pass']): boolean => pass === 'covered' || pass === 'passage';
+
 /** The part of a–b inside a convex ring (counter-clockwise), as shares of its length. */
 export function insideConvex(a: P2, b: P2, ring: readonly P2[]): [number, number] | undefined {
   let [from, to] = [0, 1];
@@ -97,23 +103,6 @@ export function insideConvex(a: P2, b: P2, ring: readonly P2[]): [number, number
     else if (t < 0) to = Math.min(to, s / (s - t));
   }
   return to - from > 1e-9 ? [from, to] : undefined;
-}
-
-/** The parts of a–b outside all of the rings, and those inside one. */
-export function split(a: P2, b: P2, rings: readonly (readonly P2[])[]): { inside: [number, number][]; outside: [number, number][] } {
-  const inside: [number, number][] = [];
-  for (const [s, t] of rings.flatMap((r) => [insideConvex(a, b, r) ?? []]).filter((x): x is [number, number] => x.length === 2).sort((x, y) => x[0] - y[0])) {
-    const last = inside.at(-1);
-    if (last && s <= last[1] + 1e-9) last[1] = Math.max(last[1], t);
-    else inside.push([s, t]);
-  }
-  const outside: [number, number][] = [];
-  let at = 0;
-  for (const [s, t] of [...inside, [1, 1] as const]) {
-    if (s - at > 1e-6) outside.push([at, s]);
-    at = t;
-  }
-  return { inside, outside };
 }
 
 /** Where a–b crosses the sides of the rings, as sorted shares of its length. */
@@ -200,7 +189,7 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
     if (typeof c === 'string' || !row.line || row.values.kunstbaute === 'Tunnel') return [];
     return [{ row, line: { ...c, ...(/^w\d/.test(row.values.uuid ?? '') ? { open: true } : {}), points: row.line } }];
   });
-  const roofed = new Map<string, [P3, P3][]>();
+  const roofed = new Map<string, [P3, P3, Row['pass']][]>();
   const at = (v: number): number => Math.floor(v / CELL);
   /** Puts something in the cells of a box around a stretch. */
   const put = <T>(cells: Map<string, T[]>, a: P3, b: P3, reach: number, what: T): void => {
@@ -212,25 +201,25 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
         else cells.set(k, [what]);
       }
   };
-  for (const { line } of covered) if (line) for (const [a, b] of pieces(line)) put(roofed, a, b, SAME_ROAD, [a, b]);
-  /** Whether a road mapped as covered runs where this stretch does. */
-  const isRoofed = (a: P3, b: P3): boolean => {
+  for (const { line, pass } of covered) if (line) for (const [a, b] of pieces(line)) put(roofed, a, b, SAME_ROAD, [a, b, pass]);
+  /** How a road mapped as covered that runs where this stretch does is mapped. */
+  const roofedAs = (a: P3, b: P3): Row['pass'] => {
     const m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    return (roofed.get(`${at(m[0])},${at(m[1])}`) ?? []).some(([c, d]) => {
+    return (roofed.get(`${at(m[0])},${at(m[1])}`) ?? []).find(([c, d]) => {
       const [e, n, x, y] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
       const l = Math.hypot(x, y);
       const along = ((m[0] - c[0]) * x + (m[1] - c[1]) * y) / l;
       return Math.abs(e * x + n * y) >= SAME_WAY * l * Math.hypot(e, n) && along >= -SAME_ROAD && along <= l + SAME_ROAD && Math.abs((m[0] - c[0]) * y - (m[1] - c[1]) * x) / l <= SAME_ROAD;
-    });
+    })?.[2];
   };
   const cells = new Map<string, Stretch[]>();
   // a motorway line is the edge of its lanes: the build draws them beside it
   shiftCarriageways(drawn.map((d) => d.line)).forEach(({ points, carried, width }, i) => {
     const { row, line } = drawn[i]!;
     for (const [a, b] of pieces(points)) {
-      const pass = row.pass && row.pass !== 'covered' && isRoofed(a, b) ? 'covered' : row.pass;
+      const pass = row.pass && !isMapped(row.pass) ? (roofedAs(a, b) ?? row.pass) : row.pass;
       // (a bridge high over the ground is no road under a roof)
-      if (carried && pass !== 'covered' && Math.max(a[2], b[2]) - Math.max(ground(a[0], a[1]), ground(b[0], b[1])) > BRIDGE) continue;
+      if (carried && !isMapped(pass) && Math.max(a[2], b[2]) - Math.max(ground(a[0], a[1]), ground(b[0], b[1])) > BRIDGE) continue;
       put(cells, a, b, width + 2, { row, line, pass, a, b, half: width / 2 });
     }
   });
@@ -291,23 +280,29 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
     const mapped = roof || isYard(t) || isRaised(t);
     // what goes on inside the building with one that passes is part of the passage
     const ways = groups([...lengths.keys()], (p) => within(flat(p), rings));
-    const passing = ways.filter((g) => mapped || g.some((s) => s.pass === 'covered') || g.reduce((sum, s) => sum + (s.pass === 'public' ? lengths.get(s)! : 0), 0) >= THROUGH).flat();
-    const corner = !passing.length && !roof;
-    if (corner) passing.push(...ways.filter((g) => g.some((s) => s.pass === 'public')).flat());
-    if (!passing.length && !roof) return undefined;
-    // where a road that leaves the building goes on along its wall, its lane is free as well
-    const list = new Set(passing);
-    for (const s of list) {
-      const nodes = [nodeOf(s.a), nodeOf(s.b)];
-      for (const o of near) if (o.pass && !list.has(o) && (nodes.includes(nodeOf(o.a)) || nodes.includes(nodeOf(o.b))) && touches(lane(o, 0).ring, rings)) list.add(o);
-    }
-    if (corner) return { kind: 'corner', lanes: [...list].map((s) => lane(s, SIDE)), clear: [] };
+    const passes = (g: readonly Stretch[]): boolean => mapped || g.some((s) => isMapped(s.pass)) || g.reduce((sum, s) => sum + (s.pass === 'public' ? lengths.get(s)! : 0), 0) >= THROUGH;
+    const passing = ways.filter(passes).flat();
+    const cutting = ways.filter((g) => !passes(g) && g.some((s) => s.pass === 'public')).flat();
+    if (!passing.length && !cutting.length && !roof) return undefined;
+    /** With the stretches where a road that leaves the building goes on along its wall: its lane is free as well. A drive is no part of the street that it leaves, and opens nothing of its own. */
+    const goingOn = (first: readonly Stretch[], not: readonly Stretch[]): Set<Stretch> => {
+      const out = new Set(first);
+      for (const s of out) {
+        const nodes = [nodeOf(s.a), nodeOf(s.b)];
+        for (const o of near)
+          if (o.pass && !out.has(o) && !not.includes(o) && (o.pass !== 'service' || (s.pass !== 'public' && !lengths.has(o))) && (nodes.includes(nodeOf(o.a)) || nodes.includes(nodeOf(o.b))) && touches(lane(o, 0).ring, rings)) out.add(o);
+      }
+      return out;
+    };
+    const list = goingOn(passing, cutting);
+    const corners = cutting.length ? { corners: [...goingOn(cutting, [...list])].map((s) => lane(s, SIDE)) } : {};
+    if (!passing.length && !roof) return { kind: 'corner', lanes: [], clear: [], ...corners };
     const isMain = (s: Stretch): boolean => !!s.row.values.verkehrsbedeutung && s.row.values.verkehrsbedeutung !== 'k_W';
     const paved = [...list].reduce((sum, s) => sum + (isMain(s) ? (lengths.get(s) ?? 0) * 2 * s.half : 0), 0);
     const area = Math.abs(signedArea(rings[0]!));
-    const yard = isYard(t) || (area >= YARD_AREA && paved >= YARD * area && carriageways([...near].filter((s) => s.pass && isMain(s)), rings[0]!) >= 2);
+    const yard = isYard(t) || (saysNothing(t) && !passing.some((s) => s.pass === 'passage') && area >= YARD_AREA && paved >= YARD * area && carriageways([...near].filter((s) => s.pass && isMain(s)), rings[0]!) >= 2);
     const kind = roof || yard ? 'roof' : 'opening';
-    return { kind, lanes: list.size ? built([...list].map((s) => lane(s, SIDE))) : [], clear: kind === 'roof' ? [...near].map((s) => lane(s, POST_SIDE)) : [] };
+    return { kind, lanes: list.size ? built([...list].map((s) => lane(s, SIDE))) : [], clear: kind === 'roof' ? [...near].map((s) => lane(s, POST_SIDE)) : [], ...corners };
   };
 }
 
@@ -337,72 +332,102 @@ export function posts(polygon: readonly (readonly P2[])[], clear: readonly Lane[
   return out;
 }
 
-interface Side {
+/** A piece of the edges of a building and of the lanes through it, with what lies on both sides of it. */
+interface Piece {
   a: P2;
   b: P2;
-  /** Both sides of it lie in the building. */
-  within: boolean;
+  left: { house: boolean; lane: boolean };
+  right: { house: boolean; lane: boolean };
 }
+/** Points nearer than this are one, and a point this near a line lies on it, m. */
+const SNAP = 0.01;
 
-/** The edges of a part of a building, with the part on their right: `part` says whether a place in the building belongs to it. Coordinates near the origin, where a millimetre is well within the precision. */
-function edgesOf(house: readonly (readonly P2[])[], free: readonly (readonly P2[])[], part: (inLane: boolean) => boolean): Side[] {
-  const taken = (p: P2): boolean => within(p, house) && part(free.some((l) => insideConvex(p, [p[0] + 1e-6, p[1]], l)));
-  const all = [...house, ...free].flatMap((r) => r.map((a, i): [P2, P2] => [a, r[(i + 1) % r.length]!])).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > MM);
-  const edges = new Map<string, Side>();
-  for (const [a, b] of all) {
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-    const cuts = new Set([0, l]);
-    for (const [c, d] of all) {
-      const [s, t] = [c, d].map((p) => de * (p[1] - a[1]) - dn * (p[0] - a[0])) as [number, number];
-      // where the ends of a line beside it are, or where one crosses it
-      for (const [p, off] of [[c, s], [d, t]] as const) if (Math.abs(off) < MM) cuts.add(de * (p[0] - a[0]) + dn * (p[1] - a[1]));
-      if (Math.abs(s) >= MM && Math.abs(t) >= MM && s < 0 !== t < 0) {
-        const u = s / (s - t);
-        cuts.add(de * (c[0] + (d[0] - c[0]) * u - a[0]) + dn * (c[1] + (d[1] - c[1]) * u - a[1]));
-      }
-    }
-    const sorted = [...cuts].filter((c) => c >= 0 && c <= l).sort((x, y) => x - y);
-    const on = (v: number, off = 0): P2 => [a[0] + de * v - dn * off, a[1] + dn * v + de * off];
-    for (let i = 0; i + 1 < sorted.length; i++) {
-      if (sorted[i + 1]! - sorted[i]! < MM) continue;
-      const mid = (sorted[i]! + sorted[i + 1]!) / 2;
-      const [left, right] = [on(mid, 2 * MM), on(mid, -2 * MM)];
-      if (taken(left) === taken(right)) continue;
-      const [p, q] = taken(right) ? [on(sorted[i]!), on(sorted[i + 1]!)] : [on(sorted[i + 1]!), on(sorted[i]!)];
-      // two lanes can share an edge
-      edges.set([p, q].map(placeOf).join(' '), { a: p, b: q, within: within(left, house) && within(right, house) });
-    }
+/**
+ * The edges of a building and of the lanes, cut where they meet, each piece
+ * once. Lines that run a few millimetres apart (a road with a node a little off
+ * its line, a wall at the edge of a lane) become one first, so what lies on
+ * both sides of a piece is never in doubt. `rings`: the outline, then the holes.
+ */
+function piecesOf(rings: readonly (readonly P2[])[], lanes: readonly (readonly P2[])[]): Piece[] {
+  // (near the origin, where the numbers are precise)
+  const o = rings[0]![0]!;
+  const points: P2[] = [];
+  const idOf = (p: P2): number => {
+    const i = points.findIndex((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < SNAP);
+    return i < 0 ? points.push(p) - 1 : i;
+  };
+  let paths = [...rings, ...lanes].map((r) => r.map((p) => idOf([p[0] - o[0], p[1] - o[1]])));
+  const next = (path: readonly number[], i: number): number => path[(i + 1) % path.length]!;
+  // a line that takes in a point moves a little, and may then meet another
+  for (let more = true, n = 0; more && n < 10; n++) {
+    more = false;
+    const lines = paths.flatMap((path) => path.map((a, i): [P2, P2] => [points[a]!, points[next(path, i)]!]));
+    const known = points.length;
+    paths = paths.map((path) =>
+      path.flatMap((from, i) => {
+        const to = next(path, i);
+        const [a, b] = [points[from]!, points[to]!];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (from === to || l === 0) return [];
+        const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        const place = (p: P2): [number, number] => [de * (p[0] - a[0]) + dn * (p[1] - a[1]), de * (p[1] - a[1]) - dn * (p[0] - a[0])];
+        const on = new Set<number>();
+        for (let k = 0; k < known; k++) {
+          const [along, off] = place(points[k]!);
+          if (Math.abs(off) < SNAP && along > 0 && along < l) on.add(k);
+        }
+        for (const [c, d] of lines) {
+          const [[u, s], [v, t]] = [place(c), place(d)];
+          if (s < 0 === t < 0) continue;
+          const along = u + ((v - u) * s) / (s - t);
+          if (along > 0 && along < l) on.add(idOf([a[0] + de * along, a[1] + dn * along]));
+        }
+        on.delete(from);
+        on.delete(to);
+        if (on.size) more = true;
+        return [from, ...[...on].sort((x, y) => place(points[x]!)[0] - place(points[y]!)[0])];
+      }),
+    );
   }
-  return [...edges.values()];
+  const drawn = paths.map((path) => path.map((k) => points[k]!));
+  const [house, free] = [drawn.slice(0, rings.length), drawn.slice(rings.length).filter((r) => r.length > 2)];
+  const at = (p: P2): Piece['left'] => ({ house: within(p, house), lane: free.some((r) => within(p, [r])) });
+  const seen = new Set<string>();
+  return paths.flatMap((path) =>
+    path.flatMap((from, i): Piece[] => {
+      const to = next(path, i);
+      const key = `${Math.min(from, to)},${Math.max(from, to)}`;
+      if (from === to || seen.has(key)) return [];
+      seen.add(key);
+      const [a, b] = [points[from]!, points[to]!];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) / 1e-5;
+      const side = (k: number): P2 => [(a[0] + b[0]) / 2 - (k * (b[1] - a[1])) / l, (a[1] + b[1]) / 2 + (k * (b[0] - a[0])) / l];
+      const back = (p: P2): P2 => [p[0] + o[0], p[1] + o[1]];
+      return [{ a: back(a), b: back(b), left: at(side(1)), right: at(side(-1)) }];
+    }),
+  );
 }
 
-const placeOf = (p: P2): string => `${Math.round(p[0] / 5 / MM)},${Math.round(p[1] / 5 / MM)}`;
-
-/** Rings and lanes moved near the origin, and the way back. */
-function near0(rings: readonly (readonly P2[])[], lanes: readonly (readonly P2[])[]): { house: P2[][]; free: P2[][]; back: (p: P2) => [number, number] } {
-  const o = lanes[0]?.[0] ?? [0, 0];
-  const local = (r: readonly P2[]): P2[] => r.map((p) => [p[0] - o[0], p[1] - o[1]]);
-  return { house: rings.map(local), free: lanes.map(local), back: (p) => [p[0] + o[0], p[1] + o[1]] };
-}
+const flip = ({ a, b, left, right }: Piece): Piece => ({ a: b, b: a, left: right, right: left });
 
 /** What a building keeps of its plan at least when the lanes cut a corner off. */
 const KEPT = 0.75;
 
 /** A building without the lanes that cut a corner of it, as closed rings; undefined where it would lose too much, or fall apart. */
 export function withoutLanes(polygon: Polygon, lanes: readonly (readonly P2[])[]): Polygon | undefined {
-  const { house, free, back } = near0(polygon.map((r) => r.slice(0, -1)), lanes);
+  const solid = (x: Piece['left']): boolean => x.house && !x.lane;
   // the building on the left of its edges, so its outline runs counter-clockwise and its holes clockwise
-  const from = new Map<string, Side[]>();
-  const edges = edgesOf(house, free, (inLane) => !inLane).map((x): Side => ({ ...x, a: x.b, b: x.a }));
-  for (const x of edges) from.set(placeOf(x.a), [...(from.get(placeOf(x.a)) ?? []), x]);
-  const rings: P2[][] = [];
+  const edges = piecesOf(polygon.map((r) => r.slice(0, -1)), lanes).filter((x) => solid(x.left) !== solid(x.right)).map((x) => (solid(x.left) ? x : flip(x)));
+  // (the points where pieces meet are the same numbers)
+  const from = new Map<string, Piece[]>();
+  for (const x of edges) from.set(x.a.join(), [...(from.get(x.a.join()) ?? []), x]);
+  const rings: [number, number][][] = [];
   for (const left = new Set(edges); left.size; ) {
-    const ring: P2[] = [];
-    let x: Side | undefined = left.values().next().value;
+    const ring: [number, number][] = [];
+    let x: Piece | undefined = left.values().next().value;
     while (x && left.delete(x)) {
-      ring.push(x.a);
-      const next: Side[] = from.get(placeOf(x.b)) ?? [];
+      ring.push([...x.a]);
+      const next: Piece[] = from.get(x.b.join()) ?? [];
       if (next.length !== 1) return undefined;
       x = next[0];
     }
@@ -410,32 +435,47 @@ export function withoutLanes(polygon: Polygon, lanes: readonly (readonly P2[])[]
   }
   const areas = rings.map((r) => signedArea(r));
   const outer = areas.findIndex((v) => v > 0);
-  if (rings.length !== polygon.length || areas.filter((v) => v > 0).length !== 1 || areas[outer]! < KEPT * Math.abs(signedArea(house[0]!))) return undefined;
-  return [rings[outer]!, ...rings.filter((_, i) => i !== outer)].map((r) => [...r, r[0]!].map(back));
+  if (rings.length !== polygon.length || areas.filter((v) => v > 0).length !== 1 || areas[outer]! < KEPT * Math.abs(signedArea(polygon[0]!.slice(0, -1)))) return undefined;
+  return [rings[outer]!, ...rings.filter((_, i) => i !== outer)].map((r) => [...r, r[0]!]);
 }
 
+type Line = [[number, number], [number, number]];
+
 /**
- * The part of a building that the lanes take: their union, cut by its outline
- * and holes. `sides`: its edges inside the building, with the lanes on their
- * right; `parts`: the whole of it in pieces without holes, counter-clockwise.
+ * How the lanes cut a building. `solid` and `open`: its outline (and holes)
+ * beside the lanes and where they pass, with the building on the left. `sides`:
+ * the edges of the lanes in the building, with the lanes on the right. `parts`:
+ * what the lanes take of it, in pieces without holes, counter-clockwise.
  */
-export function footprint(rings: readonly (readonly P2[])[], lanes: readonly (readonly P2[])[]): { sides: [[number, number], [number, number]][]; parts: [number, number][][] } {
-  const { house, free, back } = near0(rings, lanes);
-  const list = edgesOf(house, free, (inLane) => inLane);
-  // in strips from west to east, each between two of the edges
-  const es = [...new Set(list.flatMap((e) => [e.a[0], e.b[0]]))].sort((x, y) => x - y);
+export function footprint(rings: readonly (readonly P2[])[], lanes: readonly (readonly P2[])[]): { solid: Line[]; open: Line[]; sides: Line[]; parts: [number, number][][] } {
+  const all = piecesOf(rings, lanes);
+  const lineOf = (x: Piece): Line => [[...x.a], [...x.b]];
+  const outline = all.filter((x) => x.left.house !== x.right.house).map((x) => (x.left.house ? x : flip(x)));
+  const taken = (x: Piece['left']): boolean => x.house && x.lane;
+  const edges = all.filter((x) => taken(x.left) !== taken(x.right));
+  // in strips from west to east, each between the edges on its south and north side
+  const es = [...new Set(edges.flatMap((x) => [x.a[0], x.b[0]]))].sort((x, y) => x - y);
   const parts: [number, number][][] = [];
   for (let i = 0; i + 1 < es.length; i++) {
     const [w, e] = [es[i]!, es[i + 1]!];
-    if (e - w < MM) continue;
-    const over = (x: { a: P2; b: P2 }, v: number): number => x.a[1] + ((x.b[1] - x.a[1]) * (v - x.a[0])) / (x.b[0] - x.a[0]);
+    const over = (x: Piece, v: number): number => x.a[1] + ((x.b[1] - x.a[1]) * (v - x.a[0])) / (x.b[0] - x.a[0]);
     const m = (w + e) / 2;
-    const across = list.filter((x) => x.a[0] < m !== x.b[0] < m).sort((x, y) => over(x, m) - over(y, m));
-    for (let k = 0; k + 1 < across.length; k += 2) {
-      const [low, high] = [across[k]!, across[k + 1]!];
-      const corners: P2[] = [[w, over(low, w)], [e, over(low, e)], [e, over(high, e)], [w, over(high, w)]];
-      parts.push(corners.map(back));
+    let low: Piece | undefined;
+    for (const x of edges.filter((k) => k.a[0] < m !== k.b[0] < m).sort((p, q) => over(p, m) - over(q, m))) {
+      // (the north side of a line that runs to the east is its left)
+      const north = taken(x.a[0] < x.b[0] ? x.left : x.right);
+      if (north) low = x;
+      else if (low) {
+        parts.push([[w, over(low, w)], [e, over(low, e)], [e, over(x, e)], [w, over(x, w)]]);
+        low = undefined;
+      }
     }
   }
-  return { sides: list.filter((x) => x.within).map((x) => [back(x.a), back(x.b)]), parts };
+  return {
+    // (a wall at the edge of a lane has the lane on one side only)
+    solid: outline.filter((x) => !x.left.lane || !x.right.lane).map(lineOf),
+    open: outline.filter((x) => x.left.lane && x.right.lane).map(lineOf),
+    sides: edges.filter((x) => x.left.house && x.right.house).map((x) => lineOf(taken(x.right) ? x : flip(x))),
+    parts,
+  };
 }

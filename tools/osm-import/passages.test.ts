@@ -222,6 +222,69 @@ test('a building without the lanes keeps its courtyard', () => {
   assert.equal(withoutLanes([block(5, 5, 10, 10)], [[[-5, 4], [15, 4], [15, 5], [-5, 5]]]), undefined);
 });
 
+/** Whether a wall at car height stands across a–b. */
+function crosses(model: BuildingModel, a: P2, b: P2): boolean {
+  const turn = (p: readonly number[], q: readonly number[], r: readonly number[]): number => (q[0]! - p[0]!) * (r[1]! - p[1]!) - (q[1]! - p[1]!) * (r[0]! - p[0]!);
+  return model.walls.some((w) => {
+    const zs = w.map((p) => p[2]);
+    const [c, d] = [w[0]!, w[1]!];
+    return Math.min(...zs) < H + CAR && Math.max(...zs) > H + CAR && turn(a, b, c) > 0 !== turn(a, b, d) > 0 && turn(c, d, a) > 0 !== turn(c, d, b) > 0;
+  });
+}
+
+test('a passage has its whole ceiling where a road has a node a few millimetres off its line', () => {
+  for (const off of [0, 0.004, -0.008, 0.011, 0.05]) {
+    const { model } = make({ building: 'house' }, block(0, 0, 24, 20), [road([[-20, 0], [0, off], [20, 0]], 'covered')]);
+    const sum = ceilings(model).reduce((n, c) => n + area(c), 0);
+    assert.ok(Math.abs(sum - 24 * 5.6) < 0.2, `${off}: ${sum}`);
+  }
+});
+
+test('a corner comes off also where the road has a node beside it, a few millimetres off its line', () => {
+  for (const off of [0, 0.004, -0.004, 0.008, -0.011]) for (const at of [-2, 0, 1.3]) {
+    const diamond: P2[] = [[0, 0], [10, -10], [20, 0], [10, 10], [0, 0]];
+    const { count, model } = make({ building: 'yes' }, diamond, [road([[0.7, -60], [0.7 + off, at], [0.7, 60]], 'public')]);
+    assert.deepEqual(count, { roof: 0, opening: 0, corner: 1, left: 0 }, `${off} ${at}`);
+    assert.ok(!crosses(model, [0.7, -30], [0.7, 30]));
+  }
+});
+
+test('a building with a passage loses the corner that is in another street as well', () => {
+  const street = road([[-10, -1], [10, 19]], 'public');
+  const { count, model } = make({ building: 'yes' }, block(15, 5, 30, 10), [street, road([[22, -40], [22, 40]], 'covered')]);
+  assert.deepEqual(count, { roof: 0, opening: 1, corner: 1, left: 0 });
+  assert.ok(!crosses(model, [-9, 0], [9, 18]) && !crosses(model, [22, -30], [22, 30]));
+});
+
+test('a house of some storeys over a dual carriageway keeps its walls', () => {
+  const lanes = (pass: Row['pass']): Row[] => [road([[-60, -6], [60, -6]], pass, main), road([[60, 6], [-60, 6]], pass, main)];
+  const kind = (tags: Tags, pass: Row['pass']): string => Object.entries(make(tags, block(0, 0, 30, 30), lanes(pass)).count).filter(([, n]) => n).map(([k]) => k).join();
+  assert.equal(kind({ building: 'yes' }, 'covered'), 'roof');
+  assert.equal(kind({ building: 'yes', 'building:levels': '1' }, 'covered'), 'roof');
+  assert.equal(kind({ building: 'yes', 'building:levels': '6' }, 'covered'), 'opening');
+  assert.equal(kind({ building: 'office' }, 'covered'), 'opening');
+  assert.equal(kind({ building: 'yes' }, 'passage'), 'opening');
+  // what is mapped as a customs building is one
+  assert.equal(kind({ building: 'yes', barrier: 'border_control', 'building:levels': '2' }, 'public'), 'roof');
+});
+
+test('a drive from the street into another wing opens no garage', () => {
+  const wings: P2[] = [[0, 0], [40, 0], [40, 40], [24, 40], [24, 14], [0, 14], [0, 0]];
+  const { count, model } = make({ building: 'yes' }, wings, [road([[-40, 7], [43, 7], [90, 7]], 'public'), road([[43, 7], [42, 20], [34, 24]], 'service')]);
+  assert.equal(count.opening, 1);
+  assert.ok(crosses(model, [42, 20], [34, 24]) && !crosses(model, [-30, 7], [60, 7]));
+});
+
+test('a wall at the edge of a lane stays', () => {
+  for (const off of [-0.003, -0.001, 0, 0.001, 0.003]) {
+    const y = 2.8 + off;
+    const { model } = make({ building: 'house' }, [[-10, -10], [10, -10], [10, y], [2, y], [2, 10], [-10, 10], [-10, -10]], [road([[-40, 0], [40, 0]], 'covered')]);
+    assert.ok(crosses(model, [5, 1], [5, 4]), `the outline, ${off}`);
+    assert.ok(crosses(model, [-5, 1], [-5, 4]), `the side of the passage, ${off}`);
+    assert.ok(!crosses(model, [-30, 0], [30, 0]));
+  }
+});
+
 test('a passage is high enough over a crest between its ends', () => {
   // the middle of a stretch of 10 m is 2 m higher than its ends
   const crest = (e: number): number => H + 2 * Math.max(0, 1 - Math.abs(e - 5) / 5);
