@@ -21,6 +21,21 @@ export function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.minE < b.maxE && b.minE < a.maxE && a.minN < b.maxN && b.minN < a.maxN;
 }
 
+/** A rectangle grown by `m` m on every side. */
+export const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
+
+/** The bounding box of flat [E, N, H, …] points. */
+export function pointsBox(pts: ArrayLike<number>): Rect {
+  const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    r.minE = Math.min(r.minE, pts[i]!);
+    r.maxE = Math.max(r.maxE, pts[i]!);
+    r.minN = Math.min(r.minN, pts[i + 1]!);
+    r.maxN = Math.max(r.maxN, pts[i + 1]!);
+  }
+  return r;
+}
+
 export function rectToPolygon(r: Rect): MultiPolygon {
   return [
     [
