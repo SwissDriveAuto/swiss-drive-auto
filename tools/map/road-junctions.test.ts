@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { RoadNetwork as DrivenRoads } from '../../viewer/src/roadnet.ts';
 import type { Rect } from '../lib/geometry.ts';
 import type { Grid } from './raster.ts';
 import { roadCentrelines } from './road-mesh.ts';
@@ -145,6 +146,24 @@ describe('road junctions on slopes', () => {
       for (let i = 3; i < l.profile!.length; i += 3) assert.ok(l.profile![i]! > l.profile![i - 3]!, `stations ${l.profile![i - 3]} and ${l.profile![i]}`);
       for (let i = 3; i < l.points.length; i += 3) assert.ok(Math.hypot(l.points[i]! - l.points[i - 3]!, l.points[i + 2]! - l.points[i - 1]!) > 0);
     }
+  });
+
+  it('leaves no hole in the driven road where a square cuts off a short piece, or where a line is short', () => {
+    // one road of three lines, the middle one 0.3 m long; the squares meet 0.3 m before the first join, across the road at an angle
+    const n = net([road([[0, 0], [100, 60]], wide), road([[100, 60], [100.26, 60.15]], wide), road([[100.26, 60.15], [200, 118]], wide)], () => 500);
+    const cut = E + 99.74;
+    const roads = new DrivenRoads();
+    for (const [id, square] of [
+      ['west', { minE: E - 20, minN: N - 50, maxE: cut, maxN: N + 200 }],
+      ['east', { minE: cut, minN: N - 50, maxE: E + 220, maxN: N + 200 }],
+    ] as const)
+      roads.addTile(id, roadCentrelines(n, square, origin).file);
+    for (const side of [-2.4, 0, 2.4])
+      for (let x = 95; x < 105; x += 0.05) {
+        const y = 60 + (x - 100) * 0.59 + side * 1.16;
+        const g = roads.groundAt(x + E - origin.e0, origin.n0 - (y + N), 500, 495);
+        assert.ok(g !== undefined && Math.abs(g - 500) < 0.05, `${g} at ${x.toFixed(2)}, ${side} m beside the middle`);
+      }
   });
 
   it('fits the terrain under a sloped junction: nothing pokes through the patch, no pit beside it', () => {

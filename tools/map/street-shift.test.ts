@@ -21,12 +21,12 @@ const near = (a: readonly number[], b: readonly number[], d = 0.01): boolean => 
 const at = (l: RoadLine, i: number): [number, number] => pts(l).at(i)!;
 
 describe('divided streets in the middle of their carriageway', () => {
-  it('lie half their width to the right of the line, bridges and tunnels too, and other roads stay', () => {
+  it('lie half their width to the right of the line, bridges, tunnels and ramps too, and other roads stay', () => {
     const roads = [divided([[-200, 0], [0, 0]]), divided([[0, 0], [200, 0]], '8m Strasse', { kunstbaute: 'Bruecke' }), line('8m Strasse', [[-200, 60], [200, 60]]), divided([[-200, 90], [200, 90]], 'Ausfahrt')];
     const [a, b, two, ramp] = centreStreets(roads) as [RoadLine, RoadLine, RoadLine, RoadLine];
     assert.ok(near(at(a, 0), [-200, -4.5]) && near(at(a, -1), [0, -4.5]) && near(at(b, 0), at(a, -1)) && near(at(b, -1), [200, -4.5]));
     assert.equal(two, roads[2]);
-    assert.equal(ramp, roads[3]);
+    assert.ok(near(at(ramp, 0), [-200, 87]) && near(at(ramp, -1), [200, 87]));
   });
 
   it('come back to the line, in a smooth curve, where the street goes on without separated directions', () => {

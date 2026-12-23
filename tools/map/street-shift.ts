@@ -1,17 +1,17 @@
 /**
- * Moves the lines of divided streets to the middle of their carriageway.
+ * Moves the lines of divided streets and of ramps to the middle of their carriageway.
  *
  * swissTLM3D draws one line per carriageway of a road with separated
  * directions, on its inner (left) edge. Motorways and expressways have their
  * own rule (road-shift.ts); this is the one for streets, which have side
- * streets and crossings. A road drawn around its line instead would cover the
+ * streets and crossings, and for exits, entries, access roads and service areas. A road drawn around its line instead would cover the
  * strip between the carriageways, and the other one: where the two lie at
  * different heights, a car in its lane drives into a step.
  *
  * - **Its middle** is half its width to the right of the line.
  * - **It comes back to its line** where it goes on in a road that is not moved
  *   (a street without separated directions, also over connectors of a metre or
- *   two, a ramp, a motorway) and at a roundabout, in a smooth curve.
+ *   two, a motorway) and at a roundabout, in a smooth curve.
  * - **Roads that meet it** come along: the node moves to where the moved
  *   carriageway crosses the other road, so a side street gets longer or
  *   shorter and keeps its direction.

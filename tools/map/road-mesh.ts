@@ -401,20 +401,21 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
+/** A piece shorter than this, m, gets its direction from its line, not from its rounded points. */
+const SHORT_PIECE = 2;
 
 /**
  * The centrelines of the network inside `square`, in the world frame, for
  * the viewer (driving surface, surface checks, minimap): untrimmed, with the
- * driving profile of each piece. Coordinates are rounded to centimetres;
- * pieces shorter than 0.5 m are left out. Returns the file and the total length, m.
+ * driving profile of each piece. Coordinates are rounded to centimetres; a
+ * piece whose ends then fall together is left out, any longer one is not: a
+ * wheel would fall through the road there. Returns the file and the total length, m.
  */
 export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin): { file: RoadLinesFile; length: number } {
   const out: RoadCentreline[] = [];
   let total = 0;
   for (const line of net.lines) {
     for (const [a, b] of insideIntervals(line, square)) {
-      if (b - a < 0.5) continue;
-      total += b - a;
       // inner vertices and knots within 1 cm of the piece's ends are left out: rounded to centimetres they would repeat a station (a zero-length segment)
       const inner = (s: number) => s > a + 0.01 && s < b - 0.01;
       const ss = [a, ...line.cum.filter(inner), b];
@@ -424,6 +425,8 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const [x, y, z] = toWorld(origin, p[0], p[1], profileAt(line.profile, s).h);
         points.push(r2(x), r2(y), r2(z));
       }
+      if (points[0] === points[points.length - 3] && points[2] === points[points.length - 1] && b - a < SHORT_PIECE) continue;
+      total += b - a;
       const profile: number[] = [];
       for (const s of [a, ...line.profile.s.filter(inner), b]) {
         const k = profileAt(line.profile, s);
@@ -434,7 +437,8 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
       const capped = (n: NetNode | undefined): boolean => n?.ends.length === 1 && n.kind !== 'join';
       const caps = [0, 1].map((k) => own[k]! && capped(net.nodes[line.nodes[k]!])) as [boolean, boolean];
       const endOffsets = [0, 1].map((k) => {
-        const o = own[k] ? line.joinOffset[k] : undefined;
+        // (the direction of a short piece is too coarse in centimetres: the square's edge cuts it across the line too)
+        const o = own[k] ? line.joinOffset[k] : b - a < SHORT_PIECE ? stationAt(line, k ? b : a).off : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
       out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
