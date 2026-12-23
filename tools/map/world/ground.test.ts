@@ -292,10 +292,10 @@ describe('ground tile from swissTLM3D', () => {
   it('makes all paved ground beside a motorway asphalt of the road, without the slabs of a pavement', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {
-      const file = path.join(dir, 'roads.gpkg');
       const box = (n0: number, n1: number): Polygon => [[[E - 50, N + n0], [E + 150, N + n0], [E + 150, N + n1], [E - 50, N + n1], [E - 50, N + n0]]];
       const cover: CoverArea[] = [{ kind: 'road', polygon: box(35, 50) }, { kind: 'paved', polygon: box(32, 35) }, { kind: 'pavement', polygon: box(82, 84) }, { kind: 'paved', polygon: box(10, 14) }];
       const marks = (objektart: string): number[][] => {
+        const file = path.join(dir, `${objektart}.gpkg`);
         writeRoadsGpkg(file, [
           // drawn from N + 39.5 to 50.5, on the right of its line
           { objektart, richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Hochleistungsstrasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] },
