@@ -58,7 +58,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, smallerArm, surfaceOf } from './road-overlaps.ts';
+import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, isGentle, RETURN_MAX, smallerArm, surfaceOf } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -898,7 +898,7 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     const all = new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line))));
     all.delete(end.line);
     // what they go on as may be a ramp or a taper itself
-    if (on) for (const h of all) if (tailOf.has(h)) settle(tailOf.get(h)!);
+    if (on) for (const h of all) if (tailOf.has(h) && !waits(tailOf.get(h)!)) settle(tailOf.get(h)!);
     if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, { end, hosts: [...all], from, on }, fixed);
   };
   const lay = (t: Taper<RoadLine>): void => {
@@ -943,19 +943,23 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
   const tailOf = new Map(tapers.flatMap((t) => [...t.pieces, t.tail].flatMap((l) => (madeFrom.get(l) ?? []).map((i): [number, RoadLine] => [i, t.tail]))));
   // a road that is itself a ramp is settled before the ramps that leave it
   const done = new Set<RoadLine>();
+  const busy = new Set<RoadLine>();
+  /** Whether a ramp leaves one that is being settled: it comes after that. */
+  const waits = (tail: RoadLine): boolean => byTail.get(tail)!.some((t) => t.hosts.some((h) => busy.has(h)));
   const settle = (tail: RoadLine): void => {
     if (done.has(tail)) return;
     done.add(tail);
+    busy.add(tail);
     const own = byTail.get(tail) ?? [];
     for (const t of own) for (const h of t.hosts) if (byTail.has(h)) settle(h);
-    for (const x of starts) if (x.t.tail === tail) for (const o of larger(x.t, x.end)) settle(o.t.tail);
+    for (const x of starts) if (x.t.tail === tail) for (const o of larger(x.t, x.end)) if (!waits(o.t.tail)) settle(o.t.tail);
     own.forEach(lay);
     const ends = own.map(meeting).filter((e) => e !== undefined);
     for (const run of deckRuns(net, madeFrom.get(tail) ?? [])) {
       const met = ends.filter((e) => run.includes(e.line));
       // a motorway's piece too short to come back on goes on into the next ones
       if (met.length === 1 && ofMotorway.has(run[0]!)) lengthen(run, met[0]!);
-      if (met.length) bringRun(run.map((i) => net.lines[i]!), run.map((i) => dense[i]!), met);
+      if (met.length) bringRun(run.map((i) => net.lines[i]!), run.map((i) => dense[i]!), met, ofMotorway.has(run[0]!));
     }
     // where the ramp and its road still overlap past the taper, they stay one surface
     for (const t of own) {
@@ -964,12 +968,13 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
       follow(end, t.hosts.flatMap((h) => madeFrom.get(h) ?? []));
       for (const o of larger(t, end)) follow(end, [...o.t.pieces.flatMap((p) => madeFrom.get(p) ?? []), o.end.line]);
     }
+    busy.delete(tail);
   };
-  /** Adds to a run the lines that go on from its end away from `met`, in its direction, until it is RAMP_REACH long. */
+  /** Adds to a run the lines that go on from its end away from `met`, in its direction, until it is RETURN_MAX long. */
   const lengthen = (run: number[], met: LineEnd): void => {
     const far = met.atStart ? run[run.length - 1]! : run[0]!;
-    if (net.lines[far]!.trim[met.atStart ? 1 : 0] > 0 || run.reduce((sum, i) => sum + net.lines[i]!.length, 0) >= RAMP_REACH) return;
-    for (const c of chainFrom(net, { line: far, atStart: met.atStart }, RAMP_REACH, fixed).slice(1)) {
+    if (net.lines[far]!.trim[met.atStart ? 1 : 0] > 0 || run.reduce((sum, i) => sum + net.lines[i]!.length, 0) >= RETURN_MAX) return;
+    for (const c of chainFrom(net, { line: far, atStart: met.atStart }, RETURN_MAX, fixed).slice(1)) {
       if (c.forward !== met.atStart || run.includes(c.line) || net.lines[c.line]!.surface !== 'paved') break;
       if (met.atStart) run.push(c.line);
       else run.unshift(c.line);
@@ -1007,8 +1012,8 @@ function deckRuns(net: RoadNetwork, pieces: readonly number[]): number[][] {
 }
 
 /** Brings a run of pieces to the tapers at its ends as one ramp (`bringRamp`), decks included. */
-function bringRun(lines: readonly NetLine[], dense: readonly Dense[], ends: readonly RampEnd[]): void {
-  if (lines.length === 1) return bringRamp(lines[0]!, dense[0]!, ends);
+function bringRun(lines: readonly NetLine[], dense: readonly Dense[], ends: readonly RampEnd[], motorway: boolean): void {
+  if (lines.length === 1) return bringRamp(lines[0]!, dense[0]!, ends, motorway);
   const [first, last] = [lines[0]!, lines[lines.length - 1]!];
   const from = lines.map((_, i) => lines.slice(0, i).reduce((s, l) => s + l.length, 0));
   const length = from[from.length - 1]! + last.length;
@@ -1018,7 +1023,7 @@ function bringRun(lines: readonly NetLine[], dense: readonly Dense[], ends: read
   const sampled = (arr: 'h' | 'b'): number[] => Array.from({ length: n + 1 }, (_, k) => denseAt(dense[pieceAt(k * step)]!, arr, k * step - from[pieceAt(k * step)]!));
   const whole: Dense = { step, h: sampled('h'), b: sampled('b') };
   const before: Dense = { step, h: [...whole.h], b: [...whole.b] };
-  bringRamp({ ...first, carried: false, length, trim: [first.trim[0], last.trim[1]] }, whole, ends);
+  bringRamp({ ...first, carried: false, length, trim: [first.trim[0], last.trim[1]] }, whole, ends, motorway);
   // each piece moves by what the ramp moved, so what the curve does not reach stays exactly as it was
   dense.forEach((d, i) => {
     for (const arr of ['h', 'b'] as const) d[arr] = d[arr].map((v, k) => v + denseAt(whole, arr, from[i]! + k * d.step) - denseAt(before, arr, from[i]! + k * d.step));
@@ -1037,9 +1042,9 @@ interface RampEnd extends LineEnd {
  * from the taper's height and grade to the ramp's own, whatever dip the
  * ground has in between; where the ramp really lies at another height that
  * takes longer. A ramp too short for the curves of both its ends is one curve
- * from taper to taper.
+ * from taper to taper. On a motorway the curves are longer (`isGentle`).
  */
-function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[]): void {
+function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], motorway: boolean): void {
   const own = { ...d, h: [...d.h], b: [...d.b] };
   const at = (e: RampEnd, s: number): number => denseAt(own, 'h', e.atStart ? s : ramp.length - s);
   const ownGrade = (e: RampEnd, s: number): number => {
@@ -1053,9 +1058,22 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[]): void {
     while (reach < most && Math.abs(at(e, reach) - e.h - ownGrade(e, reach) * reach) > RAMP_GRADE * reach) reach = Math.min(most, reach + 2);
     return reach;
   });
+  if (motorway) {
+    // for higher speeds a longer and softer curve, as far as both ends leave room for it
+    const soft = ends.map((e, i) => {
+      const most = Math.max(reaches[i]!, Math.min(RETURN_MAX, ramp.length - ramp.trim[e.atStart ? 1 : 0]));
+      let reach = reaches[i]!;
+      while (reach < most && !isGentle(reach, e.h, e.grade, at(e, reach), ownGrade(e, reach), e.bank - denseAt(own, 'b', e.atStart ? 0 : ramp.length))) reach = Math.min(most, reach + 2);
+      return reach;
+    });
+    const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
+    const [short, long] = [sum(reaches), sum(soft)];
+    const share = long <= ramp.length ? 1 : Math.max(0, (ramp.length - short) / (long - short));
+    soft.forEach((x, i) => (reaches[i] = reaches[i]! + (x - reaches[i]!) * share));
+  }
   const start = ends.find((e) => e.atStart);
   const end = ends.find((e) => !e.atStart);
-  if (start && end && reaches.reduce((a, b) => a + b, 0) > ramp.length) {
+  if (start && end && reaches.reduce((a, b) => a + b, 0) > ramp.length + 1e-6) {
     for (let k = 0; k < d.h.length; k++) {
       const x = Math.min(1, (k * d.step) / ramp.length);
       d.h[k] = curve(x, ramp.length, start.h, start.grade, end.h, -end.grade);

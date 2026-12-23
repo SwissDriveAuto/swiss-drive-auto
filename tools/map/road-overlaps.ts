@@ -14,17 +14,15 @@ import { fade } from './road-heights.ts';
 import { denseAt, directionAt, leftOf, pointAt, projectOnLine, smoothingSigma, type Dense, type LineEnd, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
 
 /** A road is followed at most this far, m. */
-export const FOLLOW_MAX = 580;
+export const FOLLOW_MAX = 530;
 /** Longest way back to the road's own profile, m. */
-const RETURN_MAX = 100;
+export const RETURN_MAX = 150;
 /** How far from where two roads meet the one can change, m: a network must reach this far beyond where its heights are used. */
 export const OVERLAP_REACH = FOLLOW_MAX + RETURN_MAX;
 /** Shortest one, m. */
 const RETURN_MIN = 15;
-/** Most mean grade it adds, where it is not longer than RETURN_MAX. */
-const RETURN_GRADE = 0.04;
-/** It bends the road over no tighter vertical curve than about this, m (1 m/s² at 80 km/h), where it is not longer than RETURN_MAX. */
-const RETURN_RADIUS = 500;
+/** It bends the road over no tighter vertical curve than about this, m (1.1 m/s² at 120 km/h), where it is not longer than RETURN_MAX. */
+const RETURN_RADIUS = 1000;
 /** Steepest change of the cross-fall on it, per metre. */
 const RETURN_BANK_RATE = 0.005;
 /** Two roads further apart in height than this, m, are on two levels. */
@@ -108,6 +106,12 @@ export function chainFrom(net: RoadNetwork, e: LineEnd, length: number, stop: Re
   return out;
 }
 
+/** Whether a curve of `r` m from height `h0` and grade `g0` to `h1` and `g1` (bent most at its two ends), which also turns the cross-fall by `turn`, is long enough for a motorway. */
+export function isGentle(r: number, h0: number, g0: number, h1: number, g1: number, turn: number): boolean {
+  const mean = (6 * (h1 - h0)) / r;
+  return Math.max(Math.abs(mean - 4 * g0 - 2 * g1), Math.abs(mean - 2 * g0 - 4 * g1)) <= r / RETURN_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+}
+
 /** Where a road starts on the surface of others. */
 export interface Start {
   /** The end it is followed from. */
@@ -184,7 +188,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
   /** Whether the way back from `s` is long enough with `r` metres. */
   const gentle = (s: number, r: number): boolean => {
     const on = hostAt(s);
-    return Math.abs(own('h', s + r) - on.h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS)) && 1.5 * Math.abs(on.b - own('b', s)) <= RETURN_BANK_RATE * r;
+    return isGentle(r, on.h, on.h - hostAt(s - 1).h, own('h', s + r), ownGrade(s + r), on.b - own('b', s));
   };
   // a road that ends before the way back is over starts it earlier
   while (hold > first && end - hold < RETURN_MAX && !gentle(hold, end - hold)) hold -= STEP;
