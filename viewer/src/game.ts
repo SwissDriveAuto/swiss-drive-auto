@@ -23,7 +23,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
-import { prepareInterior } from './interior.ts';
+import { prepareHinges, prepareInterior } from './interior.ts';
 import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
@@ -858,6 +858,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   let interior: ReturnType<typeof prepareInterior> | undefined;
+  /** The doors of the house itself. */
+  let houseDoors: ReturnType<typeof prepareHinges> | undefined;
 
   async function loadHouse(files: PackageFiles, housePlan: Plan, loader: Pick<GLTFLoader, 'loadAsync'>, furnished: boolean): Promise<number> {
     const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
@@ -895,6 +897,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       root.updateMatrixWorld(true);
       root.traverse((o) => (o.matrixAutoUpdate = false));
     }
+    houseDoors = prepareHinges(house);
     const t0 = performance.now();
     const collider = Collider.fromObjects(roots);
     const box = new Box3();
@@ -2618,6 +2621,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       else if (driving?.active) updateDriving(dt, time / 1000, dataHold);
       else if (ride) updateRide(ride, dt);
       else updateDesktop(dt);
+      houseDoors?.update(driving?.active ? rig.position : walker.position, dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {
         // a far-reaching view needs a larger near plane while flying, to keep depth precision

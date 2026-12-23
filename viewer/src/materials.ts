@@ -19,8 +19,15 @@ export const KIND_COLOURS: Record<string, string> = {
   ceiling: '#f7f7f4',
   'stair-flight': '#3f7cc0',
   'stair-landing': '#5b93cf',
+  railing: '#4a4d50',
   'roof-top': '#9b3b2b',
   'roof-underside': '#c9a070',
+  'door-frame': '#8a6a48',
+  'door-leaf': '#a37b4f',
+  'door-handle': '#8d9094',
+  'door-glass': '#a9c3cf',
+  'window-frame': '#f4f4f2',
+  'window-glass': '#a9c3cf',
   // the viewer's base under the house on sloped ground (not part of the GLB)
   plinth: '#9a968d',
 };
@@ -49,7 +56,7 @@ export function prepareSurfaces(root: Object3D): number {
     const old = mesh.material as Material & { color?: Color };
     const kind = (mesh.userData.kind ?? mesh.parent?.userData.kind) as string | undefined;
     const finish = old.color ? old.color.clone() : new Color(kindColour(kind));
-    const mat = new MeshLambertMaterial({ color: finish, side: FrontSide });
+    const mat = new MeshLambertMaterial({ color: finish, side: FrontSide, transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite });
     mat.name = old.name;
     mat.userData.surface = { kind, finishColour: finish.clone(), kindColour: new Color(kindColour(kind)) } satisfies SurfaceData;
     old.dispose();

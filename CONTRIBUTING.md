@@ -80,4 +80,5 @@ All map-data improvements you contribute are licensed under the **ODbL** (with c
 
 - Conventional Commits with an all-lowercase subject: `type(scope): short subject`.
 - `npm run check` must pass.
+- `npm run test:browser` must pass when you change the viewer (`viewer/`) or the format of a map package. It plays the game in a browser, which you install once with `npx playwright install --only-shell chromium` (see [Browser tests](viewer/README.md#browser-tests)). `npm run check` does not start a browser. When a script can test what you add, add a test there.
 - One topic per commit; do not push to `main` directly (GitHub refuses it).
