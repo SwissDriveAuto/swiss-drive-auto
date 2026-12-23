@@ -64,7 +64,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vozilo: motor ({keys} da sedneš)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Zgrade i drveće mogu da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',
+  'game.removed.none': 'Drveće može da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',
   'game.removed.loadFailed': 'Uklonjeni objekti nisu mogli da se učitaju: {message}',
 
   // teleports and races

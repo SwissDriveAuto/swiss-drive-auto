@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'pasukti kairėn',
   'bindings.action.designTurnRight.label': 'Pasukti pasirinkimą 5° dešinėn',
   'bindings.action.designTurnRight.short': 'pasukti dešinėn',
-  'bindings.action.designDelete.label': 'Ištrinti pasirinkimą: spustelėtus vartus, trampliną, medį ar pastatą, kitaip – esantį vaizdo viduryje (klausia; paspausk dar kartą, kad patvirtintum; medis pašalinamas lenktynėse; pultas: laikyti)',
+  'bindings.action.designDelete.label': 'Ištrinti pasirinkimą: spustelėtus vartus, trampliną ar medį, kitaip – esantį vaizdo viduryje (klausia; paspausk dar kartą, kad patvirtintum; medis pašalinamas lenktynėse; pultas: laikyti)',
   'bindings.action.designDelete.short': 'ištrinti (klausia)',
   'bindings.action.designRemoveMap.label': 'Paklausus apie medį: pašalinti jį visur (iš žemėlapio, ir vaikštant), o ne tik lenktynėse (pultas: laikyti)',
   'bindings.action.designRemoveMap.short': 'medis: visur',

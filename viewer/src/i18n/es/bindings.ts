@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'girar a la izquierda',
   'bindings.action.designTurnRight.label': 'Girar la selección 5° a la derecha',
   'bindings.action.designTurnRight.short': 'girar a la derecha',
-  'bindings.action.designDelete.label': 'Eliminar la selección: la puerta, rampa, árbol o edificio en el que hiciste clic, si no, el del centro de la vista (pregunta: pulsa otra vez para confirmar; un árbol se quita en las carreras; mando: mantener)',
+  'bindings.action.designDelete.label': 'Eliminar la selección: la puerta, rampa o árbol en el que hiciste clic, si no, el del centro de la vista (pregunta: pulsa otra vez para confirmar; un árbol se quita en las carreras; mando: mantener)',
   'bindings.action.designDelete.short': 'eliminar (pregunta)',
   'bindings.action.designRemoveMap.label': 'Al preguntar por un árbol: quitarlo en todas partes (del mapa, también al pasear) en lugar de solo en las carreras (mando: mantener)',
   'bindings.action.designRemoveMap.short': 'árbol: en todas partes',

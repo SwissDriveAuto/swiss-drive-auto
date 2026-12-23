@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'ruota a sinistra',
   'bindings.action.designTurnRight.label': 'Ruota la selezione di 5° a destra',
   'bindings.action.designTurnRight.short': 'ruota a destra',
-  'bindings.action.designDelete.label': 'Elimina la selezione: la porta, rampa, albero o edificio cliccato, altrimenti quello al centro della visuale (chiede conferma: premi di nuovo per confermare; un albero sparisce nelle gare; pad: tieni premuto)',
+  'bindings.action.designDelete.label': 'Elimina la selezione: la porta, rampa o albero cliccato, altrimenti quello al centro della visuale (chiede conferma: premi di nuovo per confermare; un albero sparisce nelle gare; pad: tieni premuto)',
   'bindings.action.designDelete.short': 'elimina (con conferma)',
   'bindings.action.designRemoveMap.label': 'Alla domanda su un albero: rimuovilo ovunque (dalla mappa, anche a piedi) invece che nelle gare (pad: tieni premuto)',
   'bindings.action.designRemoveMap.short': 'albero: ovunque',

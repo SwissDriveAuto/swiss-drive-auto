@@ -63,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vehículo: moto ({keys} para subir)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Los edificios y los árboles se pueden quitar en los editores de carreras de un paquete de mundo; no hay ninguno cargado.',
+  'game.removed.none': 'Los árboles se pueden quitar en los editores de carreras de un paquete de mundo; no hay ninguno cargado.',
   'game.removed.loadFailed': 'No se pudieron cargar los objetos quitados: {message}',
 
   // teleports and races

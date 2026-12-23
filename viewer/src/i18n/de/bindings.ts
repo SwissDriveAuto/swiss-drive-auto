@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'nach links drehen',
   'bindings.action.designTurnRight.label': 'Auswahl um 5° nach rechts drehen',
   'bindings.action.designTurnRight.short': 'nach rechts drehen',
-  'bindings.action.designDelete.label': 'Auswahl löschen: ein angeklicktes Tor, eine Rampe, ein Baum oder Gebäude, sonst das in der Bildmitte (fragt nach; zum Bestätigen nochmals drücken; ein Baum verschwindet in den Rennen; Pad: halten)',
+  'bindings.action.designDelete.label': 'Auswahl löschen: ein angeklicktes Tor, eine Rampe oder ein Baum, sonst das in der Bildmitte (fragt nach; zum Bestätigen nochmals drücken; ein Baum verschwindet in den Rennen; Pad: halten)',
   'bindings.action.designDelete.short': 'löschen (fragt nach)',
   'bindings.action.designRemoveMap.label': 'Bei der Frage zu einem Baum: ihn überall entfernen (von der Karte, auch beim Gehen) statt nur in den Rennen (Pad: halten)',
   'bindings.action.designRemoveMap.short': 'Baum: überall',

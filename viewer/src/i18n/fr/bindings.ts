@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'tourner à gauche',
   'bindings.action.designTurnRight.label': 'Tourner la sélection de 5° à droite',
   'bindings.action.designTurnRight.short': 'tourner à droite',
-  'bindings.action.designDelete.label': 'Supprimer la sélection : la porte, le tremplin, l’arbre ou le bâtiment cliqué, sinon celui au centre de la vue (demande confirmation : appuie à nouveau pour confirmer ; un arbre disparaît dans les courses ; manette : maintenir)',
+  'bindings.action.designDelete.label': 'Supprimer la sélection : la porte, le tremplin ou l’arbre cliqué, sinon celui au centre de la vue (demande confirmation : appuie à nouveau pour confirmer ; un arbre disparaît dans les courses ; manette : maintenir)',
   'bindings.action.designDelete.short': 'supprimer (confirmation)',
   'bindings.action.designRemoveMap.label': 'À la question sur un arbre : le retirer partout (de la carte, aussi en promenade) au lieu de seulement dans les courses (manette : maintenir)',
   'bindings.action.designRemoveMap.short': 'arbre : partout',

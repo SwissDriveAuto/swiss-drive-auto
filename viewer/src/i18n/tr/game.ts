@@ -63,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Araç: motosiklet (binmek için {keys})',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Binalar ve ağaçlar bir dünya paketinin yarış tasarımcılarında kaldırılabilir; yüklü dünya paketi yok.',
+  'game.removed.none': 'Ağaçlar bir dünya paketinin yarış tasarımcılarında kaldırılabilir; yüklü dünya paketi yok.',
   'game.removed.loadFailed': 'Kaldırılan nesneler yüklenemedi: {message}',
 
   // teleports and races

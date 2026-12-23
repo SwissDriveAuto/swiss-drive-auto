@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'sola döndür',
   'bindings.action.designTurnRight.label': 'Seçimi 5° sağa döndür',
   'bindings.action.designTurnRight.short': 'sağa döndür',
-  'bindings.action.designDelete.label': 'Seçimi sil: tıklanan kapı, rampa, ağaç veya bina, yoksa görüşün ortasındaki (sorar; onaylamak için tekrar bas; ağaç yarışlarda kaldırılır; kumanda: basılı tut)',
+  'bindings.action.designDelete.label': 'Seçimi sil: tıklanan kapı, rampa veya ağaç, yoksa görüşün ortasındaki (sorar; onaylamak için tekrar bas; ağaç yarışlarda kaldırılır; kumanda: basılı tut)',
   'bindings.action.designDelete.short': 'sil (sorar)',
   'bindings.action.designRemoveMap.label': 'Bir ağaç sorulduğunda: onu yalnızca yarışlarda değil, her yerde kaldır (haritadan, yürürken de) (kumanda: basılı tut)',
   'bindings.action.designRemoveMap.short': 'ağaç: her yerde',
