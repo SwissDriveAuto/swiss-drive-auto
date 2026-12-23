@@ -123,3 +123,67 @@ test.describe('settings', () => {
     await expect(page.locator('.settings-status')).toHaveText(text('settings.status.noStorage'));
   });
 });
+
+test.describe('settings: keys, closing, pages', () => {
+  test('a new key waits only so long, can replace and be removed, and keyboard and gamepad are reset each alone', async ({ game }) => {
+    await game.page.clock.install();
+    await game.open();
+    const page = await game.settings(text('settings.tab.keys'));
+    const bound = () => game.vt((vt) => ({ map: vt.settings.bindings.map.keys, help: vt.settings.bindings.help.keys, pad: Object.values<any>(vt.settings.bindings).flatMap((b) => b.pad).join() }));
+    const before = await bound();
+    const change = game.page.locator('[data-key="k:map:keys:0"]');
+    const unfold = () => page.locator('details', { has: change }).evaluate((d: HTMLDetailsElement) => (d.open = true));
+    await unfold();
+    await change.click();
+    await game.page.clock.fastForward('01:00');
+    await expect(page.locator('.capture-text'), 'the wait for a key ends').toBeHidden();
+    expect(await bound()).toEqual(before);
+    await change.click();
+    await game.press('KeyH');
+    await page.getByRole('button', { name: text('settings.conflict.replace') }).click();
+    await expect.poll(bound, { message: 'H now opens the map only' }).toMatchObject({ map: ['KeyH'], help: [] });
+    await page.locator('[data-key="k:map:keys:0:x"]').click();
+    await expect.poll(async () => (await bound()).map, { message: '× removes the key' }).toEqual([]);
+    // one change on the gamepad too
+    await game.settings(text('settings.tab.pad'));
+    await page.locator('[data-key^="p:"][data-key$=":x"]').filter({ visible: true }).first().click();
+    await expect.poll(async () => (await bound()).pad).not.toEqual(before.pad);
+    const changedPad = (await bound()).pad;
+    const reset = async (tab: 'keys' | 'pad') => {
+      await game.settings(text(`settings.tab.${tab}`));
+      await page.getByRole('button', { name: text(`settings.${tab}.reset`) }).click();
+      await page.locator('.settings-dialog').getByRole('button', { name: text('settings.reset.confirm') }).click();
+    };
+    await reset('keys');
+    await expect.poll(bound, { message: 'the keyboard alone' }).toEqual({ map: before.map, help: before.help, pad: changedPad });
+    await unfold();
+    await change.click();
+    await game.press('KeyJ');
+    await reset('pad');
+    await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['KeyJ'], help: before.help, pad: before.pad });
+  });
+
+  test('× and a click beside the page close it, the credits tab names the works, and numbers follow the language', async ({ game }) => {
+    await game.open({ x: 0, y: -60 });
+    const panel = game.page.locator('.settings-panel');
+    await game.settings(text('settings.tab.world'));
+    await game.page.getByRole('button', { name: text('settings.close.title'), exact: true }).click();
+    await expect(panel).toBeHidden();
+    await game.settings(text('settings.tab.world'));
+    await game.page.mouse.click(5, 360);
+    await expect(panel, 'a click beside it').toBeHidden();
+    await game.settings(text('settings.tab.credits'));
+    await expect(panel.locator('li').first()).toBeVisible();
+    await expect(panel.getByRole('link').first()).toBeVisible();
+    // a number with decimals: a point in English, a comma in German
+    const value = panel.locator('[data-key="opt-moveCurve"] + output');
+    await game.settings(text('settings.tab.pad'));
+    await expect(value).toHaveText(/^\d\.\d$/);
+    await game.settings(text('settings.tab.world'));
+    await Promise.all([game.page.waitForEvent('load'), panel.locator('#opt-language').selectOption('de')]);
+    await game.ready();
+    await game.press('Comma');
+    await panel.locator('.settings-tabs [role="tab"]').nth(3).click();
+    await expect(value).toHaveText(/^\d,\d$/);
+  });
+});
