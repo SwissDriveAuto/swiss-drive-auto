@@ -58,6 +58,8 @@ export interface SettingsHost {
   settings(): Settings;
   /** Options the URL sets for this visit. */
   readonly url: Partial<Options>;
+  /** The defaults of this device (settings.ts `defaultOptions`); those of the engine where none are given. */
+  readonly defaults?: Readonly<Options>;
   /** Applies and saves new settings; false when they could not be saved. */
   apply(s: Settings): boolean;
   /** Whether the browser lets the page store settings. */
@@ -805,6 +807,10 @@ export class SettingsPage {
     return out;
   }
 
+  private get defaults(): Readonly<Options> {
+    return this.host.defaults ?? DEFAULT_OPTIONS;
+  }
+
   private optionsTable(s: Settings, keys: (keyof Options)[]): HTMLTableElement {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
@@ -878,9 +884,9 @@ export class SettingsPage {
           commit(Number(slider.value));
         });
         const reset = button(t('settings.option.default'), () => {
-          commit(DEFAULT_OPTIONS[key] as number);
+          commit(this.defaults[key] as number);
           this.render();
-        }, 'clear', t('settings.option.default.title', { value: format(DEFAULT_OPTIONS[key]) }));
+        }, 'clear', t('settings.option.default.title', { value: format(this.defaults[key]) }));
         reset.dataset.key = `${id}:d`;
         reset.disabled = fromUrl || off;
         cell.append(slider, out, reset);
@@ -908,7 +914,7 @@ export class SettingsPage {
   // ---------------------------------------------------------------- export, import, reset
 
   private exportFile(): void {
-    const json = `${JSON.stringify({ ...toStored(this.host.settings()), exported: new Date().toISOString() }, null, 2)}\n`;
+    const json = `${JSON.stringify({ ...toStored(this.host.settings(), this.defaults), exported: new Date().toISOString() }, null, 2)}\n`;
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const file = 'your-map-your-rules-settings.json';
     const a = el('a', { href: url, download: file });
@@ -931,7 +937,7 @@ export class SettingsPage {
         this.setStatus(t('settings.status.notJson', { file: file.name }), true);
         return;
       }
-      const { settings, warnings } = fromStored(raw);
+      const { settings, warnings } = fromStored(raw, this.defaults);
       // the warnings are diagnostics for the console; the page says how many there were
       if (warnings.length) console.warn(`[viewer] imported settings ${file.name}: ${warnings.join('; ')}`);
       if (warnings.some((w) => w.includes('unknown version') || w.includes('not an object'))) {
@@ -949,7 +955,7 @@ export class SettingsPage {
       [t('settings.reset.confirm'), () => {
         const s = cloneSettings(this.host.settings());
         s.bindings = resetBindings(s.bindings, what);
-        if (what === 'all') s.options = { ...DEFAULT_OPTIONS };
+        if (what === 'all') s.options = { ...this.defaults };
         this.save(s, t(({ keys: 'settings.reset.doneKeys', pad: 'settings.reset.donePad', all: 'settings.reset.doneAll' } as const)[what]));
       }],
       [t('settings.cancel'), () => undefined],
