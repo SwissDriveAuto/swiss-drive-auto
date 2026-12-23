@@ -29,6 +29,8 @@ const RETURN_RADIUS = 500;
 const RETURN_BANK_RATE = 0.005;
 /** Two roads further apart in height than this, m, are on two levels. */
 export const TWO_LEVELS = 2.5;
+/** A smaller step than this, m, does not show and stays. */
+const SEEN = 0.05;
 /** Two roads that meet at a junction are at most this far apart in height where they leave it, m. */
 const LEVEL = 0.5;
 /** Roads that run at more than this to each other only cross. */
@@ -158,7 +160,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
     if (on.over <= 0) break;
     step = Math.max(step, Math.abs(on.h - own('h', hold)));
   }
-  if (step > TWO_LEVELS || step < 0.01) return false;
+  if (step > TWO_LEVELS || step < SEEN) return false;
   if (!start.on && (hold <= first + EASE || Math.abs(hostAt(first).h - own('h', first)) > LEVEL)) return false;
   // the far end stays: a junction's plane, a taper on another road, or what lies past the network
   const last = chain[chain.length - 1]!;
