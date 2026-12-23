@@ -318,7 +318,7 @@ test('cut: the tables of the design, in the block and 100 m around it', async (t
   assert.equal(c.bits.reduce((s, b) => s + b.toString(2).replaceAll('0', '').length, 0), 4 * 100 + 9);
 
   assert.deepEqual(entry.cut!.cantons, [{ canton: 'XX', date: '2026-12-02', sha256: 'sum of XX 2026-12-02', terms: 'https://XX.test' }]);
-  assert.deepEqual(Object.keys(entry.cut!.tables).sort(), ['cover', 'coverage', 'wall_area', 'wall_line']);
+  assert.deepEqual(Object.keys(entry.cut!.tables).sort(), ['cover', 'coverage', 'road_width', 'wall_area', 'wall_line']);
   assert.deepEqual(await readdir(path.join(dir, 'ch.geodienste.av.cut')), [entry.asset]);
   const db = new DatabaseSync(file, { readOnly: true });
   t.after(() => db.close());

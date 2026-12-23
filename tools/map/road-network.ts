@@ -50,12 +50,12 @@
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
-import { mergeConnectors, type Taper } from './road-connectors.ts';
+import { CONNECTOR_REACH, mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
-import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
+import { fade, ownHeightAt, ownHeightWeights, STRUCTURE_REACH } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { shiftCarriageways } from './road-shift.ts';
-import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
+import { SHIFT_REACH, shiftCarriageways } from './road-shift.ts';
+import { classWidthOf, clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
@@ -129,6 +129,13 @@ export interface NetNode {
   bridge?: boolean;
 }
 
+/** The network reaches this far beyond the area of a package, so the profiles near its edge see the roads and the structures beyond, m. */
+export const NETWORK_MARGIN = 60 + STRUCTURE_REACH;
+/** Beyond the network, the lines that say where a connector or a moved carriageway in it lies, m. */
+export const NETWORK_BEYOND = Math.max(CONNECTOR_REACH, SHIFT_REACH);
+/** The furthest that the lines of a package are read around its area, m. */
+export const ROADS_MARGIN = NETWORK_MARGIN + CONNECTOR_REACH + NETWORK_BEYOND;
+
 /** Driving profile of a line: knots along it (arc length s from its start), road height h on the centreline and bank b (slope towards the line's left). */
 export interface Profile {
   s: number[];
@@ -140,6 +147,8 @@ export interface NetLine {
   kind: string;
   surface: RoadSurface;
   width: number;
+  /** The width of its class, where the drawn one was measured. */
+  classWidth?: number;
   carried: boolean;
   /** In a tunnel: the profile follows the line's own heights, the terrain is not fitted to it. */
   tunnel?: boolean;
@@ -194,6 +203,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     kind: src.kind,
     surface: src.surface,
     width: src.width,
+    ...(src.classWidth !== undefined ? { classWidth: src.classWidth } : {}),
     carried: src.carried,
     ...(src.tunnel ? { tunnel: true } : {}),
     ...(src.name ? { name: src.name } : {}),
@@ -506,13 +516,13 @@ interface Dense {
 }
 
 /** Gaussian width of the profile smoothing, m. */
-export const smoothingSigma = (line: Pick<NetLine, 'width' | 'carried'>): number => (line.carried ? 2 : Math.max(4, Math.min(8, line.width)));
+export const smoothingSigma = (line: Pick<NetLine, 'width' | 'classWidth' | 'carried'>): number => (line.carried ? 2 : Math.max(4, Math.min(8, classWidthOf(line))));
 
 /** Whether a line keeps its own heights (a bridge or a tunnel): it holds the height at its ends, and the terrain is not fitted to it. */
 export const ownHeights = (line: Pick<NetLine, 'carried' | 'tunnel'>): boolean => line.carried || !!line.tunnel;
 
-/** Rank of a road at a junction: paved first, then the wider. */
-const roadRank = (l: NetLine): number => (l.surface === 'paved' ? 1000 : 0) + l.width;
+/** Rank of a road at a junction: paved first, then the wider class (a measured width differs a little from line to line, which must not change what goes through). */
+const roadRank = (l: NetLine): number => (l.surface === 'paved' ? 1000 : 0) + classWidthOf(l);
 
 const endId = (e: LineEnd): string => `${e.line}:${e.atStart ? 0 : 1}`;
 
@@ -533,7 +543,7 @@ function throughPairs(net: RoadNetwork, node: NetNode): [LineEnd, LineEnd][] {
       if (turn > SHARP_TURN) continue;
       const a = net.lines[ends[i]!.line]!;
       const b = net.lines[ends[j]!.line]!;
-      cands.push({ i, j, rank: Math.min(roadRank(a), roadRank(b)), same: a.kind === b.kind && a.width === b.width, turn });
+      cands.push({ i, j, rank: Math.min(roadRank(a), roadRank(b)), same: a.kind === b.kind && classWidthOf(a) === classWidthOf(b), turn });
     }
   cands.sort((x, y) => y.rank - x.rank || Number(y.same) - Number(x.same) || x.turn - y.turn);
   const used = new Set<number>();
@@ -775,7 +785,7 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
     let weights = 0;
     for (const e of votes) {
       const line = net.lines[e.line]!;
-      const wgt = line.width ** 2 * Math.min(1, line.length / (2 * smoothingSigma(line)));
+      const wgt = classWidthOf(line) ** 2 * Math.min(1, line.length / (2 * smoothingSigma(line)));
       sum += wgt * endValue(dense[e.line]!, e.atStart, 'h');
       weights += wgt;
     }
@@ -1047,8 +1057,8 @@ function throughPlane(net: RoadNetwork, dense: Dense[], node: NetNode, pairs: [L
   const main = pairs[0]!;
   const lineOf = (e: LineEnd) => net.lines[e.line]!;
   const surface = (e: LineEnd) => lineOf(e).surface === 'paved';
-  const width = Math.min(...main.map((e) => lineOf(e).width));
-  const equal = (e: LineEnd) => surface(e) === surface(main[0]!) && lineOf(e).width >= Math.max(EQUAL_WIDTH * width, width - 2);
+  const width = Math.min(...main.map((e) => classWidthOf(lineOf(e))));
+  const equal = (e: LineEnd) => surface(e) === surface(main[0]!) && classWidthOf(lineOf(e)) >= Math.max(EQUAL_WIDTH * width, width - 2);
   const used = pairs.filter((p, i) => i === 0 || p.every(equal));
   let a11 = 0;
   let a12 = 0;

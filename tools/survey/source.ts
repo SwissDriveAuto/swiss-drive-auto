@@ -15,6 +15,8 @@ export const SURVEY_GEOMETRY = 'wkb_geometry';
 /** The tables the cut reads, and their columns. `lcsf`: land cover; `sosf` and `soli`: single objects as areas and as lines. */
 export const SURVEY_TABLES = { lcsf: ['Art'], sosf: ['Art', 'Gueltigkeit'], soli: ['Art', 'Gueltigkeit'] } as const;
 export const WALL_CLASS = 'Mauer';
+/** The classes of `lcsf` a road is measured in: the carriageway, and the islands in it. */
+export const ROAD_CLASSES = { Strasse_Weg: 'road', Verkehrsinsel: 'island' } as const;
 /** `Gueltigkeit` of an object that stands (`projektiert`: planned). */
 export const VALID = 'gueltig';
 

@@ -12,21 +12,27 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { blockRect, type Block } from '../lib/blocks.ts';
 import { formatBytes } from '../lib/format.ts';
-import { polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect } from '../lib/geometry.ts';
+import { pad, polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import { ROADS_MARGIN } from '../map/road-network.ts';
+import { ROADS_TABLE } from '../map/roads.ts';
+import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
+import { extractFirstEntry } from '../map/zip.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { STAC_ROOT } from '../swisstopo-download/stac.ts';
-import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, type Coverage } from './format.ts';
-import { openExtract, SURVEY_GEOMETRY, SURVEY_TABLES, surveyEntries, VALID, WALL_CLASS, type SurveyEntry } from './source.ts';
+import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, type Coverage, type RoadWidth } from './format.ts';
+import { openExtract, ROAD_CLASSES, SURVEY_GEOMETRY, SURVEY_TABLES, surveyEntries, VALID, WALL_CLASS, type SurveyEntry } from './source.ts';
+import { RoadMask, RoadMeasure, WIDTH_COLUMNS } from './widths.ts';
 
 export const cutItem = (block: string): string => `av-cut_${block}`;
 
 /** The area of a block's cut, LV95. */
-export function cutRect(b: Block): Rect {
-  const r = blockRect(b);
-  return { minE: r.minE - CUT_MARGIN, minN: r.minN - CUT_MARGIN, maxE: r.maxE + CUT_MARGIN, maxN: r.maxN + CUT_MARGIN };
-}
+export const cutRect = (b: Block): Rect => pad(blockRect(b), CUT_MARGIN);
+
+/** The roads read by a block's build reach further than its cut, and their widths depend on the roads they go on in: the area whose cantons are needed to measure them. */
+const WIDTHS_BEYOND = 2000;
+export const widthsRect = (b: Block): Rect => pad(blockRect(b), ROADS_MARGIN + WIDTHS_BEYOND);
 
 /** Sets the cells whose centre lies in the polygon (even-odd, so its holes stay free). */
 export function coverPolygon(c: Coverage, polygon: Polygon): void {
@@ -75,6 +81,15 @@ export interface CutTables {
   features: Record<FeatureTable, CutRow[]>;
   coverage: Coverage;
   /** The cantons that gave a row or a covered cell. */
+  cantons: string[];
+}
+
+/** The measured road widths of a block: of every line its build reads. */
+export interface CutWidths {
+  rows: RoadWidth[];
+  /** The fingerprint of the swissTLM3D release of the lines (none: no roads on disk). */
+  roads: string;
+  /** The cantons that gave a width. */
   cantons: string[];
 }
 
@@ -139,8 +154,44 @@ export function readCut(rect: Rect, extracts: readonly { canton: string; gpkg: s
   return { features, coverage, cantons };
 }
 
+/** The survey is read for the widths in squares of this size, m. */
+const MASK_TILE = 4000;
+
+/** Measures the roads that the build of a block reads (widths.ts). */
+export function measureWidths(rect: Rect, gpkg: string, extracts: readonly { canton: string; gpkg: string }[]): Omit<CutWidths, 'roads'> {
+  const mask = new RoadMask();
+  const tiles = new Set<string>();
+  const areas = new Set<string>();
+  const read = (tile: Rect): void => {
+    for (const [i, x] of extracts.entries())
+      for (const r of featuresInRect(x.gpkg, 'lcsf', ['rowid', ...SURVEY_TABLES.lcsf], tile, SURVEY_GEOMETRY)) {
+        const kind = Object.hasOwn(ROAD_CLASSES, r.Art as string) ? ROAD_CLASSES[r.Art as keyof typeof ROAD_CLASSES] : undefined;
+        const id = `${i}:${r.rowid}`;
+        // (an area may reach over several squares)
+        if (!kind || areas.has(id)) continue;
+        areas.add(id);
+        for (const p of parseGpkg(r.geom as Uint8Array).polygons) mask.add(p, kind, i);
+      }
+  };
+  const measure = new RoadMeasure(rect, {
+    rows: (r) => featuresInRect(gpkg, ROADS_TABLE, WIDTH_COLUMNS, r, 'geom', { optional: true }),
+    mask: (r) => {
+      for (let x = Math.floor(r.minE / MASK_TILE); x <= Math.floor(r.maxE / MASK_TILE); x++)
+        for (let y = Math.floor(r.minN / MASK_TILE); y <= Math.floor(r.maxN / MASK_TILE); y++) {
+          const key = `${x},${y}`;
+          if (tiles.has(key)) continue;
+          tiles.add(key);
+          read({ minE: x * MASK_TILE, minN: y * MASK_TILE, maxE: (x + 1) * MASK_TILE, maxN: (y + 1) * MASK_TILE });
+        }
+      return mask;
+    },
+  });
+  const rows = measure.widths(rect);
+  return { rows, cantons: rows.length ? [...measure.used].map((i) => extracts[i]!.canton).sort() : [] };
+}
+
 /** SHA-256 of a table's contents: independent of the SQLite version that wrote the file. */
-function checksums({ features, coverage }: CutTables): Record<string, string> {
+function checksums({ features, coverage }: CutTables, widths: CutWidths): Record<string, string> {
   const sums: Record<string, string> = {};
   for (const [table, rows] of Object.entries(features)) {
     const hash = createHash('sha256');
@@ -149,11 +200,12 @@ function checksums({ features, coverage }: CutTables): Record<string, string> {
   }
   const { bits, ...grid } = coverage;
   sums.coverage = createHash('sha256').update(JSON.stringify(grid)).update(bits).digest('hex');
+  sums.road_width = createHash('sha256').update(widths.rows.map((r) => `${r.uuid},${r.width},${r.share},${r.source}\n`).join('')).digest('hex');
   return sums;
 }
 
 /** Writes a cut as a GeoPackage: the same tables give the same bytes. */
-export function writeCut(file: string, cut: CutTables): void {
+export function writeCut(file: string, cut: CutTables, widths: CutWidths): void {
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA application_id = 0x47504B47; PRAGMA user_version = 10300; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN;
@@ -179,12 +231,15 @@ export function writeCut(file: string, cut: CutTables): void {
         index.run(i + 1, ...r.box);
       }
     }
-    db.exec('CREATE TABLE coverage (min_e INTEGER NOT NULL, min_n INTEGER NOT NULL, cols INTEGER NOT NULL, rows INTEGER NOT NULL, cell INTEGER NOT NULL, bits BLOB NOT NULL); CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
+    db.exec('CREATE TABLE coverage (min_e INTEGER NOT NULL, min_n INTEGER NOT NULL, cols INTEGER NOT NULL, rows INTEGER NOT NULL, cell INTEGER NOT NULL, bits BLOB NOT NULL); CREATE TABLE road_width (uuid TEXT PRIMARY KEY NOT NULL, width REAL NOT NULL, share REAL NOT NULL, source TEXT NOT NULL); CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
     db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?, ?, ?)').run(c.minE, c.minN, c.cols, c.rows, c.cell, c.bits);
+    const width = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?)');
+    for (const r of widths.rows) width.run(r.uuid, r.width, r.share, r.source);
     const meta = db.prepare('INSERT INTO meta VALUES (?, ?)');
     meta.run('format', CUT_FORMAT);
     meta.run('version', String(CUT_VERSION));
-    for (const table of ['coverage', 'meta']) contents.run(table, 'attributes', table, null, null, null, null, null);
+    if (widths.roads) meta.run('roads', widths.roads);
+    for (const table of ['coverage', 'road_width', 'meta']) contents.run(table, 'attributes', table, null, null, null, null, null);
     db.exec('COMMIT');
   } finally {
     db.close();
@@ -197,7 +252,12 @@ export const surveyCutOf = (entries: readonly ManifestEntry[], block: string): M
 export interface CutOptions {
   swisstopoDir: string;
   /** The blocks and, for each, the cantons it touches (with the margin of the cut). */
-  blocks: readonly { block: Block; cantons: readonly string[] }[];
+  blocks: readonly {
+    block: Block;
+    cantons: readonly string[];
+    /** The cantons around it, for the road widths near its edge (`widthsRect`); default: `cantons`. */
+    around?: readonly string[];
+  }[];
   log: (line: string) => void;
 }
 
@@ -219,36 +279,41 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
   let recorded: ManifestEntry[] = [];
   /** Another run recorded a cut of the block while this one ran, and the canton files read here are not the ones of now. */
   const isOvertaken = (e: ManifestEntry, current: readonly ManifestEntry[]): boolean => {
-    const { block, cantons } = o.blocks.find((b) => cutItem(b.block.id) === e.item)!;
+    const { block, cantons, around } = o.blocks.find((b) => cutItem(b.block.id) === e.item)!;
     const [then, now] = [surveyCutOf(manifest?.entries ?? [], block.id), surveyCutOf(current, block.id)];
     if (!now || isDeepStrictEqual(then, now)) return false;
     const extracts = new Map(surveyEntries(current).map((x) => [x.survey.canton, x.sha256]));
-    return cantons.some((c) => onDisk.get(c)?.sha256 !== extracts.get(c));
+    return [...cantons, ...(around ?? [])].some((c) => onDisk.get(c)?.sha256 !== extracts.get(c));
   };
+  const tlm = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).roads[0];
+  if (!tlm) log('no swissTLM3D on disk: the cuts get no road widths');
   try {
-    for (const { block, cantons } of o.blocks) {
+    const roads = tlm && { gpkg: await extractFirstEntry(tlm.file, log), fingerprint: fingerprint(tlm) };
+    for (const { block, cantons, around } of o.blocks) {
       const t0 = performance.now();
-      const missing = cantons.filter((c) => !onDisk.has(c));
+      const near = [...new Set([...cantons, ...(around ?? [])])].sort();
+      const missing = near.filter((c) => !onDisk.has(c));
       if (missing.length) log(`block ${block.id}: no survey of ${missing.join(', ')} on disk; that part stays without`);
-      const used = cantons.flatMap((c) => onDisk.get(c) ?? []);
+      const used = near.flatMap((c) => onDisk.get(c) ?? []);
       const extracts: { canton: string; gpkg: string }[] = [];
       for (const e of used) extracts.push({ canton: e.survey.canton, gpkg: await openExtract(swisstopoDir, e.path, log) });
-      const cut = readCut(cutRect(block), extracts);
+      const cut = readCut(cutRect(block), extracts.filter((x) => cantons.includes(x.canton)));
+      const widths: CutWidths = roads && cut.cantons.length ? { ...measureWidths(pad(blockRect(block), ROADS_MARGIN), roads.gpkg, extracts), roads: roads.fingerprint } : { rows: [], roads: '', cantons: [] };
       const before = surveyCutOf(manifest?.entries ?? [], block.id);
       if (!cut.cantons.length) {
         log(`block ${block.id}: no survey data, no cut${before ? ' (the cut made before stays)' : ''}`);
         continue;
       }
       const file = path.join(tmp, `${block.id}.gpkg`);
-      writeCut(file, cut);
+      writeCut(file, cut, widths);
       const bytes = await readFile(file);
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const asset = `${block.id}-${sha256.slice(0, 12)}.gpkg`;
       if (!existsSync(path.join(target, asset))) await rename(file, path.join(target, asset));
-      const from = used.filter((e) => cut.cantons.includes(e.survey.canton));
-      done.push({ ...cutEntry(block, from), asset, size: bytes.length, sha256, path: `${CUT_COLLECTION}/${asset}`, cut: { version: CUT_VERSION, cantons: from.map((e) => ({ canton: e.survey.canton, date: e.itemDate.slice(0, 10), sha256: e.sha256 ?? '', terms: e.survey.terms })), tables: checksums(cut) } });
+      const from = used.filter((e) => cut.cantons.includes(e.survey.canton) || widths.cantons.includes(e.survey.canton));
+      done.push({ ...cutEntry(block, from), asset, size: bytes.length, sha256, path: `${CUT_COLLECTION}/${asset}`, cut: { version: CUT_VERSION, cantons: from.map((e) => ({ canton: e.survey.canton, date: e.itemDate.slice(0, 10), sha256: e.sha256 ?? '', terms: e.survey.terms })), tables: checksums(cut, widths), ...(widths.roads ? { widths: { roads: widths.roads, cantons: widths.cantons } } : {}) } });
       const { cover, wall_area, wall_line } = cut.features;
-      log(`block ${block.id}: ${cut.cantons.join(', ')}, ${cover.length} areas, ${wall_area.length + wall_line.length} walls, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${before?.sha256 === sha256 ? ', unchanged' : ''}`);
+      log(`block ${block.id}: ${cut.cantons.join(', ')}, ${cover.length} areas, ${wall_area.length + wall_line.length} walls, ${widths.rows.length} road widths, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${before?.sha256 === sha256 ? ', unchanged' : ''}`);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });

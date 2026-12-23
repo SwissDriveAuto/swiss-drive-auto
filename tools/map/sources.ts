@@ -104,3 +104,6 @@ export async function readSwisstopoFiles(swisstopoDir: string, area: Rect): Prom
 
 /** Year of a STAC dataset date (`2024-01-01T00:00:00Z` → `2024`). */
 export const datasetYear = (itemDate: string): string => itemDate.slice(0, 4);
+
+/** What says that a downloaded file changed: its SHA-256, or its name, size and date without one. */
+export const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;

@@ -4,7 +4,9 @@
  * each other within 60°, as the build pairs them) and the lines between, and
  * counts grade breaks, the vertical curvature a car feels (as vertical
  * acceleration at a speed), side-tilt flips and zero-length profile segments.
- * The output has counts and maxima only, no coordinates, so it can be shared.
+ * In a package with the road widths of the cadastral survey, also how much of
+ * each class was measured and how the widths changed. The output has counts
+ * and maxima only, no coordinates, so it can be shared.
  *
  *   node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]
  *
@@ -18,6 +20,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RoadCentreline, RoadJunction } from './types.ts';
+import type { WidthStats } from './width-stats.ts';
+import { STATE_FILE, type BuildState } from './world/schedule.ts';
 
 export interface ReportOptions {
   /** Grade change between neighbouring 2 m stretches that counts as a break, as a slope (0.05 = 5 percentage points). */
@@ -264,6 +268,13 @@ export function readPackageRoads(dir: string, radius = Infinity): { lines: RoadC
   return { lines, junctions };
 }
 
+/** The measured widths of a package, from the state of its build; undefined without the survey. */
+export function readWidthStats(dir: string): WidthStats[] | undefined {
+  const file = path.join(dir, STATE_FILE);
+  if (!existsSync(file)) return undefined;
+  return (JSON.parse(readFileSync(file, 'utf8')) as BuildState).jobs.roads?.result.widths as WidthStats[] | undefined;
+}
+
 function main(argv: string[]): void {
   const dir = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (!dir) {
@@ -278,8 +289,9 @@ function main(argv: string[]): void {
   const speed = opt('speed', 50);
   const { lines, junctions } = readPackageRoads(dir, opt('radius', Infinity));
   const r = roadReport(lines, junctions, { threshold: opt('threshold', 5) / 100, within: opt('within', 10), speed: speed / 3.6, minWidth: opt('min-width', 3) });
+  const widths = readWidthStats(dir);
   if (argv.includes('--json')) {
-    console.log(JSON.stringify(r, null, 2));
+    console.log(JSON.stringify({ ...r, ...(widths ? { widths } : {}) }, null, 2));
     return;
   }
   const f = (v: number, d = 1) => v.toFixed(d);
@@ -288,6 +300,12 @@ function main(argv: string[]): void {
   console.log(`vertical curvature (1/m over 2 m): per crossing max ${f(r.curvature.crossing, 4)} (p95 ${f(r.curvature.crossingP95, 4)}, ${r.curvature.crossingOver} crossings over 1/50 m), inside lines max ${f(r.curvature.inside, 4)} (p99 ${f(r.curvature.insideP99, 4)})`);
   console.log(`vertical acceleration at ${speed} km/h: across nodes max ${f(r.acceleration.crossing)} m/s², inside lines max ${f(r.acceleration.inside)} m/s²`);
   console.log(`side tilt: ${r.bank.flipsInside} sign flips inside lines, ${r.bank.flipsCrossing} across nodes; largest jump at a join ${f(r.bank.nodeJump * 100, 2)} %, steepest change ${f(r.bank.rate * 100, 2)} %/m`);
+  if (!widths) return;
+  console.log('road widths from the cadastral survey (whole package; change against the class at 5, 25, 50, 75 and 95 % of the length):');
+  for (const w of widths) {
+    const share = (m: number) => `${Math.round((100 * m) / (w.length || 1))} %`;
+    console.log(`  ${w.kind} (${w.width} m): ${w.lines} lines, ${f(w.length / 1000)} km: measured ${share(w.measured)}, at a limit ${share(w.limit)}, from the roads beside ${share(w.beside)}, not measured ${share(w.length - w.measured - w.limit - w.beside)}; change ${w.change.map((c) => `${c > 0 ? '+' : ''}${f(c)}`).join(' / ') || '-'} m`);
+  }
 }
 
 if (import.meta.main) main(process.argv.slice(2));

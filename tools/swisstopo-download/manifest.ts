@@ -43,6 +43,8 @@ export interface SurveyCut {
   cantons: { canton: string; date: string; sha256: string; terms: string }[];
   /** SHA-256 of the contents of each table: what the build jobs that read the table depend on. */
   tables: Record<string, string>;
+  /** The road widths: the fingerprint of the swissTLM3D release whose lines were measured, and the cantons whose survey gave a width. */
+  widths?: { roads: string; cantons: string[] };
 }
 
 /** Says that the files are not swisstopo's but made from other open data in the same formats (tools/osm-import). */

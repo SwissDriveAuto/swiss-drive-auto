@@ -11,13 +11,7 @@
 import { pad, pointsBox, type Polygon, type Rect } from '../lib/geometry.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes } from '../map/roads.ts';
 import { parseGpkgLines, type Polyline3 } from '../map/geopackage.ts';
-
-/**
- * The classes that are measured. Motorways, expressways, ramps, access roads
- * and squares never are, nor are roundabouts: their line runs beside the
- * middle of the ring, and the drawn ring would leave its outer edge free.
- */
-const MEASURED = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse']);
+import { MEASURED_CLASSES, type RoadWidth } from './format.ts';
 
 /** The numbers of the rule, m (or shares of the class width). */
 export const RULE = {
@@ -48,18 +42,6 @@ export const RULE = {
   /** Areas of the mask closer than this to each other are one. */
   gap: 0.1,
 } as const;
-
-/** How a width was found: measured, at the lower or upper limit of its class, that of the roads at the ends of a bridge or a tunnel, or that of the roads beside a short piece. */
-export type WidthSource = 'measured' | 'least' | 'most' | 'structure' | 'between';
-
-export interface RoadWidth {
-  /** The swissTLM3D line. */
-  uuid: string;
-  width: number;
-  /** Share of the stations that were valid. */
-  share: number;
-  source: WidthSource;
-}
 
 type P2 = readonly [number, number];
 
@@ -188,7 +170,7 @@ function roadOf(row: Record<string, unknown>): Road | undefined {
   const divided = a.richtungsgetrennt === 'Wahr';
   const ring = a.kreisel === 'Wahr';
   const paved = c.surface === 'paved';
-  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && MEASURED.has(a.objektart), structure: STRUCTURES.test(a.kunstbaute ?? ''), islands: !divided, divided };
+  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && MEASURED_CLASSES.has(a.objektart), structure: STRUCTURES.test(a.kunstbaute ?? ''), islands: !divided, divided };
 }
 
 const endPoint = ({ road: { points: p }, atStart }: End): P2 => (atStart ? [p[0]!, p[1]!] : [p[p.length - 3]!, p[p.length - 2]!]);
