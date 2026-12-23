@@ -1,5 +1,5 @@
 /**
- * Road tunnels (spec v0.24, world packages): the tube's cross-section, the
+ * Road tunnels (world packages): the tube's cross-section, the
  * portal file's format and the queries on it, shared by the build and the
  * viewer (no imports: the viewer bundles it). The portals themselves are
  * found by tunnel-portals.ts.
@@ -117,7 +117,7 @@ export interface TunnelPortal {
   walkway?: number;
   /** The line ends deep under ground: no mouth (the viewer closes the tube there). */
   closed?: boolean;
-  /** How far the head wall rises above the tube's crown, m, where less than HEAD_WALL_TOP (a road passes over the mouth, v0.34). */
+  /** How far the head wall rises above the tube's crown, m, where less than HEAD_WALL_TOP (a road passes over the mouth). */
   wallTop?: number;
   /** How far into the tunnel the terrain is opened, m. */
   open: number;

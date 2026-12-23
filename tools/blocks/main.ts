@@ -1,5 +1,5 @@
 /**
- * Map block tools (spec §12, map blocks).
+ * Map block tools (`tools/blocks/README.md` "Map blocks").
  *
  *   npm run blocks -- list     <selection>            the blocks and cells of a selection, and what is built
  *   npm run blocks -- download <selection> [--yes]    the swisstopo data of the blocks, one block at a time

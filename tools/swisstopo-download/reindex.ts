@@ -3,7 +3,7 @@
  * every finished download whose path the manifest does not list gets an
  * entry made from its swisstopo file name (dataset, item, year, size, the
  * STAC asset URL). Entries already in the manifest are kept as they are.
- * For a manifest that lost entries (spec §12: a network file system once
+ * For a manifest that lost entries (a network file system once
  * made a write start from an empty manifest); the downloads themselves are
  * never touched.
  */

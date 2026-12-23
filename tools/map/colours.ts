@@ -5,7 +5,7 @@
  * (median, slightly desaturated); the wall colour is a light plaster tone
  * picked deterministically per building and nudged a little towards the roof.
  * Walls get a gentle vertical gradient (darker at the foot) as a cheap
- * ambient-occlusion cue. No photographic textures (spec §3.1).
+ * ambient-occlusion cue. No photographic textures.
  */
 import { srgbToLinear } from '../house/gltf.ts';
 import type { Mesh } from '../house/mesh.ts';

@@ -1,6 +1,6 @@
 /**
  * The portals of a road network's tunnel lines and the terrain to open at
- * each (spec v0.24; the format and the tube in tunnels.ts).
+ * each (the format and the tube in tunnels.ts).
  *
  * A portal is where a tunnel line meets a road outside it (or ends on its
  * own). Each says where the tunnel starts, which way it goes, its deck height
@@ -127,7 +127,7 @@ function openBoxes(net: RoadNetwork): { line: NetLine; minE: number; maxE: numbe
 /**
  * How high the head wall may rise above the tube's crown at a portal: the
  * full HEAD_WALL_TOP, or less where another road passes over the mouth (an
- * underpass under an embankment, v0.34), so the wall stays 1 m under that
+ * underpass under an embankment), so the wall stays 1 m under that
  * road's surface instead of standing up through it. 0 at least. At a low
  * tunnel: the parapet over the roof slab, or none under such a road.
  */

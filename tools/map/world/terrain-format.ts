@@ -1,5 +1,6 @@
 /**
- * Terrain tiles of a world package since format version 2 (spec §12): the
+ * Terrain tiles of a world package since format version 2 (`tools/map/README.md`
+ * "Layout"): the
  * heights of one tile's posts only, no mesh and no image. The positions,
  * texture coordinates and triangles follow from the tile's square and the
  * post count, so the viewer builds the mesh itself (the same mesh the build

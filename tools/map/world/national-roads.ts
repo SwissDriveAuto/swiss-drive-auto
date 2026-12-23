@@ -1,5 +1,5 @@
 /**
- * The roads of the national base (spec v0.22): motorways and main roads of
+ * The roads of the national base: motorways and main roads of
  * the whole country from swissTLM3D, chosen so the network is connected.
  *
  * - **Main network:** every line of traffic importance `Hochleistungsstrasse`

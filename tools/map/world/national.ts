@@ -1,5 +1,5 @@
 /**
- * The national base of a world package (spec v0.22): the coarse levels of the
+ * The national base of a world package: the coarse levels of the
  * quadtree over the whole country around a canton, with heights from the
  * national height model DHM25 (25 m matrix model, swisstopo free geodata),
  * the land cover of swissTLM3D, and the motorways and main roads.

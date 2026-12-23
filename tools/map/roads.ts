@@ -165,7 +165,7 @@ export interface RoadAttributes {
 }
 
 export interface ClassifyOptions {
-  /** Keep tunnel lines (as `tunnel: true`) instead of leaving them out (world packages, spec v0.24). */
+  /** Keep tunnel lines (as `tunnel: true`) instead of leaving them out (world packages). */
   tunnels?: boolean;
   /** The widths measured in the cadastral survey, by `uuid` (tools/survey): used instead of those of the classes. */
   widths?: ReadonlyMap<string, RoadWidth>;
@@ -247,7 +247,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
 
 /**
  * Makes tunnel lines of the galleries and underpasses that the terrain model
- * covers (spec v0.34): where the ground lies more than `minCover` m above
+ * covers: where the ground lies more than `minCover` m above
  * the line's own heights anywhere along it (sampled every 5 m), the line is
  * built as a tunnel at its own heights, with portals and the terrain opened
  * at its ends, instead of draped over the embankment or the slope above it.

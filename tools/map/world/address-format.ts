@@ -1,10 +1,10 @@
 /**
- * The address layer of a world package (spec §12, "Location line"): per 1 km
+ * The address layer of a world package (`tools/map/README.md` "Layout"): per 1 km
  * tile the building addresses, the named and numbered roads, the motorway
  * exits and the settlement areas, for the viewer's line that says where the
- * player is. Browser-safe (no Node imports): the viewer reads these types.
+ * player is (`viewer/README.md` "Location and coordinates"). Browser-safe (no Node imports): the viewer reads these types.
  *
- * Coordinates are in the world frame (spec §4.1: x = E − E0, z = −(N − N0)),
+ * Coordinates are in the world frame (`tools/map/README.md` "Frame"),
  * in decimetres relative to the tile's north-west corner (x0, z0); lines and
  * rings are delta-encoded (nav-format.ts). Strings (street names, house
  * numbers, postcode and locality, route numbers, exit names) are in one table
