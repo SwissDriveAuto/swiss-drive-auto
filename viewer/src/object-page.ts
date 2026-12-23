@@ -1,7 +1,8 @@
 /**
  * The page of `npm run object -- show` (object.html): one object that somebody made for the map, on a flat ground with
  * a grid of metres, between a car and a person, to see its size. The yellow arrow on the ground shows where its front
- * must look. Drag turns the view, the wheel zooms.
+ * must look. Drag turns the view, the wheel zooms. A vehicle is shown as the game shows it: its wheels turn, and the ones
+ * in front steer.
  *
  * It shows only names and numbers, and the problems in the words of the check, so it has no texts to translate.
  * `window.shown` tells a test when the picture is there.
@@ -17,6 +18,7 @@ import {
   Group,
   HemisphereLight,
   Mesh,
+  type Material,
   MeshBasicMaterial,
   MeshLambertMaterial,
   NeutralToneMapping,
@@ -30,7 +32,11 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Finding, ObjectFile } from '../../tools/object/check.ts';
+import { Bike } from './bike.ts';
+import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
+import { Vehicle, type VehicleEnv } from './vehicle.ts';
+import { readVehicle, type VehicleLook } from './vehicle-file.ts';
 
 const text = document.getElementById('text')!;
 
@@ -58,6 +64,28 @@ function arrow(size: number): Mesh {
   return new Mesh(g, new MeshBasicMaterial({ color: 0xffc400 }));
 }
 
+const flat: VehicleEnv = { groundAt: () => 0, surfaceAt: () => 'paved' };
+
+/** The vehicle as the game shows it, and how it looks at a time, s: driving on the spot, steering, braking now and then. */
+function vehicle(look: VehicleLook): { root: Group; at(time: number): void } {
+  const state = look.kind === 'car' ? new Vehicle(flat) : new Bike(flat);
+  state.place(0, 0, Math.PI);
+  const model = look.kind === 'car' ? new CarModel(look.design) : new BikeModel(look.design);
+  const at = (time: number): void => {
+    state.wheelSpin = time * 3;
+    state.steer = Math.sin(time * 0.8) * 0.45;
+    state.braking = time % 6 > 4.5;
+    if (state instanceof Bike) {
+      state.roll = Math.sin(time * 0.8) * 0.3;
+      (model as BikeModel).sync(state, 0);
+    } else (model as CarModel).sync(state);
+  };
+  at(0);
+  return { root: model.root, at };
+}
+
+const bytesOf = async (file: string): Promise<Uint8Array> => new Uint8Array(await (await fetch(file)).arrayBuffer());
+
 async function show(): Promise<void> {
   const answer = await fetch('./object/object.json');
   if (answer.status === 422) throw new Error(((await answer.json()) as Finding[]).map((p) => `${p.where}: ${p.problem}\n    ${p.fix}`).join('\n'));
@@ -69,7 +97,8 @@ async function show(): Promise<void> {
 
   const scene = new Scene();
   scene.background = new Color(0xa9c4dc);
-  const model = (await new GLTFLoader().loadAsync('./object/model.glb')).scene;
+  const driven = object.kind === 'vehicle' ? vehicle((await readVehicle(await bytesOf('./object/object.json'), await bytesOf('./object/model.glb'))).look) : undefined;
+  const model = driven?.root ?? (await new GLTFLoader().loadAsync('./object/model.glb')).scene;
   const car = new CarModel().root;
   car.position.set(width / 2 + 2.2, 0, 0);
   // vehicles of the game look to -z
@@ -77,7 +106,10 @@ async function show(): Promise<void> {
   const somebody = person();
   somebody.position.set(-width / 2 - 0.9, 0, length / 2);
   for (const root of [model, car, somebody]) {
-    root.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    root.traverse((o) => {
+      // (not the dark spot under a vehicle)
+      o.castShadow = o.receiveShadow = !((o as Mesh).material as Material | undefined)?.transparent;
+    });
     scene.add(root);
   }
 
@@ -105,7 +137,10 @@ async function show(): Promise<void> {
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   document.body.append(renderer.domElement);
   const camera = new PerspectiveCamera(45, 1, 0.05, reach * 60);
-  camera.position.set(-0.55, 0.45, 1).normalize().multiplyScalar(reach * 0.85);
+  // `?eye=x,y,z`: where to look from, m, for a picture
+  const eye = new URLSearchParams(location.search).get('eye')?.split(',').map(Number);
+  if (eye?.length === 3 && eye.every(Number.isFinite)) camera.position.fromArray(eye);
+  else camera.position.set(-0.55, 0.45, 1).normalize().multiplyScalar(reach * 0.85);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target = new Vector3(0, height / 2, 0);
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
@@ -121,6 +156,16 @@ async function show(): Promise<void> {
   controls.addEventListener('change', draw);
   addEventListener('resize', fit);
   fit();
+  const started = performance.now();
+  // `?time=<s>`: the vehicle at that moment, for a picture
+  const still = new URLSearchParams(location.search).get('time');
+  if (still !== null) driven?.at(Number(still));
+  else if (driven)
+    renderer.setAnimationLoop(() => {
+      driven.at((performance.now() - started) / 1000);
+      draw();
+    });
+  draw();
   Object.assign(window, { shown: { triangles: renderer.info.render.triangles } });
 }
 

@@ -61,6 +61,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Vozilo: motor',
   'game.vehicle.chosenKeys.car': 'Vozilo: auto ({keys} da uđeš)',
   'game.vehicle.chosenKeys.bike': 'Vozilo: motor ({keys} da sedneš)',
+  'game.vehicle.failed': 'Vozilo „{name}“ ne može da se prikaže, pa vidiš ugrađeno',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Drveće može da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',

@@ -46,10 +46,10 @@ describe('the paint of the vehicles', () => {
 
   it('is the colour of the model until the player chooses one, the motorbike\'s with its look', () => {
     assert.equal(paintOf('carPaint', DEFAULT_OPTIONS), MODEL_PAINT.car);
-    BIKE_LOOKS.forEach((look, bikeLook) => {
-      assert.equal(modelPaint('bikePaint', { bikeLook }), MODEL_PAINT[look]);
-      assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeLook, bikePaint: MODEL_COLOUR }), MODEL_PAINT[look]);
-      assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeLook, bikePaint: 0 }), 0, 'black is a choice');
+    BIKE_LOOKS.forEach((look) => {
+      assert.equal(modelPaint('bikePaint', { bikeModel: look }), MODEL_PAINT[look]);
+      assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeModel: look, bikePaint: MODEL_COLOUR }), MODEL_PAINT[look]);
+      assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeModel: look, bikePaint: 0 }), 0, 'black is a choice');
     });
   });
 

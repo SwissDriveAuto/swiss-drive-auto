@@ -62,6 +62,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Транспорт: мотоцикл',
   'game.vehicle.chosenKeys.car': 'Транспорт: машина ({keys} — сесть)',
   'game.vehicle.chosenKeys.bike': 'Транспорт: мотоцикл ({keys} — сесть)',
+  'game.vehicle.failed': 'Транспорт «{name}» нельзя показать, поэтому виден встроенный',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Деревья можно убрать в редакторах гонок пакета мира; ни один пакет мира не загружен.',

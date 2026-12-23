@@ -61,6 +61,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Vehicul: motocicletă',
   'game.vehicle.chosenKeys.car': 'Vehicul: mașină ({keys} pentru a urca)',
   'game.vehicle.chosenKeys.bike': 'Vehicul: motocicletă ({keys} pentru a urca)',
+  'game.vehicle.failed': 'Vehiculul „{name}” nu poate fi afișat: vezi unul inclus în joc',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Copacii pot fi eliminați în editoarele de curse ale unui pachet de lume; niciunul nu este încărcat.',

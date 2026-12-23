@@ -37,6 +37,7 @@ export function checkVehicle({ facts, scene }: CheckedModel, type: VehicleType, 
   const size = { width: facts.max[0] - facts.min[0], length: facts.max[2] - facts.min[2], height: facts.max[1] };
   for (const k of ['width', 'length', 'height'] as const)
     if (!between(size[k], rules.size[k])) bad('vehicle-size', k, `it has ${m(size[k])}`, `A ${type === 'car' ? 'car' : 'motorbike'} must have ${range(rules.size[k])}, so that it fits the shape that the game uses for collisions.`);
+  if (facts.min[1] < -2 * SLACK) bad('vehicle-size', 'the ground', `it goes ${m(-facts.min[1])} into the ground`, 'Put the wheels on the ground, at height 0, and nothing under them.');
   if (scene.surfaces.length > MAX_SURFACES) bad('geometry', 'the scene', `it has ${scene.surfaces.length} surfaces, more than ${MAX_SURFACES}`, 'Join the shapes of one part that have the same material.');
 
   const parts = findParts(scene, type, bad);

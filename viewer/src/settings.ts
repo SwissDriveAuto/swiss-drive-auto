@@ -8,6 +8,7 @@
  */
 import { LEGACY_SETTINGS_KEY, readMigrated, SETTINGS_KEY } from './storage-keys.ts';
 import { DETAIL_OFF } from './graphics.ts';
+import { isSlug } from '../../tools/lib/slug.ts';
 import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
 
 export const SETTINGS_VERSION = 1;
@@ -82,8 +83,12 @@ export interface Options {
   bikeTopSpeed: number;
   /** The vehicle one gets into: 0 the car, 1 the motorbike (VEHICLE_CHOICES; the switch key changes it). */
   vehicle: number;
-  /** How the motorbike and its rider look: an index into BIKE_LOOKS. Only the look: every one drives the same. */
-  bikeLook: number;
+  /**
+   * How the car and the motorbike look: the id of a built-in look (CAR_LOOKS, BIKE_LOOKS) or of a vehicle from a model
+   * file (vehicle-list.ts). An id that is not there now is kept, and shows a built-in one. Only the look: all drive the same.
+   */
+  carModel: string;
+  bikeModel: string;
   /** The paint of the car and of the motorbike: an sRGB colour (0xRRGGBB), or `MODEL_COLOUR` (-1): the colour of the model (vehicle-paint.ts). Only the look. */
   carPaint: number;
   bikePaint: number;
@@ -146,9 +151,13 @@ export function treeSeason(o: Pick<Options, 'treeSeason' | 'xmasEdition'>): Tree
 export const CAR_TOP_SPEED = 120;
 /** The vehicles in the order of the `vehicle` option. */
 export const VEHICLE_CHOICES = ['car', 'bike'] as const;
-/** The motorbike's looks in the order of the `bikeLook` option. */
+/** The ids of the car's own looks. */
+export const CAR_LOOKS = ['coupe'] as const;
+/** The ids of the motorbike's own looks, in the order of `bikeLook`, the number that earlier versions saved. */
 export const BIKE_LOOKS = ['motocross', 'naked'] as const;
 export type BikeLook = (typeof BIKE_LOOKS)[number];
+/** The built-in motorbike for a `bikeModel`: itself, or the first in place of one from a file. */
+export const builtInBike = (id: string): BikeLook => BIKE_LOOKS.find((look) => look === id) ?? BIKE_LOOKS[0];
 /** A colour option that keeps the colour of the model. */
 export const MODEL_COLOUR = -1;
 /** The speed the built-in motorbike reaches on paved roads, km/h (as bike.ts BIKE_TOP_SPEED). */
@@ -166,10 +175,10 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
-/** Ranges of the number options (the settings page's sliders); `colour`: a whole number 0xRRGGBB or `MODEL_COLOUR` (a colour picker). */
-export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean' | 'colour'>> = {
+/** Ranges of the number options (the settings page's sliders); `colour`: a whole number 0xRRGGBB or `MODEL_COLOUR` (a colour picker); `id`: the id of a vehicle. */
+export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean' | 'colour' | 'id'>> = {
   mouseLook: { min: 0.2, max: 3, step: 0.05 },
   invertMouseY: 'boolean',
   padLook: { min: 0.2, max: 1.5, step: 0.05 },
@@ -205,7 +214,8 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   carTopSpeed: { min: 50, max: 400, step: 10 },
   bikeTopSpeed: { min: 50, max: 300, step: 10 },
   vehicle: { min: 0, max: 1, step: 1 },
-  bikeLook: { min: 0, max: BIKE_LOOKS.length - 1, step: 1 },
+  carModel: 'id',
+  bikeModel: 'id',
   carPaint: 'colour',
   bikePaint: 'colour',
   sound: 'boolean',
@@ -367,12 +377,23 @@ function yieldDefaults(b: Bindings, own: ReadonlySet<string>): string[] {
 function setOption(o: Options, name: string, v: unknown): boolean {
   // in earlier versions the ground was a switch between the imagery (the default then) and the game look, now the default: dropped quietly
   if (name === 'gameGround') return typeof v === 'boolean';
-  if (!(name in OPTION_RANGES)) return false;
+  // the motorbike's look was a number before there were vehicles from files
+  if (name === 'bikeLook') {
+    const look = typeof v === 'number' ? BIKE_LOOKS[v] : undefined;
+    if (look) o.bikeModel = look;
+    return !!look;
+  }
+  if (!Object.hasOwn(OPTION_RANGES, name)) return false;
   const key = name as keyof Options;
   const range = OPTION_RANGES[key];
   if (range === 'boolean') {
     if (typeof v !== 'boolean') return false;
     (o as unknown as Record<string, boolean>)[key] = v;
+    return true;
+  }
+  if (range === 'id') {
+    if (typeof v !== 'string' || !isSlug(v)) return false;
+    (o as unknown as Record<string, string>)[key] = v;
     return true;
   }
   if (range === 'colour') {

@@ -4,7 +4,7 @@
  * glass, lamps, metal and the rider have materials of their own and stay.
  */
 import type { Color, Material, Mesh, Object3D } from 'three';
-import { BIKE_LOOKS, type Options } from './settings.ts';
+import { builtInBike, type Options } from './settings.ts';
 
 /** The name of the paint material in every vehicle model. */
 export const PAINT = 'paint';
@@ -15,11 +15,11 @@ export const MODEL_PAINT = { car: 0xc4161c, motocross: 0x1f5fd8, naked: 0xc4141a
 /** The options that are a vehicle's paint. */
 export type PaintOption = 'carPaint' | 'bikePaint';
 
-/** The model's own colour for a paint option: the motorbike's goes with its look. */
-export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeLook'>): number => MODEL_PAINT[key === 'carPaint' ? 'car' : (BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0])];
+/** The built-in model's own colour for a paint option: the motorbike's goes with its look. */
+export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeModel'>): number => MODEL_PAINT[key === 'carPaint' ? 'car' : builtInBike(o.bikeModel)];
 
-/** The colour a vehicle is painted in: the player's choice, else the model's own. */
-export const paintOf = (key: PaintOption, o: Pick<Options, 'bikeLook' | PaintOption>): number => (o[key] < 0 ? modelPaint(key, o) : o[key]);
+/** The colour a vehicle is painted in: the player's choice, else the model's own (`own`: that of a model from a file). */
+export const paintOf = (key: PaintOption, o: Pick<Options, 'bikeModel' | PaintOption>, own?: number): number => (o[key] < 0 ? (own ?? modelPaint(key, o)) : o[key]);
 
 /**
  * The range of real car paint, as linear light: pure white would shine as a flat patch in the sun, pure black would hide

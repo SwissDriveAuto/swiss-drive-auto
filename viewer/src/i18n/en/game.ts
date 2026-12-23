@@ -58,6 +58,7 @@ export const game = {
   'game.vehicle.chosen.bike': 'Vehicle: motorbike',
   'game.vehicle.chosenKeys.car': 'Vehicle: car ({keys} gets on)',
   'game.vehicle.chosenKeys.bike': 'Vehicle: motorbike ({keys} gets on)',
+  'game.vehicle.failed': 'The vehicle “{name}” cannot be shown, so you see a built-in one',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Trees can be removed in the race designers of a world package; none is loaded.',

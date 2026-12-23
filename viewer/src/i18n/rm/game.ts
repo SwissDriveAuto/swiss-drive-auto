@@ -60,6 +60,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Vehichel: moto',
   'game.vehicle.chosenKeys.car': 'Vehichel: auto ({keys} per entrar)',
   'game.vehicle.chosenKeys.bike': 'Vehichel: moto ({keys} per muntar)',
+  'game.vehicle.failed': 'Il vehichel «{name}» na po betg vegnir mussà: ti vesas in integrà',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Plantas pon vegnir allontanadas en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',

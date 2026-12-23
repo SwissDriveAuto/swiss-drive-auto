@@ -191,17 +191,73 @@ export const ROOF_SHELL: Shell = {
   round: 0.6,
 };
 
+/** What a look of the car from a model file is built with (vehicle-file.ts). */
+export interface CarBuild {
+  /** Everything that does not turn; origin on the ground under the middle, forward −z. */
+  body: Group;
+  /** A wheel with its axle at (x, y, z): what is put into the group turns with it. `steers`: a front wheel. */
+  wheel(x: number, y: number, z: number, steers: boolean, radius: number): Group;
+  /** Adds a shape; the model disposes it. */
+  add(group: Group, geometry: BufferGeometry, material: Material): void;
+  /** The material of the rear lights. */
+  tail(off: number, braking: number): MeshBasicMaterial;
+}
+/** A look of the car from a model file. Only the look: the physics (vehicle.ts) know nothing of it. */
+export interface CarDesign {
+  /** The colour of its paint. */
+  paint: number;
+  build(b: CarBuild): void;
+}
+
+/** Puts a new model of a vehicle in the place of the old one, which is disposed. */
+export function takePlace<T extends { readonly root: Group; dispose(): void }>(old: T, next: T): T {
+  next.root.name = old.root.name;
+  next.root.visible = old.root.visible;
+  old.root.parent?.add(next.root);
+  old.root.removeFromParent();
+  old.dispose();
+  return next;
+}
+
 export class CarModel {
   readonly root = new Group();
+  /** The look from a file; undefined: the built-in car. */
+  readonly look: CarDesign | undefined;
   private readonly pivots: Group[] = [];
-  private readonly spins: Group[] = [];
+  /** The wheels, and how often each turns for one turn of the wheel that the physics have. */
+  private readonly spins: { group: Group; rate: number }[] = [];
   /** The rear light. */
-  readonly tail = new TailLight(BRAKE_OFF, BRAKE_ON);
+  tail = new TailLight(BRAKE_OFF, BRAKE_ON);
   private readonly owned: (BufferGeometry | Material)[] = [];
 
-  constructor() {
+  constructor(look?: CarDesign) {
+    this.look = look;
     this.root.name = 'car';
     this.root.rotation.order = 'YXZ';
+    if (look)
+      look.build({
+        body: this.root,
+        wheel: (x, y, z, steers, radius) => this.wheel(x, y, z, steers, CAR.wheelRadius / radius),
+        add: (group, geometry, material) => void group.add(new Mesh(this.geo(geometry), this.mat(material))),
+        tail: (off, braking) => (this.tail = new TailLight(off, braking)).material,
+      });
+    else this.buildCoupe();
+    this.addShadow();
+  }
+
+  /** A wheel: it steers in its outer group and turns in its inner one, which is returned. */
+  private wheel(x: number, y: number, z: number, steers: boolean, rate = 1): Group {
+    const pivot = new Group();
+    pivot.position.set(x, y, z);
+    const spin = new Group();
+    pivot.add(spin);
+    this.root.add(pivot);
+    if (steers) this.pivots.push(pivot);
+    this.spins.push({ group: spin, rate });
+    return spin;
+  }
+
+  private buildCoupe(): void {
     const r = CAR.wheelRadius;
     const paint = this.mat(new MeshPhongMaterial({ name: PAINT, color: MODEL_PAINT.car, specular: 0x8a8a8a, shininess: 70 }));
     const glass = this.mat(new MeshPhongMaterial({ color: GLASS, specular: 0xa8c4d8, shininess: 120 }));
@@ -266,21 +322,18 @@ export class CarModel {
       const arch = new Mesh(archGeo, trim);
       arch.position.set(wx - x * 0.07, r + 0.02, z * AXLE);
       this.root.add(arch);
-      const pivot = new Group();
-      pivot.position.set(wx, r, z * AXLE);
-      const spin = new Group();
+      const spin = this.wheel(wx, r, z * AXLE, z < 0);
       spin.add(new Mesh(tyreGeo, tyre), new Mesh(rimGeo, dark), new Mesh(capGeo, metal));
       for (let k = 0; k < 5; k++) {
         const spoke = new Mesh(spokeGeo, metal);
         spoke.rotation.x = (k / 5) * Math.PI * 2;
         spin.add(spoke);
       }
-      pivot.add(spin);
-      this.root.add(pivot);
-      if (z < 0) this.pivots.push(pivot);
-      this.spins.push(spin);
     }
-    // contact shadow
+  }
+
+  /** The contact shadow. */
+  private addShadow(): void {
     const blob = new Mesh(
       this.geo(new CircleGeometry(1, 24).rotateX(-Math.PI / 2).scale(CAR.width * 0.62, 1, L * 0.56)),
       this.mat(new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
@@ -300,12 +353,17 @@ export class CarModel {
     return m;
   }
 
+  /** A model with another look in this one's place (parent, name, visibility); this one is disposed. */
+  replaceBy(look: CarDesign | undefined): CarModel {
+    return takePlace(this, new CarModel(look));
+  }
+
   /** Moves the model to the vehicle's pose. */
   sync(v: Vehicle): void {
     this.root.position.copy(v.position);
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const p of this.pivots) p.rotation.y = -v.steer;
-    for (const s of this.spins) s.rotation.x = -v.wheelSpin;
+    for (const s of this.spins) s.group.rotation.x = -v.wheelSpin * s.rate;
     this.tail.set({ braking: v.braking });
   }
 

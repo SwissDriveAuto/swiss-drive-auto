@@ -1,0 +1,14 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "marmotta",
+  "kind": "vehicle",
+  "vehicle": "car",
+  "name": "Marmotta",
+  "size": { "width": 1.95, "length": 4.07, "height": 1.52 },
+  "author": "Your Map, Your Rules",
+  "licence": "CC0-1.0",
+  "sources": [],
+  "real": false,
+  "collision": "none"
+}

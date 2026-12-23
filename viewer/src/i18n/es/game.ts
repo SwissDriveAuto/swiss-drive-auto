@@ -60,6 +60,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Vehículo: moto',
   'game.vehicle.chosenKeys.car': 'Vehículo: coche ({keys} para subir)',
   'game.vehicle.chosenKeys.bike': 'Vehículo: moto ({keys} para subir)',
+  'game.vehicle.failed': 'No se puede mostrar el vehículo «{name}»: ves uno integrado',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Los árboles se pueden quitar en los editores de carreras de un paquete de mundo; no hay ninguno cargado.',
