@@ -42,7 +42,7 @@ async function sha256(file: string): Promise<string> {
 }
 
 /** The recorded cut of a block, or undefined. */
-export const cutOf = (manifest: Manifest | undefined, block: string): ManifestEntry | undefined => manifest?.entries.find((e) => e.collection === EXTRACT_COLLECTION && e.item === itemOf(block));
+export const cutOf = (manifest: Pick<Manifest, 'entries'> | undefined, block: string): ManifestEntry | undefined => manifest?.entries.find((e) => e.collection === EXTRACT_COLLECTION && e.item === itemOf(block));
 
 /**
  * Cuts the blocks out of `osm` into the source folder `dir` and records them

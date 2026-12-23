@@ -44,6 +44,8 @@ export interface Job {
   /** Jobs that must finish first without changing this job's hash (order only). */
   after?: string[];
   priority: number;
+  /** What its result says about inputs that do not change the output (so they are not in the key): a result that is used again gets it too. */
+  notes?: Record<string, unknown>;
   /** The job's definition, made when its dependencies are done (from their results). */
   def: (results: (id: string) => JobResult | undefined) => JobDef;
 }
@@ -70,12 +72,29 @@ export async function readState(dir: string): Promise<BuildState> {
  * jobs are merged in, this build's own entries win.
  */
 export async function writeState(dir: string, state: BuildState): Promise<void> {
-  const file = path.join(dir, STATE_FILE);
   const onDisk = await readState(dir);
   for (const [id, s] of Object.entries(onDisk.jobs)) if (!(id in state.jobs)) state.jobs[id] = s;
+  await replaceState(dir, state);
+}
+
+async function replaceState(dir: string, state: BuildState): Promise<void> {
+  const file = path.join(dir, STATE_FILE);
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   await writeFile(tmp, JSON.stringify(state));
   await rename(tmp, file);
+}
+
+/**
+ * Forgets jobs whose output is no longer part of the package, also in the file (`writeState` keeps what it finds there).
+ * Returns the files they had written.
+ */
+export async function dropJobs(dir: string, state: BuildState, drop: (id: string) => boolean): Promise<string[]> {
+  const ids = Object.keys(state.jobs).filter(drop);
+  if (!ids.length) return [];
+  const files = ids.flatMap((id) => state.jobs[id]!.result.files);
+  for (const id of ids) delete state.jobs[id];
+  await replaceState(dir, state);
+  return files;
 }
 
 /** Whether a job must be built: no state, a different hash, or an output file missing. */
@@ -218,6 +237,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
             pending.delete(j.id);
             hashes.set(j.id, hash);
             done.add(j.id);
+            if (j.notes) Object.assign(state.jobs[j.id]!.result, j.notes);
             summary.skipped++;
             kind(j.kind).left--;
             progressed = true;

@@ -27,13 +27,16 @@
  * - **Distance:** the detail fades into its average colour as one pixel
  *   covers more of the wall (derivatives), so nothing shimmers; the far boxes
  *   carry the same average tone.
+ * - **Night:** a part of the windows is lit, the same ones every time, some doors
+ *   have a lamp; with distance the points of light of town-lights.ts take over.
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, WINDOW_AVERAGE, WINDOW_SHARE, type Rgb } from '../../tools/map/facade-style.ts';
+import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
+import { TOWN_LIGHTS_GLSL, WINDOW_LIGHT_GLSL } from './town-lights.ts';
 
 /** Side of the detail texture, px, and the wall it covers, m. */
 const TEX_SIZE = 256;
@@ -116,6 +119,10 @@ uniform sampler2D vtFacadeTex;
 ${PALETTES}
 ${COMMON}
 ${SKY_MIRROR_GLSL}
+${WINDOW_LIGHT_GLSL}
+${TOWN_LIGHTS_GLSL}
+// the share of a pixel w wide that [a, b] covers
+float vtCover(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0); }
 // the top edge of the facade at u: eaves at both ends rising to the ridge
 float vtTop(float u, float L, float E, float Ur, float R) {
   return u <= Ur ? E + (R - E) * (Ur > 0.001 ? u / Ur : 1.0) : E + (R - E) * (L - Ur > 0.001 ? (L - u) / (L - Ur) : 1.0);
@@ -125,10 +132,14 @@ float vtTop(float u, float L, float E, float Ur, float R) {
 /**
  * The wall: material, windows, doors, plinth and eave band into
  * `diffuseColor`; `vtGlass` is how much of the fragment is glass (for the
- * reflection added after the lighting).
+ * reflection added after the lighting), `vtRoom` the light of the rooms by night.
  */
 const WALL_FRAGMENT_BODY = `
   float vtGlass = 0.0;
+  vec3 vtRoom = vec3(0.0);
+  // metres per pixel, and whether the building has windows
+  float vtPw = 0.0;
+  float vtHomes = 0.0;
   {
     float u = vtFa.x;
     float v = vtFa.y;
@@ -152,6 +163,9 @@ const WALL_FRAGMENT_BODY = `
     vec4 tex = texture2D(vtFacadeTex, vec2(u, v) * ${f(1 / TEX_METRES)});
     float foot = mix(0.8, 1.0, clamp(v / max(R, 3.0), 0.0, 1.0));
     float rnd = vtHash(vec2(seed, 3.1));
+    // by night: the share of its windows this house lights
+    float home = vtWindowLight.r > 0.0 ? vtHomeLight(mat, seed) : 0.0;
+    vec3 room = vec3(0.0);
     // how far a point moves along and up the wall per metre of depth behind it, seen from the eye and from the sun:
     // openings are drawn as recesses with their own reveals and shadows
     vec2 eyeK = vec2(0.0);
@@ -224,35 +238,35 @@ const WALL_FRAGMENT_BODY = `
     vec3 wall = base * grain;
 
     // ---- windows: per style width, height, bay, sill, shutters, doors
-    float ww = 0.0; float wh = 0.0; float bay = 3.0; float sill = 0.9;
+    float ww = 0.0; float wh = 0.0; float bay = 3.0; float sill = ${f(WINDOW_SIZES.plaster.sill)};
     bool shutters = false; bool band = false;
     float skip = 0.0; float doorP = 0.55; float dw = 1.1; float dh = 2.15;
     vec3 frame = vec3(0.82);
     float h1 = vtHash(vec2(seed, 1.7));
     float h2 = vtHash(vec2(seed, 2.9));
     if (mat == 0) {
-      ww = 1.0 + 0.3 * h1; wh = 1.35 + 0.2 * h2;
+      ww = ${f(WINDOW_SIZES.plaster.width)} + 0.3 * h1; wh = ${f(WINDOW_SIZES.plaster.height)} + 0.2 * h2;
       shutters = h1 + h2 > 0.7;
       bay = shutters ? 2.0 * ww + 0.7 + 0.5 * rnd : ww + 1.3 + 0.7 * rnd;
     } else if (mat == 1) {
-      ww = 0.6 + 0.2 * h1; wh = 0.8 + 0.25 * h2; bay = 2.8 + 1.2 * rnd; sill = 1.0;
+      ww = ${f(WINDOW_SIZES.stone.width)} + 0.2 * h1; wh = ${f(WINDOW_SIZES.stone.height)} + 0.25 * h2; bay = 2.8 + 1.2 * rnd; sill = ${f(WINDOW_SIZES.stone.sill)};
       shutters = h2 > 0.5; skip = 0.3; dw = 0.9; dh = 1.95;
       frame = vec3(0.30, 0.22, 0.15);
     } else if (mat == 2) {
       if (pick == 0) { doorP = 0.8; dw = 2.4; dh = 2.6; }
-      else { ww = 0.8; wh = 0.95; bay = 2.4 + 0.6 * rnd; sill = 1.0; shutters = h1 > 0.3; skip = 0.15; }
+      else { ww = ${f(WINDOW_SIZES.wood.width)}; wh = ${f(WINDOW_SIZES.wood.height)}; bay = 2.4 + 0.6 * rnd; sill = ${f(WINDOW_SIZES.wood.sill)}; shutters = h1 > 0.3; skip = 0.15; }
       frame = vec3(0.80, 0.78, 0.72);
     } else if (mat == 3) {
-      band = true; ww = 1.4; wh = 1.3; bay = 1.5; doorP = 0.0;
+      band = true; ww = ${f(WINDOW_SIZES.hall.width)}; wh = ${f(WINDOW_SIZES.hall.height)}; bay = 1.5; doorP = 0.0;
       frame = vec3(0.35, 0.36, 0.37);
     } else if (mat == 4) {
-      ww = 1.6 + 0.8 * h1; wh = 1.7 + 0.4 * h2; sill = 0.5; bay = ww + 0.8 + 0.6 * rnd;
+      ww = ${f(WINDOW_SIZES.modern.width)} + 0.8 * h1; wh = ${f(WINDOW_SIZES.modern.height)} + 0.4 * h2; sill = ${f(WINDOW_SIZES.modern.sill)}; bay = ww + 0.8 + 0.6 * rnd;
       frame = vec3(0.16, 0.16, 0.17);
     } else if (mat == 6) {
-      ww = 1.45 + 0.25 * h1; wh = 1.4; bay = ww + 1.35 + 0.5 * rnd; doorP = 0.8; dw = 1.5;
+      ww = ${f(WINDOW_SIZES.block.width)} + 0.25 * h1; wh = ${f(WINDOW_SIZES.block.height)}; sill = ${f(WINDOW_SIZES.block.sill)}; bay = ww + 1.35 + 0.5 * rnd; doorP = 0.8; dw = 1.5;
       frame = vec3(0.80, 0.81, 0.82);
     } else if (mat == 7) {
-      ww = 0.95 + 0.25 * h1; wh = E > 5.5 ? 1.75 + 0.2 * h2 : 1.4; bay = ww + 1.15 + 0.7 * rnd; sill = E > 5.5 ? 0.75 : 0.85;
+      ww = ${f(WINDOW_SIZES.town.width)} + 0.25 * h1; wh = E > ${f(TOWN_TALL)} ? ${f(WINDOW_SIZES.townTall.height)} + 0.2 * h2 : ${f(WINDOW_SIZES.town.height)}; bay = ww + 1.15 + 0.7 * rnd; sill = E > ${f(TOWN_TALL)} ? ${f(WINDOW_SIZES.townTall.sill)} : ${f(WINDOW_SIZES.town.sill)};
       doorP = 0.8; dw = E > 5.5 ? 1.5 : 1.0; dh = E > 5.5 ? 2.5 : 2.1;
       frame = mix(vec3(0.82), vec3(0.28, 0.19, 0.12), step(0.7, h2));
     } else {
@@ -265,25 +279,25 @@ const WALL_FRAGMENT_BODY = `
     float h0 = storey + ${f(STOREY_EXTRA)};
     float k = v < ${f(FLOOR0)} + h0 ? 0.0 : floor((v - ${f(FLOOR0)} - h0) / storey) + 1.0;
     float floorY = k < 0.5 ? ${f(FLOOR0)} : ${f(FLOOR0)} + h0 + (k - 1.0) * storey;
-    float wb = floorY + sill + (k < 0.5 ? 0.15 : 0.0);
+    float wb = floorY + sill + (k < 0.5 ? ${f(GROUND_SILL)} : 0.0);
     if (band) {
       // halls: one band of windows under the eaves
-      wb = E - 1.1 - wh;
+      wb = E - ${f(WINDOW_SIZES.hall.below)} - wh;
       k = 0.0;
     }
     float wt = wb + wh;
     float side = shutters ? ww : ww * 0.5;
-    float margin = max(0.5, side + 0.3);
+    float margin = max(${f(WINDOW_MARGIN.least)}, side + ${f(WINDOW_MARGIN.beyond)});
     float n = ww > 0.0 && L - 2.0 * margin >= ww ? floor((L - 2.0 * margin - ww) / bay) + 1.0 : 0.0;
     float c0 = 0.5 * L - 0.5 * (n - 1.0) * bay;
     float j = floor((u - c0) / bay + 0.5);
     float cu = c0 + j * bay;
     float x = u - cu;
     // town houses of two storeys and more: shops or a rusticated ground floor
-    bool shop = mat == 7 && E > 5.5 && k < 0.5 && h1 > 0.45;
+    bool shop = mat == 7 && E > ${f(TOWN_TALL)} && k < 0.5 && h1 > 0.45;
     if (shop) {
-      ww = bay - 0.55; wh = 2.1;
-      wb = floorY + 0.45; wt = wb + wh;
+      ww = bay - 0.55; wh = ${f(WINDOW_SIZES.shop.height)};
+      wb = floorY + ${f(WINDOW_SIZES.shop.sill)}; wt = wb + wh;
       side = ww * 0.5;
       frame = vec3(0.17, 0.16, 0.15);
     }
@@ -292,7 +306,7 @@ const WALL_FRAGMENT_BODY = `
     float gAt0 = g + slope * (cu - side - u);
     float gAt1 = g + slope * (cu + side - u);
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
-    bool win = n > 0.5 && j >= 0.0 && j < n && wt + 0.3 <= topAt && wb >= max(gAt0, gAt1) + 0.3 && (band ? E > 4.5 : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= max(gAt0, gAt1) + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
 
     // a door on the ground: one per facade (halls: gates on their own grid)
     float dbay = 9.0;
@@ -413,6 +427,19 @@ const WALL_FRAGMENT_BODY = `
         }
         col = mix(col, shutterCol * finish, leaf);
       }
+      if (home > 0.0 && !(shutters && state < 0.22)) {
+        // each window by its place in the wall; halls light several bays in one
+        float h = vtHash(band ? vec2(floor(j / 5.0) * 3.7 + fkey, 1.0) : vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
+        if (h < (shop ? 0.85 : home)) {
+          // the lamp hangs from the ceiling; curtains and blinds screen it
+          float look = 0.6 + 0.4 * clamp(yi / wh, 0.0, 1.0);
+          if (!band && !shop) look *= 1.0 - 0.45 * smoothstep(0.18, 0.42, abs(xi) / ww + 0.03 * sin(xi * 60.0 + h * 90.0));
+          look *= 1.0 - 0.45 * blind;
+          // from afar the share of the pixel that is window
+          float seen = 0.85 * vtCover(x, -0.5 * ww, 0.5 * ww, pw) * vtCover(y, 0.0, wh, pw);
+          room = vtRoomColour(fract(h * 17.3)) * (look * mix(seen, inGlass * inWin, smoothstep(0.35, 0.12, pw)));
+        }
+      }
     }
     if (loggia) {
       // half of them are glazed in, the others open with a shaded back wall
@@ -421,11 +448,14 @@ const WALL_FRAGMENT_BODY = `
       float inside = vtBox(x, -half0, half0, pw);
       float upper = inside * vtBox(y, 1.0, storey - 0.22, pw);
       bool glazed = vtHash(vec2(j * 2.3 + fkey, k * 3.7)) > 0.5;
+      float lamp = vtHash(vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
+      vec3 roomLight = lamp < home ? vtRoomColour(fract(lamp * 17.3)) : vec3(0.0);
       if (glazed) {
         float bars = max(vtBox(abs(fract(x / 0.75 + 0.5) - 0.5) * 0.75, -1.0, 0.035, pw), vtBox(abs(y - storey + 0.75), -1.0, 0.03, pw));
         float curtain = 0.35 * step(0.6, vtHash(vec2(floor(x / 0.75 + 0.5) + j, k)));
         col = mix(col, mix(mix(vec3(0.05, 0.06, 0.065), vec3(0.45, 0.43, 0.38), curtain), vec3(0.78), bars), upper);
         glass = mix(glass, (1.0 - bars) * (1.0 - curtain), upper);
+        room = mix(room, roomLight * ((1.0 - bars) * (0.65 - 0.6 * curtain)), upper);
       } else {
         // a room of air 1.1 m deep: the ray from the eye meets its back wall, a side, the ceiling or the floor
         float far0 = 1.1;
@@ -453,12 +483,15 @@ const WALL_FRAGMENT_BODY = `
         air *= 1.0 + 0.75 * lit;
         col = mix(col, air, upper);
         glass = mix(glass, pane * 0.6, upper);
+        // (it shines through the balcony door onto the loggia's own walls)
+        room = mix(room, roomLight * mix(air * 0.7, vec3(0.85), pane), upper);
       }
       float parapet = inside * vtBox(y, 0.0, 1.0, pw);
       vec3 pc = base * mix(vec3(1.06), vec3(0.8), step(0.6, h2)) * (0.94 + 0.1 * tex.g);
       pc *= 1.0 - 0.25 * vtBox(y, 0.93, 1.0, pw);
       col = mix(col, pc, parapet);
       glass *= 1.0 - parapet;
+      room *= 1.0 - parapet;
       col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pw);
     }
     if (hasDoor) {
@@ -490,6 +523,14 @@ const WALL_FRAGMENT_BODY = `
       glass = mix(glass, dglass, inLeaf);
       opening = max(opening, inDoor);
       col = mix(col, leaf, inLeaf);
+      float porch = vtHash(vec2(fkey, 12.7));
+      if (home > 0.0 && mat != 3) {
+        // the hall behind the glass, and at every other door a lamp above it that lights the wall
+        room = mix(room, vtRoomColour(0.4) * 0.5, dglass * inLeaf);
+        vec2 at = vec2(u - dc, v - dTop - 0.25);
+        float r2 = dot(at, at);
+        if (porch < 0.55) room += vtRoomColour(porch) * detail * (col * 0.9 * exp(-0.9 * r2) + 1.1 * smoothstep(0.013, 0.005, r2));
+      }
     }
     // plinth along the ground; stone and wood houses stand on a stone base
     float plinthH = mat == 1 ? 0.0 : mat == 2 || mat == 5 ? 0.5 : mat == 3 ? 0.3 : 0.45;
@@ -535,11 +576,19 @@ const WALL_FRAGMENT_BODY = `
     vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? VT_SHARE[mat] : 0.0);
     diffuseColor.rgb = mix(far, col, detail);
     vtGlass = glass * detail;
+    vtRoom = room;
+    vtPw = pw;
+    vtHomes = mat == 5 ? 0.0 : 1.0;
   }
 `;
 
-/** After the lighting: the sky mirrored in the glass (Fresnel), not on low. */
+/** After the lighting: the lit rooms, and the sky mirrored in the glass (Fresnel), not on low. */
 const WALL_REFLECTION = `
+  if (vtWindowLight.r > 0.0) {
+    vec3 n = (vec4(normal, 0.0) * viewMatrix).xyz;
+    vec3 afar = vtHomes * vtTownLights(n, vtTownPlace(vtWorldPos, n), max(vtPw, 0.4));
+    totalEmissiveRadiance += mix(vtRoom, afar, smoothstep(0.55, 1.2, vtPw));
+  }
 #ifndef VT_FACADE_LOW
   if (vtGlass > 0.0) {
     vec3 vdir = normalize(vViewPosition);

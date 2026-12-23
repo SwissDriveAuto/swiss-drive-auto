@@ -96,6 +96,8 @@ varying vec2 vtXZ;
 // the tunnels' lamps at night (lighting.ts), and whether this is a road in a tunnel
 uniform vec3 vtTunnelLight;
 float vtInTunnel = 0.0;
+// no light from the street above comes in (headlights.ts)
+#define VT_OPEN (1.0 - vtInTunnel)
 // coverage of the band [a, b] by the pixel's footprint around x (box filter: no shimmer at a distance)
 float vtBand(float x, float a, float b) {
   float w = max(fwidth(x), 1e-4);

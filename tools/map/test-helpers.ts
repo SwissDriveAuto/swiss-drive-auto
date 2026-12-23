@@ -223,18 +223,20 @@ export interface RoadFeature {
   verkehrsbedeutung?: string;
   /** The `name` column (default: a fictional street name). */
   name?: string;
+  /** Default `{ROAD <number of the row>}`. */
+  uuid?: string;
   points: [number, number, number][];
 }
 
 /** A minimal swissTLM3D-like GeoPackage: the road table with its R-tree index (no gpkg_* metadata tables, which the reader does not need). */
 export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): void {
   const db = new DatabaseSync(file);
-  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, name TEXT);
+  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, name TEXT, uuid TEXT);
     CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy);`);
-  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, name, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
-  for (const f of features) {
-    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.name ?? 'Fictional Street');
+  for (const [i, f] of features.entries()) {
+    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.name ?? 'Fictional Street', f.uuid ?? `{ROAD ${i + 1}}`);
     const es = f.points.map((p) => p[0]);
     const ns = f.points.map((p) => p[1]);
     index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
