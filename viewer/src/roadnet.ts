@@ -33,6 +33,8 @@ export interface Segment {
   half: number;
   /** Half the width of its class, m, where the drawn width was measured: what kind of street it is. */
   classHalf?: number;
+  /** The class of its line (`RoadCentreline.kind`). */
+  kind?: string;
   surface: RoadSurface;
   carried: boolean;
   line: number;
@@ -188,6 +190,8 @@ export class RoadNetwork {
   private readonly tiles = new Map<string, TileParts>();
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
+  /** Counts the files added and removed: who keeps what the network said looks again when it changed. */
+  changes = 0;
   private profiled = 0;
   /** Segments of low tunnels with a flat roof. */
   private boxes = 0;
@@ -227,6 +231,7 @@ export class RoadNetwork {
   /** Adds the lines and junction patches of one road file under `id` (replacing what was there under that id). */
   addTile(id: string, file: { lines: readonly RoadCentreline[]; junctions?: readonly RoadJunction[] }): void {
     if (this.tiles.has(id)) this.removeTile(id);
+    this.changes++;
     const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
     const parts: TileParts = { bounds, bridges: [], segments: [], lines: [], junctions: [], passages: [] };
     this.tiles.set(id, parts);
@@ -299,6 +304,7 @@ export class RoadNetwork {
           bz: p[i + 2]!,
           half: l.width / 2,
           ...(l.classWidth !== undefined ? { classHalf: l.classWidth / 2 } : {}),
+          kind: l.kind,
           surface: l.surface,
           carried: l.carried,
           line,
@@ -378,6 +384,7 @@ export class RoadNetwork {
   removeTile(id: string): void {
     const parts = this.tiles.get(id);
     if (!parts) return;
+    this.changes++;
     this.tiles.delete(id);
     this.invalidateBridges(parts.bounds);
     for (const { segment, cells } of parts.passages)
