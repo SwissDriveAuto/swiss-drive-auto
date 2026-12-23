@@ -36,6 +36,7 @@ export interface Draped {
 
 /** The part of a convex ring where a·x + b·z ≤ c. */
 export function cutRing(ring: readonly Point[], a: number, b: number, c: number): readonly Point[] {
+  if (!ring.length) return ring;
   let out: Point[] | undefined;
   let [p, sp] = [ring[0]!, a * ring[0]![0] + b * ring[0]![1] - c];
   for (let i = 0; i < ring.length; i++) {
