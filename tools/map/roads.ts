@@ -160,6 +160,8 @@ export interface RoadAttributes {
   kreisel?: string | null;
   /** Durchgangsstrasse, Verbindungsstrasse, Hochleistungsstrasse, or unknown. */
   verkehrsbedeutung?: string | null;
+  /** The one width of the roundabout that the line is a piece of, where that is not the piece's own (road-rows.ts). */
+  ring_width?: number;
   /** The object's name (a tunnel's, e.g.); read only where tunnels are built. */
   name?: string | null;
 }
@@ -224,7 +226,8 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
   if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
-  // (a ring is one road with one width)
+  // (a ring is one road with one width, and its line was moved by half of it)
+  if (a.ring_width && a.ring_width !== line.width) Object.assign(line, { width: a.ring_width, classWidth: width });
   const mapped = a.uuid && surface === 'paved' && a.kreisel !== 'Wahr' ? opts.lanes?.get(a.uuid) : undefined;
   if (mapped) {
     const wide = measured ? undefined : laneWidth(a.objektart, width, mapped, carriageway);
