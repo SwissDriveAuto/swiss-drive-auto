@@ -81,7 +81,7 @@ export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } 
     // a junction patch ends the road before the node
     const first = net.lines[chain[0]!.line]!.trim[chain[0]!.forward ? 0 : 1];
     const end = last.from + last.length - net.lines[last.line]!.trim[last.forward ? 1 : 0];
-    const curves: { from: number; length: number; by: number }[] = [];
+    const curves: { at: number; from: number; length: number; by: number }[] = [];
     changes.forEach((c, k) => {
       const i = chain.indexOf(c.after);
       let back = c.before.fixed ? c.at : Math.max(first, k ? (changes[k - 1]!.at + c.at) / 2 : first);
@@ -95,14 +95,14 @@ export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } 
       if (left + right < 1) out.steps++;
       else {
         out.tapers++;
-        curves.push({ from: c.at - left, length: left + right, by: c.by });
+        curves.push({ at: c.at, from: c.at - left, length: left + right, by: c.by });
       }
     });
     for (const p of chain) {
       const own = curves.filter((c) => c.from < p.from + p.length && c.from + c.length > p.from);
       if (!own.length) continue;
       // each change against the step that it replaces, at the node
-      const at = (s: number): number => own.reduce((sum, c) => sum + c.by * (smoothstep((p.from + s - c.from) / c.length) - Number(changes.find((x) => x.at >= c.from && x.at <= c.from + c.length && x.by === c.by)!.at <= p.from)), 0);
+      const at = (s: number): number => own.reduce((sum, c) => sum + c.by * (smoothstep((p.from + s - c.from) / c.length) - Number(c.at <= p.from)), 0);
       const n = Math.max(1, Math.ceil(p.length / STEP));
       const knots: Widening = Array.from({ length: n + 1 }, (_, i) => [(p.length * i) / n, at((p.length * i) / n)]);
       net.lines[p.line]!.widening = p.forward ? knots : knots.map(([s, by]): [number, number] => [p.length - s, by]).reverse();

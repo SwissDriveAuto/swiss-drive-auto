@@ -131,6 +131,15 @@ describe('where the lanes change', () => {
     assert.ok(Math.abs(wideningAt(after, after.length)) < 1e-9);
   });
 
+  it('beside a bridge at any place along the road (its node can lie a rounding error before the change)', () => {
+    for (let k = 0; k < 40; k++) {
+      const [a, b] = [-700.1 + k * 7.31, 13.37 + k * 0.113];
+      const net = build([line(classed(MOTORWAY, one(2)), a, b), { ...line(classed(MOTORWAY, one(2)), b, b + 97.3), carried: true }, line(classed(MOTORWAY, one(3)), b + 97.3, 900)]);
+      const after = net.lines.find((l) => !l.carried && l.lanes![0] === 3)!;
+      assert.ok(Math.abs(wideningAt(after, 0) + 1.75) < 0.01 && Math.abs(wideningAt(after, after.length)) < 1e-9);
+    }
+  });
+
   it('without lanes nothing is widened, and the mesh is the same byte for byte', () => {
     const lines = () => [line(classed(MOTORWAY), -800, 0), line(classed({ ...MOTORWAY, objektart: 'Autostrasse' }), 0, 800)];
     const net = build(lines());
