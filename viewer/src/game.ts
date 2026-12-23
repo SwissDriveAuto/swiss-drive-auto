@@ -97,7 +97,7 @@ import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { Pose } from './race-model.ts';
 import type { Level } from './roadnet.ts';
-import type { UserStore } from './user-store.ts';
+import { getListed, type UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
@@ -1422,7 +1422,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Where the player put this package's house, if they did (undefined also when it cannot be read: a note says so). */
   async function readHousePlace(m: Manifest): Promise<HousePlace | undefined> {
     try {
-      const doc = await userStore?.get('houses', houseId(m));
+      const doc = userStore && (await getListed(userStore, 'houses', houseId(m)));
       return doc === undefined ? undefined : checkHousePlace(doc);
     } catch (err) {
       console.error('[house] the saved place could not be read; the house stands at its own', err);

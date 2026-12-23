@@ -4,12 +4,12 @@
  */
 import { mapDocId, Revisions } from './map-doc.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
-import type { UserStore } from './user-store.ts';
+import { getListed, type UserStore } from './user-store.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 
 /** Where a host keeps the placed objects (`GameOptions.placedObjects`): a user store, or only its `get` to show them without editing. */
 export interface PlacedObjectsStore {
-  store: Pick<UserStore, 'get'> & Partial<Pick<UserStore, 'put'>>;
+  store: Pick<UserStore, 'get'> & Partial<Pick<UserStore, 'put' | 'list'>>;
 }
 
 /** `failed`: the last save did not work and is tried again (`retry`). `conflict`: another tab saved meanwhile. `unreadable`: nothing is shown or written. */
@@ -57,7 +57,7 @@ export class ObjectLayer {
   }
 
   private async read(): Promise<ObjectsDoc | undefined> {
-    const doc = await this.store.get('objects', this.id);
+    const doc = await getListed(this.store, 'objects', this.id);
     if (doc === undefined) return undefined;
     const checked = checkObjects(doc);
     if (checked.id !== this.id) throw new Error(`the objects of ${checked.id}, not of ${this.id}`);

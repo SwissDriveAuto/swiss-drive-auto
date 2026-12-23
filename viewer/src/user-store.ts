@@ -58,6 +58,12 @@ export interface UserStore {
   remove(collection: Collection, id: string): Promise<void>;
 }
 
+/** `get`, asking only for a document that the list names (a store without `list` is just asked): asking for one that is not there is a failed request in the browser's console. */
+export async function getListed<T = unknown>(store: Pick<UserStore, 'get'> & Partial<Pick<UserStore, 'list'>>, collection: Collection, id: string): Promise<T | undefined> {
+  if (store.list && !(await store.list(collection)).some((e) => e.id === id)) return undefined;
+  return store.get<T>(collection, id);
+}
+
 /**
  * Checks a document before it is written or after it is read: id, collection,
  * size and schema. Returns the JSON text of the checked document, which

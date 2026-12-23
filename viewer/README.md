@@ -531,10 +531,11 @@ npm run test:browser -- -g "teleport"          # the tests with "teleport" in th
 On a new Linux computer the browser may need libraries of the system: `npx playwright install-deps chromium`.
 
 - **The map** is made by the code (`viewer/browser-tests/make-map.ts`) with the real map build: 2 × 2 km, nothing real, with a ring road, a street with houses, a bridge, a tunnel, a forest and a lake. No download, and nothing under `data/` is read or written. The map, the built viewer and the user folders are in a temporary folder that goes away at the end.
-- **At the same time:** half of the processors, at most four tests; each worker has its own server and its own user folder, empty at the start of each test. `BROWSER_TEST_WORKERS=2` sets the number, `BROWSER_TEST_PORT` the first port (5400).
+- **At the same time:** half of the processors, at most four tests; each worker has its own server and its own user folder, empty at the start of each test. `BROWSER_TEST_WORKERS=2` sets the number, `BROWSER_TEST_PORT` the first port; without it, each run takes free ports, so runs in different checkouts do not meet.
+- **One run in a checkout:** a second `npm run test:browser` stops at once with a message, because it would empty the `results` folder of the first. Run it in another checkout (git worktree), or wait.
 - **Graphics:** the graphics card, or software drawing on a Linux computer without one. `BROWSER_TEST_GPU=0` always draws in software; that is much slower.
 - **When a test fails**, the message says what did not happen. The picture of the moment and a trace are in `viewer/browser-tests/results/`; the output has the command that opens the trace. An error in the console, an error that nobody caught and a failed request fail a test too.
-- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
+- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.addRace` and `game.addResults` (saved data before the start), `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
 
 ## How it works
 
