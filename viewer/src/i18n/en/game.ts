@@ -9,6 +9,7 @@ export const game = {
   'game.help.loading': 'Loading…',
   'game.help.look': 'Hold a mouse button and drag to look around.',
   'game.help.vr': 'VR: left stick moves, right stick snap-turns. Left <kbd>X</kbd> roof, <kbd>Y</kbd> next level; right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.',
+  'game.help.vrNoHouse': 'VR: left stick moves, right stick snap-turns. Right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.',
   'game.help.pad': '<strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Hold <kbd>Menu</kbd> for the settings.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -99,6 +100,7 @@ export const game = {
   'game.fly.off': 'Fly off: walking',
   'game.fly.speed': 'Flying speed {kmh} km/h (with the run key up to {max} km/h)',
   'game.hint.flying': 'Flying: {fly} to land and walk, {first}…{last} to enter the house',
+  'game.hint.flyingNoHouse': 'Flying: {fly} to land and walk',
   'game.hint.onFoot': 'On foot: walking ({fly} to fly, {drive} to drive again)',
   'game.crouch.on': 'Crouching',
   'game.crouch.off': 'Standing',

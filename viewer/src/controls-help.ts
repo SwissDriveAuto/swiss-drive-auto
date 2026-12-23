@@ -61,6 +61,12 @@ export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<st
   return rows;
 }
 
+/** What only a house has a use for: the help lists none of it without one. */
+export const HOUSE_ACTIONS: readonly ActionId[] = [...SPECS.filter((a) => a.helpRow === 'levels').map((a) => a.id as ActionId), 'stairs', 'roof', 'colours'];
+
+/** The actions the help leaves out: those of features the game runs without and, without a house, the house's. */
+export const helpHidden = (hidden: Iterable<ActionId>, house: boolean): ActionId[] => [...hidden, ...(house ? [] : HOUSE_ACTIONS)];
+
 export interface PadRow {
   input: string;
   foot: string[];

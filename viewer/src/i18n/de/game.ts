@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Wird geladen…',
   'game.help.look': 'Halte eine Maustaste gedrückt und ziehe, um dich umzusehen.',
   'game.help.vr': 'VR: Linker Stick bewegt, rechter Stick dreht in Schritten. Links <kbd>X</kbd> Dach, <kbd>Y</kbd> nächstes Stockwerk; rechts <kbd>A</kbd> 30-s-Messung, <kbd>B</kbd> Overlay.',
+  'game.help.vrNoHouse': 'VR: Linker Stick bewegt, rechter Stick dreht in Schritten. Rechts <kbd>A</kbd> 30-s-Messung, <kbd>B</kbd> Overlay.',
   'game.help.pad': '<strong>Gamepad</strong> (Xbox-Bezeichnungen; PlayStation: <kbd>A</kbd> = Kreuz, <kbd>B</kbd> = Kreis, <kbd>X</kbd> = Quadrat, <kbd>Y</kbd> = Dreieck, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Halte <kbd>Menu</kbd> gedrückt für die Einstellungen.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Fliegen aus: Du gehst',
   'game.fly.speed': 'Fluggeschwindigkeit {kmh} km/h (mit der Sprinttaste bis {max} km/h)',
   'game.hint.flying': 'Fliegen: {fly} zum Landen und Gehen, {first}…{last} zum Betreten des Hauses',
+  'game.hint.flyingNoHouse': 'Fliegen: {fly} zum Landen und Gehen',
   'game.hint.onFoot': 'Zu Fuss: Du gehst ({fly} zum Fliegen, {drive} zum Weiterfahren)',
   'game.crouch.on': 'Geduckt',
   'game.crouch.off': 'Aufrecht',

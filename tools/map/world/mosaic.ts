@@ -46,7 +46,10 @@ export function bestLevelRes(gsd: number, wanted: number, maxLevels = 8): number
   return gsd * 2 ** k;
 }
 
-/** Per cell, the tile to read: the one whose best level is the coarsest that is fine enough, else the finest tile. */
+/**
+ * Per cell, the tile to read: the one whose best level is the coarsest that is fine enough, else the finest tile.
+ * When two give the same level, the one with the coarser full resolution: it needs less reduction.
+ */
 export function chooseCellTile(candidates: readonly RasterTile[], wanted: number): RasterTile | undefined {
   let best: RasterTile | undefined;
   let bestRes = 0;
@@ -54,7 +57,7 @@ export function chooseCellTile(candidates: readonly RasterTile[], wanted: number
     const r = bestLevelRes(t.gsd, wanted);
     const fine = r <= wanted * 1.001;
     const bestFine = best !== undefined && bestRes <= wanted * 1.001;
-    if (!best || (fine && (!bestFine || r > bestRes)) || (!fine && !bestFine && r < bestRes)) {
+    if (!best || (fine && (!bestFine || r > bestRes || (r === bestRes && t.gsd > best.gsd))) || (!fine && !bestFine && r < bestRes)) {
       best = t;
       bestRes = r;
     }

@@ -128,6 +128,7 @@ function madeUpStats(id: string): RaceStats {
 const store = new MemoryUserStore();
 const handle = await startGame({
   container: document.getElementById('game')!,
+  gameName: 'Example Drive',
   source: new PackageSource('./map/'),
   userStore: store,
   // settings last for the visit only; no imagery and no removals, as a hosted game might run

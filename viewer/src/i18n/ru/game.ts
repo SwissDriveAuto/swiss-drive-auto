@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Загрузка…',
   'game.help.look': 'Чтобы осмотреться, удерживай кнопку мыши и веди мышью.',
   'game.help.vr': 'VR: левый стик — движение, правый — поворот рывками. Слева <kbd>X</kbd> — крыша, <kbd>Y</kbd> — следующий этаж; справа <kbd>A</kbd> — замер на 30 s, <kbd>B</kbd> — оверлей.',
+  'game.help.vrNoHouse': 'VR: левый стик — движение, правый — поворот рывками. Справа <kbd>A</kbd> — замер на 30 s, <kbd>B</kbd> — оверлей.',
   'game.help.pad': '<strong>Геймпад</strong> (названия Xbox; PlayStation: <kbd>A</kbd> = Крест, <kbd>B</kbd> = Круг, <kbd>X</kbd> = Квадрат, <kbd>Y</kbd> = Треугольник, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Удерживай <kbd>Menu</kbd>, чтобы открыть настройки.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -103,6 +104,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Полёт выкл.: идёшь пешком',
   'game.fly.speed': 'Скорость полёта {kmh} km/h (с клавишей бега до {max} km/h)',
   'game.hint.flying': 'Полёт: {fly} — приземлиться и идти пешком, {first}…{last} — войти в дом',
+  'game.hint.flyingNoHouse': 'Полёт: {fly} — приземлиться и идти пешком',
   'game.hint.onFoot': 'Пешком ({fly} — летать, {drive} — снова за руль)',
   'game.crouch.on': 'Присед',
   'game.crouch.off': 'Стоя',

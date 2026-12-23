@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Yükleniyor…',
   'game.help.look': 'Etrafa bakmak için bir fare tuşunu basılı tut ve sürükle.',
   'game.help.vr': 'VR: sol çubuk hareket ettirir, sağ çubuk adım adım döndürür. Sol <kbd>X</kbd> çatı, <kbd>Y</kbd> sonraki kat; sağ <kbd>A</kbd> 30 s ölçüm, <kbd>B</kbd> katman.',
+  'game.help.vrNoHouse': 'VR: sol çubuk hareket ettirir, sağ çubuk adım adım döndürür. Sağ <kbd>A</kbd> 30 s ölçüm, <kbd>B</kbd> katman.',
   'game.help.pad': '<strong>Oyun kumandası</strong> (Xbox adları; PlayStation: <kbd>A</kbd> = Çarpı, <kbd>B</kbd> = Daire, <kbd>X</kbd> = Kare, <kbd>Y</kbd> = Üçgen, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ayarlar için <kbd>Menu</kbd> düğmesini basılı tut.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Uçuş kapalı: yürüyorsun',
   'game.fly.speed': 'Uçuş hızı {kmh} km/h (koşma tuşuyla en fazla {max} km/h)',
   'game.hint.flying': 'Uçuyorsun: inip yürümek için {fly}, eve girmek için {first}…{last}',
+  'game.hint.flyingNoHouse': 'Uçuyorsun: inip yürümek için {fly}',
   'game.hint.onFoot': 'Yaya: yürüyorsun (uçmak için {fly}, yeniden sürmek için {drive})',
   'game.crouch.on': 'Çömeliyorsun',
   'game.crouch.off': 'Ayaktasın',

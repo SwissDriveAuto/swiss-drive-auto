@@ -144,6 +144,23 @@ function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
 }
 
 /**
+ * The terrain files overlapping `rect`, as one string. A cell with files of two
+ * resolutions once gave the heights of the first in the list: the mark at the
+ * end builds those again (`chooseCellTile`), and leaves all other keys as they were.
+ */
+export function terrainKey(tiles: readonly RasterTile[], rect: Rect): string {
+  const gsds = new Map<string, number>();
+  let mixed = false;
+  for (const t of tiles) {
+    if (!rectsOverlap(t.rect, rect)) continue;
+    const cell = `${t.rect.minE},${t.rect.minN}`;
+    if ((gsds.get(cell) ?? t.gsd) !== t.gsd) mixed = true;
+    gsds.set(cell, t.gsd);
+  }
+  return `${rasterKey(tiles, rect)}${mixed ? ':coarser' : ''}`;
+}
+
+/**
  * The height files the road heights of the cells in `rect` come from, as one
  * string. With coarse open data among them each cell is read with a margin
  * (`roadHeights`), so the files beside it count too, and the mark at the end
@@ -152,10 +169,10 @@ function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
  */
 export function roadHeightsKey(tiles: readonly RasterTile[], rect: Rect): string {
   const margin = tiles.reduce((m, t) => (t.gsd > 2 || t.entry.open ? Math.max(m, t.gsd) : m), 0);
-  if (!margin) return rasterKey(tiles, rect);
+  if (!margin) return terrainKey(tiles, rect);
   // the cells are read whole
   const cells = { minE: Math.floor(rect.minE / 1000) * 1000, minN: Math.floor(rect.minN / 1000) * 1000, maxE: Math.ceil(rect.maxE / 1000) * 1000, maxN: Math.ceil(rect.maxN / 1000) * 1000 };
-  return `${rasterKey(tiles, pad(cells, margin))}:edges`;
+  return `${terrainKey(tiles, pad(cells, margin))}:edges`;
 }
 
 type SourceEntry = Pick<RasterTile, 'entry'>;
@@ -252,7 +269,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
             id: 'fill',
             kind: 'fill',
             // the whole grid at 64 m (the national fill), and the correction around the region's heights
-            key: `fill:${JOB_VERSIONS.fill}:national:${JSON.stringify(gridRect)}:${NATIONAL_FILL_RES}:${hashOf(rasterKey(files.terrain, gridRect))}`,
+            key: `fill:${JOB_VERSIONS.fill}:national:${JSON.stringify(gridRect)}:${NATIONAL_FILL_RES}:${hashOf(terrainKey(files.terrain, gridRect))}`,
             deps: ['dhm25'],
             priority: -3,
             def: () => ({ kind: 'fill', rect: gridRect, res: NATIONAL_FILL_RES, national: true }),
@@ -260,7 +277,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         : {
             id: 'fill',
             kind: 'fill',
-            key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${rasterKey(files.terrain, gridRect)}`,
+            key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${terrainKey(files.terrain, gridRect)}`,
             deps: [],
             priority: -3,
             def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
@@ -344,7 +361,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         id: `terrain:${t.id}`,
         kind: `terrain:${t.t.level}`,
         // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
-        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}${!full && opts.national ? ':national' : ''}${nationalShards.length ? ':nfit' : ''}`,
+        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${terrainKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}${!full && opts.national ? ':national' : ''}${nationalShards.length ? ':nfit' : ''}`,
         deps: full ? deps.filter((d) => d !== 'fill') : deps,
         after: full ? ['fill'] : [],
         priority: t.priority,

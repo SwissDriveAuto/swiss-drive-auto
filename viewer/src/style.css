@@ -109,6 +109,10 @@ body {
   max-height: calc(100vh - 150px);
   overflow: hidden;
 }
+/* a host's game name may be one long word */
+#help-title {
+  overflow-wrap: anywhere;
+}
 /* the gamepad layout, beside the help and shown with it */
 #help-pad {
   bottom: 70px;

@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Se încarcă…',
   'game.help.look': 'Ține apăsat un buton al mouse-ului și trage pentru a privi în jur.',
   'game.help.vr': 'VR: stickul stâng te deplasează, stickul drept rotește în trepte. Stânga <kbd>X</kbd> acoperiș, <kbd>Y</kbd> etajul următor; dreapta <kbd>A</kbd> măsurare de 30 s, <kbd>B</kbd> strat suprapus.',
+  'game.help.vrNoHouse': 'VR: stickul stâng te deplasează, stickul drept rotește în trepte. Dreapta <kbd>A</kbd> măsurare de 30 s, <kbd>B</kbd> strat suprapus.',
   'game.help.pad': '<strong>Gamepad</strong> (nume Xbox; PlayStation: <kbd>A</kbd> = Cruce, <kbd>B</kbd> = Cerc, <kbd>X</kbd> = Pătrat, <kbd>Y</kbd> = Triunghi, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ține apăsat <kbd>Menu</kbd> pentru setări.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -102,6 +103,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Zbor dezactivat: mers pe jos',
   'game.fly.speed': 'Viteză de zbor {kmh} km/h (cu tasta de alergare până la {max} km/h)',
   'game.hint.flying': 'Zbor: {fly} pentru a ateriza și a merge pe jos, {first}…{last} pentru a intra în casă',
+  'game.hint.flyingNoHouse': 'Zbor: {fly} pentru a ateriza și a merge pe jos',
   'game.hint.onFoot': 'Pe jos: mergi ({fly} pentru zbor, {drive} pentru a conduce din nou)',
   'game.crouch.on': 'Ghemuit',
   'game.crouch.off': 'În picioare',
