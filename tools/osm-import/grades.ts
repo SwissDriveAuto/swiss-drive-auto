@@ -631,7 +631,7 @@ export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: st
   const out: (Row | undefined)[] = [...rows];
   const at = new Map<string, number[]>();
   const nodes = ({ line }: Row): [string, string] => [keyOf(line![0]!, line![1]!), keyOf(line!.at(-3)!, line!.at(-2)!)];
-  const forWalkers = (r: Row): boolean => isPath(r) || r.values.kunstbaute === 'Steg';
+  const forWalkers = (r: Row): boolean => !!r.foot || isPath(r) || r.values.kunstbaute === 'Steg';
   const inTheAir = (line: readonly number[], i: number): boolean => line[i + 2]! - ground(line[i]!, line[i + 1]!) > IN_THE_AIR;
   rows.forEach((r, i) => {
     if (r.line && r.line.length >= 6) for (const k of nodes(r)) at.set(k, [...(at.get(k) ?? []), i]);

@@ -26,7 +26,7 @@ import { builtCover, checkOutput, namedScene, readAround, readBlock, run } from 
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
-import { MAX_GRADE } from './grades.ts';
+import { landEnds, MAX_GRADE } from './grades.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -419,6 +419,24 @@ test('a bridge clears the road below, its ramps come down to the ground, and the
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('a raised pedestrian street does not carry a ramp for cars on', () => {
+  // the ramp ends 25 m from the bridge, 4 m up, at another street
+  const kinds = (highway: string): (string | null | undefined)[] => {
+    const osm = extract({ 1: [-320, 0], 2: [-20, 0], 3: [20, 0], 4: [45, 0], 5: [45, 200], 6: [0, -200], 7: [0, 200] }, [
+      { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
+      { id: 2, refs: [2, 3], tags: { highway: 'secondary', bridge: 'yes', layer: '1' } },
+      { id: 3, refs: [3, 4], tags: { highway: 'secondary' } },
+      { id: 4, refs: [4, 5], tags: { highway } },
+      { id: 5, refs: [6, 7], tags: { highway: 'residential' } },
+    ]);
+    const roads = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined).tables.tlm_strassen_strasse!;
+    assert.ok(roads[2]!.ramp && roads[3]!.ramp && roads[2]!.line!.at(-1)! > 103.9);
+    return landEnds(roads, () => 100).slice(1, 4).map((r) => r.values.kunstbaute);
+  };
+  assert.deepEqual(kinds('residential'), ['Bruecke', 'Bruecke', 'Bruecke']);
+  assert.deepEqual(kinds('pedestrian'), ['Bruecke', 'Keine', 'Bruecke']);
 });
 
 test('a road follows the ground near a bridge, not only at its own nodes', () => {

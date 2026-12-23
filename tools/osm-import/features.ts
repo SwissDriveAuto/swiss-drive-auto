@@ -24,6 +24,8 @@ export interface Row {
   point?: [number, number];
   /** A road raised towards a bridge: it is carried like one, but no deck of its own. */
   ramp?: boolean;
+  /** A way for walkers, whatever its class says: a pedestrian street has that of a road. */
+  foot?: boolean;
   /** What runs over what: a bridge crosses over the lines of a lower layer. */
   layer?: number;
   /** How cars use a road of the open data: `passage` when it is mapped as a passage through a building, `covered` when under a roof, `public` on a street open to all, else `service`. None on ways for walkers. */
