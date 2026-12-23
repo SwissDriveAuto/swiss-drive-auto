@@ -58,9 +58,9 @@ export function nearestAlong<T extends { pts: readonly P[] }>(index: SegmentInde
 
 const lengthOf = (pts: readonly P[]): number => pts.reduce((s, p, i) => (i ? s + distance(p, pts[i - 1]!) : 0), 0);
 
-/** The places every `STATION_STEP` metres along a line, half a step from its ends, and how much of it each stands for. */
-export function* stationsOf(pts: readonly P[], length = lengthOf(pts), offset = 0): Generator<{ s: number; at: P; dir: P; step: number }> {
-  const count = Math.max(1, Math.round(length / STATION_STEP));
+/** The places every `spacing` metres along a line, half a step from its ends, and how much of it each stands for. */
+export function* stationsOf(pts: readonly P[], length = lengthOf(pts), offset = 0, spacing = STATION_STEP): Generator<{ s: number; at: P; dir: P; step: number }> {
+  const count = Math.max(1, Math.round(length / spacing));
   for (let i = 0; i < count; i++) {
     const s = ((i + 0.5) * length) / count;
     yield { s, ...placeOn(pts, s, offset), step: length / count };

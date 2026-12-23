@@ -50,6 +50,7 @@ import { buildRoadNetwork, fitTerrainToRoads, ownHeights, projectOnLine, skirtDe
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
+import { useNewerRoads } from '../newer-roads.ts';
 import { readRoads, roadRowsInRect } from '../road-rows.ts';
 import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
 import { layTunnelLanes } from '../tunnel-lanes.ts';
@@ -107,6 +108,8 @@ export interface JobContext {
   survey?: { file: string };
   /** The OpenStreetMap additions with the lanes of the roads, in a build that asks for them (`--osm`). */
   lanes?: string[];
+  /** Those of them with newer roads than swissTLM3D (tools/map/newer-roads.ts). */
+  newer?: string[];
   /** The national base: the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
@@ -187,6 +190,13 @@ function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
 function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
   if (!ctx.lanes) return undefined;
   return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes));
+}
+
+/** The GeoPackage with the roads, read from now on with the newer roads of OpenStreetMap; the national network has none of them. */
+async function roadsOfBuild(ctx: JobContext, roads: SourceFile, national = false): Promise<string> {
+  const gpkg = await extractFirstEntry(roads.file);
+  useNewerRoads(gpkg, national ? [] : (ctx.newer ?? []));
+  return gpkg;
 }
 
 /** Buildings of the data that do not make a town: greenhouses, tanks, big walls, and what lies under the ground or joins two houses. */
@@ -461,7 +471,7 @@ const heightIn = (cells: ReadonlyMap<string, Grid>) => (e: number, n: number): n
 async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
   const t0 = performance.now();
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
   // with connectors (swissTLM3D) the network and what is read for it reach further, so a ramp merged into a road just outside
   // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need. Beyond the network, the lines
   // that say where a connector or a moved carriageway in it lies
@@ -570,7 +580,7 @@ function reachesOutside(r: Rect, detail: (e: number, n: number) => boolean): boo
 async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile || !ctx.national) return { files: [], bytes: 0, lines: 0 };
   const t0 = performance.now();
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile, true);
   const sel = selectNationalRoads(gpkg);
   const detail = detailCells(ctx);
   const kept = sel.rows.filter((r) => {
@@ -1021,7 +1031,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const unique = <T extends { osm: string }>(read: (file: string) => T[]): T[] => [...new Map(def.additions.flatMap((a) => read(a.file)).map((o) => [o.osm, o])).values()];
   const areas = unique((f) => readAreas(f, around)).filter((a) => a.kind === 'parking');
   const streets = unique((f) => readParkingStreets(f, around));
-  const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const sources = new Map<string, SourceLine[]>();
   const widths = widthsOf(ctx);
@@ -1261,7 +1271,7 @@ async function imageryJob(def: Extract<JobDef, { kind: 'imagery' }>, ctx: JobCon
 // ------------------------------------------------------------------ ground (land cover)
 
 async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobContext): Promise<JobResult> {
-  const gpkg = ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const gpkg = ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const buildings: FarBox[] = [];
   for (const f of def.boxes) {
     try {
@@ -1296,7 +1306,7 @@ const NAV_MARGIN = 500;
 /** The road graph and the place index of the whole area. */
 async function navJob(def: Extract<JobDef, { kind: 'nav' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, nodes: 0, edges: 0 };
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
   const near = regionTest(ctx.region);
   const widths = widthsOf(ctx);
   const lines = readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN), widths).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN)));
@@ -1376,7 +1386,7 @@ async function railsJob(def: Extract<JobDef, { kind: 'rails' }>, ctx: JobContext
   if (!ctx.roadsFile) return { files: [], bytes: 0 };
   const inRegion = regionTest(ctx.region);
   const widths = widthsOf(ctx);
-  const rails = await railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, {
+  const rails = await railsOf(await roadsOfBuild(ctx, ctx.roadsFile), ctx.area, ctx.origin, {
     // (by the 1 km cell, so a track on its edge is in one)
     inside: (e, n) => {
       const [x, y] = [Math.floor(e / 1000) * 1000 + 500, Math.floor(n / 1000) * 1000 + 500];
@@ -1399,7 +1409,7 @@ async function railsJob(def: Extract<JobDef, { kind: 'rails' }>, ctx: JobContext
 /** The map tiles of one block (a square of whole tiles of every map level). */
 async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile, !!def.national);
   // only what lies in the area (the country for the national overview; a little beyond, so lines run to its edge)
   const a = pad(def.national && ctx.national ? ctx.national.extent : ctx.area, 50);
   const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
@@ -1432,7 +1442,7 @@ const ADDRESS_MARGIN = 100;
  */
 async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
   const rect = pad(ctx.area, ADDRESS_MARGIN);
   const input = {
     addresses: ctx.addressFile ? await readAddresses(ctx.addressFile.file, rect) : [],
@@ -1472,7 +1482,7 @@ async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobCon
  */
 async function nationalAddressJob(def: Extract<JobDef, { kind: 'address-national' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile || !ctx.national) return { files: [], bytes: 0, tiles: [] };
-  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile, true);
   const g = def.grid;
   const cells = new Set(def.cells);
   const inCells = (r: Rect) => {
