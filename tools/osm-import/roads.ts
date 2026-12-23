@@ -12,7 +12,8 @@ import { STRUCTURE_REACH } from '../map/road-heights.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { carriagewayShifts, shiftPoints, type CarriagewayShift } from '../map/road-shift.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
-import { strips, type LocalMap, type Row, type Tables } from './features.ts';
+import { isStreet, pavementAreas, type BuiltShare, type StreetAttributes } from '../map/pavements.ts';
+import type { LocalMap, Row, Tables } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P = readonly [number, number];
@@ -248,25 +249,14 @@ export interface RoadStats {
   tunnels: number;
 }
 
-/** A town's streets have a pavement on both sides, this wide, m. */
-const PAVEMENT = 2.2;
-/** From this share of the land built over, it is a town. */
-const TOWN = 0.07;
-const STREETS = new Set(['10m Strasse', '8m Strasse', '6m Strasse', '4m Strasse']);
-
-/** The pavements along the streets of towns, as paved areas under the streets. `built`: the share of the land built over around a point. */
-export function pavements(roads: readonly Row[], built: (e: number, n: number) => number): Row[] {
+/** The pavements along the streets of towns (tools/map/pavements.ts), as paved areas under the streets. */
+export function pavements(roads: readonly Row[], built: BuiltShare): Row[] {
   const out: Row[] = [];
-  for (const r of roads) {
-    const v = r.values;
-    if (!r.line || !STREETS.has(v.objektart as string) || v.belagsart !== 'Hart' || v.kunstbaute !== 'Keine' || v.verkehrsbeschraenkung !== 'Keine') continue;
-    const c = classifyRoad(v as unknown as RoadAttributes);
+  for (const { values, line } of roads) {
+    if (!line || !isStreet(values as unknown as StreetAttributes)) continue;
+    const c = classifyRoad(values as unknown as RoadAttributes);
     if (typeof c === 'string') continue;
-    for (let i = 0; i + 5 < r.line.length; i += 3) {
-      const [a, b]: [P, P] = [[r.line[i]!, r.line[i + 1]!], [r.line[i + 3]!, r.line[i + 4]!]];
-      if (built((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < TOWN) continue;
-      for (const p of strips([a, b], c.width + 2 * PAVEMENT)) out.push({ values: { objektart: 'Verkehrsflaeche' }, polygons: [p] });
-    }
+    for (const p of pavementAreas(line, c.width, built)) out.push({ values: { objektart: 'Verkehrsflaeche' }, polygons: [p] });
   }
   return out;
 }

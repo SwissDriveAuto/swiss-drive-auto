@@ -11,13 +11,14 @@ import { parseBlockId } from '../lib/blocks.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import { blocksOfCells, LN02_OFFSET, lv95Area, parseCells, squareArea } from './area.ts';
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { signedArea } from '../lib/geometry.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
-import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
+import { joinRings, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
 import { builtCover, checkOutput, namedScene, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
@@ -182,8 +183,8 @@ test('pavements run along the paved streets of a town', () => {
   const road = (objektart: string, belagsart = 'Hart'): Row => ({ values: { objektart, belagsart, kunstbaute: 'Keine', verkehrsbeschraenkung: 'Keine', richtungsgetrennt: 'Falsch' }, line: [0, 0, 5, 40, 0, 5, 400, 0, 5] });
   const town = (e: number): number => (e < 100 ? 0.2 : 0);
   const p = pavements([road('4m Strasse'), road('4m Strasse', 'Natur'), road('Autobahn'), road('1m Weg')], town);
-  assert.equal(p.length, 1, 'only the first stretch of the street, inside the town');
-  const north = Math.max(...p[0]!.polygons![0]![0]!.map(([, n]) => n));
+  assert.equal(Math.max(...p.flatMap((r) => r.polygons![0]![0]!.map(([e]) => e))), 100, 'only the part of the street inside the town');
+  const north = Math.max(...p.flatMap((r) => r.polygons![0]![0]!.map(([, n]) => n)));
   assert.ok(north > 4 && north < 6, `${north}`);
 });
 
