@@ -318,6 +318,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I6 | Open the game on a phone (use the `Network` address). Open the settings with the button. | You can read all and use it with a finger. |
 | I7 | With a keyboard that is not English: look at the keys in the help. | The names are the letters on your keyboard. |
 | I8 | Give the game to a person who does not know it. Say nothing. | After five minutes the person can drive and use the map. |
+| I9 | On a phone that never ran the game, open it and fly for a minute. Look at Settings, "Graphics". Tap a field and some small buttons. | The picture moves smoothly, the quality is "Lowest". The page does not zoom, and each tap hits. |
 
 ## G: Gamepad
 
