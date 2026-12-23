@@ -349,6 +349,12 @@ export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pit
 
 /** How far the walls go into the ground, m. */
 const FOOT = 0.35;
+/**
+ * The map build digs the ground beside a road down to the road. So a wall goes down to the lowest ground this near, m:
+ * what is under the ground is not seen, and beside a cutting it is the wall's plinth. The circles and directions it is looked for in.
+ */
+const CUTTINGS = [5, 10, 15];
+const DIRECTIONS = Array.from({ length: 8 }, (_, i): P2 => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 
 /** The volume of one outline. `ground(e, n)` is the terrain height. */
 export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): (BuildingModel & { estimated: boolean }) | undefined {
@@ -369,13 +375,14 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   const z = base + eave;
   const open = t.building === 'roof' || t.building === 'carport';
   const walls: P3[][] = [];
+  const lowest = ([e, n]: P2): number => Math.min(...CUTTINGS.flatMap((d) => DIRECTIONS.map(([x, y]) => ground(e + x * d, n + y * d))));
   const wall = (r: readonly P2[]): void => r.forEach((a, i) => {
     const b = r[(i + 1) % r.length]!;
     // the foot follows the ground, low enough for the dips between the corners
     const g = along(a, b);
     const last = g.length - 1;
     const dip = Math.max(...g.map((h, k) => g[0]! + ((g[last]! - g[0]!) * k) / last - h));
-    walls.push([[...a, g[0]! - dip - FOOT], [...b, g[last]! - dip - FOOT], [...b, z], [...a, z]]);
+    walls.push([[...a, Math.min(g[0]! - dip, lowest(a)) - FOOT], [...b, Math.min(g[last]! - dip, lowest(b)) - FOOT], [...b, z], [...a, z]]);
   });
   if (!open) {
     wall(outer);

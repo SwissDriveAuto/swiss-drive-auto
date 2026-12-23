@@ -199,6 +199,16 @@ test('on a slope the ground floor stands above most of the ground and the walls 
     }
 });
 
+test('a wall reaches down to the ground of a road beside it, where the map build digs the slope away', () => {
+  // the hillside climbs by a third from a road along n = 0; the house stands 10 to 18 m from it
+  const slope = (_: number, n: number): number => 100 + n / 3;
+  const m = buildingModel('w1', { building: 'house' }, [square(12, 8).map(([e, n]) => [e, n + 10] as [number, number])], slope)!;
+  const flat = buildingModel('w1', { building: 'house' }, [square(12, 8)], () => 100)!;
+  for (const [a, b] of m.walls.filter((w) => w.length === 4 && w[0]![2] < 104)) for (const p of [a!, b!]) assert.ok(p[2] < 100 + Math.max(0, p[1] - 15) / 3, `${p[2]} at ${p[1]}`);
+  assert.ok(flat.walls.every((w) => w[0]![2] >= 100 - 0.36), 'no deeper on flat ground');
+  assert.ok(m.floor! > 104, 'the ground floor stays where it was');
+});
+
 test('a roof round a courtyard leaves the yard open', () => {
   const outer = square(30, 24).slice(0, 4);
   const yard: [number, number][] = [[10, 9], [20, 9], [20, 15], [10, 15]];
