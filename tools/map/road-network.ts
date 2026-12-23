@@ -58,7 +58,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, clearOf, curveAt, neighbours, RETURN_MAX, smallerArm, softReach, surfaceOf, type Others } from './road-overlaps.ts';
+import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, clearOf, curveAt, neighbours, RETURN_MAX, smallerArm, softReach, heightsOf, surfaceOf, type Chain, type Heights, type Others } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -457,7 +457,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     return denseProfile(net, i, ground, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
   });
   pinProfiles(net, dense, through);
-  layTapers(net, dense, merged.tapers, madeFrom, through, next);
+  layTapers(net, dense, smoothedHeights(net, ground, next), merged.tapers, madeFrom, through, next);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
   for (const node of net.nodes) {
     const e = node.ends[0]!;
@@ -742,6 +742,58 @@ function denseProfile(net: RoadNetwork, i: number, ground: (line: number, s: num
   return { step, h, b: own ? b : limitRate(b, MAX_BANK_RATE * step) };
 }
 
+/**
+ * The smoothed heights and cross-falls at a place, from samples at fixed
+ * distances from it: exactly the same in every block, where a dense profile
+ * has its samples elsewhere on a road that the network cuts. For decisions.
+ */
+function smoothedHeights(net: RoadNetwork, ground: (line: number, s: number, w: number) => [number, number], next: ReadonlyMap<string, LineEnd>): Heights {
+  return (i, arr, s) => {
+    const line = net.lines[i]!;
+    const which = arr === 'h' ? 0 : 1;
+    if (which && ownHeights(line)) return 0;
+    const sigma = smoothingSigma(line) * (which ? BANK_SMOOTHING : 1);
+    const w = Math.max(line.hw, 1.5);
+    /** Past an end the road it goes on as; where it stops a deck holds its height and another road its trend. */
+    const sample = (x: number): number => {
+      let cur: LineEnd = { line: i, atStart: true };
+      let at = x;
+      let flip = 1;
+      if (x < 0) {
+        const on = next.get(endId(cur));
+        if (!on) return which || line.carried ? sample(0) : 2 * sample(0) - sample(Math.min(-x, line.length));
+        [cur, at, flip] = [on, -x, on.atStart ? -1 : 1];
+      }
+      for (let k = 0; at > net.lines[cur.line]!.length; k++) {
+        const far = { line: cur.line, atStart: !cur.atStart };
+        const on = k < 20 ? next.get(endId(far)) : undefined;
+        const { length } = net.lines[cur.line]!;
+        if (!on) {
+          if (cur.line === i && !which && !line.carried) return 2 * sample(length) - sample(Math.max(0, 2 * length - x));
+          at = length;
+          break;
+        }
+        if (on.atStart === far.atStart) flip = -flip;
+        at -= length;
+        cur = on;
+      }
+      const v = ground(cur.line, cur.atStart ? at : net.lines[cur.line]!.length - at, w)[which];
+      return which ? (Number.isFinite(v) ? v * flip : 0) : v;
+    };
+    let [sum, weights] = [0, 0];
+    const n = Math.ceil((3 * sigma) / PROFILE_STEP);
+    for (let k = -n; k <= n; k++) {
+      const weight = Math.exp(-(((k * PROFILE_STEP) / sigma) ** 2) / 2);
+      const v = sample(s + k * PROFILE_STEP);
+      if (!Number.isFinite(v)) continue;
+      sum += v * weight;
+      weights += weight;
+    }
+    const mean = weights ? sum / weights : 0;
+    return which ? Math.max(-MAX_BANK, Math.min(MAX_BANK, mean)) : mean;
+  };
+}
+
 /** Peak curvature of `bend` per unit of grade change and length (1 + √2: the least any such blend can have). */
 const BEND_PEAK = 1 + Math.SQRT2;
 const BEND_KNEE = Math.SQRT1_2;
@@ -900,7 +952,7 @@ const RAMP_REACH = 60;
  * fading out along it; one on a bridge too, as the taper must not leave the
  * road's surface while the two still overlap.
  */
-function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>, through: ReadonlyMap<NetNode, [LineEnd, LineEnd][]>, next: ReadonlyMap<string, LineEnd>): void {
+function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>, through: ReadonlyMap<NetNode, [LineEnd, LineEnd][]>, next: ReadonlyMap<string, LineEnd>): void {
   const ofMotorway = new Set([...madeFrom].flatMap(([src, made]) => (src.motorway || MOTORWAY_KINDS.has(src.kind) ? made : [])));
   const fixed = new Set(tapers.flatMap((t) => t.pieces.flatMap((p) => madeFrom.get(p) ?? [])));
   /** Keeps a road on the surface of `hosts`, and of what they go on as, where it starts on it (road-overlaps.ts). */
@@ -909,7 +961,7 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     all.delete(end.line);
     // what they go on as may be a ramp or a taper itself
     if (on) for (const h of all) if (tailOf.has(h)) settle(tailOf.get(h)!);
-    if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, { end, hosts: [...all], from, on, others }, fixed);
+    if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, base, { end, hosts: [...all], from, on, others }, fixed);
   };
   const lay = (t: Taper<RoadLine>): void => {
     const hosts = t.hosts.flatMap((h) => madeFrom.get(h) ?? []);
@@ -921,7 +973,7 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
       for (let k = 0; k < d.h.length; k++) {
         const s = Math.min(line.length, k * d.step);
         const p = pointAt(line, s);
-        const on = surfaceOf(net, dense, hosts, p, directionAt(line, s));
+        const on = surfaceOf(net, heightsOf(dense), hosts, p, directionAt(line, s));
         d.h[k] = on.h;
         d.b[k] = on.b;
       }
@@ -961,12 +1013,13 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     for (const x of starts) if (x.t.tail === tail) for (const o of larger(x.t, x.end)) settle(o.t.tail);
     own.forEach(lay);
     const ends = own.map(meeting).filter((e) => e !== undefined);
-    for (const run of deckRuns(net, madeFrom.get(tail) ?? [])) {
-      const met = ends.filter((e) => run.includes(e.line));
+    for (const pieces of deckRuns(net, madeFrom.get(tail) ?? [])) {
+      const met = ends.filter((e) => pieces.includes(e.line));
+      const run: Chain = pieces.map((line) => ({ line, forward: true }));
       // a motorway's piece too short to come back on goes on into the next ones
-      if (met.length === 1 && ofMotorway.has(run[0]!)) lengthen(run, met[0]!);
-      const soft = ofMotorway.has(run[0]!) ? met.map((e) => clearOf(net, dense, (e.atStart ? run : [...run].reverse()).map((line) => ({ line, forward: e.atStart })), level(own, run), 0, RETURN_MAX)) : undefined;
-      if (met.length) bringRun(run.map((i) => net.lines[i]!), run.map((i) => dense[i]!), met, soft);
+      if (met.length === 1 && ofMotorway.has(pieces[0]!)) lengthen(run, met[0]!);
+      const soft = ofMotorway.has(pieces[0]!) ? met.map((e) => clearOf(net, base, e.atStart ? run : run.map(({ line, forward }) => ({ line, forward: !forward })).reverse(), level(own, run.map((c) => c.line)), 0, RETURN_MAX)) : undefined;
+      if (met.length) bringRun(run.map((c) => ({ ...c, road: net.lines[c.line]!, dense: dense[c.line]! })), met, soft);
     }
     // where the ramp and its road still overlap past the taper, they stay one surface
     for (const t of own) {
@@ -986,25 +1039,28 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     for (const i of run) for (const n of net.lines[i]!.nodes) if (net.nodes[n]?.kind === 'join') for (const e of net.nodes[n]!.ends) not.add(e.line);
     return new Map(run.flatMap(near).filter((i) => !not.has(i) && net.lines[i]!.surface === 'paved' && !net.lines[i]!.tunnel).map((i) => [i, beside.has(i)]));
   };
-  /** Adds to a run the lines that go on from its end away from `met`, in its direction, until it is RETURN_MAX long. */
-  const lengthen = (run: number[], met: LineEnd): void => {
-    const far = met.atStart ? run[run.length - 1]! : run[0]!;
-    if (net.lines[far]!.trim[met.atStart ? 1 : 0] > 0 || run.reduce((sum, i) => sum + net.lines[i]!.length, 0) >= RETURN_MAX) return;
+  /** Adds to a run the lines that go on from its end away from `met` until it is RETURN_MAX long. */
+  const lengthen = (run: Chain, met: LineEnd): void => {
+    const far = (met.atStart ? run[run.length - 1]! : run[0]!).line;
+    if (net.lines[far]!.trim[met.atStart ? 1 : 0] > 0 || run.reduce((sum, c) => sum + net.lines[c.line]!.length, 0) >= RETURN_MAX) return;
     for (const c of chainFrom(net, { line: far, atStart: met.atStart }, RETURN_MAX, fixed).slice(1)) {
-      if (c.forward !== met.atStart || run.includes(c.line) || net.lines[c.line]!.surface !== 'paved') break;
-      if (met.atStart) run.push(c.line);
-      else run.unshift(c.line);
+      if (run.some((r) => r.line === c.line) || net.lines[c.line]!.surface !== 'paved') break;
+      if (met.atStart) run.push(c);
+      else run.unshift({ line: c.line, forward: !c.forward });
     }
   };
   const byTail = new Map<RoadLine, Taper<RoadLine>[]>();
   for (const t of tapers) byTail.set(t.tail, [...(byTail.get(t.tail) ?? []), t]);
   // the arms of a junction that leave it side by side; before the tapers, which lie on them
   const outer = (e: LineEnd): boolean => net.lines[e.line]!.surface === 'paved' && !net.lines[e.line]!.tunnel;
-  net.nodes.forEach((node, n) => {
-    if (node.kind !== 'junction' || !node.ends.some((e) => ofMotorway.has(e.line))) return;
-    const order = (through.get(node) ?? []).flat().map(endId);
-    const rank = (e: LineEnd): number => (order.indexOf(endId(e)) + 1 || order.length + 1);
-    for (const [a, b] of armPairs(net, n)) {
+  const looked = (n: number): boolean => net.nodes[n]!.kind === 'junction' && net.nodes[n]!.ends.some((e) => ofMotorway.has(e.line));
+  const rank = (e: LineEnd): number => {
+    const order = (through.get(net.nodes[net.lines[e.line]!.nodes[e.atStart ? 0 : 1]]!) ?? []).flat().map(endId);
+    return order.indexOf(endId(e)) + 1 || order.length + 1;
+  };
+  net.nodes.forEach((_, n) => {
+    if (!looked(n)) return;
+    for (const [a, b] of armPairs(net, n, looked)) {
       if (!outer(a) || !outer(b) || dot(outward(net, a), outward(net, b)) <= 0) continue;
       const [small, large] = smallerArm(net, a, b, rank);
       follow(small, [large.line], net.lines[small.line]!.trim[small.atStart ? 0 : 1], false);
@@ -1027,22 +1083,32 @@ function deckRuns(net: RoadNetwork, pieces: readonly number[]): number[][] {
   return runs;
 }
 
-/** Brings a run of pieces to the tapers at its ends as one ramp (`bringRamp`), decks included. */
-function bringRun(lines: readonly NetLine[], dense: readonly Dense[], ends: readonly RampEnd[], soft?: readonly number[]): void {
-  if (lines.length === 1) return bringRamp(lines[0]!, dense[0]!, ends, soft);
-  const [first, last] = [lines[0]!, lines[lines.length - 1]!];
-  const from = lines.map((_, i) => lines.slice(0, i).reduce((s, l) => s + l.length, 0));
-  const length = from[from.length - 1]! + last.length;
+/** Brings a run of pieces to the tapers at its ends as one ramp (`bringRamp`), decks included. The pieces that a taper meets lie in the run's direction (`forward`). */
+function bringRun(run: readonly { road: NetLine; dense: Dense; forward: boolean }[], ends: readonly RampEnd[], soft?: readonly number[]): void {
+  if (run.length === 1) return bringRamp(run[0]!.road, run[0]!.dense, ends, soft);
+  const [first, last] = [run[0]!, run[run.length - 1]!];
+  const from = run.map((_, i) => run.slice(0, i).reduce((s, c) => s + c.road.length, 0));
+  const length = from[from.length - 1]! + last.road.length;
+  /** Where `s` along the run lies on its piece i, and the other way round. */
+  const along = (i: number, s: number): number => (run[i]!.forward ? s : run[i]!.road.length - s);
+  const sense = (i: number, arr: 'h' | 'b'): number => (arr === 'b' && !run[i]!.forward ? -1 : 1);
   const pieceAt = (s: number): number => Math.max(0, from.findLastIndex((f) => f <= s));
   const n = Math.max(1, Math.ceil(length / PROFILE_STEP));
   const step = length / n;
-  const sampled = (arr: 'h' | 'b'): number[] => Array.from({ length: n + 1 }, (_, k) => denseAt(dense[pieceAt(k * step)]!, arr, k * step - from[pieceAt(k * step)]!));
+  const sampled = (arr: 'h' | 'b'): number[] => Array.from({ length: n + 1 }, (_, k) => {
+    const i = pieceAt(k * step);
+    return denseAt(run[i]!.dense, arr, along(i, k * step - from[i]!)) * sense(i, arr);
+  });
   const whole: Dense = { step, h: sampled('h'), b: sampled('b') };
   const before: Dense = { step, h: [...whole.h], b: [...whole.b] };
-  bringRamp({ ...first, carried: false, length, trim: [first.trim[0], last.trim[1]] }, whole, ends, soft);
+  bringRamp({ ...first.road, carried: false, length, trim: [first.road.trim[first.forward ? 0 : 1], last.road.trim[last.forward ? 1 : 0]] }, whole, ends, soft);
   // each piece moves by what the ramp moved, so what the curve does not reach stays exactly as it was
-  dense.forEach((d, i) => {
-    for (const arr of ['h', 'b'] as const) d[arr] = d[arr].map((v, k) => v + denseAt(whole, arr, from[i]! + k * d.step) - denseAt(before, arr, from[i]! + k * d.step));
+  run.forEach(({ dense: d }, i) => {
+    for (const arr of ['h', 'b'] as const)
+      d[arr] = d[arr].map((v, k) => {
+        const s = from[i]! + along(i, k * d.step);
+        return v + (denseAt(whole, arr, s) - denseAt(before, arr, s)) * sense(i, arr);
+      });
   });
 }
 

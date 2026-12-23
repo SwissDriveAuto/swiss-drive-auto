@@ -139,6 +139,69 @@ describe('roads that overlap where they join', () => {
     const [west, east] = [net(exit(-0.02), ground(-0.02), { ...area, maxE: E + 340 }), net(exit(-0.02), ground(-0.02), { ...area, minE: E - 340 })];
     for (let e = 0; e <= 290; e += 5) assert.ok(Math.abs(at(west, 'Ausfahrt', e)!.h - at(east, 'Ausfahrt', e)!.h) < 0.011, `at ${e}`);
   });
+
+  it('decides on two levels the same way in two blocks, however close it is', () => {
+    // the ramp climbs beside the carriageway until it is about 2.5 m above it, over a hump
+    const climb = (grade: number) => (e: number, n: number): number => 500 + (n < N - 10.6 ? grade * Math.max(0, e - E) + 0.6 * Math.exp(-(((e - E - 150) / 12) ** 2)) : 0);
+    const points = [0, 50, 100, 150, 200, 300, 900].map((e): P => [e, e <= 160 ? -12 : -12 - (e - 160) * 0.12, 500]);
+    const long = [feature('Autobahn', [[-900, 0, 500], [0, 0, 500]], { richtungsgetrennt: 'Wahr' }), feature('Autobahn', [[0, 0, 500], [900, 0, 500]], { richtungsgetrennt: 'Wahr' }), connector([0, 0, 500], [0, -12, 500]), feature('Ausfahrt', points)];
+    const height = (grade: number, maxE: number): number => at(net(long, climb(grade), { ...area, minE: E - 800, maxE: E + maxE }), 'Ausfahrt', 100)!.h;
+    // the grade at which the west block stops to lay the ramp on the carriageway
+    let [lo, hi] = [0.005, 0.03];
+    assert.ok(height(lo, 700) < 500.1 && height(hi, 700) > 502, 'the two cases');
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (height(mid, 700) < 500.1) lo = mid;
+      else hi = mid;
+    }
+    for (const east of [700.7, 701.3, 733.1]) for (const grade of [lo, hi]) assert.ok(Math.abs(height(grade, 700) - height(grade, east)) < 0.02, `${height(grade, 700)} and ${height(grade, east)}`);
+  });
+
+  it('leaves a ramp that comes to lie on another level past a bend of the carriageway', () => {
+    // the carriageway goes down from a joint at 60 m on, the ramp up
+    const down = (e: number): number => 500 - 0.05 * Math.max(0, e - 60);
+    const road = [feature('Autobahn', [[-400, 0, 500], [0, 0, 500]], { richtungsgetrennt: 'Wahr', ...bridge }), feature('Autobahn', [[0, 0, 500], [60, 0, 500], [160, 0, down(160)], [400, 0, down(400)]], { richtungsgetrennt: 'Wahr', ...bridge })];
+    const n = net([...road, connector([0, 0, 500], [0, -12, 500]), feature('Ausfahrt', [0, 10, 40, 100, 130, 200, 300].map((e): P => [e, e <= 130 ? -12 : -12 - (e - 130) * 0.12, 500 + 0.03 * Math.max(0, e - 10)]), bridge)], () => 490);
+    assert.ok(Math.abs(at(n, 'Ausfahrt', 45)!.h - 501.05) < 0.25, `${at(n, 'Ausfahrt', 45)!.h}`);
+  });
+
+  it('looks at two junctions close together in any order of the data', () => {
+    const hillside = (e: number, n: number): number => 500 + 0.15 * (n - N) * Math.min(1, Math.max(0, (e - E) / 40));
+    const street = [feature('6m Strasse', [[0, -200, 500], [0, -2.5, 500]]), feature('6m Strasse', [[0, -2.5, 500], [0, 2.5, 500]]), feature('6m Strasse', [[0, 2.5, 500], [0, 200, 500]])];
+    const [side, ramp] = [feature('4m Strasse', [[0, -2.5, 500], [140, -2.5, 500], [300, -40, 500]]), feature('Ausfahrt', [[0, 2.5, 500], [140, 2.5, 500], [300, 40, 500]])];
+    for (const order of [[side, ...street, ramp], [ramp, ...[...street].reverse(), side]]) {
+      const { worst, places } = steps(net(order, hillside), '4m Strasse', 'Ausfahrt');
+      assert.ok(places > 60 && worst < 0.1, `a step of ${worst.toFixed(2)} m at ${places} places`);
+    }
+  });
+
+  it('comes back over a piece of road that is stored the other way round', () => {
+    // the ramp parts from the carriageway at once, 1.5 m above its own ground
+    const low = (e: number, n: number): number => (n < N - 13 || e > E + 14 ? (Math.abs(n - N) < 10.6 ? 500 : 498.5) : 500);
+    const points: P[] = [[0, -12, 500], [10, -14, 498.5], [60, -30, 498.5], [200, -80, 498.5]];
+    const pieces = (back: boolean): RoadFeature[] => [feature('Ausfahrt', points.slice(0, 2)), feature('Ausfahrt', back ? points.slice(1).reverse() : points.slice(1))];
+    const [on, back] = [false, true].map((b) => net([...carriageway, connector([0, 0, 500], [0, -12, 500]), ...pieces(b)], low));
+    for (let e = 1; e < 190; e += 3) assert.ok(Math.abs(at(on!, 'Ausfahrt', e)!.h - at(back!, 'Ausfahrt', e)!.h) < 0.03, `at ${e}: ${at(on!, 'Ausfahrt', e)!.h} and ${at(back!, 'Ausfahrt', e)!.h}`);
+  });
+
+  it('makes the way back long enough for the grade that the carriageway has', () => {
+    // from a junction the carriageway goes up and down again; the ramp beside it is level, and at its height where the two part
+    const host: P[] = [[0, 0, 500], [40, 0, 500], [70, 0, 501], [90, 0, 501], [160, 0, 497.71], [400, 0, 497.71]];
+    const ramp: P[] = [[0, 0, 500], [20, -4, 500], [100, -5, 500], [140, -12, 500], [350, -60, 500]];
+    const n = net([feature('6m Strasse', [[0, -200, 500], [0, 0, 500]], bridge), feature('6m Strasse', [[0, 0, 500], [0, 200, 500]], bridge), feature('Autobahn', host, bridge), feature('Ausfahrt', ramp, bridge)], () => 480);
+    assert.ok(Math.abs(at(n, 'Ausfahrt', 80)!.h - 501) < 0.1, 'it takes the surface');
+    let worst = 0;
+    for (let e = 110; e < 300; e++) worst = Math.max(worst, Math.abs(at(n, 'Ausfahrt', e - 4)!.h - 2 * at(n, 'Ausfahrt', e)!.h + at(n, 'Ausfahrt', e + 4)!.h) / 16);
+    assert.ok(worst < 1 / 400, `a radius of ${(1 / worst).toFixed(0)} m`);
+  });
+
+  it('takes the cross-fall of the carriageway where only that differs', () => {
+    // the ground falls away across the ramp, level with the carriageway at the ramp's middle
+    const middle = (e: number): number => N - 12 - Math.max(0, e - E - 100) * 0.12;
+    const n = net(exit(0), (e, n) => (n < N - 10.6 ? 500 + 0.1 * (n - middle(e)) : 500));
+    const { worst, places } = steps(n, 'Ausfahrt', 'Autobahn');
+    assert.ok(places > 60 && worst < 0.05, `a step of ${worst.toFixed(3)} m`);
+  });
 });
 
 describe('softReach', () => {
