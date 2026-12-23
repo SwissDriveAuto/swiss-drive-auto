@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Koha e vlerësuar: {time} për {length} (deri në garën tënde të parë)',
   'races.time.typicalTip': { one: 'Koha jote e zakonshme ({category}): {time}, nga gara jote e vetme deri tani (ruhen {kept} garat e fundit)', other: 'Koha jote e zakonshme ({category}): {time}, mesorja e {count} garave të tua të fundit (ruhen {kept} të fundit)' },
   'races.time.bestTip': 'Koha jote më e mirë ({category}): {time}',
+  'races.time.otherBuildTip': 'E bërë në një version tjetër të hartës: rrugët mund të kenë qenë ndryshe',
+  'races.time.buildBestTip': 'Koha jote më e mirë në hartën e tanishme: {time}',
   'races.dest.start': 'Nisja e {name}',
   'races.dest.teleport': 'nisjen e {name}',
 

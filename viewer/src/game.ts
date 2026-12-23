@@ -582,7 +582,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
     const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), tabs });
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), get build() { return races?.mapBuild; }, tabs });
   }
   /** The players of this computer (players.ts), with a user store and the feature on. */
   const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;
@@ -976,9 +976,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walker.flyFloor = (x, z, y) => {
         if (overHouse(x, z)) return undefined;
         // in a road tunnel its deck, not the hill above
-        const tube = y === undefined ? undefined : worldPkg?.network.tubeAt(x, z, y, 1);
-        if (tube) return tube.deck + FLY_CLEARANCE;
         const g = v.terrainHeightAt(x, z);
+        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
+        if (tube) return tube.deck + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
@@ -1276,7 +1276,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const t = v.terrainHeightAt(x, z);
       if (t === undefined) return undefined;
       // a junction on a bridge is meant, not the road under it
-      return driving?.groundAt(x, z, Math.max(t, driving.world.roads.junctionAt(x, z) ?? t)) ?? t;
+      const near = Math.max(t, driving?.world.roads.junctionAt(x, z) ?? t);
+      // over a low tunnel without a road on top, the road in the tunnel
+      const tube = driving?.world.roads.tubeAt(x, z, near);
+      const level = tube && !driving!.world.roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near;
+      return driving?.groundAt(x, z, level) ?? t;
     };
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
@@ -1288,6 +1292,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return address ? townNear(await address.load(x, z, TOWN_REACH), x, z) : '';
       },
       stamp,
+      raceBuilds: () => worldPkg?.manifest.raceBuild,
       scene,
       world,
       adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
@@ -1356,7 +1361,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: e.realistic || !e.trees };
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, ...(e.build ? { build: e.build } : {}), physics, physicsModified: e.realistic || !e.trees };
         plugins.events.emit('raceFinished', ev);
         // told after the earlier runs are saved: the player may have left or started again meanwhile
         if (r.run?.run.state === 'finished') showFinished(ev);
@@ -2600,7 +2605,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           surface: v.surface,
           grounded: v.grounded,
           hit: v.hit,
-          ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
           treeCollisions: worldPkg?.treeCollisions,

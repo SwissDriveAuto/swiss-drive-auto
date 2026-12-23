@@ -22,6 +22,7 @@ export const ICONS = {
   board: '<path d="M3 20h18"/><path d="M9 20V8.5h6V20"/><path d="M4.5 20v-7h4.5M15 15h4.5v5"/><path d="M12 3.2l.8 1.6 1.7.2-1.3 1.2.3 1.7-1.5-.8-1.5.8.3-1.7-1.3-1.2 1.7-.2z" fill="currentColor" stroke="none"/>',
   merge: '<path d="M4.5 5.5l6.5 6.5M4.5 18.5l6.5-6.5h8.5"/><path d="M16 8.5l3.5 3.5-3.5 3.5"/>',
   centre: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/>',
+  history: '<path d="M4.5 12a7.5 7.5 0 1 1 2.6 5.7"/><path d="M2 9.5l2.5 3 3-2.5"/><path d="M12 8v4.5l3 1.8"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -59,6 +60,19 @@ export function iconButton(icon: IconName | string, title: string, onClick: () =
   } else b.textContent = title;
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** A small icon that says something about the text beside it (no button); `title` is its tooltip and accessible name ('' beside its own words). */
+export function iconMark(icon: IconName, title: string): HTMLElement {
+  const span = document.createElement('span');
+  span.className = 'icon-mark';
+  span.append(iconSvg(icon)!);
+  if (title) {
+    span.title = title;
+    span.setAttribute('role', 'img');
+    span.setAttribute('aria-label', title);
+  }
+  return span;
 }
 
 /** The × that closes a panel or box, at the right of its title row; `title` is its tooltip and accessible name. */

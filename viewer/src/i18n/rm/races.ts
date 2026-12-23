@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Temp stimà: {time} per {length} (fin a tia emprima cursa)',
   'races.time.typicalTip': { one: 'Tes temp usità ({category}): {time}, da tia suletta cursa fin ussa (las ultimas {kept} cursas vegnan tegnidas)', other: 'Tes temp usità ({category}): {time}, la mediana da tias ultimas {count} cursas (las ultimas {kept} vegnan tegnidas)' },
   'races.time.bestTip': 'Tes meglier temp ({category}): {time}',
+  'races.time.otherBuildTip': 'Fatg sin in’autra versiun da la charta: las vias pudevan esser differentas',
+  'races.time.buildBestTip': 'Tes meglier temp sin la charta actuala: {time}',
   'races.dest.start': 'Partenza da {name}',
   'races.dest.teleport': 'la partenza da {name}',
 
