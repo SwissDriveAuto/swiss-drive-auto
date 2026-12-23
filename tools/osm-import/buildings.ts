@@ -417,12 +417,17 @@ export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: nu
   const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban);
   if (!model) return undefined;
   const tile = TILES.indexOf(model.roofColour ?? '');
-  if (!t['roof:colour'] && tile >= 0) model.roofColour = SWISS_TILES[tile]!;
+  if (!sacred && !t['roof:colour'] && tile >= 0) model.roofColour = SWISS_TILES[tile]!;
   if (!sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
-    delete model.facade;
-    if (!t['building:colour']) delete model.wallColour;
-    // the map build makes a large low building a hall with band windows; one that is not mapped as a hall stays a house
-    if (!HALLS.has(t.building ?? '') && !flat && signedArea(cleanRing(polygon[0]!)) > HALL_AREA) model.facade = 'plaster';
+    if (t['building:colour']) {
+      // a material that shows the mapped colour; the map build could choose stone, which hides it
+      if (model.facade === 'town') model.facade = 'plaster';
+    } else {
+      delete model.facade;
+      delete model.wallColour;
+      // the map build makes a large low building a hall with band windows; one that is not mapped as a hall stays a house
+      if (!HALLS.has(t.building ?? '') && signedArea(cleanRing(polygon[0]!)) > HALL_AREA) model.facade = 'plaster';
+    }
   }
   return model;
 }
