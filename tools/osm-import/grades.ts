@@ -56,6 +56,8 @@ const STRAIGHT = 0.01;
 /** Bridges of one layer whose lanes are this near or overlap are one surface, m (on the ground: where they overlap), unless their heights are further apart than `ONE_LEVEL` m. */
 const GAP = 0.5;
 const ONE_LEVEL = 3;
+/** The cosine of the angle up to which two roads on the ground run the same way. */
+const SAME_WAY = 0.8;
 /** The cross slope of such a surface, and the spacing of the points where it is held, m. */
 const CROSS_SLOPE = 0.03;
 const BESIDE_STEP = 5;
@@ -296,6 +298,8 @@ function besides(all: readonly Road[], used: ReadonlySet<Road>, apart: (a: Road,
             const o = middles[q]![j]!;
             const along = Math.abs((o.e - e) * de + (o.n - n) * dn);
             const side = Math.abs((o.e - e) * dn - (o.n - n) * de);
+            // on the ground only lanes that run the same way: a road under a bridge passes close to the bank of the road above
+            if (!(a.own && b.own) && Math.abs(de * o.de + dn * o.dn) < SAME_WAY) continue;
             // (in line after a shared node it is the next stretch of the same road)
             if (along > BESIDE_STEP / 2 || side > lanes[r]!.half + lanes[q]!.half + (a.own && b.own ? GAP : 0) || (side < 1 && b.ends.some((k) => a.ends.includes(k))) || Math.abs(o.h - h) > ONE_LEVEL) continue;
             const most = side * CROSS_SLOPE + along * Math.max(maxGrade(a.row), maxGrade(b.row));

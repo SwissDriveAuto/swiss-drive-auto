@@ -186,6 +186,13 @@ test('a ramp under a bridge is lowered, but not the bridge it leads to', () => {
   assert.ok(between(deck, 0, 45) >= 106.5 - 0.05, `${between(deck, 0, 45)}`);
 });
 
+test('a road under a short bridge is lowered, however near it passes to the road at the end of the bridge', () => {
+  const ground: Ground = (e) => (Math.abs(e) > 5.9 ? 105 : 103);
+  const rows = [row(onGround([-300, 0], [-6, 0], () => 105), MOTORWAY), row([-6, 0, 105, 6, 0, 105], { ...MOTORWAY, ...BRIDGE }), row(onGround([6, 0], [300, 0], () => 105), MOTORWAY), row(onGround([0, -150], [0, 150], ground), { objektart: '4m Strasse', verkehrsbedeutung: 'k_W' })];
+  const road = lines(limitGrades(rows, [], ground, (node) => node === keyOf(-6, 0) || node === keyOf(6, 0)))[3]!;
+  assert.ok(105 - between(road, 0, 0) > 5.4, `${105 - between(road, 0, 0)} m free`);
+});
+
 test('a bridge beside the ramp of another layer keeps its height there', () => {
   const ground: Ground = () => 100;
   const exit = { ...MOTORWAY, objektart: 'Ausfahrt', ...BRIDGE };
