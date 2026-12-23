@@ -24,7 +24,7 @@ import { filesRect } from '../blocks/build.ts';
 import { cutAdditions } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
+import { buildings, builtShare, cityGml, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
@@ -198,7 +198,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const land = landTables(map);
   const municipality = municipalities(land);
   const roads = roadTables(map, ground, municipality);
-  const volumes = buildings(map, ground);
+  const volumes = buildings(map, ground, strip ? swissModel : undefined);
   if (strip) {
     // outside the country, and not where swisstopo has the building already (it maps some just beyond the border)
     const keep = volumes.outlines.map((p) => mostlyOutside(strip.border, p) && !strip.hasBuilding(p));
