@@ -167,7 +167,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Niciuna',
   'settings.option.guardrails.label': 'Parapete: podurile țin vehiculul pe drum',
   'settings.option.guardrails.note': 'condus liber; dezactivate: vehiculul trece prin ele; în curse țin mereu',
-  'settings.option.realisticRaces.label': 'Curse realiste: mașinile parcate și felinarele stau în cale',
+  'settings.option.realisticRaces.label': 'Curse realiste: mașinile parcate, felinarele și alte obiecte de pe stradă stau în cale',
   'settings.option.realisticRaces.note': 'dezactivat (arcade): dispar în timpul cursei; ambele tipuri au propriii cei mai buni timpi și propriile fantome; o schimbare contează de la următoarea încercare',
   'settings.option.ghostCar.label': 'Mașină fantomă: reluarea celei mai bune ture a unei curse',
   'settings.option.ghostCar.note': 'o mașină translucidă, fără coliziuni',

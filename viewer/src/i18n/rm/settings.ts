@@ -163,7 +163,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Nagins',
   'settings.option.guardrails.label': 'Saivs da protecziun: las punts tegnan il vehichel sin la via',
   'settings.option.guardrails.note': 'manischar liber; deactivà: il vehichel las traversa; en las cursas tegnan ellas adina',
-  'settings.option.realisticRaces.label': 'Cursas realisticas: autos parcads e glischs da via stattan en il viadi',
+  'settings.option.realisticRaces.label': 'Cursas realisticas: autos parcads, glischs da via ed auters objects da la via stattan en il viadi',
   'settings.option.realisticRaces.note': 'deactivà (arcade): els svaneschan durant la cursa; omaduas spezias mantegnan lur agens megliers temps e fantoms; ina midada quinta a partir dal proxim tentativ',
   'settings.option.ghostCar.label': 'Auto fantom: repeter il meglier tur d’ina cursa',
   'settings.option.ghostCar.note': 'in auto transparent, senza collisiun',

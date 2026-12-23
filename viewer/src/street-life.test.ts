@@ -151,19 +151,19 @@ test('the rules hide and free the cars and lamps at once, with the camera still,
   life.update(new Vector3(0, 12, 0), 'high', src, 0);
   const all = life.count;
   const before = seen();
-  life.setRules({ parkedCars: gone, streetLamps: gone });
+  life.setRules({ parkedCars: gone, streetLamps: gone, streetFurniture: stands });
   assert.deepEqual([life.count.cars, life.count.lamps, seen().length], [0, 0, 0]);
   assert.equal(life.count.kerbs, all.kerbs, 'what does not collide stays');
   for (const m of life.root.children) if (['car-paint', 'car-trim', 'lamps'].includes(m.name)) assert.equal(m.visible, false, m.name);
-  life.setRules({ parkedCars: stands, streetLamps: stands });
+  life.setRules({ parkedCars: stands, streetLamps: stands, streetFurniture: stands });
   assert.deepEqual(life.count, all);
   assert.deepEqual(seen(), before);
   // few: some of the same cars
-  life.setRules({ parkedCars: { share: 0.3, solid: true }, streetLamps: stands });
+  life.setRules({ parkedCars: { share: 0.3, solid: true }, streetLamps: stands, streetFurniture: stands });
   assert.ok(life.count.cars > 0 && life.count.cars < all.cars, `${life.count.cars} of ${all.cars}`);
   assert.ok(seen().every((t) => before.includes(t)));
   // drawn, but not in the way
-  life.setRules({ parkedCars: gone, streetLamps: { share: 1, solid: false } });
+  life.setRules({ parkedCars: gone, streetLamps: { share: 1, solid: false }, streetFurniture: stands });
   assert.equal(life.count.lamps, all.lamps);
   assert.equal(seen().length, 0);
   life.dispose();
