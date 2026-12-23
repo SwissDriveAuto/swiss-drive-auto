@@ -445,6 +445,7 @@ export const LINE_MIN_LEVEL: Readonly<Record<MapLineClass, number>> = {
   road: 0,
   rail: 0,
   railtunnel: 0,
+  border: 0,
   tunnel: 1,
   minor: 1,
   track: 1,
@@ -462,9 +463,11 @@ export const AREA_MIN_LEVEL: Readonly<Record<MapAreaClass, number>> = { water: 0
  * map draws it at every zoom. Only the classes in NATIONAL_MAP_CLASSES.
  */
 export const NATIONAL_MAP_LEVEL: MapLevelSpec = { size: 32000, quantum: 8, tolerance: 20, minArea: 400000, minMetresPerPixel: 40 };
-export const NATIONAL_MAP_CLASSES: ReadonlySet<string> = new Set<MapLineClass | MapAreaClass>(['motorway', 'expressway', 'ramp', 'major', 'main', 'rail', 'water', 'forest', 'rock']);
+export const NATIONAL_MAP_CLASSES: ReadonlySet<string> = new Set<MapLineClass | MapAreaClass>(['motorway', 'expressway', 'ramp', 'major', 'main', 'rail', 'border', 'water', 'forest', 'rock']);
 /** Where the country overview's tiles are, relative to the package. */
 export const NATIONAL_MAP_FILES = 'map/n/{x}_{y}.json';
+/** The national border alone, for the minimap (`MapManifest.border`). */
+export const BORDER_FILE = 'nav/border.json';
 
 /**
  * The map tiles of one block (a square of whole tiles of every level):
@@ -548,6 +551,23 @@ export function buildMapTiles(features: readonly MapFeature[], block: Rect, grid
     }
   });
   return out;
+}
+
+/** The pieces of the national border (`borderLines`) that may pass through `rect`, as features. */
+export function borderFeatures(lines: readonly number[][], rect: Rect): MapFeature[] {
+  return lines.filter((l) => overlaps(lineBox(l, 2), rect)).map((points) => ({ kind: 'line', cls: 'border', minLevel: LINE_MIN_LEVEL.border, points }));
+}
+
+/**
+ * The national border in `rect` as one map tile with the detail of the middle
+ * zoom, or undefined where it has none. The tile is the square from the
+ * north-west corner of `rect` that holds it.
+ */
+export function borderTile(lines: readonly number[][], rect: Rect, origin: Origin): MapTileFile | undefined {
+  const size = Math.max(rect.maxE - rect.minE, rect.maxN - rect.minN);
+  const square = { minE: rect.minE, maxE: rect.minE + size, minN: rect.maxN - size, maxN: rect.maxN };
+  const tiles = buildMapTiles(borderFeatures(lines, square), square, { originE: square.minE, originN: square.maxN }, origin, [{ ...MAP_LEVELS[1]!, size }]);
+  return tiles.get('0/0_0')?.tile;
 }
 
 // ------------------------------------------------------------------ reading the GeoPackage

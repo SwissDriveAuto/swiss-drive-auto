@@ -391,7 +391,7 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
   await mkdir(sources, { recursive: true });
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
-  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
+  const entries = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, aroundTiles: around, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 

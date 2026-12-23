@@ -17,6 +17,7 @@
  * - `far`: one far-building tile of boxes.
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
+ * - `border`: the national border of the whole area, for the minimap.
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  * - `address`: the address tiles of the whole area (address.ts).
  * - National base (spec v0.22, national.ts): `dhm25` converts the national
@@ -58,8 +59,8 @@ import { Mosaic } from './mosaic.ts';
 import { PLACE_KINDS } from './nav-format.ts';
 import { addressRoadsOf, buildAddressTiles, readAddresses, readAddressRoads, readExits, readLocalities } from './address.ts';
 import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
-import { buildGraph, buildMapTiles, buildPlaces, componentSizes, graphLinesOf, NATIONAL_MAP_CLASSES, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL, readGraphLines, readMapFeatures, readPlaces, readSettlements } from './navmap.ts';
-import { convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSample, loadDhm25, readDhm25, CORRECTION_FADE } from './national.ts';
+import { BORDER_FILE, borderFeatures, borderTile, buildGraph, buildMapTiles, buildPlaces, componentSizes, graphLinesOf, NATIONAL_MAP_CLASSES, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL, readGraphLines, readMapFeatures, readPlaces, readSettlements } from './navmap.ts';
+import { borderLines, convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSample, loadDhm25, nationOutline, readDhm25, CORRECTION_FADE } from './national.ts';
 import { rowBox, selectNationalRoads } from './national-roads.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { tileImage } from './texture.ts';
@@ -83,6 +84,8 @@ export interface JobContext {
   roadsFile?: SourceFile;
   /** The official directory of building addresses (zipped CSV), when downloaded. */
   addressFile?: SourceFile;
+  /** swissBOUNDARIES3D (zipped GeoPackage), when downloaded: the national border on the map. */
+  boundariesFile?: SourceFile;
   /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
@@ -101,6 +104,7 @@ export type JobDef =
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
+  | { kind: 'border' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
@@ -204,6 +208,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return navJob(def, ctx);
     case 'address':
       return addressJob(def, ctx);
+    case 'border':
+      return borderJob(ctx);
     case 'map':
       return mapJob(def, ctx);
   }
@@ -1198,6 +1204,20 @@ async function navJob(def: Extract<JobDef, { kind: 'nav' }>, ctx: JobContext): P
   };
 }
 
+/** The national border as lines (`borderLines`); none without swissBOUNDARIES3D. */
+async function readBorder(ctx: JobContext): Promise<number[][]> {
+  return ctx.boundariesFile ? borderLines(nationOutline(await extractFirstEntry(ctx.boundariesFile.file))) : [];
+}
+
+/** The national border of the whole package in one file, for the minimap; no file where it has none. */
+async function borderJob(ctx: JobContext): Promise<JobResult> {
+  const tile = borderTile(await readBorder(ctx), ctx.national?.extent ?? ctx.area, ctx.origin);
+  if (!tile) return { files: [], bytes: 0 };
+  const json = JSON.stringify(tile);
+  await put(path.join(ctx.out, BORDER_FILE), json);
+  return { files: [BORDER_FILE], bytes: json.length };
+}
+
 /** The map tiles of one block (a square of whole tiles of every map level). */
 async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
@@ -1206,7 +1226,7 @@ async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): P
   const a = pad(def.national && ctx.national ? ctx.national.extent : ctx.area, 50);
   const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
   if (rect.minE >= rect.maxE || rect.minN >= rect.maxN) return { files: [], bytes: 0, tiles: [] };
-  const features = readMapFeatures(gpkg, rect);
+  const features = [...readMapFeatures(gpkg, rect), ...borderFeatures(await readBorder(ctx), rect)];
   const tiles = def.national ? buildMapTiles(features.filter((f) => f.minLevel === 0 && NATIONAL_MAP_CLASSES.has(f.cls)), def.rect, def.grid, ctx.origin, [NATIONAL_MAP_LEVEL]) : buildMapTiles(features, def.rect, def.grid, ctx.origin);
   const files: string[] = [];
   let bytes = 0;

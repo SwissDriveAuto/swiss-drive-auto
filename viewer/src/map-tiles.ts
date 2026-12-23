@@ -11,7 +11,7 @@ import { isFormat } from '../../tools/lib/format-id.ts';
 import { readJson, type TileSource } from './world-package.ts';
 
 /** A decoded polyline or polygon ring set, world frame, with its box. */
-interface Shape {
+export interface Shape {
   parts: Float32Array[];
   minX: number;
   minZ: number;
@@ -19,7 +19,7 @@ interface Shape {
   maxZ: number;
 }
 
-interface Tile {
+export interface Tile {
   lines: Map<MapLineClass, Shape[]>;
   areas: Map<MapAreaClass, Shape[]>;
 }
@@ -39,8 +39,12 @@ interface LineStyle {
   metres: number;
   minPx: number;
   casing?: boolean;
-  dash?: number[];
+  dash?: readonly number[];
+  /** A see-through band under the line, wider than it: its colour, and its width on screen, CSS px. */
+  band?: { colour: string; px: number };
 }
+/** The national border: a red dash-dot line over a pale band, on the map and the minimap; the dashes count in line widths. */
+export const BORDER_STYLE = { colour: '#ff5a6e', metres: 0, minPx: 1.6, dash: [6, 2.5, 1.5, 2.5], band: { colour: 'rgba(255, 90, 110, 0.3)', px: 6 } } as const satisfies Omit<LineStyle, 'dash'> & { dash: readonly number[] };
 const LINE_STYLE: Readonly<Record<MapLineClass, LineStyle>> = {
   stream: { colour: '#3b78a8', metres: 2, minPx: 0.7 },
   trail: { colour: '#8f8a78', metres: 1, minPx: 0.6, dash: [2, 2] },
@@ -57,6 +61,7 @@ const LINE_STYLE: Readonly<Record<MapLineClass, LineStyle>> = {
   cable: { colour: '#d6d3ea', metres: 1, minPx: 0.8, dash: [2, 2] },
   railtunnel: { colour: '#878787', metres: 3, minPx: 1, dash: [3, 3] },
   rail: { colour: '#c9c9c9', metres: 3, minPx: 1.4 },
+  border: BORDER_STYLE,
 };
 const ROAD_CLASSES = MAP_LINE_CLASSES.filter((c) => LINE_STYLE[c].casing);
 
@@ -299,7 +304,9 @@ export class MapPainter {
     ctx.fillStyle = MAP_COLOURS.land;
     ctx.fillRect(0, 0, CELL_PX, CELL_PX);
     ctx.setTransform(1 / p, 0, 0, 1 / p, -x0 / p, -z0 / p);
-    const inCell = (sh: Shape) => sh.maxX >= x0 && sh.minX <= x0 + cellM && sh.maxZ >= z0 && sh.minZ <= z0 + cellM;
+    // a line beside the cell may reach into it by half its width
+    const reach = BORDER_STYLE.band.px * p * dpr;
+    const inCell = (sh: Shape) => sh.maxX >= x0 - reach && sh.minX <= x0 + cellM + reach && sh.maxZ >= z0 - reach && sh.minZ <= z0 + cellM + reach;
     // coarser stand-ins first, each clipped to the squares it covers
     for (const level of [...cover.keys()].sort((a, b) => a - b)) {
       const g = cover.get(level)!;
@@ -388,6 +395,13 @@ function drawTiles(ctx: CanvasRenderingContext2D, present: readonly Tile[], inCe
     const path = paths.get(c);
     if (!path) continue;
     const st = LINE_STYLE[c];
+    if (st.band) {
+      ctx.setLineDash([]);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = st.band.colour;
+      ctx.lineWidth = st.band.px * p * dpr;
+      ctx.stroke(path);
+    }
     ctx.strokeStyle = st.colour;
     ctx.lineWidth = widthPx(st) * p * dpr;
     ctx.setLineDash(st.dash ? st.dash.map((d) => d * widthPx(st) * p * dpr) : []);
