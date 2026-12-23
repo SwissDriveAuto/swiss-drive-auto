@@ -124,6 +124,14 @@ describe('Road design', () => {
       assert.equal(design.skipped, false, cls);
     }
   });
+  it('takes a wide one-way road of an older package for itself, not for the expressway beside it', () => {
+    // the expressway 4 m to the left of the road, where a moved carriageway has its line
+    const road = { ...line(0, 4, 100, 4, 3), cls: 'road8' as const };
+    const roads = graph({ ...first, cls: 'expressway' }, road);
+    const wide = ribbon(road, { kind: '10m Strasse', width: 9, markings: 'lanes-edges' });
+    assert.equal(new RibbonDesign(roads, path.slice(0, 1)).bind(wide), undefined, 'the style of the expressway');
+    assert.deepEqual(painted(new RibbonDesign(roads, [{ ...path[0]!, edge: 1 }]).bind(wide)!), [20, 100, 0, 80]);
+  });
   it('gives the strips where roads merge the road\'s surface, without its lines', () => {
     for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }]] as const) {
       const road = { ...first, cls };

@@ -70,9 +70,10 @@ function match(g: NavGraph, a: Station, b: Station, tunnel: boolean, style: numb
     return candidates.length === 1 ? candidates[0] : undefined;
   };
   const own = (edge: number, delta: number): boolean => carriageway(edge, motorway ? 'motorway' : 'expressway') && delta * along > 0;
-  const middle = () => find(0, tolerance, (edge) => !carriageway(edge, 'motorway'));
-  if (!isDivided(style, a.half)) return middle();
-  return find(inner, tolerance, own) ?? (motorway ? undefined : middle()) ?? find(0, inner + tolerance, own, true);
+  const middle = (ramps: boolean) => find(0, tolerance, (edge) => !carriageway(edge, 'motorway') && (ramps || NAV_CLASSES[g.cls[edge]!] !== 'ramp'));
+  if (!isDivided(style, a.half)) return middle(true);
+  // the line in the ribbon's middle first: a wide one-way road looks like a carriageway, and its neighbour may be one (ramps are narrower: one there only crosses)
+  return (motorway ? undefined : middle(false)) ?? find(inner, tolerance, own) ?? find(0, inner + tolerance, own, true);
 }
 
 // Clip at graph distances in the original triangles, interpolating position,
