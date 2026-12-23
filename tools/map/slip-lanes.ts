@@ -49,6 +49,8 @@ const LOOK = 200;
 /** A longer lane is a lane of the motorway that ends at the exit, m; only its last metres are marked as a slip lane. */
 const LONG = 450;
 const MARKED = 250;
+/** A slip lane depends on the lines up to this far from it, m: from its far end to the ramp, and what the lane is looked for beyond. */
+export const SLIP_REACH = GORE.most + LONG + LOOK;
 /** Two places nearer than this are one, m. */
 const SNAP = 10;
 /** The kinds of ramps. */

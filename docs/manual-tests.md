@@ -229,6 +229,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
 | J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
 | J14 | Find a wide bridge that goes on in a narrower road. Drive over its end in both directions, close to the guardrail. | The bridge gets narrower evenly, and the guardrail follows its edge. No wheel falls, and nothing stops you. |
+| J15 | Leave a motorway at an exit and enter it again at an entry, once at 120 km/h and once as fast as you can. Change between the lanes beside the ramp. | The slip lane begins and ends softly. You feel no step and no gap between the motorway, the slip lane, the barred area and the ramp. |
+| J16 | Stand in the slip lane of an exit and of an entry. Look at the lines, the arrows and the barred area. | They look like on a real motorway. You see early which lane leaves. |
+| J17 | Drive towards an exit at 300 km/h and look at the lines and the barred area far ahead. | They do not flicker, and the picture stays smooth. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

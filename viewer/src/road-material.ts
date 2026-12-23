@@ -22,6 +22,8 @@
  *   the lanes and their lines; the lanes stay clear.
  * - more or fewer lanes than the style has (style code plus ROAD_LANES_CODE
  *   times their number): the lane lines and the wheel tracks follow them;
+ * - on a motorway also slip lanes, with their lines and arrows (`lanesCode`,
+ *   tools/map/road-lanes.ts), and the bars of the gore beside a ramp;
  * - in a tunnel (style code plus ROAD_TUNNEL_CODE): darker, in pools of
  *   light under the tube's lamps (tunnel-mesh.ts).
  *
