@@ -528,15 +528,15 @@ export class RoadNetwork {
         }
   }
 
-  /** `forEachNear` for the tubes only, with their ends past the nodes where they meet (no road is there). */
-  forEachTube(x: number, z: number, r: number, fn: (s: Segment & { tunnel: NonNullable<Segment['tunnel']> }) => void): void {
-    this.forEachNear(x, z, r, (s) => void (s.tunnel && fn(s as Parameters<typeof fn>[0])));
+  /** `forEachNear` for the tubes only, then their ends past the nodes where they meet (no road is there, `passage`). */
+  forEachTube(x: number, z: number, r: number, fn: (s: Segment & { tunnel: NonNullable<Segment['tunnel']> }, passage: boolean) => void): void {
+    this.forEachNear(x, z, r, (s) => void (s.tunnel && fn(s as Parameters<typeof fn>[0], false)));
     if (!this.passages.size) return;
     const c = this.cell;
     const seen = new Set<Segment>();
     for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++)
       for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) for (const s of this.passages.get(this.key(cx, cz)) ?? []) seen.add(s);
-    for (const s of seen) fn(s as Parameters<typeof fn>[0]);
+    for (const s of seen) fn(s as Parameters<typeof fn>[0], true);
   }
 
   /** Closest point of segment `s` to (x, z). */
@@ -780,7 +780,9 @@ export class RoadNetwork {
    */
   tubeAt(x: number, z: number, y: number, below = TUBE_BELOW, anyHeight = false): TubeHit | undefined {
     let best: TubeHit | undefined;
-    this.forEachTube(x, z, 0, (s) => {
+    this.forEachTube(x, z, 0, (s, passage) => {
+      // the end of a tube past its node is the ground only where no tube is
+      if (passage && best) return;
       const at = RoadNetwork.station(s, x, z);
       if (!at || at.past) return;
       const sec = s.tunnel.section;
