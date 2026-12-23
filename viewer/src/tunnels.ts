@@ -23,7 +23,7 @@ import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Extent, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
-import { beforeMouth, collarCover, joinTubes, meet, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
+import { beforeMouth, collarCover, goesOn, joinTubes, meet, openEnd, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -124,6 +124,8 @@ interface Mouths {
 /** The tubes of a loaded centreline tile. */
 interface Tile {
   tubes: Tube[];
+  /** What lies past the tubes' ends that have neither a mouth nor another tube. */
+  onward: Cover[];
   mesh?: Mesh;
   /** Bounds of its tubes, world x/z. */
   box: Extent;
@@ -197,7 +199,7 @@ export class Tunnels {
     const tubes = joinTubes(file.lines);
     if (!tubes.length) return;
     const boxes = tubes.map((t) => t.box);
-    const tile: Tile = { tubes, box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
+    const tile: Tile = { tubes, onward: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
     this.tiles.set(id, tile);
     this.buildTile(id, tile);
     this.dropMouths(tile.box);
@@ -209,6 +211,7 @@ export class Tunnels {
     const collars: Cover[] = [];
     const { minX, maxX, minZ, maxZ } = tile.box;
     for (const p of this.portals) if (!p.closed && p.x > minX - NEAR_MOUTH && p.x < maxX + NEAR_MOUTH && p.z > minZ - NEAR_MOUTH && p.z < maxZ + NEAR_MOUTH) collars.push(collarCover(p));
+    tile.onward = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (goesOn(t, k, collars) ? [] : openEnd(t, k))));
     const g = tubeGeometry(tile.tubes, collars);
     if (!g) return;
     tile.mesh = tunnelMesh(g, this.material, `tunnels/${id}`);
@@ -470,10 +473,15 @@ export class Tunnels {
         this.near(x, z, 100, (p) => void (!p.closed && portals.push(p)));
         // in the tubes and collars, which are one space: held by the walls around all of it
         const rooms: Cover[] = [];
+        const onward: Cover[] = [];
         const here = { minX: x, maxX: x, minZ: z, maxZ: z };
-        for (const { tubes, box } of this.tiles.values()) if (meet(box, here, radius)) for (const t of tubes) if (meet(t.box, here, radius)) rooms.push(t.cover);
+        for (const { tubes, onward: ends, box } of this.tiles.values()) {
+          if (!meet(box, here, radius)) continue;
+          for (const t of tubes) if (meet(t.box, here, radius)) rooms.push(t.cover);
+          onward.push(...ends);
+        }
         for (const p of portals) if (Math.hypot(p.x - x, p.z - z) < NEAR_MOUTH) rooms.push(collarCover(p));
-        const held = rooms.length ? spacePush(rooms, x, z, lo, hi, radius, (px, pz) => portals.some((p) => beforeMouth(p, px, pz))) : 'outside';
+        const held = rooms.length ? spacePush(rooms, x, z, lo, hi, radius, (px, pz) => portals.some((p) => beforeMouth(p, px, pz)) || onward.some((o) => o(px, pz))) : 'outside';
         if (held !== 'outside') return held && !over(held.deck, false) ? { x: held.x, z: held.z } : undefined;
         // beside them, or in front of a mouth
         const larger = (a: { x: number; z: number } | undefined, b: { x: number; z: number } | undefined) => (!a || (b && Math.hypot(b.x, b.z) > Math.hypot(a.x, a.z)) ? b : a);

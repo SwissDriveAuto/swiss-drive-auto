@@ -22,7 +22,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, roofAt, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
-import { coversIn, endWall, FLOOR, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
+import { coversIn, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;
@@ -240,7 +240,7 @@ export function tubeGeometry(tubes: readonly Tube[], collars: readonly Cover[] =
   for (const t of tubes) {
     const others = [...tubes.filter((o) => o !== t && meet(o.box, t.box)).map((o) => o.cover), ...collars];
     sweep(b, t.sec, t.stations, TUBE_KIND.tube, others);
-    for (const k of [0, 1] as const) drawWalls(b, endWall(t, k, others), t.stations[k ? t.stations.length - 1 : 0]!, TUBE_KIND.tube);
+    for (const k of [0, 1] as const) if (goesOn(t, k, collars)) drawWalls(b, endWall(t, k, others), t.stations[k ? t.stations.length - 1 : 0]!, TUBE_KIND.tube);
   }
   return b.geometry();
 }

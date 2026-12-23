@@ -50,7 +50,7 @@ export interface Tube {
   past: [number, number];
   /** Whether another tube, and no open road, meets it at its start and at its end. */
   joint: [boolean, boolean];
-  /** Its volume; it goes on a little past the ends where no other tube meets it (a mouth, the next road tile). */
+  /** Its volume. */
   cover: Cover;
   /** Its bounds with its walls. */
   box: Extent;
@@ -101,13 +101,11 @@ function stationsOf(line: RoadCentreline): Station[] {
   });
 }
 
-/** A tube goes on this far past an end where no other meets it, m. */
-const OPEN_END = 2;
-/** The station OPEN_END past `end`, seen from the one next to it. */
-function beyond(end: Station, next: Station): Station {
+/** The station `by` m past `end`, seen from the one next to it. */
+function beyond(end: Station, next: Station, by: number): Station {
   const l = Math.hypot(end.x - next.x, end.z - next.z) || 1;
-  const k = OPEN_END / l;
-  return { ...end, x: end.x + (end.x - next.x) * k, y: end.y + (end.y - next.y) * k, z: end.z + (end.z - next.z) * k, s: end.s + Math.sign(end.s - next.s) * OPEN_END };
+  const k = by / l;
+  return { ...end, x: end.x + (end.x - next.x) * k, y: end.y + (end.y - next.y) * k, z: end.z + (end.z - next.z) * k, s: end.s + Math.sign(end.s - next.s) * by };
 }
 
 /** The bounds of a tube with its walls. */
@@ -210,8 +208,9 @@ export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
   for (const t of tubes) {
     t.box = boxOf(t.sec, t.stations);
     const on = [...t.stations];
-    if (!t.joint[0]) on.unshift(beyond(on[0]!, on[1]!));
-    if (!t.joint[1]) on.push(beyond(on.at(-1)!, on.at(-2)!));
+    // (the next road tile goes on at the same place)
+    if (!t.joint[0]) on.unshift(beyond(on[0]!, on[1]!, OVERLAP));
+    if (!t.joint[1]) on.push(beyond(on.at(-1)!, on.at(-2)!, OVERLAP));
     t.cover = coverOf(t.sec, on);
   }
   return tubes;
@@ -295,9 +294,20 @@ export function wallPieces(
   return out.filter((w) => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) > 0.02);
 }
 
-/** The wall that closes an end of a tube where it meets other tubes, as far as nothing (`others`) goes on behind it. */
+/** Where a tube goes on past an end that nothing closes (its line ends there: at the edge of the loaded roads, or a dead end). */
+export function openEnd(t: Tube, k: 0 | 1): Cover {
+  const [end, next] = k ? [t.stations.at(-1)!, t.stations.at(-2)!] : [t.stations[0]!, t.stations[1]!];
+  return coverOf(t.sec, [end, beyond(end, next, 2)]);
+}
+
+/** Whether another tube, or one of the mouths' `collars`, goes on at an end of a tube. */
+export function goesOn(t: Tube, k: 0 | 1, collars: readonly Cover[]): boolean {
+  const at = t.stations[k ? t.stations.length - 1 : 0]!;
+  return t.joint[k] || collars.some((c) => c(at.x, at.z));
+}
+
+/** The wall that closes an end of a tube where it meets other tubes or a mouth, as far as nothing (`others`) goes on behind it. */
 export function endWall(t: Tube, k: 0 | 1, others: readonly Cover[]): WallPiece[] {
-  if (!t.joint[k]) return [];
   const at = t.stations[k ? t.stations.length - 1 : 0]!;
   const l = Math.hypot(at.nx, at.nz) || 1;
   // out of the tube, square to its end
@@ -326,14 +336,14 @@ export function beforeMouth(p: TunnelPortal, x: number, z: number): boolean {
   return front >= -1e-3 && front < 2 && Math.abs(u) <= portalSection(p).halfWidth;
 }
 
-/** A mouth's collar: its section, its stations by the distance into the tunnel, and the wall at its inner end around the tubes that a merged mouth leads into (`others`). */
+/** A mouth's collar: its section, its stations by the distance into the tunnel, and the wall at its inner end around the tubes that it leads into (`others`). */
 export function mouthOf(p: TunnelPortal, others: readonly Cover[]): { sec: TubeSection; at: (a: number) => Station; inner: WallPiece[] } {
   const sec = portalSection(p);
   const [nx, nz] = leftOf(p.dx, p.dz);
   const at = (a: number): Station => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
-  // (without its tubes loaded there is nothing to go around)
   const end = at(COLLAR_IN + (p.reach ?? 0));
-  const inner = p.reach && others.length ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roofAt(sec, u), others) : [];
+  // (nothing to go around until its tubes are loaded)
+  const inner = others.some((c) => c(end.x, end.z)) ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roofAt(sec, u), others) : [];
   return { sec, at, inner };
 }
 
