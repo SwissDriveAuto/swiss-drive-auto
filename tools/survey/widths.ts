@@ -8,11 +8,12 @@
  * reach along its road, never on the block that asks for it: two blocks that
  * share a line give it the same width.
  */
-import { pad, pointsBox, type Polygon, type Rect } from '../lib/geometry.ts';
+import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { placeOn } from '../lib/polyline.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes } from '../map/roads.ts';
 import { parseGpkgLines, type Polyline3 } from '../map/geopackage.ts';
 import { closedRings, ringWidth } from '../map/road-rings.ts';
-import { MEASURED_CLASSES, type RoadWidth } from './format.ts';
+import { MEASURED_CLASSES, PAVED_STEP, type PavedReach, type RoadWidth } from './format.ts';
 
 /** The numbers of the rule, m (or shares of the class width). */
 export const RULE = {
@@ -42,6 +43,8 @@ export const RULE = {
   share: 0.5,
   /** On a roundabout, whose line is the edge of the island: a station each so many metres, measured from so far outside the line, and the share of them that lies below its width (at the mouths of the roads the ring is open). */
   ring: { step: 1.5, inside: 1.5, below: 0.3 },
+  /** The carriageway of a motorway: its paved width is looked for from so far beside its line, on its first lane, and this far, m. */
+  motorway: { inside: 3, reach: 35 },
   /** Areas of the mask closer than this to each other are one. */
   gap: 0.1,
 } as const;
@@ -131,7 +134,9 @@ interface Road {
   length: number;
   /** The width of its class. */
   own: number;
-  /** Its class; lines are measured together only with their like. */
+  /** Its class (`objektart`). */
+  kind: string;
+  /** The same with its form; lines are measured together only with their like. */
   like: string;
   paved: boolean;
   measured: boolean;
@@ -185,7 +190,7 @@ function roadOf(row: Record<string, unknown>): Road | undefined {
   const paved = c.surface === 'paved';
   // (the line of a ring runs along its island, that of one carriageway along its inner edge)
   const structure = structureOf(a.kunstbaute);
-  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), ...(structure ? { structure } : {}), islands: !divided, divided, ring };
+  return { uuid: a.uuid, points, length, own: c.width, kind: a.objektart, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), ...(structure ? { structure } : {}), islands: !divided, divided, ring };
 }
 
 const endPoint = ({ road: { points: p }, atStart }: End): P2 => (atStart ? [p[0]!, p[1]!] : [p[p.length - 3]!, p[p.length - 2]!]);
@@ -503,6 +508,26 @@ export class RoadMeasure {
       if (!found) continue;
       out.push(found.row);
       for (const source of found.from) this.used.add(source);
+    }
+    return out.sort((a, b) => (a.uuid < b.uuid ? -1 : 1));
+  }
+
+  /** How far the paved ground of the motorways reaches beside their lines, for those whose box meets `rect` and that the survey has. */
+  paved(rect: Rect): { uuid: string; reach: PavedReach }[] {
+    const { inside, reach } = RULE.motorway;
+    const out: { uuid: string; reach: PavedReach }[] = [];
+    for (const road of this.roads.values()) {
+      if (road.kind !== 'Autobahn' || !road.divided || road.structure === 'tunnel' || !rectsOverlap(pointsBox(road.points), rect)) continue;
+      const mask = this.sources.mask(pad(pointsBox(road.points), reach));
+      const pts: [number, number][] = [];
+      for (let i = 0; i < road.points.length; i += 3) pts.push([road.points[i]!, road.points[i + 1]!]);
+      const n = Math.max(1, Math.round(road.length / PAVED_STEP));
+      const found = Array.from({ length: n }, (_, i) => {
+        const { at, dir } = placeOn(pts, ((i + 0.5) * road.length) / n, inside);
+        const d = mask.reach(at, [dir[1], -dir[0]], reach - inside, false, this.used);
+        return d === undefined ? null : round(inside + d);
+      });
+      if (found.some((v) => v !== null)) out.push({ uuid: road.uuid, reach: found });
     }
     return out.sort((a, b) => (a.uuid < b.uuid ? -1 : 1));
   }
