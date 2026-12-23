@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Rect } from '../lib/geometry.ts';
 import { buildRoadNetwork, directionAt, pointAt, profileAt, projectOnLine, surfaceAt, type NetLine, type RoadNetwork } from './road-network.ts';
+import { curveAt, softReach } from './road-overlaps.ts';
 import { classifyRoad, type RoadLine } from './roads.ts';
 import type { RoadFeature } from './test-helpers.ts';
 
@@ -122,8 +123,39 @@ describe('roads that overlap where they join', () => {
     assert.ok(street > 0.2 && ramp < 0.1, `${street.toFixed(2)} and ${ramp.toFixed(2)}`);
   });
 
+  it('keeps clear of another road that lies level with the ramp further on', () => {
+    // the ramp leaves the carriageway 2 m above its own ground; from 195 m on a street runs half on it
+    const low = (e: number, n: number): number => (n < N - 10.6 ? 500 - 2 * Math.min(1, Math.max(0, (e - E - 20) / 40)) : 500);
+    const street: P[] = [195, 220, 300].map((e): P => [e, -15 - (e - 100) * 0.12, 498]);
+    const flat = exit(0).map((f) => (f.objektart === 'Ausfahrt' ? { ...f, points: f.points.map(([e, n]): P => [e!, n!, low(e!, n!)]) } : f));
+    const [alone, beside] = [net(flat, low), net([...flat, feature('4m Strasse', street)], low)];
+    assert.ok(Math.abs(at(alone, 'Ausfahrt', 197)!.h - 498) > 0.1, 'alone its way back is longer');
+    const { worst, places } = steps(beside, '4m Strasse', 'Ausfahrt');
+    assert.ok(places > 40, `they overlap (${places})`);
+    assert.ok(worst < 0.1, `a step of ${worst.toFixed(3)} m`);
+  });
+
   it('gives the same heights in the networks of two blocks', () => {
     const [west, east] = [net(exit(-0.02), ground(-0.02), { ...area, maxE: E + 340 }), net(exit(-0.02), ground(-0.02), { ...area, minE: E - 340 })];
     for (let e = 0; e <= 290; e += 5) assert.ok(Math.abs(at(west, 'Ausfahrt', e)!.h - at(east, 'Ausfahrt', e)!.h) < 0.011, `at ${e}`);
+  });
+});
+
+describe('softReach', () => {
+  const flat = (): number => 0;
+  it('makes the way back as long as a soft ride needs, where there is room', () => {
+    // 0.5 m over r m bends at 6 × 0.5 / r²: 1000 m of radius from 55 m on
+    const r = softReach(30, 150, 0.5, 0, 0, flat, flat);
+    assert.ok(r >= 55 && r <= 57, `${r}`);
+    assert.equal(softReach(30, 40, 0.5, 0, 0, flat, flat), 40);
+    assert.equal(softReach(60, 150, 0.5, 0, 0, flat, flat), 60);
+  });
+
+  it('does not cut across a hump of the road', () => {
+    const hump = (s: number): number => 3 * Math.sin((Math.PI * Math.min(s, 100)) / 100) ** 2;
+    const grade = (s: number): number => (hump(s + 1) - hump(s - 1)) / 2;
+    const r = softReach(16, 150, 0, 0, 0.05, hump, grade);
+    for (let s = 0; s < r; s++) assert.ok(Math.abs(curveAt(s / r, r, 0, 0, hump(r), grade(r)) - hump(s)) <= 0.51, `at ${s} of ${r}`);
+    assert.ok(r > 16 && r < 100, `${r}`);
   });
 });
