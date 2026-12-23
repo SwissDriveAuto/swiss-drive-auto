@@ -5,10 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Custom host example</title>
     <link rel="icon" href="data:," />
+    <style>
+      #loading { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; text-align: center; background: #10151c; color: #fff; font-family: system-ui, sans-serif; }
+    </style>
   </head>
   <body>
     <!-- the engine builds the game in here (main.ts) -->
     <div id="game"></div>
+    <!-- the host's own loading screen (main.ts) -->
+    <div id="loading" role="status">
+      <p id="loading-status">Loading…</p>
+      <p id="loading-hint"></p>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
