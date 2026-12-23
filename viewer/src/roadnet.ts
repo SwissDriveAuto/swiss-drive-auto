@@ -53,7 +53,7 @@ export interface Segment {
   /** Whether the line stops dead at a / b (no other line there): the drawn round cap, which the ground reaches past the end. */
   capA?: boolean;
   capB?: boolean;
-  /** In a tunnel (spec v0.24): the tube around the road, and the tunnel's name. */
+  /** In a tunnel: the tube around the road, and the tunnel's name. */
   tunnel?: { section: TubeSection; name?: string };
 }
 
@@ -97,7 +97,7 @@ function mitre(n0: [number, number], n1: [number, number]): [number, number] {
 /** Lines continuing each other within this turn are joined with a mitre (as in the package). */
 const JOIN_TURN = Math.PI / 3;
 
-/** A line's driving surface (packages since v0.12): drawn half width with the shoulder, and the profile knots. */
+/** A line's driving surface (absent in older packages): drawn half width with the shoulder, and the profile knots. */
 interface LineSurface {
   ext: number;
   s: Float64Array;
@@ -177,7 +177,7 @@ export class RoadNetwork {
   /** Segments by index; removed ones are undefined (their index is reused). */
   readonly segments: (Segment | undefined)[] = [];
   readonly cell: number;
-  /** Per line its driving surface, or undefined (packages before v0.12, or a line without a profile). */
+  /** Per line its driving surface, or undefined (older packages, or a line without a profile). */
   private readonly surfaces: (LineSurface | undefined)[] = [];
   /** Junction patches (flat x, y, z: centre, then the ring) and the grid cells they cover. */
   private readonly junctions: (Float64Array | undefined)[] = [];

@@ -1,5 +1,5 @@
 /**
- * Serves a folder of map blocks (spec v0.34, `data/ch/<id>/`) as one world package, so the viewer drives from block
+ * Serves a folder of map blocks (`tools/blocks/README.md` "Map blocks", `data/ch/<id>/`) as one world package, so the viewer drives from block
  * to block without knowing about blocks: the Node file-system adapter of the shared stitch (src/block-stitch.ts, which
  * the browser uses for published blocks too). Nothing in the block folders is changed.
  */

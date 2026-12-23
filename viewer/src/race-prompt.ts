@@ -1,5 +1,5 @@
 /**
- * The start panel of a race (spec §12, "Races"): shown in the lower middle
+ * The start panel of a race (`viewer/README.md` "Races"): shown in the lower middle
  * of the screen when the player is near a race's start, in a vehicle, on
  * foot or flying. It names the race, its kind, laps and length and the best
  * time with the vehicle in use, and offers one action as a button with its

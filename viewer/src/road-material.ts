@@ -27,8 +27,8 @@
  *
  * The material is transparent without depth writes; the package orders each
  * chunk's triangles (narrow to wide, then junctions, then bridges), so
- * overlapping roads never flicker. Road meshes of packages built before
- * v0.12 (no road coordinates) keep the plain unlit vertex colours.
+ * overlapping roads never flicker. Road meshes of older packages
+ * (no road coordinates) keep the plain unlit vertex colours.
  */
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_LANES_CODE, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';

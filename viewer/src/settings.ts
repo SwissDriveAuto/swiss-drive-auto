@@ -314,7 +314,7 @@ export function fromStored(raw: unknown): { settings: Settings; warnings: string
  * (where both act) is taken from the action that still has its defaults: the
  * user's choice wins. This happens when a new version gives an action a
  * default the user had already chosen for another one (the map took M from
- * the colours in spec v0.15: someone who had put M on another action keeps
+ * the colours: someone who had put M on another action keeps
  * it there, and the map is then reached with its on-screen button until a
  * key is set on the settings page). Changes `b`; returns warnings.
  */
@@ -338,7 +338,7 @@ function yieldDefaults(b: Bindings, own: ReadonlySet<string>): string[] {
 
 /** Sets one option from an untrusted value, clamped to its range; false when the name or type is wrong. */
 function setOption(o: Options, name: string, v: unknown): boolean {
-  // before spec v0.21 the ground was a switch between the imagery (the default then) and the game look, now the default: dropped quietly
+  // in earlier versions the ground was a switch between the imagery (the default then) and the game look, now the default: dropped quietly
   if (name === 'gameGround') return typeof v === 'boolean';
   if (!(name in OPTION_RANGES)) return false;
   const key = name as keyof Options;

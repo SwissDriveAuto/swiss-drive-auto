@@ -9,7 +9,7 @@
  *   old integrated graphics.
  * - **low**: the old look. Hemisphere and one directional light, no
  *   shadows, no tone mapping, a flat sky colour, the aerial image unlit.
- *   Forced in a WebXR session (the Quest 2 budget, spec §4).
+ *   Forced in a WebXR session (the Quest 2 budget: no real-time shadows).
  * - **medium**: a sun with two cascaded shadow maps of 1024² each (three.js
  *   `SunLight`), a gradient sky with a sun glow, haze fog and an edge fade,
  *   neutral tone mapping.
@@ -67,7 +67,7 @@ export interface Vec3 {
 
 /**
  * Unit vector from the ground towards the sun in the world frame (x east,
- * y up, z south; spec §4.1). `azimuthDeg` is the compass bearing of the sun
+ * y up, z south; `tools/map/README.md` "Frame"). `azimuthDeg` is the compass bearing of the sun
  * (0 north, 90 east, 180 south), `elevationDeg` its height above the horizon.
  */
 export function sunDirection(azimuthDeg: number, elevationDeg: number): Vec3 {

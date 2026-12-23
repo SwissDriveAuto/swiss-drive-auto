@@ -1,5 +1,5 @@
 /**
- * The house's footprint on the terrain (spec §12, docs/house-schema.md
+ * The house's footprint on the terrain (docs/house-schema.md
  * "Placement on the terrain"): the outline of the lowest level, the points
  * just outside its exterior doors, ground samples under it, a plain plinth
  * under the ground floor, and cutting the terrain triangles inside it.

@@ -111,7 +111,7 @@ function paintGrassTufts(a: Uint8Array, size: number): void {
 export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8Array } {
   const a = new Uint8Array(size * size * 4);
   const b = new Uint8Array(size * size * 4);
-  // the sun's side in texture space (u east, v south; spec: sun bearing 130°)
+  // the sun's side in texture space (u east, v south; sun bearing 130°)
   const sx = 0.77;
   const sy = 0.64;
   for (let y = 0; y < size; y++)
