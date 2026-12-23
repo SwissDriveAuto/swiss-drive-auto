@@ -98,6 +98,7 @@ A world package built with the `map` layer (`tools/map/README.md`) has a full-sc
 Below the frame-rate box (or in its place when it is hidden) a small panel can show where you are. Both lines are switched on and off on the settings page (General → Display) and remembered with the settings; both actions can also be given a key there (none by default).
 
 - **Location line** (on by default; world packages built with the `address` layer, see `tools/map/README.md`): on a street, the street with the nearest house number on that street within 80 m and its postcode and locality ("Street Name 37, 9999 Town"); on a street with no house of its own near, the street and the settlement (or its municipality); on a motorway, expressway or ramp its signed numbers ("A2 · E35") and the exit or junction within 600 m ("exit 49 Name"); on a numbered main road without a street name "Road 13"; elsewhere the nearest address within 50 m, else the settlement you are in, else nothing; more than 60 m above the ground (flying) only the settlement. You are on a road within 20 m of its centreline; the road you are on is kept while another is at most 4 m nearer, so the line does not jump between two streets at a corner. The map's side panel shows the same line. World packages without the layer show no line.
+- **Room name** (with the location line on): on foot inside the house, the line starts with the name of the room in `plan.json` you are in ("Living room · …"), also without a map. The name is shown as written there, in every language. It stays in a doorway, up to 0.4 m outside the room, and of rooms that lie in each other the smallest counts (`src/rooms.ts`). It is shown on the desktop panel only, not on the map and not in VR; a house package without named rooms shows nothing.
 - **Coordinates** (off by default): WGS84 latitude and longitude (5 decimals, from swisstopo's approximate formulas, about 1 m), LV95 east and north and the height above sea level (LN02) of your feet, or of the car while driving. Works in every world package.
 - **Cost:** the address tiles (1 km, 10–40 kB each) load around you as needed, at most 36 kept; a lookup reads only the tiles within 600 m, four times a second, and takes about 0.2 ms on the densest tiles of the 40 × 40 km package (decoding a tile about 1.5 ms). A new line is shown only when two lookups in a row agree (so it changes at most twice a second). Measured with the line on and off while walking on the map: 60 fps both ways.
 - Desktop only: the VR panel shows the frame-rate box and messages as before.
@@ -481,6 +482,25 @@ Press **P** (desktop) or right **A** (VR) to record 30 s. The summary — averag
 
 From the console: `await vt.measure(30000)` returns the same summary; `vt.stats()` gives the current values.
 
+## Browser tests
+
+`npm run test:browser` plays the game in a real browser (Chromium, without a window) and tests what a script can decide: the keys, walking and driving, the map, the settings, making and driving races, road styles, the languages and the panels. What a person must see, hear or feel is not part of it. It needs its browser once; `npm install` does not download it:
+
+```sh
+npx playwright install --only-shell chromium   # once, and after an update of @playwright/test
+npm run test:browser                           # all tests
+npm run test:browser -- race                   # the files with "race" in their name
+npm run test:browser -- -g "teleport"          # the tests with "teleport" in their title
+```
+
+On a new Linux computer the browser may need libraries of the system: `npx playwright install-deps chromium`.
+
+- **The map** is made by the code (`viewer/browser-tests/make-map.ts`) with the real map build: 2 × 2 km, nothing real, with a ring road, a street with houses, a bridge, a tunnel, a forest and a lake. No download, and nothing under `data/` is read or written. The map, the built viewer and the user folders are in a temporary folder that goes away at the end.
+- **At the same time:** half of the processors, at most four tests; each worker has its own server and its own user folder, empty at the start of each test. `BROWSER_TEST_WORKERS=2` sets the number, `BROWSER_TEST_PORT` the first port (5400).
+- **Graphics:** the graphics card, or software drawing on a Linux computer without one. `BROWSER_TEST_GPU=0` always draws in software; that is much slower.
+- **When a test fails**, the message says what did not happen. The picture of the moment and a trace are in `viewer/browser-tests/results/`; the output has the command that opens the trace. An error in the console, an error that nobody caught and a failed request fail a test too.
+- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
+
 ## How it works
 
 ### Architecture: engine and local app
@@ -494,7 +514,7 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 
 ### Modules
 
-- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
+- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files; `src/house-package.ts` reads and checks a package from URLs a host gives (`house: { resolve }`, [ENGINE.md](ENGINE.md)).
 - `src/scenery.ts` is what the viewer needs from a world package; `src/tiles.ts` chooses the world tiles to draw, load and unload (pure, tested); `src/world-package.ts` streams them (loads, uploads, visibility, disposal, collision, house cut).
 - `src/terrain-cut.ts` cuts the terrain under the house out of the ground material; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.

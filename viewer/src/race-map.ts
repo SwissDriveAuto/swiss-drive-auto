@@ -1010,6 +1010,7 @@ export class RaceMap implements MapOverlay {
     if (est) box.append(est);
     // race settings
     const kind = el('select', { className: 'race-select' }, el('option', { value: 'sprint', textContent: t('races.kind.sprint'), selected: r.kind === 'sprint' }), el('option', { value: 'circuit', textContent: t('races.kind.circuit'), selected: r.kind === 'circuit' }));
+    kind.setAttribute('aria-label', t('races.table.kind'));
     kind.addEventListener('change', () => e.setKind(kind.value === 'circuit' ? 'circuit' : 'sprint'));
     box.append(el('div', { className: 'race-row' }, kind, r.kind === 'circuit' ? numberField(t('races.field.laps'), r.laps, { min: 1, max: LIMITS.laps.max, step: 1 }, (v) => e.setLaps(v)) : ''));
     box.append(numberField(t('races.field.defaultWidth'), r.gateWidth, { ...LIMITS.gateWidth, step: 0.5, unit: 'm' }, (v) => e.setDefaultWidth(v)));
@@ -1060,6 +1061,7 @@ export class RaceMap implements MapOverlay {
         sel.append(numberField(t('races.field.steepness'), ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: t('races.field.steepnessUnit') }, (v) => e.setRamp(s.index, { angle: v })));
         sel.append(el('small', { textContent: t('races.ramp.top', { height: (ramp.length * Math.tan((ramp.angle * Math.PI) / 180)).toFixed(1) }) }));
         const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: boostModeText(m), selected: ramp.boost.mode === m })));
+        mode.setAttribute('aria-label', t('races.field.boost'));
         mode.addEventListener('change', () => {
           const m = mode.value as BoostMode;
           e.setRamp(s.index, { boost: { mode: m, value: m === 'off' ? ramp.boost.value : ramp.boost.mode === m ? ramp.boost.value : BOOST_DEFAULTS[m] } });

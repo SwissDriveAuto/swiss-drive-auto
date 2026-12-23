@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildHouse } from './build.ts';
+import { packageChecksums } from './checksums.ts';
 import { readGlbInfo, writeGlb } from './gltf.ts';
 import { importSh3d, readInputs } from './import-sh3d.ts';
 import { readHouseSite } from './site.ts';
@@ -34,7 +35,12 @@ Commands:
       Schema and geometry checks. Exit code 1 on errors.
 
   build <dir|plan.json> [--out <dir>]
-      plan.json -> build/floor_<n>.glb per level and build/roof.glb; updates manifest.json.
+      plan.json -> build/floor_<n>.glb per level and build/roof.glb; updates manifest.json
+      (also its checksums, when it has them).
+
+  checksums <dir>
+      Writes the size and SHA-256 of the built package's files into manifest.json, for a
+      package that a viewer loads from somewhere else. Run it again after changing a file.
 
   -h, --help                  Show this help.`;
 
@@ -126,6 +132,16 @@ function cmdValidate(args: string[], log: (l: string) => void): number {
 
 const fmt = (v: readonly number[]) => `[${v.map((x) => x.toFixed(2)).join(', ')}]`;
 
+/** Whether a furniture file has doors that open; one that cannot be read has none. */
+function hasDoors(file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    return (readGlbInfo(readFileSync(file)).json.nodes ?? []).some((n) => n.extras?.door);
+  } catch {
+    return false;
+  }
+}
+
 function cmdBuild(args: string[], log: (l: string) => void): number {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
   if (positionals.length !== 1) throw new Error('build needs one <dir|plan.json>');
@@ -138,9 +154,15 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     log('Not building: fix the errors first.');
     return 1;
   }
+  let source = plan as Plan;
+  const furniture = path.join(paths.dir, 'interior.glb');
+  if (source.fillOpenings === undefined && hasDoors(furniture)) {
+    source = { ...source, fillOpenings: false };
+    log('note    interior.glb has doors of its own, so all door and window openings stay empty, as before. Set "fillOpenings": true in plan.json to fill them, or false to hide this note.');
+  }
   const outDir = values.out ?? path.join(paths.dir, 'build');
   mkdirSync(outDir, { recursive: true });
-  const house = buildHouse(plan as Plan);
+  const house = buildHouse(source);
   const rel = (f: string) => path.relative(paths.dir, f).split(path.sep).join('/');
   const written: { file: string; glb: Uint8Array }[] = [];
   const floors: Manifest['floors'] = [];
@@ -161,9 +183,21 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     log(`${rel(w.file)}: ${info.triangles} triangles, bbox min ${fmt(info.min)} max ${fmt(info.max)}`);
   }
   if (manifest) {
-    writeJson(paths.manifest, { ...(manifest as Manifest), floors, roof });
+    const updated: Manifest = { ...(manifest as Manifest), floors, roof };
+    writeJson(paths.manifest, updated.files ? { ...updated, files: packageChecksums(paths.dir, updated) } : updated);
     log(`Updated ${rel(paths.manifest)}`);
   }
+  return 0;
+}
+
+function cmdChecksums(args: string[], log: (l: string) => void): number {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  if (positionals.length !== 1) throw new Error('checksums needs one <dir>');
+  const file = planPaths(positionals[0]!).manifest;
+  const manifest = readJson(file) as Manifest;
+  const files = packageChecksums(path.dirname(file), manifest);
+  writeJson(file, { ...manifest, files });
+  log(`Wrote the checksums of ${Object.keys(files).length} files to ${path.basename(file)}`);
   return 0;
 }
 
@@ -183,6 +217,8 @@ export function run(opts: RunOptions): number {
         return cmdValidate(rest, log);
       case 'build':
         return cmdBuild(rest, log);
+      case 'checksums':
+        return cmdChecksums(rest, log);
       default:
         log(`Unknown command "${command}".\n\n${USAGE}`);
         return 1;

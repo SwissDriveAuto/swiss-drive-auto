@@ -23,10 +23,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
-import { prepareInterior } from './interior.ts';
+import { prepareHinges, prepareInterior } from './interior.ts';
 import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
-import { anchorWorld, houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
@@ -38,6 +38,7 @@ import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
+import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
@@ -58,6 +59,7 @@ import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
+import { openHouse, type HousePackage, type HouseSource } from './house-package.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
@@ -191,8 +193,8 @@ export interface GameOptions {
   gameName?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
-  /** The house package; undefined: no house. */
-  house?: HouseOptions;
+  /** The house package, under a base URL or with a URL from the host for each file (`resolve`); undefined: no house. */
+  house?: HouseOptions | HouseSource;
   /**
    * The country outline for the full-screen map: the URL of an overview map file (`yourmap-overview`, e.g. the
    * engine's own `ch-overview.json`, package export `./engine/ch-overview.json`). Drawn where the world's map tiles
@@ -277,7 +279,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
   let atParam: StartPoint | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
-  const houseUrl = options.house?.url ?? '';
+  const houseUrl = options.house && 'url' in options.house ? options.house.url : '';
+  /** The host gives the URL of each file of the house instead. */
+  const houseSource = options.house && 'resolve' in options.house ? options.house : undefined;
   /** Aborted by `dispose`: removes every window and document listener the engine added itself. */
   const listening = new AbortController();
   const { signal } = listening;
@@ -845,8 +849,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   let interior: ReturnType<typeof prepareInterior> | undefined;
+  /** The doors of the house itself. */
+  let houseDoors: ReturnType<typeof prepareHinges> | undefined;
 
-  async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader, furnished: boolean): Promise<number> {
+  async function loadHouse(files: PackageFiles, housePlan: Plan, loader: Pick<GLTFLoader, 'loadAsync'>, furnished: boolean): Promise<number> {
     const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
     if (disposed) {
       for (const g of [...floorScenes, roofScene]) if (g) disposeObject(g.scene);
@@ -882,6 +888,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       root.updateMatrixWorld(true);
       root.traverse((o) => (o.matrixAutoUpdate = false));
     }
+    houseDoors = prepareHinges(house);
     const t0 = performance.now();
     const collider = Collider.fromObjects(roots);
     const box = new Box3();
@@ -935,10 +942,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (disposed) throw new GameDisposed();
   }
 
+  /** Why the host's house (`house: { resolve }`) could not be loaded; the game then runs without it. */
+  let houseError: unknown;
+
+  /** The host's house, read and checked; undefined, with the reason in the console, when that fails. */
+  async function readCheckedHouse(source: HouseSource): Promise<HousePackage | undefined> {
+    try {
+      const pkg = await openHouse(source, { signal });
+      if (!pkg.checked) console.info('[viewer] house: its manifest has no checksums, so the content of its files is not checked (npm run house -- checksums <dir>)');
+      return pkg;
+    } catch (err) {
+      houseError = err;
+      if (!disposed) console.warn(`[viewer] the house could not be loaded, starting without it: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return undefined;
+    }
+  }
+
   async function load(): Promise<void> {
     splash.step(t('game.loading.packages'), 0, 0.05);
-    const [houseJson, mapJson] = await Promise.all([
-      options.house ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
+    const [checkedHouse, houseAtUrl, mapJson] = await Promise.all([
+      houseSource ? readCheckedHouse(houseSource) : undefined,
+      options.house && !houseSource ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
       worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
     ]);
     alive();
@@ -949,11 +973,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         console.error('[viewer] the start option failed; starting at the default place', err);
       }
     }
-    if (!houseJson && !mapJson) throw new Error('the server has neither a house nor a map package');
-    const houseFiles = houseJson ? packageFiles(houseJson, houseUrl) : undefined;
+    const houseJson = checkedHouse?.manifest ?? houseAtUrl;
+    if (!houseJson && !mapJson) throw houseError ?? new Error('the server has neither a house nor a map package');
+    const houseFiles = checkedHouse?.files ?? (houseJson ? packageFiles(houseJson, houseUrl) : undefined);
     const houseManifest = houseJson as Manifest | undefined;
     if (houseFiles) {
-      plan = checkPlan(await fetchJson(houseFiles.plan));
+      plan = checkedHouse?.plan ?? checkPlan(await fetchJson(houseFiles.plan));
       alive();
       footprint = houseFootprint(plan);
     }
@@ -1019,7 +1044,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (houseFiles && plan) {
       splash.step(t('game.loading.house'), 0.7, 0.8);
-      const surfaces = await loadHouse(houseFiles, plan, loader, !!options.house?.interior);
+      const surfaces = await loadHouse(houseFiles, plan, checkedHouse?.loader ?? loader, !!options.house?.interior);
       alive();
       houseReady = true;
       renderHelpPanels(settings.bindings);
@@ -1029,6 +1054,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source, projectionOf(worldPkg.manifest));
     const tunnels = worldPkg?.tunnels;
     locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
+    const rooms = house && plan?.rooms?.length ? new RoomTracker(plan) : undefined;
+    locationHud.roomAt = rooms
+      ? (x, y, z) => {
+          const local = toLocal(placement, x, y, z);
+          return rooms.nameAt(local.x, local.y, local.z);
+        }
+      : undefined;
     walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
     const addresses = addressLayer(worldPkg);
     if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
@@ -1103,6 +1135,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         desktop.pitch = -Math.atan2(180, back);
       }
       showHint(houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      if (houseError) hud.setNote(t('game.house.failed'));
     } else {
       const start = spawns[0]!;
       walker.respawnTo.set(start.x, start.y, start.z);
@@ -2397,12 +2430,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Whether (x, z) lies over the house's lowest level outline. */
   function overHouse(x: number, z: number): boolean {
     if (!house || !footprint) return false;
-    // into house-local coordinates (the inverse of toWorld)
-    const dx = x - placement.x;
-    const dz = z - placement.z;
-    const c = Math.cos(placement.yaw);
-    const s = Math.sin(placement.yaw);
-    return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
+    const local = toLocal(placement, x, 0, z);
+    return insideConvex([local.x, local.z], footprint.outline);
   }
 
   /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
@@ -2549,6 +2578,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       else if (driving?.active) updateDriving(dt, time / 1000, dataHold);
       else if (ride) updateRide(ride, dt);
       else updateDesktop(dt);
+      houseDoors?.update(driving?.active ? rig.position : walker.position, dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {
         // a far-reaching view needs a larger near plane while flying, to keep depth precision

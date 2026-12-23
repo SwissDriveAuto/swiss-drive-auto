@@ -75,6 +75,14 @@ export function toWorld(p: Placement, x: number, y: number, z: number): { x: num
   return { x: p.x + x * c + z * s, y: p.y + y, z: p.z - x * s + z * c };
 }
 
+/** House-local position of a world point (the inverse of `toWorld`). */
+export function toLocal(p: Placement, x: number, y: number, z: number): { x: number; y: number; z: number } {
+  const c = Math.cos(p.yaw);
+  const s = Math.sin(p.yaw);
+  const [dx, dz] = [x - p.x, z - p.z];
+  return { x: dx * c - dz * s, y: y - p.y, z: dx * s + dz * c };
+}
+
 /** The inside of the placed house as a box: over the bounds of its lowest level, from just under its floor up to `top` (world height). */
 export function houseBox(fp: Pick<Footprint, 'outline' | 'floor'>, placement: Placement, top: number): OpeningBox {
   const xs = fp.outline.map((p) => p[0]);

@@ -1,7 +1,9 @@
 /**
  * The location panel at the top left: the location line of a world package
  * with the address layer and the coordinates, each switched on and off in
- * the settings. Updated a few times a second, not every frame.
+ * the settings. In the house the location line starts with the room's name
+ * (rooms.ts), in this panel only: it is not part of `line`, which the map
+ * shows too. Updated a few times a second, not every frame.
  */
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
@@ -24,6 +26,8 @@ export class LocationHud {
   /** The road tunnel the player is in, by name (world packages with tunnels). */
   tunnelAt: ((x: number, y: number, z: number) => string | undefined) | undefined;
   private tunnel: string | undefined;
+  /** The room of the house the player is in, by name ('' in none). */
+  roomAt: ((x: number, y: number, z: number) => string) | undefined;
 
   constructor(hud: Hud) {
     this.hud = hud;
@@ -57,6 +61,7 @@ export class LocationHud {
     this.last = now;
     this.tunnel = this.tunnelAt?.(p.x, p.y + 1, p.z);
     const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z, this.projection) : '';
-    this.hud.setLocation(show.address ? this.line : '', coords);
+    const room = p.driving ? '' : (this.roomAt?.(p.x, p.y, p.z) ?? '');
+    this.hud.setLocation(show.address ? [room, this.line].filter(Boolean).join(' · ') : '', coords);
   }
 }
