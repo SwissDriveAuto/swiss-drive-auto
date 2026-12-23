@@ -37,7 +37,7 @@ A block across the border holds swisstopo data and the open data of the other si
 
 - **Credits:** show the whole credit text of the block (`credits.attribution` in its index). It holds the notices of all sources, word for word. Do not shorten it.
 - **ODbL layers:** a layer that holds any OpenStreetMap data is under the ODbL as a whole. In a block built with `--osm` that is the layer `objects`. In a block across the Swiss border it is every layer except the aerial imagery: the terrain too, because it is fitted to the roads and cleared of the buildings. The block index names these layers (`credits.licences`). Anyone may take these layers and use them under the ODbL.
-- **The data behind them:** the ODbL (section 4.6) asks you to offer the derived data, or the changes and the method, free of charge and in a form a machine can read. See [tools/blocks/README.md](tools/blocks/README.md), "Data sources and credits".
+- **The data behind them:** the ODbL (section 4.6) asks you to offer the derived data, or the changes and the method, free of charge and in a form a machine can read. `npm run blocks -- publish` uploads the source files with OpenStreetMap data and names them in the block index (`credits.licences[].data`); offering them for download, and the layers, is the publisher's job. See [tools/blocks/README.md](tools/blocks/README.md), "Data sources and credits".
 - **No further limits:** add no terms and no technical lock that take these rights away (section 4.7).
 - **Other sources in an ODbL layer** keep their own notices. We read their terms so that they may be in such a layer; a lawyer should check this (see the end of this page).
 
