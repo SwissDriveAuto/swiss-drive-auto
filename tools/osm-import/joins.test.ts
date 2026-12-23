@@ -175,6 +175,31 @@ test('a deck stays straight over a gap', () => {
   for (let i = 0; i < deck.length; i += 3) assert.ok(Math.abs(deck[i + 2]! - (105 - (5 * deck[i]!) / 88)) < 1e-6);
 });
 
+test('a road carried on over a gap does not take a road along that ends there', () => {
+  const swiss = [road(flat([-7, -60, 100], [-7, 0, 100]))];
+  const other = flat([0, 0, 110], [80, 0, 110]);
+  const j = join(swiss, [road(flat([0, 8, 100], [0, 100, 100])), road([...other], { own: true })]);
+  assert.deepEqual([start(j.open[0]), j.open[1]], [[-7, 0, 100], other]);
+});
+
+test('a bridge and a road on the ground side by side each find their own kind', () => {
+  const swiss = [road(flat([-60, 0, 100], [0, 0, 100])), road(flat([-60, 4, 108], [0, 4, 108]), { own: true })];
+  const j = join(swiss, [road(flat([0, 0, 107], [90, 0, 107]), { own: true }), road(flat([0, 4, 100], [90, 4, 100]))]);
+  assert.deepEqual([start(j.open[0]), start(j.open[1])], [[0, 4, 108], [0, 0, 100]]);
+});
+
+test('two carriageways that meet head to head stay apart, a slip road still joins', () => {
+  const swiss = [road(flat([-100, 0, 0], [0, 0, 0]), { oneWay: true })];
+  const at = (line: number[]) => join(swiss, [road(line, { oneWay: true })]);
+  assert.deepEqual([at(flat([100, 2, 0], [0, 2, 0])).joined, at(flat([100, 2, 0], [0, 2, 0])).loose], [0, 1]);
+  assert.equal(at(flat([0, 2, 0], [0, 100, 0])).joined, 1);
+});
+
+test('a bridge that ends at the far shore without a road there keeps its height', () => {
+  const deck = join([road(flat([-50, 0, 103], [0, 0, 103]), { own: true })], [road(flat([0, 0, 100], [80, 0, 100]), { own: true })]).open[0]!;
+  assert.deepEqual([start(deck)[2], end(deck)[2]], [103, 100]);
+});
+
 test('what the joins read of a road row', () => {
   const line = flat([0, 0, 0], [1, 0, 0]);
   assert.deepEqual(joinRoadOf({ objektart: 'Autobahn', belagsart: 'Hart', kunstbaute: 'Bruecke', richtungsgetrennt: 'Wahr' }, line), { line, width: 11, oneWay: true, own: true });

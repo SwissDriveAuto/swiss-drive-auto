@@ -412,7 +412,9 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
               const across = Math.abs(gap[0] * out[1] - gap[1] * out[0]);
               if (across > ACROSS || Math.abs(along) > ALONG) continue;
               const same = alike(a.road.width, o.width);
-              const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width);
+              // a bridge beside a road on the ground: rather each with its own kind
+              const level = a.road.own !== o.own && Math.abs(q[2] - p[2]) > SIDE_HEIGHT ? ACROSS : 0;
+              const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width) + level;
               if (!best || (same === best.same ? cost < best.cost : same)) best = { out, same, cost };
             }
           }
@@ -435,9 +437,16 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
     const p = net.point(list[0]!);
     const width = Math.max(...list.map((e) => open[e.road]!.width));
     const structure = list.some((e) => open[e.road]!.own);
+    /** Whether all of them run against the traffic of a carriageway, in its line. */
+    const against = (x: Beside): boolean =>
+      list.every((e) => {
+        const d = net.leaving(e);
+        return open[e.road]!.oneWay && angle(e.atStart ? d : [-d[0], -d[1]], x.dir) > Math.PI - TURN;
+      });
     // a road never ends on a path, nor one bridge on the road under it
     const near = beside.near([p[0], p[1]], SIDE).filter((x) => {
       const o = swiss[x.road]!;
+      if (o.oneWay && against(x)) return false;
       return (o.width >= width || alike(o.width, width)) && (!(structure || o.own) || Math.abs(x.h - p[2]) <= SIDE_HEIGHT);
     });
     if (!near.length) {
@@ -480,7 +489,7 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
   }
   stats.joined = joins.size;
 
-  const moved = moveOnto([...joins.values()], net, ground);
+  const moved = moveOnto([...joins.values()], net, ends, ground);
   return { open: moved, split, ...stats };
 }
 
@@ -536,7 +545,7 @@ function byRoad<T extends { near: ReadonlyMap<string, number> }>(net: Graph, lis
 }
 
 /** The open lines with the nodes of the joins moved onto their targets, and the roads behind them after them. */
-function moveOnto(joins: Join[], net: Graph, ground: (e: number, n: number) => number): (number[] | undefined)[] {
+function moveOnto(joins: Join[], net: Graph, ends: ReadonlySet<string>, ground: (e: number, n: number) => number): (number[] | undefined)[] {
   const joined = new Set(joins.map((j) => j.key));
   const moves: Move[] = [];
   for (const j of joins) {
@@ -553,7 +562,7 @@ function moveOnto(joins: Join[], net: Graph, ground: (e: number, n: number) => n
   for (const m of moves) m.near = net.distances(m.key, m.join.own ? Math.max(m.reach, STRUCTURE_REACH) : m.reach);
   limit(moves);
   const movesOf = byRoad(net, moves);
-  const { rises, decks } = heights(moves, net, movesOf, ground);
+  const { rises, decks } = heights(moves, net, movesOf, ends, ground);
   const risesOf = byRoad(net, rises);
   const target = new Map(moves.map((m) => [m.key, m]));
 
@@ -629,16 +638,21 @@ function alongside(key: string, to: readonly [number, number, number], out: P, n
       key = far;
       continue;
     }
+    const next = keyOf(rest[0]!, rest[1]!);
+    // another road ends there: it must not become one with this one
+    if (net.nodes.has(next)) return key;
     net.change(e.road, e.atStart ? rest : reversed(rest));
-    return keyOf(rest[0]!, rest[1]!);
+    return next;
   }
 }
 
 /** Where the ground roads rise, and how much each end of the bridges and tunnels does. */
-function heights(moves: readonly Move[], net: Graph, movesOf: ReadonlyMap<number, Move[]>, ground: (e: number, n: number) => number): { rises: Rise[]; decks: Map<string, number> } {
+function heights(moves: readonly Move[], net: Graph, movesOf: ReadonlyMap<number, Move[]>, atBorder: ReadonlySet<string>, ground: (e: number, n: number) => number): { rises: Rise[]; decks: Map<string, number> } {
   const onGround = (r: JoinRoad): boolean => !r.own;
   const endsAt = (key: string): End[] => net.nodes.get(key)!;
   const lands = (key: string): boolean => endsAt(key).some((e) => !net.roads[e.road]!.own);
+  /** Where a deck comes to the ground: at a road there, or where nothing goes on (but not where the border cut it). */
+  const shore = (key: string): boolean => lands(key) || (endsAt(key).length === 1 && !atBorder.has(key));
   const heightOf = (key: string): number => net.point(endsAt(key)[0]!)[2];
   /** How much higher the ground is where a node moves to: the ground roads there rise by it already. */
   const climb = (key: string): number => {
@@ -653,7 +667,7 @@ function heights(moves: readonly Move[], net: Graph, movesOf: ReadonlyMap<number
   for (const { key, join } of moves) {
     const rise = fixed.get(key)!;
     for (const [far, d] of net.distances(key, Math.abs(rise) / GRADE + DECK_LOOK, (r) => r.own)) {
-      if (fixed.has(far) || !lands(far)) continue;
+      if (fixed.has(far) || !shore(far)) continue;
       // no more than it takes for a deck that is not too steep
       const step = join.to[2] - heightOf(far);
       const over = Math.sign(step) === Math.sign(rise) ? Math.sign(rise) * Math.min(Math.abs(rise), Math.max(0, Math.abs(step) - GRADE * d)) : 0;
