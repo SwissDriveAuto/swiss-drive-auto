@@ -200,4 +200,51 @@ describe('importSh3d', () => {
   it('refuses a mix of multi-level and single-floor files', () => {
     assert.throws(() => importSh3d([{ label: 'a', xml: sampleXml() }, { label: 'b', xml: floorXml() }], OPTS), /not a mix/);
   });
+
+  it('leaves out a porch roof and things that stand on or in a roof', () => {
+    const load = (change: (xml: string) => string) => importSh3d([{ label: 'Home.xml', xml: change(sampleXml()) }], OPTS);
+    const sample = load((x) => x);
+    assert.ok(sample.warnings.some((w) => w.includes('taken as a gable roof')));
+    const porch = load((x) => x.replace('<pieceOfFurniture', `<pieceOfFurniture id='porch' level='level-ground' name='Porch roof' x='400' y='-110' width='300' depth='210' height='40' elevation='230'/><pieceOfFurniture`));
+    assert.deepEqual(porch.plan.roof, sample.plan.roof);
+    assert.ok(porch.warnings.some((w) => w.includes('Porch roof') && w.includes('skipped')));
+    for (const name of ['Roof terrace furniture', 'Roof window', 'Dachfenster', 'Dachterrasse', 'Fenêtre de toit', 'Finestra da tetto', 'Ventana de tejado']) {
+      assert.equal(load((x) => x.replace("name='Gable roof'", `name="${name}"`)).plan.roof, undefined, name);
+    }
+  });
+
+  it('leaves out stairs that do not go from one floor to the next', () => {
+    const load = (height: number, elevation = 0) =>
+      importSh3d([{ label: 'Home.xml', xml: sampleXml().replace(/<pieceOfFurniture id='g-stairs'[^>]*>/, `<pieceOfFurniture id='s' level='level-ground' name='Steps' x='700' y='300' width='90' depth='300' height='${height}' elevation='${elevation}' staircaseCutOutShape='M0,0 v1 h1 v-1 z'/>`) }], OPTS);
+    assert.equal(load(280).plan.stairs!.length, 1);
+    for (const [h, e] of [[140, 0], [140, 140], [50, 0], [280, 140]] as const) {
+      const { plan, warnings } = load(h, e);
+      assert.equal(plan.stairs, undefined);
+      assert.ok(plan.slabs.every((s) => !s.holes!.length), 'no hole');
+      assert.ok(warnings.some((w) => w.includes('does not go from this floor to the next')));
+    }
+  });
+
+  const oneOpening = (attrs: string, inner = '') => {
+    const xml = `<home><wall id='a' xStart='0' yStart='0' xEnd='400' yEnd='0' thickness='30'/><wall id='b' xStart='400' yStart='0' xEnd='400' yEnd='400' thickness='30'/><doorOrWindow x='200' y='0' width='100' depth='30' height='120' ${attrs}>${inner}</doorOrWindow></home>`;
+    return importSh3d([{ label: 'o.xml', xml }], OPTS);
+  };
+
+  it('tells doors from windows by whole words, windows first', () => {
+    const type = (name: string) => oneOpening(`name="${name}"`).plan.openings[0]!.type;
+    for (const name of ['Picture window', 'Picture', 'French window', 'Porte-fenêtre', 'Fenstertür', 'Porta finestra', 'Puerta ventana', 'Fixed opening', 'Portico']) assert.equal(type(name), 'window', name);
+    for (const name of ['Door', 'Front door', 'Haustür', 'Türe', 'Porte', 'Porta', 'Puerta', 'Garage door']) assert.equal(type(name), 'door', name);
+  });
+
+  it('moves an opening out of the corner of two walls', () => {
+    const xml = `<home><wall id='a' xStart='0' yStart='0' xEnd='400' yEnd='0' thickness='30'/><wall id='b' xStart='400' yStart='0' xEnd='400' yEnd='400' thickness='30'/><doorOrWindow name='Door' x='350' y='0' width='100' depth='30' height='200'/></home>`;
+    const { plan, warnings } = importSh3d([{ label: 'o.xml', xml }], OPTS);
+    assert.equal(plan.openings[0]!.offset, 3.35, 'ends at the inner face, 0.15 m before the end');
+    assert.ok(warnings.some((w) => w.includes('moved 0.150 m')));
+  });
+
+  it('skips a sash with missing values, not the whole file', () => {
+    const { plan } = oneOpening(`name='Window'`, `<sash xAxis='0' width='0.5' startAngle='0' endAngle='1.57'/><sash xAxis='0' yAxis='0' width='1' startAngle='0' endAngle='1.57'/>`);
+    assert.equal(plan.openings[0]!.leaves, 1);
+  });
 });

@@ -8,7 +8,7 @@
  */
 import { basename } from 'node:path';
 import { bbox2, distToSegment, pointInPolygon, round } from './geometry.ts';
-import { wallFrame, type WallFrame } from './model.ts';
+import { clearRange, wallFrame, type WallFrame } from './model.ts';
 import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
 import type { Level, Manifest, Opening, Plan, Roof, Room, Slab, SlopedRoof, Stair, Vec2, Wall } from './types.ts';
 
@@ -43,10 +43,14 @@ export interface ImportResult {
 
 const cm = (v: number): number => round(v / 100);
 const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
-const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
+/** Words of windows and doors in names and catalogue ids; a word of a window wins (French window, porte-fenêtre). */
+const WINDOW_RE = /window|fenster|fen[êe]tre|finestr|ventan/i;
+const DOOR_RE = /(?<!in|out)door|t[üÜ]r|tuer|(?<![a-zà-ÿ])(porte|porta|porton|portone|puerta)s?(?![a-zà-ÿ])/i;
 /** Usual height of a step, metres: gives the number of steps of an imported staircase. */
 const RISER = 0.175;
 /** Furniture that is a roof: its name says so, and it is at least this wide and deep (cm). */
+/** … unless it only stands on a roof or in it. */
+const NOT_ROOF_RE = /window|terrace|furniture|garden|light|lamp|rack|fenster|terrasse|m[öo]bel|garten|fen[êe]tre|meuble|finestr|terrazz|mobil|ventan|terraza|mueble/i;
 const ROOF_RE = /(^|[^a-z])(roof|toit|toiture|tetto|tejado)([^a-z]|$)|dach([^a-z]|$)/i;
 const MIN_ROOF = 200;
 /** Its box does not tell the thickness, metres. */
@@ -164,12 +168,15 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
       const f = wallFrame(best.wall);
       const width = cm(d.width);
       let offset = (c[0] - f.start[0]) * f.dir[0] + (c[1] - f.start[1]) * f.dir[1];
-      const clamped = Math.min(Math.max(offset, width / 2), f.length - width / 2);
+      // free of the corners when it fits there, else inside the wall
+      const [from, to] = [clearRange({ walls }, best.wall), [0, f.length] as const].find(([a, b]) => width <= b - a) ?? [0, f.length];
+      const clamped = Math.min(Math.max(offset, from + width / 2), to - width / 2);
       if (width <= f.length && Math.abs(clamped - offset) > 0.0005) {
         warnings.push(`${label}: moved ${Math.abs(clamped - offset).toFixed(3)} m along wall ${best.wall.id} to fit inside it`);
         offset = clamped;
       }
-      const type = DOOR_RE.test(`${d.catalogId ?? ''} ${d.name ?? ''}`) ? 'door' : 'window';
+      const words = `${d.catalogId ?? ''} ${d.name ?? ''}`;
+      const type = !WINDOW_RE.test(words) && DOOR_RE.test(words) ? 'door' : 'window';
       const opening: Opening = {
         id: `${src.level.id}-o${++n}`,
         wall: best.wall.id,
@@ -236,16 +243,20 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
         warnings.push(`${label}: only straight staircases can be imported; add this one to plan.json as flights and landings`);
         continue;
       }
+      const storey = upper.elevation - src.level.elevation;
+      if (p.width <= 0 || p.depth <= 0 || Math.abs(p.elevation) > 30 || p.height / 100 < storey * 0.75 || p.height / 100 > storey * 1.3) {
+        warnings.push(`${label}: it does not go from this floor to the next (${cm(p.height)} m high from ${cm(p.elevation)} m, the storey is ${round(storey, 2)} m); skipped. Add stairs of several pieces to plan.json as flights and landings`);
+        continue;
+      }
       const id = `${src.level.id}-stair${stairs.filter((s) => s.fromLevel === src.level.id).length + 1}`;
       const at = pieceSpace(p);
       const half = p.depth / 200;
-      const rise = upper.elevation - src.level.elevation;
-      const risers = Math.max(1, Math.round(rise / RISER));
+      const risers = Math.max(1, Math.round(storey / RISER));
       stairs.push({
         id,
         fromLevel: src.level.id,
         toLevel: upper.id,
-        riserHeight: round(rise / risers, 6),
+        riserHeight: round(storey / risers, 6),
         width: cm(p.width),
         // one goes up from the front of the piece to its back
         parts: [{ type: 'flight', id: `${id}-flight`, from: at(0, half), to: at(0, -half), risers }],
@@ -262,12 +273,19 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
   }
 
   // ---- roof: furniture named as a roof covers the highest level with walls
-  const roofPieces = sources.flatMap((src) =>
-    src.home.pieces
-      .filter((p) => belongs(src, p.level) && ROOF_RE.test(`${p.catalogId ?? ''} ${p.name ?? ''}`) && Math.min(p.width, p.depth) >= MIN_ROOF)
-      .map((p) => ({ p, y: src.level.elevation + cm(p.elevation), label: src.label })),
-  );
   const topLevel = sources.map((s) => s.level).findLast((l) => wallsByLevel.get(l.id)?.length);
+  const roofPieces = sources.flatMap((src) =>
+    src.home.pieces.filter((p) => belongs(src, p.level) && isRoof(p)).flatMap((p) => {
+      const y = src.level.elevation + cm(p.elevation);
+      const label = `${src.label}: ${p.name ?? 'roof'} ${p.id ?? ''}`.trim();
+      if (!topLevel || (src.level.elevation < topLevel.elevation && y < topLevel.elevation)) {
+        warnings.push(`${label}: a roof below the highest level (a porch?); skipped, add it to plan.json`);
+        return [];
+      }
+      warnings.push(`${label}: taken as a ${roofShapeOf(p).shape} roof from its box; check its heights`);
+      return [{ p, y, label: src.label }];
+    }),
+  );
   let roof: Roof | undefined;
   if (roofPieces.length && topLevel) {
     const color = roofPieces.map((r) => sh3dColor(r.p.color)).find((c) => c);
@@ -377,6 +395,12 @@ function pieceOutline(p: Sh3dPiece): Vec2[] {
   const at = pieceSpace(p);
   const [w, d] = [p.width / 200, p.depth / 200];
   return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+}
+
+/** Whether a piece of furniture is a roof, by its name and size. */
+function isRoof(p: Sh3dPiece): boolean {
+  const words = `${p.catalogId ?? ''} ${p.name ?? ''}`;
+  return ROOF_RE.test(words) && !NOT_ROOF_RE.test(words) && Math.min(p.width, p.depth) >= MIN_ROOF;
 }
 
 /** The shape of a roof piece from its name, and the edges of its outline (see pieceOutline) that stay upright. */

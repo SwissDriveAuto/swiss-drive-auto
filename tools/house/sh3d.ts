@@ -144,13 +144,11 @@ export function parseHomeXml(xml: string): Sh3dHome {
       doorsOrWindows.push({
         ...pieceOf(d, 'doorOrWindow', groupLevel),
         mirrored: d.modelMirrored === 'true',
-        sashes: ((d.sash as XmlNode[] | undefined) ?? []).map((s) => ({
-          xAxis: req(s.xAxis, 'sash xAxis'),
-          yAxis: req(s.yAxis, 'sash yAxis'),
-          width: req(s.width, 'sash width'),
-          startAngle: req(s.startAngle, 'sash startAngle'),
-          endAngle: req(s.endAngle, 'sash endAngle'),
-        })),
+        sashes: ((d.sash as XmlNode[] | undefined) ?? []).flatMap((s) => {
+          const sash = { xAxis: num(s.xAxis), yAxis: num(s.yAxis), width: num(s.width), startAngle: num(s.startAngle), endAngle: num(s.endAngle) };
+          // a sash that is not complete says nothing
+          return Object.values(sash).includes(undefined) ? [] : [sash as Sh3dSash];
+        }),
       });
     }
     for (const p of (container.pieceOfFurniture as XmlNode[] | undefined) ?? []) pieces.push(pieceOf(p, 'pieceOfFurniture', groupLevel));
