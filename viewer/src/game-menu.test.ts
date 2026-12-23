@@ -80,7 +80,7 @@ test('without a menu page the button is the gear, as before', () => {
   assert.equal(g.menu.isOpen, false);
   assert.equal(g.settings.isOpen, true);
   assert.equal(g.title(), 'Settings');
-  assert.match(g.panel.all().find((n) => n.className === 'settings-close')!.title, /B or Menu/);
+  assert.match(g.panel.all().find((n) => n.className.includes('settings-close'))!.title, /B or Menu/);
   pad = hold(9);
   g.settings.update(1);
   assert.equal(g.settings.isOpen, false, 'the pad’s Menu closes them');

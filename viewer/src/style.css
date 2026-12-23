@@ -470,7 +470,7 @@ kbd {
 .settings-bottom[hidden] {
   display: none;
 }
-/* a narrow screen: the tabs wrap onto rows of their own, under the title and Close */
+/* a narrow screen: the tabs wrap onto rows of their own, under the title and the × */
 @media (max-width: 700px) {
   .settings-panel:not(.menu-page) .settings-head {
     flex-wrap: wrap;
@@ -497,7 +497,7 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.settings-panel.menu-page .panel-close {
+.settings-panel .panel-close {
   padding: 0 7px;
   font-size: 18px;
   line-height: 24px;
@@ -591,14 +591,18 @@ kbd {
 }
 .settings-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   color: #a9b3c4;
 }
+/* the hint keeps a readable width: where the buttons leave less, they go to a line of their own */
+.settings-foot > span:first-child {
+  flex: 1 1 18em;
+}
 .settings-foot .settings-actions {
-  margin: 0;
-  flex-wrap: nowrap;
+  margin: 0 0 0 auto;
 }
 .settings-foot button {
   white-space: nowrap;
