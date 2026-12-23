@@ -1,7 +1,11 @@
 /** The browser tests: `npm run test:browser` (viewer/README.md, "Browser tests"). */
 import { defineConfig } from '@playwright/test';
 import path from 'node:path';
+import { takeRun } from './one-run.ts';
 import { SOFTWARE, TEST_DIR, WORKERS, workerPort } from './places.ts';
+
+// before Playwright empties `results`
+takeRun(path.join(import.meta.dirname, '.running'));
 
 export default defineConfig({
   testDir: import.meta.dirname,
@@ -16,7 +20,8 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     locale: 'en-GB',
     launchOptions: { args: SOFTWARE ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [...(process.platform === 'linux' ? ['--use-angle=vulkan'] : []), '--enable-gpu', '--ignore-gpu-blocklist'] },
-    actionTimeout: SOFTWARE ? 60_000 : 10_000,
+    // long enough for a computer that does other heavy work too
+    actionTimeout: SOFTWARE ? 60_000 : 30_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },

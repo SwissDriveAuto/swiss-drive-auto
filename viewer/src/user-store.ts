@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts, removed objects, road styles, local players, the place of the house) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects, road styles, placed objects, local players, the place of the house) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
@@ -10,6 +10,8 @@
  */
 import { checkGhost } from './ghost.ts';
 import { checkHousePlace } from './house-place.ts';
+import { assertReplaces } from './map-doc.ts';
+import { checkObjects } from './object-doc.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
 import { checkRemovals } from './removals.ts';
@@ -26,8 +28,10 @@ export const COLLECTIONS = {
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
   /** Objects removed from the world, one document per kind (id: buildings, trees; removals.ts). */
   removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
-  /** Road styles, one document per map (id: lv95 for the Swiss maps, see road-changes.ts `roadsId`). Its saves name the revision they replace (`assertReplaces`). */
+  /** Road styles, one document per map (id: lv95 for the Swiss maps, see map-doc.ts `mapDocId`). Its saves name the revision they replace (`assertReplaces`). */
   roads: { check: checkRoads, maxBytes: 8 * 1024 * 1024 },
+  /** Objects placed on the map, one document per map (id: lv95 for the Swiss maps, like `roads`). Its saves name the revision they replace too. */
+  objects: { check: checkObjects, maxBytes: 8 * 1024 * 1024 },
   /** The local players and the current driver, one document (id: local; players.ts). Stays on this computer. */
   players: { check: checkPlayers, maxBytes: 64 * 1024 },
   /** Where the player put a house by hand (id: the house package's, house-place.ts `houseId`). Private: a real position. */
@@ -54,6 +58,12 @@ export interface UserStore {
   remove(collection: Collection, id: string): Promise<void>;
 }
 
+/** `get`, asking only for a document that the list names (a store without `list` is just asked): asking for one that is not there is a failed request in the browser's console. */
+export async function getListed<T = unknown>(store: Pick<UserStore, 'get'> & Partial<Pick<UserStore, 'list'>>, collection: Collection, id: string): Promise<T | undefined> {
+  if (store.list && !(await store.list(collection)).some((e) => e.id === id)) return undefined;
+  return store.get<T>(collection, id);
+}
+
 /**
  * Checks a document before it is written or after it is read: id, collection,
  * size and schema. Returns the JSON text of the checked document, which
@@ -70,14 +80,7 @@ export function validateDoc(collection: Collection, id: string, doc: unknown): s
   return text;
 }
 
-/**
- * Refuses a document that would overwrite a save it does not know: when the stored one has a `revision`, the new one
- * must name it in `replaces` (road styles; documents without revisions pass). A backend calls it right before it writes.
- */
-export function assertReplaces(stored: unknown, next: unknown): void {
-  const revision = (stored as { revision?: unknown } | undefined)?.revision;
-  if (revision !== undefined && (next as { replaces?: unknown }).replaces !== revision) throw new Error('changed meanwhile: the stored document is another revision than the one this was made from');
-}
+export { assertReplaces };
 
 /** In memory, for tests (and a page without the server's storage). */
 export class MemoryUserStore implements UserStore {

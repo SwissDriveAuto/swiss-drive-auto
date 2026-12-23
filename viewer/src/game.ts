@@ -82,6 +82,9 @@ import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } f
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
+import { ObjectEditor } from './object-editor.ts';
+import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
+import { ObjectScene } from './object-scene.ts';
 import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { roadSourceOf } from './road-facts.ts';
@@ -94,7 +97,7 @@ import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { Pose } from './race-model.ts';
 import type { Level } from './roadnet.ts';
-import type { UserStore } from './user-store.ts';
+import { getListed, type UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
@@ -124,6 +127,8 @@ const VR_SPEED = 1.5;
 const PAD_TURN = 2.6;
 const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
+/** The road tool shows the game's crossings this far around the player, m: about as far as roads and land cover are loaded. */
+const CROSSINGS_REACH = 300;
 
 /** Where the house package is served, and whether to load its furniture (`interior.glb`). */
 export interface HouseOptions {
@@ -219,6 +224,8 @@ export interface GameOptions {
    * a storage of the page (`{ mapId, storage }`; without `setItem` they are only shown). Undefined: none.
    */
   roadStyles?: RoadStorage | RoadStore;
+  /** Where the objects that the player places on the map are kept (`{ store }`, collection `objects`; a store without `put` only shows them). Undefined: none. */
+  placedObjects?: PlacedObjectsStore;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -363,6 +370,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
+  graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
   graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
 
@@ -428,6 +436,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
+  /** The objects placed on the map: their tool there, and what is drawn of them. */
+  let objectEditor: ObjectEditor | undefined;
+  let objectScene: ObjectScene | undefined;
   let designer: Designer3d | undefined;
   /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
@@ -546,6 +557,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.showTrees = o.trees;
       if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
+      worldPkg.treeDetail = o.treeDetail;
+      worldPkg.grassDetail = o.grassDetail;
       worldPkg.treeSeason = treeSeason(o);
     }
     if (o.quality !== storedQuality) {
@@ -554,6 +567,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
     }
     graphics.setShadows(o.shadows);
+    graphics.setSky(o.sky);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
     graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
     if (o.resolution !== resolution) {
@@ -790,6 +804,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // a race is the same for everyone: no trains
       worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!worldPkg.trains.enabled) ride = undefined;
+      // nor the objects that this player placed
+      if (objectScene) objectScene.shown = mode === 'free';
     }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -1062,6 +1078,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.trains.enabled = wo.trains;
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
+      w.treeDetail = wo.treeDetail;
+      w.grassDetail = wo.grassDetail;
       w.treeSeason = treeSeason(wo);
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
@@ -1129,6 +1147,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         show(design) {
           if (!disposed) w.setRoadDesign(design);
         },
+        showCrossings(crossings) {
+          if (!disposed) w.setCrossings(crossings);
+        },
+        crossings() {
+          const { x, z } = navPlayer();
+          return w.crossingsAt(x, z, CROSSINGS_REACH);
+        },
         linesAt: (x, z) => w.roadLinesAt(x, z),
         source: () => roadSourceOf(w.manifest),
         fit: (box, opts) => nav?.mapScreen?.fit(box, opts),
@@ -1136,6 +1161,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
+    if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg && userStore && houseManifest) housePlacer = makeHousePlacer(userStore, placeOf(houseManifest));
     if (worldPkg) {
@@ -1351,8 +1377,50 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       draw: () => undefined,
       mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!races?.editor || !!races?.racing, open: () => void openHousePlacer(placer) }],
     };
-    const list = [removals, raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
+    // (the tools whose clicks come first in front)
+    const list = [objectEditor, removals, raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
     return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
+  }
+
+  /** The objects placed on the map: read, drawn and changed with the tool "Objects". */
+  async function setupObjects(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
+    const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
+    alive();
+    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m));
+    objectScene = drawn;
+    scene.add(drawn.root);
+    w.grassMask = drawn;
+    objectEditor = new ObjectEditor({
+      layer,
+      origin: w.origin,
+      busy: () => !!races?.editor || !!races?.racing,
+      opening() {
+        raceMap?.toggleList(false);
+        roadEditor?.close();
+      },
+      confirm: askConfirm,
+    });
+    let shown: typeof layer.items | undefined;
+    const show = () => {
+      if (disposed || shown === layer.items) return;
+      shown = layer.items;
+      drawn.set(layer.objects, w.origin);
+    };
+    show();
+    // seen over the game and over the map, with the tool open or closed, until it is saved
+    const problem = document.createElement('div');
+    problem.className = 'panel save-problem';
+    problem.setAttribute('role', 'alert');
+    problem.hidden = true;
+    container.append(problem);
+    layer.changed = () => {
+      show();
+      objectEditor?.layerChanged();
+      problem.textContent = layer.state === 'failed' ? t('edit.object.saveFailed') : layer.state === 'conflict' ? t('edit.object.conflict') : '';
+      problem.hidden = !problem.textContent;
+    };
+    window.addEventListener('online', () => layer.retry(), { signal });
+    signal.addEventListener('abort', () => layer.close());
   }
 
   // ---------------------------------------------------------------- placing the house (house-placer.ts)
@@ -1360,7 +1428,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Where the player put this package's house, if they did (undefined also when it cannot be read: a note says so). */
   async function readHousePlace(m: Manifest): Promise<HousePlace | undefined> {
     try {
-      const doc = await userStore?.get('houses', houseId(m));
+      const doc = userStore && (await getListed(userStore, 'houses', houseId(m)));
       return doc === undefined ? undefined : checkHousePlace(doc);
     } catch (err) {
       console.error('[house] the saved place could not be read; the house stands at its own', err);
@@ -1737,6 +1805,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // without the removals feature the designer has no Remove object tool
       ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
+      closeOthers: () => objectEditor?.close(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
       fit: (box, cover) => nav?.mapScreen?.fit(box, cover === undefined ? {} : { cover }),
       confirm: askConfirm,
@@ -2478,7 +2547,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const s = { ...settings, options: { ...settings.options, helpLevel: next } };
     applySettings(s);
     helpEl.hidden = next < 2;
-    // no note: the level is visible on screen and in Settings → World and display
+    // no note: the level is visible on screen and in Settings → World
   }
 
   $('stats-close').addEventListener('click', () => {
@@ -2759,6 +2828,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
+    if (objectScene && worldPkg) objectScene.update(camera.getWorldPosition(camPos), worldPkg);
     if (races && walker) {
       camera.getWorldPosition(camPos);
       races.update(time / 1000, camPos.x, camPos.z, camPos.y);
@@ -2922,6 +2992,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     housePlacer?.dispose();
     engineSound.dispose();
     worldPkg?.dispose();
+    objectScene?.dispose();
     scene.traverse((o) => (o as Light).isLight && (o as Light).dispose());
     disposeObject(scene);
     renderer.dispose();
@@ -3073,6 +3144,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** Removed buildings and trees (tests). */
       get removals() {
         return removals;
+      },
+      /** What is drawn of the placed objects (tests). */
+      get objects() {
+        return objectScene;
       },
       /** The world package's streamer (tests). */
       get worldStreamer() {

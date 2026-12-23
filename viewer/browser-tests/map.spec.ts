@@ -139,4 +139,38 @@ test.describe('map', () => {
     await game.press('KeyT');
     await game.until('the car stands on the road nearby', (vt) => Math.abs(vt.driving.x + 600) < 6 && Math.abs(vt.driving.z + 200) < 30);
   });
+
+  test('a route on foot: a new one after leaving it and in the car', async ({ game }) => {
+    await game.open({ x: 420, y: 20 });
+    await game.openMap(500, 20, 1);
+    await game.clickMap(560, 20);
+    await game.until('a route on foot is found', (vt) => vt.nav.state.route?.mode === 'foot');
+    const status = game.page.locator('#map-screen .map-status');
+    await expect(status).toContainText(text('map.nav.onFoot', { distance: '', duration: '' }).split(':')[0]!);
+    await game.press('KeyM');
+    // away from the route, beside another road
+    await game.vt((vt) => vt.teleport(700, vt.village.terrainHeightAt(700, 200), 200));
+    await game.note(text('map.nav.offRoute'));
+    await game.press('KeyV');
+    await game.note(text('map.nav.newRouteCar'));
+  });
+
+  test('a position without a map says so and sets no destination; the credits and the street are named', async ({ game }) => {
+    // the test map has no street names for the location line: its road lines (kind, name, …) get one here
+    await game.page.route('**/map/nav/address/*.json', async (route) => {
+      const response = await route.fetch();
+      const tile = await response.json();
+      await route.fulfill({ response, json: { ...tile, names: ['Example Street'], roads: tile.roads.map((v: number, i: number) => (i % 5 === 1 ? 0 : v)) } });
+    });
+    await game.open({ x: 420, y: 20 });
+    await expect(game.page.locator('#location-address'), 'the location line').toContainText('Example Street');
+    await game.openMap();
+    await expect(game.page.locator('#map-screen .map-here'), 'the location line on the map').toContainText('Example Street');
+    await expect(game.page.locator('#map-screen .map-attribution')).toContainText('swisstopo');
+    await search(game).fill(game.position({ x: 50_000, y: 0 }));
+    await expect(results(game)).toContainText(text('map.result.noMap'));
+    await game.press('Enter');
+    await expect(game.page.locator('#map-screen .map-status')).toContainText(text('map.noMap', { place: '\u0000' }).split('\u0000')[1]!);
+    expect(await destination(game)).toBeFalsy();
+  });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { nextQuality, parseQuality, QUALITY_SETTINGS, shadowDistance, sunDirection } from './graphics.ts';
+import { DETAIL_CHOICES, DETAIL_OFF, detailLevel, nextQuality, parseQuality, QUALITY_SETTINGS, shadowDistance, sunDirection } from './graphics.ts';
 
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -30,6 +30,29 @@ describe('quality option', () => {
     assert.equal(QUALITY_SETTINGS.low.shadows, false);
     assert.equal(QUALITY_SETTINGS.low.atmosphere, false);
     assert.ok(QUALITY_SETTINGS.high.shadowMapSize > QUALITY_SETTINGS.medium.shadowMapSize);
+  });
+});
+
+describe('detail levels', () => {
+  it('follow the quality level by default, or what a kind has there', () => {
+    assert.equal(detailLevel(0, 'medium'), 'medium');
+    assert.equal(detailLevel(0, 'low', false, { low: 'off' }), 'off');
+    assert.equal(detailLevel(0, 'high', false, { low: 'off' }), 'high');
+  });
+
+  it('take the chosen level at every quality, and off last', () => {
+    assert.equal(DETAIL_CHOICES[DETAIL_OFF], 'off');
+    assert.equal(detailLevel(DETAIL_CHOICES.indexOf('lowest'), 'high'), 'lowest');
+    assert.equal(detailLevel(DETAIL_CHOICES.indexOf('high'), 'lowest', false, { lowest: 'off' }), 'high');
+    assert.equal(detailLevel(DETAIL_OFF, 'high'), 'off');
+    assert.equal(detailLevel(99, 'medium'), 'medium');
+  });
+
+  it('go no higher than the quality in a WebXR session', () => {
+    assert.equal(detailLevel(DETAIL_CHOICES.indexOf('high'), 'low', true), 'low');
+    assert.equal(detailLevel(DETAIL_CHOICES.indexOf('high'), 'low', true, { low: 'off' }), 'off');
+    assert.equal(detailLevel(DETAIL_CHOICES.indexOf('lowest'), 'low', true), 'lowest');
+    assert.equal(detailLevel(DETAIL_OFF, 'low', true), 'off');
   });
 });
 
