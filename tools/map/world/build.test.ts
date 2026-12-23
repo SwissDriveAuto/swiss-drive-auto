@@ -326,7 +326,7 @@ describe('world build', () => {
     const dir = path.join(fx.dataDir, 'world-widths');
     const o: WorldBuildOptions = { ...opts, out: dir, layers: ['terrain', 'roads', 'ground'] };
     const file = path.join(fx.dataDir, 'cut.gpkg');
-    const rows: RoadWidth[] = [{ uuid: 'line-1', width: 6.4, share: 0.9, source: 'measured' }];
+    const rows: RoadWidth[] = [{ uuid: '{ROAD 1}', width: 6.4, share: 0.9, source: 'measured' }];
     writeCut(file, { features: { cover: [], wall_area: [], wall_line: [] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows, roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] });
     assert.deepEqual([...readRoadWidths(file).values()], rows);
     const cut = { version: CUT_VERSION, cantons: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02', sha256: 's', terms: 't' })), tables: { road_width: 'sum' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] } };

@@ -12,7 +12,8 @@
  *   junctions and on motorways.
  * - **Cars** stand half on the pavement, on one side of a narrow street, in
  *   runs: a street's stretch is more or less full. Lamps stand at the outer
- *   edge of the pavement, on one side, their arm over the street.
+ *   edge of the pavement, on one side, their arm over the street. By night
+ *   they shine (street-lights.ts).
  * - **Kerbs** run along the paved edge of the streets; **zebra crossings** lie
  *   before some of the junctions of streets wide enough for two cars. Both
  *   are only drawn (a vehicle rolls over them).
@@ -105,9 +106,59 @@ export interface Strip {
 /** Seeded by a place, to the decimetre. */
 const at = (x: number, z: number, salt: number): number => hash(Math.round(x * 10) & 0xfffff, Math.round(z * 10) & 0xfffff, salt);
 
+/** Where the head of a lamp is, m from the foot of its post: out over the street and up. */
+export const LAMP_HEAD = { out: 2.15, up: 7.55 } as const;
+
+/** The middle of the street at each step of `step` m along a segment, for what stands beside it: the same places whatever part of the street is asked for. */
+function eachSlot(roads: Pick<RoadNetwork, 'junctionAt'>, s: Segment, step: number, within: (x: number, z: number) => boolean, fn: (d: number) => void): void {
+  for (let k = Math.ceil((s.s0 - step / 2) / step); (k + 0.5) * step < s.s0 + s.length; k++) {
+    const d = (k + 0.5) * step - s.s0;
+    if (d < 0) continue;
+    const px = s.ax + ((s.bx - s.ax) / s.length) * d;
+    const pz = s.az + ((s.bz - s.az) / s.length) * d;
+    if (within(px, pz) && roads.junctionAt(px, pz) === undefined) fn(d);
+  }
+}
+
+/** A street that has cars and lamps beside it. */
+const furnished = (s: Segment): boolean => s.surface === 'paved' && !s.carried && !s.tunnel && kindOf(s) >= PARKING.min && kindOf(s) <= 5 && s.length >= 0.5;
+
+type LampRoads = Pick<RoadNetwork, 'forEachNear' | 'junctionAt'>;
+
+/**
+ * Every lamp that stands along the streets whose middle is `within` a part of
+ * the square of half side `reach` around (x, z). This is the one place that
+ * knows where a lamp stands: what draws the posts, what they stop and what
+ * they light (street-lights.ts) all ask here, so a lamp from another source
+ * (mapped ones) joins here and does all of it.
+ */
+export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground' | 'terrain'>, x: number, z: number, reach: number, within: (x: number, z: number) => boolean): Lamp[] {
+  const out: Lamp[] = [];
+  src.roads.forEachNear(x, z, reach, (s) => {
+    if (!furnished(s)) return;
+    const ux = (s.bx - s.ax) / s.length;
+    const uz = (s.bz - s.az) / s.length;
+    const side = ux + 0.3 * uz >= 0 ? -1 : 1;
+    eachSlot(src.roads, s, LAMP_SPACING, within, (d) => {
+      const u = side * (s.half + LAMP_OFFSET);
+      const px = s.ax + ux * d + uz * u;
+      const pz = s.az + uz * d - ux * u;
+      const g = src.ground(px, pz);
+      if (!g || g.paved < PAVED || g.clear < 0.5) return;
+      const y = src.terrain(px, pz);
+      if (y !== undefined) out.push({ x: px, y, z: pz, dx: -side * uz, dz: side * ux });
+    });
+  });
+  return out;
+}
+
+/** Whether a thing stays when only a `share` of its kind is drawn: by its place, so the same ones stay every time. */
+export const keeps = (item: { x: number; z: number }, share: number): boolean => share >= 1 || at(item.x, item.z, 983) < share;
+
 /** The cars and lamps along the streets within `reach` of (x, z). */
 export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt' | 'groundAt'>, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined): Furniture {
-  const out: Furniture = { cars: [], lamps: [], kerbs: [], bars: [] };
+  const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
+  const out: Furniture = { cars: [], lamps: lampsNear({ roads, ground, terrain }, x, z, reach, near), kerbs: [], bars: [] };
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => {
     const g = ground(px, pz);
@@ -161,24 +212,15 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
     }
   };
   roads.forEachNear(x, z, reach, (s: Segment) => {
-    if (s.surface !== 'paved' || s.carried || s.tunnel || kindOf(s) < PARKING.min || kindOf(s) > 5 || s.length < 0.5) return;
+    if (!furnished(s)) return;
     const ux = (s.bx - s.ax) / s.length;
     const uz = (s.bz - s.az) / s.length;
     const uy = (roads.heightOn(s, 1) - roads.heightOn(s, 0)) / s.length;
     /** The point a distance along the segment and `u` m to the left of its middle. */
     const place = (d: number, u: number): [number, number] => [s.ax + ux * d + uz * u, s.az + uz * d - ux * u];
-    const each = (step: number, fn: (d: number, k: number) => void): void => {
-      for (let k = Math.ceil((s.s0 - step / 2) / step); (k + 0.5) * step < s.s0 + s.length; k++) {
-        const d = (k + 0.5) * step - s.s0;
-        if (d < 0) continue;
-        const px = s.ax + ux * d;
-        const pz = s.az + uz * d;
-        if (Math.hypot(px - x, pz - z) <= reach && roads.junctionAt(px, pz) === undefined) fn(d, k);
-      }
-    };
     edges(s);
     if (kindOf(s) <= PARKING.max)
-      each(CAR_SLOT, (d) => {
+      eachSlot(roads, s, CAR_SLOT, near, (d) => {
         const [mx, mz] = place(d, 0);
         // how full this stretch is, the same for its neighbours
         const full = 0.1 + 0.65 * hash(Math.floor(mx / 45) & 0xffff, Math.floor(mz / 45) & 0xffff, 961);
@@ -198,13 +240,6 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
           out.cars.push({ x: px, y: Math.max(y, roads.heightOn(s, d / s.length) - 0.1), z: pz, dx: ux / l, dy: uy / l, dz: uz / l, paint: at(px, pz, 971) });
         }
       });
-    each(LAMP_SPACING, (d) => {
-      const side = ux + 0.3 * uz >= 0 ? -1 : 1;
-      const [px, pz] = place(d, side * (s.half + LAMP_OFFSET));
-      if (!free(px, pz, 0.5)) return;
-      const y = terrain(px, pz);
-      if (y !== undefined) out.lamps.push({ x: px, y, z: pz, dx: -side * uz, dz: side * ux });
-    });
   });
   return out;
 }
@@ -262,6 +297,20 @@ export function parkedCarGeometry(): { paint: BufferGeometry; trim: BufferGeomet
   return { paint: mergeGeometries([coloured(body, [1, 1, 1]), coloured(roof, [1, 1, 1])])!, trim: mergeGeometries(trim)! };
 }
 
+/** The glass of a lamp, the one bright part of it. */
+const LENS = [0.8, 0.8, 0.74] as const;
+
+/** Lets the lamps' glass shine at night. */
+function shine(m: Material, light: { value: Vector3 }): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.vtLens = light;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 vtLens;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vtLens * (1.6 * step(0.5, vColor.r));');
+  };
+  m.customProgramCacheKey = () => 'vt-lamps';
+}
+
 /** A street lamp 7.5 m high at the origin, its arm towards +x. */
 export function lampGeometry(): BufferGeometry {
   const steel = [0.2, 0.205, 0.21] as const;
@@ -270,8 +319,8 @@ export function lampGeometry(): BufferGeometry {
     coloured(new CylinderGeometry(0.055, 0.1, 7.4, 6, 1, true).translate(0, 3.7, 0), steel),
     coloured(new CylinderGeometry(0.13, 0.14, 0.9, 6).translate(0, 0.45, 0), steel),
     coloured(arm, steel),
-    coloured(new BoxGeometry(0.75, 0.1, 0.24).translate(2.15, 7.63, 0), [0.12, 0.125, 0.13]),
-    coloured(new BoxGeometry(0.6, 0.03, 0.18).translate(2.15, 7.57, 0), [0.8, 0.8, 0.74]),
+    coloured(new BoxGeometry(0.75, 0.1, 0.24).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.08, 0), [0.12, 0.125, 0.13]),
+    coloured(new BoxGeometry(0.6, 0.03, 0.18).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.02, 0), LENS),
   ])!;
 }
 
@@ -336,8 +385,8 @@ export class StreetLife implements TrunkSource {
   private lastReach = 0;
   private lastTime = -Infinity;
 
-  /** `fade`: patches the materials like the rest of the world (lighting.ts). */
-  constructor(fade?: (m: Material) => void) {
+  /** `fade`: patches the materials like the rest of the world (lighting.ts); `light`: the lamps' light, black by day. */
+  constructor(fade?: (m: Material) => void, light: { value: Vector3 } = { value: new Vector3() }) {
     this.root.name = 'street-life';
     const car = parkedCarGeometry();
     this.geometries = [car.paint, car.trim, lampGeometry(), kerbGeometry(), barGeometry()];
@@ -351,6 +400,7 @@ export class StreetLife implements TrunkSource {
     ];
     mirrorSky(this.materials[0]!, 0.05, 0.75);
     mirrorSky(this.materials[1]!, 0.1, 0.75);
+    shine(this.materials[2]!, light);
     // (kerbs and crossings are part of the street, which stays clear)
     for (const m of this.materials.slice(0, 3)) snowOn(m);
     this.materials.forEach((m, i) => {
@@ -394,8 +444,7 @@ export class StreetLife implements TrunkSource {
 
   private applyRules(): void {
     const { parkedCars, streetLamps } = this.rules;
-    // picked by their place, so the same ones stay every time
-    const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => at(i.x, i.z, 983) < share));
+    const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share)));
     this.items = { ...this.all, cars: kept(this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
     this.fill(this.lastReach);
   }
