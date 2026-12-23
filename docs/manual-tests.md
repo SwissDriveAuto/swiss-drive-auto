@@ -280,7 +280,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 |---|---|---|
 | I1 | Settings, "World and display", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
 | I2 | In this language, use the map, the race editor and drive a race. | The same. Also the short messages are clear. |
-| I3 | Press H three times, on foot and in the car. | You find a key quickly. The boxes do not hide what you need. |
+| I3 | Press H three times, on foot and in the car. Scroll the full help with the wheel. | You find a key quickly. The boxes do not hide what you need. |
 | I4 | Read the messages at the top right while you play. | You have time to read them. They do not disturb you. |
 | I5 | Open each panel in a small window (1280 × 720). | Nothing is cut or lies over other texts. |
 | I6 | Open the game on a phone (use the `Network` address). Open the settings with the button. | You can read all and use it with a finger. |
