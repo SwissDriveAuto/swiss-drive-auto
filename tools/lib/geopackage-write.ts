@@ -35,8 +35,8 @@ export interface PackageContents {
   srs: typeof LV95_SRS | typeof LOCAL_SRS;
   /** Each with the geometry column `geom` and an R-tree, so `featuresInRect` (tools/map/geopackage.ts) reads them. */
   features: readonly FeatureTable[];
-  /** Another table without geometry: its SQL and what fills it. */
-  attributes?: { name: string; create: string; fill: (db: DatabaseSync) => void };
+  /** Other tables without geometry: their SQL and what fills them. */
+  attributes?: readonly { name: string; create: string; fill: (db: DatabaseSync) => void }[];
   /** The table `meta`: a key and a value per row. */
   meta: Readonly<Record<string, string>>;
 }
@@ -65,11 +65,12 @@ export function writePackage(file: string, c: PackageContents): void {
         index.run(i + 1, ...r.box);
       }
     }
-    db.exec(`${c.attributes ? `${c.attributes.create}; ` : ''}CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
-    c.attributes?.fill(db);
+    const attributes = c.attributes ?? [];
+    db.exec(`${attributes.map((a) => `${a.create}; `).join('')}CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
+    for (const a of attributes) a.fill(db);
     const meta = db.prepare('INSERT INTO meta VALUES (?, ?)');
     for (const [key, value] of Object.entries(c.meta)) meta.run(key, value);
-    for (const table of [...(c.attributes ? [c.attributes.name] : []), 'meta']) contents.run(table, 'attributes', table, null, null, null, null, null);
+    for (const table of [...attributes.map((a) => a.name), 'meta']) contents.run(table, 'attributes', table, null, null, null, null, null);
     db.exec('COMMIT');
   } finally {
     db.close();

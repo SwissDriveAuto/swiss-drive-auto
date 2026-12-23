@@ -31,6 +31,7 @@ import { MOTOCROSS } from './bike-motocross.ts';
 import { NAKED } from './bike-naked.ts';
 import { Limb, Parts, solveLimb, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE, type Bike } from './bike.ts';
+import { TailLight } from './headlights.ts';
 import type { BikeLook } from './settings.ts';
 import type { VehiclePose } from './vehicle.ts';
 
@@ -41,6 +42,8 @@ export interface BikeBuild {
   lambert(color: number): MeshLambertMaterial;
   /** A material that ignores the light (lamps). */
   glow(color: number): MeshBasicMaterial;
+  /** The rear light, of this colour by day (none: it shows at night only). */
+  tail(color?: number): MeshBasicMaterial;
   geo<T extends BufferGeometry>(g: T): T;
   /** The body: sinks on the suspension. */
   sprung: Group;
@@ -127,6 +130,8 @@ export class BikeModel {
   private readonly pelvis = new Group();
   private readonly torso = new Group();
   private readonly limbs: { upper: Limb; fore: Limb; thigh: Limb; shin: Limb; hand: Mesh; knee: Mesh; elbow: Mesh; boot: Mesh }[] = [];
+  /** The rear light (every design makes one). */
+  tail = new TailLight();
   private readonly wind: ((speed: number, time: number) => void) | undefined;
   private windTime = 0;
   /** The view over the bars: the rider's torso and head are hidden (the camera is there). */
@@ -169,6 +174,7 @@ export class BikeModel {
       phong: (color, shininess = 60, specular = 0x777777) => mat(new MeshPhongMaterial({ color, shininess, specular })),
       lambert: (color) => mat(new MeshLambertMaterial({ color })),
       glow: (color) => mat(new MeshBasicMaterial({ color })),
+      tail: (color) => mat((this.tail = new TailLight(color)).material),
       geo: (g) => this.geo(g),
       sprung: this.sprung,
       steer: this.steer,
@@ -220,6 +226,7 @@ export class BikeModel {
   sync(b: Bike, dt: number): void {
     const pose = b.pose();
     this.setPose(pose);
+    this.tail.set({ braking: b.braking });
     this.steer.rotation.y = -b.steer;
     this.front.rotation.x = this.rear.rotation.x = -b.wheelSpin;
     // the suspension: the body sinks, the fork slides up, the swingarm swings up

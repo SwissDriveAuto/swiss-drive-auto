@@ -9,6 +9,7 @@ npm run blocks -- download --canton UR,SZ --yes       # download, one block at a
 npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-1200
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
+npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with the road widths measured in it
 npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, traffic lights, benches … of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
@@ -34,7 +35,7 @@ Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells)
 
 ## Cadastral survey
 
-The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks beside the streets: pavements, traffic islands, the area of each road, paved yards and walls. The design is in [docs/cadastral-survey.md](../../docs/cadastral-survey.md), the code in `tools/survey/`. The builds do not read the survey yet; without a cut nothing changes.
+The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks beside the streets: pavements, traffic islands, the area of each road, paved yards and walls. The design is in [docs/cadastral-survey.md](../../docs/cadastral-survey.md), the code in `tools/survey/`. Only a build with `--survey` reads it; without the option nothing changes.
 
 **Download.** `download --survey` reads the catalogue of [geodienste.ch](https://www.geodienste.ch) and downloads one file per canton (30 to 760 MB zipped, about three times that unzipped, both stay on disk).
 
@@ -47,7 +48,14 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 - It goes to `data/swisstopo/ch.geodienste.av/<canton>/`, with its date in the name. A newer file never replaces an older one. The command names the older one; you may delete it.
 - The web feature service (WFS) of the platform is never used.
 
-**Cut.** `survey-cut` writes one small GeoPackage per block (60 to 95 MB in dense areas, 5 to 15 seconds) to `data/swisstopo/ch.geodienste.av.cut/`. Its format is in [tools/map/README.md](../map/README.md#cadastral-survey). A cut has no date inside and its name holds its checksum, so a new download gives another file only for the blocks whose data changed. A block without survey data gets no cut. Older cuts stay on disk.
+**Cut.** `survey-cut` writes one small GeoPackage per block (60 to 95 MB in dense areas, 5 to 15 seconds) to `data/swisstopo/ch.geodienste.av.cut/`. Its format is in [tools/map/README.md](../map/README.md#cadastral-survey). A cut has no date inside and its name holds its checksum, so a new download gives another file only for the blocks whose data changed. A block without survey data gets no cut. Older cuts stay on disk. The step also measures the width of every road that the build of the block reads, so it needs swissTLM3D on disk; after a new swissTLM3D release, cut again. Near a canton border it uses the survey of the cantons around the block too. When two runs cut the same block, the cut for the newest swissTLM3D release stays, then the one from the survey files of now.
+
+**Build.** `build --survey` gives the roads the widths measured in the cut (the rule is in [tools/map/README.md](../map/README.md#road-widths)). It is off by default, and the option takes no value (`--survey off` stops with a message).
+
+- A block without a cut is built as without the option, and the command says so.
+- Give the option at every build of such a block. Without it, the roads get the width of their class again; the command warns.
+- Cut and build neighbouring blocks together, so a road is as wide on both sides of the edge.
+- Saved races stay, but best times on wider or narrower roads are not the same.
 
 ## Street objects from OpenStreetMap
 
