@@ -785,6 +785,8 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.speedTables = new SpeedTables(this.network);
     this.speedTableLayer = new SpeedTableLayer(this.speedTables, this.network, this.roadMats.textured, (mat) => opts.graphics.fadeAtEdge(mat));
+    // (it can be drawn before the first road, whose material it has)
+    opts.graphics.adoptTerrain(this.speedTableLayer.root);
     this.root.add(this.speedTableLayer.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
