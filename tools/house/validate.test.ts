@@ -81,4 +81,26 @@ describe('validate', () => {
     if (part.type === 'gable') part.ridgeHeight = 1;
     assert.ok(errorsOf(plan).some((m) => m.includes('ridge below its eaves')));
   });
+
+  it('warns of openings in a corner or a joint, twin walls and roofs below their floor', () => {
+    const warnings = (change: (p: Plan) => void) => {
+      const plan: Plan = clone(loadSamplePlan());
+      change(plan);
+      const r = validatePlan(plan);
+      assert.deepEqual(r.errors, []);
+      return r.warnings.map((w) => w.message).join('\n');
+    };
+    const south = (p: Plan) => p.openings.find((o) => o.id === 'L0-o4')!;
+    assert.match(warnings((p) => (south(p).offset = 0.76)), /reaches into a corner/);
+    const inner = (p: Plan) => p.walls.push({ id: 'inner', level: 'L0', start: [2.5, 0], end: [2.5, 2], thickness: 0.1 });
+    assert.match(warnings(inner), /"L0-o4" lies where wall "inner" runs into/);
+    assert.match(
+      warnings((p) => {
+        const w = p.walls[0]!;
+        p.walls.push({ ...w, id: 'twin', start: w.end, end: w.start });
+      }),
+      /between the same two points/,
+    );
+    assert.match(warnings((p) => p.roof!.parts.push({ type: 'sloped', id: 'porch', outline: [[2, -2], [5, -2], [5, 0], [2, 0]], eaveHeight: -0.5, ridgeHeight: -0.3 })), /starts 0.50 m below the floor/);
+  });
 });

@@ -329,7 +329,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 
 ## H: House
 
-For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. For your own house: [house schema and tools](house-schema.md).
+For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For your own house: [house schema and tools](house-schema.md).
 
 | No. | Do | You must see |
 |---|---|---|
@@ -342,6 +342,10 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 | H7 | Walk through your own house. Compare it with the real one. | Rooms, doors, windows and stairs are at their place. |
 | H8 | Stand in the house at night. Look out of a window. | The room is light, the land outside is dark. |
 | H9 | Walk slowly through some doors. Read the line at the top left. | It names the room that you are in. It does not jump between two names in a doorway. |
+| H10 | Walk through the front door and the inner doors, from both sides. | Each door opens before you reach it and closes behind you. It turns free of the wall. |
+| H11 | Look at the windows from inside and from outside. | Frames and glass look real. You can see through the glass. |
+| H12 | Look at the railings of the stairs, from below and from the upper floor. | They look real, stand on the steps and leave the way free. |
+| H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 

@@ -3,6 +3,7 @@ import { Collider } from './collider.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeSpawn, stairPath } from './spawn.ts';
+import type { Plan, StairPart, Vec2 } from '../../tools/house/types.ts';
 import { samplePlan, sampleCollider } from './test-helpers.ts';
 import { followPath, Walker } from './walker.ts';
 
@@ -61,11 +62,26 @@ describe('walker', () => {
     assert.ok(near(w.position.y, 0), `ground floor height, got ${w.position.y}`);
   });
 
+  it('is stopped by the railings of the stair and the stairwell', () => {
+    const w = new Walker(world);
+    // from the upper floor towards the stairwell (its edge at x = 6.85)
+    w.teleport(6, 2.8, 3);
+    assert.ok(!followPath(w, [[7.35, 3]], { maxTime: 4 }));
+    assert.ok(near(w.position.y, 2.8) && w.position.x < 6.7);
+    // half way up, towards the open side of the lower flight
+    w.teleport(7.35, 1.2, 3.4);
+    const y = w.position.y;
+    assert.ok(!followPath(w, [[6, 3.4]], { maxTime: 4 }));
+    assert.ok(near(w.position.y, y) && w.position.x > 6.9);
+  });
+
   it('walks through the inner door but not through a window', () => {
     const w = new Walker(world);
     // inner wall at x = 5, door centred at z = 0.15 + 4.35
     w.teleport(3, 0, 4.5);
     assert.ok(followPath(w, [[6.2, 4.5]], { maxTime: 10 }), `through the door, stuck at ${w.position.x.toFixed(2)}`);
+    w.teleport(5.75, 0, 5);
+    assert.ok(followPath(w, [[5.75, 7]], { maxTime: 10 }), 'out of the front door');
     // north window L0-o4 at x = 2.5, sill 0.9: the wall below it blocks
     w.teleport(2.5, 0, 1);
     assert.ok(!followPath(w, [[2.5, -1]], { maxTime: 5 }));
@@ -130,5 +146,52 @@ describe('low openings', () => {
     for (let i = 0; i < 120; i++) w.step(1 / 60, 0.02, 0);
     assert.ok(w.position.x > 0.6);
     assert.ok(w.onGround && near(w.position.y, 0));
+  });
+});
+
+describe('stairs and terrace windows of other houses', () => {
+  const rect = (x0: number, z0: number, x1: number, z1: number): Vec2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  /** Two floors 2.8 m apart in one big room, with a stair that climbs towards −z. */
+  const house = (hole: Vec2[], width: number, parts: StairPart[]): Plan => ({
+    ...structuredClone(plan),
+    walls: [],
+    openings: [],
+    rooms: [],
+    roof: undefined,
+    slabs: [
+      { id: 'low', level: 'L0', outline: rect(0, 0, 8, 8) },
+      { id: 'high', level: 'L1', outline: rect(0, 0, 8, 8), holes: [{ id: 'hole', outline: hole }] },
+    ],
+    stairs: [{ id: 'st', fromLevel: 'L0', toLevel: 'L1', riserHeight: 0.175, width, parts }],
+  });
+  const climbs = (p: Plan) => {
+    const w = new Walker(sampleCollider(p));
+    w.teleport(4, 0, 7);
+    const up = followPath(w, [[4, 5.9], [4, 1.2]], { maxTime: 20 });
+    assert.ok(up && near(w.position.y, 2.8), `up, stuck at ${w.position.toArray().map((v) => v.toFixed(2)).join(', ')}`);
+    assert.ok(followPath(w, [[4, 5.9], [4, 7]], { maxTime: 20 }), 'down');
+  };
+
+  it('climbs a stair that ends before the edge of its hole', () => {
+    for (const gap of [0, 0.2, 0.3]) climbs(house(rect(3.5, 2 - gap, 4.5, 6), 0.9, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 2], risers: 16 }]));
+  });
+
+  it('climbs a stair whose last landing lies on the upper floor', () => {
+    climbs(house(rect(3.55, 3, 4.45, 6), 0.9, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 3], risers: 16 }, { type: 'landing', id: 'l', outline: rect(3.55, 2, 4.45, 3) }]));
+  });
+
+  it('climbs a narrow stair between its railings', () => {
+    for (const width of [0.5, 0.55, 0.6, 0.7]) climbs(house(rect(4 - width / 2, 2, 4 + width / 2, 6), width, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 2], risers: 16 }]));
+  });
+
+  it('walks out through a terrace window with a low sill', () => {
+    for (const [sill, height] of [[0, 1.75], [0.1, 2.1], [0.25, 1.9]] as const) {
+      const p = samplePlan();
+      Object.assign(p.openings.find((o) => o.id === 'L0-o4')!, { sill, height });
+      const w = new Walker(sampleCollider(p));
+      w.teleport(2.5, 0, 1);
+      followPath(w, [[2.5, -1]], { maxTime: 5 });
+      assert.ok(w.position.z < -0.4, `sill ${sill}, stuck at ${w.position.z.toFixed(2)}`);
+    }
   });
 });

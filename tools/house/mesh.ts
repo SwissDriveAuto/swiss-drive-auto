@@ -57,6 +57,14 @@ export class Mesh {
     this.indices.push(base, base + 1, base + 2);
   }
 
+  /** Adds the triangles of another mesh that has only positions and normals. */
+  append(other: Mesh): void {
+    const base = this.positions.length / 3;
+    for (const v of other.positions) this.positions.push(v);
+    for (const v of other.normals) this.normals.push(v);
+    for (const i of other.indices) this.indices.push(base + i);
+  }
+
   /** Adds a (nearly) planar quad given in order around its edge. */
   quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, hint: Vec3): void {
     this.triangle(a, b, c, hint);
@@ -76,6 +84,12 @@ export class Mesh {
     const v = (i: number): Vec3 => [flat[2 * i]!, y, flat[2 * i + 1]!];
     const hint: Vec3 = [0, up ? 1 : -1, 0];
     for (let i = 0; i < tri.length; i += 3) this.triangle(v(tri[i]!), v(tri[i + 1]!), v(tri[i + 2]!), hint);
+  }
+
+  /** Adds the upper side of a (nearly) flat polygon whose corners have their own heights. */
+  cap(ring: readonly Vec3[]): void {
+    const tri = earcut(ring.flatMap((p) => [p[0], p[2]]), [], 2);
+    for (let i = 0; i < tri.length; i += 3) this.triangle(ring[tri[i]!]!, ring[tri[i + 1]!]!, ring[tri[i + 2]!]!, [0, 1, 0]);
   }
 
   /** Vertical side faces of the rings of a horizontal polygon between y0 and y1, facing away from the solid. */

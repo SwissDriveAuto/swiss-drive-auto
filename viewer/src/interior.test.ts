@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
-import { prepareInterior } from './interior.ts';
+import { prepareHinges, prepareInterior } from './interior.ts';
 import { computeSpawn } from './spawn.ts';
 import { samplePlan } from './test-helpers.ts';
 
@@ -23,6 +23,20 @@ describe('optional house interior', () => {
     assert.ok(pivot.rotation.y > 1.5);
     interior.update(feet.add(new Vector3(0, 3, 0)), 1, true);
     assert.ok(Math.abs(pivot.rotation.y) < 0.01);
+  });
+
+  it('opens a door of the house itself, whose matrices do not update by themselves', () => {
+    const house = new Group(), pivot = new Group();
+    pivot.userData.door = { center: [0, 0, 0], angle: 1.5, radius: 1 };
+    house.add(pivot);
+    house.updateMatrixWorld(true);
+    house.traverse((o) => (o.matrixAutoUpdate = false));
+    const doors = prepareHinges(house);
+    doors.update(new Vector3(5, 0, 0), 1);
+    assert.equal(pivot.rotation.y, 0);
+    doors.update(new Vector3(0.5, 0, 0), 1);
+    house.updateMatrixWorld();
+    assert.ok(Math.abs(new Vector3(1, 0, 0).applyMatrix4(pivot.matrixWorld).z) > 0.99);
   });
 
   it('avoids furniture when selecting a floor arrival point and ignores ornaments', () => {
