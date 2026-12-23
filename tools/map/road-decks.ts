@@ -284,7 +284,7 @@ export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: n
     };
     note(unders, c.lower, [underUntil(-1), underUntil(1)]);
   }
-  const offs = offTerrain(lines, cums, (i) => [...(decks.get(i) ?? []), ...(unders.get(i) ?? [])], detailedAt, nodeKey, tapers);
+  const offs = offTerrain(lines, cums, (i) => ({ decks: decks.get(i) ?? [], under: unders.get(i) ?? [] }), detailedAt, nodeKey, tapers);
   for (const [i, stretches] of offs) for (const { deck } of stretches) if (deck) note(decks, i, deck);
   return lines.flatMap((l, i) => {
     const under = unders.get(i);

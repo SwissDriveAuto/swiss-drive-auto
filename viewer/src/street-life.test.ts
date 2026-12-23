@@ -49,6 +49,14 @@ test('nothing stands on country roads, bridges and tracks, nor where a wall is t
   assert.ok(main.lamps.length > 0);
 });
 
+test('a street with a measured width keeps the parked cars of its class, beside the edge that is drawn', () => {
+  const cars = (width: number, classWidth?: number) => furnish(new RoadNetwork([street({ width, ...(classWidth ? { classWidth } : {}) })]), 0, 0, 150, town, () => 10).cars;
+  assert.equal(cars(8).length, 0);
+  const wide = cars(8, 7);
+  assert.ok(wide.length > 0);
+  for (const c of wide) assert.ok(Math.abs(Math.abs(c.z) - 4 - CAR_OFFSET) < 1e-9);
+});
+
 test('kerbs run along paved sides; crossings lie across the street before a junction, not in it', () => {
   // streets meeting at the origin; which junction arms get a crossing is seeded by place, so several junctions are tried
   let crossings = 0;

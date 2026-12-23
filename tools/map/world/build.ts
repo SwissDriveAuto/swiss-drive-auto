@@ -4,14 +4,15 @@
  * (skipping what is unchanged) and writes `manifest.json` from everything
  * built so far. See tools/map/README.md, "World package".
  */
-import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
-import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
 import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
@@ -23,20 +24,25 @@ import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
-import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { dropJobs, hashOf, needsBuild, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile, type WorldTunnels } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type SurveyRecord, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type OsmRecord, type WorldTerrainTile, type WorldTunnels } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
-import { OPEN_DATA_COLLECTION } from '../../lib/source-terms.ts';
+import { OPEN_DATA_COLLECTION, withOsmCredit, withSurveyCredits } from '../../lib/source-terms.ts';
+import { readMeta } from '../../lib/geopackage-write.ts';
+import { ADDITIONS_VERSION } from '../../osm-additions/format.ts';
+import { addCounts, countLines, type ObjectCounts } from './objects.ts';
+import { OBJECTS_FILES } from './objects-format.ts';
+import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 15, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, address: 2, dhm25: 1, 'roads-national': 16, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 15, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 3, address: 2, dhm25: 1, 'roads-national': 16, 'address-national': 2 } as const;
 
-export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
-export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
+export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects';
+export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects'];
 
 /** Ground size of a pixel of the canton imagery, m: the low set covers the levels this coarse or coarser, and reads its images at least this coarse. */
 export const LOW_IMAGERY_GSD = 2;
@@ -66,6 +72,11 @@ export interface WorldBuildOptions {
   /** Build only these terrain levels. */
   levels?: number[];
   layers?: Layer[];
+  /**
+   * Read the OpenStreetMap additions (tools/osm-additions) for the layer `objects`. Off by default: the layer is then
+   * taken out, except in a world that is made from open data and has additions.
+   */
+  osm?: boolean;
   log?: (line: string) => void;
   now?: Date;
   /** Runs the jobs in this process instead of worker threads (tests). */
@@ -76,6 +87,8 @@ export interface WorldBuildOptions {
    * motorways and main roads of swissTLM3D. Needs swissBOUNDARIES3D.
    */
   national?: { heights: SourceFile; boundaries: SourceFile };
+  /** The area's cut of the cadastral survey (tools/survey): the roads get the widths measured in it. Without it, the width of their class. */
+  survey?: CutFile;
   /** Only report what a run would build and skip (per kind); nothing is run or written but the caches of the plan. */
   dryRun?: boolean;
 }
@@ -132,8 +145,6 @@ export function defaultJobs(): number {
   return Math.max(1, Math.min(availableParallelism() - 2, Math.floor(freemem() / WORKER_MEMORY)));
 }
 
-const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;
-
 /** The fingerprints of the raster tiles overlapping `rect`, as one string. */
 function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
   return tiles
@@ -189,6 +200,13 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
   return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, OPEN_DATA_COLLECTION, other)] : [])];
 }
 
+/** The file of a cut, and the cantons (with the days of their extracts) that gave its road widths; throws when it does not fit the program or the roads of this build. */
+function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: string; roads: SurveyRecord[string] } {
+  const why = cut.version !== CUT_VERSION ? 'was made by another version of the program' : tlm && cut.widths?.roads !== fingerprint(tlm) ? 'measured the roads of another swissTLM3D release' : undefined;
+  if (why) throw new Error(`${path.basename(file)} ${why}: cut the survey again (npm run blocks -- survey-cut --blocks <id> --yes), then build`);
+  return { file, roads: cut.cantons.filter((c) => cut.widths?.cantons.includes(c.canton)).map(({ canton, date }) => ({ canton, date })) };
+}
+
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
   if (opts.dryRun) return buildPackage(opts);
   await mkdir(opts.out, { recursive: true });
@@ -210,6 +228,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const inRegion = regionTest(opts.region);
   const out = path.resolve(opts.out);
   const cache = path.join(out, '.cache');
+  const survey = opts.survey && surveyOf(opts.survey, files.roads[0]);
   await mkdir(cache, { recursive: true });
   const tlm = files.roads[0];
   // the national base: the country's 1 km cells from swissBOUNDARIES3D
@@ -233,7 +252,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(own, plan.layerLevel), rows: levelRows(own, plan.layerLevel) };
   const addressCsv = files.addresses[0];
   const boundaries = files.boundaries[0];
-  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}) };
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}) };
+  // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
+  const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
   // the national road tiles: the cells of the national roads outside the region's road tiles
   const nationalCells: NationalCell[] = [];
   if (nationalPlan && tlm) {
@@ -250,6 +271,10 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     nationalCells.sort((a, b) => a.t.y - b.t.y || a.t.x - b.t.x);
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
+  const additions = layers.has('objects') && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm) : [];
+  if (layers.has('objects') && !additions.length) layers.delete('objects');
+  /** Whether this build says what the layer `objects` holds: without `--osm`, nothing. */
+  const ownsObjects = (opts.layers ?? LAYERS).includes('objects');
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
   // ---- global jobs (part of every run that needs them; skipped when unchanged)
@@ -291,7 +316,18 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  if (tlm && (layers.has('terrain') || layers.has('roads'))) {
+  const roadsKey = tlm ? `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}` : '';
+  const buildsRoads = layers.has('terrain') || layers.has('roads');
+  const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
+  // the objects stand on the road network of the package; its other layers would no longer fit a new one
+  if (layers.has('objects') && !layers.has('roads')) {
+    const network = hashOf(roadsKey);
+    const cached = buildsRoads || (state.jobs.roads?.hash === network && plan.cells.filter((c) => existsSync(shardFile({ cache }, c.id))).length >= (state.jobs.roads.result.shards as number));
+    // the network can be newer than the drawn roads: a build of the terrain alone makes it again
+    const drawn = plan.cells.every((c) => !selected(c.rect) || !needsBuild(state, `roads:${c.id}`, hashOf(roadTileKey(c.id), network), out));
+    if (!cached || !drawn) throw new Error('the objects need the current roads of this package, which are missing or of another build: build them too (with the layers terrain,roads,objects, or without --layers)');
+  }
+  if (tlm && buildsRoads) {
     // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
     const hcells = networkCells(area);
     const heightIds: string[] = [];
@@ -313,7 +349,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
+      key: roadsKey,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -428,7 +464,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',
-        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}`,
+        key: roadTileKey(c.id),
         deps: ['roads'],
         priority: c.priority + 0.6,
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
@@ -441,7 +477,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',
-        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}:national`,
+        key: `${roadTileKey(c.id)}:national`,
         deps: ['roads-national'],
         priority: c.priority + 0.6,
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: nationalShardFile(ctx, c.id) }),
@@ -457,11 +493,28 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}`,
         // the buildings of these cells (their boxes) are part of the input
         deps: cells.map((c) => `buildings:${c.id}`),
         priority: t.priority + 0.3,
         def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, boxes: cells.map((c) => boxesFile(ctx, c.id)) }),
+      });
+    }
+  // ---- mapped objects per road tile: placed on the drawn roads
+  if (layers.has('objects') && tlm)
+    for (const c of plan.cells) {
+      if (!selected(c.rect)) continue;
+      const own = additions.filter((a) => rectsOverlap(a.rect, c.rect));
+      const used = own.map((a) => ({ file: a.file, date: a.entry.itemDate.slice(0, 10) }));
+      jobs.push({
+        id: `objects:${c.id}`,
+        kind: 'objects',
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => a.tables.object).join(',')}`,
+        deps: ['roads'],
+        priority: c.priority + 0.65,
+        // a new extract with the same objects builds nothing, but it is the source from now on
+        notes: { dates: [...new Set(used.map((a) => a.date))].sort() },
+        def: () => ({ kind: 'objects', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id), additions: used }),
       });
     }
   if (layers.has('far'))
@@ -554,6 +607,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
   }
 
+  // each file says whose survey is in it, also when it is not built again: another extract can give the same widths,
+  // and a build of some layers leaves the others as they are
+  const roadsSurvey = tlm && (layers.has('terrain') || layers.has('roads')) ? survey?.roads : (state.jobs.roads?.result.survey as SurveyRecord[string] | undefined);
+  for (const j of jobs) {
+    const from = j.kind === 'ground' ? survey?.roads : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
+    if (from) j.notes = { ...j.notes, survey: from };
+  }
+
   const preview = previewJobs(jobs, state, out);
   const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
   // (the names the import gives its files; swisstopo's have their own user_version)
@@ -563,6 +624,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
     return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
   }
+  const gone = ownsObjects && !layers.has('objects') ? await dropJobs(out, state, (id) => id.startsWith('objects:')) : [];
+  if (gone.length) log(`objects: ${gone.length} tiles of an earlier build taken out (they need --osm)`);
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
@@ -580,14 +643,17 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       // the manifest too, so a package being built can be viewed (it lists what is built so far)
       save: async () => {
         await writeState(out, state);
-        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
+        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere, ownsObjects });
       },
     });
   } finally {
     await exec.close();
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
-  const written = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
+  const written = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere, ownsObjects });
+  // (after the manifest: it no longer names them)
+  for (const f of gone) await rm(path.join(out, f), { force: true });
+  if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
   if (run.failed.length || run.left) {
     log('the manifest has no race build: the build is not complete');
     return { manifest: written, run, plan };
@@ -681,7 +747,7 @@ function workerExecutor(ctx: JobContext, size: number): ExecutorHandle {
 }
 
 /** Writes manifest.json from the build state: every tile built so far. */
-export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date, national: { nationalCells: readonly NationalCell[]; imageryHere: (r: Rect) => boolean } = { nationalCells: [], imageryHere: () => true }): Promise<WorldManifest> {
+export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date, national: { nationalCells: readonly NationalCell[]; imageryHere: (r: Rect) => boolean; ownsObjects?: boolean } = { nationalCells: [], imageryHere: () => true }): Promise<WorldManifest> {
   const { nationalCells } = national;
   const g = plan.grid;
   const built = (id: string): JobResult | undefined => state.jobs[id]?.result;
@@ -757,6 +823,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const roadCellsAll = [...plan.cells, ...nationalCells];
   const roads = layer(plan.layerLevel, 'roads/{x}_{y}.glb', roadCellsAll, 'roads', 'lines', (r) => (r.triangles as number) > 0);
   const roadLines = layer(plan.layerLevel, 'roads/lines/{x}_{y}.json', roadCellsAll, 'roads', 'lines', (r) => (r.lines as number) > 0);
+  const objects = layer(plan.layerLevel, OBJECTS_FILES, plan.cells, 'objects', 'objects', (r) => (r.objects as number) > 0);
   const sum = (l: WorldLayer | undefined, k: 4 | 5) => (l?.tiles ?? []).reduce((s, t) => s + t[k], 0);
   const map = mapManifest(plan, state);
   const tunnels = tunnelsManifest(plan, state);
@@ -801,7 +868,41 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   if (map) manifest.map = map;
   if (tunnels) manifest.tunnels = tunnels;
   if (address) manifest.address = address;
-  return writeMergedManifest(out, manifest);
+  const survey = surveyManifest(state);
+  if (survey) manifest.survey = survey;
+  manifest.attribution = withSurveyCredits(manifest.attribution, survey);
+  if (objects) {
+    manifest.objects = objects;
+    manifest.osm = { objects: [...new Set(plan.cells.flatMap((c) => (built(`objects:${c.id}`)?.dates as string[] | undefined) ?? []))].sort() };
+  }
+  // (also when the last object is gone: nothing else takes out a layer that no build writes)
+  return writeMergedManifest(out, manifest, national.ownsObjects && !objects ? ['objects'] : []);
+}
+
+/** The OpenStreetMap additions that overlap an area, checked: made from the same swissTLM3D file as the build reads. */
+function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect: Rect }[], needed: boolean): AdditionsFile[] {
+  const list = files.additions.filter((a) => rectsOverlap(a.rect, area));
+  const tlm = files.roads[0];
+  if (needed && (!tlm || !cells.every((c) => list.some((a) => rectsOverlap(a.rect, c.rect))))) throw new Error(`${tlm ? 'no OpenStreetMap additions for all of the area' : 'the OpenStreetMap additions need swissTLM3D'}: cut them first (npm run osm:import -- cut, then npm run blocks -- osm-cut; tools/blocks/README.md), or build without --osm`);
+  for (const a of list) {
+    const meta = readMeta(a.file);
+    if (meta.version !== String(ADDITIONS_VERSION) || !tlm || meta.roads !== fingerprint(tlm)) throw new Error(`${path.basename(a.file)} was made ${meta.version === String(ADDITIONS_VERSION) ? 'from another swissTLM3D file' : 'by another version of the tool'}: cut it again (npm run blocks -- osm-cut) before the build`);
+  }
+  return list;
+}
+
+/** The manifest's `survey` entry from the build state: the cantons whose survey is in the ground, and in the roads with everything shaped by them (terrain, tunnels, buildings over a tunnel), or undefined without any. */
+export function surveyManifest(state: BuildState): SurveyRecord | undefined {
+  const out: SurveyRecord = {};
+  for (const [id, { result }] of Object.entries(state.jobs)) {
+    const layer = id.startsWith('ground:') ? 'ground' : 'roads';
+    for (const c of (result.survey as SurveyRecord[string] | undefined) ?? []) {
+      const list = (out[layer] ??= []);
+      if (!list.some((o) => o.canton === c.canton && o.date === c.date)) list.push(c);
+    }
+  }
+  for (const list of Object.values(out)) list.sort((a, b) => (`${a.canton}${a.date}` < `${b.canton}${b.date}` ? -1 : 1));
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** The blocks of the map build: squares of the overview tile size on the grid's corner, over the area (each holds whole tiles of every map level). */
@@ -881,10 +982,11 @@ export function addressManifest(plan: WorldPlan, state: BuildState): AddressMani
 /**
  * Writes manifest.json atomically, keeping the entries of the manifest on disk
  * that this build does not write (a layer added by another tool or another
- * build of the same package), so builds of different layers do not drop each other's keys.
+ * build of the same package), so builds of different layers do not drop each other's keys. The layers in `without` go,
+ * with their entries in `osm`, whose credit stays as long as another layer needs it.
  * Only the race build goes: it names the files before this build, and is made again at its end (race-build.ts).
  */
-export async function writeMergedManifest(out: string, manifest: WorldManifest): Promise<WorldManifest> {
+export async function writeMergedManifest(out: string, manifest: WorldManifest, without: readonly 'objects'[] = []): Promise<WorldManifest> {
   const file = path.join(out, 'manifest.json');
   let old: Record<string, unknown> = {};
   try {
@@ -894,7 +996,19 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest):
     // none yet
   }
   const merged = { ...old, ...manifest } as WorldManifest;
+  // a package built again without the survey no longer has it
+  if (!manifest.survey) delete merged.survey;
   delete merged.raceBuild;
+  const osm: OsmRecord = { ...(old.osm as OsmRecord | undefined), ...manifest.osm };
+  for (const l of without) {
+    delete merged[l];
+    delete osm[l];
+  }
+  delete merged.osm;
+  if (Object.keys(osm).length) {
+    merged.osm = osm;
+    merged.attribution = withOsmCredit(merged.attribution, osm);
+  }
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   await writeFile(tmp, `${JSON.stringify(merged)}\n`);
   await rename(tmp, file);

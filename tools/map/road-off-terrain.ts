@@ -86,7 +86,7 @@ function nearestOn(l: RawLine, cum: readonly number[], p: P2): [at: number, dist
  * heights already (a crossing or its deck). `nodeKey`: the network's key of a
  * line end. `tapers`: the lines beside each piece of a taper. `heightAt` must be NaN where no detailed heights are known.
  */
-export function offTerrain(lines: readonly RawLine[], cums: readonly number[][], held: (line: number) => readonly Span[], heightAt: (e: number, n: number) => number, nodeKey: (p: RawLine['pts'][number]) => string, tapers: ReadonlyMap<RoadLine, readonly RoadLine[]> = new Map()): Map<number, OffTerrain[]> {
+export function offTerrain(lines: readonly RawLine[], cums: readonly number[][], held: (line: number) => { decks: readonly Span[]; under: readonly Span[] }, heightAt: (e: number, n: number) => number, nodeKey: (p: RawLine['pts'][number]) => string, tapers: ReadonlyMap<RoadLine, readonly RoadLine[]> = new Map()): Map<number, OffTerrain[]> {
   const out = new Map<number, OffTerrain[]>();
   const motorways = lines.flatMap((l, i) => (l.src.motorway && !tapers.has(l.src) && !l.src.carried && !l.src.tunnel && l.zs.every(Number.isFinite) ? [i] : []));
   if (!motorways.length) return out;
@@ -121,7 +121,7 @@ export function offTerrain(lines: readonly RawLine[], cums: readonly number[][],
     const keys = endKeys(l);
     const [start, end] = [nodes.get(keys[0])!, nodes.get(keys[1])!];
     // where the line has its own heights anyway, beside marked structures and crossings
-    const has: Span[] = start.structure && end.structure && length <= BETWEEN ? [[0, length]] : held(i).map(([a, b]) => [a - OWN_REACH, b + OWN_REACH]);
+    const has: Span[] = start.structure && end.structure && length <= BETWEEN ? [[0, length]] : [...held(i).decks, ...held(i).under].map(([a, b]) => [a - OWN_REACH, b + OWN_REACH]);
     if (start.structure) has.push([-Infinity, OWN_REACH]);
     if (end.structure) has.push([length - OWN_REACH, Infinity]);
     // from point to point, so the same places are compared wherever the network cuts the line
@@ -208,7 +208,7 @@ export function offTerrain(lines: readonly RawLine[], cums: readonly number[][],
     const isUp = (s: number): boolean => {
       const { p } = stationOn(l, cums[i]!, s);
       const [host, at] = hosts.map((h): [number, number, number] => [h, ...nearestOn(lines[h]!, cums[h]!, p)]).reduce((a, b) => (b[2] < a[2] ? b : a));
-      const up = lines[host]!.src.carried || [...held(host), ...(out.get(host)?.flatMap((o) => (o.deck ? [o.deck] : [])) ?? [])].some(([a, b]) => at >= a && at <= b);
+      const up = lines[host]!.src.carried || [...held(host).decks, ...(out.get(host)?.flatMap((o) => (o.deck ? [o.deck] : [])) ?? [])].some(([a, b]) => at >= a && at <= b);
       return up && stationOn(lines[host]!, cums[host]!, at).z - heightAt(...p) > OFF_GROUND;
     };
     const n = Math.max(1, Math.ceil(length / STEP));

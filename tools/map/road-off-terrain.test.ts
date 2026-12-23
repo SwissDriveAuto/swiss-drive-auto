@@ -206,6 +206,26 @@ describe('Motorways off the terrain', () => {
     assert.ok(taper(build(lines(503), flat)).some((l) => l.carried));
   });
 
+  it('leaves a taper on the ground where only another bridge passes over its road', () => {
+    const connector = road([[0, 0, 500], [0, -12, 500]], { kind: 'Verbindung', width: 0, connector: true });
+    const lines = [ramp(-300, 0, () => 500, { kind: 'Autobahn', width: 11 }), ramp(0, 300, () => 500, { kind: 'Autobahn', width: 11 }), connector, road([[0, -12, 500], [60, -14, 500], [300, -60, 500]], MOTORWAY)];
+    const bridge = road([[-15, -100, 508], [-15, 100, 508]], { carried: true });
+    // the terrain model has the bridge's bank on the motorway, and falls away beside it, under the taper
+    const ground: Ground = (e, n) => (n < -6 && e > -40 && e < 0 ? 497 : n > -4 && Math.abs(e + 15) < 6 ? 502 : 500);
+    const taper = (net: RoadNetwork): NetLine[] => net.lines.filter((l) => l.kind === 'Ausfahrt' && l.pts.every((p) => p[0] <= E + 0.1));
+    for (const all of [lines, [...lines, bridge]]) {
+      const net = build(all, ground);
+      assert.ok(taper(net).length > 0 && taper(net).every((l) => !l.carried), `on the ground ${all === lines ? 'without' : 'with'} the bridge`);
+    }
+  });
+
+  it('fades at each end of a long stretch by what lies there, so two blocks agree', () => {
+    // the ground is 0.4 m off the survey before the stretch and 0.9 m after it, which only the east block sees
+    const ground: Ground = (e) => (e < 60 ? 500.4 : e < 900 ? 503 : 500.9);
+    const line = ramp(-2000, 2000, () => 500);
+    assert.ok(apart(line, ground, 600) < 0.03, `they differ by ${apart(line, ground, 600)} m`);
+  });
+
   it('runs evenly over both ends of a deck', () => {
     const steep = (e: number): number => 500 - 0.07 * e;
     const net = build([ramp(-300, 300, steep)], (e) => steep(e) - (Math.abs(e) < 60 ? 3 : 0));

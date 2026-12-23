@@ -12,6 +12,7 @@
  */
 import { fade } from './road-heights.ts';
 import { denseAt, directionAt, leftOf, pointAt, projectOnLine, smoothingSigma, type Dense, type LineEnd, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
+import { classWidthOf } from './roads.ts';
 
 /** A road is followed at most this far, m. */
 export const FOLLOW_MAX = 530;
@@ -367,10 +368,10 @@ export function armPairs(net: RoadNetwork, node: number, looked: (node: number) 
   );
 }
 
-/** Which of two arms of a junction takes the surface of the other: the narrower, else the one that `rank` puts later, else by place (the same in every block). */
+/** Which of two arms of a junction takes the surface of the other: the one of the narrower class, else the one that `rank` puts later, else by place (the same in every block). */
 export function smallerArm(net: RoadNetwork, a: LineEnd, b: LineEnd, rank: (e: LineEnd) => number): [small: LineEnd, large: LineEnd] {
   const of = (e: LineEnd): NetLine => net.lines[e.line]!;
   const place = (e: LineEnd): P2 => pointAt(of(e), e.atStart ? Math.min(10, of(e).length) : Math.max(0, of(e).length - 10));
-  const order = of(a).width - of(b).width || rank(b) - rank(a) || place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1];
+  const order = classWidthOf(of(a)) - classWidthOf(of(b)) || rank(b) - rank(a) || place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1];
   return order < 0 ? [a, b] : [b, a];
 }

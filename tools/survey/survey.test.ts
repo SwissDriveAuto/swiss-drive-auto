@@ -10,13 +10,13 @@ import { strToU8, zipSync } from 'fflate';
 import { parseBlockId } from '../lib/blocks.ts';
 import type { FetchFn } from '../lib/http.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import { gpkgPolygon } from '../map/test-helpers.ts';
+import { gpkgPolygon, writeRoadsGpkg } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { run } from '../blocks/main.ts';
-import { cutRect, cutSurvey, lineMeetsRect, surveyCutOf } from './cut.ts';
+import { cutRect, cutSurvey, lineMeetsRect, replacedExtracts, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
-import { isCovered, readCoverage } from './format.ts';
+import { isCovered, readCoverage, readRoadWidths } from './format.ts';
 import { surveyEntries } from './source.ts';
 
 /** A fictional canton XX in the block 2592-1200 (its south-west corner is E, N), and another one, YY, east of it. */
@@ -293,8 +293,12 @@ async function withExtracts(t: TestContext, extracts: Record<string, readonly Sh
   await writeManifest(dir, { source: 'swisstopo', updated: '2026-01-01T00:00:00Z', entries });
   const lines: string[] = [];
   const cut = async (cantons = Object.keys(extracts)) => {
-    await cutSurvey({ swisstopoDir: dir, blocks: [{ block: BLOCK, cantons }], log: (l) => lines.push(l) });
-    const entry = surveyCutOf((await readManifest(dir))!.entries, BLOCK.id)!;
+    await cutSurvey({ swisstopoDir: dir, blocks: [BLOCK], cantonsIn: () => cantons, log: (l) => lines.push(l) });
+    const { entries } = (await readManifest(dir))!;
+    const entry = surveyCutOf(entries, BLOCK.id)!;
+    assert.deepEqual(replacedExtracts(entries, entry.cut!), []);
+    const [first] = entry.cut!.cantons;
+    assert.deepEqual(replacedExtracts(entries.map((e) => (e.survey?.canton === first!.canton ? { ...e, sha256: 'newer' } : e)), entry.cut!), [first!.canton], 'a newer file of the canton is on disk');
     return { entry, file: entry && path.join(dir, entry.path) };
   };
   return { dir, lines, cut };
@@ -318,7 +322,7 @@ test('cut: the tables of the design, in the block and 100 m around it', async (t
   assert.equal(c.bits.reduce((s, b) => s + b.toString(2).replaceAll('0', '').length, 0), 4 * 100 + 9);
 
   assert.deepEqual(entry.cut!.cantons, [{ canton: 'XX', date: '2026-12-02', sha256: 'sum of XX 2026-12-02', terms: 'https://XX.test' }]);
-  assert.deepEqual(Object.keys(entry.cut!.tables).sort(), ['cover', 'coverage', 'wall_area', 'wall_line']);
+  assert.deepEqual(Object.keys(entry.cut!.tables).sort(), ['cover', 'coverage', 'road_width', 'wall_area', 'wall_line']);
   assert.deepEqual(await readdir(path.join(dir, 'ch.geodienste.av.cut')), [entry.asset]);
   const db = new DatabaseSync(file, { readOnly: true });
   t.after(() => db.close());
@@ -374,7 +378,8 @@ test('cut: a cut from older survey files does not replace one that another run m
     let done = false;
     return cutSurvey({
       swisstopoDir: dir,
-      blocks: [{ block: BLOCK, cantons: ['XX'] }],
+      blocks: [BLOCK],
+      cantonsIn: () => ['XX'],
       log: (l) => {
         lines.push(l);
         if (!done) writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ ...m, entries: change(m.entries) }));
@@ -388,4 +393,100 @@ test('cut: a cut from older survey files does not replace one that another run m
   assert.match(lines.at(-1)!, /not recorded/);
   // a new extract alone, without a cut of it: this cut is still the newest
   assert.equal((await during((es) => es.map((e) => (e.survey ? { ...e, sha256: 'yet another' } : e)))).length, 1);
+});
+
+test('cut: the widths of the roads that the block reads, with the canton that gave them, for one release of the roads', async (t) => {
+  /** A road from the middle of the block to its east, beyond the edge of the cut; YY lies in the east. */
+  const at = (e: number): [number, number, number] => [E + e, N + 5000, 400];
+  const strip = (e0: number, e1: number, w: number): XY[] => [[E + e0, N + 5000 - w / 2], [E + e1, N + 5000 - w / 2], [E + e1, N + 5000 + w / 2], [E + e0, N + 5000 + w / 2], [E + e0, N + 5000 - w / 2]];
+  const road = (w: number): Shape => ({ table: 'lcsf', art: 'Strasse_Weg', rings: [strip(8000, 16150, w)] });
+  const east: Shape = { table: 'lcsf', art: 'Strasse_Weg', rings: [strip(16150, 17000, 8)] };
+  const made = async (w: number, release = 'r1') => {
+    const x = await withExtracts(t, { XX: [road(w)], YY: [east] });
+    const gpkg = path.join(x.dir, 'roads.gpkg');
+    writeRoadsGpkg(gpkg, [
+      { uuid: 'west', objektart: '6m Strasse', points: [at(8000), at(9000)] },
+      { uuid: 'edge', objektart: '6m Strasse', points: [at(9000), at(16160)] },
+      { uuid: 'east', objektart: '6m Strasse', points: [at(16160), at(16900)] },
+      { uuid: 'path', objektart: '2m Weg', points: [at(8000), at(8500)] },
+      { uuid: 'far', objektart: '6m Strasse', points: [at(40000), at(41000)] },
+    ]);
+    const rel = 'ch.swisstopo.swisstlm3d/roads.gpkg.zip';
+    await mkdir(path.dirname(path.join(x.dir, rel)), { recursive: true });
+    await writeFile(path.join(x.dir, rel), zipSync({ 'roads.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const m = (await readManifest(x.dir))!;
+    await writeManifest(x.dir, { ...m, entries: [...m.entries.filter((e) => e !== OTHER && e.dataset !== 'roads'), { ...OTHER, asset: 'roads.gpkg.zip', path: rel, sha256: release }] });
+    // the border lies 150 m east of the block
+    const [entry] = await cutSurvey({ swisstopoDir: x.dir, blocks: [BLOCK], cantonsIn: (r) => ['XX', ...(r.maxE > E + 16150 ? ['YY'] : [])], log: () => {} });
+    return { entry: entry!, widths: readRoadWidths(path.join(x.dir, entry!.path)) };
+  };
+  const a = await made(7.4);
+  assert.deepEqual([...a.widths.values()].map((w) => `${w.uuid} ${w.width} ${w.source}`), ['east 8 measured', 'edge 7.4 measured', 'west 7.4 measured']);
+  assert.deepEqual(a.entry.cut!.widths, { roads: 'r1', cantons: ['XX', 'YY'] });
+  assert.deepEqual(a.entry.cut!.cantons.map((c) => c.canton), ['XX', 'YY'], 'also the canton that gave only a width');
+  const [same, other, wider] = [await made(7.4), await made(7.4, 'r2'), await made(8)];
+  assert.equal(same.entry.sha256, a.entry.sha256);
+  assert.notEqual(other.entry.sha256, a.entry.sha256, 'the release is in the file');
+  assert.equal(other.entry.cut!.tables.road_width, a.entry.cut!.tables.road_width);
+  assert.notEqual(wider.entry.cut!.tables.road_width, a.entry.cut!.tables.road_width);
+});
+
+/** Puts a swissTLM3D release with these roads into the data folder, as the newest or an older one. */
+async function addRoads(dir: string, lines: Parameters<typeof writeRoadsGpkg>[1], release: string, itemDate: string): Promise<ManifestEntry> {
+  const gpkg = path.join(dir, `${release}.gpkg`);
+  writeRoadsGpkg(gpkg, lines);
+  const rel = `ch.swisstopo.swisstlm3d/${release}.gpkg.zip`;
+  await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
+  await writeFile(path.join(dir, rel), zipSync({ 'roads.gpkg': new Uint8Array(await readFile(gpkg)) }));
+  const entry: ManifestEntry = { ...OTHER, asset: `${release}.gpkg.zip`, path: rel, sha256: release, itemDate };
+  const m = (await readManifest(dir))!;
+  await writeManifest(dir, { ...m, entries: [...m.entries.filter((e) => e !== OTHER && e.path !== OTHER.path), entry] });
+  return entry;
+}
+
+test('cut: a line over the edge of two blocks has one width in both, however far from the edge a canton border lies', async (t) => {
+  const east = parseBlockId(`${(E + 16000) / 1000}-${N / 1000}`);
+  const strip = (e0: number, e1: number, w: number): XY[] => [[E + e0, N + 5000 - w / 2], [E + e1, N + 5000 - w / 2], [E + e1, N + 5000 + w / 2], [E + e0, N + 5000 + w / 2], [E + e0, N + 5000 - w / 2]];
+  // one line from 100 m before the edge to 6.5 km behind it; the border is 3 km behind it
+  const border = E + 19000;
+  const x = await withExtracts(t, { XX: [{ table: 'lcsf', art: 'Strasse_Weg', rings: [strip(15900, 19000, 9)] }], YY: [{ table: 'lcsf', art: 'Strasse_Weg', rings: [strip(19000, 22500, 9)] }] });
+  await addRoads(x.dir, [{ uuid: 'long', objektart: '6m Strasse', points: [[E + 15900, N + 5000, 400], [E + 22500, N + 5000, 400]] }], 'r1', '2026-01-01T00:00:00Z');
+  const cuts = await cutSurvey({ swisstopoDir: x.dir, blocks: [BLOCK, east], cantonsIn: (r) => [...(r.minE < border ? ['XX'] : []), ...(r.maxE > border ? ['YY'] : [])], log: () => {} });
+  assert.deepEqual(cuts.map((c) => [...readRoadWidths(path.join(x.dir, c.path)).values()].map((w) => `${w.width} ${w.share}`)), [['9 1'], ['9 1']]);
+  assert.deepEqual(cuts.map((c) => c.cut!.widths!.cantons), [['XX', 'YY'], ['XX', 'YY']]);
+});
+
+test('cut: a slow run on an older release of the roads does not replace a cut for the current one', async (t) => {
+  const { dir, lines } = await withExtracts(t, { XX: SHAPES });
+  const roads = [{ uuid: 'a', objektart: '6m Strasse', points: [[E, N, 400], [E + 100, N, 400]] as [number, number, number][] }];
+  await addRoads(dir, roads, 'r1', '2026-01-01T00:00:00Z');
+  const run = (log: (l: string) => void) => cutSurvey({ swisstopoDir: dir, blocks: [BLOCK], cantonsIn: () => ['XX'], log });
+  const [old] = await run(() => {});
+  /** A run that starts on the roads of now, while `meanwhile` changes the entries. */
+  const during = async (meanwhile: (entries: ManifestEntry[]) => ManifestEntry[]) => {
+    let done = false;
+    const m = (await readManifest(dir))!;
+    return run((l) => {
+      lines.push(l);
+      if (!done) writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ ...m, entries: meanwhile(m.entries) }));
+      done = true;
+    });
+  };
+  const r2: ManifestEntry = { ...OTHER, asset: 'r2.gpkg.zip', path: 'ch.swisstopo.swisstlm3d/r2.gpkg.zip', sha256: 'r2', itemDate: '2026-02-01T00:00:00Z' };
+  const forR2 = { ...old!, sha256: 'for r2', cut: { ...old!.cut!, widths: { roads: 'r2', cantons: [] } } };
+  assert.deepEqual(await during((es) => [...es.filter((e) => !e.cut), r2, forR2]), []);
+  assert.equal(surveyCutOf((await readManifest(dir))!.entries, BLOCK.id)!.sha256, 'for r2');
+  assert.match(lines.at(-1)!, /not recorded/);
+  // the other way round: another run left a cut for an older release than this one
+  const m = (await readManifest(dir))!;
+  await writeManifest(dir, { ...m, entries: m.entries.filter((e) => e.sha256 !== 'r2') });
+  const forR0 = { ...old!, sha256: 'for r0', cut: { ...old!.cut!, widths: { roads: 'r0', cantons: [] } } };
+  const [now] = await during((es) => es.map((e) => (e.cut ? forR0 : e.survey ? { ...e, sha256: 'another extract' } : e)));
+  assert.equal(now?.cut!.widths!.roads, 'r1');
+});
+
+test('the command refuses a value after --survey: "off" would turn it on', async (t) => {
+  const lines: string[] = [];
+  assert.equal(await run(['build', '--blocks', BLOCK.id, '--survey', 'off', '--data-dir', await scratch(t)], (l) => lines.push(l)), 2);
+  assert.match(lines.join('\n'), /unexpected "off".*without --survey/);
 });
