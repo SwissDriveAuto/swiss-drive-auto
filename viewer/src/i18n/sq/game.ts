@@ -91,6 +91,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Po maten {seconds} s… qëndro i palëvizur ose ec normalisht.',
   'game.measure.desktop': 'Desktop {summary}; {calls} thirrje vizatimi, {triangles} trekëndësha',
   'game.measure.vr': 'VR {summary}; {calls} thirrje vizatimi, {triangles} trekëndësha (të dy sytë)',
+  'game.bench.step': 'Benchmark: hapi {step} nga {count}. Faqja e cilësimeve e ndalon.',
+  'game.bench.saved': 'Raporti i kuadrove u ruajt në dosjen e përdoruesit: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Raporti i kuadrove u shkarkua: {id}.json',
+  'game.bench.failed': 'Benchmark-u u ndal: {reason}',
+  'game.bench.racing': 'Benchmark-u nuk ekzekutohet gjatë një gare.',
+  'game.bench.notReady': 'Loja po ngarkohet ende.',
+  'game.record.on': 'Po regjistrohen kuadrot për sekondë dhe itinerari yt. Regjistro përsëri për ta ndalur dhe ruajtur.',
+  'game.record.onKeys': 'Po regjistrohen kuadrot për sekondë dhe itinerari yt. {keys} ndal dhe ruan.',
 
   // the map
   'game.map.desktopOnly': 'Harta është vetëm në desktop',

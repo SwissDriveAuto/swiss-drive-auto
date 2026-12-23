@@ -91,6 +91,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Ölçüm: {seconds} s… kıpırdama ya da normal yürü.',
   'game.measure.desktop': 'Masaüstü {summary}; {calls} çizim çağrısı, {triangles} üçgen',
   'game.measure.vr': 'VR {summary}; {calls} çizim çağrısı, {triangles} üçgen (iki göz)',
+  'game.bench.step': 'Performans testi: adım {step} / {count}. Ayarlar sayfası onu durdurur.',
+  'game.bench.saved': 'Kare raporu kullanıcı klasörüne kaydedildi: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Kare raporu indirildi: {id}.json',
+  'game.bench.failed': 'Performans testi durdu: {reason}',
+  'game.bench.racing': 'Performans testi yarış sırasında çalışmaz.',
+  'game.bench.notReady': 'Oyun hâlâ yükleniyor.',
+  'game.record.on': 'Kare hızı ve rotan kaydediliyor. Durdurup kaydetmek için yeniden kaydet.',
+  'game.record.onKeys': 'Kare hızı ve rotan kaydediliyor. {keys} durdurur ve kaydeder.',
 
   // the map
   'game.map.desktopOnly': 'Harita yalnızca masaüstünde kullanılabilir',

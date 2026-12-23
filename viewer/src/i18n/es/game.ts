@@ -91,6 +91,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Midiendo {seconds} s… quédate quieto o camina con normalidad.',
   'game.measure.desktop': 'Escritorio {summary}; {calls} draw calls, {triangles} triángulos',
   'game.measure.vr': 'VR {summary}; {calls} draw calls, {triangles} triángulos (ambos ojos)',
+  'game.bench.step': 'Benchmark: paso {step} de {count}. La página de ajustes lo detiene.',
+  'game.bench.saved': 'Informe de fotogramas guardado en la carpeta del usuario: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Informe de fotogramas descargado: {id}.json',
+  'game.bench.failed': 'El benchmark se detuvo: {reason}',
+  'game.bench.racing': 'El benchmark no se ejecuta durante una carrera.',
+  'game.bench.notReady': 'El juego aún se está cargando.',
+  'game.record.on': 'Grabando los fotogramas por segundo y tu ruta. Graba de nuevo para detener y guardar.',
+  'game.record.onKeys': 'Grabando los fotogramas por segundo y tu ruta. {keys} detiene y guarda.',
 
   // the map
   'game.map.desktopOnly': 'El mapa solo está disponible en el ordenador',

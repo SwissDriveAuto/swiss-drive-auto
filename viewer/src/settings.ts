@@ -430,7 +430,7 @@ export function saveSettings(storage: SettingsStorage | undefined, s: Settings):
 }
 
 /** URL parameters for options (they win over the stored settings for this visit; they are not saved). */
-export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality' };
+export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality', antialias: 'antialias' };
 
 /** The options the URL sets explicitly (`?invertY=1`, `?padLook=0.5`, …); malformed values are ignored. */
 export function urlOptions(params: URLSearchParams): Partial<Options> {

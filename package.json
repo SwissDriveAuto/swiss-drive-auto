@@ -38,6 +38,7 @@
     "object": "node tools/object/main.ts",
     "osm:import": "node tools/osm-import/main.ts",
     "play": "node tools/play/main.ts",
+    "benchmark": "node tools/benchmark/main.ts",
     "viewer:dev": "vite --config viewer/vite.config.ts",
     "viewer:build": "vite build --config viewer/vite.config.ts",
     "viewer:preview": "vite preview --config viewer/vite.config.ts",

@@ -164,6 +164,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'grafikos kokybė',
   'bindings.action.measure.label': 'Matuoti kadrų dažnį 30 s',
   'bindings.action.measure.short': 'matuoti',
+  'bindings.action.record.label': 'Įrašyti žaidžiant (kadrų dažnis ir maršrutas)',
+  'bindings.action.record.short': 'įrašyti',
   'bindings.action.stats.label': 'Rodyti / slėpti kadrų dažnio langelį',
   'bindings.action.stats.short': 'kadrų dažnio langelis',
   'bindings.action.coords.label': 'Rodyti / slėpti koordinates',
