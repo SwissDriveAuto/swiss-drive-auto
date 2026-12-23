@@ -57,6 +57,7 @@
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "playwright-core": "1.66.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

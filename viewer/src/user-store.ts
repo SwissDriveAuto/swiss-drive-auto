@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts, removed objects, local players) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects, local players, benchmark reports and routes) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
@@ -8,6 +8,7 @@
  * Every object is a JSON document of one collection with a slug id; each
  * collection has a validator (shared with the server) and a size limit.
  */
+import { checkBenchmark } from './benchmark-report.ts';
 import { checkGhost } from './ghost.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
@@ -26,6 +27,10 @@ export const COLLECTIONS = {
   removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
   /** The local players and the current driver, one document (id: local; players.ts). Stays on this computer. */
   players: { check: checkPlayers, maxBytes: 64 * 1024 },
+  /** Frame reports of the benchmark and of recordings while playing (benchmark-report.ts; id: the kind and the time). */
+  benchmarks: { check: checkBenchmark, maxBytes: 4 * 1024 * 1024 },
+  /** Routes recorded while playing, in the ghost format, to run again in the benchmark (id: the recording's). */
+  routes: { check: checkGhost, maxBytes: 1024 * 1024 },
 } as const;
 
 export type Collection = keyof typeof COLLECTIONS;

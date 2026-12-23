@@ -5,8 +5,8 @@
  * in CHANGELOG.md.
  */
 
-/** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.2.10';
+/** The version of this API; equal to the package's `version` (a test keeps them in step; the value is in version.ts). */
+export { ENGINE_API_VERSION } from './version.ts';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export { worksCredits } from './engine-credits.ts';
