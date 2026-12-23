@@ -431,3 +431,9 @@ test('a failure keeps its reason; a busy server is asked again after its pause, 
   s.objects.delete(fileKey(s.index.files['shared/a.bin']!.sha256, 'shared/a.bin'));
   assert.equal(await why('shared/a.bin'), 'missing');
 });
+
+test('a file the resolver has no URL for counts as missing', async () => {
+  const s = setup();
+  const src = await s.open({ resolve: async (objects) => new Map(objects.filter((o) => o.key.startsWith('indexes/')).map((o) => [o.key, BASE + o.key])) });
+  assert.equal(await src.fetch('shared/a.bin').catch((err: unknown) => failureOf(err).reason), 'missing');
+});

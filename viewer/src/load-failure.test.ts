@@ -14,12 +14,13 @@ test('the reason of a failure', () => {
 test('Retry-After in seconds or as a date', () => {
   assert.equal(parseRetryAfter('7'), 7000);
   assert.equal(parseRetryAfter('Wed, 21 Oct 2026 07:28:00 GMT', Date.parse('2026-10-21T07:27:50Z')), 10000);
+  assert.equal(parseRetryAfter('Wed, 21 Oct 2026 07:28:00 GMT', Date.parse('2026-10-21T09:00:00Z')), undefined, 'the clock of the player is ahead');
   assert.equal(parseRetryAfter(null), undefined);
   assert.equal(parseRetryAfter('soon'), undefined);
 });
 
 /** A gate on a clock the test moves; `ask` sends one request, answered by `server`. */
-function setup(t: TestContext, server: () => number, retryAfterMs?: number) {
+function setup(t: TestContext, server: () => number | Promise<number>, retryAfterMs?: number) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
@@ -28,10 +29,9 @@ function setup(t: TestContext, server: () => number, retryAfterMs?: number) {
   const sentAt: number[] = [];
   const ask = (patient = false, signal?: AbortSignal) =>
     gate.run('a file', signal, () => patient, async (sent) => {
-      sent();
+      if (!sent()) return BusyGate.AGAIN;
       sentAt.push(clock.now);
-      const status = server();
-      await Promise.resolve();
+      const status = await server();
       if (status !== 200) throw new LoadError('x', { status, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) });
       return 'ok';
     });
@@ -44,7 +44,7 @@ function setup(t: TestContext, server: () => number, retryAfterMs?: number) {
       await flush();
     }
   };
-  return { ask, pass, sentAt, clock };
+  return { ask, pass, sentAt, clock, gate };
 }
 
 test('many requests refused at once make one pause of Retry-After, then one request goes first', async (t) => {
@@ -96,4 +96,47 @@ test('a read of the game does not wait for a long pause, a preload does; an abor
   await pass(21000);
   assert.equal(await preload, 'ok');
   assert.equal(sentAt.length, 4);
+});
+
+test('a pause lasts 60 s at most, whatever the server asks; the player can end it for one request', async (t) => {
+  let status = 503;
+  const { ask, pass, sentAt, gate } = setup(t, () => status, 3600000);
+  const first = ask().catch((err: unknown) => err);
+  await pass(100);
+  assert.ok(((await first) as LoadError).failure.retryAfterMs! <= 60000);
+  assert.ok(failureOf(new LoadError('x', { status: 503, retryAfterMs: 3600000 })).retryAfterMs! <= 60000);
+  gate.retry();
+  const again = Array.from({ length: 5 }, () => ask().catch(() => 'busy'));
+  await pass(100);
+  assert.deepEqual(await Promise.all(again), Array(5).fill('busy'));
+  assert.equal(sentAt.length, 2, 'one request for a retry');
+  status = 200;
+  await pass(60000);
+  assert.equal(await ask(), 'ok');
+});
+
+test('a request that hangs since before the pause holds nobody up, and a hanging probe only for 10 s', async (t) => {
+  const never = new Promise<number>(() => {});
+  const answers: (number | Promise<number>)[] = [never, 429, never];
+  const { ask, pass, sentAt } = setup(t, () => answers.shift() ?? 200, 1000);
+  void ask();
+  const second = ask();
+  const third = ask(true);
+  // the third hangs too: a request from before the pause
+  let done = 0;
+  void second.then(() => done++);
+  await pass(1200);
+  assert.equal(done, 1, 'the pause is over and the server answers');
+  void third;
+  answers.push(429, never);
+  const refused = ask();
+  let ok = 0;
+  void refused.then(() => ok++);
+  await pass(1200);
+  const later = ask().then(() => ok++);
+  await pass(8000);
+  assert.equal(ok, 0, 'the probe hangs');
+  await pass(2500);
+  assert.equal(await later, 0);
+  assert.ok(sentAt.length >= 7);
 });

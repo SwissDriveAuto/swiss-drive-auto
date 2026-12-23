@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { OBJECT_KINDS } from '../../tools/map/world/objects-format.ts';
-import type { WorldManifest } from '../../tools/map/world/types.ts';
+import { TILE_FLAG_GROUND, type WorldManifest } from '../../tools/map/world/types.ts';
 import { Graphics } from './lighting.ts';
 import { LoadError } from './load-failure.ts';
 import { obstacleRules } from './obstacles.ts';
@@ -37,17 +37,17 @@ const drivable = (w: WorldStreamer) => {
 };
 
 /** The world with this answer for its objects file, and a clock that the test moves. */
-function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES)) {
+function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES), more: { manifest?: object; fetch?: (file: string) => ArrayBuffer | undefined } = {}) {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const warn = t.mock.method(console, 'warn', () => undefined);
   const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
-  const w = new WorldStreamer(MANIFEST, {
+  const w = new WorldStreamer({ ...MANIFEST, ...more.manifest } as WorldManifest, {
     renderer,
     loader: {} as WorldOptions['loader'],
     graphics: new Graphics(renderer, new Scene(), 'low'),
     world: new CompositeWorld([]),
-    source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? lines() : undefined) },
+    source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? lines() : more.fetch?.(file)) },
     quality: () => 'low',
     cutMaterial: () => {},
   });
@@ -155,4 +155,75 @@ test('a vehicle waits for its road; the reason of a failure is kept, and a road 
   answer = () => bytes(LINES);
   await frames(300100);
   assert.ok(w.network.hasTile('0_0'), 'it is still asked for now and then');
+});
+
+test('land cover given up in a realistic race is told, and the run is not one on this build of the map', async (t) => {
+  const { w, frames, race } = world(t, async () => bytes(OBJECTS), undefined, {
+    manifest: { terrain: { ...MANIFEST.terrain, tiles: [[0, 0, 0, 0, 1, TILE_FLAG_GROUND, 0]] } },
+    fetch: (file) => {
+      if (file.startsWith('g/')) throw new LoadError(file, { status: 404 });
+      return undefined;
+    },
+  });
+  race('realistic');
+  await frames();
+  assert.equal(w.drivableAt(500, 500).ok, false);
+  await frames(2100);
+  await frames(4100);
+  const d = w.drivableAt(500, 500);
+  assert.equal(d.ok, true);
+  assert.ok(d.lost.some((k) => k.startsWith('ground')), d.lost.join());
+  assert.equal(w.objectsKnownAt(500, 500), false);
+});
+
+test('a road given up does not hold the vehicle again when another failure follows', async (t) => {
+  let status = 404;
+  const { w, frames } = world(t, async () => bytes(OBJECTS), () => {
+    throw new LoadError('l', { status });
+  });
+  for (const ms of [0, 2100, 4100]) await frames(ms);
+  assert.equal(w.drivableAt(500, 500).ok, true);
+  status = 503;
+  await frames(300100);
+  assert.deepEqual([w.drivableAt(500, 500).ok, w.drivableAt(500, 500).lost.includes('lines:0_0')], [true, true]);
+});
+
+test('tunnel and rail files that failed are read again by a timer, not after dispose', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const asked: string[] = [];
+  let up = false;
+  const { w, frames } = world(t, async () => bytes(OBJECTS), undefined, {
+    manifest: { tunnels: { files: ['tunnels.json'] }, rails: { files: ['rails.json'] } },
+    fetch: (file) => {
+      if (!/tunnels|rails/.test(file)) return undefined;
+      asked.push(file);
+      if (!up) throw new LoadError(file, { status: 503, retryAfterMs: 20000 });
+      return undefined;
+    },
+  });
+  const count = () => asked.length;
+  await frames();
+  assert.equal(count(), 2);
+  t.mock.timers.tick(19000);
+  await frames();
+  assert.equal(count(), 2, 'the time the server named is respected');
+  t.mock.timers.tick(1500);
+  await frames();
+  assert.equal(count(), 4);
+  w.retryFailed();
+  await frames();
+  assert.equal(count(), 6, 'a retry asks at once');
+  up = true;
+  t.mock.timers.tick(30000);
+  await frames();
+  assert.equal(count(), 8);
+  t.mock.timers.tick(600000);
+  await frames();
+  assert.equal(count(), 8, 'read once');
+  const other = world(t, async () => undefined, undefined, { manifest: { rails: { files: ['rails.json'] } }, fetch: (file) => { if (/rails/.test(file)) { asked.push(file); throw new TypeError('x'); } return undefined; } });
+  await other.frames();
+  assert.equal(count(), 9);
+  other.w.dispose();
+  t.mock.timers.tick(600000);
+  assert.equal(count(), 9);
 });

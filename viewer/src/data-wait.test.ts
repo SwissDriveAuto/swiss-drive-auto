@@ -80,3 +80,12 @@ test('the block ahead is named', () => {
   w.reset();
   assert.equal(w.update(600, input()), undefined);
 });
+
+test('the message about a missing file waits until the vehicle drives on', () => {
+  const w = new DataWait();
+  const lost = ['terrain:1'];
+  for (let at = 0; at <= 10000; at += 100) assert.notEqual(w.update(at, input({ waiting: true, lost }))?.kind, 'missing');
+  assert.equal(w.update(10100, input({ lost }))?.kind, 'missing');
+  assert.equal(w.update(10000 + MISSING_MS, input({ lost }))?.kind, 'missing');
+  assert.equal(w.update(10200 + MISSING_MS + LINGER_MS, input({ lost })), undefined);
+});
