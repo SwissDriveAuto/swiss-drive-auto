@@ -26,6 +26,10 @@ const INSET = 0.03;
 const WALL_GAP = 0.3;
 /** Below the upper floor by less than this, the stair needs no railing next to that floor, m. */
 const NEAR_FLOOR = 0.75;
+/** A stair may end this far before the railing at the edge of its hole, m; one who walks over a wider gap falls through. */
+const ARRIVAL = 0.35;
+/** Room between two railings that a person needs, m. */
+const PASSAGE = 0.6;
 const SAMPLE = 0.05;
 /** Shorter pieces of railing are left out, m. */
 const MIN_LENGTH = 0.25;
@@ -131,6 +135,9 @@ class Railing {
   }
 }
 
+/** How far inside the edges of a stair its railings stand; beside a narrow stair they stand outside. */
+const insetOf = (width: number): number => Math.min(INSET, (width - RAIL_WIDTH - PASSAGE) / 2);
+
 const flightDir = (f: Flight): Vec2 => scale2(sub2(f.to, f.from), 1 / len2(sub2(f.to, f.from)));
 
 /** The front or back edge of a flight, across it. */
@@ -181,14 +188,17 @@ export function buildStairRailing(plan: Plan, stair: Stair): SceneNode[] {
       const d = flightDir(part);
       for (const side of [1, -1]) {
         const drop: Vec2 = [-d[1] * side, d[0] * side];
-        const o = scale2(drop, (part.width ?? stair.width) / 2 - INSET);
-        const foot = (t: number) => base + Math.min(part.risers, Math.floor(t * part.risers + EPS) + 1) * stair.riserHeight;
+        const width = part.width ?? stair.width;
+        const o = scale2(drop, width / 2 - insetOf(width));
+        // on the steps, or fixed to their side
+        const below = insetOf(width) < BALUSTER ? 1 : 0;
+        const foot = (t: number) => base + (Math.min(part.risers, Math.floor(t * part.risers + EPS) + 1) - below) * stair.riserHeight;
         guard({ a: add2(part.from, o), b: add2(part.to, o), drop, foot, rail: (t) => base + rise * t + stair.riserHeight / 2 + STEP_RAIL }, () => false);
       }
       height += rise;
     } else {
       const y = height;
-      for (const e of railLines(part.outline, INSET)) {
+      for (const e of railLines(part.outline, insetOf(stair.width))) {
         const joined = (p: Vec2) =>
           joints.some(([a, b]) => distToSegment(p, a, b).dist < 0.1) || landings.some((l) => l !== part && pointInPolygon(add2(p, scale2(e.out, 0.1)), l.outline));
         guard({ a: e.a, b: e.b, drop: e.out, foot: () => y, rail: () => y + FLAT_RAIL }, joined);
@@ -196,6 +206,15 @@ export function buildStairRailing(plan: Plan, stair: Stair): SceneNode[] {
     }
   }
   return railing.nodes(plan, `stair/${stair.id}`, { id: stair.id, stair: stair.id });
+}
+
+/** Whether one who walks over the edge `from` gets to `p` on an edge of the hole (`out` of it), at most ARRIVAL further. */
+function isAhead(p: Vec2, from: { a: Vec2; b: Vec2; out: Vec2 }, out: Vec2): boolean {
+  if (dot2(from.out, out) < 0.7) return false;
+  const width = len2(sub2(from.b, from.a));
+  const along = dot2(sub2(p, from.a), scale2(sub2(from.b, from.a), 1 / width));
+  const further = dot2(sub2(p, from.a), from.out);
+  return along > -0.05 && along < width + 0.05 && further > -0.15 && further < ARRIVAL;
 }
 
 /** Railings around the holes of a level's floor that a stair comes up through, open where it arrives. */
@@ -216,9 +235,12 @@ export function buildStairwellRailings(plan: Plan, level: Level): SceneNode[] {
         const arrives = (p: Vec2) =>
           own.some((s) => {
             const last = s.parts.at(-1)!;
-            if (last.type === 'landing') return ringEdges(last.outline).some((x) => distToSegment(p, x.a, x.b).dist < 0.15 && Math.abs(dot2(x.out, e.out)) > 0.7);
-            const [a, b] = crossEdge(last, 'to', last.width ?? s.width);
-            return distToSegment(p, a, b).dist < 0.15 && Math.abs(dot2(flightDir(last), dir)) < 0.7;
+            if (last.type === 'landing' && ringEdges(last.outline).some((x) => isAhead(p, x, e.out))) return true;
+            // also before a last landing: that one may lie on the floor, past the hole
+            const flight = s.parts.findLast((x) => x.type === 'flight');
+            if (!flight) return false;
+            const [a, b] = crossEdge(flight, 'to', flight.width ?? s.width);
+            return isAhead(p, { a, b, out: flightDir(flight) }, e.out);
           });
         const edge: Edge = { a: e.a, b: e.b, drop: scale2(e.out, -1), foot: () => level.elevation, rail: () => level.elevation + FLAT_RAIL };
         for (const [t0, t1] of openRuns(edge, (p) => !arrives(p) && !atWall(plan, levels, p, dir, level.elevation))) railing.add(edge, t0, t1);

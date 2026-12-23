@@ -29,8 +29,8 @@ const GLASS: Finish = { color: '#a9c3cf', material: 'glass' };
 const GLASS_OPACITY = 0.3;
 const HANDLE: Finish = { color: '#8d9094', material: 'metal' };
 
-/** A window down to the floor and high enough to walk through is a glass door. */
-export const isGlassDoor = (o: Opening): boolean => o.type === 'window' && o.sill <= 0.05 && o.height >= 1.8;
+/** A window that starts at the floor or a step above it, and is high enough to walk through, is a glass door. */
+export const isGlassDoor = (o: Opening): boolean => o.type === 'window' && o.sill <= 0.25 + EPS && o.sill + o.height >= 1.7 - EPS;
 
 /** The side of the wall its door opens to: the plan's, or the inside of the house, or left. */
 export function openingSide(plan: Plan, wall: Wall, o: Opening): 'left' | 'right' {
@@ -105,7 +105,7 @@ export function buildOpeningNodes(plan: Plan, wall: Wall, level: Level, o: Openi
 
   const n = Math.min(2, leaves);
   const width = (u1 - u0) / Math.max(1, n);
-  const centre = at(o.offset, 0, o.sill);
+  const centre = at(o.offset, 0, 0);
   for (let i = 0; i < n; i++) {
     // two leaves hang on the two sides
     const hinge = n === 2 ? (i === 0 ? 'start' : 'end') : (o.hinge ?? 'start');

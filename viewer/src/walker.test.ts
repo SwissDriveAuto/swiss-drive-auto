@@ -3,6 +3,7 @@ import { Collider } from './collider.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeSpawn, stairPath } from './spawn.ts';
+import type { Plan, StairPart, Vec2 } from '../../tools/house/types.ts';
 import { samplePlan, sampleCollider } from './test-helpers.ts';
 import { followPath, Walker } from './walker.ts';
 
@@ -145,5 +146,52 @@ describe('low openings', () => {
     for (let i = 0; i < 120; i++) w.step(1 / 60, 0.02, 0);
     assert.ok(w.position.x > 0.6);
     assert.ok(w.onGround && near(w.position.y, 0));
+  });
+});
+
+describe('stairs and terrace windows of other houses', () => {
+  const rect = (x0: number, z0: number, x1: number, z1: number): Vec2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  /** Two floors 2.8 m apart in one big room, with a stair that climbs towards −z. */
+  const house = (hole: Vec2[], width: number, parts: StairPart[]): Plan => ({
+    ...structuredClone(plan),
+    walls: [],
+    openings: [],
+    rooms: [],
+    roof: undefined,
+    slabs: [
+      { id: 'low', level: 'L0', outline: rect(0, 0, 8, 8) },
+      { id: 'high', level: 'L1', outline: rect(0, 0, 8, 8), holes: [{ id: 'hole', outline: hole }] },
+    ],
+    stairs: [{ id: 'st', fromLevel: 'L0', toLevel: 'L1', riserHeight: 0.175, width, parts }],
+  });
+  const climbs = (p: Plan) => {
+    const w = new Walker(sampleCollider(p));
+    w.teleport(4, 0, 7);
+    const up = followPath(w, [[4, 5.9], [4, 1.2]], { maxTime: 20 });
+    assert.ok(up && near(w.position.y, 2.8), `up, stuck at ${w.position.toArray().map((v) => v.toFixed(2)).join(', ')}`);
+    assert.ok(followPath(w, [[4, 5.9], [4, 7]], { maxTime: 20 }), 'down');
+  };
+
+  it('climbs a stair that ends before the edge of its hole', () => {
+    for (const gap of [0, 0.2, 0.3]) climbs(house(rect(3.5, 2 - gap, 4.5, 6), 0.9, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 2], risers: 16 }]));
+  });
+
+  it('climbs a stair whose last landing lies on the upper floor', () => {
+    climbs(house(rect(3.55, 3, 4.45, 6), 0.9, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 3], risers: 16 }, { type: 'landing', id: 'l', outline: rect(3.55, 2, 4.45, 3) }]));
+  });
+
+  it('climbs a narrow stair between its railings', () => {
+    for (const width of [0.5, 0.55, 0.6, 0.7]) climbs(house(rect(4 - width / 2, 2, 4 + width / 2, 6), width, [{ type: 'flight', id: 'f', from: [4, 6], to: [4, 2], risers: 16 }]));
+  });
+
+  it('walks out through a terrace window with a low sill', () => {
+    for (const [sill, height] of [[0, 1.75], [0.1, 2.1], [0.25, 1.9]] as const) {
+      const p = samplePlan();
+      Object.assign(p.openings.find((o) => o.id === 'L0-o4')!, { sill, height });
+      const w = new Walker(sampleCollider(p));
+      w.teleport(2.5, 0, 1);
+      followPath(w, [[2.5, -1]], { maxTime: 5 });
+      assert.ok(w.position.z < -0.4, `sill ${sill}, stuck at ${w.position.z.toFixed(2)}`);
+    }
   });
 });
