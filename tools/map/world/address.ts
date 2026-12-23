@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect, Ring } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from '../geopackage.ts';
+import { isNewRoad } from '../newer-roads.ts';
 import { roadRowsInRect } from '../road-rows.ts';
 import { clipPolyline } from '../roads.ts';
 import type { RoadWidth } from '../../survey/format.ts';
@@ -294,7 +295,7 @@ const NUMBERED_ROUTES = ['HLS Bund', 'HLS Kanton', 'Europastrasse', 'Hauptstrass
  * through its link table). Link tables a GeoPackage lacks are skipped.
  */
 export function readAddressRoads(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): AddressRoad[] {
-  return addressRoadsOf(gpkg, roadRowsInRect(gpkg, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname'], rect, { ...OPTIONAL, ...(widths ? { widths } : {}) }));
+  return addressRoadsOf(gpkg, roadRowsInRect(gpkg, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname', 'nummer'], rect, { ...OPTIONAL, ...(widths ? { widths } : {}) }));
 }
 
 /** `readAddressRoads` for road rows read already (with `uuid`, the graph's attributes, `strassenname` and `geom`). */
@@ -325,7 +326,8 @@ export function addressRoadsOf(gpkg: string, rows: readonly Record<string, unkno
     const c = classifyNavRoad(row as unknown as NavRoadAttributes);
     if (!c || !(row.geom instanceof Uint8Array)) continue;
     const name = typeof row.strassenname === 'string' && row.strassenname.trim() ? row.strassenname.trim() : undefined;
-    const ref = routeRef(routesOf.get(row.uuid) ?? []);
+    // (a road that comes from OpenStreetMap has its number with it)
+    const ref = routeRef(routesOf.get(row.uuid) ?? []) ?? (isNewRoad(String(row.uuid)) && typeof row.nummer === 'string' ? row.nummer : undefined);
     const area = streets.get(row.uuid)?.area;
     for (const points of parseGpkg(row.geom).lines) out.push({ cls: c.cls, ...(name ? { name } : {}), ...(ref ? { ref } : {}), ...(area ? { area } : {}), points });
   }

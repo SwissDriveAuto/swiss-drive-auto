@@ -18,7 +18,7 @@ import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
 import { centreStreets } from '../street-shift.ts';
 import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { centredRows, roadRowsInRect } from '../road-rows.ts';
-import { classifyRoad, isImported, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
+import { classifyRoad, ROAD_COLUMNS, sourceOf, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
@@ -581,7 +581,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       const linesIn = (of: Rect): RoadLine[] =>
         roadRows([...ROAD_COLUMNS, 'uuid'], of).flatMap((row) => {
           const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true, ...known }) : 'other';
-          return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, ...(isImported(row.uuid) ? { open: true } : {}), points }));
+          return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, ...sourceOf(row.uuid), points }));
         });
       let lines = linesIn(r);
       // where a carriageway lies depends on the roads it goes on in

@@ -18,9 +18,12 @@ import { pad, rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { distance, footOf, type P } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_MARGIN } from '../map/road-margins.ts';
+import { boxOf, editedRows, NEW_ROAD_COLUMNS, NEW_ROADS_TABLE, OLD_ROADS_TABLE, type RoadEdits } from '../map/newer-roads.ts';
+import { sample } from '../map/raster.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
-import { ADDITIONS_COLLECTION, fingerprint, roadEntries, type SourceFile } from '../map/sources.ts';
+import { ADDITIONS_COLLECTION, fingerprint, roadEntries, selectFiles, type RasterTile, type SourceFile } from '../map/sources.ts';
 import { OBJECT_KINDS, type PointKind } from '../map/world/objects-format.ts';
+import { Mosaic } from '../map/world/mosaic.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { cutOf } from '../osm-import/cut.ts';
 import { LocalMap } from '../osm-import/features.ts';
@@ -30,9 +33,11 @@ import { frameBbox } from '../osm-import/rasters.ts';
 import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { areasOf, isInside } from './areas.ts';
 import { busStops } from './bus-stops.ts';
-import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AREA_COLUMNS, OBJECT_COLUMNS, STREET_COLUMNS, type AreaKind, type MappedArea, type MappedObject, type MappedStreet, type MatchStats, type RoadAttributes, type UnmatchedRoad } from './format.ts';
+import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AREA_COLUMNS, OBJECT_COLUMNS, STREET_COLUMNS, type AreaKind, type MappedArea, type MappedObject, type MappedStreet, type MatchStats, type RoadAttributes, type RoadGroup, type UnmatchedRoad } from './format.ts';
 import { forCars, MATCH_COLUMNS, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
 import { ATTRIBUTES_REACH, laneCount, matchRoads } from './road-attributes.ts';
+import { AROUND, DATE_COLUMNS, LARGEST_GROUP, type ChangedGroup } from './changed.ts';
+import { NETWORK, newerRoads, type NewRoad } from './replace.ts';
 import { trafficLights } from './signals.ts';
 
 export const additionsItem = (area: string): string => `osm-additions_${area}`;
@@ -44,7 +49,10 @@ const TUNNEL_REACH = 10;
 /** A traffic light is moved at most this far back from its place, m (tools/map/world/objects.ts). */
 const LIGHT_REACH = 25;
 /** The road of an extract is read this far beyond the area, m. */
-export const READ_MARGIN = ROADS_MARGIN + ATTRIBUTES_REACH;
+export const READ_MARGIN = Math.max(ROADS_MARGIN + ATTRIBUTES_REACH, ROADS_MARGIN + LARGEST_GROUP + AROUND);
+
+/** The columns that finding and changing the newer roads reads. */
+export const CHANGE_COLUMNS = [...new Set([...MATCH_COLUMNS, ...DATE_COLUMNS, ...NEW_ROAD_COLUMNS])];
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
 /** The order of OpenStreetMap ids: nodes, then ways, by number. */
@@ -228,6 +236,54 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
   return { objects, ...areasOf(map, roads, wide), stats, roads: byKind };
 }
 
+/** The newer roads of an area: the places, and what they change in the road table. */
+export interface NewerCut {
+  groups: RoadGroup[];
+  old: string[];
+  roads: NewRoad[];
+}
+
+/** Where a build of the area takes its roads from OpenStreetMap: the groups that meet the roads it reads (`ROADS_MARGIN`), each looked at as a whole, so that the areas on both sides of an edge change the same. */
+export async function newerCutOf(map: LocalMap, rowsIn: (r: Rect) => readonly Record<string, unknown>[], rect: Rect, terrain: readonly RasterTile[], more: { railsIn?: (r: Rect) => readonly Record<string, unknown>[]; date?: string } = {}): Promise<NewerCut> {
+  const heights = new Mosaic(terrain, 'height');
+  try {
+    const results = await newerRoads(
+      {
+        map,
+        rows: rowsIn(pad(rect, READ_MARGIN + NETWORK)),
+        ...(more.railsIn ? { rails: more.railsIn(pad(rect, READ_MARGIN + NETWORK)) } : {}),
+        ...(more.date ? { date: more.date } : {}),
+        groundIn: async (r) => {
+          if (!heights.covers(r)) return () => Number.NaN;
+          const { grid } = await heights.read(r, GROUND_STEP);
+          return (e, n) => sample(grid, e, n);
+        },
+      },
+      pad(rect, ROADS_MARGIN),
+    );
+    const metres = (list: ChangedGroup['added'] | ChangedGroup['gone']): number => Math.round(list.reduce((s, x) => s + x.to - x.from, 0));
+    const month = (t: number): string => (t ? new Date(t * 1000).toISOString().slice(0, 7) : '');
+    return {
+      groups: results.map(({ group: g }) => ({ e: Math.round((g.rect.minE + g.rect.maxE) / 2), n: Math.round((g.rect.minN + g.rect.maxN) / 2), size: Math.round(Math.max(g.rect.maxE - g.rect.minE, g.rect.maxN - g.rect.minN)), added: metres(g.added), gone: metres(g.gone), tlm: month(g.tlmDate), osm: month(g.osmDate), kept: g.kept ?? null })),
+      old: results.flatMap((x) => x.replacement?.old ?? []).sort(),
+      roads: results.flatMap((x) => x.replacement?.roads ?? []),
+    };
+  } finally {
+    await heights.closeAll();
+  }
+}
+
+/** The ground under a new road is read at this resolution, m. */
+const GROUND_STEP = 2;
+
+const newRoadRow = (r: NewRoad, srs: number): FeatureRow => ({ values: NEW_ROAD_COLUMNS.map((c) => r.values[c]), ...geometryBlob({ values: {}, line: r.line }, srs)! });
+
+/** The road table as the build reads it with these changes. */
+export function editsOfCut(cut: NewerCut, srs: number): RoadEdits | undefined {
+  if (!cut.old.length && !cut.roads.length) return undefined;
+  return { old: new Set(cut.old), roads: cut.roads.map((r) => ({ row: { ...r.values, geom: newRoadRow(r, srs).blob }, box: boxOf(r.line) })) };
+}
+
 /** What the roads of an area take from OpenStreetMap, and how well the two sources fit together. */
 export interface RoadCut {
   rows: RoadAttributes[];
@@ -276,7 +332,7 @@ export function roadCutOf(map: LocalMap, rows: readonly Record<string, unknown>[
 const attributeValues = (r: RoadAttributes): SqlValue[] => [r.uuid, r.lanes, r.forward, r.width, r.room, r.oneWay, Number(r.painted), r.share, r.way];
 
 /** The tables of the roads: only `road_attr` shapes a package, the others are for the report (tools/map/road-report.ts). */
-const roadTables = (c: RoadCut): NonNullable<PackageContents['attributes']> => {
+const roadTables = (c: RoadCut, newer: NewerCut): NonNullable<PackageContents['attributes']> => {
   const table = (name: string, columns: string, rows: readonly SqlValue[][]) => ({
     name,
     create: `CREATE TABLE ${name} (${columns})`,
@@ -289,6 +345,8 @@ const roadTables = (c: RoadCut): NonNullable<PackageContents['attributes']> => {
     table('road_attr', 'uuid TEXT PRIMARY KEY NOT NULL, lanes INTEGER, forward INTEGER, width REAL, room REAL, one_way INTEGER NOT NULL, painted INTEGER NOT NULL, share REAL NOT NULL, way INTEGER NOT NULL', c.rows.map(attributeValues)),
     table('road_match', 'side TEXT NOT NULL, kind TEXT NOT NULL, lines INTEGER NOT NULL, length INTEGER NOT NULL, found_lines INTEGER NOT NULL, found_length INTEGER NOT NULL, lanes_length INTEGER NOT NULL, beside_length INTEGER NOT NULL', c.classes.map((s) => [s.side, s.kind, s.lines, s.length, s.foundLines, s.foundLength, s.lanesLength, s.besideLength])),
     table('road_unmatched', 'side TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, length INTEGER NOT NULL', c.unmatched.map((u) => [u.side, u.id, u.kind, u.length])),
+    table(OLD_ROADS_TABLE, 'line TEXT PRIMARY KEY NOT NULL', newer.old.map((id) => [id])),
+    table('road_group', 'e INTEGER NOT NULL, n INTEGER NOT NULL, size INTEGER NOT NULL, added INTEGER NOT NULL, gone INTEGER NOT NULL, tlm TEXT NOT NULL, osm TEXT NOT NULL, kept TEXT', newer.groups.map((g) => [g.e, g.n, g.size, g.added, g.gone, g.tlm, g.osm, g.kept])),
   ];
 };
 
@@ -336,25 +394,32 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
     for (const { name, rect, read } of o.areas) {
       const t0 = performance.now();
       const { map, date } = await read();
-      const cut = additionsOf(map, featuresInRect(gpkg, ROADS_TABLE, MATCH_COLUMNS, pad(rect, ADDITIONS_MARGIN + LIGHT_REACH), 'geom', { optional: true }), rect);
-      const roads = roadCutOf(map, featuresInRect(gpkg, ROADS_TABLE, MATCH_COLUMNS, pad(rect, ROADS_MARGIN + ATTRIBUTES_REACH), 'geom', { optional: true }), rect);
       const srs = o.lv95 ? LV95_SRS : LOCAL_SRS;
+      const terrain = selectFiles(before, swisstopoDir, pad(rect, READ_MARGIN + NETWORK)).terrain;
+      const newer = await newerCutOf(map, (r) => featuresInRect(gpkg, ROADS_TABLE, CHANGE_COLUMNS, r, 'geom', { optional: true }), rect, terrain, { date, railsIn: (r) => featuresInRect(gpkg, 'tlm_oev_eisenbahn', ['kunstbaute'], r, 'geom', { optional: true }) });
+      // the objects and the lanes belong to the roads that the build has then
+      const edits = editsOfCut(newer, srs);
+      const rowsIn = (r: Rect): Record<string, unknown>[] => editedRows(featuresInRect(gpkg, ROADS_TABLE, MATCH_COLUMNS, r, 'geom', { optional: true }), edits, MATCH_COLUMNS, r);
+      const cut = additionsOf(map, rowsIn(pad(rect, ADDITIONS_MARGIN + LIGHT_REACH)), rect);
+      const roads = roadCutOf(map, rowsIn(pad(rect, ROADS_MARGIN + ATTRIBUTES_REACH)), rect);
       const features = [
         { name: 'object', columns: OBJECT_COLUMNS, geometry: 'POINT', rows: cut.objects.map((x) => objectRow(x, srs)) },
         { name: 'area', columns: AREA_COLUMNS, geometry: 'MULTIPOLYGON', rows: cut.areas.map((x) => areaRow(x, srs)) },
         { name: 'parking_street', columns: STREET_COLUMNS, geometry: 'LINESTRING', rows: cut.streets.map((x) => streetRow(x, srs)) },
+        { name: NEW_ROADS_TABLE, columns: NEW_ROAD_COLUMNS.map((c) => `${c} TEXT`), geometry: 'LINESTRING', rows: newer.roads.map((x) => newRoadRow(x, srs)) },
       ];
       const file = path.join(tmp, `${name}.gpkg`);
-      writePackage(file, { rect: pad(rect, ADDITIONS_MARGIN), srs, features, attributes: roadTables(roads), meta: { format: ADDITIONS_FORMAT, version: String(ADDITIONS_VERSION), roads: fingerprint(o.roads) } });
+      writePackage(file, { rect: pad(rect, ADDITIONS_MARGIN), srs, features, attributes: roadTables(roads, newer), meta: { format: ADDITIONS_FORMAT, version: String(ADDITIONS_VERSION), roads: fingerprint(o.roads) } });
       const bytes = await readFile(file);
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const asset = `${name}-${sha256.slice(0, 12)}.gpkg`;
       if (!existsSync(path.join(target, asset))) await rename(file, path.join(target, asset));
-      const tables = Object.fromEntries(features.map((f) => [f.name, featuresChecksum(f.rows)]));
+      const tables = Object.fromEntries(features.filter((f) => f.name !== NEW_ROADS_TABLE).map((f) => [f.name, featuresChecksum(f.rows)]));
       if (roads.rows.length) tables.road_attr = createHash('sha256').update(roads.rows.map((r) => `${attributeValues(r).join(',')}\n`).join('')).digest('hex');
+      if (edits) tables[NEW_ROADS_TABLE] = createHash('sha256').update(newer.old.join('\n')).update(featuresChecksum(newer.roads.map((x) => newRoadRow(x, srs)))).digest('hex');
       done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables } });
       const old = before.find((e) => e.collection === ADDITIONS_COLLECTION && e.item === additionsItem(name));
-      log(`${name}: ${summary(cut)}, ${lanesSummary(roads)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
+      log(`${name}: ${summary(cut)}, ${lanesSummary(roads)}${newerSummary(newer)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -397,6 +462,12 @@ function lanesSummary({ classes }: RoadCut): string {
   return `lanes for ${Math.round(sum('lanesLength') / 1000)} of ${Math.round(sum('length') / 1000)} km of streets (${percent(sum('foundLength'), sum('length'))} matched)`;
 }
 
+function newerSummary({ groups }: NewerCut): string {
+  if (!groups.length) return '';
+  const taken = groups.filter((g) => g.kept === null).length;
+  return `, other roads than swissTLM3D at ${groups.length} places, taken at ${taken}`;
+}
+
 /** Cuts blocks of the Swiss grid out of their extracts (`osm-import cut`). */
 export async function cutBlockAdditions(o: { swisstopoDir: string; blocks: readonly Block[]; roads: SourceFile; log: (line: string) => void }): Promise<ManifestEntry[]> {
   const manifest = await readManifest(o.swisstopoDir);
@@ -407,7 +478,7 @@ export async function cutBlockAdditions(o: { swisstopoDir: string; blocks: reado
       return [];
     }
     const rect = blockRect(b);
-    return [{ name: b.id, rect, read: async () => ({ map: new LocalMap(await readExtract(path.resolve(o.swisstopoDir, extract.path), frameBbox(LV95, rect, READ_MARGIN)), LV95), date: extract.itemDate }) }];
+    return [{ name: b.id, rect, read: async () => ({ map: new LocalMap(await readExtract(path.resolve(o.swisstopoDir, extract.path), frameBbox(LV95, rect, READ_MARGIN), undefined, { dates: true }), LV95), date: extract.itemDate }) }];
   });
   const roadsNow = (current: readonly ManifestEntry[]): boolean => {
     // the release that a build would read now, not only one that is still listed

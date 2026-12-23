@@ -251,6 +251,8 @@ export interface RoadFeature {
   kreisel?: string;
   verkehrsbedeutung?: string;
   verkehrsbeschraenkung?: string;
+  /** The year of its survey (`herkunft_jahr`). */
+  year?: number;
   /** The `name` column (default: a fictional street name). */
   name?: string;
   /** Default `{ROAD <number of the row>}`. */
@@ -261,12 +263,12 @@ export interface RoadFeature {
 /** A minimal swissTLM3D-like GeoPackage: the road table with its R-tree index (no gpkg_* metadata tables, which the reader does not need). */
 export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): void {
   const db = new DatabaseSync(file);
-  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, verkehrsbeschraenkung TEXT, name TEXT, uuid TEXT);
+  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, verkehrsbeschraenkung TEXT, name TEXT, uuid TEXT, herkunft_jahr INTEGER);
     CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy);`);
-  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, verkehrsbeschraenkung, name, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, verkehrsbeschraenkung, name, uuid, herkunft_jahr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
   for (const [i, f] of features.entries()) {
-    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.verkehrsbeschraenkung ?? 'Keine', f.name ?? 'Fictional Street', f.uuid ?? `{ROAD ${i + 1}}`);
+    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.verkehrsbeschraenkung ?? 'Keine', f.name ?? 'Fictional Street', f.uuid ?? `{ROAD ${i + 1}}`, f.year ?? null);
     const es = f.points.map((p) => p[0]);
     const ns = f.points.map((p) => p[1]);
     index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
