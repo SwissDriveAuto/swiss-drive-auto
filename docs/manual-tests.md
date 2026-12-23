@@ -151,6 +151,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S8 | Drag your crossing into a bend, near a junction and onto a divided street. Look at each place. | You can place it where you want without help. It never lies beside the road or in the middle of the junction. |
 | S9 | Look at the crossings of the map near you in "Road styles". Hide one in a wrong place. | You see at once which crossings are yours, which are of the game and which one is hidden. The hidden one is gone from the street. |
 | S10 | Add a crossing in a town street where a parked car stands. Look at it, then drive a realistic race over it, to the finish. | In the free drive no car stands on the crossing. In the race the car is there from the start line on. No car appears in front of you while you drive. |
+| S11 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
 
 ## L: Landscape and buildings
 
@@ -222,6 +223,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J10 | Drive a mountain road with sharp bends. | The road is smooth. The ground does not come through it. |
 | J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
+| J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

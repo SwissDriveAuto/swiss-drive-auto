@@ -50,8 +50,8 @@ import { buildRoadNetwork, fitTerrainToRoads, ownHeights, projectOnLine, skirtDe
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
-import { readRoads, roadRowsInRect } from '../road-rows.ts';
-import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
+import { centredRows, readRoads, roadRowsInRect } from '../road-rows.ts';
+import { classWidthOf, clipPolyline, coverBuried, ROAD_COLUMNS, roadsOf, type RoadLine } from '../roads.ts';
 import { layTunnelLanes } from '../tunnel-lanes.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -471,7 +471,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   let read = readRoads(gpkg, pad(ctx.area, ROADS_MARGIN), opts);
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
   const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
-  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0 || l.leftEdge) ? SHIFT_REACH : 0);
   if (!reach || more) read = readRoads(gpkg, pad(ctx.area, margin), opts);
   const area = pad(ctx.area, NETWORK_MARGIN + more + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
@@ -604,7 +604,9 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   coverBuried(read.lines, heightAt);
   const lanes = layTunnelLanes(read.lines);
   // the local roads a carriageway meets are not drawn here, but it lies where they are, as in the detailed build
-  const beside = roadsOf(rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0).map((l) => l.points), SPLIT_REACH), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
+  const own = new Set(kept.map((r) => r.uuid));
+  const atEnds = rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0 || l.leftEdge).map((l) => l.points), SPLIT_REACH);
+  const beside = roadsOf(atEnds.filter((r) => r.uuid === undefined || !own.has(r.uuid)), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
   const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, detailedAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
@@ -1025,9 +1027,10 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const sources = new Map<string, SourceLine[]>();
   const widths = widthsOf(ctx);
+  const lanes = lanesOf(ctx);
   if (gpkg && named.size)
-    for (const row of roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}) as { uuid: string; geom: Uint8Array }[])
-      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
+    for (const { row, lines: own } of centredRows((r) => roadRowsInRect(gpkg, [...ROAD_COLUMNS, 'uuid'], r, { optional: true, ...(widths ? { widths } : {}) }), pad(def.rect, OBJECTS_REACH), { ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}) }))
+      if (named.has(row.uuid as string)) sources.set(row.uuid as string, own.map(sourceLine));
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
   const { lines } = await loadShards([def.shard]);
   const placing = { origin: ctx.origin, lines, sources, buildings };

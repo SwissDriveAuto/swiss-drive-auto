@@ -55,7 +55,12 @@ export interface RoadReport {
   acceleration: { crossing: number; inside: number };
   /** Side tilt: changes of sign (from −2 % or less to +2 % or more, or back, within 10 m) along the lines and across the crossings (in the direction of travel), the largest jump at a join (at a junction the car is on the patch) and the steepest change per metre. */
   bank: { flipsInside: number; flipsCrossing: number; nodeJump: number; rate: number };
+  /** Paved roads whose middle lies on the surface of another one that is APART higher or lower: a car on the one is lifted or dropped onto the other. How many pairs of lines, over how many metres, and the largest difference, m. */
+  apart: { pairs: number; length: number; largest: number };
 }
+
+/** Two roads on one place lie apart from the first of these differences in height on, m; from the second on, one is a bridge over the other. */
+const APART = [0.5, 3] as const;
 
 interface Line {
   c: RoadCentreline;
@@ -128,6 +133,55 @@ function flips(b: number[], step: number): number {
   return count;
 }
 
+/** The places where the middle of a road lies on another one at another height (`RoadReport.apart`). */
+function roadsApart(roads: readonly Line[]): RoadReport['apart'] {
+  const CELL = 50;
+  const STEP = 2;
+  interface Piece { road: number; a: [number, number]; d: [number, number]; from: number; length: number }
+  const pieces = new Map<string, Piece[]>();
+  roads.forEach(({ c: { points: p, width } }, road) => {
+    let from = 0;
+    for (let i = 3; i < p.length; i += 3) {
+      const [ax, az, bx, bz] = [p[i - 3]!, p[i - 1]!, p[i]!, p[i + 2]!];
+      const length = Math.hypot(bx - ax, bz - az);
+      if (!length) continue;
+      const piece: Piece = { road, a: [ax, az], d: [(bx - ax) / length, (bz - az) / length], from, length };
+      from += length;
+      const cells = (a: number, b: number): number[] => Array.from({ length: Math.floor((Math.max(a, b) + width / 2) / CELL) - Math.floor((Math.min(a, b) - width / 2) / CELL) + 1 }, (_, k) => Math.floor((Math.min(a, b) - width / 2) / CELL) + k);
+      for (const x of cells(ax, bx)) for (const z of cells(az, bz)) (pieces.get(`${x},${z}`) ?? pieces.set(`${x},${z}`, []).get(`${x},${z}`)!).push(piece);
+    }
+  });
+  const pairs = new Set<string>();
+  const out = { pairs: 0, length: 0, largest: 0 };
+  const own = new Set([...pieces.values()].flat());
+  for (const piece of own) {
+    // stations at even distances along the line, whatever its segments
+    for (let s = Math.ceil(piece.from / STEP) * STEP; s < piece.from + piece.length; s += STEP) {
+      const [x, z] = [0, 1].map((k) => piece.a[k]! + piece.d[k]! * (s - piece.from)) as [number, number];
+      const { h } = at(roads[piece.road]!, s);
+      let most = 0;
+      for (const o of pieces.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
+        if (o.road === piece.road) continue;
+        const [dx, dz] = [x - o.a[0], z - o.a[1]];
+        const t = dx * o.d[0] + dz * o.d[1];
+        // (left of a direction (dx, dz) in the world frame is (dz, −dx))
+        const u = dx * o.d[1] - dz * o.d[0];
+        if (t < 0 || t > o.length || Math.abs(u) > roads[o.road]!.c.width / 2) continue;
+        const there = at(roads[o.road]!, o.from + t);
+        const by = Math.abs(there.h + there.b * u - h);
+        if (by < APART[0] || by > APART[1]) continue;
+        pairs.add([piece.road, o.road].sort((a, b) => a - b).join());
+        most = Math.max(most, by);
+      }
+      if (!most) continue;
+      out.length += STEP;
+      out.largest = Math.max(out.largest, most);
+    }
+  }
+  out.pairs = pairs.size;
+  return out;
+}
+
 /** The report over the road lines and junction patches of a package. */
 export function roadReport(lines: readonly RoadCentreline[], junctions: readonly RoadJunction[], opts: ReportOptions = {}): RoadReport {
   const threshold = opts.threshold ?? 0.05;
@@ -146,6 +200,7 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
     curvature: { crossing: 0, crossingP95: 0, crossingOver: 0, inside: 0, insideP99: 0 },
     acceleration: { crossing: 0, inside: 0 },
     bank: { flipsInside: 0, flipsCrossing: 0, nodeJump: 0, rate: 0 },
+    apart: roadsApart(all.filter((l) => l.c.surface === 'paved' && l.c.width >= minWidth && !l.c.tunnel)),
   };
   for (const l of all) for (let i = 1; i < l.s.length; i++) if (l.s[i]! <= l.s[i - 1]!) report.zeroSegments++;
 
@@ -333,6 +388,7 @@ function main(argv: string[]): void {
   console.log(`vertical curvature (1/m over 2 m): per crossing max ${f(r.curvature.crossing, 4)} (p95 ${f(r.curvature.crossingP95, 4)}, ${r.curvature.crossingOver} crossings over 1/50 m), inside lines max ${f(r.curvature.inside, 4)} (p99 ${f(r.curvature.insideP99, 4)})`);
   console.log(`vertical acceleration at ${speed} km/h: across nodes max ${f(r.acceleration.crossing)} m/s², inside lines max ${f(r.acceleration.inside)} m/s²`);
   console.log(`side tilt: ${r.bank.flipsInside} sign flips inside lines, ${r.bank.flipsCrossing} across nodes; largest jump at a join ${f(r.bank.nodeJump * 100, 2)} %, steepest change ${f(r.bank.rate * 100, 2)} %/m`);
+  console.log(`roads that lie on each other ${APART[0]} to ${APART[1]} m apart in height: ${r.apart.pairs} pairs of lines, over ${r.apart.length} m, up to ${f(r.apart.largest)} m`);
   if (lanes) printLanes(lanes, opt('unmatched', 0));
   if (!widths) return;
   console.log('road widths from the cadastral survey (whole package; change against the class at 5, 25, 50, 75 and 95 % of the length):');

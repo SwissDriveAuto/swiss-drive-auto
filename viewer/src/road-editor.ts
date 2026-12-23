@@ -24,8 +24,8 @@ import type { Crossing } from './street-life.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
 const colours = ['#414852', '#807b72', '#a77145', '#bcb8a9', '#99806b', '#848e99', '#bea994', '#d5c7ad'];
-/** A road of three lanes in one direction is 14.5 m wide, m. */
-const HALF_WIDEST = 7.5;
+/** A road is on both sides of its line on the map, or as wide as an 11 m street to the right of it: a click this near is on it, m. */
+const ROAD_REACH = 11;
 /** The list shows so many changes, and so many more with each click on its button. */
 const LIST_STEP = 20;
 /** Crossings are on the map from this zoom on, metres for each pixel. */
@@ -231,8 +231,8 @@ export class RoadEditor implements MapOverlay {
       return true;
     }
     this.crossing = undefined;
-    // 9 pixels, and close up the half of the widest road: a click beside its middle line is on it too
-    const [snap, next] = this.graph.projections(x, z, Math.min(12, Math.max(HALF_WIDEST, 9 * mpp)));
+    // 9 pixels, and close up the width of a street: a click beside its line is on it too
+    const [snap, next] = this.graph.projections(x, z, Math.min(12, Math.max(ROAD_REACH, 9 * mpp)));
     if (!snap || (next && next.distance - snap.distance < Math.max(0.15, mpp * 0.5))) {
       this.message = snap ? t('edit.road.ambiguous') : t('edit.road.tooFar');
       this.render();

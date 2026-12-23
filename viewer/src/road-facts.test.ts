@@ -94,4 +94,17 @@ describe('the line of a road', () => {
     assert.equal(width(g, [west]), undefined);
     assert.equal(width(g, [drawn('Autobahn', { width: 11 }, 2)]), 11, 'on its way back to the line');
   });
+  it('finds a divided street and a ramp beside their graph line, on it in an older package, and never the opposite one', () => {
+    for (const [cls, kind] of [['road6', '6m Strasse'], ['ramp', 'Ausfahrt']] as const) {
+      const g = graph(road(cls, { flags: car | oneway }), { ...road(cls, { flags: car | oneway }), points: [100, 1, 500, 0, 1, 500] });
+      const back = (z: number): RoadCentreline => ({ ...drawn(kind, { width: 6 }), points: [100, 500, z, 0, 500, z] });
+      for (const [east, west] of [[drawn(kind, {}, 3.5), back(-4)], [drawn(kind), back(-1)]] as const) {
+        assert.equal(width(g, [east, west]), 7);
+        assert.equal(width(g, [east, west], { edge: 1, along: 50 }), 6);
+        assert.equal(width(g, [west]), undefined);
+      }
+    }
+    // a road with two ways, and a roundabout, are on their lines
+    for (const flags of [car, car | oneway | roundabout]) assert.equal(width(graph(road('road6', { flags })), [drawn('6m Strasse', {}, 3.5)]), undefined);
+  });
 });
