@@ -13,8 +13,8 @@ import { trainMaterial, trainModel, type TrainKind, type TrainModel } from './tr
 
 /** Mean speeding up and braking, m/s², top speed, m/s, and the wait at a stop, s. */
 const RULES: Record<TrainKind, Omit<MotionRules, 'limit'> & { top: number }> = {
-  regional: { speedUp: 0.6, brake: 0.6, wait: 20, top: 140 / 3.6 },
-  'long-distance': { speedUp: 0.45, brake: 0.5, wait: 30, top: 160 / 3.6 },
+  regional: { speedUp: 0.8, brake: 0.7, wait: 20, top: 140 / 3.6 },
+  'long-distance': { speedUp: 0.5, brake: 0.55, wait: 30, top: 160 / 3.6 },
 };
 /** What a train does when it has to stop now, m/s². */
 const STOP_NOW = 1.2;

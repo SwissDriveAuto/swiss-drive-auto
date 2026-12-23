@@ -43,9 +43,13 @@ export interface MotionRules {
   limit: (from: number, to: number) => number;
 }
 
-/** The way done after the share `u` of a part that goes from standstill to 1 m/s in 1 s: the speed is 3u² − 2u³. */
-const eased = (u: number): number => u ** 3 - u ** 4 / 2;
-const easedSpeed = (u: number): number => u * u * (3 - 2 * u);
+/** The share of a speeding up or braking in which the push grows, and in which it goes again: nobody falls over. */
+const SOFT = 0.15;
+const PUSH = 1 / (1 - SOFT);
+/** The speed at the share `u` of a part that goes from standstill to 1 m/s in 1 s, and the way done till then. */
+const easedSpeed = (u: number): number => (u < SOFT ? (PUSH * u * u) / (2 * SOFT) : u > 1 - SOFT ? 1 - (PUSH * (1 - u) ** 2) / (2 * SOFT) : PUSH * (u - SOFT / 2));
+const eased = (u: number): number =>
+  u < SOFT ? (PUSH * u ** 3) / (6 * SOFT) : u > 1 - SOFT ? u - 0.5 + (PUSH * (1 - u) ** 3) / (6 * SOFT) : PUSH * ((u * u - SOFT * u) / 2 + SOFT ** 2 / 6);
 
 /** The run from a standstill at `from` over the stops `to`, in this order. */
 export function runOver(from: number, to: readonly number[], r: MotionRules): Run {

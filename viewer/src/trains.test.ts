@@ -66,7 +66,7 @@ describe('the motion of a train', () => {
     for (let t = 0.1; t < 250; t += 0.1) {
       const m = motionAt(run, t);
       assert.ok(m.s >= last.s - 1e-9 && m.s - last.s <= 3.01);
-      assert.ok(Math.abs(m.v - last.v) <= 0.1 * 0.76);
+      assert.ok(Math.abs(m.v - last.v) <= 0.1 * 0.6);
       assert.ok(Math.abs((m.s - last.s) / 0.1 - (m.v + last.v) / 2) < 0.02);
       if (m.standing && Math.abs(m.s - 2100) < 1e-6) waited += 0.1;
       last = m;
