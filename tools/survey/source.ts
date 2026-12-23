@@ -22,7 +22,7 @@ export const ROAD_CLASSES = { Strasse_Weg: 'road', Verkehrsinsel: 'island' } as 
 /** `Gueltigkeit` of an object that stands (`projektiert`: planned). */
 export const VALID = 'gueltig';
 
-/** The platform gives some files with French names: these are the ones that the cut reads. */
+/** The names in a file that was downloaded in French: those that the cut reads. */
 const FRENCH_COLUMNS = { Art: 'Genre', Gueltigkeit: 'Validite' } as const;
 const FRENCH_VALUES: Readonly<Record<string, string>> = { route_chemin: 'Strasse_Weg', trottoir: 'Trottoir', ilot: 'Verkehrsinsel', autre_revetement_dur: 'uebrige_befestigte', vigne: 'Reben', mur: WALL_CLASS, valable: VALID };
 
