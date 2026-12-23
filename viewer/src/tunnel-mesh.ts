@@ -22,7 +22,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, roofAt, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
-import { endWall, FLOOR, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
+import { coversIn, endWall, FLOOR, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;
@@ -101,39 +101,44 @@ class Builder {
 const lerpStation = (a: Station, c: Station, t: number): Station => ({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t, nx: a.nx + (c.nx - a.nx) * t, nz: a.nz + (c.nz - a.nz) * t, s: a.s + (c.s - a.s) * t });
 
 /** Where another bore opens a wall, the wall is looked at in cells of about this size, m (along, across). */
-const CELL_S = 1;
-const CELL_U = 0.6;
+const CELL_S = 2;
+const CELL_U = 1.2;
 /** ... halved at most this often along the other bore's edge. */
-const CUT_DEPTH = 4;
+const CUT_DEPTH = 5;
 
 type P3 = readonly [number, number, number];
 
 /**
  * Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them.
- * `hidden`: a wall or vault point that is not drawn (inside another bore); the wall is cut along the other bore's edge.
+ * What of its walls and vault lies in `others`, the bores beside it, is not drawn: they are cut along the other bore's edge.
  */
-function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
+function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, others: readonly Cover[] = []): void {
   const ring = tubeRing(sec);
-  sweepRing(b, ring, ringEdges(ring.length), stations, kind, hidden);
+  sweepRing(b, ring, ringEdges(ring.length), stations, kind, others);
   if (sec.rise > 0) return;
   const shell = shellRing(sec);
-  sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stations, TUBE_KIND.shell, hidden);
+  sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stations, TUBE_KIND.shell, others);
 }
 
-function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
+function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, others: readonly Cover[] = []): void {
   let prev: { st: Station; ids: number[] } | undefined;
   for (const st of stations) {
     const ids = ring.map(([u, h]) => b.vertex(st.x + st.nx * u, st.y + h, st.z + st.nz * u, u, h, st.s, kind));
-    if (prev)
+    if (prev) {
+      const a = prev.st;
+      const near = others.length ? coversIn(others, boundsOf(ring.flatMap(([u]) => [a, st].map((q) => ({ x: q.x + q.nx * u, z: q.z + q.nz * u }))))) : others;
       for (const [i, j] of edges) {
         const whole = () => b.quad(prev!.ids[i]!, ids[i]!, ids[j]!, prev!.ids[j]!);
         // the floor and the skirts stay (under the road, level with the other tube's)
-        if (!hidden || ring[i]![1] < 0 || ring[j]![1] < 0) whole();
-        else cutQuad(b, prev.st, st, ring[i]!, ring[j]!, kind, hidden, whole);
+        if (!near.length || ring[i]![1] < 0 || ring[j]![1] < 0) whole();
+        else cutQuad(b, a, st, ring[i]!, ring[j]!, kind, (x, y, z) => insideCover(near, x, y, z), whole);
       }
+    }
     prev = { st, ids };
   }
 }
+
+const boundsOf = (ps: readonly { x: number; z: number }[]) => ({ minX: Math.min(...ps.map((p) => p.x)), maxX: Math.max(...ps.map((p) => p.x)), minZ: Math.min(...ps.map((p) => p.z)), maxZ: Math.max(...ps.map((p) => p.z)) });
 
 /** Draws the part of a wall's quad (between two stations, and two points of the ring) that is not `hidden`; `whole` draws all of it. */
 function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number], q: readonly [number, number], kind: number, hidden: (x: number, y: number, z: number) => boolean, whole: () => void): void {
@@ -234,7 +239,7 @@ export function tubeGeometry(tubes: readonly Tube[], collars: readonly Cover[] =
   const b = new Builder();
   for (const t of tubes) {
     const others = [...tubes.filter((o) => o !== t && meet(o.box, t.box)).map((o) => o.cover), ...collars];
-    sweep(b, t.sec, t.stations, TUBE_KIND.tube, others.length ? (x, y, z) => insideCover(others, x, y, z) : undefined);
+    sweep(b, t.sec, t.stations, TUBE_KIND.tube, others);
     for (const k of [0, 1] as const) drawWalls(b, endWall(t, k, others), t.stations[k ? t.stations.length - 1 : 0]!, TUBE_KIND.tube);
   }
   return b.geometry();
@@ -254,7 +259,7 @@ export function portalGeometry(portals: readonly TunnelPortal[], others: (p: Tun
     const collar = collarOf(p);
     const wing = wingOf(p);
     const end = at(COLLAR_IN + (p.reach ?? 0));
-    sweep(b, sec, [at(-collar), end], TUBE_KIND.collar, covers.length ? (x, y, z) => insideCover(covers, x, y, z) : undefined);
+    sweep(b, sec, [at(-collar), end], TUBE_KIND.collar, covers);
     drawWalls(b, inner, end, TUBE_KIND.tube);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
     const w = at(-collar);
