@@ -80,6 +80,8 @@ Every element has a stable `id` (letters, digits, `-`, `_`), unique in the whole
 
 Every wall is also clipped to the roof underside wherever a roof part covers it.
 
+Walls join without overlaps: ends that meet at one point (or lie inside each other's thickness) are mitred, whatever their angle and thickness, and an end that runs into the side of another wall stops at its face.
+
 **Openings** — attached to a wall: `type` (`door`, `window`, `opening`), `offset` (wall start to the opening's centre, along the wall), `width`, `height`, `sill` (above the level floor). The builder cuts a hole and fills it: a frame, sashes and glass for a `window`, a frame and leaves for a `door`, nothing for an `opening`. A `window` that starts at the floor and is at least 1.8 m high becomes a glass door. Optional fields:
 - `leaves`: door leaves (0 = only the frame, at most 2) or window sashes (0 = one fixed pane, at most 4). Default 1, from 1.3 m width 2.
 - `hinge`: the end of the wall (`start` or `end`) that the only leaf of a door hangs on. Default `start`.
@@ -130,7 +132,7 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 
 ## Known limitations
 
-- Wall joins are simple: an end that lies on another wall's centre line is extended by half that wall's thickness, and wall ends inside another wall get no end face. Corners overlap (coplanar tops can z-fight); there are no mitres.
+- Walls that cross in the middle still overlap: split them where they meet. Corners sharper than about 20° are cut square.
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
 - Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows, straight staircases and roofs.
 - Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.

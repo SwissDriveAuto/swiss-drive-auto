@@ -70,6 +70,30 @@ describe('build', () => {
     }
   });
 
+  /** Area seen from above of the wall tops of a level (faces that look up at `y` or higher). */
+  const topArea = (p: Plan, level: number, y: number): number =>
+    buildHouse(p).levels[level]!.root.children!
+      .filter((n) => n.extras?.kind === 'wall-edges')
+      .flatMap((n) => triangles(n.mesh!))
+      .filter((t) => t.n[1] > 0.1 && centroid(t)[1] > y)
+      .reduce((sum, t) => sum + Math.abs((t.b[0] - t.a[0]) * (t.c[2] - t.a[2]) - (t.c[0] - t.a[0]) * (t.b[2] - t.a[2])) / 2, 0);
+
+  it('joins walls without overlaps: their tops cover the plan once', () => {
+    const inner = 5.7 * 0.12;
+    assert.ok(Math.abs(topArea(plan, 0, 2.5) - (8.3 * 6.3 - 7.7 * 5.7 + inner)) < 1e-6);
+    // under the gable roof too
+    assert.ok(Math.abs(topArea(plan, 1, 5) - (8.3 * 6.3 - 7.7 * 5.7 + inner + 4.79 * 0.1)) < 1e-6);
+  });
+
+  it('closes the end of a wall above a lower one it joins', () => {
+    const p = clone(plan);
+    p.walls.find((w) => w.id === 'L0-w1')!.height = 1;
+    p.openings = [];
+    const ends = (id: string) => triangles(meshOf(flatten(buildHouse(p).levels[0]!.root), `wall/${id}/edges`)).filter((t) => Math.abs(t.n[1]) < 0.1);
+    for (const id of ['L0-w2', 'L0-w4', 'L0-w5']) assert.deepEqual([Math.min(...ends(id).map((t) => Math.min(t.a[1], t.b[1], t.c[1]))), Math.max(...ends(id).map((t) => Math.max(t.a[1], t.b[1], t.c[1])))].map((v) => Math.round(v * 100) / 100), [1, 2.55], id);
+    assert.equal(ends('L0-w3').length, 0, 'hidden ends are not built');
+  });
+
   it('cuts openings out of wall faces', () => {
     // window L0-o4 on wall L0-w1: centre 2.5 m from (0, 0) along +x, 1.5 wide, sill 0.9, 1.3 high
     for (const side of ['left', 'right']) {

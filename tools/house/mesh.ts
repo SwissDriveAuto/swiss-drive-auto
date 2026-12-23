@@ -78,6 +78,12 @@ export class Mesh {
     for (let i = 0; i < tri.length; i += 3) this.triangle(v(tri[i]!), v(tri[i + 1]!), v(tri[i + 2]!), hint);
   }
 
+  /** Adds the upper side of a (nearly) flat polygon whose corners have their own heights. */
+  cap(ring: readonly Vec3[]): void {
+    const tri = earcut(ring.flatMap((p) => [p[0], p[2]]), [], 2);
+    for (let i = 0; i < tri.length; i += 3) this.triangle(ring[tri[i]!]!, ring[tri[i + 1]!]!, ring[tri[i + 2]!]!, [0, 1, 0]);
+  }
+
   /** Vertical side faces of the rings of a horizontal polygon between y0 and y1, facing away from the solid. */
   polygonSides(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[], y0: number, y1: number): void {
     for (const ring of [orient(outline, 1), ...holes.map((h) => orient(h, -1))]) {

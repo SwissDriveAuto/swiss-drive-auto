@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- The walls of a house are mitred at their corners instead of overlapping. Hosts have nothing to change.
 - The roof of a house can have parts of the new type `sloped` (hipped, gabled at any angle, flat; `plan.json`), and parts that overlap meet in valleys instead of running through each other. Hosts have nothing to change; plans with the older part types stay valid.
 - Stairs of a house have railings, also around the stairwell in the floor above (`"railing": false` on the stair leaves them out). Built packages stay as they are until they are built again. Hosts have nothing to change.
 - A house has doors and windows in its openings: `house build` adds frames, glass and door leaves, and the game opens the doors when somebody comes near. Meshes of a house GLB with `solid: false` in their extras do not stop the player. House packages built before look and work as they did; build them again to get the doors and windows, or set `"fillOpenings": false` in `plan.json` to keep the holes ([docs/house-schema.md](docs/house-schema.md)). Hosts have nothing to change.

@@ -55,31 +55,90 @@ export function wallPoint(f: WallFrame, u: number, s: number): Vec2 {
   return add2(add2(f.start, scale2(f.dir, u)), scale2(f.left, s));
 }
 
+/**
+ * One end of a wall, cut to fit the walls it meets: where its left and right
+ * faces end (distance along the wall from its start), with the wall behind
+ * each half of the cut, which hides it up to that wall's top.
+ */
 export interface WallEnd {
-  /** How far the wall is extended beyond this end to close a corner with a joined wall. */
-  extend: number;
-  /** True when this end lies inside or on another wall, so its end face is hidden. */
-  covered: boolean;
+  left: number;
+  right: number;
+  /** The cut goes from the left face over the end of the centre line (when it is not straight) to the right face. */
+  middle: number;
+  behindLeft?: Wall;
+  behindRight?: Wall;
 }
 
+/** Two walls that turn by less than this (sine) go straight on. */
+const STRAIGHT = 0.02;
+/** A corner sharper than this many half thicknesses long is cut off square. */
+const MAX_MITRE = 6;
+
 /**
- * Simple joins: an end lying on another wall's centre line is extended by half
- * that wall's thickness (closes L-corners); an end inside another wall is
- * covered and gets no end face. Overlaps are accepted.
+ * Cuts both ends of a wall so that joined walls touch without overlapping.
+ * An end on another wall's side stops at that wall's face (a T); ends that
+ * meet at one point are mitred, each with its neighbour on either side.
  */
 export function wallEnds(plan: Plan, wall: Wall): [WallEnd, WallEnd] {
   const others = plan.walls.filter((w) => w !== wall && w.level === wall.level && len2(sub2(w.end, w.start)) > EPS);
-  const endInfo = (p: Vec2): WallEnd => {
-    let extend = 0;
-    let covered = false;
+  const f = wallFrame(wall);
+  const half = wall.thickness / 2;
+
+  /** `out` = +1 at the wall's end, −1 at its start: the direction out of the wall. All `x` count from the end point along `out`. */
+  const cut = (p: Vec2, out: 1 | -1): WallEnd => {
+    const u = out === 1 ? f.length : 0;
+    const dir = scale2(f.dir, out);
+    const square: WallEnd = { left: u, right: u, middle: u };
+    const joined: { wall: Wall; away: Vec2; end: Vec2 }[] = [];
+    let through: { x: [number, number]; wall: Wall } | undefined;
     for (const o of others) {
-      const { dist } = distToSegment(p, o.start, o.end);
-      if (dist <= JOIN_TOLERANCE) extend = Math.max(extend, o.thickness / 2);
-      if (dist <= o.thickness / 2 + JOIN_TOLERANCE) covered = true;
+      const g = wallFrame(o);
+      if (distToSegment(p, o.start, o.end).dist > o.thickness / 2 + JOIN_TOLERANCE) continue;
+      // two ends meet: at one point, or (drawn a little off) each inside the other wall
+      const [near, away]: [Vec2, Vec2] = len2(sub2(p, o.start)) <= len2(sub2(p, o.end)) ? [o.start, g.dir] : [o.end, scale2(g.dir, -1)];
+      const gap = len2(sub2(p, near));
+      if (gap <= JOIN_TOLERANCE || (gap <= half + o.thickness / 2 && distToSegment(near, wall.start, wall.end).dist <= half + JOIN_TOLERANCE)) joined.push({ wall: o, away, end: near });
+      else {
+        // the face of the other wall on our side
+        const across = dot2(dir, g.left);
+        if (Math.abs(across) < STRAIGHT * 5) continue;
+        const face = (-Math.sign(across) * o.thickness) / 2;
+        const x = (s: number) => (face - dot2(sub2(add2(p, scale2(f.left, s)), g.start), g.left)) / across;
+        const hit: [number, number] = [x(half), x(-half)];
+        if (!through || Math.min(...hit) < Math.min(...through.x)) through = { x: hit, wall: o };
+      }
     }
-    return { extend, covered };
+    if (through) {
+      const [l, r] = through.x.map((x) => u + out * x) as [number, number];
+      return { left: l, right: r, middle: (l + r) / 2, behindLeft: through.wall, behindRight: through.wall };
+    }
+    if (!joined.length) return square;
+    /** Where our face on `side` (+1 left) ends against the next wall around the corner on that side. */
+    const corner = (side: 1 | -1): { x: number; wall?: Wall } => {
+      const n = scale2(f.left, side);
+      // our wall runs away from the corner along −dir; the first wall met when turning from there towards n
+      const angle = (a: Vec2) => (Math.atan2(dot2(a, n), -dot2(a, dir)) + 2 * Math.PI) % (2 * Math.PI);
+      const next = joined.reduce((a, b) => (angle(b.away) < angle(a.away) ? b : a));
+      const sin = dot2(next.away, n);
+      const cos = dot2(next.away, dir);
+      const h = next.wall.thickness / 2;
+      if (Math.abs(sin) < STRAIGHT) return { x: 0, wall: cos > 0 && h >= half - EPS ? next.wall : undefined };
+      // our face: half beside our centre line; the facing face of the next wall: h beside its own, on the side towards us
+      const q = sub2(next.end, p);
+      const x = (half * cos - h + dot2(q, dir) * sin - dot2(q, n) * cos) / sin;
+      if (Math.abs(x) > MAX_MITRE * Math.max(half, h)) return { x: 0 };
+      return { x, wall: next.wall };
+    };
+    const l = corner(1);
+    const r = corner(-1);
+    return { left: u + out * l.x, right: u + out * r.x, middle: joined.length === 1 ? u + (out * (l.x + r.x)) / 2 : u, behindLeft: l.wall, behindRight: r.wall };
   };
-  return [endInfo(wall.start), endInfo(wall.end)];
+  const ends: [WallEnd, WallEnd] = [cut(wall.start, -1), cut(wall.end, 1)];
+  // a wall shorter than its corners: no face runs backwards
+  for (const side of ['left', 'right'] as const) {
+    if (ends[0][side] > ends[1][side]) ends[0][side] = ends[1][side] = (ends[0][side] + ends[1][side]) / 2;
+  }
+  return ends;
 }
 
 /** Nominal wall height above its level floor (before roof clipping); Infinity for "roof". */

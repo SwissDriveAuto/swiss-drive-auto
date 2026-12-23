@@ -7,7 +7,7 @@
  */
 import { distToSegment, EPS, pointInPolygon, type Vec3 } from './geometry.ts';
 import { Mesh } from './mesh.ts';
-import { levelMap, nextLevel, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
+import { levelMap, nextLevel, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile, type WallEnd } from './model.ts';
 import { roofFaces, roofShape } from './roof.ts';
 import type { SceneNode } from './gltf.ts';
 import { finishOf, node, wallSpace } from './nodes.ts';
@@ -22,13 +22,13 @@ const TOP = Infinity;
 /** Builds the two sides and the edge faces (top, ends, reveals) of one wall. */
 export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readonly Opening[]): { left: Mesh; right: Mesh; edges: Mesh } {
   const f = wallFrame(wall);
-  const [startEnd, endEnd] = wallEnds(plan, wall);
-  const u0 = -startEnd.extend;
-  const u1 = f.length + endEnd.extend;
+  const [start, end] = wallEnds(plan, wall);
+  const u0 = Math.min(start.left, start.right, start.middle);
+  const u1 = Math.max(end.left, end.right, end.middle);
   const half = wall.thickness / 2;
   const ops = openings.map((o) => ({ a: o.offset - o.width / 2, b: o.offset + o.width / 2, sill: o.sill, head: o.sill + o.height }));
   const extra = ops.flatMap((o) => [o.a, o.b]);
-  const us = [...new Set([...wallTopProfile(plan, wall, level, half, u0, u1, extra), ...wallTopProfile(plan, wall, level, -half, u0, u1, extra)].map((s) => s.u))]
+  const us = [...new Set([start.left, start.right, start.middle, end.left, end.right, end.middle, ...[half, -half].flatMap((s) => wallTopProfile(plan, wall, level, s, u0, u1, extra).map((p) => p.u))])]
     .sort((a, b) => a - b)
     .filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-5);
   const topAt = (u: number, s: number) => wallTopAt(plan, wall, level, wallPoint(f, u, s));
@@ -37,11 +37,13 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
   const leftN: Vec3 = [f.left[0], 0, f.left[1]];
   const rightN: Vec3 = [-f.left[0], 0, -f.left[1]];
 
-  const face = (s: number, hint: Vec3): Mesh => {
+  const between = (from: number, to: number) => us.filter((u) => u > from - 1e-5 && u < to + 1e-5);
+  const face = (s: number, from: number, to: number, hint: Vec3): Mesh => {
     const m = new Mesh();
-    for (let i = 0; i + 1 < us.length; i++) {
-      const ua = us[i]!;
-      const ub = us[i + 1]!;
+    const own = between(from, to);
+    for (let i = 0; i + 1 < own.length; i++) {
+      const ua = own[i]!;
+      const ub = own[i + 1]!;
       const ta = topAt(ua, s);
       const tb = topAt(ub, s);
       const mid = (ua + ub) / 2;
@@ -66,14 +68,29 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
 
   const edges = new Mesh();
   const up: Vec3 = [0, 1, 0];
-  for (let i = 0; i + 1 < us.length; i++) {
-    const ua = us[i]!;
-    const ub = us[i + 1]!;
-    edges.quad(P(ua, half, topAt(ua, half)), P(ub, half, topAt(ub, half)), P(ub, -half, topAt(ub, -half)), P(ua, -half, topAt(ua, -half)), up);
+  const top = (u: number, s: number): Vec3 => P(u, s, topAt(u, s));
+  // The top: straight across where the wall has both sides, and a cap over each cut end.
+  const from = Math.max(start.left, start.right, start.middle);
+  const to = Math.min(end.left, end.right, end.middle);
+  if (from < to) {
+    const both = between(from, to);
+    for (let i = 0; i + 1 < both.length; i++) edges.quad(top(both[i]!, half), top(both[i + 1]!, half), top(both[i + 1]!, -half), top(both[i]!, -half), up);
+    edges.cap([...between(start.left, from).map((u) => top(u, half)), ...between(start.right, from).reverse().map((u) => top(u, -half)), top(start.middle, 0)]);
+    edges.cap([...between(to, end.left).map((u) => top(u, half)), top(end.middle, 0), ...between(to, end.right).reverse().map((u) => top(u, -half))]);
+  } else {
+    edges.cap([...between(start.left, end.left).map((u) => top(u, half)), top(end.middle, 0), ...between(start.right, end.right).reverse().map((u) => top(u, -half)), top(start.middle, 0)]);
   }
-  const endFace = (u: number, hint: Vec3) => edges.quad(P(u, half, 0), P(u, -half, 0), P(u, -half, topAt(u, -half)), P(u, half, topAt(u, half)), hint);
-  if (!startEnd.covered) endFace(u0, [-dir[0], 0, -dir[2]]);
-  if (!endEnd.covered) endFace(u1, dir);
+  // The ends, above the walls that hide them.
+  const endFace = (ua: number, sa: number, ub: number, sb: number, behind: Wall | undefined, hint: Vec3) => {
+    const hidden = (u: number, s: number) => (behind ? Math.min(topAt(u, s), wallTopAt(plan, behind, level, wallPoint(f, u, s))) : 0);
+    const [ha, hb] = [hidden(ua, sa), hidden(ub, sb)];
+    if (topAt(ua, sa) - ha < 1e-4 && topAt(ub, sb) - hb < 1e-4) return;
+    edges.quad(P(ua, sa, ha), P(ub, sb, hb), top(ub, sb), top(ua, sa), hint);
+  };
+  for (const [e, hint] of [[start, [-dir[0], 0, -dir[2]]], [end, dir]] as [WallEnd, Vec3][]) {
+    endFace(e.left, half, e.middle, 0, e.behindLeft, hint);
+    endFace(e.middle, 0, e.right, -half, e.behindRight, hint);
+  }
   for (const o of ops) {
     // Reveals follow each face's own top, so a head that runs into a sloped roof is clipped per face.
     const span = [o.a, o.b, ...us.filter((u) => u > o.a && u < o.b)];
@@ -87,7 +104,7 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
     if (o.sill > EPS) edges.quad(P(o.a, half, o.sill), P(o.b, half, o.sill), P(o.b, -half, o.sill), P(o.a, -half, o.sill), up);
     if (o.head < Math.max(topL, topR) - EPS) edges.quad(P(o.a, half, hL), P(o.b, half, hL), P(o.b, -half, hR), P(o.a, -half, hR), [0, -1, 0]);
   }
-  return { left: face(half, leftN), right: face(-half, rightN), edges };
+  return { left: face(half, start.left, end.left, leftN), right: face(-half, start.right, end.right, rightN), edges };
 }
 
 // ---------------------------------------------------------------- slabs, ceilings
