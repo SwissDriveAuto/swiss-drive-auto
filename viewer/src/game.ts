@@ -526,7 +526,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
-    useBikeLook(o);
+    useVehicleLooks(o);
     if (driving) useVehicleOptions(driving, o);
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound };
@@ -693,11 +693,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
-  /** The motorbike's look, on the player's bike and on the ghost. */
-  function useBikeLook(o: Options): void {
+  /** The motorbike's look and the rear lights, on the player's vehicle and on the ghost. */
+  function useVehicleLooks(o: Options): void {
     const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
     if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
     races?.scene.ghost.setBikeLook(look);
+    if (driving) driving.night = o.night;
+    if (races) races.scene.ghost.night = o.night;
   }
 
   /** The chosen vehicle (switching mid-race restarts the race with the other one). */
@@ -1364,7 +1366,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
-    useBikeLook(effectiveOptions(settings, urlSettings));
+    useVehicleLooks(effectiveOptions(settings, urlSettings));
     // the finished box goes with the run (aborted, left the car, a new run)
     r.subscribe(() => !r.racing && showFinished(undefined));
     const testDrive = (sel?: Selection) => {
@@ -1827,7 +1829,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     driving = d;
     usePhysics(effectiveOptions(settings, urlSettings));
-    useBikeLook(effectiveOptions(settings, urlSettings));
+    useVehicleLooks(effectiveOptions(settings, urlSettings));
     useVehicleOptions(d, effectiveOptions(settings, urlSettings));
     const msg = d.enter(walker, desktop.yaw);
     if (msg) {

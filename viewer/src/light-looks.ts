@@ -79,6 +79,11 @@ export interface Night {
   stars: number;
   /** The headlights' colour, × their pattern (headlights.ts). */
   headlights: Triple;
+  /** The rear lights' colour, × their pattern. */
+  tail: Triple;
+  /** The street lamps' colour, × their pattern (lamp-light.ts), and that of the windows (town-lights.ts, facade-material.ts). */
+  street: Triple;
+  windows: Triple;
   /** The rooms' lamps, while the camera is inside the house. */
   rooms: Triple;
   /** The tunnels' lamps, on the road and on the vehicle in one. */
@@ -168,7 +173,7 @@ const NIGHT = {
   mirror: [0.012, 0.018, 0.034],
   /** The moon stands on the sun's bearing, so its shadows fall where those in the aerial imagery lie, but low enough to be seen while driving. */
   elevation: 27,
-  lights: { unlit: [0.085, 0.1, 0.13], headlights: [1, 0.94, 0.82], rooms: [0.62, 0.5, 0.36], tunnels: [0.52, 0.49, 0.42], marks: [0.7, 0.7, 0.7] },
+  lights: { unlit: [0.085, 0.1, 0.13], headlights: [1, 0.94, 0.82], tail: [0.5, 0.022, 0.014], street: [1.25, 0.8, 0.4], windows: [1, 0.68, 0.36], rooms: [0.62, 0.5, 0.36], tunnels: [0.52, 0.49, 0.42], marks: [0.7, 0.7, 0.7] },
 } as const;
 
 const times = (a: Triple, b: Triple): Triple => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];

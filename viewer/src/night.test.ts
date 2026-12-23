@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BufferGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { headlightReach, Headlights, headlightUniforms, lightAtNight, type HeadlightPose } from './headlights.ts';
+import { headlightReach, Headlights, lightAtNight, nightUniforms, type HeadlightPose } from './headlights.ts';
 import { Graphics } from './lighting.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { disposeObject, WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -96,7 +96,7 @@ describe('headlights', () => {
   });
 
   it('are added to every kind of lit material after its other patches', () => {
-    const uniforms = { ...headlightUniforms(), vtUnlit: { value: new Vector3(1, 1, 1) } };
+    const uniforms = nightUniforms();
     for (const [make, lib] of [
       [() => new MeshLambertMaterial(), ShaderLib.lambert],
       [() => new MeshPhongMaterial(), ShaderLib.phong],
@@ -113,7 +113,7 @@ describe('headlights', () => {
       assert.equal(shader.uniforms.vtHeadReach, uniforms.vtHeadReach);
       assert.equal(shader.uniforms.vtLamps, lamps.light);
       assert.equal(shader.uniforms.vtLampsBeam, lamps.beam);
-      assert.ok(shader.fragmentShader.includes('directDiffuse += diffuseColor.rgb * vtHeadlights('));
+      assert.ok(shader.fragmentShader.includes('directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace) + vtStreetLit(vtFrom, vtFace))'));
       assert.ok(shader.fragmentShader.includes('indirectDiffuse += diffuseColor.rgb * vtLamps'));
       const plain = make();
       lightAtNight(plain, uniforms);

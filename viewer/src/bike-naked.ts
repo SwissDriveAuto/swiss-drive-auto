@@ -112,7 +112,7 @@ function hugger(half: number, from: number, to: number): BufferGeometry {
 }
 
 function buildBike(b: BikeBuild): void {
-  const { parts: p, phong, lambert, glow, sprung: S, steer, slide, swingarm, front, rear } = b;
+  const { parts: p, phong, lambert, glow, tail, sprung: S, steer, slide, swingarm, front, rear } = b;
   const paint = phong(RED, 70, 0x8a8a8a);
   mirrorSky(paint, 0.05, 0.75);
   const frame = phong(FRAME, 40, 0x555555);
@@ -123,7 +123,7 @@ function buildBike(b: BikeBuild): void {
   const steel = phong(STEEL, 100, 0xffffff);
   const seat = lambert(SEAT);
   const lamp = glow(0xfff6d8);
-  const tailLamp = glow(0xc01414);
+  const tailLamp = tail(0xc01414);
   const amber = lambert(0xe07a10);
 
   // ---------------------------------------------------------------- wheels: cast, five double spokes

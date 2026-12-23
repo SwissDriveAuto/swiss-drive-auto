@@ -295,6 +295,12 @@ export class GhostCar {
     this.bike.root.visible = false;
   }
 
+  /** Switches its rear lights on for the night. */
+  set night(on: boolean) {
+    this.model.tail.set({ night: on });
+    this.bike.tail.set({ night: on });
+  }
+
   show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {
     const root = this.model.root;
     root.visible = !!p && vehicle === 'car';
