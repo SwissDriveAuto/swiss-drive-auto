@@ -4,7 +4,7 @@ import type { Rect } from '../lib/geometry.ts';
 import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
-import { dugGround, limitGrades, MAX_GRADE } from './grades.ts';
+import { dugGround, landEnds, limitGrades, MAX_GRADE } from './grades.ts';
 import { keyOf } from './joins.ts';
 
 type Point = [number, number, number];
@@ -220,4 +220,28 @@ test('the ground is dug down to a lowered road, with a slope beside it', () => {
   assert.equal(dug(0, 0), 96);
   assert.ok(dug(9, 0) > 96 && dug(9, 0) < 100);
   assert.deepEqual([dug(16, 0), dug(40, 0), dug(200, 0), dug(0, 80)], [100, 100, 100, 100]);
+});
+
+test('a road does not end in the air: a ramp comes to the ground, a bridge to nowhere is left out', () => {
+  const ground: Ground = () => 100;
+  const ramp = { ramp: true };
+  // a bridge on ramps, with a side road from the ramp that ends 4 m up, and two decks in a row that lead nowhere
+  const rows = [
+    row([-60, 0, 100, -20, 0, 105.5], BRIDGE, ramp), row([-20, 0, 105.5, 20, 0, 105.5], BRIDGE), row([20, 0, 105.5, 60, 0, 104], BRIDGE, ramp),
+    row([60, 0, 104, 60, 60, 104], BRIDGE, ramp), row([60, 0, 104, 160, 0, 100], BRIDGE, ramp),
+    row([20, 0, 105.5, 20, 30, 106], BRIDGE), row([20, 30, 106, 20, 60, 107], BRIDGE), row([-300, 0, 100, -60, 0, 100]),
+    row([-20, 0, 105.5, -20, 20, 105.5], { kunstbaute: 'Steg', objektart: '2m Weg' }),
+  ];
+  const out = landEnds(rows, ground);
+  assert.deepEqual(out.map((r) => rows.findIndex((o) => o.line === r.line)), [0, 1, 2, 3, 4, 7, 8]);
+  assert.deepEqual([out[3]!.values.kunstbaute, out[3]!.ramp], ['Keine', undefined]);
+  for (const i of [0, 1, 2, 4, 5, 6]) assert.ok(rows.includes(out[i]!));
+  // where a road of the country goes on, nothing changes
+  assert.equal(landEnds(rows, ground, (k) => k === keyOf(20, 60)).length, 9);
+  // the map build has the side road up on the ramp at one end and on the ground at the other
+  const long = landEnds([row([20, 0, 105.5, 20, 200, 104], BRIDGE, ramp)], ground, (k) => k === keyOf(20, 0))[0]!;
+  const lines = [rows[1]!, long].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), points: r.line! }));
+  const side = buildRoadNetwork(lines, { minE: -400, minN: -400, maxE: 400, maxN: 400 }, { heightAt: ground }).lines.find((l) => !l.carried)!;
+  assert.ok(Math.abs(profileAt(side.profile, 0).h - 105.5) < 0.1);
+  assert.ok(Math.abs(profileAt(side.profile, side.length).h - 100) < 0.1);
 });
