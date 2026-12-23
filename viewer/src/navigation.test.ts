@@ -32,11 +32,13 @@ const grown = buildGraph([line([[0, 0], [100, 0]]), line([[100, 0], [1000, 0]])]
 const places = { format: PLACES_FORMAT, version: 1, places: [] };
 const map = { graph: 'nav/graph.json', places: 'nav/places.json' } as MapManifest;
 
+const NO_CREDITS = { lines: [], terms: [] };
+
 function host(source: TileSource): NavigationHost {
   return {
     map,
     source,
-    attribution: '',
+    credits: NO_CREDITS,
     extent: { minX: -8000, maxX: 8000, minZ: -8000, maxZ: 8000 },
     parent: new Element() as unknown as HTMLElement,
     scene: new Object3D(),
@@ -76,14 +78,14 @@ test('a failed read of the road graph is tried again when the world grows; a gro
   assert.equal(nav.roads, undefined, 'the first read failed');
   fail = false;
   // the world grows: read again, though the last read failed
-  nav.setWorld(map);
+  nav.setWorld(map, NO_CREDITS);
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(nav.roads, 'read again when the world grew');
   nav.setDestination(1000, 0, 'X');
   const before = routeLength(nav)!;
   assert.ok(before > 0 && before < 200, `the route ends at the old last road: ${before}`);
   graph = grown;
-  nav.setWorld(map);
+  nav.setWorld(map, NO_CREDITS);
   await nav.load();
   assert.ok(routeLength(nav)! > 900, `planned again on the grown roads: ${routeLength(nav)}`);
 });

@@ -15,6 +15,7 @@ import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
+import type { HeadlightPose } from './headlights.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
@@ -68,7 +69,7 @@ export class Driving {
   /** Called after every physics step of either vehicle (a race's gates and ramps). */
   onStep: ((dt: number) => void) | undefined;
   /** A vehicle has been got into (it stays parked where it was left). */
-  private placed = false;
+  placed = false;
   active = false;
   view: CameraView = 'chase';
   /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
@@ -139,6 +140,13 @@ export class Driving {
     this.bikeModel = this.bikeModel.replaceBy(look);
     this.showModels();
     return true;
+  }
+
+  /** The vehicle in use as its headlights need it (left standing, it keeps the speed it had: the light is that of a parked one). */
+  headlights(): HeadlightPose {
+    const v = this.vehicle;
+    const { x, y, z } = v.position;
+    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: this.active ? v.speed : 0 };
   }
 
   private showModels(): void {

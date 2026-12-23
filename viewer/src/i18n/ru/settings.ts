@@ -132,6 +132,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'в игровом виде на земле лежит снег; аэрофотоснимки остаются без снега, а вождение не меняется',
   'settings.option.snowing.label': 'Снегопад',
   'settings.option.snowing.note': 'серое небо и падающий снег вместо солнца; вождение не меняется',
+  'settings.option.night.label': 'Ночь',
+  'settings.option.night.note': 'луна и звёзды вместо солнца, фары включены; вождение не меняется',
   'settings.option.treeSeason.label': 'Время года для деревьев',
   'settings.option.treeSeason.note': 'листва лиственных деревьев в игровом виде: автоматически показываются голые деревья, если включено «{xmas}», иначе летние; хвойные остаются зелёными, вождение не меняется',
   'settings.option.treeSeason.choice.auto': 'Автоматически',

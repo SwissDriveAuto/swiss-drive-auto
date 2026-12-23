@@ -10,8 +10,8 @@
  */
 import { STRUCTURE_REACH } from '../map/road-heights.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { offsetLine } from '../map/world/ground.ts';
-import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
+import { carriagewayShifts, shiftPoints, type CarriagewayShift } from '../map/road-shift.ts';
+import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { strips, type LocalMap, type Row, type Tables } from './features.ts';
 import type { Tags } from './pbf.ts';
 
@@ -271,40 +271,33 @@ export function pavements(roads: readonly Row[], built: (e: number, n: number) =
   return out;
 }
 
-/**
- * swissTLM3D draws a motorway carriageway beside its line and the build moves
- * it back (`axisOffset`); OpenStreetMap's line is the carriageway's middle,
- * so it is moved this far to its right first (negative: to its left).
- */
-const CARRIAGEWAY_SHIFT = -5;
-
-const isCarriageway = (s: Segment): boolean => s.cls.objektart === 'Autobahn' && isOneWay(s.tags);
+const isCarriageway = (s: Segment): boolean => s.cls.objektart === 'Autobahn' && isOneWay(s.tags) && !isRoundabout(s.tags);
+/** How far to the right of its line the build draws a motorway's carriageway, m. */
+const CARRIAGEWAY_OFFSET = (classifyRoad({ objektart: 'Autobahn', belagsart: 'Hart', kunstbaute: null, richtungsgetrennt: 'Wahr' }) as RoadLine).axisOffset;
 
 /**
- * Where each node at the end of a carriageway moves: by the mean of the
- * carriageways' normals there, so the lines that meet at the node (the next
- * carriageway, an exit) keep meeting, and the road graph stays joined.
+ * swissTLM3D draws a motorway's line on the inner edge of its carriageway and
+ * the build moves it to the middle (road-shift.ts); OpenStreetMap's line is
+ * the middle, so it is moved to the inner edge first, by exactly what the
+ * build moves it back: where a slip road goes on, not at all.
  */
-function carriagewayEnds(segs: readonly Segment[]): Map<number, P> {
-  const sums = new Map<number, [number, number]>();
-  for (const s of segs) {
-    if (!isCarriageway(s)) continue;
-    const n = s.pts.length;
-    for (const [node, a, b] of [
-      [s.first, s.pts[0]!, s.pts[1]!],
-      [s.last, s.pts[n - 2]!, s.pts[n - 1]!],
-    ] as const) {
-      const l = distance(a, b) || 1;
-      const sum = sums.get(node) ?? [0, 0];
-      // right of the direction of travel, as offsetLine
-      sums.set(node, [sum[0] + (b[1] - a[1]) / l, sum[1] - (b[0] - a[0]) / l]);
-    }
-  }
+function carriagewayShiftsOf(segs: readonly Segment[]): (CarriagewayShift | undefined)[] {
+  // nodes by their place, as in the build
+  return carriagewayShifts(segs.map((s) => ({ points: s.pts.flatMap(([e, n]) => [e, n, 0]), axisOffset: isCarriageway(s) ? CARRIAGEWAY_OFFSET : 0 })));
+}
+
+/** Where each node at the end of a carriageway moves with it, so the lines that meet there (an exit) keep meeting and the road graph stays joined. */
+function carriagewayEnds(segs: readonly Segment[], shifts: readonly (CarriagewayShift | undefined)[]): Map<number, P> {
   const out = new Map<number, P>();
-  for (const [node, [e, n]] of sums) {
-    const l = Math.hypot(e, n);
-    if (l > 1e-6) out.set(node, [(e / l) * CARRIAGEWAY_SHIFT, (n / l) * CARRIAGEWAY_SHIFT]);
-  }
+  segs.forEach((s, i) => {
+    const shift = shifts[i];
+    if (!shift) return;
+    const line = shiftPoints(s.pts.flatMap(([e, n]) => [e, n, 0]), shift, -1);
+    const last = s.pts.length - 1;
+    // where several meet, one that goes on in another decides
+    if (!out.has(s.first) || shift.normals[0]) out.set(s.first, [line[0]! - s.pts[0]![0], line[1]! - s.pts[0]![1]]);
+    if (!out.has(s.last) || shift.normals[1]) out.set(s.last, [line[line.length - 3]! - s.pts[last]![0], line[line.length - 2]! - s.pts[last]![1]]);
+  });
   return out;
 }
 
@@ -319,13 +312,14 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
   // nodes, which may lie far apart (the value that spreads is the length left; a footpath's falls faster, so it is enough for both)
   const structures = segs.filter((s) => s.bridge || s.tunnel || (up.get(s.first) ?? 0) > CARRY_FROM || (up.get(s.last) ?? 0) > CARRY_FROM);
   const near = spread(segs, new Map(structures.flatMap((s) => [s.first, s.last].map((n) => [n, STRUCTURE_REACH * GRADE.foot] as const))));
-  const shifted = carriagewayEnds(segs);
+  const shifts = carriagewayShiftsOf(segs);
+  const shifted = carriagewayEnds(segs, shifts);
 
   const tables: Tables = { tlm_strassen_strasse: [], tlm_strassen_strassenname: [], tlm_strassen_strassenname_strasse: [], tlm_strassen_strassenroute: [], tlm_strassen_strassenroute_strasse: [] };
   const stats: RoadStats = { segments: segs.length, bridges: segs.filter((s) => s.bridge).length, raised: 0, tunnels: segs.filter((s) => s.tunnel).length };
   const streets = new Map<string, string>();
   const routes = new Map<string, string>();
-  for (const s of segs) {
+  for (const [index, s] of segs.entries()) {
     const t = s.tags;
     const offset = (n: number): number => (up.get(n) ?? 0) - (down.get(n) ?? 0);
     const [o0, o1] = [offset(s.first), offset(s.last)];
@@ -355,11 +349,9 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
     }
     const last = s.pts.length - 1;
     add(last, 0, along);
-    if (isCarriageway(s)) {
-      line = offsetLine(line, CARRIAGEWAY_SHIFT);
-      [line[0], line[1]] = moved(0);
-      [line[line.length - 3], line[line.length - 2]] = moved(last);
-    }
+    const shift = shifts[index];
+    // (carriageways of one way of travel share their place at a node already; the other way's may share the node, and moves to its own side)
+    if (shift) line = shiftPoints(line, shift, -1);
     const closed = s.cls.foot || t.access === 'no' || t.motor_vehicle === 'no' || t.vehicle === 'no';
     const natural = t.surface ? UNPAVED.has(t.surface) : t.highway === 'track' || t.highway === 'path' || t.highway === 'bridleway';
     tables.tlm_strassen_strasse!.push({

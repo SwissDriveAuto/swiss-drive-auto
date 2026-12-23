@@ -60,8 +60,10 @@ export interface RaceSceneHost {
   groundAt(x: number, z: number): number | undefined;
   /** Ramps are added here as collision parts (the walker and the car). */
   world: CompositeWorld;
-  /** Lets meshes cast and receive the sun's shadows. */
+  /** Lets meshes cast and receive the sun's shadows; they stay bright at night. */
   adopt(root: Object3D): void;
+  /** Keeps lit meshes bright at night, without shadows. */
+  keepBright(root: Object3D): void;
 }
 
 const ARCH_TUBE = 0.28;
@@ -268,14 +270,19 @@ export class GhostCar {
   readonly model = new CarModel();
   /** Replaced by `setBikeLook`. */
   bike = new BikeModel();
+  private readonly keepBright: (root: Object3D) => void;
 
-  constructor() {
+  /** `keepBright`: lets a new model stay visible at night. */
+  constructor(keepBright: (root: Object3D) => void = () => {}) {
+    this.keepBright = keepBright;
     this.model.root.name = 'ghost-car';
     this.model.root.visible = false;
     this.bike.root.name = 'ghost-bike';
     this.bike.root.visible = false;
-    makeGhostly(this.model.root);
-    makeGhostly(this.bike.root);
+    for (const root of [this.model.root, this.bike.root]) {
+      makeGhostly(root);
+      keepBright(root);
+    }
   }
 
   /** The motorbike's look: the player's own choice. */
@@ -283,6 +290,7 @@ export class GhostCar {
     if (look === this.bike.look) return;
     this.bike = this.bike.replaceBy(look);
     makeGhostly(this.bike.root);
+    this.keepBright(this.bike.root);
     // not posed yet: shown by the next `show`
     this.bike.root.visible = false;
   }
@@ -300,7 +308,7 @@ export class GhostCar {
 
 export class RaceScene {
   readonly root = new Group();
-  readonly ghost = new GhostCar();
+  readonly ghost: GhostCar;
   private readonly host: RaceSceneHost;
   private readonly gateRoot = new Group();
   private readonly markerRoot = new Group();
@@ -324,6 +332,7 @@ export class RaceScene {
 
   constructor(host: RaceSceneHost) {
     this.host = host;
+    this.ghost = new GhostCar(host.keepBright);
     this.root.name = 'races';
     this.gateRoot.name = 'race-gates';
     this.markerRoot.name = 'race-start-markers';

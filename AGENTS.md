@@ -35,6 +35,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
+| `tools/survey/` | yes | Cadastral survey: downloads the canton files and cuts them into one file per block (commands of `tools/blocks/`). See `tools/blocks/README.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
 | `tools/storage/` | yes | Object storage adapter (S3-compatible and local folder) and its live check. See `tools/storage/README.md`. |

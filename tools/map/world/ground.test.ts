@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { gpkgPolygon } from '../test-helpers.ts';
-import { ClassRaster, clearanceField, groundTile, nudgeTree, offsetLine, widenRect, type ClearLine } from './ground.ts';
+import { gpkgPolygon, writeRoadsGpkg } from '../test-helpers.ts';
+import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 
 const E = 2600000;
@@ -51,8 +51,6 @@ describe('ground raster', () => {
   it('widens building rectangles and moves lines to their right', () => {
     const w = widenRect([0, 0, 10, 0, 10, 5, 0, 5], 2);
     assert.deepEqual(w.map((v) => Math.round(v * 1000) / 1000), [-2, -2, 12, -2, 12, 7, -2, 7]);
-    // heading north: the right is east
-    assert.deepEqual(offsetLine([0, 0, 1, 0, 10, 1], 3), [3, 0, 1, 3, 10, 1]);
   });
 
   it('round-trips a ground file with its clearance plane, and reads files without one', () => {
@@ -159,5 +157,26 @@ describe('ground tile from swissTLM3D', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
-});
 
+  it('paints a carriageway where the roads draw it: beside its line, back on it before a road beyond the tile', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      const motorway = (e0: number, e1: number, n: number) => ({ objektart: 'Autobahn', richtungsgetrennt: 'Wahr', points: [[E + e0, N + n, 500], [E + e1, N + n, 500]] as [number, number, number][] });
+      // two motorways east along their inner edges: one goes on, the other becomes a ramp 60 m east of the tile
+      writeRoadsGpkg(file, [motorway(-400, 160, 80), motorway(160, 500, 80), motorway(-400, 160, 40), { ...motorway(160, 500, 40), objektart: 'Ausfahrt' }]);
+      const { tile } = groundTile(rect, 100, { gpkg: file, buildings: [], trees: false });
+      const asphalt = (e: number) => (n: number) => groundShare(tile, 'asphalt', e, 99 - n) > 0.5;
+      const middle = (at: (n: number) => boolean, from: number, to: number) => {
+        const on = Array.from({ length: to - from }, (_, k) => from + k).filter(at);
+        assert.ok(on.length >= 11 && on.length <= 12, `its width: ${on.length}`);
+        return (on[0]! + on[on.length - 1]! + 1) / 2;
+      };
+      for (const e of [2, 97]) assert.equal(middle(asphalt(e), 60, 100), 75, 'five metres south of its line');
+      assert.equal(middle(asphalt(2), 10, 60), 35, 'far from the ramp');
+      assert.ok(middle(asphalt(97), 10, 60) > 36.5, 'on its way back to the line');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

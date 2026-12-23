@@ -6,7 +6,8 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { testZip } from '../../swisstopo-download/mock-api.ts';
 import { convertDhm25, CORRECTION_FADE, correctionWeight, dhmSample, distanceField, loadDhm25, polygonCells, readDhm25 } from './national.ts';
-import { roadCells } from './national-roads.ts';
+import { roadCells, rowsAtEnds } from './national-roads.ts';
+import { writeGeoPackage } from '../../osm-import/package.ts';
 import { gpkgLine } from '../test-helpers.ts';
 
 describe('national base', () => {
@@ -67,5 +68,12 @@ describe('national base', () => {
     ]);
     const cells = roadCells([{ geom }], 40).sort();
     assert.deepEqual(cells, ['2600,1200', '2601,1200', '2602,1200']);
+  });
+
+  it('finds the roads at the ends of a carriageway, whatever their class', () => {
+    const file = path.join(dir, 'roads.gpkg');
+    const road = (uuid: string, line: number[]) => ({ values: { uuid, objektart: '4m Strasse' }, line });
+    writeGeoPackage(file, { tlm_strassen_strasse: [road('at', [2600103, 1200000, 0, 2600200, 1200000, 0]), road('beside', [2600050, 1200020, 0, 2600050, 1200400, 0])] });
+    assert.deepEqual(rowsAtEnds(file, [[2600000, 1200000, 0, 2600100, 1200000, 0]], 5).map((r) => r.uuid), ['at']);
   });
 });

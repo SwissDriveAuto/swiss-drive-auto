@@ -17,11 +17,12 @@
  *   collars is the ground; the walls, the arch and the head walls stop the
  *   walker, the car and the chase camera.
  */
-import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
+import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
 import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
+import type { NightUniforms } from './headlights.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -118,7 +119,7 @@ interface Mouths {
 export class Tunnels {
   readonly root = new Group();
   private readonly network: RoadNetwork;
-  private readonly material = tunnelMaterial();
+  private readonly material: MeshBasicMaterial;
   private portals: TunnelPortal[] = [];
   /** Portal indices per CELL m cell of their position. */
   private readonly grid = new Map<string, number[]>();
@@ -132,8 +133,12 @@ export class Tunnels {
 
   private readonly terrainAt: (x: number, z: number) => number | undefined;
 
-  /** `terrainAt` is the height of the terrain: it tells who is on the ground over a low tunnel from who is in it. */
-  constructor(network: RoadNetwork, terrainAt: (x: number, z: number) => number | undefined = () => undefined) {
+  /**
+   * `terrainAt` is the height of the terrain: it tells who is on the ground over a low tunnel from who is in it.
+   * `night`: the night's light and the headlights (lighting.ts); without them it is day.
+   */
+  constructor(network: RoadNetwork, terrainAt: (x: number, z: number) => number | undefined = () => undefined, night?: NightUniforms) {
+    this.material = tunnelMaterial(night);
     this.network = network;
     this.terrainAt = terrainAt;
     this.root.name = 'tunnels';

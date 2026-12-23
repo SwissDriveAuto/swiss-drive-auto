@@ -145,7 +145,7 @@ test('sanitized manifest: current format id, no excluded layers, flags cleared, 
 
 test('every top-level field of a world manifest is classified', () => {
   // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
-  const fields = Object.keys(manifestOf(0)).concat('buildingsFar').sort();
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'survey').sort();
   assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
 });
 
@@ -412,6 +412,35 @@ test('the slash in the WorldCover credit is no local path, in the attribution on
   assert.equal(sanitizeManifest({ ...raw, attribution: MIXED_CREDITS }, ['terrain']).manifest.attribution, MIXED_CREDITS);
   for (const bad of ['/ Map Work/build', 'one / two', WORLDCOVER_CREDIT]) assert.throws(() => sanitizeManifest({ ...raw, generator: bad }, ['terrain']), /local path/, bad);
   assert.throws(() => sanitizeManifest({ ...raw, attribution: `${MIXED_CREDITS}; / Map Work/build` }, ['terrain']), /local path/);
+});
+
+// ------------------------------------------------------------------ cadastral survey
+
+test('cadastral survey: the credits with the full date and the terms of each canton; layers not published do not count', async () => {
+  const { mapDir } = setup();
+  editManifest(mapDir, (m) => (m.survey = { roads: [{ canton: 'GE', date: '2026-01-02' }], ground: [{ canton: 'ZH', date: '2026-01-05' }, { canton: 'TI', date: '2026-01-04' }], address: [{ canton: 'UR', date: '2026-01-03' }] }));
+  const plan = await planBlock(mapDir, BLOCK);
+  const { credits } = plan.index;
+  assert.deepEqual(credits.datasets.slice(2), [['GE', '02'], ['TI', '04'], ['ZH', '05']].map(([c, d]) => ({ dataset: `Cadastral survey ${c}`, collection: `ch.geodienste.av.${c}`, dates: [`2026-01-${d}`] })));
+  assert.match(credits.attribution, /Source : Portail des données SITG \(État de Genève\), extrait en date du 2026-01-02, données modifiées/);
+  assert.match(credits.attribution, /Fonte: Amministrazione cantonale - Canton Ticino \(.*2026-01-04/);
+  assert.match(credits.attribution, /Amtliche Vermessung, Kanton Zürich \(2026-01-05/);
+  for (const site of ['sitg.ge.ch', 'www4.ti.ch', 'geo.zh.ch']) assert.equal(credits.terms.filter((t) => t.includes(site)).length, 1, site);
+  assert.match(plan.manifestDiff.changed.join(), /survey: .*attribution/);
+  const m = JSON.parse(new TextDecoder().decode(plan.manifestBytes)) as WorldManifest;
+  assert.deepEqual(Object.keys(m.survey!), ['roads', 'ground']);
+  // without the ground layer only the widths of the roads are left, also when the roads themselves are not published
+  assert.deepEqual((await planBlock(mapDir, BLOCK, ['terrain'])).index.credits.datasets.map((d) => d.dataset).filter((d) => d.startsWith('Cad')), ['Cadastral survey GE']);
+});
+
+test('cadastral survey: a canton without read terms stops the publish; a malformed record is refused', async () => {
+  const { mapDir, store } = setup();
+  editManifest(mapDir, (m) => (m.survey = { roads: [{ canton: 'SG', date: '2026-01-02' }] }));
+  await assert.rejects(publishBlocks({ mapDir, blocks: [BLOCK], store, dryRun: true }), /no terms of use known for the source\(s\) Cadastral survey SG/);
+  for (const survey of [{ roads: [{ canton: 'TI', date: '2026' }] }, { roads: [{ canton: 'TI', date: '2026-01-02', file: 'x' }] }, { roads: 'TI' }, []] as unknown[]) {
+    editManifest(mapDir, (m) => (m.survey = survey as WorldManifest['survey']));
+    await assert.rejects(planBlock(mapDir, BLOCK), /"survey" is not a list/);
+  }
 });
 
 // ------------------------------------------------------------------ place overview

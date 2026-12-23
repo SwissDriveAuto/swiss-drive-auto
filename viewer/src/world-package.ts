@@ -45,6 +45,7 @@
  * downloaded area later; this version has no such source.
  */
 import {
+  BackSide,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -487,7 +488,6 @@ export class WorldStreamer implements Scenery {
   readonly origin: { e0: number; n0: number };
   readonly extent: Extent;
   lowest: number;
-  attribution: string;
   private readonly hiddenIds = new Set<string>();
   readonly hasBuildingColours = true;
   readonly hasFacades = true;
@@ -601,12 +601,16 @@ export class WorldStreamer implements Scenery {
     this.roadMats = createRoadMaterials(opts.renderer.capabilities.getMaxAnisotropy());
     // (bound to the shared amount here: with the facades shown, no tile brings this material to `Graphics`)
     opts.graphics.snowOn(this.roofMat, { rims: true });
+    // (and to the edge fade and the night's lights, as `adoptBuildings` does for what a tile shows)
+    for (const m of [this.wallMat, this.roofMat]) {
+      opts.graphics.fadeAtEdge(m);
+      m.shadowSide = BackSide;
+    }
     this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
     const m = this.manifest;
     this.origin = m.origin;
     this.extent = { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ };
     this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
-    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
@@ -658,7 +662,7 @@ export class WorldStreamer implements Scenery {
       }),
     });
     if (m.tunnels?.files.length || opts.source.watch) {
-      const tunnels = new Tunnels(this.network, this.terrainHeightAt);
+      const tunnels = new Tunnels(this.network, this.terrainHeightAt, this.opts.graphics.night);
       this.tunnels = tunnels;
       this.root.add(tunnels.root);
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
@@ -704,7 +708,6 @@ export class WorldStreamer implements Scenery {
     // in place: the driving keeps a reference to the extent as its bounds
     Object.assign(this.extent, { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ });
     this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
-    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
@@ -1714,8 +1717,8 @@ export class WorldStreamer implements Scenery {
     this.items.delete(up.key);
     const old = this.items.get(`terrain:${up.id}`);
     if (!old?.object) {
-      disposeObject(up.object!);
       this.opts.graphics.release(up.object!);
+      disposeObject(up.object!);
       return;
     }
     const visible = old.object.visible;
@@ -1899,6 +1902,7 @@ export class WorldStreamer implements Scenery {
       if (!it.bridge && data?.slabs.length) {
         const mesh = bridgeMesh(data, detail);
         this.opts.graphics.snowOn(mesh.material, { rims: true });
+        this.opts.graphics.lightAtNight(mesh.material);
         it.object.add(mesh);
         it.bridge = { data, detail, mesh };
       }

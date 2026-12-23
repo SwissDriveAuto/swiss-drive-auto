@@ -24,6 +24,7 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import { prepareInterior } from './interior.ts';
+import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
@@ -58,6 +59,7 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
+import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
@@ -324,7 +326,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
-  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny');
+  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -513,7 +515,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     graphics.setShadows(o.shadows);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny');
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
     if (o.resolution !== resolution) {
       resolution = o.resolution;
       // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
@@ -694,7 +696,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The motorbike's look, on the player's bike and on the ghost. */
   function useBikeLook(o: Options): void {
     const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
-    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root);
+    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
     races?.scene.ghost.setBikeLook(look);
   }
 
@@ -777,7 +779,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ground.name = 'ground';
       roots.push(ground);
     }
-    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground' });
+    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground', ...(r.name === 'ground' ? {} : { lamps: 'rooms' }) });
     scene.add(...roots);
     // The house is static: compute matrices once.
     for (const root of roots) {
@@ -801,7 +803,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
-        graphics.adopt(model);
+        graphics.adopt(model, { lamps: 'rooms' });
         const { bounds, collider: furniture } = interior;
         if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
       } catch (error) {
@@ -823,24 +825,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
-  /** The attribution line's text (without the terms links). */
-  let attributionText = '';
-
-  /** The data's credits on screen: the package's attribution and sources, the source's own credits if it has others, and its terms pages as links. */
-  function showCredits(w: WorldStreamer): void {
-    const credits = options.source?.credits;
-    attributionText = credits?.attribution && !w.attribution.includes(credits.attribution) ? `${credits.attribution} · ${w.attribution}` : w.attribution;
-    attributionEl.textContent = attributionText;
-    for (const url of credits?.terms ?? []) {
-      if (!/^https?:\/\//.test(url)) continue;
-      const a = document.createElement('a');
-      a.href = url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = t('game.credits.terms');
-      attributionEl.append(' · ', a);
-    }
-    attributionEl.hidden = false;
+  /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
+  function showCredits(w: WorldStreamer): MapCredits {
+    const credits = mapCredits(w.manifest, options.source?.credits);
+    attributionEl.replaceChildren(...creditElements(credits));
+    // with a map the credits are on the map (M), not over the 3D view
+    attributionEl.hidden = !!w.manifest.map;
+    return credits;
   }
 
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
@@ -898,6 +889,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
       graphics.setArea(size, e, worldArea.atmosphere);
       worldEdge = new WorldEdge();
+      graphics.dimAtNight(worldEdge.material);
       worldEdge.update(w);
       scene.add(worldEdge.root);
       camera.far = 60000;
@@ -957,8 +949,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       nav = makeNavigation(worldPkg);
       minimap.border = new BorderLine(worldPkg.source);
       minimap.border.add(worldPkg.manifest.map?.border);
-      // with a map the credits are on the map (M), not over the 3D view
-      attributionEl.hidden = !!worldPkg.manifest.map;
     }
     // the country's outline and places are in LV95: a world with its own frame lies elsewhere
     const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
@@ -1038,9 +1028,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const layer = addressLayer(w);
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    nav?.setWorld(w.manifest.map);
+    const credits = showCredits(w);
+    nav?.setWorld(w.manifest.map, credits);
     minimap.border?.add(w.manifest.map?.border);
-    attributionEl.hidden = !!w.manifest.map;
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
 
@@ -1118,15 +1108,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
-    // (open data in LV95 has no projection of its own; its datasets say so; blocks across the border hold both)
-    const open = v.manifest.sources.filter((s) => s.collection === 'open-data').length;
     return new Navigation({
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      attribution: attributionText,
-      ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
-      ...(open ? { mapSource: open === v.manifest.sources.length ? 'OpenStreetMap' : 'swissTLM3D and OpenStreetMap' } : {}),
+      credits: mapCredits(v.manifest, options.source?.credits),
       extent: v.extent,
       scene,
       player: () => {
@@ -1306,7 +1292,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       stamp,
       scene,
       world,
-      adopt: (root) => graphics.adopt(root),
+      adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
+      keepBright: (root) => graphics.lightTree(root, 'marks'),
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
@@ -1809,8 +1796,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
-    graphics.adopt(d.model.root);
-    graphics.adopt(d.bikeModel.root);
+    graphics.adopt(d.model.root, { lamps: 'vehicle' });
+    graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
       hud.setNote(t(`game.crash.${cause}`));
@@ -2218,6 +2205,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
   }
 
+  /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
+  function vehicleLight(): { headlights?: HeadlightPose; inTunnel?: boolean } {
+    if (!driving?.placed) return {};
+    const { x, y, z } = driving.vehicle.position;
+    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
+  }
+
   let houseInside: OpeningBox | undefined;
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -2385,7 +2379,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
