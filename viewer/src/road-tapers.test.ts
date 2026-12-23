@@ -14,7 +14,7 @@ const VALLEY = 480;
 
 const road = (width: number, from: number, to: number, over: Partial<RoadLine> = {}): RoadLine => ({ kind: '10m Strasse', surface: 'paved', width, carried: true, markings: 'edges', axisOffset: 0, points: [E + from, N, 500, E + to, N, 500], ...over });
 /** A wide deck, a narrow deck, and a road on the ground whose lanes OpenStreetMap counts. */
-const net = buildRoadNetwork([road(11, 0, 100), road(7, 100, 180), road(5, 180, 300, { carried: false, lanes: [1, 0], widthSource: 'lanes' })], area, { heightAt: (e) => (e < E + 179 ? VALLEY : 500) });
+const net = buildRoadNetwork([road(14, 0, 100), road(10, 100, 180), road(5, 180, 300, { carried: false, lanes: [1, 0], widthSource: 'lanes' })], area, { heightAt: (e) => (e < E + 179 ? VALLEY : 500) });
 /** The centrelines in tiles that cut the taper of the deck and that of the ground. */
 const files = [[-300, 80], [80, 185], [185, 600]].map(([from, to]) => roadCentrelines(net, { ...area, minE: E + from!, maxE: E + to! }, { e0: E, n0: N }).file);
 const networkOf = (list: readonly RoadLinesFile[]): RoadNetwork => {
@@ -31,16 +31,14 @@ const edgeAt = (x: number): number => {
 };
 
 describe('where a road gets narrower', () => {
-  it('a wheel 1 m inside the drawn edge stays on the road, off the terrain', () => {
-    for (const side of [1, -1]) {
-      let y = 500;
-      for (let x = 1; x < 299; x += 0.25) {
-        const next = roads.groundAt(x, side * (edgeAt(x) - 1), y, x < 179 ? VALLEY : 499)!;
-        assert.ok(Math.abs(next - 500) < 0.05, `at ${x} on side ${side}: ${next}`);
-        y = next;
-      }
-    }
-  });
+  for (const [name, from, to] of [['the wide deck', 1, 100], ['the narrow deck', 100, 180], ['the road on the ground', 180, 299]] as const)
+    it(`a wheel 1 m inside the drawn edge of ${name} stays on the road, also 2 m past its end`, () => {
+      for (const side of [1, -1])
+        for (let x = from; x <= to + 2 && x < 299; x += 0.25) {
+          const y = roads.groundAt(x, side * (edgeAt(Math.min(x, to - 0.01)) - 1), 500, x < 179 ? VALLEY : 499)!;
+          assert.ok(Math.abs(y - 500) < 0.05, `at ${x} on side ${side}: ${y}`);
+        }
+    });
 
   it('it is off the road beside the drawn edge and its shoulder', () => {
     for (const x of [20, 70, 95, 99.9, 150]) {
@@ -68,13 +66,13 @@ describe('where a road gets narrower', () => {
   });
 
   it('a file from before has one width along each line', () => {
-    const old = networkOf(files.map((f) => ({ ...f, lines: f.lines.map(({ taper: _, ...l }) => l) })));
+    const old = networkOf(files.map((f) => ({ ...f, lines: f.lines.map(({ taper: _taper, ...l }) => l) })));
     assert.ok(files.some((f) => f.lines.some((l) => l.taper)));
     for (const x of [70, 95, 99.9]) {
-      assert.equal(old.groundAt(x, 5.9, 500, VALLEY), 500);
-      assert.equal(old.groundAt(x, 6, 500, VALLEY), VALLEY);
+      assert.equal(old.groundAt(x, 7.4, 500, VALLEY), 500);
+      assert.equal(old.groundAt(x, 7.5, 500, VALLEY), VALLEY);
     }
-    assert.equal(old.groundAt(100.1, 4.5, 500, VALLEY), VALLEY);
+    assert.equal(old.groundAt(100.1, 6, 500, VALLEY), VALLEY);
   });
 
   it('a tile goes out as it came in, with the cells of its widest place', () => {
