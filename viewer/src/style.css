@@ -1780,3 +1780,74 @@ kbd {
     min-height: 30px;
   }
 }
+
+/*
+ * Fingers and small screens: a pointer that is a finger, or a window as narrow as a phone's. Fields have 16 px text (a
+ * phone zooms into smaller ones), targets are at least 24 px and the main commands 44 px. The `!important` rules are
+ * minimum sizes, which the many rules of single panels must not undo. `dvh` is the height that is seen: a phone's
+ * address bar takes some of `vh`. All within the engine's own elements (`.yourmap-game`).
+ */
+@media (pointer: coarse), (max-width: 599px) {
+  .yourmap-game :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) {
+    font-size: 16px !important;
+  }
+  .yourmap-game :is(button, select, input:not([type='hidden'], [type='file']), summary, label:has(> input), .race-link, .map-results li, .settings-panel a) {
+    min-height: 24px !important;
+  }
+  /* what can be narrower than that: the × and the icons, the boxes to tick. Not the text buttons: a min-width would let their words be cut */
+  .yourmap-game :is(.panel-close, .icon-button, .clear, input[type='checkbox'], input[type='radio'], .settings-panel a),
+  .yourmap-game #stats-close {
+    min-width: 24px !important;
+  }
+  .yourmap-game .settings-panel a {
+    display: inline-block;
+  }
+  /* the main commands of a panel; a row's icon actions stay small */
+  .yourmap-game :is(.map-buttons, .settings-actions, .confirm-buttons, .map-top-line, .map-menu-list, .players-add) button,
+  .yourmap-game :is(#game-menu button, #data-wait-retry, .race-prompt-action, #settings-button) {
+    min-height: 44px !important;
+  }
+  .yourmap-game .map-buttons button,
+  .yourmap-game #settings-button {
+    min-width: 44px !important;
+  }
+  .yourmap-game #settings-button {
+    height: 44px;
+  }
+  .settings-panel {
+    max-height: calc(100dvh - 24px);
+  }
+  .yourmap-game #game-menu {
+    top: 60px;
+    max-height: calc(100dvh - 70px);
+  }
+  .yourmap-game .board-box {
+    max-height: calc(100dvh - 40px);
+  }
+  /* the race designer's and the house's panel: over the boxes of the left column and a race's box, which would hide them */
+  .yourmap-game :is(#race-design, #house-place) {
+    z-index: 7;
+    top: 60px;
+    max-height: calc(100dvh - 70px);
+    background: rgba(12, 17, 22, 0.94);
+  }
+}
+/* a phone held sideways: the settings page's title and foot scroll with it, or they would leave no room between them */
+@media (pointer: coarse) and (max-height: 500px) {
+  .settings-panel :is(.settings-head, .settings-bottom) {
+    position: static;
+  }
+}
+/* a phone held upright: those panels take the width, and leave the lower half to look at and to drag */
+@media (max-width: 599px) {
+  .yourmap-game :is(#race-design, #house-place) {
+    left: 10px;
+    width: auto;
+    max-height: 45dvh;
+  }
+  /* the dashboard's lines wrap in their box */
+  .yourmap-game #drive-run {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

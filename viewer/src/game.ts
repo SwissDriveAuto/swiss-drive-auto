@@ -56,7 +56,7 @@ import { DrawnRoute, roadUnder } from './road-middle.ts';
 import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
-import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { worksCredits } from './engine-credits.ts';
@@ -81,7 +81,7 @@ import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, DETAIL_OFF, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
+import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -346,8 +346,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- settings (before the renderer: its antialiasing, resolution and quality)
 
+  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`); a saved or a visit's quality wins. */
+  const defaults = defaultOptions(deviceQuality({ coarsePointer: window.matchMedia('(pointer: coarse)').matches, width: window.screen.width, height: window.screen.height }));
   /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
-  const storedSettings = loadSettings(settingsStorage);
+  const storedSettings = loadSettings(settingsStorage, defaults);
   let settings: Settings = storedSettings.settings;
   // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
   if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
@@ -640,7 +642,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Applies and saves settings (the settings page, plugins) and tells the plugins. */
   function applySettings(s: Settings): boolean {
     useSettings(s);
-    const saved = saveSettings(settingsStorage, s);
+    const saved = saveSettings(settingsStorage, s, defaults);
     plugins.events.emit('settingsChanged', { settings: s, options: effectiveOptions(s, urlSettings) });
     return saved;
   }
@@ -728,6 +730,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     credits: works,
     settings: () => settings,
     url: urlSettings,
+    defaults,
     storage: !!settingsStorage,
     // the player chooses the language where the host leaves it open (no `locale` option) and it can be stored
     ...(settingsStorage && options.locale === undefined
