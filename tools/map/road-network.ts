@@ -58,7 +58,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, clearOf, curveAt, neighbours, RETURN_MAX, smallerArm, softReach, heightsOf, surfaceOf, type Chain, type Heights, type Others } from './road-overlaps.ts';
+import { armOrder, armPairs, CARRIAGEWAYS, chainFrom, followOverlap, FOLLOW_MAX, OVERLAP_REACH, clearOf, curveAt, neighbours, RETURN_MAX, softReach, heightsOf, surfaceOf, type Chain, type Heights, type Others } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -956,8 +956,6 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
   });
 }
 
-/** The carriageways of motorways and expressways: they keep their heights beside another road; where two of them join, the one comes to the other over RAMP_REACH only. */
-const CARRIAGEWAYS = new Set(['Autobahn', 'Autostrasse']);
 /** Motorways, expressways and their ramps, also those of an import; access roads are in it by `RoadLine.motorway`. */
 const MOTORWAY_KINDS = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Raststaette']);
 
@@ -978,14 +976,15 @@ function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: read
   const laid = new Set(tapers.flatMap((t) => t.pieces.flatMap((p) => madeFrom.get(p) ?? [])));
   /** The lines that no way back goes on into: the tapers, and the carriageways. */
   const fixed = new Set([...laid, ...net.lines.flatMap((l, i) => (CARRIAGEWAYS.has(l.kind) ? [i] : []))]);
+  /** `hosts` and the lines that they go on as. */
+  const goingOn = (hosts: readonly number[]): number[] => [
+    ...new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line)))),
+  ];
+  /** Whether the road at `end` follows the surface of `hosts` where it lies beside them. */
+  const follows = (end: LineEnd, hosts: readonly number[]): boolean => !CARRIAGEWAYS.has(net.lines[end.line]!.kind) && (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h)));
   /** Keeps a road on the surface of `hosts`, and of what they go on as, where it starts on it (road-overlaps.ts). */
-  const follow = (end: LineEnd, hosts: readonly number[], from = 0, on = true, others?: (chain: readonly number[]) => Others): void => {
-    const all = new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line))));
-    all.delete(end.line);
-    // what they go on as may be a ramp or a taper itself
-    if (on) for (const h of all) if (tailOf.has(h)) settle(tailOf.get(h)!);
-    if (!CARRIAGEWAYS.has(net.lines[end.line]!.kind) && (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h)))) followOverlap(net, dense, base, { end, hosts: [...all], from, on, others }, fixed);
-  };
+  const follow = (end: LineEnd, hosts: readonly number[], from = 0, on = true, others?: (chain: readonly number[]) => Others): boolean =>
+    follows(end, hosts) && followOverlap(net, dense, base, { end, hosts: goingOn(hosts).filter((h) => h !== end.line), from, on, others }, fixed);
   const lay = (t: Taper<RoadLine>): void => {
     const hosts = t.hosts.flatMap((h) => madeFrom.get(h) ?? []);
     const pieces = t.pieces.flatMap((p) => madeFrom.get(p) ?? []);
@@ -1022,18 +1021,12 @@ function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: read
   const starts = tapers.flatMap((t) => (meeting(t) ? [{ t, end: meeting(t)! as LineEnd }] : []));
   const byHost = new Map<RoadLine, typeof starts>();
   for (const x of starts) for (const h of x.t.hosts) byHost.set(h, [...(byHost.get(h) ?? []), x]);
-  /** The ramps that leave the same road as this one and keep their surface where they lie beside it. */
-  const larger = (t: Taper<RoadLine>, end: LineEnd): typeof starts => [...new Set(t.hosts.flatMap((h) => byHost.get(h) ?? []))].filter((o) => o.t.tail !== t.tail && smallerArm(net, end, o.end, () => 0)[0] === end);
-  /** The ramp that a line belongs to, or whose taper it is. */
-  const tailOf = new Map(tapers.flatMap((t) => [...t.pieces, t.tail].flatMap((l) => (madeFrom.get(l) ?? []).map((i): [number, RoadLine] => [i, t.tail]))));
-  // a road that is itself a ramp is settled before the ramps that leave it
-  const done = new Set<RoadLine>();
+  /** The ramps that leave the same road as this one and keep their surface where they lie beside it, the one that all others follow first. */
+  const larger = (t: Taper<RoadLine>, end: LineEnd): typeof starts =>
+    [...new Set(t.hosts.flatMap((h) => byHost.get(h) ?? []))].filter((o) => o.t.tail !== t.tail && armOrder(net, end, o.end, () => 0) < 0).sort((x, y) => armOrder(net, y.end, x.end, () => 0));
+  /** Lays the tapers of a road and brings the road to them. */
   const settle = (tail: RoadLine): void => {
-    if (done.has(tail)) return;
-    done.add(tail);
     const own = byTail.get(tail) ?? [];
-    for (const t of own) for (const h of t.hosts) if (byTail.has(h)) settle(h);
-    for (const x of starts) if (x.t.tail === tail) for (const o of larger(x.t, x.end)) settle(o.t.tail);
     own.forEach(lay);
     const ends = own.map(meeting).filter((e) => e !== undefined);
     for (const pieces of deckRuns(net, madeFrom.get(tail) ?? [])) {
@@ -1075,22 +1068,70 @@ function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: read
   };
   const byTail = new Map<RoadLine, Taper<RoadLine>[]>();
   for (const t of tapers) byTail.set(t.tail, [...(byTail.get(t.tail) ?? []), t]);
-  // the arms of a junction that leave it side by side; before the tapers, which lie on them
+  // the arms of a junction that leave it side by side
   const outer = (e: LineEnd): boolean => net.lines[e.line]!.surface === 'paved' && !net.lines[e.line]!.tunnel;
   const looked = (n: number): boolean => net.nodes[n]!.kind === 'junction' && net.nodes[n]!.ends.some((e) => ofMotorway.has(e.line));
   const rank = (e: LineEnd): number => {
     const order = (through.get(net.nodes[net.lines[e.line]!.nodes[e.atStart ? 0 : 1]]!) ?? []).flat().map(endId);
     return order.indexOf(endId(e)) + 1 || order.length + 1;
   };
+  /** The arms of junctions that follow others, each with those. */
+  const arms = new Map<string, { end: LineEnd; hosts: LineEnd[] }>();
   net.nodes.forEach((_, n) => {
     if (!looked(n)) return;
     for (const [a, b] of armPairs(net, n, looked)) {
       if (!outer(a) || !outer(b) || dot(outward(net, a), outward(net, b)) <= 0) continue;
-      const [small, large] = smallerArm(net, a, b, rank);
-      follow(small, [large.line], net.lines[small.line]!.trim[small.atStart ? 0 : 1], false);
+      const [small, large] = armOrder(net, a, b, rank) < 0 ? [a, b] : [b, a];
+      if (!follows(small, [large.line])) continue;
+      const arm = arms.get(endId(small)) ?? { end: small, hosts: [] };
+      arm.hosts.push(large);
+      arms.set(endId(small), arm);
     }
   });
-  for (const t of tapers) settle(t.tail);
+
+  /** One road laid on others: the lines it may move, and those it lies on, which are finished before it. */
+  interface Step {
+    moves: readonly number[];
+    needs: readonly number[];
+    taper: boolean;
+    run: () => void;
+  }
+  const linesOf = (roads: readonly RoadLine[]): number[] => roads.flatMap((l) => madeFrom.get(l) ?? []);
+  const reachOf = (end: LineEnd): number[] => chainFrom(net, end, OVERLAP_REACH, fixed).map((c) => c.line);
+  const steps: Step[] = [...byTail].map(([tail, own]) => {
+    const ends = starts.filter((x) => x.t.tail === tail);
+    const motorway = ends.filter((x) => follows(x.end, linesOf(x.t.hosts)));
+    return {
+      taper: true,
+      moves: [...linesOf([...own.flatMap((t) => t.pieces), tail]), ...motorway.flatMap((x) => reachOf(x.end))],
+      needs: [...linesOf(own.flatMap((t) => t.hosts)), ...motorway.flatMap((x) => goingOn(linesOf(x.t.hosts))), ...ends.flatMap((x) => larger(x.t, x.end).flatMap((o) => linesOf([...o.t.pieces, o.t.tail])))],
+      run: () => settle(tail),
+    };
+  });
+  // an arm that is a ramp from somewhere else comes from there first: its last metres before the junction are the ones that it shares here
+  for (const { end, hosts } of arms.values()) {
+    const from = net.lines[end.line]!.trim[end.atStart ? 0 : 1];
+    const inOrder = hosts.sort((x, y) => armOrder(net, y, x, rank)).map((h) => h.line);
+    steps.push({
+      taper: false,
+      moves: reachOf(end),
+      needs: goingOn(inOrder),
+      // on all of them at once, the nearest one at each place; else on the first one that it can follow
+      run: () => void (follow(end, inOrder, from, false) || (inOrder.length > 1 && inOrder.some((h) => follow(end, [h], from, false)))),
+    });
+  }
+  const movers = new Map<number, Step[]>();
+  for (const x of steps) for (const line of new Set(x.moves)) movers.set(line, [...(movers.get(line) ?? []), x]);
+  const started = new Set<Step>();
+  /** Finishes the lines that a road lies on, then lays it. Roads that lie on each other in a ring start with the one that is asked for first. */
+  const perform = (x: Step): void => {
+    if (started.has(x)) return;
+    started.add(x);
+    if (!x.taper) for (const line of x.moves) for (const m of movers.get(line)!) if (m.taper) perform(m);
+    for (const line of x.needs) for (const m of movers.get(line) ?? []) perform(m);
+    x.run();
+  };
+  steps.forEach(perform);
 }
 
 /** The pieces of one source line (in its order) in runs that only the ends of decks part (road-decks.ts): one road all the same. */

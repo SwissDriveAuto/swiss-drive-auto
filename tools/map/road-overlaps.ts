@@ -257,7 +257,11 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
 
   // roads that leave a junction a little apart come together first
   if (!start.on) while (first < Math.min(start.from + NEAR, length) && hostAt(first).over <= 0) first += STEP;
-  const apartAt = (s: number): number => hostAt(s).h - own('h', s);
+  /** Whether the other road bends at `s`, and the ramp does not bend with it. */
+  const bendsAt = (s: number): boolean => {
+    const bendOf = (f: (s: number) => number): number => Math.abs(f(s + 4) - 2 * f(s) + f(s - 4)) / 4;
+    return s >= first + 4 && s + 4 <= length && bendOf((x) => hostAt(x).h) > BEND && bendOf((x) => hostAt(x).h - own('h', x)) > BEND;
+  };
   // as far as the two overlap, on one level all the way
   let hold = first;
   let bend = Infinity;
@@ -268,9 +272,16 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
     if (on.over <= 0) break;
     if (Math.abs(hostAt(hold, base).h - own('h', hold, base)) > TWO_LEVELS) return false;
     if (bend < hold) continue;
-    if (hold >= first + 4 && hold + 4 <= length && Math.abs(apartAt(hold + 4) - 2 * apartAt(hold) + apartAt(hold - 4)) / 4 > BEND) bend = hold;
+    if (bendsAt(hold)) bend = hold;
     else [step, rise] = [Math.max(step, stepAt(hold, on)), Math.max(rise, Math.abs(on.h - own('h', hold)))];
   }
+  const shared = hold;
+  /** The largest step over all of the width and length that the two share. */
+  const largestStep = (): number => {
+    let most = 0;
+    for (let s = first; s < shared; s += STEP) most = Math.max(most, stepAt(s, hostAt(s)));
+    return most;
+  };
   hold = Math.min(hold, bend);
   if (step < SEEN) return false;
   // where only the cross-fall differs the road keeps its heights: others may lie on them already
@@ -348,6 +359,8 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
       return change(from[i]! + (forward ? at : lines[i]!.length - at));
     });
   });
+  const was = largestStep();
+  const kept = chain.map(({ line }) => ({ h: [...dense[line]!.h], b: [...dense[line]!.b] }));
   chain.forEach(({ line, forward }, i) => {
     const d = dense[line]!;
     changes[i]!.forEach(([h, b], k) => {
@@ -355,7 +368,10 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
       d.b[k] = d.b[k]! + (forward ? b : -b);
     });
   });
-  return true;
+  if (largestStep() <= was + SEEN) return true;
+  // too short to stay and to come back: worse than before
+  chain.forEach(({ line }, i) => Object.assign(dense[line]!, kept[i]));
+  return false;
 }
 
 /** Ends of roads that leave one junction: at the node, or at others that short pieces of road tie to it, up to this far, m. */
@@ -376,10 +392,18 @@ export function armPairs(net: RoadNetwork, node: number, looked: (node: number) 
   );
 }
 
-/** Which of two arms of a junction takes the surface of the other: the one of the narrower class, else the one that `rank` puts later, else by place (the same in every block). */
-export function smallerArm(net: RoadNetwork, a: LineEnd, b: LineEnd, rank: (e: LineEnd) => number): [small: LineEnd, large: LineEnd] {
+/** The carriageways of motorways and expressways: they keep their heights beside another road; where two of them join, the one comes to the other over its taper only. */
+export const CARRIAGEWAYS: ReadonlySet<string> = new Set(['Autobahn', 'Autostrasse']);
+
+/**
+ * The order of roads that leave one road or junction, below 0 when `a` takes
+ * the surface of `b`: a carriageway never does, else the one of the narrower
+ * class, else the one that `rank` puts later, else by place (the same in
+ * every block).
+ */
+export function armOrder(net: RoadNetwork, a: LineEnd, b: LineEnd, rank: (e: LineEnd) => number): number {
   const of = (e: LineEnd): NetLine => net.lines[e.line]!;
   const place = (e: LineEnd): P2 => pointAt(of(e), e.atStart ? Math.min(10, of(e).length) : Math.max(0, of(e).length - 10));
-  const order = classWidthOf(of(a)) - classWidthOf(of(b)) || rank(b) - rank(a) || place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1];
-  return order < 0 ? [a, b] : [b, a];
+  const stays = (e: LineEnd): number => Number(CARRIAGEWAYS.has(of(e).kind));
+  return stays(a) - stays(b) || classWidthOf(of(a)) - classWidthOf(of(b)) || rank(b) - rank(a) || place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1];
 }
