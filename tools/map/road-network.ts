@@ -62,6 +62,7 @@ import { openingsOf, type Opening } from './road-openings.ts';
 import type { Lanes } from './road-lanes.ts';
 import { armOrder, armPairs, CARRIAGEWAYS, chainFrom, followOverlap, FOLLOW_MAX, OVERLAP_REACH, clearOf, curveAt, neighbours, RETURN_MAX, softReach, heightsOf, surfaceOf, type Chain, type Heights, type Others } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
+import { centreStreets } from './street-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { fitBores, flareAt, mostFlare, takeLanes, taperToTunnels, type Flare } from './tunnel-lanes.ts';
@@ -386,7 +387,8 @@ export interface NetworkOptions {
 /** Builds the network of `lines` (their connectors merged into the lines they join) inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
 export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: NetworkOptions): RoadNetwork {
   const raw: RawLine[] = [];
-  const merged = mergeConnectors(lines, shiftCarriageways([...lines, ...(opts.beside ?? [])]).slice(0, lines.length));
+  const centred = centreStreets([...lines, ...(opts.beside ?? [])]);
+  const merged = mergeConnectors(centred.slice(0, lines.length), shiftCarriageways(centred).slice(0, lines.length));
   for (const src of merged.lines)
     for (const piece of clipPolyline(src.points, area)) {
       const r = toRaw(src, piece);

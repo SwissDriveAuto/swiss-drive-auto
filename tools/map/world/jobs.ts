@@ -471,7 +471,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   let read = readRoads(gpkg, pad(ctx.area, ROADS_MARGIN), opts);
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
   const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
-  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0 || l.leftEdge) ? SHIFT_REACH : 0);
   if (!reach || more) read = readRoads(gpkg, pad(ctx.area, margin), opts);
   const area = pad(ctx.area, NETWORK_MARGIN + more + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
@@ -604,7 +604,9 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   coverBuried(read.lines, heightAt);
   const lanes = layTunnelLanes(read.lines);
   // the local roads a carriageway meets are not drawn here, but it lies where they are, as in the detailed build
-  const beside = roadsOf(rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0).map((l) => l.points), SPLIT_REACH), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
+  const own = new Set(kept.map((r) => r.uuid));
+  const atEnds = rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0 || l.leftEdge).map((l) => l.points), SPLIT_REACH);
+  const beside = roadsOf(atEnds.filter((r) => r.uuid === undefined || !own.has(r.uuid)), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
   const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, detailedAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });

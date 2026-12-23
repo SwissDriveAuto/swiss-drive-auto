@@ -173,8 +173,8 @@ describe('ground tile from swissTLM3D', () => {
       };
       const built = () => 0.2;
       const town = at(rect, { pavements: { built } });
-      const paved = (f: (e: number, n: number) => number) => [13, 15, 25, 26, 35, 45, 53, 67, 80, 90, 91].map((n) => f(50, n + 0.1));
-      // the street is 7 m wide, its pavements 2.2 m; none on the bridge and the motorway, and on the divided street only on the right (south)
+      const paved = (f: (e: number, n: number) => number) => [13, 15, 25, 26, 35, 45, 53, 67, 76, 87, 90].map((n) => f(50, n + 0.1));
+      // the street is 7 m wide, its pavements 2.2 m; none on the bridge and the motorway, and on the divided street, which lies south of its line, only on the right
       assert.deepEqual(paved(town), [0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
       assert.deepEqual(paved(at(rect, { pavements: { built: () => 0.05 } })), Array(11).fill(0), 'open country');
       assert.deepEqual(paved(at(rect, {})), Array(11).fill(0), 'without the rule');

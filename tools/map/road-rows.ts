@@ -14,7 +14,7 @@ import { geometryBlob } from '../osm-import/package.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import { changedLine, closedRings, endKeys, joinChanges, moveRing, ringBox, type LineChange, type Piece, type RingLine } from './road-rings.ts';
 import { classifyNavRoad, type NavRoadAttributes } from './world/nav-class.ts';
-import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
+import { classifyRoad, isImported, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
 
 /** Raise it when the lines of roundabouts come out differently: it is part of the keys of the jobs that read roads (world/build.ts). */
 export const RINGS_VERSION = 4;
@@ -24,9 +24,6 @@ type Widths = ReadonlyMap<string, RoadWidth>;
 
 /** The rings are looked up in squares of this size, m. */
 const CELL = 500;
-
-/** The roads of an OpenStreetMap import (named by their way): their ring is the middle of the road already. */
-const isOpen = (uuid: string): boolean => /^w\d/.test(uuid);
 
 /** A line by its id and its ends: a package joined at the border has several pieces of one line, each with the id of the line. */
 const lineId = (uuid: string, points: Polyline3): string => [uuid, ...endKeys(points)].join(' ');
@@ -83,7 +80,8 @@ class MovedRings {
       if (!this.columns.length) return;
       // (the whole table, some seconds for the country: the index does not know the roundabouts, and asking it square by square takes longer)
       const rows = db.prepare(`SELECT ${this.columns.join(', ')}, geom FROM ${ROADS_TABLE} WHERE kreisel = 'Wahr'`).all() as Row[];
-      const lines = rows.flatMap((row) => (isOpen(String(row.uuid)) ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
+      // (the ring of an import is the middle of the road already)
+      const lines = rows.flatMap((row) => (isImported(row.uuid) ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
       for (const ring of closedRings(lines)) for (const k of squares(zoneOf(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
     } finally {
       db.close();
