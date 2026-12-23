@@ -117,6 +117,16 @@ describe('the two bores of a motorway', () => {
     assert.ok(Math.abs(half(-50, 300) - 4.95) < 0.01);
   });
 
+  it('keep their walls at the verge behind the place where a tunnel for both directions splits into them', () => {
+    const tunnel = (points: number[][], over: Partial<RoadLine>) => fixtureRoad(points.map(([e, n]) => [e!, n!, 500]), { kind: 'Autostrasse', width: 9, tunnel: true, ...over });
+    const lines = [tunnel([[-100, 0], [0, 0]], {}), tunnel([[0, 0], [40, 5], [100, 5]], { axisOffset: 4, oneWay: true }), tunnel([[0, 0], [40, -5], [100, -5]], { axisOffset: 4, oneWay: true })];
+    layTunnelLanes(lines);
+    const net = buildRoadNetwork(lines, area, { heightAt: tunnelHill });
+    const bores = net.lines.filter((l) => l.tunnel && l.walkway !== undefined);
+    assert.equal(bores.length, 2);
+    for (const l of bores) assert.equal(l.walkway, BORE_WALKWAY);
+  });
+
   it('are one hall where the drawn roads overlap', () => {
     const net = buildRoadNetwork(carriageways(9), area, { heightAt: tunnelHill });
     assert.equal(mergeMouths(tunnelPortals(net, { heightAt: tunnelHill, origin }).portals).length, 2);

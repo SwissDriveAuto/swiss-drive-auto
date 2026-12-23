@@ -78,7 +78,8 @@ const CELL = 40;
  * for all lines of a bore: that of the widest road with its verge in it or
  * leading into it, so who drives in along the edge of the road or a bridge's
  * rail meets no head wall, and no step in the wall further in. Two bores that
- * would touch by a few centimetres get narrower. It sees only what is in the
+ * would touch by a few centimetres get narrower. A tunnel for both directions
+ * that splits into two bores does not make them wider. It sees only what is in the
  * network: a bore over a block edge gets one width in both blocks when what
  * decides it lies within NETWORK_MARGIN (README, "Two bores").
  */
@@ -91,8 +92,10 @@ export function fitBores(net: RoadNetwork): void {
     bore.set(i, bores.push(b) - 1);
     for (const k of b.lines) {
       b.half = Math.max(b.half, net.lines[k]!.ext + BORE_WALKWAY);
-      for (const o of straightOn(net, k)) {
+      for (const { line: o, splits } of straightOn(net, k)) {
         const line = net.lines[o]!;
+        // (where one tunnel splits into two bores, its tube reaches on until they are beside its walls: tunnel-joints.ts)
+        if (splits) continue;
         if (line.tunnel && line.walkway !== undefined) {
           if (!bore.has(o)) {
             bore.set(o, bores.length - 1);
@@ -113,9 +116,10 @@ export function fitBores(net: RoadNetwork): void {
   for (const b of bores) for (const i of b.lines) net.lines[i]!.walkway = Math.round((b.half - (b.close ? CLOSE_BORES : 0) - net.lines[i]!.ext) * 100) / 100;
 }
 
-/** The lines that a line goes on in, at both ends. */
-function straightOn(net: RoadNetwork, i: number): number[] {
-  const out: number[] = [];
+/** The lines that a line goes on in, at both ends, and whether that is the tunnel of both directions that splits there into this bore and others. */
+function straightOn(net: RoadNetwork, i: number): { line: number; splits: boolean }[] {
+  const out: { line: number; splits: boolean }[] = [];
+  const isBore = (e: LineEnd) => !!net.lines[e.line]!.tunnel && net.lines[e.line]!.walkway !== undefined;
   for (const atStart of [true, false]) {
     const node = net.nodes[net.lines[i]!.nodes[atStart ? 0 : 1]];
     if (!node) continue;
@@ -123,7 +127,7 @@ function straightOn(net: RoadNetwork, i: number): number[] {
     for (const e of node.ends) {
       if (e.line === i) continue;
       const o = outward(net, e);
-      if (-(d[0] * o[0] + d[1] * o[1]) > STRAIGHT) out.push(e.line);
+      if (-(d[0] * o[0] + d[1] * o[1]) > STRAIGHT) out.push({ line: e.line, splits: !!net.lines[e.line]!.tunnel && !isBore(e) && node.ends.filter(isBore).length > 1 });
     }
   }
   return out;
