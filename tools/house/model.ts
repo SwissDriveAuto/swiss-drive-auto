@@ -3,12 +3,14 @@
  * wall heights, wall frames and wall top profiles.
  */
 import { add2, distToSegment, dot2, EPS, len2, scale2, sub2, type Vec3 } from './geometry.ts';
-import { roofBreaks, roofUnderside } from './roof.ts';
+import { roofBreaks, roofSteps, roofUnderside } from './roof.ts';
 import type { Level, Plan, Stair, Vec2, Wall } from './types.ts';
 
 export const JOIN_TOLERANCE = 0.01;
 /** Spacing of extra samples along a wall top under a roof, metres. */
 const ROOF_SAMPLE_STEP = 0.5;
+/** Distance of the two samples beside a jump of the roof, metres. */
+const STEP_GAP = 1e-3;
 
 export function sortedLevels(plan: Plan): Level[] {
   return [...plan.levels].sort((a, b) => a.elevation - b.elevation);
@@ -79,16 +81,44 @@ const MAX_MITRE = 6;
  * An end on another wall's side stops at that wall's face (a T); ends that
  * meet at one point are mitred, each with its neighbour on either side.
  */
-export function wallEnds(plan: Plan, wall: Wall): [WallEnd, WallEnd] {
+export function wallEnds(plan: Pick<Plan, 'walls'>, wall: Wall): [WallEnd, WallEnd] {
+  const cuts = mitredEnds(plan, wall);
+  // Where a wall is too short for its corners (a small jog, a curve of short pieces), a face would run backwards.
+  // Such a wall and its neighbours end square there, at the outer corner: they overlap, but leave no gap.
+  const short = isShort(cuts);
+  const ends = cuts.map((c, i) => {
+    if (!c.joined.length || !(short || c.joined.some((o) => isShort(mitredEnds(plan, o))))) return c.end;
+    const out = i === 0 ? -1 : 1;
+    const own = i === 0 ? 0 : wallFrame(wall).length;
+    // just inside the other wall's face, which is seen there
+    const u = own + out * Math.max(0, Math.max(out * (c.end.left - own), out * (c.end.right - own)) - 0.001);
+    return { left: u, right: u, middle: u };
+  }) as [WallEnd, WallEnd];
+  // a wall that lies inside the ones it runs into
+  for (const side of ['left', 'right'] as const) {
+    if (ends[0][side] > ends[1][side]) ends[0][side] = ends[1][side] = (ends[0][side] + ends[1][side]) / 2;
+  }
+  return ends;
+}
+
+/** A cut end, with the walls whose ends meet there. */
+interface Cut {
+  end: WallEnd;
+  joined: Wall[];
+}
+
+const isShort = ([a, b]: [Cut, Cut]): boolean => a.end.left > b.end.left - 1e-4 || a.end.right > b.end.right - 1e-4;
+
+/** The cuts of both ends as if the wall were long enough for them. */
+function mitredEnds(plan: Pick<Plan, 'walls'>, wall: Wall): [Cut, Cut] {
   const others = plan.walls.filter((w) => w !== wall && w.level === wall.level && len2(sub2(w.end, w.start)) > EPS);
   const f = wallFrame(wall);
   const half = wall.thickness / 2;
 
   /** `out` = +1 at the wall's end, −1 at its start: the direction out of the wall. All `x` count from the end point along `out`. */
-  const cut = (p: Vec2, out: 1 | -1): WallEnd => {
+  const cut = (p: Vec2, out: 1 | -1): Cut => {
     const u = out === 1 ? f.length : 0;
     const dir = scale2(f.dir, out);
-    const square: WallEnd = { left: u, right: u, middle: u };
     const joined: { wall: Wall; away: Vec2; end: Vec2 }[] = [];
     let through: { x: [number, number]; wall: Wall } | undefined;
     for (const o of others) {
@@ -110,9 +140,9 @@ export function wallEnds(plan: Plan, wall: Wall): [WallEnd, WallEnd] {
     }
     if (through) {
       const [l, r] = through.x.map((x) => u + out * x) as [number, number];
-      return { left: l, right: r, middle: (l + r) / 2, behindLeft: through.wall, behindRight: through.wall };
+      return { end: { left: l, right: r, middle: (l + r) / 2, behindLeft: through.wall, behindRight: through.wall }, joined: [] };
     }
-    if (!joined.length) return square;
+    if (!joined.length) return { end: { left: u, right: u, middle: u }, joined: [] };
     /** Where our face on `side` (+1 left) ends against the next wall around the corner on that side. */
     const corner = (side: 1 | -1): { x: number; wall?: Wall } => {
       const n = scale2(f.left, side);
@@ -131,14 +161,16 @@ export function wallEnds(plan: Plan, wall: Wall): [WallEnd, WallEnd] {
     };
     const l = corner(1);
     const r = corner(-1);
-    return { left: u + out * l.x, right: u + out * r.x, middle: joined.length === 1 ? u + (out * (l.x + r.x)) / 2 : u, behindLeft: l.wall, behindRight: r.wall };
+    const end: WallEnd = { left: u + out * l.x, right: u + out * r.x, middle: joined.length === 1 ? u + (out * (l.x + r.x)) / 2 : u, behindLeft: l.wall, behindRight: r.wall };
+    return { end, joined: joined.map((j) => j.wall) };
   };
-  const ends: [WallEnd, WallEnd] = [cut(wall.start, -1), cut(wall.end, 1)];
-  // a wall shorter than its corners: no face runs backwards
-  for (const side of ['left', 'right'] as const) {
-    if (ends[0][side] > ends[1][side]) ends[0][side] = ends[1][side] = (ends[0][side] + ends[1][side]) / 2;
-  }
-  return ends;
+  return [cut(wall.start, -1), cut(wall.end, 1)];
+}
+
+/** The part of a wall, along it, where both its faces are free of the walls joined at its ends. */
+export function clearRange(plan: Pick<Plan, 'walls'>, wall: Wall): [number, number] {
+  const [a, b] = wallEnds(plan, wall);
+  return [Math.max(0, a.left, a.right), Math.min(wallFrame(wall).length, b.left, b.right)];
 }
 
 /** Nominal wall height above its level floor (before roof clipping); Infinity for "roof". */
@@ -150,7 +182,10 @@ export function nominalWallHeight(plan: Plan, wall: Wall, level: Level): number 
 /** Wall top above the level floor at plan point p. */
 export function wallTopAt(plan: Plan, wall: Wall, level: Level, p: Vec2): number {
   const nominal = nominalWallHeight(plan, wall, level);
-  const roof = roofUnderside(plan, p);
+  // the roof over the wall's centre line, so that both faces go up to the same one
+  const f = wallFrame(wall);
+  const u = Math.min(f.length, Math.max(0, dot2(sub2(p, f.start), f.dir)));
+  const roof = roofUnderside(plan, p, wallPoint(f, u, 0));
   if (roof === undefined) return Number.isFinite(nominal) ? nominal : defaultWallHeight(plan, level);
   return Math.max(0, Math.min(nominal, roof - level.elevation));
 }
@@ -176,6 +211,15 @@ export function wallTopProfile(plan: Plan, wall: Wall, level: Level, s: number, 
       if (Math.abs(sa - sb) < EPS || Math.min(sa, sb) > EPS || Math.max(sa, sb) < -EPS) continue;
       const u = ua + ((ub - ua) * sa) / (sa - sb);
       if (u > u0 && u < u1) us.add(u);
+    }
+    // where one roof takes over from another, the height may jump
+    for (const [a, b] of roofSteps(plan)) {
+      const [ua, sa] = own(a);
+      const [ub, sb] = own(b);
+      const [ca, cb] = [sa + s, sb + s]; // measured from the centre line
+      if (Math.abs(ca - cb) < EPS || Math.min(ca, cb) > EPS || Math.max(ca, cb) < -EPS) continue;
+      const u = ua + ((ub - ua) * ca) / (ca - cb);
+      for (const x of [u - STEP_GAP, u + STEP_GAP]) if (x > u0 && x < u1) us.add(x);
     }
     const n = Math.ceil((u1 - u0) / ROOF_SAMPLE_STEP);
     for (let i = 1; i < n; i++) us.add(u0 + ((u1 - u0) * i) / n);

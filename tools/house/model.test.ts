@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { pointInPolygon } from './geometry.ts';
 import { defaultWallHeight, levelMap, stairRise, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
 import { roofPartHeight, roofUnderside } from './roof.ts';
 import { clone, loadSamplePlan } from './test-helpers.ts';
@@ -104,4 +105,49 @@ describe('model', () => {
     p.stairs![0]!.parts.pop();
     near(stairRise(p.stairs![0]!), 12 * 0.175, 1e-9);
   });
+
+  it('leaves no gap at a small jog and in a curve of short pieces', () => {
+    const covered = (p: Plan, q: Vec2) =>
+      p.walls.some((w) => {
+        const f = wallFrame(w);
+        const [a, b] = wallEnds(p, w);
+        const h = w.thickness / 2;
+        const ring = [wallPoint(f, a.left, h), wallPoint(f, a.middle, 0), wallPoint(f, a.right, -h), wallPoint(f, b.right, -h), wallPoint(f, b.middle, 0), wallPoint(f, b.left, h)];
+        return pointInPolygon(q, ring);
+      });
+    const check = (p: Plan, label: string) => {
+      for (const w of p.walls) {
+        const f = wallFrame(w);
+        for (let u = 0.013; u < f.length; u += 0.02) for (let s = -w.thickness / 2 + 0.013; s < w.thickness / 2; s += 0.02) assert.ok(covered(p, wallPoint(f, u, s)), `${label}: ${w.id} at ${u.toFixed(2)}, ${s.toFixed(2)}`);
+      }
+    };
+    for (const t of [0.15, 0.3, 0.4]) for (const d of [0.03, 0.05, 0.1, 0.15, 0.2, 0.3]) check(withWalls([[0, 0], [2, 0], t], [[2, 0], [2, d], t], [[2, d], [5, d], t]), `jog ${d} in ${t}`);
+    const arc = Array.from({ length: 5 }, (_, i): Vec2 => [3 + 0.25 * Math.sin((i * Math.PI) / 8), 0.25 - 0.25 * Math.cos((i * Math.PI) / 8)]);
+    check(withWalls([[0, 0], arc[0]!, 0.3], ...arc.slice(1).map((q, i): [Vec2, Vec2, number] => [arc[i]!, q, 0.3]), [arc[4]!, [3.25, 4], 0.3]), 'curve');
+    const jog = withWalls([[0, 0], [2, 0], 0.3], [[2, 0], [2, 0.1], 0.3], [[2, 0.1], [5, 0.1], 0.3]);
+    const end = wallEnds(jog, jog.walls[0]!)[1];
+    assert.deepEqual([end.left, end.behindLeft, end.behindRight], [end.right, undefined, undefined], 'square, with its end face');
+  });
+
+  it('keeps a wall under the lower roof beside the overhang of a higher one', () => {
+    const p: Plan = {
+      ...withWalls([[2, 3], [9, 3], 0.3]),
+      roof: {
+        id: 'roof',
+        level: 'L0',
+        thickness: 0.2,
+        parts: [
+          { type: 'sloped', id: 'high', outline: [[0, 0], [6, 0], [6, 6], [0, 6]], overhang: 0.6, eaveHeight: 5, ridgeHeight: 5 },
+          { type: 'sloped', id: 'low', outline: [[6, 0], [10, 0], [10, 6], [6, 6]], eaveHeight: 2.2, ridgeHeight: 2.2 },
+        ],
+      },
+    };
+    p.walls[0]!.height = 'roof';
+    for (const s of [0.15, -0.15]) {
+      const tops = wallTopProfile(p, p.walls[0]!, p.levels[0]!, s, 0, 7);
+      for (const { u, top } of tops) if (Math.abs(u - 4) > 0.01) near(top, u < 4 ? 5 : 2.2);
+      assert.ok(tops.some((q) => u4(q.u) && q.top === 5) && tops.some((q) => u4(q.u) && q.top === 2.2), 'a step, not a slope');
+    }
+  });
+  const u4 = (u: number) => Math.abs(u - 4) < 0.01;
 });

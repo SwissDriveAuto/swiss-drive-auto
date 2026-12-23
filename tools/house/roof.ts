@@ -42,6 +42,8 @@ function edgePlanes(ring: readonly Vec2[]): Plane[] {
   });
 }
 
+const ringSegments = (ring: readonly Vec2[]): [Vec2, Vec2][] => ring.map((a, i) => [a, ring[(i + 1) % ring.length]!]);
+
 export function isConvex(ring: readonly Vec2[]): boolean {
   const inside = edgePlanes(ring);
   return ring.length >= 3 && Math.abs(signedArea(ring)) > EPS && inside.every((e) => ring.every((p) => heightOn(e, p) > -1e-4));
@@ -88,10 +90,19 @@ const underside = (shape: RoofShape, p: Vec2): number => Math.min(...shape.plane
 /** Underside height of a roof part above the roof level floor at (x, z); the slope continues into the overhang. */
 export const roofPartHeight = (part: RoofPart, x: number, z: number): number => underside(roofShape(part), [x, z]);
 
-/** Absolute (house-local Y) roof underside at (x, z): the highest part covering the point, or undefined. */
-export function roofUnderside(plan: Plan, p: Vec2): number | undefined {
+/**
+ * Absolute (house-local Y) roof underside at (x, z): the highest part covering
+ * the point, or undefined. For a wall, `under` is the point of its centre line:
+ * the parts whose eave lines enclose that point count, not the overhang of a
+ * higher roof beside them.
+ */
+export function roofUnderside(plan: Plan, p: Vec2, under?: Vec2): number | undefined {
   const level = plan.levels.find((l) => l.id === plan.roof?.level);
   if (!plan.roof || !level) return undefined;
+  if (under) {
+    const own = plan.roof.parts.map(roofShape).filter((s) => edgePlanes(s.core).every((e) => heightOn(e, under) >= -1e-4));
+    if (own.length) return level.elevation + Math.max(...own.map((s) => underside(s, p)));
+  }
   let best: number | undefined;
   for (const part of plan.roof.parts) {
     const shape = roofShape(part);
@@ -144,9 +155,15 @@ export function roofFaces(parts: readonly RoofPart[]): RoofFace[][] {
   );
 }
 
+/** Eave lines of the parts, as segments: there the roof over a wall may change to another part. */
+export function roofSteps(plan: Plan): [Vec2, Vec2][] {
+  const parts = plan.roof?.parts ?? [];
+  return parts.length < 2 ? [] : parts.flatMap((p) => ringSegments(roofShape(p).core));
+}
+
 /** Lines where the height of the roof changes its slope or ends, as segments. */
 export function roofBreaks(plan: Plan): [Vec2, Vec2][] {
   const parts = plan.roof?.parts ?? [];
   const rings = [...parts.map((p) => roofShape(p).outline), ...roofFaces(parts).flat().map((f) => f.outline)];
-  return rings.flatMap((ring) => ring.map((a, i): [Vec2, Vec2] => [a, ring[(i + 1) % ring.length]!]));
+  return rings.flatMap(ringSegments);
 }
