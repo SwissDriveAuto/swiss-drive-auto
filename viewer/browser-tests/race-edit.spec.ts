@@ -12,11 +12,16 @@ async function openRaces(game: Game): Promise<void> {
   await expect(list(game)).toBeVisible();
 }
 
+async function startEditing(game: Game, how: 'new' | 'editTip'): Promise<void> {
+  await button(game, text(`races.button.${how}`)).click();
+  await game.until('the editor is open', (vt) => vt.races.editor);
+}
+
 test.describe('races on the map', () => {
   test('make a race with clicks, save it, load the page again, and it is in the user folder', async ({ game }) => {
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
-    await button(game, text('races.button.new')).click();
+    await startEditing(game, 'new');
     await game.clickMap(420, 20);
     await game.press('Digit1');
     await game.clickMap(500, 20);
@@ -44,7 +49,7 @@ test.describe('races on the map', () => {
     game.addRace({ id: 'keys' });
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
-    await button(game, text('races.button.editTip')).click();
+    await startEditing(game, 'editTip');
     const count = async () => (await edited(game)).checkpoints.length;
     const width = async () => (await edited(game)).checkpoints[1]!.width;
     await game.press('BracketRight', 'BracketRight', 'BracketRight');
@@ -76,7 +81,7 @@ test.describe('races on the map', () => {
     game.addRace({ id: 'buttons' });
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
-    await button(game, text('races.button.editTip')).click();
+    await startEditing(game, 'editTip');
     const xs = async () => (await edited(game)).checkpoints.map((c) => Math.round(c.x));
     await button(game, text('races.button.lastPoint')).click();
     await expect(selected(game)).toHaveText(text('races.sel.finish'));
@@ -100,20 +105,20 @@ test.describe('races on the map', () => {
     game.addRace({ id: 'draft', name: 'Draft race' });
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
-    await button(game, text('races.button.editTip')).click();
+    await startEditing(game, 'editTip');
     await game.press('BracketRight', 'BracketRight', 'Delete');
     await expect.poll(() => game.saved<RaceDoc>('drafts').length, { message: 'the draft is written after 3 s' }).toBe(1);
     expect(game.saved<RaceDoc>('races')[0]!.checkpoints.length, 'the race itself is as before').toBe(2);
     await game.reload();
     await openRaces(game);
-    await button(game, text('races.button.editTip')).click();
+    await startEditing(game, 'editTip');
     await game.note('Draft race');
     expect((await edited(game)).checkpoints.length).toBe(1);
     await game.press('Control+s');
     await expect.poll(() => game.saved<RaceDoc>('races')[0]!.checkpoints.length, { message: 'saved now' }).toBe(1);
     // the older draft is not taken up again
     await game.press('Escape');
-    await button(game, text('races.button.editTip')).click();
+    await startEditing(game, 'editTip');
     expect(await game.vt((vt) => vt.races.editor.dirty), 'no unsaved changes').toBe(false);
   });
 

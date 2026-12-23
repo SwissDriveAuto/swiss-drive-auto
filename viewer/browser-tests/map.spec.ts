@@ -73,7 +73,9 @@ test.describe('map', () => {
       await expect.poll(() => destination(game), { message: 'Delete clears the destination' }).toBeFalsy();
     }
     await search(game).fill(game.position({ x: 300, y: -200, up: 40, heading: 90 }));
+    await expect(results(game)).toHaveCount(1);
     await game.press('Enter');
+    await expect.poll(() => destination(game)).toBeTruthy();
     await game.press('KeyT');
     await expect(game.page.locator('#map-screen'), 'the teleport closes the map').toBeHidden();
     await game.until('the player is 40 m above the point', (vt) => {
@@ -92,9 +94,13 @@ test.describe('map', () => {
     await expect.poll(() => destination(game)).toBeTruthy();
     const point = (await destination(game))!;
     await game.page.getByRole('button', { name: text('map.button.copy'), exact: true }).last().click();
-    const copied = await game.page.evaluate(() => navigator.clipboard.readText());
+    const clipboard = () => game.page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(clipboard, { message: 'the clipboard has a position' }).toMatch(/\d/);
+    const copied = await clipboard();
     await game.page.getByRole('button', { name: text('map.button.clear.title') }).click();
+    await expect.poll(() => destination(game), { message: 'the button clears the destination' }).toBeFalsy();
     await search(game).fill(copied);
+    await expect(results(game)).toHaveCount(1);
     await game.press('Enter');
     await expect.poll(async () => { const d = await destination(game); return d ? Math.hypot(d.x - point.x, d.y - point.y) : 1e9; }, { message: 'metres between the copied and the found point' }).toBeLessThan(2);
   });
@@ -121,8 +127,11 @@ test.describe('map', () => {
     await game.clickMap(16, 15);
     await game.press('KeyT');
     await game.until('the walker arrives', (vt) => Math.hypot(vt.walker.position.x - 16, vt.walker.position.z + 15) < 40 && !vt.nav.mapOpen);
-    const p = await game.vt((vt) => ({ x: vt.walker.position.x, y: -vt.walker.position.z }));
-    expect(p.x > 10 && p.x < 22 && p.y > 10 && p.y < 20, `not inside the house: ${JSON.stringify(p)}`).toBe(false);
+    // (held over the point until the house is loaded)
+    await game.until('the walker is put outside of the house', (vt) => {
+      const { x, z } = vt.walker.position;
+      return !(x > 10 && x < 22 && -z > 10 && -z < 20);
+    });
     await game.drive();
     await game.openMap(-600, 200, 1);
     await game.clickMap(-560, 200);
