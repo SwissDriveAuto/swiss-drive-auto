@@ -321,7 +321,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 
