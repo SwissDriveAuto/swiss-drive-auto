@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { strToU8, zipSync } from 'fflate';
+import { buildHouse } from './build.ts';
 import { importSh3d, type ImportOptions } from './import-sh3d.ts';
 import { parseHomeXml, sh3dColor } from './sh3d.ts';
 import { SAMPLE_HOME_XML } from './test-helpers.ts';
@@ -91,6 +92,25 @@ describe('importSh3d', () => {
       ['build/floor_0.glb', 'build/floor_1.glb'],
     );
     assert.equal(validatePlan(plan, manifest).errors.length, 0);
+  });
+
+  it('imports a straight staircase with its hole in the floor above', () => {
+    const { plan } = importSh3d([{ label: 'Home.xml', xml: sampleXml() }], OPTS);
+    const [stair] = plan.stairs!;
+    assert.deepEqual([stair!.fromLevel, stair!.toLevel, stair!.width], ['L0', 'L1', 0.9]);
+    assert.deepEqual(stair!.parts, [{ type: 'flight', id: 'L0-stair1-flight', from: [7.38, 4.7], to: [7.38, 0.7], risers: 16 }]);
+    assert.deepEqual(plan.slabs[1]!.holes!.map((h) => h.outline), [[[6.93, 0.7], [7.83, 0.7], [7.83, 4.7], [6.93, 4.7]]]);
+    const nodes = buildHouse(plan).levels.flatMap((l) => l.root.children!.map((n) => n.name));
+    assert.ok(nodes.includes('stair/L0-stair1/rail') && nodes.includes('railing/L0-stair1-hole/rail'));
+  });
+
+  it('says which staircases it cannot import', () => {
+    const stairs = (level: string, shape: string) =>
+      sampleXml().replace(/<pieceOfFurniture id='g-stairs'[^>]*>/, `<pieceOfFurniture id='s' level='${level}' name='Stairs' x='700' y='300' width='90' depth='300' height='280' staircaseCutOutShape='${shape}'/>`);
+    const spiral = importSh3d([{ label: 'Home.xml', xml: stairs('level-ground', 'M0,0 a1,1 0 0 1 1,1 z') }], OPTS);
+    assert.equal(spiral.plan.stairs, undefined);
+    assert.ok(spiral.warnings.some((w) => w.includes('only straight staircases')));
+    assert.ok(importSh3d([{ label: 'Home.xml', xml: stairs('level-upper', 'M0,0 v1 h1 v-1 z') }], OPTS).warnings.some((w) => w.includes('no level above')));
   });
 
   it('stacks single-floor files and keeps only real wall heights', () => {

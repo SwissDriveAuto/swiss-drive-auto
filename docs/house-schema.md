@@ -22,7 +22,7 @@ npm run house -- validate <dir>
 npm run house -- build <dir>
 ```
 
-- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf.
+- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Other staircases are named in a warning.
 - `validate` runs the JSON Schema and geometry checks: unique ids, references, zero-length walls, openings inside their wall (length and height, after roof clipping), stairs whose total rise equals the level difference, slab holes inside their slab, sane roof parts. Exit code 1 on errors.
 - `build` validates, then writes the GLBs and updates `floors` and `roof` in `manifest.json`.
 
@@ -130,7 +130,7 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 
 - Wall joins are simple: an end that lies on another wall's centre line is extended by half that wall's thickness, and wall ends inside another wall get no end face. Corners overlap (coplanar tops can z-fight); there are no mitres.
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
-- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture (railings included) is ignored.
+- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows and straight staircases.
 - Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders and no headroom check. Slab holes without a stair get no railing.
 - Roof parts are axis-aligned rectangles (gable or lean-to); the roof underside is the visible ceiling where a level has `hasCeiling: false`.

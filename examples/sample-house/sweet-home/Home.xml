@@ -27,6 +27,8 @@
   <doorOrWindow id='g-window-west' level='level-ground' catalogId='eTeks#window' name='Window' x='0.0' y='300.0' elevation='90.0' angle='1.5707964' width='120.0' depth='30.0' height='130.0'/>
   <doorOrWindow id='g-window-east' level='level-ground' catalogId='eTeks#window' name='Window' x='800.0' y='100.0' elevation='100.0' angle='4.712389' width='80.0' depth='30.0' height='110.0'/>
 
+  <pieceOfFurniture id='g-stairs' level='level-ground' catalogId='eTeks#staircase' name='Staircase' x='738.0' y='270.0' width='90.0' depth='400.0' height='280.0' staircaseCutOutShape='M0,0 v1 h1 v-1 z'/>
+
   <room id='g-living' level='level-ground' name='Living room'>
     <point x='15.0' y='15.0'/>
     <point x='494.0' y='15.0'/>

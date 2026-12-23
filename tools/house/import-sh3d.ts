@@ -7,10 +7,10 @@
  * parallel wall on their level whose centre line runs past them.
  */
 import { basename } from 'node:path';
-import { bbox2, distToSegment, round } from './geometry.ts';
+import { bbox2, distToSegment, pointInPolygon, round } from './geometry.ts';
 import { wallFrame, type WallFrame } from './model.ts';
-import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dWall } from './sh3d.ts';
-import type { Level, Manifest, Opening, Plan, Room, Slab, Vec2, Wall } from './types.ts';
+import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
+import type { Level, Manifest, Opening, Plan, Room, Slab, Stair, Vec2, Wall } from './types.ts';
 
 /** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
 export const SH3D_DEFAULT_WALL_HEIGHT = 243.84;
@@ -44,6 +44,8 @@ export interface ImportResult {
 const cm = (v: number): number => round(v / 100);
 const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
 const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
+/** Usual height of a step, metres: gives the number of steps of an imported staircase. */
+const RISER = 0.175;
 /** How far (metres) an opening's centre may lie outside the faces of the wall it is attached to. */
 const NEAR_WALL = 0.3;
 
@@ -215,6 +217,45 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     });
   }
 
+  // ---- stairs: straight staircases, each with its hole in the floor above
+  const stairs: Stair[] = [];
+  for (const [i, src] of sources.entries()) {
+    const upper = sources[i + 1]?.level;
+    for (const p of src.home.pieces.filter((p) => belongs(src, p.level) && p.staircaseCutOutShape)) {
+      const label = `${src.label}: staircase ${p.name ?? ''} ${p.id ?? ''}`.trim();
+      if (!upper) {
+        warnings.push(`${label}: no level above it; skipped`);
+        continue;
+      }
+      if (/[acqst]/i.test(p.staircaseCutOutShape!)) {
+        warnings.push(`${label}: only straight staircases can be imported; add this one to plan.json as flights and landings`);
+        continue;
+      }
+      const id = `${src.level.id}-stair${stairs.filter((s) => s.fromLevel === src.level.id).length + 1}`;
+      const at = pieceSpace(p);
+      const half = p.depth / 200;
+      const rise = upper.elevation - src.level.elevation;
+      const risers = Math.max(1, Math.round(rise / RISER));
+      stairs.push({
+        id,
+        fromLevel: src.level.id,
+        toLevel: upper.id,
+        riserHeight: round(rise / risers, 6),
+        width: cm(p.width),
+        // one goes up from the front of the piece to its back
+        parts: [{ type: 'flight', id: `${id}-flight`, from: at(0, half), to: at(0, -half), risers }],
+        notes: `Imported from ${src.label}; the number of steps is a guess from the height. Swap "from" and "to" when it climbs the other way.`,
+        assumed: ['riserHeight'],
+      });
+      const color = sh3dColor(p.color);
+      if (color) stairs.at(-1)!.finish = { color };
+      const slab = slabs.find((s) => s.level === upper.id);
+      const outline = pieceOutline(p);
+      if (slab && outline.every((c) => pointInPolygon(c, slab.outline))) slab.holes!.push({ id: `${id}-hole`, outline });
+      else warnings.push(`${label}: it does not lie inside the floor above; no hole was cut there`);
+    }
+  }
+
   // ---- north / rotation
   let north = opts.northDeg;
   if (north === undefined) {
@@ -237,6 +278,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     openings,
     ...(rooms.length ? { rooms } : {}),
     slabs,
+    ...(stairs.length ? { stairs } : {}),
   };
   const fp = allCorners.length ? bbox2(allCorners) : { min: [0, 0] as Vec2, max: [0, 0] as Vec2 };
   const manifest: Manifest = {
@@ -280,6 +322,19 @@ function leavesOf(d: Sh3dDoorOrWindow, type: Opening['type'], f: WallFrame): Pic
   const hingeX = (s.xAxis - 0.5) * (d.mirrored ? -1 : 1);
   const alongWall = hingeX * (cos * f.dir[0] + sin * f.dir[1]);
   return { leaves, ...(leaves === 1 && swings ? { hinge: alongWall < 0 ? 'start' : 'end' } : {}), ...(swings ? { opensTo: toLeft > 0 ? 'left' : 'right' } : {}) };
+}
+
+/** Maps a piece's own x (to its right) and y (to its front), metres from its centre, to the plan. */
+function pieceSpace(p: Sh3dPiece): (x: number, y: number) => Vec2 {
+  const [cos, sin] = [Math.cos(p.angle), Math.sin(p.angle)];
+  return (x, y) => [round(p.x / 100 + x * cos - y * sin), round(p.y / 100 + x * sin + y * cos)];
+}
+
+/** The corners of a piece in the plan: back left, back right, front right, front left. */
+function pieceOutline(p: Sh3dPiece): Vec2[] {
+  const at = pieceSpace(p);
+  const [w, d] = [p.width / 200, p.depth / 200];
+  return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
 }
 
 function wallHeight(w: Sh3dWall, src: SourceLevel, warnings: string[]): number | undefined {

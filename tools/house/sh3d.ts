@@ -40,7 +40,8 @@ export interface Sh3dSash {
   endAngle: number;
 }
 
-export interface Sh3dDoorOrWindow {
+/** A piece of furniture: the centre of its box, its size, and its turn (clockwise in the plan, radians). */
+export interface Sh3dPiece {
   id?: string;
   level?: string;
   name?: string;
@@ -53,6 +54,11 @@ export interface Sh3dDoorOrWindow {
   height: number;
   elevation: number;
   color?: string;
+  /** Outline (SVG path) of the hole a staircase cuts into the floor above; only staircases have it. */
+  staircaseCutOutShape?: string;
+}
+
+export interface Sh3dDoorOrWindow extends Sh3dPiece {
   /** Mirrored left to right. */
   mirrored: boolean;
   sashes: Sh3dSash[];
@@ -73,6 +79,8 @@ export interface Sh3dHome {
   levels: Sh3dLevel[];
   walls: Sh3dWall[];
   doorsOrWindows: Sh3dDoorOrWindow[];
+  /** All other furniture, also inside groups. */
+  pieces: Sh3dPiece[];
   rooms: Sh3dRoom[];
 }
 
@@ -115,21 +123,26 @@ export function parseHomeXml(xml: string): Sh3dHome {
   if (!home) throw new Error('Home.xml: no <home> element');
 
   const doorsOrWindows: Sh3dDoorOrWindow[] = [];
+  const pieces: Sh3dPiece[] = [];
+  const pieceOf = (d: XmlNode, tag: string, groupLevel?: string): Sh3dPiece => ({
+    id: str(d.id),
+    level: str(d.level) ?? groupLevel,
+    name: str(d.name),
+    catalogId: str(d.catalogId),
+    x: req(d.x, `${tag} x`),
+    y: req(d.y, `${tag} y`),
+    angle: num(d.angle, 0)!,
+    width: req(d.width, `${tag} width`),
+    depth: req(d.depth, `${tag} depth`),
+    height: req(d.height, `${tag} height`),
+    elevation: num(d.elevation, 0)!,
+    color: str(d.color),
+    staircaseCutOutShape: str(d.staircaseCutOutShape),
+  });
   const collectFurniture = (container: XmlNode, groupLevel?: string) => {
     for (const d of (container.doorOrWindow as XmlNode[] | undefined) ?? []) {
       doorsOrWindows.push({
-        id: str(d.id),
-        level: str(d.level) ?? groupLevel,
-        name: str(d.name),
-        catalogId: str(d.catalogId),
-        x: req(d.x, 'doorOrWindow x'),
-        y: req(d.y, 'doorOrWindow y'),
-        angle: num(d.angle, 0)!,
-        width: req(d.width, 'doorOrWindow width'),
-        depth: req(d.depth, 'doorOrWindow depth'),
-        height: req(d.height, 'doorOrWindow height'),
-        elevation: num(d.elevation, 0)!,
-        color: str(d.color),
+        ...pieceOf(d, 'doorOrWindow', groupLevel),
         mirrored: d.modelMirrored === 'true',
         sashes: ((d.sash as XmlNode[] | undefined) ?? []).map((s) => ({
           xAxis: req(s.xAxis, 'sash xAxis'),
@@ -140,6 +153,7 @@ export function parseHomeXml(xml: string): Sh3dHome {
         })),
       });
     }
+    for (const p of (container.pieceOfFurniture as XmlNode[] | undefined) ?? []) pieces.push(pieceOf(p, 'pieceOfFurniture', groupLevel));
     for (const g of (container.furnitureGroup as XmlNode[] | undefined) ?? []) collectFurniture(g, str(g.level) ?? groupLevel);
   };
   collectFurniture(home);
@@ -171,6 +185,7 @@ export function parseHomeXml(xml: string): Sh3dHome {
       rightSideColor: str(w.rightSideColor),
     })),
     doorsOrWindows,
+    pieces,
     rooms: ((home.room as XmlNode[] | undefined) ?? []).map((r) => ({
       id: str(r.id),
       level: str(r.level),
