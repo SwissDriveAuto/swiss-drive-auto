@@ -105,18 +105,13 @@ test('roads that meet on an edge all get the height there, without a point twice
 });
 
 test('a bridge and the road under it that cross on an edge keep their own heights', () => {
-  const ground: Ground = () => 100;
-  const ways = [
-    { tags: motorway, line: [[-400, 0], [-60, 0]] as [number, number][] },
-    { tags: { ...motorway, bridge: 'yes', layer: '1' }, line: [[-60, 0], [60, 0]] as [number, number][] },
-    { tags: motorway, line: [[60, 0], [400, 0]] as [number, number][] },
-    // the road below crosses the edge at the same place
-    { tags: { highway: 'primary' }, line: [[-80, -80], [80, 80]] as [number, number][] },
-  ];
-  for (const list of [ways, [...ways].reverse()]) {
-    const { rows } = imported(WEST, list, ground);
-    const at = (deck: boolean): number[] => rows.filter((r) => (r.values.kunstbaute === 'Bruecke') === deck).flatMap((r) => r.line!.flatMap((v, i) => (i % 3 === 0 && Math.abs(v - E0) < 0.1 ? [r.line![i + 2]!] : [])));
-    assert.ok(at(true)[0]! - at(false)[0]! > 4, `${at(true)} over ${at(false)}`);
+  const edge = sharedEdges(lv95Area(['2608,1208']).cells).find((e) => e.axis === 0 && e.at === E0)!;
+  const row = (id: string, h: number, n: number) => ({ values: { uuid: id, kunstbaute: h > 100 ? 'Bruecke' : 'Keine' }, line: [E0 - 50, N0 - n, h, E0 + 50, N0 + n, h] });
+  const heights = [{ way: 'w1', edge, p: [E0, N0] as [number, number], h: 106 }, { way: 'w2', edge, p: [E0, N0] as [number, number], h: 100 }];
+  for (const list of [heights, [...heights].reverse()]) {
+    const { rows, fixed } = holdEdges([row('w1-0', 106, 0), row('w2-1', 100, 40)], list);
+    const graded = limitGrades(rows, [], () => 100, fixed);
+    assert.deepEqual(graded.map((r) => r.line!.filter((_, i) => i % 3 === 2)), [[106, 106, 106], [100, 100, 100]]);
   }
 });
 
