@@ -480,7 +480,7 @@ export function kerbGeometry(): BufferGeometry {
 
 /** The paint of a crossing, times the worn white of a bar: Swiss road yellow, a little worn. */
 const WHITE = new Color(1, 1, 1);
-const YELLOW = new Color(1.1, 0.66, 0.06);
+const YELLOW = new Color(1.02, 0.63, 0.11);
 
 /** A painted bar 2 m long along z, lying on the street. */
 export function barGeometry(): BufferGeometry {
