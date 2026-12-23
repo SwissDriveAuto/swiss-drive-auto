@@ -62,6 +62,18 @@ export function roadWidth(a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutu
   return ROAD_WIDTHS[a.objektart];
 }
 
+/** Classes of motorways, expressways and their ramps. */
+const MOTORWAY = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Zufahrt']);
+
+/**
+ * Whether a line belongs to a motorway or an expressway and has surveyed
+ * heights, which are trusted where they leave the terrain (road-off-terrain.ts).
+ * An OpenStreetMap import has the same classes, but estimates its heights and
+ * never gives this importance (tools/osm-import/roads.ts); swissTLM3D gives it
+ * to all of them but the service areas, a class that the import does not have.
+ */
+const isSurveyedMotorway = (a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutung'>): boolean => a.objektart === 'Raststaette' || (MOTORWAY.has(a.objektart) && a.verkehrsbedeutung === 'Hochleistungsstrasse');
+
 /** Plain colours (sRGB) per surface, close to the tones of the aerial imagery. */
 export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
   paved: '#77777a',
@@ -109,6 +121,8 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
+  /** Part of a motorway or an expressway with surveyed heights: a carriageway, a ramp, an access road, a service area. */
+  motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
   connector?: boolean;
   /**
@@ -198,6 +212,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
   if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
   if (tunnel) line.tunnel = true;
+  if (isSurveyedMotorway(a)) line.motorway = true;
   if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
   if (covered && opts.tunnels) line.covered = covered;
@@ -302,6 +317,8 @@ export interface ClippedLine {
   points: Polyline3;
   cutStart: boolean;
   cutEnd: boolean;
+  /** How far its first and its last segment go on beyond the cut, m. */
+  beyond: [number, number];
 }
 
 /** The parts of a polyline inside `rect` (Liang–Barsky per segment), heights interpolated. */
@@ -337,13 +354,15 @@ export function clipPolyline(points: Polyline3, rect: Rect): ClippedLine[] {
       cur = undefined;
       continue;
     }
+    const length = Math.hypot(dx, dy);
     if (!cur || t0 > 0) {
       if (cur) out.push(cur);
-      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false };
+      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false, beyond: [t0 * length, 0] };
     }
     cur.points.push(...at(i, t1, i + 1));
     if (t1 < 1) {
       cur.cutEnd = true;
+      cur.beyond[1] = (1 - t1) * length;
       out.push(cur);
       cur = undefined;
     }
