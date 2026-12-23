@@ -14,6 +14,9 @@
  * - **A line that lies within the ring road** (the two short arms of a
  *   splitter island, for example) is gone, and the lines behind it end on the
  *   ring.
+ *   Where these arms do not let all traffic through both ways (only the exit
+ *   lies within the ring road, for example), the route graph keeps them as
+ *   short edges: else a route could enter the ring through its exit.
  * - **Lines on the island** (a path across it) are longer, up to the ring.
  *
  * road-rows.ts applies this to the rows of the road table for all readers.
@@ -22,6 +25,7 @@ import { pointInPolygon } from '../house/geometry.ts';
 import { pointsBox, signedArea, type Rect } from '../lib/geometry.ts';
 import { footOf } from '../lib/polyline.ts';
 import type { Polyline3 } from './geopackage.ts';
+import { NAV_FLAG } from './world/nav-format.ts';
 
 type P2 = [number, number];
 type P3 = [number, number, number];
@@ -33,19 +37,27 @@ export interface RingLine {
   points: Polyline3;
   /** The drawn width, m. */
   width: number;
+  /** Who may use it and in which direction (`NAV_FLAG`); not given: everybody, both ways. */
+  flags?: number;
 }
 
 /** A new end of a line: what lies `cut` metres from its old end is gone, and the line starts at `at`. */
 export interface NewEnd {
   cut: number;
   at: P3;
+  /** The same for the route graph, where it differs. */
+  graph?: { cut: number; at: P3 };
 }
 
 /** What happens to a line at a moved ring: a new course (a piece of the ring), new ends, or nothing left of it. */
 export interface LineChange {
   points?: Polyline3;
+  /** The width of the whole ring, for a piece of it. */
+  width?: number;
   ends?: [NewEnd | undefined, NewEnd | undefined];
   gone?: true;
+  /** What the route graph keeps of a line that is gone. */
+  link?: Polyline3;
 }
 
 /** Two nodes of a ring stay at least this far apart, m, or as near as they were. */
@@ -53,6 +65,8 @@ const NODE_GAP = 2;
 /** The least length of a line that is left between two rings, m. */
 const LEAST = 0.5;
 const NODE_GRID = 0.05;
+/** So far outside the ring lies a junction that only the route graph keeps, m, and each further one of the same node. */
+const GRAPH_GAP = 0.5;
 /** A corner of the ring closer than this to a node is the node, m: no hook of a few centimetres. */
 const CORNER = 0.4;
 
@@ -248,6 +262,7 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   /** Those of them on the outer half of the ring road. */
   const outerNodes = new Set<string>();
   const gone = new Set<string>();
+  const absorbed: RingLine[] = [];
   for (const key of group.keys()) {
     // (the keys that are added below come here too)
     const found: Arm[] = [];
@@ -274,6 +289,7 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
         // what meets at its other end meets the ring
         if (exit) found.push({ line, end, exit });
         gone.add(line.id);
+        absorbed.push(line);
         if (!group.has(other)) {
           group.set(other, group.get(key)!);
           const last = pts[pts.length - 1]!;
@@ -317,39 +333,85 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   for (const [i, { line, flip }] of ring.entries()) {
     const span = nodes.length > 1 ? spanOf(i, places) : loop.length;
     const points = loop.part(places[i]!, span, at[i]!, at[(i + 1) % nodes.length]!);
-    out.set(line.id, { points: flip ? reversed(points) : points });
+    out.set(line.id, { points: flip ? reversed(points) : points, width });
   }
-  for (const id of gone) out.set(id, { gone: true });
+  const graphAt = new Map<string, P3>();
+  for (const i of closedTo(new Set(nodes.map((x) => x.key)), absorbed, (key) => (atNode.get(key) ?? []).filter((x) => !gone.has(x.line.id))).flatMap((key) => group.get(key)!)) {
+    // (all junctions that hang on this node, each a little further out)
+    const [a, b] = [loop.at(places[i]! - 0.5), loop.at(places[i]! + 0.5)];
+    const l = far(a, b) || 1;
+    [...group].filter(([key, node]) => node === i && !nodes.some((x) => x.key === key)).forEach(([key], k) => {
+      const d = (GRAPH_GAP * (k + 1)) / l;
+      graphAt.set(key, [at[i]![0] + (b[1] - a[1]) * d, at[i]![1] - (b[0] - a[0]) * d, at[i]![2]]);
+    });
+  }
+  for (const line of absorbed) {
+    const keys = endKeys(line.points);
+    const [a, b] = keys.map((k) => graphAt.get(k) ?? at[group.get(k)!]!) as [P3, P3];
+    out.set(line.id, { gone: true, ...(keys.some((k) => graphAt.has(k)) ? { link: [...a, ...b] } : {}) });
+  }
   for (const [key, list] of arms)
     for (const { line, end, exit } of list) {
       if (gone.has(line.id)) continue;
       const place = at[group.get(key)!]!;
       let cut = exit?.cut ?? 0;
+      const left = lengthOf(pointsOf(line.points)) - cut;
       if (exit && cut > 0) {
         // where the road does not reach the ring at its node, it turns there over a longer way
         const aside = far(place, loop.at(exit.s));
-        const left = lengthOf(pointsOf(line.points)) - cut;
         if (aside > NODE_GRID) cut += Math.min(2 * aside + 1, left / 2);
       }
       const change = out.get(line.id) ?? {};
       const ends = change.ends ?? [undefined, undefined];
-      ends[end] = { cut, at: place };
+      const apart = graphAt.get(key);
+      ends[end] = { cut, at: place, ...(apart ? { graph: { cut: Math.max(cut, Math.min((exit?.cut ?? 0) + left / 2, cut + 2 * far(apart, place))), at: apart } } : {}) };
       out.set(line.id, { ends });
     }
   return out;
 }
 
+/**
+ * The junctions within the ring road that a route must not take for the ring
+ * itself: the arms that tie them to it (`absorbed`) do not let the traffic of
+ * the lines behind them (`behind`) through in all its directions.
+ */
+function closedTo(ring: ReadonlySet<string>, absorbed: readonly RingLine[], behind: (key: string) => readonly { line: RingLine; end: 0 | 1 }[]): string[] {
+  const closed = new Set<string>();
+  const usable = (line: RingLine, mode: number, forward: boolean): boolean =>
+    line.flags === undefined || ((line.flags & mode) !== 0 && (forward || mode !== NAV_FLAG.car || (line.flags & NAV_FLAG.oneway) === 0));
+  const inner = new Set(absorbed.flatMap((l) => endKeys(l.points)).filter((k) => !ring.has(k)));
+  for (const mode of [NAV_FLAG.car, NAV_FLAG.foot])
+    for (const outwards of [true, false]) {
+      // where the traffic gets to from the ring, or comes from to the ring
+      const reached = new Set(ring);
+      for (let size = -1; size !== reached.size; ) {
+        size = reached.size;
+        for (const line of absorbed) {
+          const [a, b] = endKeys(line.points);
+          if (usable(line, mode, outwards) && reached.has(a)) reached.add(b);
+          if (usable(line, mode, !outwards) && reached.has(b)) reached.add(a);
+        }
+      }
+      for (const key of inner) if (!reached.has(key) && behind(key).some(({ line, end }) => usable(line, mode, (end === 0) === outwards))) closed.add(key);
+    }
+  return [...closed];
+}
+
 /** The changes of one line at the rings of both its ends. */
 export function joinChanges(a: LineChange | undefined, b: LineChange): LineChange {
   if (!a) return b;
-  if (a.gone || b.gone) return { gone: true };
+  if (a.gone || b.gone) {
+    const link = a.link ?? b.link;
+    return { gone: true, ...(link ? { link } : {}) };
+  }
   if (a.points || b.points) return a.points ? a : b;
   return { ends: [a.ends?.[0] ?? b.ends?.[0], a.ends?.[1] ?? b.ends?.[1]] };
 }
 
-/** The course of a line after its change, undefined where nothing of it is left. */
-export function changedLine(points: Polyline3, { points: course, ends, gone }: LineChange): Polyline3 | undefined {
-  if (gone) return undefined;
+/** The course of a line after its change, undefined where nothing of it is left. `graph`: for the route graph, which keeps every connection. */
+export function changedLine(points: Polyline3, { points: course, ends: moved, gone, link }: LineChange, graph = false): Polyline3 | undefined {
+  if (gone) return graph ? link : undefined;
+  const ends = graph && moved ? moved.map((e) => e && (e.graph ?? e)) : moved;
   if (course || !ends) return course ?? points;
   const pts = pointsOf(points);
   const from = pts.map(() => 0);
@@ -357,7 +419,7 @@ export function changedLine(points: Polyline3, { points: course, ends, gone }: L
   const length = from[from.length - 1]!;
   const [start, end] = [ends[0]?.cut ?? 0, length - (ends[1]?.cut ?? 0)];
   const [a, b] = [ends[0]?.at ?? pts[0]!, ends[1]?.at ?? pts[pts.length - 1]!];
-  if (end - start < LEAST) return far(a, b) < LEAST ? undefined : [...a, ...b];
+  if (end - start < LEAST) return (graph ? nodeKey(a[0], a[1]) === nodeKey(b[0], b[1]) : far(a, b) < LEAST) ? undefined : [...a, ...b];
   const at = (s: number): P3 => {
     const i = Math.max(1, from.findIndex((f) => f >= s));
     return between(pts[i - 1]!, pts[i]!, (s - from[i - 1]!) / (from[i]! - from[i - 1]!));

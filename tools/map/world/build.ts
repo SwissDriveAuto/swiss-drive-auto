@@ -130,10 +130,10 @@ interface NationalCell {
   priority: number;
 }
 
-/** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release (the selection takes some seconds). */
-async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
+/** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release and place of the roundabouts (the selection takes some seconds). */
+export async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
   const file = path.join(cache, 'national-road-cells.json');
-  const key = fingerprint(tlm);
+  const key = `${fingerprint(tlm)}:rings=${RINGS_VERSION}`;
   try {
     const c = JSON.parse(await readFile(file, 'utf8')) as { key: string; cells: string[] };
     if (c.key === key) return c.cells;
