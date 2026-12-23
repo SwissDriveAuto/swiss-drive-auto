@@ -8,9 +8,9 @@ const stands = { share: 1, solid: true };
 /** Free drive settings with nothing in the way. */
 const clear = { parkedCars: 2, guardrails: false, roadHumps: false, night: false };
 
-test('by default every kind stands in a free drive, but the roundabouts are clear', () => {
+test('by default every kind stands in a free drive, but the roundabouts and islands are clear', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
-  const special: Partial<Record<ObstacleKind, object>> = { parkedCars: { ...stands, offCrossings: true }, roundabouts: { share: 0, solid: false } };
+  const special: Partial<Record<ObstacleKind, object>> = { parkedCars: { ...stands, offCrossings: true }, roundabouts: { share: 0, solid: false }, islandWalls: { share: 0, solid: false } };
   for (const k of kinds) assert.deepEqual(r[k], special[k] ?? stands, k);
   assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).roundabouts, stands);
 });
