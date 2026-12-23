@@ -82,11 +82,13 @@ export class RoadMask {
 
   /** How far the road reaches from p (in it) in the direction d, at most `reach`; undefined when it does not end before. `used` gets the sources of the edge. */
   reach(p: P2, d: P2, reach: number, islands: boolean, used?: Set<number>): number | undefined {
+    // (from a little behind p: it may lie on the seam of two areas)
+    const [x0, y0] = [p[0] - d[0] * RULE.gap, p[1] - d[1] * RULE.gap];
     const [x1, y1] = [p[0] + d[0] * reach, p[1] + d[1] * reach];
     const seen = new Set<number>();
     const hits: { t: number; by: 1 | -1; source: number }[] = [];
-    for (let x = Math.floor(Math.min(p[0], x1) / CELL); x <= Math.floor(Math.max(p[0], x1) / CELL); x++)
-      for (let y = Math.floor(Math.min(p[1], y1) / CELL); y <= Math.floor(Math.max(p[1], y1) / CELL); y++)
+    for (let x = Math.floor(Math.min(x0, x1) / CELL); x <= Math.floor(Math.max(x0, x1) / CELL); x++)
+      for (let y = Math.floor(Math.min(y0, y1) / CELL); y <= Math.floor(Math.max(y0, y1) / CELL); y++)
         for (const id of this.cells.get(cellKey(x, y)) ?? []) {
           if (seen.has(id)) continue;
           seen.add(id);
@@ -99,17 +101,17 @@ export class RoadMask {
           const f = sa / (sa - sb);
           const t = (ax + (bx - ax) * f) * d[0] + (ay + (by - ay) * f) * d[1];
           // the inside is to the left of the edge: an edge that crosses from left to right is entered
-          if (t > 0 && t <= reach) hits.push({ t, by: sa > 0 ? 1 : -1, source: E[id + 5]! });
+          if (t > -RULE.gap && t <= reach) hits.push({ t, by: sa > 0 ? 1 : -1, source: E[id + 5]! });
         }
-    hits.sort((a, b) => a.t - b.t || b.by - a.by);
-    let depth = 1;
+    hits.sort((a, b) => a.t - b.t || a.by - b.by);
+    let depth = hits[0]?.by === 1 && hits[0].t <= RULE.gap ? 0 : 1;
     for (const [i, h] of hits.entries()) {
       depth += h.by;
-      if (depth > 0) continue;
+      if (h.by > 0 || depth > 0) continue;
       const next = hits[i + 1];
       if (next && next.by > 0 && next.t - h.t <= RULE.gap) continue;
       used?.add(h.source);
-      return h.t;
+      return Math.max(0, h.t);
     }
     return undefined;
   }
