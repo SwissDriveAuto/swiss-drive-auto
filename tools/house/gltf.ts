@@ -18,6 +18,10 @@ export interface SceneNode {
   /** KHR_materials_unlit: shown with its colour or texture as is (e.g. aerial imagery, which has its own shading). */
   unlit?: boolean;
   doubleSided?: boolean;
+  /** Below 1: the node's own material is see-through (glass). */
+  opacity?: number;
+  /** Moves the node (and its children) from its parent, m; e.g. the hinge a door turns around. */
+  translation?: [number, number, number];
   children?: SceneNode[];
   extras?: Record<string, unknown>;
 }
@@ -96,7 +100,9 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
       json.textures.push({ sampler: 0, source: json.images.length - 1 });
       pbr.baseColorTexture = { index: json.textures.length - 1 };
     }
+    if (node.opacity !== undefined) (pbr.baseColorFactor as number[])[3] = node.opacity;
     const material: Record<string, unknown> = { name: node.material ?? node.name, pbrMetallicRoughness: pbr };
+    if (node.opacity !== undefined && node.opacity < 1) material.alphaMode = 'BLEND';
     if (node.doubleSided) material.doubleSided = true;
     if (node.unlit) {
       material.extensions = { KHR_materials_unlit: {} };
@@ -165,6 +171,7 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
   const addNode = (node: SceneNode): number => {
     const entry: Record<string, unknown> = { name: node.name };
     if (node.extras) entry.extras = node.extras;
+    if (node.translation) entry.translation = node.translation;
     json.nodes.push(entry);
     const index = json.nodes.length - 1;
     if (node.mesh && !node.mesh.isEmpty) entry.mesh = addMesh(node, node.mesh);
@@ -210,9 +217,9 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
 /** Parsed view of a GLB, for tests and build summaries. */
 export interface GlbInfo {
   json: {
-    nodes: { name: string; mesh?: number; children?: number[]; extras?: Record<string, unknown> }[];
+    nodes: { name: string; mesh?: number; children?: number[]; translation?: number[]; extras?: Record<string, unknown> }[];
     meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number; TEXCOORD_1?: number; COLOR_0?: number }; indices: number; material: number }[] }[];
-    materials: { name: string; doubleSided?: boolean; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
+    materials: { name: string; doubleSided?: boolean; alphaMode?: string; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
     images?: { bufferView: number; mimeType: string }[];
     extensionsUsed?: string[];
     accessors: { count: number; componentType: number; min?: number[]; max?: number[] }[];
@@ -230,15 +237,20 @@ export function readGlbInfo(glb: Uint8Array): GlbInfo {
   let triangles = 0;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const m of json.meshes ?? []) {
-    for (const p of m.primitives) {
+  const inner = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
+  const visit = (index: number, parent: readonly number[]): void => {
+    const n = json.nodes[index]!;
+    const at = parent.map((v, k) => v + (n.translation?.[k] ?? 0));
+    for (const p of n.mesh === undefined ? [] : json.meshes[n.mesh]!.primitives) {
       triangles += json.accessors[p.indices]!.count / 3;
       const acc = json.accessors[p.attributes.POSITION]!;
       for (let k = 0; k < 3; k++) {
-        min[k] = Math.min(min[k]!, acc.min![k]!);
-        max[k] = Math.max(max[k]!, acc.max![k]!);
+        min[k] = Math.min(min[k]!, acc.min![k]! + at[k]!);
+        max[k] = Math.max(max[k]!, acc.max![k]! + at[k]!);
       }
     }
-  }
+    for (const c of n.children ?? []) visit(c, at);
+  };
+  (json.nodes ?? []).forEach((_, i) => !inner.has(i) && visit(i, [0, 0, 0]));
   return { json, triangles, min, max };
 }

@@ -68,6 +68,14 @@ export interface Opening extends Annotated {
   height: number;
   /** Height of the bottom of the opening above the level floor (0 for doors). */
   sill: number;
+  /** Door leaves (0 = only a frame, at most 2) or window sashes (0 = a fixed pane). Default: 2 from 1.3 m width, else 1. */
+  leaves?: number;
+  /** End of the wall the leaf of a door hangs on. Default `start`. */
+  hinge?: 'start' | 'end';
+  /** Side of the wall a door opens to. Default: the inside of the house, else `left`. */
+  opensTo?: 'left' | 'right';
+  /** Colour of the door leaf and frame, or of the window frame. */
+  finish?: Finish;
   source?: string;
 }
 
@@ -121,6 +129,8 @@ export interface Stair extends Annotated {
   /** Thickness of landings. Default 0.2. */
   thickness?: number;
   finish?: Finish;
+  /** False: no railings on the stair and around its hole in the floor above. Default true. */
+  railing?: boolean;
   /** Ordered from bottom to top. Each flight rises `risers × riserHeight`; landings are flat. */
   parts: StairPart[];
 }
@@ -157,7 +167,22 @@ export interface LeanToRoof extends Annotated {
   overhang?: Overhang;
 }
 
-export type RoofPart = GableRoof | LeanToRoof;
+/** A roof over any convex outline that rises from its edges to one ridge height: hipped, gabled at any angle, or flat. */
+export interface SlopedRoof extends Annotated {
+  type: 'sloped';
+  id: string;
+  /** Convex outline at the eave lines (without overhang). */
+  outline: Vec2[];
+  /** Edges that do not slope (gable walls), by the number of the corner they start at (0 = first corner to second). */
+  gables?: number[];
+  /** Underside height at the sloping edges / at the highest point, above the roof level floor. Equal = a flat roof. */
+  eaveHeight: number;
+  ridgeHeight: number;
+  /** On all sides. */
+  overhang?: number;
+}
+
+export type RoofPart = GableRoof | LeanToRoof | SlopedRoof;
 
 export interface Roof extends Annotated {
   id: string;
@@ -177,6 +202,9 @@ export interface Defaults {
   stair?: Finish;
   roof?: Finish;
   roofUnderside?: Finish;
+  door?: Finish;
+  window?: Finish;
+  railing?: Finish;
 }
 
 export interface Plan extends Annotated {
@@ -184,6 +212,8 @@ export interface Plan extends Annotated {
   schemaVersion: 1;
   units: 'm';
   defaults?: Defaults;
+  /** Whether `build` puts doors and windows into their openings. Default: true, but false when `interior.glb` has doors of its own. */
+  fillOpenings?: boolean;
   levels: Level[];
   walls: Wall[];
   openings: Opening[];

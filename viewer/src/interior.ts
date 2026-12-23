@@ -12,22 +12,50 @@ interface Hinge {
   progress: number;
 }
 
-/** An optional house-local GLB. Only fixed meshes explicitly marked solid enter the BVH. */
-export function prepareInterior(root: Object3D) {
+/** The doors under `root` (nodes with `door` extras), closed now: `update` opens those near a point in root's frame. */
+export function prepareHinges(root: Object3D) {
   const hinges: Hinge[] = [];
-  const solids: Mesh[] = [];
-  const roofDetails: Object3D[] = [];
-  function visit(node: Object3D, moving: boolean): void {
+  root.traverse((node) => {
     const d = node.userData.door;
-    if (node.userData.roofDetail === true) roofDetails.push(node);
     if (d && Array.isArray(d.center) && d.center.length === 3 && d.center.every(Number.isFinite) &&
         Number.isFinite(d.angle) && Number.isFinite(d.radius) && d.radius > 0) {
-      moving = true;
       hinges.push({
         node, closed: node.quaternion.clone(), axis: d.axis === 'z' ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0),
         center: new Vector3().fromArray(d.center), angle: d.angle, radius: d.radius, progress: 0,
       });
     }
+  });
+  const nodes = new Set(hinges.map((h) => h.node));
+  const feet = new Vector3();
+  const rotation = new Quaternion();
+  return {
+    has: (node: Object3D): boolean => nodes.has(node),
+    update(position: Vector3, dt: number): void {
+      if (!hinges.length) return;
+      root.worldToLocal(feet.copy(position));
+      for (const h of hinges) {
+        const near = Math.abs(feet.y - h.center.y) < 0.75 &&
+          Math.hypot(feet.x - h.center.x, feet.z - h.center.z) < h.radius;
+        const target = near ? 1 : 0;
+        if (h.progress === target) continue;
+        h.progress = MathUtils.damp(h.progress, target, 8, dt);
+        if (Math.abs(h.progress - target) < 0.001) h.progress = target;
+        h.node.quaternion.copy(h.closed).multiply(rotation.setFromAxisAngle(h.axis, h.angle * h.progress));
+        // the house's matrices do not update by themselves
+        h.node.updateMatrix();
+      }
+    },
+  };
+}
+
+/** An optional house-local GLB. Only fixed meshes explicitly marked solid enter the BVH. */
+export function prepareInterior(root: Object3D) {
+  const hinges = prepareHinges(root);
+  const solids: Mesh[] = [];
+  const roofDetails: Object3D[] = [];
+  function visit(node: Object3D, moving: boolean): void {
+    if (node.userData.roofDetail === true) roofDetails.push(node);
+    if (hinges.has(node)) moving = true;
     if (!moving && node.userData.solid === true && (node as Mesh).isMesh) solids.push(node as Mesh);
     for (const child of node.children) visit(child, moving);
   }
@@ -35,8 +63,7 @@ export function prepareInterior(root: Object3D) {
   root.updateWorldMatrix(true, true);
   const bounds = new Box3().setFromObject(root);
   const collider = solids.length ? Collider.fromObjects(solids) : undefined;
-  const feet = new Vector3(), bottom = new Vector3(), top = new Vector3();
-  const rotation = new Quaternion();
+  const bottom = new Vector3(), top = new Vector3();
   return {
     bounds, collider,
     spawnClear(p: Vector3): boolean {
@@ -50,16 +77,7 @@ export function prepareInterior(root: Object3D) {
       root.visible = bounds.distanceToPoint(position) < 100;
       if (!root.visible) return;
       for (const part of roofDetails) part.visible = roofVisible;
-      root.worldToLocal(feet.copy(position));
-      for (const h of hinges) {
-        const near = Math.abs(feet.y - h.center.y) < 0.75 &&
-          Math.hypot(feet.x - h.center.x, feet.z - h.center.z) < h.radius;
-        const target = near ? 1 : 0;
-        if (h.progress === target) continue;
-        h.progress = MathUtils.damp(h.progress, target, 8, dt);
-        if (Math.abs(h.progress - target) < 0.001) h.progress = target;
-        h.node.quaternion.copy(h.closed).multiply(rotation.setFromAxisAngle(h.axis, h.angle * h.progress));
-      }
+      hinges.update(position, dt);
     },
   };
 }

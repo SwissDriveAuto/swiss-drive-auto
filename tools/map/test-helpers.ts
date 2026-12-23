@@ -297,6 +297,17 @@ export interface Fixture {
   centre: { e: number; n: number };
 }
 
+export interface FixtureOptions {
+  offset?: FixtureOffset;
+  places?: boolean;
+  /** Beside those of `fixtureRoads`. */
+  roads?: readonly RoadFeature[];
+  /** Beside A, B and C: `boxBuilding`s. */
+  buildings?: readonly string[];
+  /** Height on top of the tilted plane, m (LV95): a hill. */
+  relief?: (e: number, n: number) => number;
+}
+
 /**
  * Writes `<dataDir>/swisstopo/` with a manifest, 2 × 2 terrain and imagery
  * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
@@ -305,9 +316,10 @@ export interface Fixture {
  * `fixtureRoads` (and with `places` those of `writePlacesGpkg`). With `offset` (whole kilometres) everything, heights
  * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean; /** Beside those of `fixtureRoads`. */ roads?: readonly RoadFeature[] } = {}): Promise<Fixture> {
+export async function writeFixture(opts: FixtureOptions = {}): Promise<Fixture> {
   const offset = opts.offset ?? NO_OFFSET;
-  const height = shiftedHeight(offset);
+  const plane = shiftedHeight(offset);
+  const height = opts.relief ? (e: number, n: number) => plane(e, n) + opts.relief!(e, n) : plane;
   const c = fixtureCentre(offset);
   const dataDir = await mkdtemp(path.join(tmpdir(), 'yourmap-test-'));
   const swisstopoDir = path.join(dataDir, 'swisstopo');
@@ -330,8 +342,9 @@ export async function writeFixture(opts: { offset?: FixtureOffset; places?: bool
       boxBuilding('A', c.e + 10, c.n + 10, c.e + 22, c.n + 20, h(c.e + 10, c.n + 10) - 1, h(c.e + 10, c.n + 10) + 8, 9000001),
       boxBuilding('B', c.e - 200, c.n - 150, c.e - 190, c.n - 140, h(c.e - 200, c.n - 150) - 1, h(c.e - 200, c.n - 150) + 6),
       boxBuilding('C', c.e + 900, c.n, c.e + 910, c.n + 10, 600, 606, 9000002),
+      ...(opts.buildings ?? []),
     ],
-    { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
+    opts.buildings ? { minE: c.e - 1000, minN: c.n - 1000, maxE: c.e + 1000, maxN: c.n + 1000 } : { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');

@@ -46,14 +46,14 @@ export function mergePositions(geometries: readonly BufferGeometry[]): BufferGeo
   return merged;
 }
 
-/** World-space copies of the geometries of all meshes under `roots`. */
+/** World-space copies of the geometries of all meshes under `roots`, except those marked `solid: false` in their extras (doors). */
 export function worldGeometries(roots: readonly Object3D[]): BufferGeometry[] {
   const out: BufferGeometry[] = [];
   for (const root of roots) {
     root.updateWorldMatrix(true, true);
     root.traverse((o) => {
       const mesh = o as Mesh;
-      if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+      if (!mesh.isMesh || mesh.userData.solid === false || !mesh.geometry?.attributes.position) return;
       const g = new BufferGeometry();
       g.setAttribute('position', mesh.geometry.attributes.position.clone());
       if (mesh.geometry.index) g.setIndex(mesh.geometry.index.clone());
