@@ -1,3 +1,4 @@
+import type { PlayersDoc } from '../src/players.ts';
 import { expect, test, text } from './game.ts';
 
 test('players: add, rename, the question at a close name, and P picks the next one', async ({ game }) => {
@@ -28,6 +29,11 @@ test('players: add, rename, the question at a close name, and P picks the next o
   await game.press('KeyP');
   await expect(driver).toContainText(text('races.players.firstName'));
   await game.press('KeyP');
+  await expect(driver).toContainText('Sam');
+  await expect.poll(() => {
+    const doc = game.saved<PlayersDoc>('players')[0];
+    return doc?.players.find((p) => p.id === doc.current)?.name;
+  }, { message: 'the driver in the user folder' }).toBe('Sam');
   await game.reload();
   await expect(driver, 'the driver is remembered').toContainText('Sam');
 });

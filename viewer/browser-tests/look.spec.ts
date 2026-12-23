@@ -61,10 +61,9 @@ test.describe('pictures', () => {
     await settings(game, { quality: 3 });
     await game.open({ x: 300, y: -40, up: 30, heading: 60 }, { quality: 'high' });
     await game.until('the world is loaded', (vt) => vt.world.loading === 0 && vt.world.trees > 0);
-    // about 1.5 times the numbers of December 2026
+    // about twice the numbers of December 2026 (109 calls, 480,000 triangles)
     const s = await game.vt((vt) => vt.stats());
-    expect(s.calls, 'draw calls').toBeLessThan(1000);
-    expect(s.triangles, 'triangles').toBeLessThan(3_000_000);
-    console.log(`  draw calls ${s.calls}, triangles ${s.triangles}`);
+    expect(s.calls, 'draw calls').toBeLessThan(220);
+    expect(s.triangles, 'triangles').toBeLessThan(960_000);
   });
 });
