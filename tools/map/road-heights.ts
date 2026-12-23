@@ -11,12 +11,18 @@
  * node into all its arms, so the lines that meet there agree. A road between
  * two structures that is shorter than both fades keeps its own heights all
  * the way.
+ *
+ * The OpenStreetMap import gives its roads a grade up to `OPEN_REACH` from a
+ * structure (tools/osm-import/grades.ts), so they keep their own heights as far:
+ * a fade within it would bring the steep terrain back.
  */
 import { DECK_REACH, type Span } from './road-decks.ts';
 import { ownHeights, pointAt, segmentAt, type NetLine, type RoadNetwork } from './road-network.ts';
 
 /** A road has its own heights this far from a structure, m. */
 export const OWN_REACH = 30;
+/** The same where only roads of the OpenStreetMap import are near the structure, m. */
+export const OPEN_REACH = 100;
 /** Shortest and longest fade from them to the terrain, m. */
 const FADE_MIN = 30;
 const FADE_MAX = 120;
@@ -48,6 +54,8 @@ interface Seen {
   source: number;
   distance: number;
   fade: number;
+  /** How far the own heights go on whole, m. */
+  reach: number;
 }
 
 /** How much of its own heights each line has at arc length s: 1 all, 0 none (the terrain's). `under`: where lines run under other roads. */
@@ -55,6 +63,7 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
   const follows = net.lines.map((l) => !ownHeights(l) && l.zs.every(Number.isFinite));
   const seenAt = net.nodes.map((): Seen[] => []);
   const fadeOf: number[] = [];
+  const reachOf: number[] = [];
 
   /** Shortest distances along the ground roads from a place to the nodes within `reach`, and the lines met. */
   const spread = (place: Place, reach: number): Map<number, number> => {
@@ -83,9 +92,12 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
   /** Adds a structure: finds how far the own heights are from the terrain where its fade starts, and tells the nodes in reach. */
   const add = (place: Place): number => {
     const source = fadeOf.length;
-    const near = spread(place, OWN_REACH + FADE_MAX);
+    const wide = spread(place, OPEN_REACH + FADE_MAX);
+    const met = [...wide.keys()].flatMap((node) => net.nodes[node]!.ends.map((e) => e.line));
+    const own = [...met, ...('line' in place ? [place.line] : [])].every((i) => net.lines[i]!.open) ? OPEN_REACH : OWN_REACH;
+    const near = own === OPEN_REACH ? wide : new Map([...wide].filter(([, d]) => d <= OWN_REACH + FADE_MAX));
     const lines = new Set<number>('line' in place ? [place.line] : []);
-    for (const [node, d] of near) if (d < OWN_REACH + FADE_MIN) for (const e of net.nodes[node]!.ends) if (follows[e.line]) lines.add(e.line);
+    for (const [node, d] of near) if (d < own + FADE_MIN) for (const e of net.nodes[node]!.ends) if (follows[e.line]) lines.add(e.line);
     let gap = 0;
     for (const i of lines) {
       const l = net.lines[i]!;
@@ -93,11 +105,11 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
       const starts: [number, 1 | -1][] = [[-(near.get(l.nodes[0]) ?? Infinity), 1], [l.length + (near.get(l.nodes[1]) ?? Infinity), -1]];
       if ('line' in place && place.line === i) starts.push([place.span[0], -1], [place.span[1], 1]);
       for (const [from, dir] of starts)
-        for (let d = OWN_REACH; d <= OWN_REACH + FADE_MIN; d += GAP_STEP) {
+        for (let d = own; d <= own + FADE_MIN; d += GAP_STEP) {
           const s = from + dir * d;
           if (!(s >= 0 && s <= l.length)) continue;
           // the other way round it may be nearer, where the road keeps its own heights whatever the terrain does
-          if (starts.some(([f, way]) => (s - f) * way >= 0 && (s - f) * way < OWN_REACH)) continue;
+          if (starts.some(([f, way]) => (s - f) * way >= 0 && (s - f) * way < own)) continue;
           if ('line' in place && place.line === i && s >= place.span[0] && s <= place.span[1]) continue;
           const v = Math.abs(ownHeightAt(l, s) - heightAt(...pointAt(l, s)));
           if (v > gap) gap = v;
@@ -106,7 +118,8 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
     // smoothstep's steepest slope is 1.5 × rise / length
     const length = Math.max(FADE_MIN, Math.min(FADE_MAX, (1.5 * gap) / FADE_GRADE));
     fadeOf.push(length);
-    for (const [node, d] of near) if (d < OWN_REACH + length) seenAt[node]!.push({ source, distance: d, fade: length });
+    reachOf.push(own);
+    for (const [node, d] of near) if (d < own + length) seenAt[node]!.push({ source, distance: d, fade: length, reach: own });
     return source;
   };
 
@@ -146,14 +159,14 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
   // the other roads at their nodes start with their own heights as well
   for (const node of between) if (!seenAt[node]!.some((x) => x.distance === 0)) add({ node });
 
-  const weightOf = (distance: number, length: number): number => fade((distance - OWN_REACH) / length);
+  const weightOf = (distance: number, length: number, reach: number): number => fade((distance - reach) / length);
   return (i, s) => {
     if (!follows[i]) return 0;
     const l = net.lines[i]!;
     if (whole.get(i)?.some(([a, b]) => s >= a && s <= b)) return 1;
     let w = 0;
-    for (const [n, d] of [[l.nodes[0], s], [l.nodes[1], l.length - s]] as const) if (n >= 0) for (const x of seenAt[n]!) w = Math.max(w, weightOf(x.distance + d, x.fade));
-    for (const c of crossed.get(i) ?? []) w = Math.max(w, weightOf(Math.max(0, c.span[0] - s, s - c.span[1]), fadeOf[c.source]!));
+    for (const [n, d] of [[l.nodes[0], s], [l.nodes[1], l.length - s]] as const) if (n >= 0) for (const x of seenAt[n]!) w = Math.max(w, weightOf(x.distance + d, x.fade, x.reach));
+    for (const c of crossed.get(i) ?? []) w = Math.max(w, weightOf(Math.max(0, c.span[0] - s, s - c.span[1]), fadeOf[c.source]!, reachOf[c.source]!));
     return w;
   };
 }

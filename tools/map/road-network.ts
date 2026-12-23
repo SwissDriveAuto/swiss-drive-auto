@@ -145,6 +145,8 @@ export interface NetLine {
   tunnel?: boolean;
   /** The tunnel's name, where the data has one. */
   name?: string;
+  /** A road of the OpenStreetMap import (roads.ts). */
+  open?: boolean;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -197,6 +199,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     carried: src.carried,
     ...(src.tunnel ? { tunnel: true } : {}),
     ...(src.name ? { name: src.name } : {}),
+    ...(src.open ? { open: true } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],

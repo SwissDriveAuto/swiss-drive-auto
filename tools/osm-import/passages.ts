@@ -8,13 +8,16 @@
  *   building that several carriageways of a main road run through, stands on
  *   posts beside the lanes.
  * - **Opening:** any other building over a road that is mapped as a passage or
- *   as covered, over a public road, or that is mapped as raised, keeps its
- *   walls, with an opening as wide as the road.
+ *   as covered, over a public road that runs through it for some metres, or
+ *   that is mapped as raised, keeps its walls, with an opening as wide as the
+ *   road.
  * - Every other building stays solid: beside a road, at the end of a drive,
  *   and over a service road that is not mapped as a passage.
  */
-import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
-import type { Polygon } from '../lib/geometry.ts';
+import { pad, pointsBox, type Polygon } from '../lib/geometry.ts';
+import { buildRoadNetwork, pointAt, profileAt } from '../map/road-network.ts';
+import { shiftCarriageways } from '../map/road-shift.ts';
+import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { inRing, signedArea, type Row } from './features.ts';
 import type { Tags } from './pbf.ts';
 
@@ -35,7 +38,19 @@ const YARD_AREA = 60;
 const BRIDGE = 3;
 /** The length of the pieces a road is cut into, so each has its own height, m. */
 const PIECE = 10;
+/** A public road goes through a building that no tag explains when its middle is inside for this long, m: a shorter one only cuts a corner of an outline that is drawn a little off. */
+const THROUGH = 2;
+/** The heights of the built roads are looked for along them every so much, and need the roads this far around a building, m. */
+const TOP_STEP = 1;
+const BUILT_REACH = 200;
+/** A road this much higher than the one in a passage runs over it, m. */
+const STOREY = 2.5;
+/** A road mapped as covered and a copy of it from other data lie this near, m, in directions this alike (cosine). */
+const SAME_ROAD = 4;
+const SAME_WAY = 0.9;
 const CELL = 100;
+/** Lines nearer than this are the same, m. */
+const MM = 1e-3;
 
 /** A stretch of a road as a rectangle, counter-clockwise, with the height of the road at its highest. */
 export interface Lane {
@@ -51,11 +66,13 @@ export interface Passage {
 }
 
 interface Stretch {
+  /** The road's row and drawn line. */
   row: Row;
-  a: P2;
-  b: P2;
+  line: RoadLine;
+  pass: Row['pass'];
+  a: P3;
+  b: P3;
   half: number;
-  top: number;
 }
 
 /** Whether a building is mapped as a roof without walls. */
@@ -129,77 +146,162 @@ function* pieces(line: readonly number[]): Generator<[P3, P3]> {
 /** Whether a side of an outline lies partly in a convex ring. */
 const touches = (ring: readonly P2[], outline: readonly (readonly P2[])[]): boolean => outline.some((r) => r.some((p, i) => insideConvex(p, r[(i + 1) % r.length]!, ring)));
 
-/** Finds how the roads run through a building. `roads`: the open data's, with their final heights. */
-export function passagesOf(roads: readonly Row[], ground: Ground): (t: Tags, polygon: Polygon) => Passage | undefined {
-  const cells = new Map<string, Stretch[]>();
-  for (const row of roads) {
-    const c = classifyRoad(row.values as unknown as RoadAttributes);
-    const { line } = row;
-    if (typeof c === 'string' || !line || row.values.kunstbaute === 'Tunnel') continue;
-    // (a motorway line is the edge of its lanes: both sides are taken as far as they may lie)
-    const half = c.width / 2 + c.axisOffset;
-    const reach = 2 * half + 2;
-    const at = (v: number): number => Math.floor(v / CELL);
-    for (const [a, b] of pieces(line)) {
-      const height = ([e, n, h]: P3): number => (c.carried ? h : Math.max(ground(e, n), Number.isFinite(h) ? h : -Infinity));
-      const top = Math.max(height(a), height(b));
-      // (a bridge high over the ground is no road under a roof)
-      if (c.carried && row.pass !== 'covered' && top - Math.max(ground(a[0], a[1]), ground(b[0], b[1])) > BRIDGE) continue;
-      const s: Stretch = { row, a: [a[0], a[1]], b: [b[0], b[1]], half, top };
-      for (let x = at(Math.min(a[0], b[0]) - reach); x <= at(Math.max(a[0], b[0]) + reach); x++)
-        for (let y = at(Math.min(a[1], b[1]) - reach); y <= at(Math.max(a[1], b[1]) + reach); y++) {
-          const k = `${x},${y}`;
-          const list = cells.get(k);
-          if (list) list.push(s);
-          else cells.set(k, [s]);
-        }
+const nodeOf = (p: P2 | P3): string => `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)}`;
+const flat = (p: P3): P2 => [p[0], p[1]];
+
+/** The groups of stretches that hang together at the nodes that count. */
+function groups(list: readonly Stretch[], counts: (p: P3) => boolean = () => true): Stretch[][] {
+  const at = new Map<string, Stretch[]>();
+  for (const s of list) for (const p of [s.a, s.b]) if (counts(p)) (at.get(nodeOf(p)) ?? at.set(nodeOf(p), []).get(nodeOf(p))!).push(s);
+  const seen = new Set<Stretch>();
+  return list.flatMap((first) => {
+    if (seen.has(first)) return [];
+    seen.add(first);
+    const group = [first];
+    for (const s of group) for (const p of [s.a, s.b]) if (counts(p)) for (const o of at.get(nodeOf(p))!) if (!seen.has(o)) {
+      seen.add(o);
+      group.push(o);
     }
-  }
+    return [group];
+  });
+}
+
+/** How many carriageways run through a building from side to side. */
+function carriageways(roads: readonly Stretch[], outline: readonly P2[]): number {
+  return groups(roads).reduce((sum, group) => {
+    // (a mouth where one piece of the road ends and the next begins is one)
+    const mouths: P2[] = [];
+    const ends = new Map<string, number>();
+    for (const { a, b } of group) {
+      for (const p of [a, b]) ends.set(nodeOf(p), (ends.get(nodeOf(p)) ?? 0) + 1);
+      for (const t of crossings(flat(a), flat(b), [outline])) {
+        const p: P2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        if (!mouths.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05)) mouths.push(p);
+      }
+    }
+    // a road that never forks is one, however often it comes in
+    const through = Math.floor(mouths.length / 2);
+    return sum + ([...ends.values()].some((n) => n > 2) ? through : Math.min(1, through));
+  }, 0);
+}
+
+/**
+ * Finds how the roads run through a building. `roads`: those of the map with
+ * their final heights; the ones with a `pass` can open a building, on the
+ * others only no post stands. `covered`: more roads mapped as passages, whose
+ * place other data takes in `roads` (the Swiss roads in a strip).
+ */
+export function passagesOf(roads: readonly Row[], ground: Ground, covered: readonly Row[] = []): (t: Tags, polygon: Polygon) => Passage | undefined {
+  const drawn = roads.flatMap((row): { row: Row; line: RoadLine }[] => {
+    const c = classifyRoad(row.values as unknown as RoadAttributes);
+    if (typeof c === 'string' || !row.line || row.values.kunstbaute === 'Tunnel') return [];
+    return [{ row, line: { ...c, ...(/^w\d/.test(row.values.uuid ?? '') ? { open: true } : {}), points: row.line } }];
+  });
+  const roofed = new Map<string, [P3, P3][]>();
+  const at = (v: number): number => Math.floor(v / CELL);
+  /** Puts something in the cells of a box around a stretch. */
+  const put = <T>(cells: Map<string, T[]>, a: P3, b: P3, reach: number, what: T): void => {
+    for (let x = at(Math.min(a[0], b[0]) - reach); x <= at(Math.max(a[0], b[0]) + reach); x++)
+      for (let y = at(Math.min(a[1], b[1]) - reach); y <= at(Math.max(a[1], b[1]) + reach); y++) {
+        const k = `${x},${y}`;
+        const list = cells.get(k);
+        if (list) list.push(what);
+        else cells.set(k, [what]);
+      }
+  };
+  for (const { line } of covered) if (line) for (const [a, b] of pieces(line)) put(roofed, a, b, SAME_ROAD, [a, b]);
+  /** Whether a road mapped as covered runs where this stretch does. */
+  const isRoofed = (a: P3, b: P3): boolean => {
+    const m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return (roofed.get(`${at(m[0])},${at(m[1])}`) ?? []).some(([c, d]) => {
+      const [e, n, x, y] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
+      const l = Math.hypot(x, y);
+      const along = ((m[0] - c[0]) * x + (m[1] - c[1]) * y) / l;
+      return Math.abs(e * x + n * y) >= SAME_WAY * l * Math.hypot(e, n) && along >= -SAME_ROAD && along <= l + SAME_ROAD && Math.abs((m[0] - c[0]) * y - (m[1] - c[1]) * x) / l <= SAME_ROAD;
+    });
+  };
+  const cells = new Map<string, Stretch[]>();
+  // a motorway line is the edge of its lanes: the build draws them beside it
+  shiftCarriageways(drawn.map((d) => d.line)).forEach(({ points, carried, width }, i) => {
+    const { row, line } = drawn[i]!;
+    for (const [a, b] of pieces(points)) {
+      const pass = row.pass && row.pass !== 'covered' && isRoofed(a, b) ? 'covered' : row.pass;
+      // (a bridge high over the ground is no road under a roof)
+      if (carried && pass !== 'covered' && Math.max(a[2], b[2]) - Math.max(ground(a[0], a[1]), ground(b[0], b[1])) > BRIDGE) continue;
+      put(cells, a, b, width + 2, { row, line, pass, a, b, half: width / 2 });
+    }
+  });
+  const nearBox = (minE: number, minN: number, maxE: number, maxN: number): Set<Stretch> => {
+    const out = new Set<Stretch>();
+    for (let x = at(minE); x <= at(maxE); x++) for (let y = at(minN); y <= at(maxN); y++) for (const s of cells.get(`${x},${y}`) ?? []) out.add(s);
+    return out;
+  };
+  /** The highest point of a road along a stretch, before the build smooths it. */
+  const highest = ({ a, b, line }: Stretch): number => {
+    const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2);
+    return Math.max(...Array.from({ length: n + 1 }, (_, k) => {
+      const [e, no, h] = [0, 1, 2].map((c) => a[c]! + ((b[c]! - a[c]!) * k) / n) as [number, number, number];
+      return line.carried ? h : Math.max(ground(e, no), Number.isFinite(h) ? h : -Infinity);
+    }));
+  };
   /** A stretch as a rectangle, `side` m wider than the road on both sides; longer at its ends, for the bends and for walls it meets at an angle. */
-  const lane = ({ a, b, half, top }: Stretch, side: number): Lane => {
+  const lane = (s: Stretch, side: number): Lane => {
+    const { a, b, half } = s;
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     const [w, far] = [half + side, half + 0.5];
-    const at = (p: P2, along: number, right: number): P2 => [p[0] + de * along + dn * right, p[1] + dn * along - de * right];
-    return { ring: [at(a, -far, w), at(b, far, w), at(b, far, -w), at(a, -far, -w)], top };
+    const to = (p: P3, along: number, right: number): P2 => [p[0] + de * along + dn * right, p[1] + dn * along - de * right];
+    return { ring: [to(a, -far, w), to(b, far, w), to(b, far, -w), to(a, -far, -w)], top: highest(s) };
   };
-  const nodeOf = (p: P2): string => `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)}`;
+  /** The lanes with the height of the roads as the map build makes them: smoothed, with their cross-fall. */
+  const built = (lanes: readonly Lane[]): Lane[] => {
+    const box = pad(pointsBox(lanes.flatMap((l) => l.ring.flatMap((p) => [p[0], p[1], 0]))), BUILT_REACH);
+    const lines = new Set([...nearBox(box.minE, box.minN, box.maxE, box.maxN)].map((s) => s.line));
+    const net = buildRoadNetwork([...lines], box, { heightAt: ground });
+    const tops = lanes.map(() => -Infinity);
+    for (const l of net.lines)
+      for (let s = 0, n = Math.ceil(l.length / TOP_STEP), k = 0; k <= n; k++, s = (l.length * k) / n) {
+        const p = pointAt(l, s);
+        const on = lanes.flatMap((x, i) => (insideConvex(p, [p[0] + 1e-3, p[1]], x.ring) ? [i] : []));
+        if (!on.length) continue;
+        const { h, b } = profileAt(l.profile, s);
+        const top = h + Math.abs(b) * l.hw;
+        for (const i of on) if (top <= lanes[i]!.top + STOREY) tops[i] = Math.max(tops[i]!, top);
+      }
+    return lanes.map((l, i) => ({ ...l, top: tops[i]! > -Infinity ? tops[i]! : l.top }));
+  };
 
   return (t, polygon) => {
     const outer = polygon[0]!;
     const [es, ns] = [outer.map((p) => p[0]), outer.map((p) => p[1])];
-    const near = new Set<Stretch>();
-    const at = (v: number): number => Math.floor(v / CELL);
-    for (let x = at(Math.min(...es)); x <= at(Math.max(...es)); x++) for (let y = at(Math.min(...ns)); y <= at(Math.max(...ns)); y++) for (const s of cells.get(`${x},${y}`) ?? []) near.add(s);
+    const near = nearBox(Math.min(...es), Math.min(...ns), Math.max(...es), Math.max(...ns));
     const roof = isRoof(t);
     if (!near.size) return roof ? { kind: 'roof', lanes: [], clear: [] } : undefined;
     const rings = polygon.map((r) => r.slice(0, -1));
-    const through = [...near].filter((s) => s.row.pass && (within(s.a, rings) || within(s.b, rings) || crossings(s.a, s.b, rings).length > 0));
-    const raised = isRaised(t);
-    const passing = new Set(through.filter((s) => roof || isYard(t) || raised || s.row.pass !== 'service'));
-    // what goes on inside the building with one that passes
-    for (let more = passing.size > 0; more; ) {
-      const nodes = new Set([...passing].flatMap((s) => [s.a, s.b]).filter((p) => within(p, rings)).map(nodeOf));
-      const next = through.filter((s) => !passing.has(s) && (nodes.has(nodeOf(s.a)) || nodes.has(nodeOf(s.b))));
-      for (const s of next) passing.add(s);
-      more = next.length > 0;
+    /** How much of a stretch lies in the building, m. */
+    const inside = ({ a, b }: Stretch): number => {
+      const cuts = [0, ...crossings(flat(a), flat(b), rings), 1];
+      const mid = (i: number): number => (cuts[i]! + cuts[i + 1]!) / 2;
+      return Math.hypot(b[0] - a[0], b[1] - a[1]) * cuts.slice(1).reduce((sum, to, i) => (within([a[0] + (b[0] - a[0]) * mid(i), a[1] + (b[1] - a[1]) * mid(i)], rings) ? sum + to - cuts[i]! : sum), 0);
+    };
+    const lengths = new Map([...near].flatMap((s) => { const l = s.pass ? inside(s) : 0; return l > 0.01 ? [[s, l] as const] : []; }));
+    const mapped = roof || isYard(t) || isRaised(t);
+    // what goes on inside the building with one that passes is part of the passage
+    const passing = groups([...lengths.keys()], (p) => within(flat(p), rings)).filter((g) =>
+      mapped || g.some((s) => s.pass === 'covered') || g.reduce((sum, s) => sum + (s.pass === 'public' ? lengths.get(s)! : 0), 0) >= THROUGH).flat();
+    if (!passing.length && !roof) return undefined;
+    // where a road that leaves the building goes on along its wall, its lane is free as well
+    const list = new Set(passing);
+    for (const s of list) {
+      const nodes = [nodeOf(s.a), nodeOf(s.b)];
+      for (const o of near) if (o.pass && !list.has(o) && (nodes.includes(nodeOf(o.a)) || nodes.includes(nodeOf(o.b))) && touches(lane(o, 0).ring, rings)) list.add(o);
     }
-    if (!passing.size && !roof) return undefined;
-    // the next stretch of a road that leaves the building along its wall: its lane is free as well
-    const nodes = new Set([...passing].flatMap((s) => [nodeOf(s.a), nodeOf(s.b)]));
-    const beside = [...near].filter((s) => s.row.pass && !passing.has(s) && (nodes.has(nodeOf(s.a)) || nodes.has(nodeOf(s.b))) && touches(lane(s, 0).ring, rings));
-    const list = [...passing, ...beside];
-    const main = list.filter((s) => s.row.values.verkehrsbedeutung && s.row.values.verkehrsbedeutung !== 'k_W');
-    const mouths = main.reduce((n, s) => n + crossings(s.a, s.b, rings).length, 0);
-    const paved = main.reduce((sum, s) => {
-      const at = [0, ...crossings(s.a, s.b, rings), 1];
-      const l = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
-      return at.slice(1).reduce((v, to, i) => (within([s.a[0] + ((s.b[0] - s.a[0]) * (at[i]! + to)) / 2, s.a[1] + ((s.b[1] - s.a[1]) * (at[i]! + to)) / 2], rings) ? v + (to - at[i]!) * l * 2 * s.half : v), sum);
-    }, 0);
+    const isMain = (s: Stretch): boolean => !!s.row.values.verkehrsbedeutung && s.row.values.verkehrsbedeutung !== 'k_W';
+    const paved = [...list].reduce((sum, s) => sum + (isMain(s) ? (lengths.get(s) ?? 0) * 2 * s.half : 0), 0);
     const area = Math.abs(signedArea(rings[0]!));
-    const yard = isYard(t) || (area >= YARD_AREA && mouths >= 4 && paved >= YARD * area);
+    const yard = isYard(t) || (area >= YARD_AREA && paved >= YARD * area && carriageways([...near].filter((s) => s.pass && isMain(s)), rings[0]!) >= 2);
     const kind = roof || yard ? 'roof' : 'opening';
-    return { kind, lanes: list.map((s) => lane(s, SIDE)), clear: kind === 'roof' ? [...near].map((s) => lane(s, POST_SIDE)) : [] };
+    return { kind, lanes: list.size ? built([...list].map((s) => lane(s, SIDE))) : [], clear: kind === 'roof' ? [...near].map((s) => lane(s, POST_SIDE)) : [] };
   };
 }
 
@@ -229,18 +331,60 @@ export function posts(polygon: readonly (readonly P2[])[], clear: readonly Lane[
   return out;
 }
 
-/** The part of a ring inside a convex one (counter-clockwise). */
-export function clip(ring: readonly P2[], by: readonly P2[]): P2[] {
-  let out = [...ring];
-  for (let i = 0; i < by.length && out.length; i++) {
-    const [p, q] = [by[i]!, by[(i + 1) % by.length]!];
-    const side = (x: P2): number => (q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]);
-    out = out.flatMap((a, k): P2[] => {
-      const b = out[(k + 1) % out.length]!;
-      const [s, t] = [side(a), side(b)];
-      const cut: P2[] = s < 0 !== t < 0 ? [[a[0] + ((b[0] - a[0]) * s) / (s - t), a[1] + ((b[1] - a[1]) * s) / (s - t)]] : [];
-      return s < 0 ? cut : [a, ...cut];
-    });
+/**
+ * The part of a building that the lanes take: their union, cut by its outline
+ * and holes. `sides`: its edges inside the building, with the lanes on their
+ * right; `parts`: the whole of it in pieces without holes, counter-clockwise.
+ */
+export function footprint(rings: readonly (readonly P2[])[], lanes: readonly (readonly P2[])[]): { sides: [[number, number], [number, number]][]; parts: [number, number][][] } {
+  // (near the origin, where a millimetre is well within the precision)
+  const o = lanes[0]?.[0] ?? [0, 0];
+  const local = (r: readonly P2[]): P2[] => r.map((p) => [p[0] - o[0], p[1] - o[1]]);
+  const back = (p: P2): [number, number] => [p[0] + o[0], p[1] + o[1]];
+  const [house, free] = [rings.map(local), lanes.map(local)];
+  const taken = (p: P2): boolean => free.some((l) => insideConvex(p, [p[0] + 1e-6, p[1]], l)) && within(p, house);
+  const all = [...house, ...free].flatMap((r) => r.map((a, i): [P2, P2] => [a, r[(i + 1) % r.length]!])).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > MM);
+  const edges = new Map<string, { a: P2; b: P2; side: boolean }>();
+  for (const [a, b] of all) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const cuts = new Set([0, l]);
+    for (const [c, d] of all) {
+      const [s, t] = [c, d].map((p) => de * (p[1] - a[1]) - dn * (p[0] - a[0])) as [number, number];
+      // where the ends of a line beside it are, or where one crosses it
+      for (const [p, off] of [[c, s], [d, t]] as const) if (Math.abs(off) < MM) cuts.add(de * (p[0] - a[0]) + dn * (p[1] - a[1]));
+      if (Math.abs(s) >= MM && Math.abs(t) >= MM && s < 0 !== t < 0) {
+        const u = s / (s - t);
+        cuts.add(de * (c[0] + (d[0] - c[0]) * u - a[0]) + dn * (c[1] + (d[1] - c[1]) * u - a[1]));
+      }
+    }
+    const sorted = [...cuts].filter((c) => c >= 0 && c <= l).sort((x, y) => x - y);
+    const on = (v: number, off = 0): P2 => [a[0] + de * v - dn * off, a[1] + dn * v + de * off];
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      if (sorted[i + 1]! - sorted[i]! < MM) continue;
+      const mid = (sorted[i]! + sorted[i + 1]!) / 2;
+      const [left, right] = [on(mid, 2 * MM), on(mid, -2 * MM)];
+      if (taken(left) === taken(right)) continue;
+      const [p, q] = taken(right) ? [on(sorted[i]!), on(sorted[i + 1]!)] : [on(sorted[i + 1]!), on(sorted[i]!)];
+      // two lanes can share an edge
+      edges.set([p, q].map((x) => `${Math.round(x[0] / 5 / MM)},${Math.round(x[1] / 5 / MM)}`).join(' '), { a: p, b: q, side: within(left, house) && within(right, house) });
+    }
   }
-  return out;
+  // in strips from west to east, each between two of the edges
+  const list = [...edges.values()];
+  const es = [...new Set(list.flatMap((e) => [e.a[0], e.b[0]]))].sort((x, y) => x - y);
+  const parts: [number, number][][] = [];
+  for (let i = 0; i + 1 < es.length; i++) {
+    const [w, e] = [es[i]!, es[i + 1]!];
+    if (e - w < MM) continue;
+    const over = (x: { a: P2; b: P2 }, v: number): number => x.a[1] + ((x.b[1] - x.a[1]) * (v - x.a[0])) / (x.b[0] - x.a[0]);
+    const m = (w + e) / 2;
+    const across = list.filter((x) => x.a[0] < m !== x.b[0] < m).sort((x, y) => over(x, m) - over(y, m));
+    for (let k = 0; k + 1 < across.length; k += 2) {
+      const [low, high] = [across[k]!, across[k + 1]!];
+      const corners: P2[] = [[w, over(low, w)], [e, over(low, e)], [e, over(high, e)], [w, over(high, w)]];
+      parts.push(corners.map(back));
+    }
+  }
+  return { sides: list.filter((x) => x.side).map((x) => [back(x.a), back(x.b)]), parts };
 }

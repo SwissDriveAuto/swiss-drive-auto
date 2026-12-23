@@ -218,7 +218,7 @@ test('the ground is dug down to a lowered road, with a slope beside it', () => {
   const ground: Ground = () => 100;
   const dug = dugGround([row([0, -50, 96, 0, 50, 96]), row([40, -50, 100, 40, 50, 100]), row([200, -50, 103, 200, 50, 103], BRIDGE)], ground);
   assert.equal(dug(0, 0), 96);
-  assert.ok(dug(9, 0) > 96 && dug(9, 0) < 100);
+  assert.ok(dug(12, 0) > 96 && dug(12, 0) < 100);
   assert.deepEqual([dug(16, 0), dug(40, 0), dug(200, 0), dug(0, 80)], [100, 100, 100, 100]);
 });
 
@@ -238,10 +238,64 @@ test('a road does not end in the air: a ramp comes to the ground, a bridge to no
   for (const i of [0, 1, 2, 4, 5, 6]) assert.ok(rows.includes(out[i]!));
   // where a road of the country goes on, nothing changes
   assert.equal(landEnds(rows, ground, (k) => k === keyOf(20, 60)).length, 9);
+  // nor outside the area whose roads are known
+  assert.equal(landEnds(rows, ground, (_, e, n) => n > 50).length, 9);
   // the map build has the side road up on the ramp at one end and on the ground at the other
   const long = landEnds([row([20, 0, 105.5, 20, 200, 104], BRIDGE, ramp)], ground, (k) => k === keyOf(20, 0))[0]!;
   const lines = [rows[1]!, long].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), points: r.line! }));
   const side = buildRoadNetwork(lines, { minE: -400, minN: -400, maxE: 400, maxN: 400 }, { heightAt: ground }).lines.find((l) => !l.carried)!;
   assert.ok(Math.abs(profileAt(side.profile, 0).h - 105.5) < 0.1);
   assert.ok(Math.abs(profileAt(side.profile, side.length).h - 100) < 0.1);
+});
+
+test('a crossing at the last point of a road lowers that end, whichever way the line runs', () => {
+  const ground: Ground = () => 100;
+  const bridge = row([-40, 0, 103, 40, 0, 103], BRIDGE);
+  const banks = [row([-40, 0, 103, -300, 0, 103]), row([40, 0, 103, 300, 0, 103])];
+  // the end of the side road lies right under the bridge
+  const side = [0, 0, 100, 0, 75, 100, 0, 150, 100];
+  const backwards = [0, 150, 100, 0, 75, 100, 0, 0, 100];
+  const under = (line: number[]): number => {
+    const out = limitGrades([bridge, ...banks, row(line)], [], ground, (k) => k === keyOf(-40, 0) || k === keyOf(40, 0)).at(-1)!.line!;
+    return out[1] === 0 ? out[2]! : out.at(-1)!;
+  };
+  assert.ok(Math.abs(under(side) - 97.5) < 0.02, `${under(side)}`);
+  assert.ok(Math.abs(under(backwards) - 97.5) < 0.02, `${under(backwards)}`);
+});
+
+test('the map build keeps the grade of a motorway before its bridge', () => {
+  // the terrain rises by 8 m between 80 and 50 m before the bridge
+  const ground: Ground = (e) => 100 + 8 * Math.max(0, Math.min(1, (e + 100) / 30));
+  const rows = [row(onGround([-500, 0], [-20, 0], ground), MOTORWAY), row([-20, 0, 108, 20, 0, 108], { ...MOTORWAY, ...BRIDGE }), row(onGround([20, 0], [500, 0], ground), MOTORWAY)];
+  const lines = limitGrades(rows, [], ground).map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), open: true, points: r.line! }));
+  const steep = (open: boolean): number => {
+    const l = buildRoadNetwork(lines.map((x) => ({ ...x, open })), { minE: -600, minN: -100, maxE: 600, maxN: 100 }, { heightAt: ground }).lines.reduce((a, b) => (b.pts[0]![0] < a.pts[0]![0] ? b : a));
+    let most = 0;
+    // up to where the import may change the road
+    for (let s = l.length - 95; s + 5 <= l.length; s++) most = Math.max(most, Math.abs(profileAt(l.profile, s + 5).h - profileAt(l.profile, s).h) / 5);
+    return most;
+  };
+  assert.ok(steep(true) < 0.065 && steep(false) > 0.1, `${steep(true)}, and ${steep(false)} for a Swiss road`);
+});
+
+test('a wall beside a bridge reaches the ground between a lowered post and the next one', () => {
+  const ground: Ground = () => 100;
+  const dug = dugGround([row([-50, 0, 95, 50, 0, 95], { ...BRIDGE, objektart: '6m Strasse' })], ground);
+  // the build lowers the posts up to 7 m beside the middle; between one at 6 m and one at 8 m the ground is half as low
+  const posts = new Map([[6, 95 - 0.8 - 0.06], [8, 100]]);
+  for (const n of [6, 6.5, 7, 7.5, 7.9]) assert.ok(dug(0, n) <= posts.get(6)! + ((n - 6) / 2) * (posts.get(8)! - posts.get(6)!) + 0.1, `${dug(0, n)} at ${n}`);
+  assert.equal(dug(0, 14), 100);
+});
+
+test('ways as good as each other do not depend on the order of the roads', () => {
+  const ground: Ground = () => 100;
+  const main = (l: number[]) => row(l);
+  const fast = (l: number[]) => row(l, MOTORWAY);
+  // a loop with three fixed corners, and a bridge from the free one
+  const rows = [main([20, 0, 100, 0, 0, 103]), main([20, 0, 100, 20, 20, 108]), fast([0, 0, 103, 0, 20, 93]), fast([0, 20, 93, 20, 20, 108]), row([20, 0, 100, 40, 0, 108], BRIDGE)];
+  const held = new Set([keyOf(0, 0), keyOf(0, 20), keyOf(20, 20), keyOf(40, 0)]);
+  const heights = (list: Row[]): Map<string, number> => new Map(limitGrades(list, [], ground, (k) => held.has(k)).flatMap(({ line: l }) => [[keyOf(l![0]!, l![1]!), l![2]!], [keyOf(l!.at(-3)!, l!.at(-2)!), l!.at(-1)!]]));
+  const first = heights(rows);
+  const orders = (list: Row[]): Row[][] => (list.length < 2 ? [list] : list.flatMap((r, i) => orders(list.toSpliced(i, 1)).map((o) => [r, ...o])));
+  for (const o of orders(rows)) for (const [k, h] of heights(o)) assert.ok(Math.abs(h - first.get(k)!) < 1e-6, `${h} and ${first.get(k)} at ${k}`);
 });

@@ -44,7 +44,7 @@ import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
-import { STRUCTURE_REACH } from '../road-heights.ts';
+import { OPEN_REACH, OWN_REACH, STRUCTURE_REACH } from '../road-heights.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
@@ -381,6 +381,8 @@ export interface Shard {
 const SHARD_MARGIN = 40;
 /** The network reaches this far beyond the area, so the profiles near its edge see the roads and the structures beyond, m. */
 const NETWORK_MARGIN = 60 + STRUCTURE_REACH;
+/** And by so much more with roads of the OpenStreetMap import (within what `networkHeightsRect` adds), m. */
+const OPEN_MARGIN = OPEN_REACH - OWN_REACH;
 
 async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
@@ -392,9 +394,10 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const beyond = Math.max(CONNECTOR_REACH, SHIFT_REACH);
   let read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN + CONNECTOR_REACH + beyond), { tunnels: true });
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
-  const margin = NETWORK_MARGIN + reach + (reach ? beyond : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
-  if (!reach) read = readRoads(gpkg, pad(ctx.area, margin), { tunnels: true });
-  const area = pad(ctx.area, NETWORK_MARGIN + reach);
+  const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
+  const margin = NETWORK_MARGIN + more + reach + (reach ? beyond : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  if (!reach || more) read = readRoads(gpkg, pad(ctx.area, margin), { tunnels: true });
+  const area = pad(ctx.area, NETWORK_MARGIN + more + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);

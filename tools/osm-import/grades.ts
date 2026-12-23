@@ -29,7 +29,7 @@
  *    to one that fades sooner, a road on the ground moves by `FADE_STEP` at most.
  */
 import { carriagewayShifts } from '../map/road-shift.ts';
-import { fade, OWN_REACH } from '../map/road-heights.ts';
+import { fade, OPEN_REACH, OWN_REACH } from '../map/road-heights.ts';
 import { BRIDGE_DECK, CUT_REACH, CUT_SLOPE } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
 import { ROAD_SHOULDERS } from '../map/types.ts';
@@ -40,7 +40,7 @@ import { CLEARANCE, crossing } from './roads.ts';
 /** The steepest a bridge or a road beside it may be, by the class of the road. */
 export const MAX_GRADE = { motorway: 0.06, main: 0.1, minor: 0.15, path: 0.25, steps: 0.7 };
 /** Along the roads this far from a bridge they keep their heights, m: beyond it the map build takes them from the terrain. */
-const REACH = 100;
+const REACH = OPEN_REACH;
 /** The most a road moves up or down from the terrain or its ramp, m; where that is not enough for the grade, it stays steeper. */
 const MOST_MOVE = 8;
 /** Spacing of the points on a road under a bridge, m. */
@@ -67,8 +67,9 @@ const BESIDE_STEP = 5;
 const FADE_STEP = 0.15;
 const FADES = [30, 60, 120];
 const CELL = 100;
-/** The build keeps the ground level with a road up to this far beside it (one and a half of its finest terrain posts), m. */
+/** The build keeps the ground level with a road up to this far beside it (one and a half of its finest terrain posts), m; and the ground runs straight from a post there to the next, at most a diagonal further. */
 const POSTS = 3;
+const POST_GAP = 2 * Math.SQRT2;
 
 type P = readonly [number, number];
 
@@ -161,13 +162,22 @@ class Net {
       if (v > out[p]!) continue;
       for (const { to, link } of this.links[p]!) {
         const w = v + this.most[link]!;
-        if (w >= out[to]! - 1e-9) continue;
+        if (w >= out[to]! - 1e-9) {
+          // of two ways as good the one over the point that comes first by its place, so the order of the rows does not matter
+          if (w <= out[to]! + 1e-9 && by[to]! >= 0 && by[to] !== link && this.before(p, link, this.other(to, by[to]!), by[to]!)) by[to] = link;
+          continue;
+        }
         out[to] = w;
         by[to] = link;
         push(w, to);
       }
     }
     return { z: out, by };
+  }
+
+  /** Whether a stretch from point `a` comes before another from `b`. */
+  private before(a: number, linkA: number, b: number, linkB: number): boolean {
+    return this.place[a] === this.place[b] ? this.most[linkA]! < this.most[linkB]! : this.place[a]! < this.place[b]!;
   }
 
   /** The point at the other end of a stretch. */
@@ -321,7 +331,7 @@ function besides(all: readonly Road[], used: ReadonlySet<Road>, apart: (a: Road,
 /**
  * The road rows with the bridges, and the roads near and under them, no
  * steeper than `maxGrade`. `rails`: the railway rows a bridge must clear.
- * `fixed` says whether a node keeps its height; `ground` is the height of the
+ * `fixed` says whether a node (or a point of a line) keeps its height; `ground` is the height of the
  * terrain the map shows. Rows that do not change are returned as they are.
  */
 export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground: Ground, fixed: (node: string) => boolean = () => false): Row[] {
@@ -385,12 +395,13 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
       }
       return p;
     };
-    const straight = r.own && !r.beside && isStraight(r);
+    const held = (k: number): boolean => fixed(keyOf(line[k * 3]!, line[k * 3 + 1]!));
+    const straight = r.own && !r.beside && isStraight(r) && !at.some((_, k) => k > 0 && k < at.length - 1 && held(k));
     const inner = straight ? [] : at.slice(1, -1).map((s, k) => {
       const p = net.point(line[k * 3 + 5]!, `${line[k * 3 + 3]},${line[k * 3 + 4]}`);
       const away = Math.min((near.get(ends[0]) ?? Infinity) + s, (near.get(ends[1]) ?? Infinity) + whole - s, ...r.under.map((u) => Math.abs(u - s)));
       distance[p] = r.own ? 0 : away;
-      if (!r.own && away >= REACH) pins.add(p);
+      if ((!r.own && away >= REACH) || held(k + 1)) pins.add(p);
       return p;
     });
     const points = [node(ends[0], line[2]!), ...inner, node(ends[1], line.at(-1)!)];
@@ -427,7 +438,9 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
   /** The points at both ends of the stretch of a road with a place `s` m along it. */
   const around = (r: Road, s: number): [number, number] => {
     const { points, at } = pointsOf.get(r)!;
-    const i = Math.max(0, Math.min(at.length - 2, at.findIndex((v) => v > s) - 1));
+    // (a crossing at the last station lies on the last stretch)
+    const after = at.findIndex((v) => v > s);
+    const i = after < 0 ? at.length - 2 : Math.max(0, after - 1);
     return [points[i]!, points[i + 1]!];
   };
   /** Moves the roads at the crossings by what is lacking, and the roads from there with them at their grade. */
@@ -569,9 +582,10 @@ function crossings(roads: readonly Road[], rails: readonly Row[]): Crossing[] {
  * road on the ground, which the map build fills the terrain up to near its
  * bridge and lets down to it further on. A bridge to nowhere is left out, back
  * to where it meets a road (but not one for walkers, which often ends at a
- * building). `fixed`: whether a road of the country goes on at a node.
+ * building). `goesOn`: whether a road that is not among the rows can go on at
+ * a node: one of the country, or one outside the area whose roads were read.
  */
-export function landEnds(rows: readonly Row[], ground: Ground, fixed: (node: string) => boolean = () => false): Row[] {
+export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: string, e: number, n: number) => boolean = () => false): Row[] {
   const out: (Row | undefined)[] = [...rows];
   const at = new Map<string, number[]>();
   const nodes = ({ line }: Row): [string, string] => [keyOf(line![0]!, line![1]!), keyOf(line!.at(-3)!, line!.at(-2)!)];
@@ -582,9 +596,10 @@ export function landEnds(rows: readonly Row[], ground: Ground, fixed: (node: str
   for (const k of todo) {
     const list = at.get(k)!;
     const row = list.length === 1 ? out[list[0]!] : undefined;
-    if (!row || !isOwn(row) || fixed(k)) continue;
+    if (!row || !isOwn(row)) continue;
     const line = row.line!;
     const from = nodes(row)[0] === k ? 0 : line.length - 3;
+    if (goesOn(k, line[from]!, line[from + 1]!)) continue;
     if (!(line[from + 2]! - ground(line[from]!, line[from + 1]!) > IN_THE_AIR)) continue;
     if (row.ramp) {
       const { ramp: _, ...rest } = row;
@@ -606,7 +621,7 @@ export function landEnds(rows: readonly Row[], ground: Ground, fixed: (node: str
  * under a bridge that lies in a hillside.
  */
 export function dugGround(rows: readonly Row[], ground: Ground): Ground {
-  const reach = (half: number): number => half + POSTS;
+  const reach = (half: number): number => half + POSTS + POST_GAP;
   const cells = new Map<string, { line: readonly number[]; i: number; half: number; deck: boolean }[]>();
   for (const row of rows) {
     const c = classifyRoad(row.values as unknown as RoadAttributes);

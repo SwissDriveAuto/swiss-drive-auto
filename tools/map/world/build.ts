@@ -35,6 +35,9 @@ import { OPEN_DATA_COLLECTION } from '../../lib/source-terms.ts';
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
 
+/** Added to the version of the roads job where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
+const OPEN_ROADS = '+open1';
+
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
 
@@ -313,7 +316,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}${path.basename(tlm.file).startsWith('osm_') ? OPEN_ROADS : ''}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
