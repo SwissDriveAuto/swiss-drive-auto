@@ -8,7 +8,8 @@
  * - a tube's end at such a node is closed only where no other tube goes on
  *   behind it (`endWalls`), never across another tube's bore;
  * - where tubes meet at an angle without a mitre, their ends reach a little
- *   past the node (`joinTubes`), so the outside of the bend is open too.
+ *   past the node (`joinTubes`), so the outside of the bend is open too; and
+ *   one that splits into two bores reaches on until they are beside its walls.
  *
  * The mesh (tunnel-mesh.ts), the collision (tunnels.ts) and the deck under
  * the wheels (roadnet.ts) all use this, so what is drawn is what stops.
@@ -217,6 +218,23 @@ const JOINT_HEIGHT = 0.5;
 const OVERLAP = 0.1;
 /** A tube that turns by more than this does not go on as the other (radians). */
 const MAX_TURN = 1.75;
+/** A tube that goes on as two bores ends where they are beside its walls, at most this far past the node, m. */
+const SPLIT_REACH = 30;
+/** Both turn less than this there (radians). */
+const SPLIT_TURN = 0.35;
+
+/** Where a tube that ends at `end`, in the direction (dx, dz), has the bores that it splits into at both its walls: how far on, and their deck there. Undefined where one would stand in its way for long. */
+function splitEnd(end: Station, dx: number, dz: number, halfWidth: number, bores: readonly Tube[]): { past: number; y: number } | undefined {
+  const covers = bores.map((b) => coverOf(b.sec, b.stations));
+  const [nx, nz] = leftOf(dx, dz);
+  for (let past = 1; past <= SPLIT_REACH; past++) {
+    const at = (u: number) => covers.flatMap((c) => c(end.x + dx * past + nx * u, end.z + dz * past + nz * u) ?? []);
+    const middle = at(0);
+    if (!middle.length) return undefined;
+    if (at(halfWidth).length && at(-halfWidth).length) return { past, y: middle[0]! };
+  }
+  return undefined;
+}
 
 /** The tubes of a file's tunnel lines, joined at the nodes where they meet. */
 export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
@@ -253,9 +271,11 @@ export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
       .sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn));
     const first = turns[0];
     const open = !!first && turns.every((q) => q.turn * first.turn >= 0);
-    const past = Math.max(OVERLAP, open ? Math.max(e.t.sec.halfWidth, first.o.t.sec.halfWidth) * Math.tan(Math.min(Math.abs(first.turn), Math.PI / 2) / 2) : 0);
+    // the tunnel of both directions splits into a bore for each: they begin inside of it, so no edge of a wall stands beside the road
+    const split = turns.length > 1 && !open && turns.every((q) => Math.abs(q.turn) < SPLIT_TURN && q.o.t.sec.halfWidth < e.t.sec.halfWidth) ? splitEnd(e.at, -e.dx, -e.dz, e.t.sec.halfWidth, turns.map((q) => q.o.t)) : undefined;
+    const past = split?.past ?? Math.max(OVERLAP, open ? Math.max(e.t.sec.halfWidth, first.o.t.sec.halfWidth) * Math.tan(Math.min(Math.abs(first.turn), Math.PI / 2) / 2) : 0);
     e.t.past[e.k] = past;
-    longer.push({ t: e.t, k: e.k, at: { ...e.at, x: e.at.x - e.dx * past, z: e.at.z - e.dz * past, s: e.at.s + (e.k ? past : -past) } });
+    longer.push({ t: e.t, k: e.k, at: { ...e.at, ...(split ? { y: split.y } : {}), x: e.at.x - e.dx * past, z: e.at.z - e.dz * past, s: e.at.s + (e.k ? past : -past) } });
   }
   for (const { t, k, at } of longer) {
     if (k) t.stations.push(at);

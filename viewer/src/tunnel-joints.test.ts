@@ -36,6 +36,7 @@ const NODES: [string, Arm[]][] = [
   ['two ramps into a wide tube, both off to one side', [{ w: 9, deg: -44 }, { w: 6, deg: 145, into: true }, { w: 6, deg: 171, into: true }]],
   ['two ramps, one on each side', [{ w: 9, deg: 0 }, { w: 6, deg: 165 }, { w: 6, deg: 200, into: true }]],
   ['a road with two paths off it', [{ w: 6, deg: 0 }, { w: 2.2, deg: 90 }, { w: 2.2, deg: 260 }]],
+  ['a tunnel for both directions that splits into two bores', [{ w: 9, deg: 180 }, { w: 7, deg: 10 }, { w: 7, deg: 350, into: true }]],
   ['a crossing', [{ w: 3.4, deg: 5 }, { w: 2.2, deg: 95 }, { w: 3.4, deg: 185 }, { w: 2.2, deg: 275, into: true }]],
   ['a sharp bend of unequal tubes', [{ w: 7, deg: 0 }, { w: 4, deg: 130 }]],
   ['a flat box beside arches', [{ w: 5, deg: 0, roof: 2.4 }, { w: 6, deg: 170 }, { w: 3.4, deg: 215 }]],
@@ -107,6 +108,17 @@ describe('tunnel tubes that meet', () => {
       assert.equal(reached.size, arms.length, 'every tube can be reached');
     });
   }
+
+  it('has no edge beside the road where a tunnel splits into two narrower bores', () => {
+    const { walls, mesh } = world([{ w: 9, deg: 180 }, { w: 7, deg: 10 }, { w: 7, deg: 350, into: true }]);
+    // along the walls of the wide tube, past the node and on beside the bores that lead away
+    const side = tubeSection(9, 0.4).halfWidth - 0.95;
+    for (const u of [-side, side]) {
+      for (let z = 20; z > -14; z -= 0.5) assert.equal(walls.pushOut(new Vector3(u, DECK + 0.95, z), new Vector3(u, DECK + 0.95, z), 0.9), undefined, `${u} m beside, ${z} m`);
+      const ray = new Raycaster(new Vector3(u, DECK + 1, 20), new Vector3(0, 0, -1), 0, 34);
+      assert.equal(ray.intersectObject(mesh).length, 0);
+    }
+  });
 
   it('does not close a mouth where two tubes and an open road meet', () => {
     const open: RoadCentreline = { ...arm({ w: 6, deg: 180 }), points: [0, DECK, 0, 0, DECK, 60] };
