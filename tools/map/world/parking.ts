@@ -186,7 +186,8 @@ function rowsOf(area: MappedArea, lines: readonly NetLine[]): { spaces: Space[];
 function across(line: NetLine, car: Box): { u0: number; u1: number; s0: number; s1: number } | undefined {
   const at = pointsOf(car).map((p) => projectOnLine(line, [...p]));
   if (at.every(({ d }) => d >= line.hw)) return undefined;
-  const on = at.filter(({ s, d, u }) => Math.abs(Math.abs(u) - d) < 0.05 && s >= 0);
+  // a point off the outside of a bend, or of the joint of two pieces of a street, is as far across as it is from the line
+  const on = at.flatMap(({ s, d, u }) => (Math.abs(Math.abs(u) - d) < 0.05 ? [{ s, u }] : d < line.hw ? [{ s, u: u < 0 ? -d : d }] : []));
   if (!on.length) return undefined;
   return { u0: Math.min(...on.map((q) => q.u)), u1: Math.max(...on.map((q) => q.u)), s0: Math.min(...on.map((q) => q.s)), s1: Math.max(...on.map((q) => q.s)) };
 }
@@ -233,13 +234,14 @@ function settle(space: Space, src: ParkingSources): Space | NoSpace {
 /** The order of two places where only one can stay: by their area, then their number in it. */
 const before = (a: Space, b: Space): boolean => (a.osm === b.osm ? a.k < b.k : a.osm < b.osm);
 
-/** Whether two cars on both sides of a street leave too little between them. */
-function narrow(a: Space, b: Space): boolean {
-  const [p, q] = [across(a.line, a), across(a.line, b)];
-  if (!p || !q || p.s0 > q.s1 + GAP_ALONG || q.s0 > p.s1 + GAP_ALONG) return false;
-  const [low, high] = p.u0 + p.u1 < q.u0 + q.u1 ? [p, q] : [q, p];
-  return Math.max(a.line.hw + low.u0, high.u0 - low.u1, a.line.hw - high.u1) < needOf(a.line);
-}
+/** Whether two cars on both sides of a street leave too little between them; the street can go on in another piece between them. */
+const narrow = (a: Space, b: Space): boolean =>
+  [a.line, b.line].some((line) => {
+    const [p, q] = [across(line, a), across(line, b)];
+    if (!p || !q || p.s0 > q.s1 + GAP_ALONG || q.s0 > p.s1 + GAP_ALONG) return false;
+    const [low, high] = p.u0 + p.u1 < q.u0 + q.u1 ? [p, q] : [q, p];
+    return Math.max(line.hw + low.u0, high.u0 - low.u1, line.hw - high.u1) < needOf(line);
+  });
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
 const TURN = 2 * Math.PI;

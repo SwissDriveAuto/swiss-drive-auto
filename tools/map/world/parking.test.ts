@@ -83,6 +83,9 @@ test(`${FREE_WIDTH} m of the street stay free: a car moves out a little, else it
   assert.equal(both.counts.left.room, 4);
   // two metres farther along the street is no way through either, on the other end it is
   assert.equal(cars(place([lane, parking('w2', block(24, HALF - 2, 46, HALF))])).filter((o) => o.osm === 'w2').length, 3);
+  // nor where the street goes on in another piece between the two
+  const pieces = [row('one', [[-150, 0], [12, 0]]), row('two', [[12, 0], [150, 0]]), row('side', [[12, 0], [12, 90]])];
+  assert.equal(cars(place([parking('w1', block(5, -HALF, 11, -HALF + 2)), parking('w2', block(16, HALF - 2, 22, HALF))], {}, pieces)).length, 1);
   // across the street, a metre into it too much: it moves; far into it: none
   const near = place([parking('w1', block(0, -HALF - 0.8, 25, -HALF + 4.2))]);
   assert.equal(cars(near).length, 10);
