@@ -170,7 +170,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Multe',
   'settings.option.parkedCars.choice.few': 'Puține',
   'settings.option.parkedCars.choice.none': 'Niciuna',
-  'settings.option.guardrails.label': 'Parapete: podurile țin vehiculul pe drum',
+  'settings.option.guardrails.label': 'Parapete și ziduri: țin vehiculul pe drum',
   'settings.option.guardrails.note': 'condus liber; dezactivate: vehiculul trece prin ele; în curse țin mereu',
   'settings.option.trains.label': 'Trenuri',
   'settings.option.trains.note': 'condus liber, pe hărți cu șine de cale ferată: un tren așteaptă în gara cea mai apropiată; pornește-l de la unul dintre capete',

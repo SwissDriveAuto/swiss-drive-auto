@@ -166,7 +166,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Shumë',
   'settings.option.parkedCars.choice.few': 'Pak',
   'settings.option.parkedCars.choice.none': 'Asnjë',
-  'settings.option.guardrails.label': 'Barrierat mbrojtëse: urat e mbajnë mjetin në rrugë',
+  'settings.option.guardrails.label': 'Barrierat mbrojtëse dhe muret: e mbajnë mjetin në rrugë',
   'settings.option.guardrails.note': 'ngasje e lirë; fikur: mjeti kalon përmes tyre; në gara mbajnë gjithmonë',
   'settings.option.trains.label': 'Trenat',
   'settings.option.trains.note': 'ngasje e lirë, në harta me shina hekurudhore: një tren pret në stacionin më të afërt; nise nga njëri skaj i tij',

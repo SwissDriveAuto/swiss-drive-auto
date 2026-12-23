@@ -166,7 +166,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Molte',
   'settings.option.parkedCars.choice.few': 'Poche',
   'settings.option.parkedCars.choice.none': 'Nessuna',
-  'settings.option.guardrails.label': 'Guardrail: i ponti trattengono il veicolo sulla strada',
+  'settings.option.guardrails.label': 'Guardrail e muri: trattengono il veicolo sulla strada',
   'settings.option.guardrails.note': 'guida libera; disattivati: il veicolo li attraversa; nelle gare tengono sempre',
   'settings.option.trains.label': 'Treni',
   'settings.option.trains.note': 'guida libera, su mappe con binari: un treno aspetta alla stazione più vicina; avvialo da una delle sue estremità',

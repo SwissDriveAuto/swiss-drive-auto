@@ -164,7 +164,7 @@ export const settings = {
   'settings.option.parkedCars.choice.many': 'Many',
   'settings.option.parkedCars.choice.few': 'Few',
   'settings.option.parkedCars.choice.none': 'None',
-  'settings.option.guardrails.label': 'Guardrails: bridges keep the vehicle on the road',
+  'settings.option.guardrails.label': 'Guardrails and walls: they keep the vehicle on the road',
   'settings.option.guardrails.note': 'free drives; off: the vehicle drives through them; in races they always hold',
   'settings.option.trains.label': 'Trains',
   'settings.option.trains.note': 'free drives, on maps with railway tracks: a train waits at the nearest station; start it at one of its ends',

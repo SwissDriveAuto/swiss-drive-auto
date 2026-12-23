@@ -170,7 +170,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Mnogo',
   'settings.option.parkedCars.choice.few': 'Malo',
   'settings.option.parkedCars.choice.none': 'Bez',
-  'settings.option.guardrails.label': 'Zaštitne ograde: mostovi zadržavaju vozilo na putu',
+  'settings.option.guardrails.label': 'Zaštitne ograde i zidovi: zadržavaju vozilo na putu',
   'settings.option.guardrails.note': 'slobodna vožnja; isključeno: vozilo prolazi kroz njih; u trkama uvek drže',
   'settings.option.trains.label': 'Vozovi',
   'settings.option.trains.note': 'slobodna vožnja, na mapama sa železničkom prugom: voz čeka na najbližoj stanici; pokreni ga s jednog njegovog kraja',

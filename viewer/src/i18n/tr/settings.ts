@@ -166,7 +166,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Çok',
   'settings.option.parkedCars.choice.few': 'Az',
   'settings.option.parkedCars.choice.none': 'Yok',
-  'settings.option.guardrails.label': 'Bariyerler: köprüler aracı yolda tutar',
+  'settings.option.guardrails.label': 'Bariyerler ve duvarlar: aracı yolda tutarlar',
   'settings.option.guardrails.note': 'serbest sürüş; kapalı: araç içlerinden geçer; yarışlarda her zaman tutarlar',
   'settings.option.trains.label': 'Trenler',
   'settings.option.trains.note': 'serbest sürüş, demir yolu olan haritalarda: en yakın istasyonda bir tren bekler; onu uçlarından birinde hareket ettir',

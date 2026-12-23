@@ -46,6 +46,10 @@ const SPECS = {
   streetFurniture: {},
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
+  /** The walls beside the roads keep the vehicle on the road too (walls.ts). The default for races: with `arcade: GONE` an arcade race has none. */
+  walls: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
+  /** Those on a traffic island or in a roundabout: a part of the island, which an arcade race does not have. */
+  islandWalls: { free: (o) => ({ share: 1, solid: o.guardrails }) },
 } satisfies Record<string, ObstacleKindSpec>;
 
 export type ObstacleKind = keyof typeof SPECS;

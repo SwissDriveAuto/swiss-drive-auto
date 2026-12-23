@@ -171,7 +171,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Много',
   'settings.option.parkedCars.choice.few': 'Мало',
   'settings.option.parkedCars.choice.none': 'Нет',
-  'settings.option.guardrails.label': 'Ограждения: мосты удерживают транспорт на дороге',
+  'settings.option.guardrails.label': 'Ограждения и стены: они удерживают транспорт на дороге',
   'settings.option.guardrails.note': 'свободная езда; выключено: транспорт проезжает сквозь них; в гонках они держат всегда',
   'settings.option.trains.label': 'Поезда',
   'settings.option.trains.note': 'свободная езда, на картах с железной дорогой: на ближайшей станции ждёт поезд; запусти его с одного из концов',
