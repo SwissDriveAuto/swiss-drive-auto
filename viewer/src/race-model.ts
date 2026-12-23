@@ -19,6 +19,7 @@
  * road or terrain under them. `yaw` as the car's: forward is (−sin, −cos).
  */
 import type { Checkpoint as Pose } from './race.ts';
+import { compareBuilds, isRunBuild, isWholeBuild, type RunBuild } from './race-build.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
@@ -488,10 +489,20 @@ export function formatRaceTime(s: number, signed = false): string {
 
 export const RESULT_FORMAT = formatId('race-result');
 
+/** A finished run: its time, when, and the build of the map it was driven on (race-build.ts; absent in runs from before it, or on a map without). */
+export interface RunTime {
+  time: number;
+  at: string;
+  build?: RunBuild;
+}
+
 /** One vehicle's results: its best run and its last runs, newest first (at most RECENT_RUNS). */
 export interface VehicleResults {
-  best?: BestRun & { at: string };
-  recent: { time: number; at: string }[];
+  /** The fastest run, whatever the build of the map: a new build deletes no time and starts none again. */
+  best?: BestRun & RunTime;
+  /** The fastest run on the build of the last run, while `best` is not known to be of that build: shown beside it, and what a list per build would rank. */
+  buildBest?: RunTime;
+  recent: RunTime[];
 }
 
 /**
@@ -559,12 +570,34 @@ export interface ResultDoc {
 
 export const RECENT_RUNS = 20;
 
+const isRun = (r: unknown): r is RunTime => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at);
+
 function checkVehicleResults(v: Record<string, unknown>, path: string, p: Problems): void {
   const b = v.best;
   if (b !== undefined) {
     if (!isObj(b) || !isNum(b.time, 0, 86400) || !isIso(b.at) || !Array.isArray(b.splits) || b.splits.length > LIMITS.checkpoints * LIMITS.laps.max + LIMITS.laps.max || !b.splits.every((s) => isNum(s, 0, 86400))) p.add(`${path}best`, 'not { time, splits, at }');
   }
-  if (!Array.isArray(v.recent) || v.recent.length > RECENT_RUNS || !v.recent.every((r) => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at))) p.add(`${path}recent`, `not a list of at most ${RECENT_RUNS} { time, at }`);
+  if (!Array.isArray(v.recent) || v.recent.length > RECENT_RUNS || !v.recent.every(isRun)) p.add(`${path}recent`, `not a list of at most ${RECENT_RUNS} { time, at, build? }`);
+}
+
+/** The class results of a checked file without what is broken in their builds: that is unknown, and no reason to refuse the times. */
+function readableBuilds(r: VehicleResults): VehicleResults {
+  const run = <T extends RunTime>(x: T): T => {
+    if (x.build === undefined || isRunBuild(x.build)) return x;
+    const { build: _, ...rest } = x;
+    return rest as T;
+  };
+  const { best, buildBest, recent, ...rest } = r;
+  return { ...rest, ...(best ? { best: run(best) } : {}), ...(isRun(buildBest) && isRunBuild(buildBest.build) ? { buildBest } : {}), recent: recent.map(run) };
+}
+
+/** `readableBuilds` for every class of a player. */
+function readablePlayer(r: PlayerResults): PlayerResults {
+  return {
+    ...readableBuilds(r),
+    ...(r.bike ? { bike: readableBuilds(r.bike) } : {}),
+    ...(r.classes ? { classes: Object.fromEntries(Object.entries(r.classes).map(([k, c]) => [k, readableBuilds(c)])) } : {}),
+  };
 }
 
 function checkPlayerResults(v: Record<string, unknown>, path: string, p: Problems): void {
@@ -586,7 +619,7 @@ function checkPlayerResults(v: Record<string, unknown>, path: string, p: Problem
 }
 
 /** A player's results as stored: only the fields of `PlayerResults`. */
-const playerPart = ({ best, recent, bike, classes }: Record<string, unknown>): PlayerResults => ({ ...(best !== undefined ? { best } : {}), recent, ...(bike !== undefined ? { bike } : {}), ...(classes !== undefined ? { classes } : {}) }) as PlayerResults;
+const playerPart = ({ best, buildBest, recent, bike, classes }: Record<string, unknown>): PlayerResults => ({ ...(best !== undefined ? { best } : {}), ...(buildBest !== undefined ? { buildBest } : {}), recent, ...(bike !== undefined ? { bike } : {}), ...(classes !== undefined ? { classes } : {}) }) as PlayerResults;
 
 /** A result file read from storage or about to be written; a version 1 file comes back as version 2, its results `FIRST_PLAYER`'s. Throws with every problem found. */
 export function checkResult(json: unknown): ResultDoc {
@@ -597,7 +630,7 @@ export function checkResult(json: unknown): ResultDoc {
     checkPlayerResults(json, '', p);
     p.throwIfAny('result');
     const { format: _f, version: _v, id, created, updated, package: stamp } = json;
-    return { format: RESULT_FORMAT, version: RESULT_VERSION, id, created, updated, package: stamp, players: { [FIRST_PLAYER]: playerPart(json) } } as ResultDoc;
+    return { format: RESULT_FORMAT, version: RESULT_VERSION, id, created, updated, package: stamp, players: { [FIRST_PLAYER]: readablePlayer(playerPart(json)) } } as ResultDoc;
   }
   const players = json.players;
   if (!isObj(players) || Object.keys(players).length > RESULT_PLAYERS_MAX) p.add('players', `not an object of at most ${RESULT_PLAYERS_MAX} players`);
@@ -608,7 +641,7 @@ export function checkResult(json: unknown): ResultDoc {
       else p.add(`players.${k}`, 'not { best, recent }');
     }
   p.throwIfAny('result');
-  return { ...json, format: RESULT_FORMAT } as unknown as ResultDoc;
+  return { ...json, format: RESULT_FORMAT, players: Object.fromEntries(Object.entries(players as Record<string, PlayerResults>).map(([k, r]) => [k, readablePlayer(r)])) } as unknown as ResultDoc;
 }
 
 /** A player's results in a result file, undefined when the player has none. */
@@ -630,8 +663,23 @@ export function fastestBest(doc: Readonly<ResultDoc> | undefined, c: RaceClass):
   return out;
 }
 
-/** The results after a finished run of `player` in class `c`: a new best for them in that class when faster (or their first). Returns the new document and whether it is their record. */
-export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date(), c: RaceClass = DEFAULT_CLASS, player: string = FIRST_PLAYER): { doc: ResultDoc; record: boolean } {
+/** The class of a key (`classKey`). */
+const classOfKey = (key: string): RaceClass => ({ vehicle: key.split('-')[0] as VehicleKind, trees: !key.includes('-notrees'), ...(key.endsWith('-obs') ? { realistic: true } : {}) });
+
+/**
+ * `buildBest` made again from `runs`, all that are known, also those that leave `recent`: the fastest on the build of
+ * the last run whose build is known in full; none without such a run or when `best` is of that build.
+ */
+function setBuildBest(r: VehicleResults, runs: readonly (RunTime | undefined)[], c: RaceClass): void {
+  delete r.buildBest;
+  let last: RunTime | undefined;
+  for (const run of runs) if (run?.build && isWholeBuild(run.build) && (!last || Date.parse(run.at) > Date.parse(last.at))) last = run;
+  if (!last || compareBuilds(r.best?.build, last.build, c) === 'same') return;
+  for (const run of runs) if (run && compareBuilds(run.build, last.build, c) === 'same' && (!r.buildBest || run.time < r.buildBest.time)) r.buildBest = { time: run.time, at: run.at, build: run.build! };
+}
+
+/** The results after a finished run of `player` in class `c`: a new best for them in that class when faster (or their first), whatever build of the map the old one is of (`build`: this run's). Returns the new document and whether it is their record. */
+export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date(), c: RaceClass = DEFAULT_CLASS, player: string = FIRST_PLAYER, build?: RunBuild): { doc: ResultDoc; record: boolean } {
   const at = now.toISOString();
   const doc: ResultDoc = prev ? structuredClone(prev) : { format: RESULT_FORMAT, version: RESULT_VERSION, id: raceId, created: at, updated: at, package: stamp, players: {} };
   doc.updated = at;
@@ -642,18 +690,23 @@ export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: Pa
   const mine: PlayerResults = Object.hasOwn(doc.players, player) ? doc.players[player]! : (doc.players[player] = { recent: [] });
   const key = classKey(c);
   const r: VehicleResults = key === 'car' ? mine : key === 'bike' ? (mine.bike ??= { recent: [] }) : ((mine.classes ??= {})[key] ??= { recent: [] });
-  r.recent = [{ time, at }, ...r.recent].slice(0, RECENT_RUNS);
+  const run: RunTime = { time, at, ...(build ? { build } : {}) };
+  const candidates = [run, r.best, r.buildBest, ...r.recent];
+  r.recent = [run, ...r.recent].slice(0, RECENT_RUNS);
   const record = !r.best || time < r.best.time;
-  if (record) r.best = { time, splits: [...splits], at };
+  if (record) r.best = { ...run, splits: [...splits] };
+  setBuildBest(r, candidates, c);
   return { doc, record };
 }
 
-/** Two results of one class as one: the faster best, the last runs of both by date (newest first, at most RECENT_RUNS). */
-function mergeVehicle(a: VehicleResults | undefined, b: VehicleResults | undefined): VehicleResults | undefined {
+/** Two results of one class as one: the faster best, the last runs of both by date (newest first, at most RECENT_RUNS), each with its build. */
+function mergeVehicle(a: VehicleResults | undefined, b: VehicleResults | undefined, c: RaceClass): VehicleResults | undefined {
   if (!a || !b) return a ?? b;
   const best = !a.best ? b.best : !b.best || a.best.time <= b.best.time ? a.best : b.best;
   const recent = [...a.recent, ...b.recent].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, RECENT_RUNS);
-  return { ...(best ? { best } : {}), recent };
+  const merged: VehicleResults = { ...(best ? { best } : {}), recent };
+  setBuildBest(merged, [a, b].flatMap((r) => [r.best, r.buildBest, ...r.recent]), c);
+  return merged;
 }
 
 /** The results with player `from`'s runs given to player `into` (the best of both and the recent runs of both per class) and `from` gone. */
@@ -664,14 +717,15 @@ export function mergePlayerResults(doc: Readonly<ResultDoc>, from: string, into:
   const b = out.players[from]!;
   delete out.players[from];
   const merged: PlayerResults = { recent: [] };
-  const car = mergeVehicle(a, b);
+  const car = mergeVehicle(a, b, classOfKey('car'));
   if (car?.best) merged.best = car.best;
+  if (car?.buildBest) merged.buildBest = car.buildBest;
   merged.recent = car?.recent ?? [];
-  const bike = mergeVehicle(a?.bike, b?.bike);
+  const bike = mergeVehicle(a?.bike, b?.bike, classOfKey('bike'));
   if (bike) merged.bike = bike;
   const keys = new Set([...Object.keys(a?.classes ?? {}), ...Object.keys(b.classes ?? {})]);
   for (const k of keys) {
-    const m = mergeVehicle(a?.classes?.[k], b.classes?.[k]);
+    const m = mergeVehicle(a?.classes?.[k], b.classes?.[k], classOfKey(k));
     if (m) (merged.classes ??= {})[k] = m;
   }
   out.players[into] = merged;

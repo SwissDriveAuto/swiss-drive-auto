@@ -27,7 +27,7 @@ import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, ra
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
 import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
-import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
+import { closeButton, iconButton, iconMark, titleRow } from './ui-buttons.ts';
 
 export { closeButton };
 
@@ -284,11 +284,16 @@ function ownTimeCell(row: RaceRow): HTMLElement {
   return el('span', { className: 'race-typical-time', title: tip }, markerOf(time.class.marker), ` ${formatRaceTime(time.seconds)}`);
 }
 
-/** The player's best per class (one line each, with its marker); '–' without any. */
+/** The player's best per class (one line each, with its marker, and a mark when it was driven on another build of the map); '–' without any. */
 export function bestCell(row: RaceRow): HTMLElement {
   const bests = row.classes.filter((c) => c.best !== undefined);
   if (!bests.length) return el('span', { className: 'race-no-time', textContent: '–' });
-  return el('div', {}, ...bests.map((c) => el('div', { title: t('races.time.bestTip', { category: c.marker.label, time: formatRaceTime(c.best!) }) }, markerOf(c.marker), ` ${formatRaceTime(c.best!)}`)));
+  return el('div', {}, ...bests.map((c) => {
+    const tip = t('races.time.bestTip', { category: c.marker.label, time: formatRaceTime(c.best!) });
+    if (!c.otherBuild) return el('div', { title: tip }, markerOf(c.marker), ` ${formatRaceTime(c.best!)}`);
+    const other = [t('races.time.otherBuildTip'), ...(c.buildBest !== undefined ? [t('races.time.buildBestTip', { time: formatRaceTime(c.buildBest) })] : [])].join('\n');
+    return el('div', { title: `${tip}\n${other}` }, markerOf(c.marker), ` ${formatRaceTime(c.best!)} `, iconMark('history', other));
+  }));
 }
 
 /** The leaderboard's best per class (one line each, with its marker, who drove it in the tooltip); '–' without any. */
@@ -579,7 +584,7 @@ export class RaceMap implements MapOverlay {
   private ownEntry(r: RaceSummary): Entry {
     const races = this.host.races;
     const est = races.estimate(r.id);
-    const row = raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}) });
+    const row = raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}), ...(races.mapBuild ? { build: races.mapBuild } : {}) });
     const board = this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race: races.race(r.id) }) : undefined;
     return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), own: r };
   }
@@ -591,7 +596,7 @@ export class RaceMap implements MapOverlay {
     const est = d.start ? races.estimateFor(d) : undefined;
     const results = races.resultsOf(d.id);
     const race = { id: d.id, name: d.name, kind: d.kind, laps: d.laps, gates: d.checkpoints.length, ramps: d.ramps.length };
-    const row = boardRow({ race, ...(results ? { results } : {}), ...(est ? { estimate: est } : {}) }, tab.board);
+    const row = boardRow({ race, ...(results ? { results } : {}), ...(est ? { estimate: est } : {}), ...(races.mapBuild ? { build: races.mapBuild } : {}) }, tab.board);
     return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
   }
 
