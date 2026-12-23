@@ -577,7 +577,7 @@ const CROWN_SNOW = /* glsl */ `
     float rough = vtLeaf.r - 0.5;
     #endif
     // a conifer carries it on every layer of branches, a crown in leaf only a little
-    float lie = vtTwigUv.y < -2.5 ? 0.85 * smoothstep(0.4, 0.62, up + 0.3 * rough) : 0.5 * smoothstep(0.1, 0.7, up + 0.9 * rough);
+    float lie = vtTwigUv.y < -2.5 ? 0.85 * smoothstep(0.4, 0.7, up + 0.3 * rough) : 0.5 * smoothstep(0.1, 0.7, up + 0.9 * rough);
     diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, lie * vtSnow);
   }`;
 

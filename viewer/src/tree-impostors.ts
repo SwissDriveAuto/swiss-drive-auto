@@ -424,14 +424,14 @@ const MAP_BODY = /* glsl */ `
       float lie;
       if (vtSpecies > 0.5) {
         // the needles are brightest at the rim of a layer of branches, where they show
-        lie = 0.85 * smoothstep(0.070, 0.050, vtC.g * ${(1 / COLOUR_SCALE).toFixed(6)});
+        lie = 0.85 * smoothstep(0.078 + 0.014 * vtTop, 0.054 + 0.014 * vtTop, vtC.g * ${(1 / COLOUR_SCALE).toFixed(6)});
       } else {
         #ifdef VT_BARE_TREES
           // twigs; not the trunk below the crown
           lie = 0.95 * ${TWIG_SNOW.toFixed(2)} * mix(smoothstep(0.3, 0.42, vtUv.y), 1.0, vtTop);
         #else
           // the crown as a whole faces up at its top
-          float up = mix(clamp((vtUv.y * ${CARD.broadleaf.height.toFixed(1)} - 7.6) / 4.6, -1.0, 1.0), 0.7, vtTop);
+          float up = mix(clamp((vtUv.y * ${CARD.broadleaf.height.toFixed(1)} - 7.6) / 4.6, -1.0, 1.0), 0.35, vtTop);
           lie = 0.5 * smoothstep(0.1, 0.7, mix(up, vtSnowUp(normalize(vec3(vtNormalAo.xy, max(vtNormalAo.z, 0.05)))), 0.4));
         #endif
       }

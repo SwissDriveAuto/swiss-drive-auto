@@ -330,7 +330,7 @@ vec3 vtGroundColour() {
     // (the blades stick out close by only: from afar their fine pattern would shimmer)
     float lie = vtSnow * vtSnowLie(macro, mid, dB1.a, mix(gd, 0.5, smoothstep(30.0, 200.0, dist)), k) * smoothstep(0.55, 0.8, n.y);
     // from afar the forest is its crowns, which hold less than the floor
-    float lieForest = lie * mix(0.75, 0.35, smoothstep(120.0, 700.0, dist));
+    float lieForest = lie * mix(0.75, mix(0.21, 0.27, vtBare), smoothstep(120.0, 700.0, dist));
     vec4 taken = vec4(grass, wet, gravel, scree) * lie * vec4(1.0, 0.75, 0.8, 0.7);
     grass -= taken.x; wet -= taken.y; gravel -= taken.z; scree -= taken.w;
     snow += taken.x + taken.y + taken.z + taken.w + forest * lieForest;
