@@ -1,0 +1,74 @@
+/**
+ * The map of the browser tests: a fictional place of 2 km × 2 km, made by code and built with the real map build. It is
+ * the fixture of the map tools (tools/map/test-helpers.ts: a tilted plane with a lake, a forest, single trees, four
+ * settlements with stations, a street across the centre) with a ring road, houses along the street, a bridge with a road
+ * below it and a hill with a tunnel.
+ *
+ * Positions here and in the tests are metres east and north of the centre, (0, 0):
+ *
+ *   (-600, 600) ──── tunnel under the hill (0, 600) ──── (700, 600)
+ *        │                                                    │
+ *   (-600, -5) ──── street with houses from x = 350 ───── (700, 20)
+ *        │                                                    │
+ *   (-600, -600) ──── bridge over the road at x = 50 ─── (700, -600)
+ */
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
+import { boxBuilding, FIXTURE_CENTRE, fixtureHeight, writeFixture, type RoadFeature } from '../../tools/map/test-helpers.ts';
+import { readSwisstopoFiles } from '../../tools/map/sources.ts';
+import { buildWorld } from '../../tools/map/world/build.ts';
+
+const c = FIXTURE_CENTRE;
+type Point = [number, number, number];
+
+/** A round hill of 60 m around (0, 600), flat again 250 m from its middle. */
+const relief = (e: number, n: number): number => {
+  const r = Math.hypot(e - c.e, n - c.n - 600) / 250;
+  return r < 1 ? 60 * (0.5 + 0.5 * Math.cos(Math.PI * r)) : 0;
+};
+/** A point of a road, `up` m above the plane. */
+const at = (x: number, y: number, up = 0): Point => [c.e + x, c.n + y, fixtureHeight(c.e + x, c.n + y) + up];
+const road = (name: string, points: Point[], more: Partial<RoadFeature> = {}): RoadFeature => ({ objektart: '8m Strasse', name, points, ...more });
+
+const ROADS: RoadFeature[] = [
+  road('Example Street', [at(300, 20), at(500, 20), at(700, 20)], { objektart: '6m Strasse' }),
+  road('Example Street', [at(-600, -5), at(-300, -5)], { objektart: '6m Strasse' }),
+  road('East Road', [at(700, -600), at(700, -300), at(700, 20)]),
+  road('East Road', [at(700, 20), at(700, 300), at(700, 600)]),
+  road('West Road', [at(-600, -600), at(-600, -300), at(-600, -5)]),
+  road('West Road', [at(-600, -5), at(-600, 300), at(-600, 600)]),
+  road('Bridge Road', [at(-600, -600), at(-300, -600), at(-150, -600, 1), at(0, -600, 8)]),
+  road('Bridge Road', [at(0, -600, 8), at(100, -600, 8)], { kunstbaute: 'Bruecke' }),
+  road('Bridge Road', [at(100, -600, 8), at(250, -600, 1), at(400, -600), at(700, -600)]),
+  road('Under Road', [at(50, -900), at(50, -600), at(50, -300)], { objektart: '4m Strasse' }),
+  road('Tunnel Road', [at(-600, 600), at(-400, 600), at(-230, 600)]),
+  road('Tunnel Road', [at(-230, 600), at(0, 600), at(230, 600)], { kunstbaute: 'Tunnel' }),
+  road('Tunnel Road', [at(230, 600), at(450, 600), at(700, 600)]),
+];
+
+/** Houses on both sides of the street, 12 m from its middle. */
+const HOUSES = [350, 390, 430, 470, 510, 550, 590].flatMap((x, i) =>
+  [32, -4].map((y, side) => {
+    const h = fixtureHeight(c.e + x, c.n + y);
+    return boxBuilding(`H${i}${side}`, c.e + x, c.n + y, c.e + x + 12, c.n + y + (side ? -10 : 10), h - 1, h + 7);
+  }),
+);
+
+/** Builds the map into `out`. */
+export async function makeMap(out: string): Promise<void> {
+  const fx = await writeFixture({ places: true, roads: ROADS, buildings: HOUSES, relief });
+  try {
+    const area = { minE: c.e - 1000, minN: c.n - 1000, maxE: c.e + 1000, maxN: c.n + 1000 };
+    const { run } = await buildWorld({
+      files: await readSwisstopoFiles(fx.swisstopoDir, area),
+      origin: { e0: c.e, n0: c.n },
+      area,
+      out: path.resolve(out),
+      shape: { leafSize: 250, levels: 4, posts: 60, texture: 64, rootTexture: 64, emptyTexture: 8, layerSize: 500, farSize: 1000, ground: 125 },
+      now: new Date('2020-01-02T00:00:00Z'),
+    });
+    if (run.failed.length) throw new Error(`the test map was not built: ${JSON.stringify(run.failed)}`);
+  } finally {
+    await rm(fx.dataDir, { recursive: true, force: true });
+  }
+}
