@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Rien de retiré pour l\'instant.',
 
   'edit.road.unreadable': 'Les styles de route n\'ont pas pu être lus. Édition désactivée.',
+  'edit.road.copyIncomplete': 'Certains anciens styles de route de ce navigateur n\'ont pas pu être lus. Ils n\'ont pas été copiés.',
   'edit.road.disconnected': 'Tracé interrompu ou qui repasse sur lui-même. Choisis un autre point.',
   'edit.road.ambiguous': 'Ambigu. Zoome et clique le long d\'une seule branche.',
   'edit.road.tooFar': 'Clique plus près d\'une route.',

@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Kol kas nieko nepašalinta.',
 
   'edit.road.unreadable': 'Nepavyko perskaityti kelių stilių. Redagavimas išjungtas.',
+  'edit.road.copyIncomplete': 'Kai kurių senesnių kelių stilių šioje naršyklėje nepavyko perskaityti. Jie nebuvo nukopijuoti.',
   'edit.road.disconnected': 'Kelias nutrūksta arba du kartus eina ta pačia vieta. Pasirink kitą tašką.',
   'edit.road.ambiguous': 'Neaišku. Priartink ir spustelėk palei vieną atšaką.',
   'edit.road.tooFar': 'Spustelėk arčiau kelio.',
