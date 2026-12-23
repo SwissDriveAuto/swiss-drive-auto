@@ -10,7 +10,7 @@ import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
 import { inRing, type LocalMap } from './features.ts';
-import { footprint, HEADROOM, isRoof, posts, split, type Lane, type Passage } from './passages.ts';
+import { footprint, HEADROOM, isRoof, posts, split, withoutLanes, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -512,17 +512,26 @@ export interface Plan {
   urban: number;
 }
 
+/** How many buildings a road runs through, by what became of them; `left`: a road cuts a corner that could not be taken off. */
+export type Opened = Record<Passage['kind'] | 'left', number>;
+
 /**
- * Makes the buildings over a road again, as roofs on posts or with openings.
- * `passage` finds the roads through one (passages.ts), `look` makes one (as in
- * `buildings`). Returns how many of each.
+ * Makes the buildings over a road again, as roofs on posts, with openings or
+ * without the corner in the lane. `passage` finds the roads through one
+ * (passages.ts), `look` makes one (as in `buildings`).
  */
-export function openBuildings(models: BuildingModel[], plans: readonly Plan[], ground: (e: number, n: number) => number, passage: (t: Tags, polygon: Polygon) => Passage | undefined, look: Look = buildingModel): Record<Passage['kind'], number> {
-  const count = { roof: 0, opening: 0 };
+export function openBuildings(models: BuildingModel[], plans: readonly Plan[], ground: (e: number, n: number) => number, passage: (t: Tags, polygon: Polygon) => Passage | undefined, look: Look = buildingModel): Opened {
+  const count: Opened = { roof: 0, opening: 0, corner: 0, left: 0 };
   plans.forEach((p, i) => {
     const through = passage(p.tags, p.polygon);
-    const m = through && look(p.id, p.tags, p.polygon, ground, p.urban, through);
-    if (!m) return;
+    if (!through) return;
+    const corner = through.kind === 'corner';
+    const polygon = corner ? withoutLanes(p.polygon, through.lanes.map((l) => l.ring)) : p.polygon;
+    const m = polygon && look(p.id, p.tags, polygon, ground, p.urban, corner ? undefined : through);
+    if (!m) {
+      if (corner) count.left++;
+      return;
+    }
     const { estimated: _, ...model } = m;
     models[i] = model;
     if (through.lanes.length) count[through.kind]++;

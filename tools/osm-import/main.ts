@@ -318,7 +318,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
   const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => r.pass === 'covered')), look);
-  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening`);
+  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
