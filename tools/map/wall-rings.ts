@@ -171,6 +171,10 @@ export function areaRings(polygon: Polygon): WallRing[] {
   });
 }
 
+/** A line shorter than this that goes on in another one is no wall of its own, m. */
+const SHORT = 2;
+const lengthOf = (l: readonly P2[]): number => l.slice(1).reduce((sum, p, i) => sum + Math.hypot(...sub(p, l[i]!)), 0);
+
 const endKey = (p: P2): string => `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)}`;
 
 /** Joins lines that go on in each other (two ends at one place) to one: their corners then have no gap. Each side keeps the first point of its source line. */
@@ -200,7 +204,10 @@ export function joinLines(lines: readonly WallLine[]): { points: P2[]; anchors: 
         const l = clean[i]!.points;
         const more = endKey(l[0]!) === endKey(tip) ? l : [...l].reverse();
         points.push(...more.slice(1));
-        anchors.push(...more.slice(1).map(() => l[0]!));
+        // (a short end looks as the wall that it ends)
+        const own = lengthOf(l) < SHORT ? anchors[anchors.length - 1]! : l[0]!;
+        if (lengthOf(first.points) < SHORT && anchors.every((a) => a === first.points[0])) anchors = anchors.map(() => own);
+        anchors.push(...more.slice(1).map(() => own));
       }
       points = points.reverse();
       anchors = anchors.reverse();

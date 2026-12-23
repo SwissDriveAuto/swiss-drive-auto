@@ -33,7 +33,7 @@ function stoneTexture(stone: (u: number, v: number) => { edge: number; id: numbe
       const grain = fbm(u, v, 32, 3, seed);
       const out = Math.min(1, edge);
       const o = (j * n + i) * 4;
-      data[o] = byte((0.72 + 0.28 * id) * (0.8 + 0.4 * grain) * (0.38 + 0.62 * out));
+      data[o] = byte((0.62 + 0.38 * id) * (0.8 + 0.4 * grain) * (0.55 + 0.45 * out));
       data[o + 1] = byte(out * (1 - rough + rough * grain));
       data[o + 2] = byte(id);
       data[o + 3] = byte(fbm(u, v, 4, 4, seed + 9));
@@ -41,10 +41,10 @@ function stoneTexture(stone: (u: number, v: number) => { edge: number; id: numbe
   return tilingTexture(data, n, anisotropy);
 }
 
-/** Flat stones about 35 cm long and 16 cm high. */
+/** Flat stones about 32 cm long and 16 cm high. */
 const rubble = (u: number, v: number): { edge: number; id: number } => {
-  const c = cellular(u + 0.012 * fbm(u, v, 16, 2, 3), v + 0.01 * fbm(u, v, 16, 2, 4), 8, 11, 17);
-  return { edge: (c.f2 - c.f1) / 0.16, id: c.id };
+  const c = cellular(u + 0.012 * fbm(u, v, 16, 2, 3), v + 0.01 * fbm(u, v, 16, 2, 4), 8, 17, 16);
+  return { edge: (c.f2 - c.f1) / 0.11, id: c.id };
 };
 
 /** Rows of 32 cm with stones of 40 to 80 cm, set off from row to row. */
@@ -99,8 +99,8 @@ const COLOUR = /* glsl */ `#include <color_fragment>
       vec2 q = abs(fract(at / panel) - 0.5) * panel;
       vec2 edge = 0.5 * panel - q;
       float joint = 1.0 - smoothstep(0.006, 0.006 + max(px, 0.006), min(edge.x, edge.y));
-      float tie = 1.0 - smoothstep(0.022, 0.022 + max(px, 0.004), length(vec2(edge.x - 0.35, edge.y - 0.3)));
-      c *= 1.0 - (0.28 * joint + 0.45 * tie) * vtWallNear;
+      float tie = 1.0 - smoothstep(0.012, 0.012 + max(px, 0.004), length(vec2(edge.x - 0.35, edge.y - 0.3)));
+      c *= 1.0 - (0.28 * joint + 0.3 * tie) * vtWallNear;
       c *= 0.72 + 0.42 * smoothstep(0.25, 0.75, streaks);
     } else {
       vec3 grey = look == ${WALL_LOOKS.ashlar} ? vec3(0.44, 0.425, 0.39) : vec3(0.37, 0.355, 0.325);
@@ -119,14 +119,15 @@ const COLOUR = /* glsl */ `#include <color_fragment>
 
 // (the surface's slope from the screen's derivatives, as the bump maps of three.js)
 const NORMAL = /* glsl */ `#include <normal_fragment_maps>
-  if (vtWallNear > 0.0) {
+  {
+    // (derivatives inside a branch on a pixel are undefined)
     vec3 sx = dFdx(-vViewPosition);
     vec3 sy = dFdy(-vViewPosition);
+    vec2 slope = vec2(dFdx(vtWallOut), dFdy(vtWallOut));
     vec3 r1 = cross(sy, normal);
     vec3 r2 = cross(normal, sx);
     float det = dot(sx, r1);
-    vec3 grad = sign(det) * (dFdx(vtWallOut) * r1 + dFdy(vtWallOut) * r2);
-    normal = normalize(abs(det) * normal - vtWallNear * grad);
+    if (vtWallNear > 0.0 && abs(det) > 1e-12) normal = normalize(abs(det) * normal - vtWallNear * sign(det) * (slope.x * r1 + slope.y * r2));
   }`;
 
 export interface WallMaterial {

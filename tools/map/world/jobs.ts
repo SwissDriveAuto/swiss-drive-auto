@@ -68,6 +68,7 @@ import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
 import { buildWalls, WALLS_MARGIN } from '../walls.ts';
+import { wallFaces } from '../wall-faces.ts';
 import { closedRings } from '../road-rings.ts';
 import { WALL_COLOUR as WALLS_COLOUR, WALLS_FILES, type WallExtras } from './walls-format.ts';
 import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
@@ -1068,6 +1069,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
 /** The thickness of a wall that a source has as a line only, m: of the survey, and of swissTLM3D (large walls). */
 const LINE_WALL = 0.3;
 const TLM_WALL = 0.5;
+/** How far around a tile the lines of its walls are read, m. */
+const WALL_EDGES = 200;
 /** How far beyond the margin of the walls the terrain is read, m: to both sides of a wall, whole posts. */
 const WALL_TERRAIN = 12;
 
@@ -1094,11 +1097,13 @@ async function wallsJob(def: Extract<JobDef, { kind: 'walls' }>, ctx: JobContext
   if (!ctx.roadsFile || !heights.covers(def.rect)) return nothing();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const read = pad(def.rect, WALLS_MARGIN);
-  const shapes = (source: string, table: string) => featuresInRect(source, table, [], read, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
+  const shapes = (source: string, table: string, rect = read) => featuresInRect(source, table, [], rect, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
   const flat = (l: ArrayLike<number>): P2[] => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!]);
   const cover = coverOf(ctx, gpkg);
-  const areas = ctx.survey ? shapes(ctx.survey.file, 'wall_area').flatMap((g) => g.polygons) : [];
-  const surveyed = ctx.survey ? shapes(ctx.survey.file, 'wall_line').flatMap((g) => g.lines.map((l) => ({ points: flat(l), width: LINE_WALL }))) : [];
+  // most lines of the survey are the edges of a wall (read further, so that two tiles find the same walls)
+  const edges = ctx.survey ? wallFaces(shapes(ctx.survey.file, 'wall_line', pad(def.rect, WALL_EDGES)).flatMap((g) => g.lines.map(flat))) : undefined;
+  const areas = ctx.survey ? [...shapes(ctx.survey.file, 'wall_area').flatMap((g) => g.polygons), ...edges!.areas] : [];
+  const surveyed = (edges?.lines ?? []).map((points) => ({ points, width: LINE_WALL }));
   // the large walls of swissTLM3D where the survey has no data
   const large = shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.map((l) => ({ points: flat(l), width: TLM_WALL }))).filter((l) => !cover || !l.points.some(([e, n]) => cover.covered(e, n)));
   if (!areas.length && !surveyed.length && !large.length) return nothing();
