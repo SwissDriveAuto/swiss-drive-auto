@@ -14,7 +14,7 @@ import { blockRect, type Block } from '../lib/blocks.ts';
 import { formatBytes } from '../lib/format.ts';
 import { pad, polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import { ROADS_MARGIN } from '../map/road-network.ts';
+import { ROADS_MARGIN } from '../map/road-margins.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { extractFirstEntry } from '../map/zip.ts';

@@ -50,11 +50,11 @@
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
-import { CONNECTOR_REACH, mergeConnectors, type Taper } from './road-connectors.ts';
+import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
-import { fade, ownHeightAt, ownHeightWeights, STRUCTURE_REACH } from './road-heights.ts';
+import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { SHIFT_REACH, shiftCarriageways } from './road-shift.ts';
+import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
@@ -128,13 +128,6 @@ export interface NetNode {
    */
   bridge?: boolean;
 }
-
-/** The network reaches this far beyond the area of a package, so the profiles near its edge see the roads and the structures beyond, m. */
-export const NETWORK_MARGIN = 60 + STRUCTURE_REACH;
-/** Beyond the network, the lines that say where a connector or a moved carriageway in it lies, m. */
-export const NETWORK_BEYOND = Math.max(CONNECTOR_REACH, SHIFT_REACH);
-/** The furthest that the lines of a package are read around its area, m. */
-export const ROADS_MARGIN = NETWORK_MARGIN + CONNECTOR_REACH + NETWORK_BEYOND;
 
 /** Driving profile of a line: knots along it (arc length s from its start), road height h on the centreline and bank b (slope towards the line's left). */
 export interface Profile {

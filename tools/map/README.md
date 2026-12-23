@@ -174,7 +174,7 @@ data/world/
 | `cover` | Areas, with `kind` (`road`, `pavement`, `island`, `paved`, `vineyard`) and `canton` |
 | `wall_area`, `wall_line` | The walls that stand, as areas and as lines, with `canton` |
 | `coverage` | One row: a grid that says where the survey has data. `min_e`, `min_n`, `cols`, `rows`, `cell` (10 m) and `bits`, one bit per cell: bit `row * cols + col`, the lowest bit of a byte first, columns to the east and rows to the north. A bit is set when the centre of the cell lies in the land cover of the survey, of any kind. `isCovered` reads it |
-| `road_width` | The measured width of a road line: `uuid` of the swissTLM3D line, `width` (m), `share` of its stations that were valid, and `source` (below). One row for each line that got a width, for all the lines that the `roads` job of the block reads (`ROADS_MARGIN` in `road-network.ts`, further than the 100 m) |
+| `road_width` | The measured width of a road line: `uuid` of the swissTLM3D line, `width` (m), `share` of its stations that were valid, and `source` (below). One row for each line that got a width, for all the lines that the `roads` job of the block reads (`ROADS_MARGIN` in `road-margins.ts`, further than the 100 m) |
 | `meta` | `format` (`yourmap-survey-cut`), `version`, and in `roads` the checksum of the swissTLM3D file whose lines were measured |
 
 - Areas and lines that touch the edge are whole, not clipped. One row is one polygon (geometry `MULTIPOLYGON`) or one line. The geometry column is `geom`, with an R-tree, so `featuresInRect` reads the tables.
