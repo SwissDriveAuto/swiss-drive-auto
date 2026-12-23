@@ -291,6 +291,12 @@ describe('world build', () => {
     assert.deepEqual(third.manifest.raceBuild, manifest.raceBuild);
   });
 
+  it('gives a new build of the same data the same race build, at another time and in worker threads', async () => {
+    const again = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-again'), inProcess: false, now: new Date('2021-05-06T00:00:00Z') });
+    assert.deepEqual(again.run.failed, []);
+    assert.deepEqual(again.manifest.raceBuild, manifest.raceBuild);
+  });
+
   it('rebuilds the roads when heights change as far out as their network reads them', async () => {
     const at = (beyond: number, gsd = 2) => ({ ...opts.files.terrain[0]!, gsd, rect: { minE: area.maxE + beyond, maxE: area.maxE + beyond + 1000, minN: c.n, maxN: c.n + 1000 } });
     const roads = async (beyond: number, gsd?: number) => (await buildWorld({ ...opts, files: { ...opts.files, terrain: [...opts.files.terrain, at(beyond, gsd)] }, dryRun: true })).preview!.roads!;
