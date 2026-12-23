@@ -11,11 +11,13 @@
 import { checkModel, type ModelFacts } from './model.ts';
 import { checkObjectJson } from './object-json.ts';
 import { bytesText, Findings, isObj, type Finding } from './report.ts';
-import { isKind, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, PACKAGE_LIMITS, SOURCE_DIR, type ObjectFile, type ObjectSize } from './standard.ts';
+import { isKind, isVehicleType, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, PACKAGE_LIMITS, SOURCE_DIR, type ObjectFile, type ObjectSize } from './standard.ts';
+import { checkVehicle, type VehicleParts } from './vehicle.ts';
 import { isSafePath, isSystemFile, unpackZip } from './unpack.ts';
 
 export type { ModelFacts } from './model.ts';
 export type { Finding, Rule } from './report.ts';
+export type { VehicleParts } from './vehicle.ts';
 export * from './standard.ts';
 
 export interface ObjectReport {
@@ -26,11 +28,13 @@ export interface ObjectReport {
   /** Only without problems. */
   object?: ObjectFile;
   model?: ModelFacts;
+  /** Of a vehicle: where its parts are; only without problems. */
+  vehicle?: VehicleParts;
   /** The files that belong to the object, by their path in its folder; only without problems. */
   files?: ReadonlyMap<string, Uint8Array>;
 }
 
-export const LOOK_YOURSELF = 'The check cannot see everything. Look yourself: no readable brand, no face, no number plate, no private home.';
+export const LOOK_YOURSELF = 'The check cannot see everything. Look yourself: no readable brand, no face, no number plate, no private home. A vehicle has an invented name and no logo.';
 
 /** Checks the files of an object, by their path in its folder (`object.json`, `source/make.py`). `folder`: its name, when it has one. */
 export function checkFiles(files: ReadonlyMap<string, Uint8Array>, folder?: string): ObjectReport {
@@ -62,8 +66,9 @@ function check(all: ReadonlyMap<string, Uint8Array>, folder: string | undefined,
   const fields = isObj(json) ? json : {};
   const size = isObj(fields.size) && ['width', 'length', 'height'].every((k) => Number.isFinite((fields.size as Record<string, unknown>)[k])) ? (fields.size as unknown as ObjectSize) : undefined;
   const model = glb && checkModel(glb, KINDS[isKind(fields.kind) ? fields.kind : 'other'], size, out);
+  const vehicle = model && fields.kind === 'vehicle' && isVehicleType(fields.vehicle) ? checkVehicle(model, fields.vehicle, out) : undefined;
   const { problems, notes } = out;
-  return { problems, notes, ...(model ? { model } : {}), ...(problems.length || !object ? {} : { object, files }) };
+  return { problems, notes, ...(model ? { model: model.facts } : {}), ...(problems.length || !object ? {} : { object, files, ...(vehicle ? { vehicle } : {}) }) };
 }
 
 function checkNames(files: ReadonlyMap<string, Uint8Array>, out: Findings): void {
