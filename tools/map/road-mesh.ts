@@ -428,7 +428,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const o = own[k] ? line.joinOffset[k] : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, ...(line.tunnel ? { tunnel: line.name ? { name: line.name } : {} } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];

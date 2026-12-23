@@ -5,7 +5,8 @@
  * found by tunnel-portals.ts.
  *
  * - **Tube:** sized from the road's drawn width: vertical walls with a
- *   walkway beside the road, and an elliptic arch. The viewer builds the tube
+ *   walkway beside the road, and an elliptic arch; a low tunnel (`roof`,
+ *   tunnel-roofs.ts) a flat concrete box instead. The viewer builds the tube
  *   along the tunnel lines of the road tiles (their deck is the line's own
  *   smoothed heights) and the collar and head wall at each portal.
  * - **File:** one `yourmap-tunnels` file per road network (the region's
@@ -31,7 +32,16 @@ export const OPENING_SIDE = 0.3;
 /** A dead end this far under the terrain (above the roof) is closed, m. */
 export const CLOSED_DEPTH = 25;
 
-/** The inside of a tube: half width at the floor, height of the vertical walls, rise of the arch above them, total height (deck to crown), m. */
+/** A low tunnel is a concrete box: its roof is this thick, and its walls, m. The terrain is opened only inside the concrete, so the ground closes against it. */
+export const BOX_SLAB = 0.3;
+export const BOX_WALL = 0.4;
+/** The box reaches this far out of the hill (the ground stands in a wall at an underpass, not in a slope as over a tunnel), m ... */
+const BOX_COLLAR = 2;
+/** ... and its head wall this far beside it and above its roof slab, m. */
+const BOX_WING = 2;
+export const BOX_PARAPET = 0.3;
+
+/** The inside of a tube: half width at the floor, height of the vertical walls, rise of the arch above them (0: a flat roof), total height (deck to crown), m. */
 export interface TubeSection {
   halfWidth: number;
   wallHeight: number;
@@ -41,9 +51,10 @@ export interface TubeSection {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 13.7 × 6.6 m for a motorway carriageway. */
-export function tubeSection(width: number, shoulder = 0): TubeSection {
+/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 13.7 × 6.6 m for a motorway carriageway. `roof`: a flat roof that high over the deck instead of the arch. */
+export function tubeSection(width: number, shoulder = 0, roof?: number): TubeSection {
   const halfWidth = width / 2 + shoulder + TUBE_WALKWAY;
+  if (roof !== undefined) return { halfWidth, wallHeight: roof, rise: 0, height: roof };
   const wallHeight = clamp(1.6 + 0.25 * width, 2.2, 3.6);
   const rise = clamp(0.45 * halfWidth, 0.8, 3);
   return { halfWidth, wallHeight, rise, height: wallHeight + rise };
@@ -97,6 +108,8 @@ export interface TunnelPortal {
   width: number;
   shoulder: number;
   name?: string;
+  /** A low tunnel's flat roof, this high over the deck, m (`tubeSection`; absent: the arch). */
+  roof?: number;
   /** The line ends deep under ground: no mouth (the viewer closes the tube there). */
   closed?: boolean;
   /** How far the head wall rises above the tube's crown, m, where less than HEAD_WALL_TOP (a road passes over the mouth, v0.34). */
@@ -119,7 +132,14 @@ export interface TunnelsFile {
 
 export const TUNNELS_FORMAT = formatId('tunnels');
 
-// ------------------------------------------------------------------ queries (the viewer's terrain opening and portal collision)
+/** The cross-section of a portal's tube. */
+export const portalSection = (p: Pick<TunnelPortal, 'width' | 'shoulder' | 'roof'>): TubeSection => tubeSection(p.width, p.shoulder, p.roof);
+/** How far a portal's collar reaches out of the hill, m. */
+export const collarOf = (p: Pick<TunnelPortal, 'roof'>): number => (p.roof === undefined ? TUBE_COLLAR : BOX_COLLAR);
+/** How far its head wall reaches beside the tube, m. */
+export const wingOf = (p: Pick<TunnelPortal, 'roof'>): number => (p.roof === undefined ? HEAD_WALL_WING : BOX_WING);
+/** How far its head wall rises above the inside of the roof, m. */
+export const wallTopOf = (p: Pick<TunnelPortal, 'roof' | 'wallTop'>): number => p.wallTop ?? (p.roof === undefined ? HEAD_WALL_TOP : BOX_SLAB + BOX_PARAPET);
 
 // ------------------------------------------------------------------ mouths (portals that are one structure)
 
@@ -128,15 +148,10 @@ export const MOUTH_JOIN = 15;
 /** ... if their directions differ by no more than this (cosine of 30°). */
 const MOUTH_COS = 0.866;
 
-/**
- * Portals of tunnel lines that run side by side into one bore (a carriageway
- * each, swissTLM3D gives them as two lines) are one mouth: one collar and one
- * head wall over the union of their tubes, not a wall of each across the
- * other's mouth. The merged portal sits at the outermost one, centred over the
- * union, `reach` covers the road up to the innermost one; its openings are all
- * of theirs. Closed portals and portals that do not touch stay as they are.
- */
-export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
+type Mouth = Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'closed'>;
+
+/** The portals (by index) that are one mouth each. */
+export function mouthGroups(portals: readonly Mouth[]): number[][] {
   const n = portals.length;
   const parent = Array.from({ length: n }, (_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
@@ -161,8 +176,21 @@ export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
     if (g) g.push(i);
     else groups.set(find(i), [i]);
   }
+  return [...groups.values()];
+}
+
+/**
+ * Portals of tunnel lines that run side by side into one bore (a carriageway
+ * each, swissTLM3D gives them as two lines) are one mouth: one collar and one
+ * head wall over the union of their tubes, not a wall of each across the
+ * other's mouth. The merged portal sits at the outermost one, centred over the
+ * union, `reach` covers the road up to the innermost one; its openings are all
+ * of theirs. Closed portals and portals that do not touch stay as they are.
+ */
+export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
+  const hw = portals.map((p) => tubeSection(p.width, p.shoulder).halfWidth);
   const out: TunnelPortal[] = [];
-  for (const members of groups.values()) {
+  for (const members of mouthGroups(portals)) {
     if (members.length === 1) {
       out.push(portals[members[0]!]!);
       continue;
@@ -189,6 +217,8 @@ export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
     const shoulder = Math.min(...ps.map((p) => p.shoulder));
     const named = ps.find((p) => p.name);
     const tops = ps.map((p) => p.wallTop).filter((t): t is number => t !== undefined);
+    // (the build gives the lines of one mouth one roof, or arches to all)
+    const roof = ps.every((p) => p.roof !== undefined) ? Math.max(...ps.map((p) => p.roof!)) : undefined;
     const merged: TunnelPortal = {
       x: o.x + dx * a0 - dz * uc,
       y: outer.y,
@@ -199,6 +229,7 @@ export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
       width: Math.max(1, 2 * ((hi - lo) / 2 - shoulder - TUBE_WALKWAY)),
       shoulder,
       ...(named ? { name: named.name! } : {}),
+      ...(roof !== undefined ? { roof } : {}),
       ...(tops.length ? { wallTop: Math.min(...tops) } : {}),
       open: Math.max(...at.map((m) => m.p.open + (m.a - a0))),
       openings: ps.flatMap((p) => p.openings),
@@ -238,7 +269,7 @@ export function insideMouth(p: TunnelPortal, x: number, y: number, z: number): b
   if (!p.reach || p.closed) return false;
   const { a, u, deck } = portalLocal(p, x, z);
   if (a < 0 || a > p.reach + 0.3) return false;
-  const sec = tubeSection(p.width, p.shoulder);
+  const sec = portalSection(p);
   if (Math.abs(u) > sec.halfWidth - 0.05) return false;
   const h = y - deck;
   return h > -0.05 && h < roofAt(sec, u) - 0.05;
@@ -254,7 +285,7 @@ const HEAD_WALL_DEPTH = 2;
 export function collarDeck(p: TunnelPortal, x: number, z: number): number | undefined {
   if (p.closed) return undefined;
   const { a, u, deck } = portalLocal(p, x, z);
-  if (a < -TUBE_COLLAR || a > 0.5 + (p.reach ?? 0)) return undefined;
+  if (a < -collarOf(p) || a > 0.5 + (p.reach ?? 0)) return undefined;
   return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
 }
 
@@ -266,24 +297,26 @@ export function collarDeck(p: TunnelPortal, x: number, z: number): number | unde
  */
 export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number } | undefined {
   if (p.closed) return undefined;
-  const sec = tubeSection(p.width, p.shoulder);
+  const sec = portalSection(p);
+  const collar = collarOf(p);
+  const wing = wingOf(p);
   const { a, u, deck } = portalLocal(p, x, z);
-  if (hi + radius < deck || lo - radius > deck + sec.height + (p.wallTop ?? HEAD_WALL_TOP)) return undefined;
+  if (hi + radius < deck || lo - radius > deck + sec.height + wallTopOf(p)) return undefined;
   const room = halfWidthAt(sec, Math.max(0, Math.min(sec.height, hi - deck))) - radius;
   const au = Math.abs(u);
   const side = u >= 0 ? 1 : -1;
   // the lateral direction of +u in the world: (−dz, dx)
-  if (a >= -TUBE_COLLAR && a <= 0.5 + (p.reach ?? 0)) {
+  if (a >= -collar && a <= 0.5 + (p.reach ?? 0)) {
     if (au <= room) return undefined;
-    if (au > sec.halfWidth + HEAD_WALL_WING) return undefined;
+    if (au > sec.halfWidth + wing) return undefined;
     const push = -(au - Math.max(0, room)) * side;
     return { x: -p.dz * push, z: p.dx * push };
   }
   // in front of the head wall: stopped by its face where it is not the mouth
-  const front = -TUBE_COLLAR - radius;
-  if (a < front || a > -TUBE_COLLAR + HEAD_WALL_DEPTH) return undefined;
+  const front = -collar - radius;
+  if (a < front || a > -collar + HEAD_WALL_DEPTH) return undefined;
   if (au <= room && hi < deck + sec.height) return undefined;
-  if (au > sec.halfWidth + HEAD_WALL_WING + radius) return undefined;
+  if (au > sec.halfWidth + wing + radius) return undefined;
   const push = front - a;
   return { x: p.dx * push, z: p.dz * push };
 }

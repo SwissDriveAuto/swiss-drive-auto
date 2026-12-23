@@ -9,11 +9,14 @@
  * tunnel as far as the terrain stays lower than the tube's roof plus a
  * margin, at most `MAX_OPEN` m. A tunnel line that ends deep under ground (a
  * dead end far below the terrain) has a closed portal: no mouth, no opening.
+ * At a low tunnel (`NetLine.roof`, tunnel-roofs.ts) the boxes stay inside the
+ * concrete of its walls and roof, so the ground closes against them, and they
+ * end where the ground lies over the roof slab.
  */
 import type { Rect } from '../lib/geometry.ts';
-import { pointAt, profileAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { toWorld, type Origin } from './terrain.ts';
-import { MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, CLOSED_DEPTH, HEAD_WALL_TOP, HEAD_WALL_WING, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
+import { BOX_PARAPET, BOX_SLAB, BOX_WALL, CLOSED_DEPTH, collarOf, HEAD_WALL_TOP, HEAD_WALL_WING, MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TubeSection, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
 
 export interface PortalOptions {
   /** Terrain height at (E, N), NaN where unknown. */
@@ -50,6 +53,60 @@ function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: n
   return { p, d, h: h0 + (s < 0 ? g * s : 0) };
 }
 
+/** A stretch of an open road near a tunnel. */
+interface Piece {
+  line: NetLine;
+  a: P2;
+  b: P2;
+  s: number;
+  length: number;
+}
+
+/** The roof slab lies this far under the surface of the road above, m (the terrain is a few centimetres under it). */
+export const ROAD_COVER = 0.1;
+/** A road this far over a tunnel's deck passes over it, m (less is the road into its mouth). */
+const PASSES_OVER = 1.5;
+
+export interface RoadOver {
+  h: number;
+  line: NetLine;
+}
+/** The lowest open road that passes over a point of a tunnel whose deck is at `deck` (only one of `among`, if given), and its surface there. */
+export type RoadsOver = (p: P2, deck: number, among?: ReadonlySet<NetLine>) => RoadOver | undefined;
+
+export function roadsOver(net: RoadNetwork): RoadsOver {
+  const CELL = 50;
+  const grid = new Map<string, Piece[]>();
+  for (const line of net.lines) {
+    if (line.tunnel) continue;
+    for (let i = 0; i + 1 < line.pts.length; i++) {
+      const [a, b] = [line.pts[i]!, line.pts[i + 1]!];
+      const piece = { line, a, b, s: line.cum[i]!, length: line.cum[i + 1]! - line.cum[i]! };
+      if (piece.length === 0) continue;
+      for (let x = Math.floor((Math.min(a[0], b[0]) - line.ext) / CELL); x <= Math.floor((Math.max(a[0], b[0]) + line.ext) / CELL); x++)
+        for (let y = Math.floor((Math.min(a[1], b[1]) - line.ext) / CELL); y <= Math.floor((Math.max(a[1], b[1]) + line.ext) / CELL); y++) {
+          const key = `${x},${y}`;
+          const list = grid.get(key);
+          if (list) list.push(piece);
+          else grid.set(key, [piece]);
+        }
+    }
+  }
+  return (p, deck, among) => {
+    let best: RoadOver | undefined;
+    for (const { line, a, b, s, length } of grid.get(`${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`) ?? []) {
+      if (among && !among.has(line)) continue;
+      const [e, n] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const [qe, qn] = [p[0] - a[0], p[1] - a[1]];
+      const t = Math.max(0, Math.min(length, qe * e + qn * n));
+      if (Math.hypot(qe - e * t, qn - n * t) > line.ext) continue;
+      const h = surfaceAt(line, s + t, e * qn - n * qe);
+      if (h > deck + PASSES_OVER && (!best || h < best.h)) best = { h, line };
+    }
+    return best;
+  };
+}
+
 /** Bounding boxes of the network's open lines, for `wallTopAt`. */
 function openBoxes(net: RoadNetwork): { line: NetLine; minE: number; maxE: number; minN: number; maxN: number }[] {
   return net.lines
@@ -70,13 +127,15 @@ function openBoxes(net: RoadNetwork): { line: NetLine; minE: number; maxE: numbe
  * How high the head wall may rise above the tube's crown at a portal: the
  * full HEAD_WALL_TOP, or less where another road passes over the mouth (an
  * underpass under an embankment, v0.34), so the wall stays 1 m under that
- * road's surface instead of standing up through it. 0 at least.
+ * road's surface instead of standing up through it. 0 at least. At a low
+ * tunnel: the parapet over the roof slab, or none under such a road.
  */
 function wallTopAt(boxes: ReturnType<typeof openBoxes>, start: { p: P2; d: P2; h: number }, grade: number, sec: { halfWidth: number; height: number }, self: NetLine): number {
   const reachA = TUBE_COLLAR + HEAD_WALL_DEPTH_REACH;
   const reachU = sec.halfWidth + HEAD_WALL_WING + 1;
   const r = Math.hypot(reachA, reachU);
-  let top = HEAD_WALL_TOP;
+  const low = self.roof !== undefined;
+  let top = low ? BOX_SLAB + BOX_PARAPET : HEAD_WALL_TOP;
   for (const b of boxes) {
     if (b.line === self || b.maxE < start.p[0] - r || b.minE > start.p[0] + r || b.maxN < start.p[1] - r || b.minN > start.p[1] + r) continue;
     for (let s = 0; s <= b.line.length; s += 1) {
@@ -90,13 +149,120 @@ function wallTopAt(boxes: ReturnType<typeof openBoxes>, start: { p: P2; d: P2; h
       const crown = start.h + grade * a + sec.height;
       // a road at the mouth's own level is the one leading in, not one passing over
       if (h < start.h + grade * a + 2) continue;
-      top = Math.min(top, h - 1 - crown);
+      top = Math.min(top, h - (low ? ROAD_COVER : 1) - crown);
     }
   }
-  return Math.max(0, top);
+  return Math.max(low ? BOX_SLAB : 0, top);
 }
 /** The head wall is this thick plus the car's reach: roads that far in front of the mouth count, m. */
 const HEAD_WALL_DEPTH_REACH = 3;
+
+/** An end of a tunnel line that is a portal: its line, and where and which way it goes in. */
+export interface TunnelMouth {
+  line: number;
+  atStart: boolean;
+  start: { p: P2; d: P2; h: number };
+  at: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'closed'>;
+}
+
+/** The ends of the network's tunnel lines that are portals, in the frame of `origin` (default: world coordinates, z south). */
+export function tunnelMouths(net: RoadNetwork, heightAt: PortalOptions['heightAt'], origin: Origin = { e0: 0, n0: 0 }, include?: (p: P2) => boolean): TunnelMouth[] {
+  const out: TunnelMouth[] = [];
+  for (const [li, line] of net.lines.entries()) {
+    if (!line.tunnel) continue;
+    for (const atStart of [true, false]) {
+      const node = net.nodes[line.nodes[atStart ? 0 : 1]];
+      if (!node) continue; // cut by the network's area: the tunnel goes on
+      const others = node.ends.filter((e) => e.line >= 0 && !(e.line === li && e.atStart === atStart)).map((e) => net.lines[e.line]!);
+      const outside = others.some((o) => !o.tunnel);
+      const deadEnd = others.length === 0 && node.ends.length === 1;
+      if (!outside && !deadEnd) continue;
+      if (include && !include(node.p)) continue;
+      const start = along(line, atStart, 0);
+      const ahead = along(line, atStart, Math.min(2, line.length));
+      const grade = (ahead.h - start.h) / Math.max(1e-6, Math.min(2, line.length));
+      const t0 = heightAt(start.p[0], start.p[1]);
+      const closed = deadEnd && Number.isFinite(t0) && t0 > start.h + tubeSection(line.width, line.ext - line.hw, line.roof).height + CLOSED_DEPTH;
+      const [x, y, z] = toWorld(origin, start.p[0], start.p[1], start.h);
+      out.push({ line: li, atStart, start, at: { x, y, z, dx: start.d[0], dz: -start.d[1], grade, width: line.width, shoulder: line.ext - line.hw, ...(closed ? { closed: true } : {}) } });
+    }
+  }
+  return out;
+}
+
+/** The terrain of a low tunnel's boxes is opened this far beside the walls' inside, and its pieces may leave the line by this much more, m: together less than BOX_WALL. */
+const BOX_SIDE = 0.2;
+const BOX_BEND = 0.15;
+/** ... up to this far under the top of the roof slab, m. */
+const BOX_UNDER = 0.05;
+/** The opening goes on this far past the last low ground, m (the terrain is a mesh of 2 m posts). */
+const BOX_PAST = 2;
+
+/**
+ * How far a low tunnel is opened from one end: past the last place in that
+ * half of it where the ground lies lower than the top of its roof slab. Under
+ * another road the ground is that road's.
+ */
+function lowOpening(line: NetLine, atStart: boolean, sec: TubeSection, over: RoadsOver, heightAt: PortalOptions['heightAt']): number {
+  const top = sec.height + BOX_SLAB;
+  const side = sec.halfWidth + BOX_WALL;
+  const n = Math.max(1, Math.ceil(line.length / 2));
+  let open = 0;
+  for (let k = 0; k <= n; k++) {
+    const s = ((line.length / 2) * k) / n;
+    const at = atStart ? s : line.length - s;
+    const { c, off } = stationAt(line, at);
+    const deck = profileAt(line.profile, at).h;
+    const low = [-1, -0.5, 0, 0.5, 1].some((u) => {
+      const p: P2 = [c[0] + off[0] * u * side, c[1] + off[1] * u * side];
+      const road = over(p, deck);
+      const ground = heightAt(p[0], p[1]);
+      return !((road && !road.line.carried ? road.h : road ? Math.min(ground, road.h - BRIDGE_DECK) : ground) >= deck + top);
+    });
+    if (low) open = s;
+  }
+  return Math.min(line.length, open + BOX_PAST);
+}
+
+/** The boxes along a line from `from` to `to` (measured from one end), each along its chord. */
+function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number, origin: Origin, sec: TubeSection): OpeningBox[] {
+  const low = line.roof !== undefined;
+  /** The pieces for a number of them, and how far the line leaves them. */
+  const cut = (pieces: number) =>
+    Array.from({ length: pieces }, (_, k) => {
+      // pieces from the head wall (the collar's outer end) to the end of the opening, each a box along its chord
+      const s0 = from + ((to - from) * k) / pieces;
+      const s1 = from + ((to - from) * (k + 1)) / pieces;
+      const a = along(line, atStart, s0);
+      const b = along(line, atStart, s1);
+      const cd: P2 = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
+      const cl = Math.hypot(cd[0], cd[1]) || 1;
+      const u: P2 = [cd[0] / cl, cd[1] / cl];
+      // the line's largest distance from the chord widens the box
+      let sag = 0;
+      for (let j = 1; j < 8; j++) {
+        const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8).p;
+        sag = Math.max(sag, Math.abs((m[0] - a.p[0]) * u[1] - (m[1] - a.p[1]) * u[0]));
+      }
+      const c = toWorld(origin, (a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.h + b.h) / 2);
+      // the deck between the ends may bow from the straight line between them
+      let bow = 0;
+      for (let j = 1; j < 8; j++) {
+        const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8);
+        bow = Math.max(bow, Math.abs(m.h - (a.h + ((b.h - a.h) * j) / 8)));
+      }
+      return { c, u, cl, sag, bow, grade: (b.h - a.h) / cl };
+    });
+  let pieces = Math.max(1, Math.ceil((to - from) / OPENING_PIECE));
+  let boxes = cut(pieces);
+  // a low tunnel's boxes stay inside its concrete: shorter ones in a bend
+  while (low && (to - from) / pieces > 3 && boxes.some((b) => b.sag > BOX_BEND || b.bow > BOX_BEND)) boxes = cut(++pieces);
+  return boxes.map(({ c, u, cl, sag, bow, grade }) => {
+    const beside = low ? BOX_SIDE + Math.min(BOX_BEND, sag) : OPENING_SIDE + sag;
+    const above = low ? BOX_SLAB - BOX_UNDER - Math.min(BOX_BEND, bow) : OPENING_ABOVE + bow;
+    return [r2(c[0]), r2(c[2]), r4(u[0]), r4(-u[1]), r2(cl / 2), r2(sec.halfWidth + beside), r2(c[1]), r4(grade), r2(OPENING_BELOW + bow), r2(sec.height + above)];
+  });
+}
 
 /**
  * The portals of the network's tunnel lines, with the terrain to open at
@@ -107,97 +273,55 @@ const HEAD_WALL_DEPTH_REACH = 3;
 export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFile {
   const margin = opts.margin ?? 2;
   const boxes = openBoxes(net);
+  const over = net.lines.some((l) => l.roof !== undefined) ? roadsOver(net) : () => undefined;
   const portals: TunnelPortal[] = [];
-  let lines = 0;
-  let length = 0;
-  for (const [li, line] of net.lines.entries()) {
-    if (!line.tunnel) continue;
-    lines++;
-    length += line.length;
-    for (const atStart of [true, false]) {
-      const node = net.nodes[line.nodes[atStart ? 0 : 1]];
-      if (!node) continue; // cut by the network's area: the tunnel goes on
-      const others = node.ends.filter((e) => e.line >= 0 && !(e.line === li && e.atStart === atStart)).map((e) => net.lines[e.line]!);
-      const outside = others.some((o) => !o.tunnel);
-      const deadEnd = others.length === 0 && node.ends.length === 1;
-      if (!outside && !deadEnd) continue;
-      if (opts.include && !opts.include(node.p)) continue;
-      const sec = tubeSection(line.width, line.ext - line.hw);
-      const start = along(line, atStart, 0);
-      const ahead = along(line, atStart, Math.min(2, line.length));
-      const grade = (ahead.h - start.h) / Math.max(1e-6, Math.min(2, line.length));
-      // how far the terrain stays below the roof (plus the margin) from the mouth on
-      const covered = (s: number): boolean => {
-        const a = along(line, atStart, s);
-        const t = opts.heightAt(a.p[0], a.p[1]);
-        return Number.isFinite(t) && t > a.h + sec.height + margin;
-      };
-      const t0 = opts.heightAt(start.p[0], start.p[1]);
-      const closed = deadEnd && Number.isFinite(t0) && t0 > start.h + sec.height + CLOSED_DEPTH;
-      let open = 0;
-      if (!closed) {
-        let run = 0;
-        const reach = Math.min(MAX_OPEN, line.length);
-        for (let s = 0; s <= reach; s += 2) {
-          if (covered(s)) {
-            run += 2;
-            if (run >= 10) break;
-          } else {
-            run = 0;
-            open = s;
-          }
-        }
-        open = Math.min(line.length, MAX_OPEN, Math.max(MIN_OPEN, open + 4));
-      }
-      const wallTop = closed ? HEAD_WALL_TOP : r2(wallTopAt(boxes, start, grade, sec, line));
-      const [x, y, z] = toWorld(opts.origin, start.p[0], start.p[1], start.h);
-      const openings: OpeningBox[] = [];
-      if (!closed) {
-        // pieces from the head wall (the collar's outer end) to the end of the opening, each a box along its chord
-        const from = -TUBE_COLLAR;
-        const pieces = Math.max(1, Math.ceil((open - from) / OPENING_PIECE));
-        for (let k = 0; k < pieces; k++) {
-          const s0 = from + ((open - from) * k) / pieces;
-          const s1 = from + ((open - from) * (k + 1)) / pieces;
-          const a = along(line, atStart, s0);
-          const b = along(line, atStart, s1);
-          const cd: P2 = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
-          const cl = Math.hypot(cd[0], cd[1]) || 1;
-          const u: P2 = [cd[0] / cl, cd[1] / cl];
-          // the line's largest distance from the chord widens the box
-          let sag = 0;
-          for (let j = 1; j < 8; j++) {
-            const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8).p;
-            sag = Math.max(sag, Math.abs((m[0] - a.p[0]) * u[1] - (m[1] - a.p[1]) * u[0]));
-          }
-          const c = toWorld(opts.origin, (a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.h + b.h) / 2);
-          // the deck between the ends may bow from the straight line between them
-          let bow = 0;
-          for (let j = 1; j < 8; j++) {
-            const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8);
-            bow = Math.max(bow, Math.abs(m.h - (a.h + ((b.h - a.h) * j) / 8)));
-          }
-          openings.push([r2(c[0]), r2(c[2]), r4(u[0]), r4(-u[1]), r2(cl / 2), r2(sec.halfWidth + OPENING_SIDE + sag), r2(c[1]), r4((b.h - a.h) / cl), r2(OPENING_BELOW + bow), r2(sec.height + OPENING_ABOVE + bow)]);
+  const tunnels = net.lines.filter((l) => l.tunnel);
+  for (const { line: li, atStart, start, at } of tunnelMouths(net, opts.heightAt, opts.origin, opts.include)) {
+    const line = net.lines[li]!;
+    const { closed, grade } = at;
+    const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
+    // how far the terrain stays below the roof (plus the margin) from the mouth on
+    const covered = (s: number): boolean => {
+      const a = along(line, atStart, s);
+      const t = opts.heightAt(a.p[0], a.p[1]);
+      return Number.isFinite(t) && t > a.h + sec.height + margin;
+    };
+    let open = 0;
+    if (!closed && line.roof !== undefined) open = lowOpening(line, atStart, sec, over, opts.heightAt);
+    else if (!closed) {
+      let run = 0;
+      const reach = Math.min(MAX_OPEN, line.length);
+      for (let s = 0; s <= reach; s += 2) {
+        if (covered(s)) {
+          run += 2;
+          if (run >= 10) break;
+        } else {
+          run = 0;
+          open = s;
         }
       }
-      portals.push({
-        x: r2(x),
-        y: r2(y),
-        z: r2(z),
-        dx: r4(start.d[0]),
-        dz: r4(-start.d[1]),
-        grade: r4(grade),
-        width: line.width,
-        shoulder: r2(line.ext - line.hw),
-        ...(line.name ? { name: line.name } : {}),
-        ...(closed ? { closed: true } : {}),
-        ...(wallTop < HEAD_WALL_TOP ? { wallTop } : {}),
-        open: r2(open),
-        openings,
-      });
+      open = Math.min(line.length, MAX_OPEN, Math.max(MIN_OPEN, open + 4));
     }
+    const fullTop = line.roof === undefined ? HEAD_WALL_TOP : BOX_SLAB + BOX_PARAPET;
+    const wallTop = closed ? fullTop : r2(wallTopAt(boxes, start, grade, sec, line));
+    portals.push({
+      x: r2(at.x),
+      y: r2(at.y),
+      z: r2(at.z),
+      dx: r4(at.dx),
+      dz: r4(at.dz),
+      grade: r4(grade),
+      width: line.width,
+      shoulder: r2(at.shoulder),
+      ...(line.name ? { name: line.name } : {}),
+      ...(line.roof !== undefined ? { roof: line.roof } : {}),
+      ...(closed ? { closed: true } : {}),
+      ...(wallTop < fullTop ? { wallTop } : {}),
+      open: r2(open),
+      openings: closed ? [] : openingBoxes(line, atStart, -collarOf(line), open, opts.origin, sec),
+    });
   }
-  return { format: TUNNELS_FORMAT, version: 1, portals, lines, length: Math.round(length) };
+  return { format: TUNNELS_FORMAT, version: 1, portals, lines: tunnels.length, length: Math.round(tunnels.reduce((sum, l) => sum + l.length, 0)) };
 }
 
 /** Whether a point lies in one of the rectangles. */

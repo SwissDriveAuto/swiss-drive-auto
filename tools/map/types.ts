@@ -58,7 +58,7 @@ export interface RoadCentreline {
    * tunnel's name where the data has one. The tube's size follows from the
    * width and shoulder (tools/map/tunnels.ts).
    */
-  tunnel?: { name?: string };
+  tunnel?: { name?: string; roof?: number };
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
   /**

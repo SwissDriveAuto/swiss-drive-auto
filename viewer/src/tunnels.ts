@@ -18,7 +18,7 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
-import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, collarOf, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
@@ -311,9 +311,9 @@ export class Tunnels {
     const boxes = this.tubeBoxes(segments);
     this.near(x, z, r + 30, (p) => {
       if (p.closed) return;
-      const sec = tubeSection(p.width, p.shoulder);
-      const mid = ((p.reach ?? 0) + 0.5 - TUBE_COLLAR) / 2;
-      boxes.push([p.x + p.dx * mid, p.z + p.dz * mid, p.dx, p.dz, mid + TUBE_COLLAR, sec.halfWidth, p.y + p.grade * mid, p.grade, OPENING_BELOW, sec.height]);
+      const sec = portalSection(p);
+      const mid = ((p.reach ?? 0) + 0.5 - collarOf(p)) / 2;
+      boxes.push([p.x + p.dx * mid, p.z + p.dz * mid, p.dx, p.dz, mid + collarOf(p), sec.halfWidth, p.y + p.grade * mid, p.grade, OPENING_BELOW, sec.height]);
     });
     return boxes
       .map((box) => ({ box, d: boxDistance(box, x, z) }))
@@ -391,8 +391,8 @@ export class Tunnels {
     this.near(x, z, 150, (p) => {
       if (hit || p.closed) return;
       const { a, u } = portalLocal(p, x, z);
-      const hw = tubeSection(p.width, p.shoulder).halfWidth;
-      if (a >= -TUBE_COLLAR - 6 && a <= p.open + 2 && Math.abs(u) <= hw + HEAD_WALL_WING + 2) hit = true;
+      const hw = portalSection(p).halfWidth;
+      if (a >= -collarOf(p) - 6 && a <= p.open + 2 && Math.abs(u) <= hw + wingOf(p) + 2) hit = true;
     });
     return hit;
   }

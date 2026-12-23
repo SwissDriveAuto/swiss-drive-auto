@@ -255,7 +255,7 @@ export class RoadNetwork {
       const p = l.points;
       const prof = Array.isArray(l.profile) && l.profile.length >= 6 ? l.profile : undefined;
       const ext = l.width / 2 + (l.shoulder ?? 0);
-      const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
+      const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
       const line = this.slot(
         this.surfaces,
         this.free.lines,

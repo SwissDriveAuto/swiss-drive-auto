@@ -34,7 +34,7 @@ export function tubeBoxes(net: RoadNetwork, origin: { e0: number; n0: number }):
   const out: TubeBox[] = [];
   for (const line of net.lines) {
     if (!line.tunnel) continue;
-    const sec = tubeSection(line.width, line.ext - line.hw);
+    const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
     const hw = sec.halfWidth + SIDE;
     for (let i = 0; i + 1 < line.pts.length; i++) {
       const [ea, na] = line.pts[i]!;
