@@ -75,8 +75,12 @@ const COVER_ORDER: readonly GroundClass[] = ['wetland', 'copse', 'shrubForest', 
 
 /** Ground around a building: its plan rectangle widened by this much, m. */
 export const BUILDING_MARGIN = 3;
-/** Streams (lines) are drawn this wide, m. */
+/** Streams (lines) are drawn this wide, m, */
 export const STREAM_WIDTH = 1.6;
+/** but at least so many pixels of the image: the viewer draws near water where its share is over a half, and a narrower line falls below that wherever it lies on two pixels. */
+const STREAM_PIXELS = 1.25;
+/** The coarsest image in which streams are widened, m per pixel: in a coarser one, seen from more than about 500 m, they fade out. */
+const STREAM_FINE = 4;
 /** Samples per image pixel side. */
 const SUPERSAMPLE = 4;
 
@@ -166,7 +170,7 @@ export class ClassRaster {
   }
 
   /** Draws a polyline (flat, `stride` numbers per point, E and N first) as strips `width` wide, each segment lengthened by half the width at both ends so joints are covered. */
-  strokeLine(points: readonly number[], stride: number, width: number, cls: GroundClass, underTrees?: GroundClass): void {
+  strokeLine(points: readonly number[], stride: number, width: number, cls: GroundClass, underTrees?: GroundClass, skip?: (e: number, n: number) => boolean): void {
     const h = width / 2;
     const n = points.length / stride;
     for (let i = 0; i + 1 < n; i++) {
@@ -179,7 +183,7 @@ export class ClassRaster {
       const ue = ((be - ae) / l) * h;
       const un = ((bn - an) / l) * h;
       // corners: back-left, front-left, front-right, back-right
-      this.fillPolygon([[ae - ue - un, an - un + ue, be + ue - un, bn + un + ue, be + ue + un, bn + un - ue, ae - ue + un, an - un - ue]], cls, underTrees);
+      this.fillPolygon([[ae - ue - un, an - un + ue, be + ue - un, bn + un + ue, be + ue + un, bn + un - ue, ae - ue + un, an - un - ue]], cls, underTrees, skip);
     }
   }
 
@@ -620,9 +624,17 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       paint('island', islandClass, water);
       if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts: places.asphalt } : { polygon });
     }
+    const pixel = (rect.maxE - rect.minE) / size;
+    const streamWidth = pixel <= STREAM_FINE ? Math.max(STREAM_WIDTH, STREAM_PIXELS * pixel) : STREAM_WIDTH;
+    // (what is wider than the stream itself takes nothing from paving, yards and tracks beside it)
+    const laidOut = (e: number, n: number): boolean => {
+      const cls = raster.classAt(e, n);
+      return cls === 'asphalt' || cls === 'gravel';
+    };
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;
         for (const l of parseGpkg(row.geom).lines) {
+          if (streamWidth > STREAM_WIDTH) raster.strokeLine(l, 3, streamWidth, 'water', undefined, laidOut);
           raster.strokeLine(l, 3, STREAM_WIDTH, 'water');
           stats.lines++;
         }
@@ -645,7 +657,6 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         if (withClearance) clearAreas.push({ polygon: [ring] });
       }
       // (only what is seen from close by: in a coarser image the strip would cover the lanes)
-      const pixel = (rect.maxE - rect.minE) / size;
       if (pixel <= MEDIAN_FINE) widenMedians(raster, divided, MEDIAN_PIXELS * pixel);
     }
     if (src.trees)
