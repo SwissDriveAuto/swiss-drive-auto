@@ -688,7 +688,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   void worksCredits()
     .then((own) => {
       works.unshift(...own);
-      settingsPage.refresh();
+      settingsPage.refreshTabs();
     })
     .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
   void engineSound.loadPacks();
