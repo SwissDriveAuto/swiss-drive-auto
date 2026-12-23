@@ -197,8 +197,8 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
   return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, OPEN_DATA_COLLECTION, other)] : [])];
 }
 
-/** What the jobs get of a cut; throws when it does not fit the program or the roads of this build. */
-function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): NonNullable<JobContext['survey']> {
+/** The file of a cut, and the cantons (with the days of their extracts) that gave its road widths, and those that gave anything in it; throws when it does not fit the program or the roads of this build. */
+function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: string; roads: SurveyRecord[string]; ground: SurveyRecord[string] } {
   const why = cut.version !== CUT_VERSION ? 'was made by another version of the program' : tlm && cut.widths?.roads !== fingerprint(tlm) ? 'measured the roads of another swissTLM3D release' : undefined;
   if (why) throw new Error(`${path.basename(file)} ${why}: cut the survey again (npm run blocks -- survey-cut --blocks <id> --yes), then build`);
   const record = (cantons: SurveyCut['cantons']) => cantons.map(({ canton, date }) => ({ canton, date }));
@@ -250,7 +250,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(own, plan.layerLevel), rows: levelRows(own, plan.layerLevel) };
   const addressCsv = files.addresses[0];
   const boundaries = files.boundaries[0];
-  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey } : {}) };
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
   const coverKey = opts.survey ? `:cover=${COVER_VERSION},${opts.survey.cut.tables.cover},${opts.survey.cut.tables.coverage}` : '';
@@ -576,6 +576,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
   }
 
+  // each file says whose survey is in it, also when it is not built again: another extract can give the same widths,
+  // and a build of some layers leaves the others as they are
+  const roadsSurvey = tlm && (layers.has('terrain') || layers.has('roads')) ? survey?.roads : (state.jobs.roads?.result.survey as SurveyRecord[string] | undefined);
+  for (const j of jobs) {
+    const from = j.kind === 'ground' ? survey?.ground : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
+    if (from) j.notes = { survey: from };
+  }
+
   const preview = previewJobs(jobs, state, out);
   const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
   // (the names the import gives its files; swisstopo's have their own user_version)
@@ -829,12 +837,11 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   return writeMergedManifest(out, manifest);
 }
 
-/** The manifest's `survey` entry from the build state: per layer, the cantons whose survey is in it (road widths, areas of the ground), or undefined without any. */
+/** The manifest's `survey` entry from the build state: the cantons whose survey is in the ground, and in the roads with everything shaped by them (terrain, tunnels, buildings over a tunnel), or undefined without any. */
 export function surveyManifest(state: BuildState): SurveyRecord | undefined {
   const out: SurveyRecord = {};
   for (const [id, { result }] of Object.entries(state.jobs)) {
-    const layer = id === 'roads' ? 'roads' : id.startsWith('ground:') ? 'ground' : undefined;
-    if (!layer) continue;
+    const layer = id.startsWith('ground:') ? 'ground' : 'roads';
     for (const c of (result.survey as SurveyRecord[string] | undefined) ?? []) {
       const list = (out[layer] ??= []);
       if (!list.some((o) => o.canton === c.canton && o.date === c.date)) list.push(c);

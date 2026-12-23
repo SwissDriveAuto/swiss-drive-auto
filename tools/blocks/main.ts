@@ -21,7 +21,7 @@ import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { run as download } from '../swisstopo-download/main.ts';
 import { readSwisstopoFiles } from '../map/sources.ts';
 import { CANTONS, cantonOutline } from '../map/world/region.ts';
-import { cutRect, cutSurvey, widthsRect } from '../survey/cut.ts';
+import { cutRect, cutSurvey } from '../survey/cut.ts';
 import { downloadSurvey, type WantedCanton } from '../survey/download.ts';
 import { CUT_COLLECTION } from '../survey/format.ts';
 import { surveyEntries } from '../survey/source.ts';
@@ -113,10 +113,15 @@ export async function run(argv: string[], log: (line: string) => void = console.
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  const command = positionals[0];
+  const [command, ...more] = positionals;
   if (values.help || !command) {
     log(USAGE);
     return values.help ? 0 : 2;
+  }
+  // "--survey off" would turn the survey on: an option without a value leaves the value over
+  if (more.length) {
+    log(`unexpected "${more.join(' ')}": an option such as --survey or --yes takes no value; for a build without the survey, run it without --survey`);
+    return 2;
   }
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
@@ -227,14 +232,13 @@ async function surveyCut(blocks: readonly Block[], swisstopoDir: string, yes: bo
   }
   const outlines = await cantonOutlines(swisstopoDir, undefined, log);
   if (!outlines) return 2;
-  const plan = blocks.map((block) => ({ block, cantons: cantonsIn(outlines, cutRect(block)), around: cantonsIn(outlines, widthsRect(block)) }));
   if (!yes) {
     const dates = new Map(have.map((e) => [e.survey.canton, e.itemDate.slice(0, 10)]));
-    for (const p of plan) log(`${p.block.id}  ${p.cantons.map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
+    for (const b of blocks) log(`${b.id}  ${cantonsIn(outlines, cutRect(b)).map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
     log('Nothing cut: run again with --yes.');
     return 0;
   }
-  const done = await cutSurvey({ swisstopoDir, blocks: plan, log });
+  const done = await cutSurvey({ swisstopoDir, blocks, cantonsIn: (rect) => cantonsIn(outlines, rect), log });
   log(`cut ${done.length} of ${blocks.length} blocks -> ${path.join(swisstopoDir, CUT_COLLECTION)}`);
   return 0;
 }

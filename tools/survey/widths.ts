@@ -130,8 +130,8 @@ interface Road {
   like: string;
   paved: boolean;
   measured: boolean;
-  /** On a bridge, in a tunnel or a gallery, under a bridge. */
-  structure: boolean;
+  /** On a bridge, or in a tunnel (also a gallery, or under a bridge). */
+  structure?: 'bridge' | 'tunnel';
   /** Traffic islands in it count as road. */
   islands: boolean;
   /** One carriageway of a divided road. */
@@ -157,7 +157,11 @@ const NODE_GRID = 0.02;
 /** Two roads go on in each other when they turn less than this at their node. */
 const GOES_ON = Math.cos(Math.PI / 3);
 const nodeKey = (p: P2): string => `${Math.round(p[0] / NODE_GRID)},${Math.round(p[1] / NODE_GRID)}`;
-const STRUCTURES = /Bruecke|Tunnel|Galerie|Unterfuehrung|Steg|Staudamm|Staumauer/;
+const structureOf = (kunstbaute: string | null): Road['structure'] => {
+  // ("Bruecke mit Galerie" is a bridge)
+  if (/Bruecke|Steg|Staudamm|Staumauer/.test(kunstbaute ?? '')) return 'bridge';
+  return /Tunnel|Galerie|Unterfuehrung/.test(kunstbaute ?? '') ? 'tunnel' : undefined;
+};
 
 function roadOf(row: Record<string, unknown>): Road | undefined {
   const a = row as unknown as RoadAttributes & { uuid: string | null; geom: unknown };
@@ -173,7 +177,8 @@ function roadOf(row: Record<string, unknown>): Road | undefined {
   const ring = a.kreisel === 'Wahr';
   const paved = c.surface === 'paved';
   // (the line of a ring runs beside its middle, that of one carriageway along its inner edge)
-  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), structure: STRUCTURES.test(a.kunstbaute ?? ''), islands: !divided, divided };
+  const structure = structureOf(a.kunstbaute);
+  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), ...(structure ? { structure } : {}), islands: !divided, divided };
 }
 
 const endPoint = ({ road: { points: p }, atStart }: End): P2 => (atStart ? [p[0]!, p[1]!] : [p[p.length - 3]!, p[p.length - 2]!]);
@@ -211,19 +216,29 @@ interface Station {
   /** Distance from the start of its road, m. */
   s: number;
   width: number | undefined;
+  /** The sources (numbers of `RoadMask.add`) of the edges that gave its width. */
+  from: ReadonlySet<number>;
 }
+
+/** The width found for a road, and the sources of every measurement it depends on. */
+interface Found {
+  row: RoadWidth;
+  from: ReadonlySet<number>;
+}
+
+const union = (found: readonly (Found | undefined)[]): Set<number> => new Set(found.flatMap((f) => (f ? [...f.from] : [])));
 
 /** Measures roads and remembers what it measured. */
 export class RoadMeasure {
-  /** The sources (numbers of `RoadMask.add`) that gave an edge of a measured road. */
+  /** The sources (numbers of `RoadMask.add`) that the widths given out by `widths` were measured in. */
   readonly used = new Set<number>();
   private readonly sources: WidthSources;
   private readonly loaded: Rect;
   private readonly roads = new Map<string, Road>();
   private readonly nodes = new Map<string, End[]>();
   private readonly stationsOf = new Map<Road, Station[]>();
-  private readonly firsts = new Map<Road, RoadWidth | undefined>();
-  private readonly results = new Map<Road, RoadWidth | undefined>();
+  private readonly firsts = new Map<Road, Found | undefined>();
+  private readonly results = new Map<Road, Found | undefined>();
 
   /** `rect`: where most of the roads asked for are (read at once). */
   constructor(rect: Rect, sources: WidthSources) {
@@ -317,8 +332,7 @@ export class RoadMeasure {
       const c: P2 = [p[i - 3]! + de * (s - at), p[i - 2]! + dn * (s - at)];
       const edges = new Set<number>();
       const width = stationWidth(mask.reach(c, [-dn, de], reach, road.islands, edges), mask.reach(c, [dn, -de], reach, road.islands, edges), own);
-      if (width !== undefined) for (const e of edges) this.used.add(e);
-      out.push({ s, width });
+      out.push({ s, width, from: edges });
     }
     this.stationsOf.set(road, out);
     return out;
@@ -343,20 +357,22 @@ export class RoadMeasure {
   }
 
   /** The measured width of a road, by its class limits; undefined where the survey does not say it. */
-  private fromStations(road: Road, stations: readonly Station[]): RoadWidth | undefined {
-    const valid = stations.flatMap((s) => s.width ?? []);
+  private fromStations(road: Road, stations: readonly Station[]): Found | undefined {
+    const counted = stations.filter((s) => s.width !== undefined);
+    const valid = counted.map((s) => s.width!);
     const share = stations.length ? valid.length / stations.length : 0;
     if (valid.length < RULE.stations || share < RULE.share) return undefined;
     const w = median(valid);
     const least = leastWidth(road.own);
     const most = road.own + RULE.most;
-    return { uuid: road.uuid, width: round(Math.min(most, Math.max(least, w))), share: Math.round(share * 100) / 100, source: w < least ? 'least' : w > most ? 'most' : 'measured' };
+    const row: RoadWidth = { uuid: road.uuid, width: round(Math.min(most, Math.max(least, w))), share: Math.round(share * 100) / 100, source: w < least ? 'least' : w > most ? 'most' : 'measured' };
+    return { row, from: new Set(counted.flatMap((s) => [...s.from])) };
   }
 
   /** The width a road is drawn with so far. */
-  private readonly drawn = (road: Road, width: RoadWidth | undefined): number => width?.width ?? road.own;
+  private readonly drawn = (road: Road, found: Found | undefined): number => found?.row.width ?? road.own;
 
-  private measured(road: Road): RoadWidth | undefined {
+  private measured(road: Road): Found | undefined {
     if (!road.measured || road.structure) return undefined;
     if (!this.firsts.has(road)) this.firsts.set(road, this.fromStations(road, this.pool(road)));
     return this.firsts.get(road);
@@ -374,37 +390,54 @@ export class RoadMeasure {
     return { roads, after: undefined };
   }
 
-  /** A piece of one width that is shorter than RULE.short is not narrower or wider than both roads it lies between. It is not compared with one carriageway of a divided road. A bridge between is as wide as its ends later, so it does not count. */
-  private open(road: Road): RoadWidth | undefined {
+  /**
+   * A piece of one width that is shorter than RULE.short is not narrower or
+   * wider than both roads it lies between. It is not compared with one
+   * carriageway of a divided road. A bridge between is as wide as its ends
+   * later, so it does not count. A width of a class alone changes nothing:
+   * the piece or the road that gives it the width was measured.
+   */
+  private open(road: Road): Found | undefined {
     const own = this.measured(road);
     if (!road.measured || road.structure || road.length >= RULE.short) return own;
     const now = this.drawn(road, own);
-    const [a, b] = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => r.structure || Math.abs(this.drawn(r, this.measured(r)) - now) < RULE.alike));
+    const [a, b] = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => !r.divided && (!!r.structure || Math.abs(this.drawn(r, this.measured(r)) - now) < RULE.alike)));
     if (!a!.after || !b!.after || a!.after.divided || b!.after.divided) return own;
     if ([road, ...a!.roads, ...b!.roads].reduce((l, r) => l + (r.structure ? 0 : r.length), 0) >= RULE.short) return own;
-    const beside = [a!.after, b!.after].map((r) => this.drawn(r, this.measured(r)));
-    const width = Math.max(RULE.drivable, Math.min(Math.max(...beside), Math.max(Math.min(...beside), now)));
-    return width === now ? own : { uuid: road.uuid, width, share: own?.share ?? 0, source: 'between' };
+    const beside = [a!.after, b!.after].map((r) => ({ found: this.measured(r), width: this.drawn(r, this.measured(r)) }));
+    const [least, most] = [Math.min(...beside.map((x) => x.width)), Math.max(...beside.map((x) => x.width))];
+    const fitting = Math.min(most, Math.max(least, now));
+    const width = Math.max(RULE.drivable, fitting);
+    if (width === now || !(own || beside.some((x) => x.found && x.width === fitting))) return own;
+    return { row: { uuid: road.uuid, width, share: own?.row.share ?? 0, source: 'between' }, from: union([own, ...beside.map((x) => x.found)]) };
   }
 
   /**
    * Everything on one bridge or in one tunnel has one width: that of the
-   * narrower road at its two ends. Where the structure is of one class and a
-   * road of that class goes on at an end, roads of another class do not count.
+   * narrower road at its two ends, if that one was measured. Where the
+   * structure is of one class and a road of that class goes on at an end,
+   * roads of another class do not count. A bridge that ends at a tunnel is
+   * another structure: only one that has no road at either end (`among`: not
+   * asked for by such a one) takes the width of those beside it.
    */
-  private onStructure(road: Road): RoadWidth | undefined {
-    const ways = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => r.structure));
+  private onStructure(road: Road, among = false): Found | undefined {
+    const ways = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => r.structure === road.structure));
     const all = [road, ...ways.flatMap((w) => w.roads)];
     const main = all.reduce((a, b) => (b.own > a.own || (b.own === a.own && b.like < a.like) ? b : a));
-    const after = ways.flatMap((w) => w.after ?? []);
+    const beside = ways.flatMap((w) => w.after ?? []);
+    const roads = beside.filter((r) => !r.structure);
+    const after = roads.length || among ? roads : beside;
     const like = all.every((r) => r.like === main.like) ? after.filter((r) => r.like === main.like) : [];
-    const ends = (like.length ? like : after).map((r) => ({ r, width: this.open(r) }));
-    if (!ends.some((e) => e.width)) return undefined;
-    const width = Math.max(leastWidth(main.own), Math.min(...ends.map((e) => this.drawn(e.r, e.width))));
-    return { uuid: road.uuid, width: round(width), share: 0, source: 'structure' };
+    const ends = (like.length ? like : after).map((r) => {
+      const found = !r.structure ? this.open(r) : r.measured ? this.onStructure(r, true) : undefined;
+      return { found, width: this.drawn(r, found) };
+    });
+    const least = Math.min(...ends.map((e) => e.width));
+    if (!ends.some((e) => e.found && e.width === least)) return undefined;
+    return { row: { uuid: road.uuid, width: round(Math.max(leastWidth(main.own), least)), share: 0, source: 'structure' }, from: union(ends.map((e) => e.found)) };
   }
 
-  private widthOf(road: Road): RoadWidth | undefined {
+  private widthOf(road: Road): Found | undefined {
     if (!road.measured) return undefined;
     if (!this.results.has(road)) this.results.set(road, road.structure ? this.onStructure(road) : this.open(road));
     return this.results.get(road);
@@ -416,8 +449,10 @@ export class RoadMeasure {
     for (const road of this.roads.values()) {
       const b = pointsBox(road.points);
       if (b.maxE < rect.minE || b.minE > rect.maxE || b.maxN < rect.minN || b.minN > rect.maxN) continue;
-      const w = this.widthOf(road);
-      if (w) out.push(w);
+      const found = this.widthOf(road);
+      if (!found) continue;
+      out.push(found.row);
+      for (const source of found.from) this.used.add(source);
     }
     return out.sort((a, b) => (a.uuid < b.uuid ? -1 : 1));
   }
