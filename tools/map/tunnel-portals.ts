@@ -15,9 +15,9 @@
  * through the tube also where the finest one lies over the roof.
  */
 import type { Rect } from '../lib/geometry.ts';
-import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, tubeOf, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { toWorld, type Origin } from './terrain.ts';
-import { BOX_PARAPET, BOX_SLAB, BOX_WALL, CLOSED_DEPTH, collarOf, HEAD_WALL_TOP, HEAD_WALL_WING, MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TubeSection, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
+import { BOX_PARAPET, BOX_SLAB, BOX_WALL, CLOSED_DEPTH, collarOf, HEAD_WALL_TOP, HEAD_WALL_WING, MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, TUBE_COLLAR, TUNNELS_FORMAT, type OpeningBox, type TubeSection, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
 
 export interface PortalOptions {
   /** Terrain height at (E, N), NaN where unknown. */
@@ -163,7 +163,7 @@ export interface TunnelMouth {
   line: number;
   atStart: boolean;
   start: { p: P2; d: P2; h: number };
-  at: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'closed'>;
+  at: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'walkway' | 'closed'>;
 }
 
 /** The ends of the network's tunnel lines that are portals, in the frame of `origin` (default: world coordinates, z south). */
@@ -183,9 +183,9 @@ export function tunnelMouths(net: RoadNetwork, heightAt: PortalOptions['heightAt
       const ahead = along(line, atStart, Math.min(2, line.length));
       const grade = (ahead.h - start.h) / Math.max(1e-6, Math.min(2, line.length));
       const t0 = heightAt(start.p[0], start.p[1]);
-      const closed = deadEnd && Number.isFinite(t0) && t0 > start.h + tubeSection(line.width, line.ext - line.hw, line.roof).height + CLOSED_DEPTH;
+      const closed = deadEnd && Number.isFinite(t0) && t0 > start.h + tubeOf(line).height + CLOSED_DEPTH;
       const [x, y, z] = toWorld(origin, start.p[0], start.p[1], start.h);
-      out.push({ line: li, atStart, start, at: { x, y, z, dx: start.d[0], dz: -start.d[1], grade, width: line.width, shoulder: line.ext - line.hw, ...(closed ? { closed: true } : {}) } });
+      out.push({ line: li, atStart, start, at: { x, y, z, dx: start.d[0], dz: -start.d[1], grade, width: line.width, shoulder: line.ext - line.hw, ...(line.walkway !== undefined ? { walkway: line.walkway } : {}), ...(closed ? { closed: true } : {}) } });
     }
   }
   return out;
@@ -332,7 +332,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
     if (opts.include && !opts.include(net.nodes[net.lines[li]!.nodes[atStart ? 0 : 1]]!.p)) continue;
     const line = net.lines[li]!;
     const { closed, grade } = at;
-    const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
+    const sec = tubeOf(line);
     // how far the terrain stays below the roof (plus the margin) from the mouth on
     const covered = (s: number): boolean => {
       const a = along(line, atStart, s);
@@ -361,7 +361,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
     if (!closed && (atStart || !twoMouths.has(li)))
       for (const k of inner.get(li) ?? []) {
         const l = net.lines[k]!;
-        openings.push(...openingBoxes(l, true, 0, l.length, opts.origin, tubeSection(l.width, l.ext - l.hw, l.roof), reverse(onward(net, k, true)), onward(net, k, false)));
+        openings.push(...openingBoxes(l, true, 0, l.length, opts.origin, tubeOf(l), reverse(onward(net, k, true)), onward(net, k, false)));
       }
     portals.push({
       x: r2(at.x),
@@ -374,6 +374,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
       shoulder: r2(at.shoulder),
       ...(line.name ? { name: line.name } : {}),
       ...(line.roof !== undefined ? { roof: line.roof } : {}),
+      ...(line.walkway !== undefined ? { walkway: line.walkway } : {}),
       ...(closed ? { closed: true } : {}),
       ...(wallTop < fullTop ? { wallTop } : {}),
       open: r2(open),

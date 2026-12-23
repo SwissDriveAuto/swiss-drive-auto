@@ -50,7 +50,7 @@ export interface RoadCentreline {
   surface: RoadSurface;
   /** Drawn width, m. */
   width: number;
-  /** The width of its class, m, where the drawn one was measured in the cadastral survey: it says what kind of street it is (its rank, its parked cars and crossings). */
+  /** The width of its class, m, where the drawn one was measured in the cadastral survey or is that of a tunnel with two lanes: it says what kind of street it is (its rank, its parked cars and crossings). */
   classWidth?: number;
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
@@ -59,9 +59,10 @@ export interface RoadCentreline {
    * profile is the tunnel's own deck under the terrain; `name` is the
    * tunnel's name where the data has one. The tube's size follows from the
    * width and shoulder (tools/map/tunnels.ts). `roof`: a low tunnel's flat
-   * roof is this high over the deck, m (absent: an arch).
+   * roof is this high over the deck, m (absent: an arch). `walkway`: the room
+   * between the verge and the wall, m (absent: TUBE_WALKWAY).
    */
-  tunnel?: { name?: string; roof?: number };
+  tunnel?: { name?: string; roof?: number; walkway?: number };
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
   /**
