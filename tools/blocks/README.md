@@ -7,6 +7,7 @@ npm run blocks -- list --canton UR,SZ                 # the blocks and cells of 
 npm run blocks -- download --canton UR,SZ             # dry run: what would be downloaded
 npm run blocks -- download --canton UR,SZ --yes       # download, one block at a time
 npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-1200
+npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json
 ```
 
@@ -22,6 +23,8 @@ Base and extras:
 - The base is the 2 m heights, buildings, roads, addresses and the 2 m imagery for the roof colours. `download --imagery none` leaves the imagery out (all roofs one plain colour); `--imagery high` adds the 10 cm imagery (58 MB/km²).
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
+
+**Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings and the land cover it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
 Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `main.ts` (commands).
 
@@ -41,7 +44,7 @@ What leaves the machine:
 
 - **Allow-list.** The files are listed from the manifest (terrain tiles, ground and imagery tiles by their flags, the tile lists of the buildings, far buildings, roads and road lines layers, map tiles, the road graph and the place index, tunnel files, address tiles), never by walking the folder. A referenced file that is missing, a path that is not a plain relative path, a symbolic link leading out of the block folder and a file type without a known content type stop the publish. `.cache/`, `build-state.json`, `block.json`, the original `manifest.json` and the files of the layers not published are never uploaded, also when a published layer names them or a link points at them; the dry run lists every file left out and why.
 - **The block itself.** The block folder must be a real folder in the map folder (the map folder may be a link), `block.json` and `manifest.json` plain files; `block.json` must name the block, and the manifest's grid and origin must be the block's (its root and its centre), so a package built for another area and written into the folder is refused. A version 1 package (aerial images inside the terrain tiles) is published only with the imagery layer; a manifest without a built root terrain tile is refused.
-- **Sanitized manifest.** Rebuilt from the top-level fields classified in `MANIFEST_FIELDS` (`publish.ts`); a field not listed there stops the publish until it is decided. Layers not published are removed, and so are the imagery and ground flags of the terrain tiles that point at them. `format` becomes the current world format id (`yourmap-world`), as in the manifest the local server serves. `version`, `origin` and `sources` are kept, so a race made on the published block has the same package stamp as one made locally on the same build. No string or key in it may look like a local path (also inside a sentence), URL or e-mail address.
+- **Sanitized manifest.** Rebuilt from the top-level fields classified in `MANIFEST_FIELDS` (`publish.ts`); a field not listed there stops the publish until it is decided. Layers not published are removed, and so are the imagery and ground flags of the terrain tiles that point at them. `format` becomes the current world format id (`yourmap-world`), as in the manifest the local server serves. `version`, `origin` and `sources` are kept, so a race made on the published block has the same package stamp as one made locally on the same build. `raceBuild` is kept, less the groups with a layer that is not published, so a result names the same build here and there. No string or key in it may look like a local path (also inside a sentence), URL or e-mail address.
 
 ### Object layout
 

@@ -286,6 +286,9 @@ describe('world build', () => {
     assert.equal(third.run.built, 1);
     assert.ok((await stat(file)).size > 0);
     assert.deepEqual(third.manifest.terrain.tiles, manifest.terrain.tiles);
+    // the tile built again has the same contents: a race on it is the same
+    assert.deepEqual(Object.keys(manifest.raceBuild![0]!.groups), ['roads', 'terrain', 'buildings', 'ground']);
+    assert.deepEqual(third.manifest.raceBuild, manifest.raceBuild);
   });
 
   it('rebuilds the roads when heights change as far out as their network reads them', async () => {
