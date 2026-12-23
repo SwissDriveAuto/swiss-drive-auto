@@ -147,7 +147,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
 | S5 | In "Road styles", click roads that you know: a main road, a small street, a bridge, a tunnel. | The box says what they are in reality. It leaves out what the map does not know. |
 | S6 | Make two changes. Find one of them again without help and give it another surface. Do it on a phone too. | It is always clear what a click does. The panel leaves enough of the map free. |
-| S7 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
+| S11 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
 
 ## L: Landscape and buildings
 
