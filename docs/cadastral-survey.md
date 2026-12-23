@@ -8,7 +8,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI and ZH. The publish stops for every other canton until its terms are read and added (`TERMS` in `tools/blocks/publish.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
+| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI and ZH. The publish stops for every other canton until its terms are read and added (`tools/lib/source-terms.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
 | 2 | Is the survey on by default? | No. It is an option of the blocks tools (`--survey`) until you approve a test block. After that it is on by default for local builds. |
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
 | 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task (#144). |
@@ -122,7 +122,7 @@ What the numbers say:
 
 | Canton | What the terms say | Credit |
 |---|---|---|
-| GE | Data of level A (open data): private and commercial use, copying, publishing, changing and combining are allowed. The source must be named, with the date of the extract and, where it applies, how the data was processed. | "Données SITG", the full date of the extract (the date of the asset in the catalogue, not the day of the download), "modified" |
+| GE | Data of level A (open data): private and commercial use, copying, publishing, changing and combining are allowed. The source must be named, with the date of the extract and, where it applies, how the data was processed. | "Source : Portail des données SITG (État de Genève), extrait en date du …" (the form of the general conditions, 5.3.1), the full date of the extract (the date of the asset in the catalogue, not the day of the download), "données modifiées" |
 | TI | Public geodata (access level A) may be used and distributed, enriched, processed and used commercially. The source must be named, also when the data is passed on. | "Fonte: Amministrazione cantonale - Canton Ticino" |
 | ZH | Open geodata have no limits of use, also for commercial use. A source credit is recommended. | "Amtliche Vermessung, Kanton Zürich" |
 
@@ -130,10 +130,11 @@ What the numbers say:
 
 **Not clear:**
 
-- GE has a second level, A* (private use only). The platform says "free use, source required" for the survey, which fits level A. The survey's own page in the Geneva catalogue was not checked, and the general conditions of the SITG (a PDF) were not read.
-- TI also applies general conditions of its geodata infrastructure (a PDF of 2022). They were not read.
+- GE has a second level, A* (private use only). The platform says "free use, source required" for the survey, which fits level A. The survey's own page in the Geneva catalogue was not found.
 - A published block mixes swisstopo data, survey data and, later, OpenStreetMap and community data under the ODbL. The cantons ask for a credit only, which the ODbL also passes on. No lawyer has checked this mix.
-- The terms of the other 17 free cantons were not read. The publish must stop for them until they are.
+- The terms of the other 16 free cantons were not read. The publish must stop for them until they are.
+
+**Read later (#144, 2026-12-23):** the general conditions of GE and TI (both PDFs) confirm the table. **SG** allows the display of its data in one's own application, when that is internal or free for the public (general conditions, 18b), but the data may be passed on only with the permission of the canton. A published block passes it on, so SG stays local only.
 
 **Where the terms of the 20 free cantons are** (from the service list of 2026-12-22):
 
@@ -277,7 +278,7 @@ Only the jobs that read the cut get it in their key, and only the checksum of th
 - Road files: no change. `width` is already a number per line.
 - Ground files: no change for pavements, islands and yards. Vineyards (#128) add an optional third plane with four new channels, the first of them `vineyard`, behind a new header flag (2). The plane is a trailer: it comes after the trees and after the clearance plane, where there is one. The channel count in the header stays 8 and no existing byte moves, because the reader of today refuses another count and reads what follows the two planes as trees. Older readers then ignore the extra bytes, as they do for the clearance plane.
 - Walls: a new optional layer. A package without the `walls` key has no walls.
-- Publishing: `walls` becomes a layer in `MANIFEST_FIELDS`, in the default layers and in the file list of `publish` (`manifestFiles`), and in the stitched world of several blocks. `TERMS` gets one entry per canton whose terms were read (`ch.geodienste.av.<canton>`). A block with survey data of another canton stops the publish, as an unknown source does today.
+- Publishing: `walls` becomes a layer in `MANIFEST_FIELDS`, in the default layers and in the file list of `publish` (`manifestFiles`), and in the stitched world of several blocks. `tools/lib/source-terms.ts` gets one entry per canton whose terms were read (`ch.geodienste.av.<canton>`). A block with survey data of another canton stops the publish, as an unknown source does today.
 - What a package really holds: the world manifest gets a `survey` key that names, per layer made with the survey (`roads`, `ground`, `walls`), the cantons and the dates of their extracts. A build keeps the layers of an earlier build that it does not make again, so a build that makes no walls removes the `walls` key, and `publish` checks `TERMS` against the `survey` record of the layers it uploads, not only against the source list of the last build. Without this, walls from a canton that must not be published could stay in a block after a build without the survey.
 
 **What a host must change:**
@@ -346,7 +347,7 @@ Order: #144 and #111, then #126 and #145, then #146 and #127, then #147. #128 an
 
 | Risk | What limits it |
 |---|---|
-| A canton's terms do not allow what we do | Only cantons with read terms are published (`TERMS`). A lawyer checks before the first public service. |
+| A canton's terms do not allow what we do | Only cantons with read terms are published (`tools/lib/source-terms.ts`). A lawyer checks before the first public service. |
 | A visible step at the border of a canton without free data | The fallback rules give pavements there too. Question 3 stays open. |
 | A measured width is wrong: a parking lane makes the road too wide, or the line is off the middle | The limits of the rule (0.8 times to plus 3 m, the 0.5 m overhang), the road report, and a test block before the default changes |
 | Race times change with each rebuild | The road build in race results (#145), and no automatic refresh (question 10) |
