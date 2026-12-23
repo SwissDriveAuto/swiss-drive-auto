@@ -11,6 +11,7 @@
 import { pad, pointsBox, type Polygon, type Rect } from '../lib/geometry.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes } from '../map/roads.ts';
 import { parseGpkgLines, type Polyline3 } from '../map/geopackage.ts';
+import { closedRings, ringWidth } from '../map/road-rings.ts';
 import { MEASURED_CLASSES, type RoadWidth } from './format.ts';
 
 /** The numbers of the rule, m (or shares of the class width). */
@@ -39,6 +40,8 @@ export const RULE = {
   /** A line needs this many valid stations, and this share of all. */
   stations: 4,
   share: 0.5,
+  /** On a roundabout, whose line is the edge of the island: a station each so many metres, measured from so far outside the line, and the share of them that lies below its width (at the mouths of the roads the ring is open). */
+  ring: { step: 1.5, inside: 1.5, below: 0.3 },
   /** Areas of the mask closer than this to each other are one. */
   gap: 0.1,
 } as const;
@@ -138,6 +141,8 @@ interface Road {
   islands: boolean;
   /** One carriageway of a divided road. */
   divided: boolean;
+  /** A piece of a roundabout. */
+  ring: boolean;
 }
 
 /** An end of a road. */
@@ -178,9 +183,9 @@ function roadOf(row: Record<string, unknown>): Road | undefined {
   const divided = a.richtungsgetrennt === 'Wahr';
   const ring = a.kreisel === 'Wahr';
   const paved = c.surface === 'paved';
-  // (the line of a ring runs beside its middle, that of one carriageway along its inner edge)
+  // (the line of a ring runs along its island, that of one carriageway along its inner edge)
   const structure = structureOf(a.kunstbaute);
-  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), ...(structure ? { structure } : {}), islands: !divided, divided };
+  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), ...(structure ? { structure } : {}), islands: !divided, divided, ring };
 }
 
 const endPoint = ({ road: { points: p }, atStart }: End): P2 => (atStart ? [p[0]!, p[1]!] : [p[p.length - 3]!, p[p.length - 2]!]);
@@ -439,8 +444,51 @@ export class RoadMeasure {
     return { row: { uuid: road.uuid, width: round(Math.max(leastWidth(main.own), least)), share: 0, source: 'structure' }, from: union(ends.map((e) => e.found)) };
   }
 
+  /**
+   * All of a roundabout has one width: from its line, which is the edge of
+   * the island (with its paved rim), to the outer edge of the road. Between
+   * the roads that meet it the edge is as far away as the ring is wide, at
+   * their mouths further.
+   */
+  private measureRing(road: Road): void {
+    const near = new Set([road]);
+    for (const r of near) for (const atStart of [true, false]) for (const e of this.endsAt(endPoint({ road: r, atStart }))) if (e.road.ring) near.add(e.road);
+    const ring = closedRings([...near].map((r) => ({ id: r.uuid, points: r.points, width: r.own }))).find((x) => x.some((p) => p.line.id === road.uuid));
+    const pieces = ring?.map((p) => ({ road: this.roads.get(p.line.id)!, flip: p.flip })) ?? [];
+    for (const p of [{ road }, ...pieces]) this.results.set(p.road, undefined);
+    if (!pieces.length || pieces.some((p) => p.road.structure || !p.road.paved)) return;
+    const own = ringWidth(ring!);
+    const reach = own + RULE.most + 2;
+    const found: number[] = [];
+    const from = new Set<number>();
+    let stations = 0;
+    for (const { road: { points: p }, flip } of pieces) {
+      const mask = this.sources.mask(pad(pointsBox(p), reach + RULE.ring.inside));
+      for (let i = 3; i < p.length; i += 3) {
+        const l = Math.hypot(p[i]! - p[i - 3]!, p[i + 1]! - p[i - 2]!);
+        const n = Math.max(1, Math.round(l / RULE.ring.step));
+        // (counter-clockwise: outside is on the right)
+        const out: P2 = [((p[i + 1]! - p[i - 2]!) / l) * (flip ? -1 : 1), ((p[i - 3]! - p[i]!) / l) * (flip ? -1 : 1)];
+        for (let k = 0; l > 0 && k < n; k++) {
+          stations++;
+          const t = (k + 0.5) / n;
+          const c: P2 = [p[i - 3]! + (p[i]! - p[i - 3]!) * t + out[0] * RULE.ring.inside, p[i - 2]! + (p[i + 1]! - p[i - 2]!) * t + out[1] * RULE.ring.inside];
+          const d = mask.reach(c, out, reach, true, from);
+          if (d !== undefined && d > 0) found.push(d + RULE.ring.inside);
+        }
+      }
+    }
+    const share = found.length / stations;
+    if (found.length < RULE.stations || share < RULE.share) return;
+    const w = found.sort((a, b) => a - b)[Math.floor(RULE.ring.below * (found.length - 1))]!;
+    const [least, most] = [leastWidth(own), own + RULE.most];
+    const row = { width: round(Math.min(most, Math.max(least, w))), share: Math.round(share * 100) / 100, source: w < least ? 'least' : w > most ? 'most' : 'measured' } as const;
+    for (const p of pieces) if (MEASURED_CLASSES.has(p.road.like.split(':')[0]!)) this.results.set(p.road, { row: { uuid: p.road.uuid, ...row }, from });
+  }
+
   private widthOf(road: Road): Found | undefined {
-    if (!road.measured) return undefined;
+    if (road.ring && !this.results.has(road)) this.measureRing(road);
+    if (!road.measured) return this.results.get(road);
     if (!this.results.has(road)) this.results.set(road, road.structure ? this.onStructure(road) : this.open(road));
     return this.results.get(road);
   }

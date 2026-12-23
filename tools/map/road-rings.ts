@@ -20,6 +20,7 @@
  */
 import { pointInPolygon } from '../house/geometry.ts';
 import { pointsBox, signedArea, type Rect } from '../lib/geometry.ts';
+import { footOf } from '../lib/polyline.ts';
 import type { Polyline3 } from './geopackage.ts';
 
 type P2 = [number, number];
@@ -51,6 +52,8 @@ const NODE_GAP = 2;
 /** The least length of a line that is left between two rings, m. */
 const LEAST = 0.5;
 const NODE_GRID = 0.05;
+/** A corner of the ring closer than this to a node is the node, m: no hook of a few centimetres. */
+const CORNER = 0.4;
 
 export const nodeKey = (e: number, n: number): string => `${Math.round(e / NODE_GRID)},${Math.round(n / NODE_GRID)}`;
 const endKeys = (p: Polyline3): [string, string] => [nodeKey(p[0]!, p[1]!), nodeKey(p[p.length - 3]!, p[p.length - 2]!)];
@@ -68,7 +71,7 @@ const between = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1]
 const far = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
 
 /** A piece of a ring; `flip`: its line runs clockwise. */
-interface Piece {
+export interface Piece {
   line: RingLine;
   flip: boolean;
 }
@@ -128,7 +131,7 @@ class Loop {
   /** The line from `a` on, `length` metres, with its ends as given. */
   part(a: number, length: number, first: P3, last: P3): Polyline3 {
     const start = ((a % this.length) + this.length) % this.length;
-    const inside = [0, this.length].flatMap((turn) => this.from.map((f, i) => ({ s: f + turn, p: this.points[i]! }))).filter(({ s }) => s > start + 0.05 && s < start + length - 0.05);
+    const inside = [0, this.length].flatMap((turn) => this.from.map((f, i) => ({ s: f + turn, p: this.points[i]! }))).filter(({ s }) => s > start + CORNER && s < start + length - CORNER);
     return [...first, ...inside.flatMap(({ p }) => p), ...last];
   }
 
@@ -165,6 +168,13 @@ function outwards(points: readonly P3[], by: number): P3[] {
   });
 }
 
+/** One width for the whole ring: that of its longest part. */
+export function ringWidth(ring: readonly Piece[]): number {
+  const lengths = new Map<number, number>();
+  for (const { line } of ring) lengths.set(line.width, (lengths.get(line.width) ?? 0) + pointsOf(line.points).reduce((s, p, k, c) => (k ? s + far(p, c[k - 1]!) : 0), 0));
+  return [...lengths].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]![0];
+}
+
 /** An end of a line that starts at a node of the ring, or at one that is within the ring road. */
 interface Arm {
   line: RingLine;
@@ -197,14 +207,19 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
     vertices.push(...c.slice(0, -1));
   }
   if (vertices.length < 3) return out;
-  // one width for the whole ring: that of its longest part
-  const lengths = new Map<number, number>();
-  for (const [i, { line }] of ring.entries()) lengths.set(line.width, (lengths.get(line.width) ?? 0) + courses[i]!.reduce((s, p, k, c) => (k ? s + far(p, c[k - 1]!) : 0), 0));
-  const width = [...lengths].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]![0];
+  const width = ringWidth(ring);
   const island = vertices.map(([e, n]): P2 => [e, n]);
-  const loop = new Loop(outwards(vertices, width / 2));
+  const moved = outwards(vertices, width / 2);
+  // (where the ring bends inwards, the moved corners cross over: those too close to the island go)
+  const closed = [...island, island[0]!];
+  const kept = moved.filter((p) => footOf(closed, [p[0], p[1]]).d > width / 2 - 0.1);
+  if (kept.length < 3) return out;
+  const loop = new Loop(kept);
   const outline = loop.points.map(([e, n]): P2 => [e, n]);
-  const nodes = firsts.map((i) => ({ key: nodeKey(vertices[i]![0], vertices[i]![1]), s: loop.from[i]! }));
+  const at0 = (i: number): number => footOf([...outline, outline[0]!], [moved[i]![0], moved[i]![1]]).s;
+  const s0 = at0(0) % loop.length;
+  const nodes = firsts.map((i) => ({ key: nodeKey(vertices[i]![0], vertices[i]![1]), s: s0 + ((at0(i) - s0 + loop.length) % loop.length) }));
+  if (nodes.some((x, i) => i > 0 && x.s < nodes[i - 1]!.s)) return out;
 
   // ---- the lines that end at the ring, and those behind the ones that are within the ring road
   const own = new Set(ring.map((p) => p.line.id));
@@ -220,9 +235,6 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   /** The first node of the ring that each node within the ring road hangs on, and the arms of each node of the ring. */
   const group = new Map<string, number>();
   for (const [i, { key }] of nodes.entries()) if (!group.has(key)) group.set(key, i);
-  const leader = nodes.map((_, i) => i);
-  const isNode = (key: string): boolean => nodes.some((x) => x.key === key);
-  const lead = (i: number): number => (leader[i] === i ? i : lead(leader[i]!));
   const arms = new Map<string, Arm[]>();
   const gone = new Set<string>();
   for (const key of group.keys()) {
@@ -257,38 +269,30 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
         continue;
       }
       gone.add(line.id);
-      const [a, b] = [lead(group.get(key)!), group.has(other) ? lead(group.get(other)!) : undefined];
-      if (b === undefined) group.set(other, a);
-      // two arms that meet within the ring road: their nodes become one (not over a path that runs along the ring from one to the next)
-      else if (a !== b && [1, nodes.length - 1].includes(Math.abs(a - b)) && !(isNode(key) && isNode(other))) leader[Math.max(a, b)] = Math.min(a, b);
+      if (!group.has(other)) group.set(other, group.get(key)!);
     }
   }
 
   // ---- where each node of the ring goes: to its widest road, or stays beside its old place
   const near = (s: number, to: number): number => s + Math.round((to - s) / loop.length) * loop.length;
   const target = nodes.map((node, i) => {
-    if (lead(i) !== i) return Number.NaN;
-    const all = [...arms].flatMap(([key, a]) => (lead(group.get(key)!) === i ? a : [])).flatMap((a) => (a.exit && a.exit.cut > 0 ? [{ width: a.line.width, s: near(a.exit.s, node.s) }] : []));
+    const all = [...arms].flatMap(([key, a]) => (group.get(key) === i ? a : [])).flatMap((a) => (a.exit && a.exit.cut > 0 ? [{ width: a.line.width, s: near(a.exit.s, node.s) }] : []));
     const widest = Math.max(...all.map((a) => a.width));
     const wide = all.filter((a) => a.width === widest);
     return wide.length ? wide.reduce((s, a) => s + a.s, 0) / wide.length : node.s;
   });
-  const places = nodes.map((node, i) => near(target[lead(i)]!, node.s));
+  const places = nodes.map((node, i) => near(target[i]!, node.s));
   // in their old order, with room between them
   const spanOf = (i: number, p: readonly number[]): number => (i + 1 < p.length ? p[i + 1]! : p[0]! + loop.length) - p[i]!;
   const old = nodes.map((x) => x.s);
-  const joined = nodes.map((_, i) => nodes.length > 1 && lead(i) === lead((i + 1) % nodes.length));
-  const wanted = nodes.map((_, i) => (joined[i] ? 0 : Math.min(NODE_GAP, spanOf(i, old))));
+  const wanted = nodes.map((_, i) => Math.min(NODE_GAP, spanOf(i, old)));
   const ordered = (): boolean => nodes.every((_, i) => spanOf(i, places) >= wanted[i]! - 0.01);
   for (let round = 0; nodes.length > 1 && round < 50 && !ordered(); round++)
     for (let i = 0; i < nodes.length; i++) {
       const lack = wanted[i]! - spanOf(i, places);
       if (lack <= 0) continue;
-      const next = (i + 1) % nodes.length;
-      for (let k = 0; k < nodes.length; k++) {
-        if (lead(k) === lead(i)) places[k]! -= lack / 2;
-        else if (lead(k) === lead(next)) places[k]! += lack / 2;
-      }
+      places[i]! -= lack / 2;
+      places[(i + 1) % nodes.length]! += lack / 2;
     }
   if (!ordered()) for (const [i, x] of nodes.entries()) places[i] = x.s;
 
@@ -296,10 +300,6 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   const at = places.map((s) => loop.at(s));
   for (const [i, { line, flip }] of ring.entries()) {
     const span = nodes.length > 1 ? spanOf(i, places) : loop.length;
-    if (span < 0.05) {
-      out.set(line.id, { gone: true });
-      continue;
-    }
     const points = loop.part(places[i]!, span, at[i]!, at[(i + 1) % nodes.length]!);
     out.set(line.id, { points: flip ? reversed(points) : points });
   }
