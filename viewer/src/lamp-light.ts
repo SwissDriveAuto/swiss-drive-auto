@@ -124,9 +124,11 @@ class Halves {
     this.half = new Uint16Array(count);
     this.bits = new Uint32Array(this.full.buffer);
   }
-  convert(): void {
+  /** Fills the half floats, a part at each step. */
+  *convert(): Generator<void> {
     const { bits, half } = this;
     for (let i = 0; i < bits.length; i++) {
+      if (i % 32768 === 0) yield;
       const b = bits[i]!;
       const e = (b >>> 23) & 255;
       half[i] = e <= 112 ? 0 : e >= 143 ? ((b >>> 16) & 0x8000) | 0x7bff : ((b >>> 16) & 0x8000) | ((e - 112) << 10) | ((b >>> 13) & 0x3ff);
@@ -168,15 +170,19 @@ export class LightMap {
     this.windows = halfTexture(this.spill.half, size, RGFormat);
   }
 
-  /** Paints the light of `heads` and of the walls' windows (`spills`) around (x, z), heights counted from `y`. */
+  /** Paints the light of `heads` and of the walls' windows (`spills`) around (x, z), heights counted from `y`, at once. */
   paint(x: number, y: number, z: number, heads: Iterable<LampHead>, spills: Iterable<Float32Array> = []): void {
+    for (const _ of this.painting(x, y, z, heads, spills));
+  }
+
+  /** `paint` in short steps, to spread over several frames; the shaders see the map as it was until the last one. */
+  *painting(x: number, y: number, z: number, heads: Iterable<LampHead>, spills: Iterable<Float32Array> = []): Generator<void> {
     const { size, metres: m } = this;
     const sum = this.sum.full.fill(0);
     const lit = this.spill?.full.fill(0);
     // whole texels, so each stays on its place
     const x0 = (Math.floor(x / m) - size / 2) * m;
     const z0 = (Math.floor(z / m) - size / 2) * m;
-    this.at.set(x0, z0, 1 / (size * m), y);
     // the outermost texels stay dark: beyond the map they go on
     const clamp = (v: number): number => Math.max(1, Math.min(size - 2, v));
     /** Calls `fn` for the texels of a box in plan. */
@@ -188,6 +194,7 @@ export class LightMap {
     // where two walls meet, the brighter one counts
     if (lit) for (const s of spills)
       for (let k = 0; k < s.length; k += SPILL_STRIDE) {
+        if (k % (32 * SPILL_STRIDE) === 0) yield;
         const ax = s[k]!;
         const az = s[k + 1]!;
         const bx = s[k + 2]!;
@@ -211,7 +218,9 @@ export class LightMap {
           lit[texel * 2 + 1] = w * (ground - y);
         });
       }
+    let n = 0;
     for (const h of heads) {
+      if (n++ % 4 === 0) yield;
       const r = POOL.along;
       each(h.x - r, h.x + r, h.z - r, h.z + r, (texel, px, pz) => {
         const ex = px - h.x;
@@ -225,9 +234,10 @@ export class LightMap {
         sum[o + 3]! += w * (h.y - y);
       });
     }
-    this.sum.convert();
+    yield* this.sum.convert();
+    if (this.spill) yield* this.spill.convert();
+    this.at.set(x0, z0, 1 / (size * m), y);
     this.texture.needsUpdate = true;
-    this.spill?.convert();
     if (this.windows) this.windows.needsUpdate = true;
   }
 

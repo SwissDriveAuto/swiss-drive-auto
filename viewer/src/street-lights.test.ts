@@ -58,6 +58,20 @@ test('the map of the light holds the pools at their places, and the windows apar
   map.dispose();
 });
 
+test('a map painted in steps shows the old picture until the last one', () => {
+  const map = new LightMap(64, 1);
+  const head = { x: 0, y: 8, z: 0, dx: 0, dz: 1 };
+  map.paint(0, 0, 0, [head]);
+  const was = map.at.clone();
+  const version = map.texture.version;
+  const steps = map.painting(20, 0, 0, [head]);
+  steps.next();
+  assert.ok(map.at.equals(was) && map.texture.version === version);
+  while (!steps.next().done);
+  assert.ok(!map.at.equals(was) && map.texture.version > version);
+  map.dispose();
+});
+
 test('the lamps that shine are those that stand on the street', () => {
   const inside = (x: number, z: number): boolean => Math.hypot(x, z) <= 150;
   const key = (l: { x: number; z: number }): string => `${l.x.toFixed(2)} ${l.z.toFixed(2)}`;
@@ -93,9 +107,9 @@ test('no lamp shines by day or where none is drawn', () => {
   assert.ok(lights.count > 0);
   assert.equal(uniforms.vtLightReach.value.y, LIGHT_REACH.medium);
   lights.setShare(0);
-  assert.equal(shine(lights, 0, 20, 30_000).length, 0);
+  assert.equal(shine(lights, 0, 200, 30_000).length, 0);
   lights.setShare(1);
-  shine(lights, 0, 20, 40_000);
+  shine(lights, 0, 200, 60_000);
   lights.off();
   assert.equal(lights.count, 0);
   assert.equal(uniforms.vtLightReach.value.y, 0);

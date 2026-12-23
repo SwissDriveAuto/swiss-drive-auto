@@ -15,7 +15,7 @@
  * sources: the lamps are colour only, so the inside looks the same by night;
  * what one sees from outside darkens with the night and shows in the headlights.
  */
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
 import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';

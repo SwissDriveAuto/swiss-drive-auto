@@ -28,6 +28,10 @@ const LOOK_UP_MS = 0.6;
 /** The maps are painted again when the camera has moved this far, m, and not more often than this, ms. */
 const MOVED = { near: 25, far: 90 } as const;
 const PAINT_MS = { near: 200, far: 500 } as const;
+/** The time for painting per frame, ms: a map takes several frames. */
+const PAINT_STEP_MS = 0.8;
+/** The fine map gives way to the coarse one this far before its edge, m: the way of a fast car until the next one is painted. */
+const MARGIN = 60;
 /** Texels per side of the maps, and the metres of a texel in the fine one. */
 const NEAR = { metres: 1.25, size: { lowest: 256, low: 320, medium: 384, high: 512 } } as const;
 const FAR_SIZE = 512;
@@ -53,6 +57,8 @@ interface Painted {
   t: number;
   /** Something in it changed. */
   stale: boolean;
+  /** The rest of the painting under way; calls `shown` when it is done. */
+  job?: { steps: Generator<void>; shown: () => void } | undefined;
 }
 
 const headOf = (l: Lamp): LampHead => ({ x: l.x + l.dx * LAMP_HEAD.out, y: l.y + LAMP_HEAD.up, z: l.z + l.dz * LAMP_HEAD.out, dx: l.dx, dz: l.dz });
@@ -145,20 +151,32 @@ export class StreetLights {
     this.lookUp(eye, reach + MOVED.far, src, now);
     const { near, far, light } = this;
     const half = (NEAR.size[quality] / 2 - 2) * NEAR.metres;
-    // one of them per frame
-    if (due(near, eye, 'near', now)) {
-      near.map.paint(eye.x, eye.y, eye.z, this.heads(eye, half * Math.SQRT2 + 20), this.spills.map((s) => s.spill));
-      light.vtLightNear.value = near.map.texture;
-      if (near.map.windows) light.vtLightWindows.value = near.map.windows;
-      light.vtLightNearAt.value.copy(near.map.at);
-    } else if (due(far, eye, 'far', now)) {
+    const first = !Number.isFinite(near.x) || !Number.isFinite(far.x);
+    if (due(near, eye, 'near', now))
+      near.job = {
+        steps: near.map.painting(eye.x, eye.y, eye.z, this.heads(eye, half * Math.SQRT2 + 20), this.spills.map((s) => s.spill)),
+        shown: () => {
+          light.vtLightNear.value = near.map.texture;
+          if (near.map.windows) light.vtLightWindows.value = near.map.windows;
+          light.vtLightNearAt.value.copy(near.map.at);
+        },
+      };
+    if (due(far, eye, 'far', now)) {
       const heads = this.heads(eye, reach + MOVED.far);
-      far.map.paint(eye.x, eye.y, eye.z, heads);
-      light.vtLightFar.value = far.map.texture;
-      light.vtLightFarAt.value.copy(far.map.at);
-      this.place(eye, heads);
+      const from = eye.clone();
+      far.job = {
+        steps: far.map.painting(eye.x, eye.y, eye.z, heads),
+        shown: () => {
+          light.vtLightFar.value = far.map.texture;
+          light.vtLightFarAt.value.copy(far.map.at);
+          this.place(from, heads);
+        },
+      };
     }
-    light.vtLightReach.value.set(half - MOVED.near, reach);
+    // new maps at once, later ones a little per frame
+    const until = first ? Infinity : performance.now() + PAINT_STEP_MS;
+    for (const p of [near, far]) work(p, until);
+    light.vtLightReach.value.set(half - MARGIN, reach);
     this.mesh.visible = this.mesh.geometry.instanceCount > 0;
   }
 
@@ -233,9 +251,18 @@ export class StreetLights {
   }
 }
 
+/** Goes on with the painting of a map until the time is up. */
+function work(p: Painted, until: number): void {
+  while (p.job && performance.now() < until) {
+    if (!p.job.steps.next().done) continue;
+    p.job.shown();
+    p.job = undefined;
+  }
+}
+
 /** Whether a map must be painted again now; if so, it counts as painted here. */
 function due(p: Painted, eye: Vector3, kind: keyof typeof MOVED, now: number): boolean {
-  if (!(p.stale || Math.hypot(eye.x - p.x, eye.z - p.z) > MOVED[kind]) || now - p.t < PAINT_MS[kind]) return false;
+  if (p.job || !(p.stale || Math.hypot(eye.x - p.x, eye.z - p.z) > MOVED[kind]) || now - p.t < PAINT_MS[kind]) return false;
   Object.assign(p, { x: eye.x, z: eye.z, t: now, stale: false });
   return true;
 }
