@@ -248,14 +248,16 @@ function rampsOf(lines: readonly RoadLine[], roads: readonly Carriageway[]): Ram
   return out;
 }
 
-/** The lanes along a carriageway as OpenStreetMap counts them. */
-function lanesAlong(lines: readonly RoadLine[], road: Carriageway): Stretch[] {
+/** The lanes along a carriageway as OpenStreetMap counts them, where there is room for them. */
+function lanesAlong(lines: readonly RoadLine[], road: Carriageway, ramps: ReadonlySet<number>): Stretch[] {
   const out: Stretch[] = [];
   for (const { line, from, length } of road.lines) {
     const l = lines[line]!;
     const runs = l.tunnel || !l.laneRuns ? [[0, lanesOf(l)] as const] : l.laneRuns;
-    runs.forEach(([at, lanes], i) => {
+    runs.forEach(([at, mapped], i) => {
       const to = from + Math.min(length, runs[i + 1]?.[0] ?? length);
+      const more = mapped - lanesOf(l);
+      const lanes = more > 0 && isBlocked(lines, road, ramps, from + at, to, l.width - LINE_INSIDE + more * LANE) ? lanesOf(l) : mapped;
       const last = out[out.length - 1];
       if (last?.lanes === lanes) last.to = to;
       else if (to > from + at) out.push({ from: from + at, to, lanes });
@@ -264,7 +266,7 @@ function lanesAlong(lines: readonly RoadLine[], road: Carriageway): Stretch[] {
   return out;
 }
 
-/** Whether a slip lane that reaches `edge` m to the right of the line would lie on or over a road or a path at another height. */
+/** Whether a road that reaches `edge` m to the right of the line would lie on or over a road or a path at another height. */
 function isBlocked(lines: readonly RoadLine[], road: Carriageway, ramps: ReadonlySet<number>, from: number, to: number, edge: number): boolean {
   const own = new Set(road.lines.map((x) => x.line));
   const places: number[][] = [];
@@ -418,7 +420,7 @@ export function laySlipLanes(lines: readonly RoadLine[]): { lines: RoadLine[]; s
   const ramps = rampsOf(lines, roads);
   const changed = new Map<number, RoadLine[]>();
   roads.forEach((road, i) => {
-    const base = lanesAlong(lines, road);
+    const base = lanesAlong(lines, road, new Set(ramps[i]!.map((r) => r.line)));
     const { slips, through, gores, none } = plan(lines, road, ramps[i]!, base);
     out.none += none;
     out.slips += gores.length;
