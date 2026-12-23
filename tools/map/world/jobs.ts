@@ -62,12 +62,13 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
+import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
 import { buildWalls, WALLS_MARGIN } from '../walls.ts';
 import { wallFaces } from '../wall-faces.ts';
 import { closedRings } from '../road-rings.ts';
@@ -1051,7 +1052,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const unique = <T extends { osm: string }>(read: (file: string) => T[]): T[] => [...new Map(def.additions.flatMap((a) => read(a.file)).map((o) => [o.osm, o])).values()];
   const areas = unique((f) => readAreas(f, around)).filter((a) => a.kind === 'parking');
   const streets = unique((f) => readParkingStreets(f, around));
-  const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
+  const pitches = [...new Map(def.additions.flatMap((a) => readPitches(a.file, pad(def.rect, PITCH_REACH))).map((p) => [`${p.osm} ${p.ring[0]!.join()}`, p])).values()];
+  const gpkg = (objects.length || areas.length || pitches.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const widths = widthsOf(ctx);
   const lanes = lanesOf(ctx);
@@ -1075,14 +1077,24 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...cars.objects);
     parking = cars.counts;
   }
+  let fields: PitchCounts | undefined;
+  if (pitches.length) {
+    // (a pitch can reach into the next tile)
+    const around = pad(def.rect, PITCH_REACH);
+    const standing = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], around, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : [];
+    const placed = placePitches({ rect: def.rect, origin: ctx.origin, pitches, lines: (await loadShards(def.around)).lines, buildings: standing });
+    r.objects.push(...placed.objects);
+    fields = placed.counts;
+  }
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
-    return { files: [], bytes: 0, objects: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
+    return { files: [], bytes: 0, objects: 0, counts: r.counts, ...more, dates };
   }
   const json = JSON.stringify({ format: OBJECTS_FORMAT, version: OBJECTS_VERSION, objects: r.objects } satisfies ObjectsFile);
   await put(path.join(ctx.out, file), json);
-  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
+  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...more, dates };
 }
 
 // ------------------------------------------------------------------ walls

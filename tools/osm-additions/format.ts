@@ -12,7 +12,7 @@ import type { PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 7;
+export const ADDITIONS_VERSION = 9;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -186,4 +186,25 @@ export function readAreas(file: string, rect: Rect): MappedArea[] {
 /** The streets with mapped parking of an additions file whose box meets a rectangle. */
 export function readParkingStreets(file: string, rect: Rect): MappedStreet[] {
   return (featuresInRect(file, 'parking_street', ['osm'], rect) as { osm: string; geom: Uint8Array }[]).flatMap(({ osm, geom }) => parseGpkg(geom).lines.map((l) => ({ osm, pts: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]) })));
+}
+
+/** The columns of the table `pitch`, besides `id` and `geom` (a polygon). */
+export const PITCH_COLUMNS = ['osm TEXT NOT NULL', 'sports TEXT NOT NULL', 'surface TEXT', 'shape TEXT NOT NULL'] as const;
+
+/** A sports pitch, of whatever sports. */
+export interface MappedPitch {
+  osm: string;
+  /** As tagged (`soccer`, `basketball`), each once; empty where OpenStreetMap does not say it. */
+  sports: string[];
+  /** As tagged. */
+  surface: string | null;
+  /** `lines`: a rectangle of swissTLM3D, the painted lines. `area`: as OpenStreetMap has it, with the edge around the lines. */
+  shape: 'lines' | 'area';
+  /** Closed. */
+  ring: [number, number][];
+}
+
+/** The pitches of an additions file whose box meets a rectangle. */
+export function readPitches(file: string, rect: Rect): MappedPitch[] {
+  return (featuresInRect(file, 'pitch', ['osm', 'sports', 'surface', 'shape'], rect) as { osm: string; sports: string; surface: string | null; shape: MappedPitch['shape']; geom: Uint8Array }[]).map(({ osm, sports, surface, shape, geom }) => ({ osm, sports: sports ? sports.split(';') : [], surface, shape, ring: parseGpkg(geom).polygons[0]![0]! }));
 }

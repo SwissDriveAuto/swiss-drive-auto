@@ -1,4 +1,6 @@
 /** Rectangles in any direction (pure): the places of parked cars and of sports pitches. */
+import { clipHalfPlane } from '../house/geometry.ts';
+import { signedArea } from './geometry.ts';
 import { distance, type P } from './polyline.ts';
 
 export type V = readonly [number, number];
@@ -60,4 +62,15 @@ export function boxOf(ring: readonly P[]): Box | undefined {
     if (!best || half[0] * half[1] < best.half[0] * best.half[1] - 1e-6) best = { at: plus(a, dir, (s0 + s1) / 2, left(dir), (t0 + t1) / 2), dir, half };
   }
   return best && best.half[1] > best.half[0] ? { at: best.at, dir: left(best.dir), half: [best.half[1], best.half[0]] } : best;
+}
+
+/** The outline of a rectangle. */
+export const ringOf = ({ at, dir, half }: Box): [number, number][] => [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => [at[0] + dir[0] * a! * half[0] - dir[1] * b! * half[1], at[1] + dir[1] * a! * half[0] + dir[0] * b! * half[1]]);
+
+/** How much of a ring lies in a rectangle, m². */
+export function areaIn(ring: readonly P[], box: Box): number {
+  let rest = ring.map(([e, n]): [number, number] => [e, n]);
+  for (const [axis, half] of [[box.dir, box.half[0]], [left(box.dir), box.half[1]]] as const)
+    for (const s of [1, -1]) rest = clipHalfPlane(rest, (p) => half - s * dot([p[0] - box.at[0], p[1] - box.at[1]], axis));
+  return Math.abs(signedArea([...rest, ...rest.slice(0, 1)]));
 }
