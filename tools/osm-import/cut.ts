@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { filesRect } from '../blocks/build.ts';
 import type { Block } from '../lib/blocks.ts';
 import { LV95 } from '../lib/crs.ts';
-import { BACKUP_NAME, readManifest, writeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { readManifest, replaceEntries, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { extractDate } from './pbf.ts';
 import { frameBbox } from './rasters.ts';
 
@@ -80,11 +80,6 @@ export async function cutBlocks(osm: string, blocks: readonly Block[], dir: stri
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
-  // read again: the cuts take minutes, and a download may have added files meanwhile
-  const now = await readManifest(dir);
-  if (now) await writeFile(path.join(dir, BACKUP_NAME), `${JSON.stringify(now, null, 2)}\n`);
-  const items = new Set(entries.map((e) => e.item));
-  const kept = (now?.entries ?? []).filter((e) => !(e.collection === EXTRACT_COLLECTION && items.has(e.item)));
-  await writeManifest(dir, { ...(now ?? { source: 'osm-import' }), updated: new Date().toISOString(), entries: [...kept, ...entries].sort((a, b) => a.path.localeCompare(b.path)) });
+  await replaceEntries(dir, entries, 'osm-import');
   return entries;
 }

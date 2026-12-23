@@ -8,7 +8,7 @@ import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createInflateRaw, crc32 } from 'node:zlib';
 
-interface CentralEntry {
+export interface CentralEntry {
   name: string;
   method: number;
   crc: number;
@@ -18,7 +18,7 @@ interface CentralEntry {
 }
 
 /** The entries of the central directory (the end record is searched in the last 64 kB). */
-async function centralDirectory(file: string): Promise<CentralEntry[]> {
+export async function centralDirectory(file: string): Promise<CentralEntry[]> {
   const fh = await open(file, 'r');
   try {
     const { size } = await fh.stat();

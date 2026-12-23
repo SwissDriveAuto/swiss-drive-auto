@@ -17,6 +17,31 @@ export interface ManifestEntry {
   href: string;
   /** In a folder with files of both (OpenDataInfo.mixed): made from open data (`all`), or joined from swisstopo's and open data (`part`). */
   open?: 'all' | 'part';
+  /** A canton's file of the cadastral survey (tools/survey). */
+  survey?: SurveyExtract;
+  /** A block's cut of the cadastral survey (tools/survey): what it was made from. */
+  cut?: SurveyCut;
+}
+
+/** A canton's file of the cadastral survey, as the platform gave it. */
+export interface SurveyExtract {
+  canton: string;
+  /** The platform's checksum of the zip file. */
+  md5: string;
+  /** Day of the download, YYYY-MM-DD. */
+  downloaded: string;
+  /** The canton's terms page, as the platform names it. */
+  terms: string;
+}
+
+/** What the file of a cut leaves out, so that the file changes only with the data of its block. */
+export interface SurveyCut {
+  /** Version of the cut tool. */
+  version: number;
+  /** The canton files that gave the rows: the day of the extract, the SHA-256 of the zip file and the canton's terms page. */
+  cantons: { canton: string; date: string; sha256: string; terms: string }[];
+  /** SHA-256 of the contents of each table: what the build jobs that read the table depend on. */
+  tables: Record<string, string>;
 }
 
 /** Says that the files are not swisstopo's but made from other open data in the same formats (tools/osm-import). */
@@ -130,4 +155,17 @@ export async function updateEntries(dir: string, entries: readonly ManifestEntry
   };
   await writeManifest(dir, manifest);
   return manifest;
+}
+
+/**
+ * Records entries, each in place of the one of the same collection and item. The rest of the manifest stays as it is:
+ * it is read again here, as what comes before (a download, a cut) takes minutes and another tool may have written it.
+ */
+export async function replaceEntries(dir: string, entries: readonly ManifestEntry[], source: string, now = new Date()): Promise<void> {
+  const existing = (await readManifest(dir)) ?? (await readManifest(dir, 4, 500, BACKUP_NAME));
+  if (existing) await writeFile(path.join(dir, BACKUP_NAME), `${JSON.stringify(existing, null, 2)}\n`);
+  const keyOf = (e: ManifestEntry): string => `${e.collection} ${e.item}`;
+  const replaced = new Set(entries.map(keyOf));
+  const kept = (existing?.entries ?? []).filter((e) => !replaced.has(keyOf(e)));
+  await writeManifest(dir, { ...(existing ?? { source }), updated: now.toISOString(), entries: [...kept, ...entries].sort((a, b) => a.path.localeCompare(b.path)) });
 }
