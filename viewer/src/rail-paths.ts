@@ -116,7 +116,7 @@ export function spanAt(spans: RailPath['spans'], d: number): RailSpanKind | unde
 export const RAIL_TOP = 0.36;
 const STREET_TOP = 0.08;
 /** The track comes down to a street over this length, m. */
-export const STREET_RAMP = 10;
+export const STREET_RAMP = 4;
 
 /** How far the track lies lower than elsewhere at `d`, m: at a level crossing and in a street. */
 export function sinkAt(spans: RailPath['spans'], d: number): number {

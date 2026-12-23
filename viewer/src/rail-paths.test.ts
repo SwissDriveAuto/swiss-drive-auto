@@ -48,7 +48,7 @@ describe('rail paths in the viewer', () => {
   });
 
   it('comes down to a street, and is level with it over its whole width', () => {
-    const at = [80, 90, 95, 100, 108, 114].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
+    const at = [80, 96, 98, 100, 108, 110].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
     assert.deepEqual([at[0], at[1]], [0, 0]);
     assert.ok(at[2]! > 0.1 && at[2]! < at[3]!);
     assert.equal(at[3], at[4]);
