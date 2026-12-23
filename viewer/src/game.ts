@@ -78,6 +78,7 @@ import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
 import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
+import { roadSourceOf } from './road-facts.ts';
 import { RaceMap } from './race-map.ts';
 import { LeaderboardDialog } from './race-board-dialog.ts';
 import { localLeaderboard, type LeaderboardSource } from './race-board.ts';
@@ -1038,8 +1039,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const projection = projectionOf(w.manifest);
       const layer = await DesignLayer.open(options.roadStyles, { origin: w.origin, ...(projection ? { projection } : {}) });
       alive();
-      roadEditor = new RoadEditor(layer, (design) => {
-        if (!disposed) w.setRoadDesign(design);
+      roadEditor = new RoadEditor(layer, {
+        show(design) {
+          if (!disposed) w.setRoadDesign(design);
+        },
+        linesAt: (x, z) => w.roadLinesAt(x, z),
+        source: () => roadSourceOf(w.manifest),
+        fit: (box, opts) => nav?.mapScreen?.fit(box, opts),
       });
       if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
