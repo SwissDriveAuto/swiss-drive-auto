@@ -173,7 +173,7 @@ const WALL_FRAGMENT_BODY = `
 #ifdef VT_CLOUDS
         vec3 sun = (viewMatrix * vec4(vtSunDir, 0.0)).xyz;
         float sn = dot(sun, tn);
-        sunOn = smoothstep(0.02, 0.1, sn);
+        sunOn = smoothstep(0.02, 0.1, sn) * vtDirectSun;
         sunK = vec2(dot(sun, tu), dot(sun, tv)) / max(sn, 0.05);
 #endif
       }

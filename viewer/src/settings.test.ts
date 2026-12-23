@@ -86,6 +86,15 @@ describe('settings storage', () => {
     assert.equal(warnings.length, 1);
   });
 
+  it('keeps the snowfall off by default and stores it when it is on', () => {
+    assert.equal(DEFAULT_OPTIONS.snowing, false);
+    assert.equal(fromStored({ version: 1, options: { xmasEdition: true } }).settings.options.snowing, false);
+    const s = defaultSettings();
+    s.options.snowing = true;
+    assert.deepEqual(toStored(s).options, { snowing: true });
+    assert.equal(fromStored(toStored(s)).settings.options.snowing, true);
+  });
+
   it('shows bare trees with the Xmas Edition unless a season is chosen, also with settings stored before', () => {
     const season = (options: object) => treeSeason(fromStored({ version: 1, options }).settings.options);
     assert.equal(DEFAULT_OPTIONS.treeSeason, 0);

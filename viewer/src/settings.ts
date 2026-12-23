@@ -35,6 +35,8 @@ export interface Options {
   buildingLook: number;
   /** Snow on the land in the game look ("Xmas Edition"); the look only, grip and collisions stay. */
   xmasEdition: boolean;
+  /** The weather: a closed grey sky and falling snow instead of the sunny day; the look only, grip and speed stay. */
+  snowing: boolean;
   /** The leaves of the broadleaf trees in the game look: an index into TREE_SEASONS (0 automatic: winter with the Xmas Edition, else summer). The look only: places, trunks and collisions stay. */
   treeSeason: number;
   /** The frame-rate box at the top left (H does not touch it; its own key and its × do). */
@@ -146,7 +148,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -162,6 +164,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   groundLook: { min: 0, max: 2, step: 1 },
   buildingLook: { min: 0, max: 2, step: 1 },
   xmasEdition: 'boolean',
+  snowing: 'boolean',
   treeSeason: { min: 0, max: TREE_SEASONS.length - 1, step: 1 },
   showStats: 'boolean',
   helpLevel: { min: 0, max: 2, step: 1 },

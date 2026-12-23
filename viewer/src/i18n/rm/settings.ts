@@ -125,6 +125,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Simpels: ina colur per las paraids ed ina per il tetg',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'la naiv cuvra la cuntrada en l’aspect dal gieu; ils maletgs aerials restan senza naiv ed il manischar na sa mida betg',
+  'settings.option.snowing.label': 'Naiva',
+  'settings.option.snowing.note': 'in tschiel grisch e naiv che croda enstagl dal sulegl; il manischar na sa mida betg',
   'settings.option.treeSeason.label': 'Stagiun da las plantas',
   'settings.option.treeSeason.note': 'la feglia da las plantas feglieusas en l’aspect dal gieu: automatic mussa plantas senza feglia cun «{xmas}» activà, uschiglio plantas da stad; las coniferas restan verdas ed il manischar na sa mida betg',
   'settings.option.treeSeason.choice.auto': 'Automatic',

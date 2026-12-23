@@ -155,7 +155,7 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
   return { a, b };
 }
 
-/** Colours (linear) of the surfaces and the sky the water reflects. */
+/** Colours (linear) of the surfaces. The sky the water reflects comes from the light look (lighting.ts). */
 const PALETTE = {
   grass: [0.092, 0.11, 0.048],
   grassDry: [0.134, 0.144, 0.064],
@@ -171,9 +171,6 @@ const PALETTE = {
   wetland: [0.07, 0.085, 0.03],
   gravel: [0.27, 0.245, 0.2],
   asphalt: [0.225, 0.218, 0.205],
-  sky: [0.11, 0.27, 0.62],
-  skyLow: [0.58, 0.7, 0.8],
-  sunlight: [1.0, 0.9, 0.74],
 } as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
@@ -353,7 +350,7 @@ vec3 vtGroundColour() {
   vec3 wr = reflect(-v, wn);
   float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
   float sunny = max(dot(wr, vtSunDir), 0.0);
-  vtWaterLight = water * (mix(${vec3(PALETTE.skyLow)}, ${vec3(PALETTE.sky)}, sqrt(clamp(wr.y, 0.0, 1.0))) * fres + ${vec3(PALETTE.sunlight)} * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
+  vtWaterLight = water * (mix(vtWaterLow, vtWaterHigh, sqrt(clamp(wr.y, 0.0, 1.0))) * fres + vtWaterSun * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
   return col;
 }`;
 
