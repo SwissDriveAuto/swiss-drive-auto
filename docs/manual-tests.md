@@ -109,7 +109,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M3 | Search for a street, a station and a village that you know. Type only a part of the name. | The place that you mean is near the top. The point is at the right place. |
 | M4 | Make a route by car between two places that you know. | It is a way that a driver would take. The time is believable. |
 | M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
-| M6 | On the route, look at the line on the road. | It lies on the road. It does not float or hide in the ground. |
+| M6 | On the route, look at the line on the road, also on a motorway, its ramps and a street with separated carriageways. | It lies in the middle of your carriageway. It does not float or hide in the ground. |
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
@@ -230,6 +230,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
 | J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
+| J14 | Find a wide bridge that goes on in a narrower road. Drive over its end in both directions, close to the guardrail. | The bridge gets narrower evenly, and the guardrail follows its edge. No wheel falls, and nothing stops you. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
@@ -242,6 +243,9 @@ You need a map block that was built with `--survey`: [Cadastral survey](../tools
 | K1 | Drive streets that you know in a village. | Narrow and wide places are as in reality. The width changes softly. |
 | K2 | Look at a town from 50 m above. | Pavements, islands and squares have their real shape. |
 | K3 | Walk through the same town. | Pavements and yards join the road well. No car is parked on an island. |
+| K4 | Drive a road with walls on a slope, by day and at night. | The walls look like stone or concrete. Their tops run evenly, they stand in the ground, and none is on the road. |
+| K5 | Drive into a wall in a bend, slowly and at 100 km/h. Then do it with the motorbike. | You slide along the wall and lose speed. You do not stop dead, and you do not go through. |
+| K6 | Drive a saved race on a road with walls. | The walls help or disturb as on a real road. No wall blocks the way. |
 
 ## O: Streets with OpenStreetMap data
 
@@ -259,6 +263,7 @@ You need a map block that was built with `--osm`: [Street objects from OpenStree
 | O8 | Drive a motorway junction with exits of one and of two lanes. | Each exit has its real number of lanes. |
 | O9 | Drive where a road gets one lane more or less. | It gets wider or narrower evenly. The lines follow. |
 | O10 | Drive a main road with two lanes in one direction and one in the other. | The solid line lies between the two directions. |
+| O11 | Drive through a junction or a roundabout that was rebuilt in the last three years, on all of its roads. | The roads are the new ones. Old and new roads meet without a step or a gap, and no piece of the old junction is left. |
 
 ## T: Trains
 

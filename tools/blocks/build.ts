@@ -58,7 +58,7 @@ export function filesRect(b: Block): Rect {
 }
 
 /** The world build options of one block. `layers`: only these, in a block that is built already; its manifest keeps its sources. */
-export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; layers?: Layer[]; survey?: CutFile; osm?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
+export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; layers?: Layer[]; survey?: CutFile; walls?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
   return {
     files: o.files,
     origin: blockOrigin(o.block),
@@ -67,6 +67,7 @@ export function blockBuildOptions(o: { block: Block; cells: string[]; files: Swi
     out: path.join(o.mapDir, o.block.id),
     ...(o.layers ? { layers: o.layers, keepSources: true } : { layers: blockLayers(o.aerial) }),
     ...(o.survey ? { survey: o.survey } : {}),
+    ...(o.walls ? { walls: true } : {}),
     ...(o.osm ? { osm: true } : {}),
     ...(o.jobs !== undefined ? { jobs: o.jobs } : {}),
     ...(o.dryRun ? { dryRun: true } : {}),
@@ -127,12 +128,12 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
     const built = await readPackage(dir);
     if (!o.layers && !o.survey && built?.survey) o.log(`block ${s.block.id}: it was built with --survey; this build gives its roads the width of their class again, and its towns the pavements of the rule`);
     const cut = surveyCutOf(entries, s.block.id);
-    if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class, and its towns the pavements of the rule`);
+    if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class, its towns the pavements of the rule, and only the large walls of swissTLM3D`);
     const replaced = cut?.cut ? replacedExtracts(entries, cut.cut) : [];
     if (replaced.length) o.log(`block ${s.block.id}: its cut was made from another survey file of ${replaced.join(', ')} than the one on disk; to use that one, cut again (npm run blocks -- survey-cut), also the blocks beside it`);
     const survey = cut?.cut ? { file: path.join(o.swisstopoDir, cut.path), cut: cut.cut } : undefined;
     if (o.layers && built) for (const line of layerWarnings(o.layers, built, { survey: !!survey, osm: !!o.osm })) o.log(`block ${s.block.id}: warning: ${line}`);
-    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.layers ? { layers: o.layers } : {}), ...(survey ? { survey } : {}), ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
+    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.layers ? { layers: o.layers } : {}), ...(survey ? { survey } : {}), ...(o.survey || o.layers?.includes('walls') ? { walls: true } : {}), ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) {
       for (const line of previewLines(res.preview ?? {})) o.log(line);
       continue;

@@ -174,7 +174,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Daug',
   'settings.option.parkedCars.choice.few': 'Mažai',
   'settings.option.parkedCars.choice.none': 'Nėra',
-  'settings.option.guardrails.label': 'Apsauginiai atitvarai: tiltai išlaiko transporto priemonę kelyje',
+  'settings.option.guardrails.label': 'Apsauginiai atitvarai ir sienos: jie išlaiko transporto priemonę kelyje',
   'settings.option.guardrails.note': 'laisvas važiavimas; išjungta: transporto priemonė važiuoja kiaurai; lenktynėse jie visada laiko',
   'settings.option.roadHumps.label': 'Žiedinės sankryžos ir greičio kalneliai: medžiai ir kauburiai trukdo kelyje',
   'settings.option.roadHumps.note': 'laisvas važiavimas; išjungta: transporto priemonė važiuoja tiesiai per juos lygiu paviršiumi; lenktynėse lemia „Realistinės lenktynės“',

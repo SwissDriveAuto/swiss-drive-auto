@@ -12,11 +12,12 @@ import { pad, pointsBox, rectsOverlap, type Rect } from '../lib/geometry.ts';
 import type { RoadWidth } from '../survey/format.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
-import { changedLine, closedRings, endKeys, joinChanges, moveRing, ringBox, type LineChange, type Piece, type RingLine } from './road-rings.ts';
+import { editedRows, editsInUse, lineId, type RoadEdits } from './newer-roads.ts';
+import { changedLine, closedRings, joinChanges, moveRing, ringBox, type LineChange, type Piece, type RingLine } from './road-rings.ts';
 import { SHIFT_REACH } from './road-shift.ts';
 import { centreStreets } from './street-shift.ts';
 import { classifyNavRoad, type NavRoadAttributes } from './world/nav-class.ts';
-import { classifyRoad, isImported, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
+import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, sourceOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
 
 /** Raise it when the lines of roundabouts come out differently: it is part of the keys of the jobs that read roads (world/build.ts). */
 export const RINGS_VERSION = 4;
@@ -26,9 +27,10 @@ type Widths = ReadonlyMap<string, RoadWidth>;
 
 /** The rings are looked up in squares of this size, m. */
 const CELL = 500;
+const NOWHERE: Rect = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
 
-/** A line by its id and its ends: a package joined at the border has several pieces of one line, each with the id of the line. */
-const lineId = (uuid: string, points: Polyline3): string => [uuid, ...endKeys(points)].join(' ');
+/** The rows of the road table, with the newer roads of OpenStreetMap that the build uses. */
+const tableRows = (gpkg: string, columns: readonly string[], rect: Rect, edits: RoadEdits | undefined, optional = false): Row[] => editedRows(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional }), edits, columns, rect);
 
 function ringLineOf(row: Row, widths?: Widths): RingLine | undefined {
   if (typeof row.uuid !== 'string' || !(row.geom instanceof Uint8Array)) return undefined;
@@ -63,6 +65,7 @@ const zoneOf = (ring: readonly Piece[]): Rect => {
 class MovedRings {
   private readonly gpkg: string;
   private readonly widths: Widths | undefined;
+  private readonly edits: RoadEdits | undefined;
   /** The columns that say what a road is, as far as the table has them. */
   private readonly columns: readonly string[];
   /** The closed rings by the squares that hold a line that moves with them; one goes when its changes are known. */
@@ -73,8 +76,9 @@ class MovedRings {
   private readonly places = new Map<string, { box: Rect; from: Rect }>();
   private readonly placesAt = new Map<string, Set<string>>();
 
-  constructor(gpkg: string, widths?: Widths) {
+  constructor(gpkg: string, widths?: Widths, edits?: RoadEdits) {
     this.gpkg = gpkg;
+    this.edits = edits;
     this.widths = widths;
     const db = new DatabaseSync(gpkg, { readOnly: true });
     try {
@@ -82,8 +86,8 @@ class MovedRings {
       if (!this.columns.length) return;
       // (the whole table, some seconds for the country: the index does not know the roundabouts, and asking it square by square takes longer)
       const rows = db.prepare(`SELECT ${this.columns.join(', ')}, geom FROM ${ROADS_TABLE} WHERE kreisel = 'Wahr'`).all() as Row[];
-      // (the ring of an import is the middle of the road already)
-      const lines = rows.flatMap((row) => (isImported(row.uuid) ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
+      // (the ring of a road of OpenStreetMap is the middle of the road already)
+      const lines = editedRows(rows, edits && { ...edits, roads: [] }, this.columns, NOWHERE).flatMap((row) => (sourceOf(row.uuid).osm ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
       for (const ring of closedRings(lines)) for (const k of squares(zoneOf(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
     } finally {
       db.close();
@@ -96,7 +100,7 @@ class MovedRings {
       for (const ring of this.rings.get(k) ?? []) {
         const box = ringBox(ring);
         for (const q of squares(zoneOf(ring))) this.rings.get(q)!.delete(ring);
-        const around = featuresInRect(this.gpkg, ROADS_TABLE, this.columns, box);
+        const around = tableRows(this.gpkg, this.columns, box, this.edits);
         const rings = new Set<string>();
         const lines: RingLine[] = [];
         for (const row of around) {
@@ -136,7 +140,7 @@ class MovedRings {
 
   /** The rows whose lines, as the build uses them, may meet a rectangle. */
   read(columns: readonly string[], rect: Rect, optional: boolean, graph: boolean): Row[] {
-    const rows = featuresInRect(this.gpkg, ROADS_TABLE, columns, rect, 'geom', { optional });
+    const rows = tableRows(this.gpkg, columns, rect, this.edits, optional);
     if (!this.rings.size) return rows;
     const out = this.apply(rows, graph);
     // the lines beside the rectangle that move into it
@@ -151,21 +155,22 @@ class MovedRings {
     const more = [...near]
       .filter((id) => rectsOverlap(this.places.get(id)!.box, rect))
       .sort()
-      .flatMap((id) => featuresInRect(this.gpkg, ROADS_TABLE, columns, this.places.get(id)!.from, 'geom', { optional }).filter((r) => idOf(r) === id));
+      .flatMap((id) => tableRows(this.gpkg, columns, this.places.get(id)!.from, this.edits, optional).filter((r) => idOf(r) === id));
     return [...out, ...this.apply(more, graph).filter((r) => rectsOverlap(pointsBox(parseGpkgLines(r.geom as Uint8Array)[0]!), rect))];
   }
 }
 
-/** By the file, and the widths. */
-const cache = new Map<string, { widths: Widths | undefined; rings: MovedRings }[]>();
+/** By the file, the widths and the newer roads. */
+const cache = new Map<string, { widths: Widths | undefined; edits: RoadEdits | undefined; rings: MovedRings }[]>();
 
 function ringsOf(gpkg: string, widths?: Widths): MovedRings {
   // (a file can be written again under the same name, by a test)
   const { size, mtimeMs, ino } = statSync(gpkg);
   const key = `${gpkg}:${size}:${mtimeMs}:${ino}`;
   const list = cache.get(key) ?? cache.set(key, []).get(key)!;
-  let known = list.find((x) => x.widths === widths);
-  if (!known) list.push((known = { widths, rings: new MovedRings(gpkg, widths) }));
+  const edits = editsInUse(gpkg);
+  let known = list.find((x) => x.widths === widths && x.edits === edits);
+  if (!known) list.push((known = { widths, edits, rings: new MovedRings(gpkg, widths, edits) }));
   return known.rings;
 }
 
@@ -194,7 +199,7 @@ export function centredRows(read: (r: Rect) => readonly Row[], rect: Rect, opts:
   const linesOf = (rows: readonly Row[]) => rows.flatMap((row) => (row.geom instanceof Uint8Array ? [{ row, lines: parseGpkgLines(row.geom) }] : []));
   const drawnAs = (row: Row) => {
     const c = classifyRoad(row as unknown as RoadAttributes, { ...opts, tunnels: true });
-    return typeof c === 'string' ? undefined : { ...c, ...(isImported(row.uuid) ? { open: true } : {}) };
+    return typeof c === 'string' ? undefined : { ...c, ...sourceOf(row.uuid) };
   };
   const rows = linesOf(read(rect));
   if (!rows.some(({ row }) => drawnAs(row)?.leftEdge)) return rows;

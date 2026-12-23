@@ -174,7 +174,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Много',
   'settings.option.parkedCars.choice.few': 'Мало',
   'settings.option.parkedCars.choice.none': 'Нет',
-  'settings.option.guardrails.label': 'Ограждения: мосты удерживают транспорт на дороге',
+  'settings.option.guardrails.label': 'Ограждения и стены: они удерживают транспорт на дороге',
   'settings.option.guardrails.note': 'свободная езда; выключено: транспорт проезжает сквозь них; в гонках они держат всегда',
   'settings.option.roadHumps.label': 'Круговые перекрёстки и лежачие полицейские: деревья и насыпи стоят на пути',
   'settings.option.roadHumps.note': 'свободная езда; выключено: транспорт едет прямо по ровной земле; в гонках решает «Реалистичные гонки»',

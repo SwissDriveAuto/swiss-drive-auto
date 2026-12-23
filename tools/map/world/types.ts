@@ -183,6 +183,8 @@ export interface WorldManifest {
   tunnels?: WorldTunnels;
   /** The railway tracks as paths (layer `rails`, rails-format.ts). Absent in packages built before, and without a railway. */
   rails?: RailsManifest;
+  /** The walls beside the roads, one file per road tile (layer `walls`, walls-format.ts); the count is metres of wall. Only in packages built with them. */
+  walls?: WorldLayer;
   /** Which build of the layers that can change a race this is (race-build.ts): one entry, in a world of joined blocks one for each block. Absent in packages built before, and while a build runs. */
   raceBuild?: RaceBuild[];
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
@@ -210,7 +212,7 @@ export interface WorldTunnels {
  * The groups of layers that can change how a race drives, each with an id of its own (race-build.ts). A group is what
  * counts in the same races, whatever the race classes are called: viewer/src/race-build.ts says in which.
  */
-export type RaceGroup = 'roads' | 'tunnels' | 'terrain' | 'buildings' | 'ground' | 'objects';
+export type RaceGroup = 'roads' | 'tunnels' | 'terrain' | 'buildings' | 'ground' | 'objects' | 'walls';
 
 /** The race build of a package or block: ids that change when what is in the files of a group changes. */
 export interface RaceBuild {

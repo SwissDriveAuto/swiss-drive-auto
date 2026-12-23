@@ -26,6 +26,7 @@ export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>>
   tunnels: () => true,
   terrain: () => true,
   buildings: () => true,
+  walls: () => true,
   ground: (c) => c.trees || !!c.realistic,
   objects: (c) => !!c.realistic,
 };

@@ -52,7 +52,8 @@ import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { groundOnLevel, levelByRoute, roadLevel, type Leg, type RoadLevel } from './gate-level.ts';
-import { findRoute, pointAlong, type NavGraph } from './route.ts';
+import { DrawnRoute, roadUnder } from './road-middle.ts';
+import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
@@ -1340,6 +1341,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       credits: mapCredits(v.manifest, options.source?.credits, features),
       extent: v.extent,
       scene,
+      roads: worldPkg?.network,
       player: () => {
         const d = driving?.active ? driving.vehicle : undefined;
         const p = d?.position ?? walker!.position;
@@ -1736,10 +1738,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       placeObstacles: (x, z) => worldPkg?.placeObstacles(x, z),
       route(a, b) {
         const g = nav?.roads;
-        const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
-        const to = g?.nearest(b.x, b.z, 'car', 300);
+        const from = g && roadUnder(g, a.x, a.z, a.yaw);
+        const to = g && roadUnder(g, b.x, b.z);
         const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
-        return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number], pts: route.pts };
+        if (!g || !route) return undefined;
+        const drawn = new DrawnRoute(g, route, worldPkg?.network);
+        return { length: route.length, at: (s) => drawn.point(s).slice(0, 2) as [number, number], pts: route.pts };
       },
       onRun(e) {
         // the race's physics; the trunks stop the vehicle while the trees stand (the run's class)
@@ -1798,6 +1802,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roadEditor,
       races: r,
       roads: () => nav?.roads,
+      linesAt: async (x, z) => (await worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
       setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
       startRace: (id) => void startRace(id),
@@ -2189,6 +2194,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       {
         roads: dr.roads,
         terrainHeightAt: scenery.terrainHeightAt,
+        ...(dr.barriers ? { barriers: dr.barriers } : {}),
         ...(dr.collarRoofAt ? { collarRoofAt: dr.collarRoofAt } : {}),
         // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
         // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh

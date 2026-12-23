@@ -173,7 +173,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Multe',
   'settings.option.parkedCars.choice.few': 'Puține',
   'settings.option.parkedCars.choice.none': 'Niciuna',
-  'settings.option.guardrails.label': 'Parapete: podurile țin vehiculul pe drum',
+  'settings.option.guardrails.label': 'Parapete și ziduri: țin vehiculul pe drum',
   'settings.option.guardrails.note': 'condus liber; dezactivate: vehiculul trece prin ele; în curse țin mereu',
   'settings.option.roadHumps.label': 'Sensuri giratorii și denivelări: copacii și movilele stau în cale',
   'settings.option.roadHumps.note': 'condus liber; dezactivat: vehiculul trece drept peste ele, pe teren plan; în curse decide „Curse realiste”',

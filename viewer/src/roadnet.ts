@@ -10,7 +10,7 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
-import { exposed, railPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
+import { exposed, railPush, sweptPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -33,6 +33,8 @@ export interface Segment {
   half: number;
   /** Half the width of its class, m, where the drawn width was measured: what kind of street it is. */
   classHalf?: number;
+  /** The class of its line (`RoadCentreline.kind`). */
+  kind?: string;
   surface: RoadSurface;
   carried: boolean;
   line: number;
@@ -97,12 +99,38 @@ function mitre(n0: [number, number], n1: [number, number]): [number, number] {
 /** Lines continuing each other within this turn are joined with a mitre (as in the package). */
 const JOIN_TURN = Math.PI / 3;
 
-/** A line's driving surface (absent in older packages): drawn half width with the shoulder, and the profile knots. */
+/** A line's driving surface (absent in older packages): drawn half width with the shoulder, the profile knots, and where it is wider or narrower than that. */
 interface LineSurface {
   ext: number;
+  taper?: Taper;
   s: Float64Array;
   h: Float64Array;
   b: Float64Array;
+}
+
+/** By how much further each side of a line reaches than its half width, `by` at the distances `s` along it (types.ts, `taper`), and the most of it. */
+interface Taper {
+  s: Float64Array;
+  by: Float64Array;
+  most: number;
+}
+
+const taperOf = (l: RoadCentreline): Taper | undefined => {
+  const t = l.taper;
+  if (!Array.isArray(t) || t.length < 4) return undefined;
+  const by = Float64Array.from({ length: t.length >> 1 }, (_, i) => t[i * 2 + 1]!);
+  return { s: Float64Array.from(by, (_, i) => t[i * 2]!), by, most: Math.max(0, ...by) };
+};
+
+/** How much further each side of the road reaches at distance s along a line, m (linear between knots, held beyond the ends). */
+function taperAt(p: LineSurface | undefined, s: number): number {
+  const t = p?.taper;
+  if (!t) return 0;
+  let i = 1;
+  while (i < t.s.length - 1 && t.s[i]! < s) i++;
+  const d = t.s[i]! - t.s[i - 1]!;
+  const k = d > 0 ? Math.max(0, Math.min(1, (s - t.s[i - 1]!) / d)) : 1;
+  return t.by[i - 1]! + (t.by[i]! - t.by[i - 1]!) * k;
 }
 
 /** Beyond the drawn road the ground blends from the road's surface into the terrain over this distance, m. */
@@ -188,6 +216,8 @@ export class RoadNetwork {
   private readonly tiles = new Map<string, TileParts>();
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
+  /** Counts the files added and removed: who keeps what the network said looks again when it changed. */
+  changes = 0;
   private profiled = 0;
   /** Segments of low tunnels with a flat roof. */
   private boxes = 0;
@@ -227,6 +257,7 @@ export class RoadNetwork {
   /** Adds the lines and junction patches of one road file under `id` (replacing what was there under that id). */
   addTile(id: string, file: { lines: readonly RoadCentreline[]; junctions?: readonly RoadJunction[] }): void {
     if (this.tiles.has(id)) this.removeTile(id);
+    this.changes++;
     const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
     const parts: TileParts = { bounds, bridges: [], segments: [], lines: [], junctions: [], passages: [] };
     this.tiles.set(id, parts);
@@ -264,12 +295,14 @@ export class RoadNetwork {
       const p = l.points;
       const prof = Array.isArray(l.profile) && l.profile.length >= 6 ? l.profile : undefined;
       const ext = l.width / 2 + (l.shoulder ?? 0);
+      const taper = taperOf(l);
       const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof, l.tunnel.walkway), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
       const line = this.slot(
         this.surfaces,
         this.free.lines,
         prof && {
           ext,
+          ...(taper ? { taper } : {}),
           s: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3]!),
           h: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3 + 1]!),
           b: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3 + 2]!),
@@ -299,6 +332,7 @@ export class RoadNetwork {
           bz: p[i + 2]!,
           half: l.width / 2,
           ...(l.classWidth !== undefined ? { classHalf: l.classWidth / 2 } : {}),
+          kind: l.kind,
           surface: l.surface,
           carried: l.carried,
           line,
@@ -317,7 +351,7 @@ export class RoadNetwork {
         }
         if (q === 0 && l.caps) s.capA = l.caps[0];
         if (q === n - 2 && l.caps) s.capB = l.caps[1];
-        const pad = this.padOf(s, prof ? ext : undefined);
+        const pad = this.padOf(s);
         bounds.minX = Math.min(bounds.minX, s.ax - pad, s.bx - pad);
         bounds.maxX = Math.max(bounds.maxX, s.ax + pad, s.bx + pad);
         bounds.minZ = Math.min(bounds.minZ, s.az - pad, s.bz - pad);
@@ -378,6 +412,7 @@ export class RoadNetwork {
   removeTile(id: string): void {
     const parts = this.tiles.get(id);
     if (!parts) return;
+    this.changes++;
     this.tiles.delete(id);
     this.invalidateBridges(parts.bounds);
     for (const { segment, cells } of parts.passages)
@@ -389,7 +424,7 @@ export class RoadNetwork {
     const c = this.cell;
     for (const i of parts.segments) {
       const s = this.segments[i]!;
-      const pad = this.padOf(s, this.surfaces[s.line]?.ext);
+      const pad = this.padOf(s);
       this.forCells(s, pad, (k) => {
         const list = this.grid.get(k);
         if (!list) return;
@@ -433,7 +468,9 @@ export class RoadNetwork {
   }
 
   /** How far around a segment its grid cells reach: the blend beside the drawn road, or a tunnel's walls and their band. */
-  private padOf(s: Segment, ext: number | undefined): number {
+  private padOf(s: Segment): number {
+    const surf = this.surfaces[s.line];
+    const ext = surf && surf.ext + (surf.taper?.most ?? 0);
     const road = ext !== undefined ? ext + ROAD_BLEND : s.half;
     if (s.carried && !s.tunnel) return Math.max(road, (ext ?? s.half) * 2 + 1);
     return s.tunnel ? Math.max(road, s.tunnel.section.halfWidth + WALL_BAND) : road;
@@ -557,7 +594,8 @@ export class RoadNetwork {
     let best: RoadSurface | undefined;
     this.forEachNear(x, z, 0, (s) => {
       if (best && RANK[s.surface] <= RANK[best]) return;
-      if (RoadNetwork.project(s, x, z).distance <= s.half) best = s.surface;
+      const { t, distance } = RoadNetwork.project(s, x, z);
+      if (distance <= s.half + this.widerAt(s, t)) best = s.surface;
     });
     return best ?? 'off';
   }
@@ -700,15 +738,16 @@ export class RoadNetwork {
       const { t, u, d } = at;
       // a deck ends at its abutments (the road beyond carries on at its own grade)
       if (s.carried && at.past) return;
-      if (d > surf.ext + (s.carried ? 0 : ROAD_BLEND)) return;
+      const ext = surf.ext + this.widerAt(s, t);
+      if (d > ext + (s.carried ? 0 : ROAD_BLEND)) return;
       const k = profileAt(surf, s.s0 + t * s.length);
-      const y = k.h + k.b * Math.max(-surf.ext, Math.min(surf.ext, u));
+      const y = k.h + k.b * Math.max(-ext, Math.min(ext, u));
       if (s.carried) {
         if (y <= nearY + reach && (deck === undefined || y > deck)) deck = y;
         return;
       }
       if ((patch !== undefined && best?.near) || overhead(y)) return;
-      const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
+      const w = d <= ext ? 1 : 1 - (d - ext) / ROAD_BLEND;
       // where roads overlap the car is on the one drawn on top (paved over unpaved, then the wider), else the nearest
       const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
       // where one road crosses over another, the one at the wheels goes first (next to the mouth of a low underpass)
@@ -870,9 +909,14 @@ export class RoadNetwork {
     return undefined;
   }
 
-  /** Half the width of the road as drawn, with its shoulder, m: a bridge's rails stand there. */
-  drawnHalf(s: Segment): number {
-    return this.surfaces[s.line]?.ext ?? s.half;
+  /** Half the width of the road as drawn at distance `t` (0…1) along segment `s`, with its shoulder, m: a bridge's rails stand there. */
+  drawnHalf(s: Segment, t: number): number {
+    return (this.surfaces[s.line]?.ext ?? s.half) + this.widerAt(s, t);
+  }
+
+  /** How much further each side of the road reaches at distance `t` (0…1) along segment `s` than its half width, m (below 0: less far). */
+  private widerAt(s: Segment, t: number): number {
+    return taperAt(this.surfaces[s.line], s.s0 + t * s.length);
   }
 
   /** The road height at distance `t` (0…1) along segment `s`'s centreline: its profile, or the stored points. */
@@ -901,10 +945,9 @@ export class RoadNetwork {
     const bridge: Bridge = { slabs: [], rails: [] };
     for (const s of tile.bridges) {
       const profile = this.surfaces[s.line];
-      const ext = profile?.ext ?? s.half;
       const normal = leftOf(s.bx - s.ax, s.bz - s.az);
-      const start = s.first ? this.narrowing(s, true, ext) : 0;
-      const end = s.last ? this.narrowing(s, false, ext) : 0;
+      const start = s.first ? this.narrowing(s, true) : 0;
+      const end = s.last ? this.narrowing(s, false) : 0;
       const taper = Math.min(5, s.length / 2);
       const section = (t: number) => {
         const [nx, nz] = t === 0 ? s.ma : t === 1 ? s.mb : normal;
@@ -912,6 +955,7 @@ export class RoadNetwork {
         const z = s.az + t * (s.bz - s.az);
         const { h, b } = profile ? profileAt(profile, s.s0 + t * s.length) : { h: this.heightOn(s, t), b: 0 };
         // Ease into a narrower continuation on the wider deck, leaving the slab intact.
+        const ext = this.drawnHalf(s, t);
         const inset = start * Math.max(0, 1 - t * s.length / taper) + end * Math.max(0, 1 - (1 - t) * s.length / taper);
         const point = (side: number) => ({
           x: x + side * nx * ext, y: h + side * b * ext, z: z + side * nz * ext,
@@ -936,11 +980,11 @@ export class RoadNetwork {
         }
         prev = next;
       };
-      // As in road-mesh.ts, split at profile knots as well as polyline vertices.
+      // As in road-mesh.ts, split at the knots of the profile and the taper as well as polyline vertices.
       const cuts: number[] = [];
       if (start) cuts.push(taper);
       if (end) cuts.push(s.length - taper);
-      if (profile) for (const k of profile.s) {
+      if (profile) for (const k of [...profile.s, ...(profile.taper?.s ?? [])]) {
         const d = k - s.s0;
         if (d > 0.02 && d < s.length - 0.02) cuts.push(d);
       }
@@ -954,7 +998,7 @@ export class RoadNetwork {
   }
 
   /** Only taper a simple two-way join, never across a fork or a crossing. */
-  private narrowing(s: Segment, start: boolean, ext: number): number {
+  private narrowing(s: Segment, start: boolean): number {
     const x = start ? s.ax : s.bx;
     const z = start ? s.az : s.bz;
     const y = start ? s.ay : s.by;
@@ -969,7 +1013,7 @@ export class RoadNetwork {
       if (!this.bridgeOwners.has(other)) return;
       const dot = (s.bx - s.ax) * (other.bx - other.ax) + (s.bz - s.az) * (other.bz - other.az);
       if ((start === atA ? -dot : dot) > 0.85 * s.length * other.length)
-        inset = Math.max(0, ext - (this.surfaces[other.line]?.ext ?? other.half));
+        inset = Math.max(0, this.drawnHalf(s, start ? 0 : 1) - this.drawnHalf(other, atA ? 0 : 1));
     });
     return count === 1 ? inset : 0;
   }
@@ -981,7 +1025,7 @@ export class RoadNetwork {
     this.forEachNear(p.x, p.z, 0, (s) => {
       if (blocked || s.line === self.line) return;
       const at = RoadNetwork.station(s, p.x, p.z);
-      if (!at || at.past || at.d > (this.surfaces[s.line]?.ext ?? s.half) + 0.3) return;
+      if (!at || at.past || at.d > this.drawnHalf(s, at.t) + 0.3) return;
       if (Math.abs(this.heightOn(s, at.t) - p.y) < 1.5) blocked = true;
     });
     return blocked;
@@ -990,25 +1034,8 @@ export class RoadNetwork {
   /** The guardrails of bridges stop the vehicle (obstacles.ts `bridgeRails`); they are drawn either way. */
   railsSolid = true;
 
-  /** A boost can start after the vehicle chose this frame's subdivisions. Sweep
-   * the body circle at intervals shorter than its radius even in that first frame. */
   railPush(x: number, y: number, z: number, radius: number, dx = 0, dz = 0) {
-    if (!this.railsSolid || !(radius > 0)) return;
-    const step = radius * 0.8;
-    if (dx * dx + dz * dz <= step * step) return this.railAt(x, y, z, radius);
-    const samples = Math.ceil(Math.hypot(dx, dz) / step);
-    for (let j = samples - 1; j >= 0; j--) {
-      const rx = dx * j / samples;
-      const rz = dz * j / samples;
-      const push = this.railAt(x - rx, y, z - rz, radius);
-      if (!push) continue;
-      // Keep the remaining travel along the rail, cancel only motion into it.
-      const dot = rx * push.x + rz * push.z;
-      if (dot >= 0) return push;
-      const scale = 1 - dot / (push.x * push.x + push.z * push.z);
-      return { x: push.x * scale, z: push.z * scale };
-    }
-    return;
+    return this.railsSolid ? sweptPush((px, pz) => this.railAt(px, y, pz, radius), x, z, radius, dx, dz) : undefined;
   }
 
   private railAt(x: number, y: number, z: number, radius: number) {
@@ -1034,7 +1061,7 @@ export class RoadNetwork {
     this.forEachNear(x, z, 0, (s) => {
       if (!s.carried) return;
       const h = RoadNetwork.project(s, x, z);
-      if (h.distance > s.half) return;
+      if (h.distance > s.half + this.widerAt(s, h.t)) return;
       const y = this.heightOn(s, h.t);
       if (y <= nearY + reach && (best === undefined || y > best)) best = y;
     });

@@ -169,7 +169,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Muchos',
   'settings.option.parkedCars.choice.few': 'Pocos',
   'settings.option.parkedCars.choice.none': 'Ninguno',
-  'settings.option.guardrails.label': 'Guardarraíles: los puentes mantienen el vehículo en la carretera',
+  'settings.option.guardrails.label': 'Guardarraíles y muros: mantienen el vehículo en la carretera',
   'settings.option.guardrails.note': 'conducción libre; desactivados: el vehículo los atraviesa; en las carreras siempre aguantan',
   'settings.option.roadHumps.label': 'Rotondas y badenes: árboles y montículos estorban el paso',
   'settings.option.roadHumps.note': 'conducción libre; desactivado: el vehículo pasa recto por encima, sobre suelo llano; en las carreras decide «Carreras realistas»',

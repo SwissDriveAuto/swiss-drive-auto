@@ -62,7 +62,8 @@ async function lastRequest(file: string): Promise<{ day?: string; md5?: string }
 /** Downloads the cantons one after the other; returns the codes that could not be downloaded. */
 export async function downloadSurvey(o: SurveyDownloadOptions): Promise<string[]> {
   const { log, swisstopoDir } = o;
-  const fetchFn = o.fetch ?? fetch;
+  // the platform has each file in German, French and Italian, and without a wish it gives any of them
+  const fetchFn: FetchFn = (url, init) => (o.fetch ?? fetch)(url, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'Accept-Language': 'de' } });
   const root = o.root ?? SURVEY_ROOT;
   const { services } = await fetchJson<{ services: Service[] }>(fetchFn, `${root}/info/services.json?base_topics=av&language=en`, o.retry);
   const failed: string[] = [];

@@ -45,6 +45,28 @@ test.describe('driving', () => {
     await game.until('the car stands on the street', (vt) => Math.abs(-vt.driving.z - 20) < 5);
   });
 
+  test('a wall beside the road holds the car, which slides along it, and somebody on foot', async ({ game }) => {
+    // the wall is 6 m west of the middle of the road, from y = -520 to -440
+    await game.open({ x: 698, y: -510 });
+    await game.drive({ x: 698, y: -510, heading: -20 });
+    await game.page.keyboard.down('KeyW');
+    await game.until('the car touches the wall', (vt) => vt.driving.hit);
+    const at = await game.vt((vt) => -vt.driving.z);
+    await game.until('the car slides along the wall', `(vt) => -vt.driving.z > ${at} + 15`);
+    await game.page.keyboard.up('KeyW');
+    expect(await game.vt((vt) => vt.driving.x), 'on the side of the road').toBeGreaterThan(694.5);
+
+    await game.open({ x: 696, y: -480, heading: 270 });
+    await game.until('the walker is on the ground', (vt) => vt.walker.onGround);
+    await game.page.keyboard.down('KeyW');
+    await game.until('the walker is at the wall', (vt) => vt.walker.position.x < 694.6);
+    await game.vt(async () => {
+      for (let i = 0; i < 60; i++) await new Promise(requestAnimationFrame);
+    });
+    await game.page.keyboard.up('KeyW');
+    expect(await game.vt((vt) => vt.walker.position.x), 'not through the wall').toBeGreaterThan(694.2);
+  });
+
   test('a house stops the car', async ({ game }) => {
     await game.open({ x: 16, y: -10 });
     // straight north to the house at (10, 10) to (22, 20)

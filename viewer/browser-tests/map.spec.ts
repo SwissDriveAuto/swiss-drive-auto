@@ -121,6 +121,24 @@ test.describe('map', () => {
     expect(await destination(game), 'arrived').toBeFalsy();
   });
 
+  test('the line on the road runs in the middle of the carriageway', async ({ game }) => {
+    await game.open({ x: 200, y: 280 });
+    await game.drive({ x: 200, y: 293.5, heading: 90 });
+    await game.openMap(450, 300, 1);
+    await game.clickMap(500, 296);
+    await game.until('a route is found', (vt) => vt.nav.state.route);
+    await game.press('KeyM');
+    await game.until('the line is on the road', (vt) => vt.nav.ribbon.visible);
+    const middles = await game.vt((vt) => {
+      const p = vt.nav.ribbon.geometry.attributes.position.array;
+      const out: number[] = [];
+      for (let i = 0; i < p.length; i += 6) out.push(-(p[i + 2] + p[i + 5]) / 2);
+      return out;
+    });
+    expect(middles.length).toBeGreaterThan(50);
+    for (const y of middles) expect(Math.abs(y - 293.5), 'metres beside the middle').toBeLessThan(0.3);
+  });
+
   test('the teleport puts the car on the road and a walker beside a house', async ({ game }) => {
     await game.open({ x: 0, y: -60 });
     await game.openMap(16, 15, 0.5);
