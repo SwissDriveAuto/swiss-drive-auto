@@ -360,6 +360,8 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 
 For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
 
+For H16, give the person only the guide and a map. It takes about half an hour.
+
 | No. | Do | You must see |
 |---|---|---|
 | H1 | Walk through all rooms and doors. | The rooms have the right size. You do not get stuck. |
@@ -377,6 +379,7 @@ For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test
 | H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
 | H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
 | H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
+| H16 | Ask a person who is no programmer to follow [Build your own house](build-your-house.md), parts 1 and 2. Do not help. | The person walks through the sample house, also on the map. No step is missing or unclear. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 
