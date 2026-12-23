@@ -10,7 +10,7 @@ const clear = { parkedCars: 2, guardrails: false, night: false };
 
 test('by default every kind stands in a free drive', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
-  for (const k of kinds) assert.deepEqual(r[k], stands, k);
+  for (const k of kinds) assert.deepEqual(r[k], k === 'parkedCars' ? { ...stands, offCrossings: true } : stands, k);
 });
 
 test('the free drive follows its settings', () => {

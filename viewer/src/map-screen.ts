@@ -84,6 +84,8 @@ export interface MapOverlay {
   readonly topButton?: HTMLElement;
   /** The overlay's entries of the "Edit map" menu, asked for each time the map is drawn or the menu opens (without any there is no menu). */
   mapTools?(): readonly MapTool[];
+  /** Closes the panel of the overlay's tool, which gives its place to another overlay's (`stackOverlays`). */
+  close?(): void;
   /** Set by the map: ask for a redraw. */
   redraw?: () => void;
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void;
@@ -91,6 +93,8 @@ export interface MapOverlay {
   down?(x: number, z: number, e: PointerEvent, mpp: number): boolean;
   move?(x: number, z: number, e: PointerEvent): void;
   up?(x: number, z: number, e: PointerEvent, moved: boolean): void;
+  /** The mouse moves over (x, z) without a button: true to draw the map again (what a click would do there). */
+  hover?(x: number, z: number): boolean;
   /** A click (no drag) on the map that `down` did not take: true when used (instead of setting the destination). */
   click?(x: number, z: number, e: PointerEvent, mpp: number): boolean;
   /** A key while the map is open (not in a text field): true when used. */
@@ -116,7 +120,16 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
   return {
     panel,
     ...(topButton ? { topButton } : {}),
-    mapTools: () => list.flatMap((o) => o.mapTools?.() ?? []),
+    mapTools: () =>
+      list.flatMap((o) =>
+        (o.mapTools?.() ?? []).map((tool) => ({
+          ...tool,
+          open: () => {
+            for (const other of list) if (other !== o) other.close?.();
+            tool.open();
+          },
+        })),
+      ),
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
     },
@@ -135,6 +148,7 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
       pressed?.up?.(x, z, e, moved);
       pressed = undefined;
     },
+    hover: (x, z) => list.some((o) => o.hover?.(x, z)),
     click: (x, z, e, mpp) => list.some((o) => o.click?.(x, z, e, mpp)),
     key: (e) => list.some((o) => o.key?.(e)),
     keyInField: (e) => list.some((o) => o.keyInField?.(e)),
@@ -785,6 +799,10 @@ export class MapScreen {
     });
     cv.addEventListener('pointermove', (e) => {
       const d = this.drag;
+      if (!d && this.host.overlay?.hover) {
+        const w = at(e);
+        if (this.host.overlay.hover(w.x, w.z)) this.dirty = true;
+      }
       if (!d || d.id !== e.pointerId) return;
       if (d.overlay) {
         if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return;
