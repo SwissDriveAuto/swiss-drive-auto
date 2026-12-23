@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { OBJECT_KINDS } from '../../tools/map/world/objects-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { Graphics } from './lighting.ts';
 import { obstacleRules } from './obstacles.ts';
@@ -79,6 +80,14 @@ test('a failed objects file keeps neither the roads nor an arcade vehicle waitin
   assert.equal(asked, 2);
   assert.deepEqual(w.drivableAt(500, 500), { ok: true, failed: false });
   assert.equal(w.objectsKnownAt(500, 500), true);
+});
+
+test('a file with kinds that nothing draws yet loads without a warning', async (t) => {
+  const objects = OBJECT_KINDS.map((kind, i) => ({ kind, osm: `n${i}`, x: 480 + i, z: 495, heading: 1, ...(kind === 'bus-stop' ? { shelter: true } : {}) }));
+  const { w, frames, race, warnings } = world(t, async () => bytes({ ...OBJECTS, objects }));
+  race('realistic');
+  await frames();
+  assert.deepEqual([w.objectsKnownAt(500, 500), w.drivableAt(500, 500), warnings()], [true, { ok: true, failed: false }, []]);
 });
 
 test('a realistic race waits for a slow objects file, but not for ever', async (t) => {

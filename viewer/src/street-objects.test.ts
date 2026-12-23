@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
-import type { MapObject } from '../../tools/map/world/objects-format.ts';
+import { OBJECT_KINDS, type MapObject } from '../../tools/map/world/objects-format.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { furnish, LAMP_SPACING, lampsNear, StreetLife, ZEBRA, type StreetGround } from './street-life.ts';
 import { CROSSING_CLEAR, LAMP_CLEAR, LAMP_STRETCH, readStreetObjects, StreetObjects } from './street-objects.ts';
@@ -224,6 +224,17 @@ test('a file that cannot be read has no objects, and unknown kinds are kept but 
   assert.deepEqual(read, [light]);
   const roads = new RoadNetwork([street()]);
   assert.deepEqual(furnish(roads, 0, 0, 250, town, () => 10, mapped(...read)), furnish(roads, 0, 0, 250, town, () => 10));
+});
+
+test('traffic lights, benches, fountains and bus stops change nothing of what is drawn or guessed', () => {
+  const roads = new RoadNetwork([street()]);
+  const known = [lamp(20), crossing(60)];
+  const others = OBJECT_KINDS.filter((kind) => kind !== 'street-lamp' && kind !== 'crossing').flatMap((kind) => [-60, 21, 61, 120].map((x): MapObject => ({ kind, osm: 'n1', x, z: -4, heading: 1, ...(kind === 'bus-stop' ? { shelter: true, bench: true } : {}) })));
+  assert.equal(others.length, 16);
+  for (const list of [[], known]) {
+    assert.deepEqual(furnish(roads, 0, 0, 250, town, () => 10, mapped(...list, ...others)), furnish(roads, 0, 0, 250, town, () => 10, mapped(...list)));
+    assert.deepEqual(lamps(roads, mapped(...list, ...others)), lamps(roads, mapped(...list)));
+  }
 });
 
 test('a crossing, mapped or guessed, is yellow where its middle lies in Switzerland, else white, and nothing else changes', () => {
