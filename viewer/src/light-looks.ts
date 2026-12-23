@@ -1,9 +1,13 @@
 /**
- * The light looks: one set of values per weather (and later per time of day)
- * for the sky, the sun, the fill light, the haze, the clouds and what mirrors
- * them. Data only; `lighting.ts` shows a look and can change it at any time.
- * A new look is a new entry of `LIGHT_LOOKS`: no shader holds a colour of the
- * sky or the sun of its own.
+ * The light looks: one set of values per weather for the sky, the sun, the
+ * fill light, the haze, the clouds and what mirrors them. Data only;
+ * `lighting.ts` shows a look and can change it at any time. A new weather is a
+ * new entry of `LIGHT_LOOKS`: no shader holds a colour of the sky or the sun
+ * of its own.
+ *
+ * The night is not a weather but a step over any of them (`nightOf`): the
+ * same sky, clouds, haze and flakes in the light of the moon, by one small set
+ * of factors (`NIGHT`). So a weather has its night without values of its own.
  *
  * Colours written as hexadecimal numbers are sRGB display values, those
  * written as three numbers are linear light unless noted.
@@ -31,6 +35,9 @@ interface Atmosphere {
   horizon: number;
   sunColour: number;
   sun: number;
+  /** The sun (the moon) stands there: its bearing and height above the horizon, degrees. */
+  sunAzimuth: number;
+  sunElevation: number;
   /** How bright the sky and the haze glow around the sun, × the sunny day's. */
   sunGlow: number;
   /** How much of the sun's disc shows, 0 … 1. */
@@ -54,15 +61,41 @@ interface Atmosphere {
 export interface LightLook {
   flat: FlatLight;
   atmosphere: Atmosphere;
-  /** The sky as window panes and car paint mirror it: near the horizon, overhead, and its clouds. */
-  mirror: { low: Triple; high: Triple; cloud: Triple };
+  /** The sky as window panes and car paint mirror it: near the horizon, overhead, and its clouds; and how bright the houses, trees and ground in the mirror are, × the day's. */
+  mirror: { low: Triple; high: Triple; cloud: Triple; land: Triple };
   /** The sky as water mirrors it, and the sun's glints on the waves. */
   water: { low: Triple; high: Triple; sun: Triple };
   /** Falling snow: its display colour and how opaque a flake is. */
   flakes?: { colour: number; opacity: number };
+  /** By night only: what gives light of its own, and how dark that is which takes none. */
+  night?: Night;
+}
+
+/** What the night adds to a look. Light on a surface is given as what its colour is multiplied by (linear). */
+export interface Night {
+  /** The light on what is drawn unlit by day: the aerial imagery, roads without a look, portals, the edge of the map. */
+  unlit: Triple;
+  /** How much of the stars and the moon shows, 0 … 1. */
+  stars: number;
+  /** The headlights' colour, × their pattern (headlights.ts). */
+  headlights: Triple;
+  /** The rooms' lamps, while the camera is inside the house. */
+  rooms: Triple;
+  /** The tunnels' lamps, on the road and on the vehicle in one. */
+  tunnels: Triple;
+  /** What must be found at night: a race's ramps and pads, the ghost. */
+  marks: Triple;
 }
 
 export type LightLookName = 'sunny' | 'snowing';
+
+/**
+ * The sun: bearing and height above the horizon, degrees. Read from the
+ * aerial imagery (top-down views, north up): tree and building shadows point
+ * north-west (bearing about 310°), about as long as the objects are high or
+ * a little shorter, i.e. a summer late-morning sun in the south-east.
+ */
+const SUN = { sunAzimuth: 130, sunElevation: 48 } as const;
 
 export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
   sunny: {
@@ -72,6 +105,7 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       horizon: 0xcbdae7,
       sunColour: 0xfff1df,
       sun: 3.5,
+      ...SUN,
       sunGlow: 1,
       sunDisc: 1,
       shadows: true,
@@ -85,7 +119,7 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       cloudLit: [1.0, 0.995, 0.98],
       cloudThick: [0.74, 0.79, 0.86],
     },
-    mirror: { low: [0.56, 0.69, 0.8], high: [0.12, 0.29, 0.66], cloud: [0.86, 0.88, 0.91] },
+    mirror: { low: [0.56, 0.69, 0.8], high: [0.12, 0.29, 0.66], cloud: [0.86, 0.88, 0.91], land: [1, 1, 1] },
     water: { low: [0.58, 0.7, 0.8], high: [0.11, 0.27, 0.62], sun: [1.0, 0.9, 0.74] },
   },
   snowing: {
@@ -95,6 +129,7 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       horizon: 0xc2c8ce,
       sunColour: 0xf2f4f7,
       sun: 0.35,
+      ...SUN,
       sunGlow: 0,
       sunDisc: 0,
       shadows: false,
@@ -108,8 +143,70 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       cloudLit: [0.725, 0.753, 0.78],
       cloudThick: [0.585, 0.615, 0.65],
     },
-    mirror: { low: [0.5, 0.54, 0.58], high: [0.33, 0.37, 0.42], cloud: [0.42, 0.46, 0.51] },
+    mirror: { low: [0.5, 0.54, 0.58], high: [0.33, 0.37, 0.42], cloud: [0.42, 0.46, 0.51], land: [1, 1, 1] },
     water: { low: [0.5, 0.54, 0.58], high: [0.33, 0.37, 0.42], sun: [0, 0, 0] },
     flakes: { colour: 0xfafcff, opacity: 0.9 },
   },
 };
+
+/** The night over any weather: factors on its values, and the lights of the night. */
+const NIGHT = {
+  /** × the display colours of the sky, the haze, the clouds and the flakes. */
+  sky: [0.085, 0.108, 0.17],
+  /** × the display colours of the sun and of the light from the sky and the ground. */
+  moonlight: [0.66, 0.8, 1],
+  /** × the strengths of the lights. */
+  sun: 0.085,
+  fill: 0.075,
+  /** × the glow around the sun. */
+  glow: 0.3,
+  /** × the linear colours that panes, paint and water mirror. */
+  mirror: [0.012, 0.018, 0.04],
+  /** The moon stands on the sun's bearing, so its shadows fall where those in the aerial imagery lie, but low enough to be seen while driving. */
+  elevation: 27,
+  lights: { unlit: [0.05, 0.066, 0.1], headlights: [1, 0.94, 0.82], rooms: [0.62, 0.5, 0.36], tunnels: [0.62, 0.55, 0.42], marks: [0.7, 0.7, 0.7] },
+} as const;
+
+const times = (a: Triple, b: Triple): Triple => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
+
+/** A hexadecimal display colour × `by`. */
+const tint = (hex: number, by: Triple): number => [16, 8, 0].reduce((out, shift, i) => out + (Math.min(255, Math.round(((hex >> shift) & 255) * by[i]!)) << shift), 0);
+
+/** A weather by night. */
+function nightOf(day: LightLook): LightLook {
+  const { sky, moonlight, mirror } = NIGHT;
+  const { flat, atmosphere: a } = day;
+  const hemiSky = tint(a.hemiSky, moonlight);
+  const hemiGround = tint(a.hemiGround, moonlight);
+  const hemi = a.hemi * NIGHT.fill;
+  return {
+    flat: { ...flat, sky: tint(flat.sky, sky), hemiSky: tint(flat.hemiSky, moonlight), hemiGround: tint(flat.hemiGround, moonlight), hemi: flat.hemi * NIGHT.fill, sun: flat.sun * NIGHT.sun },
+    atmosphere: {
+      ...a,
+      zenith: tint(a.zenith, sky),
+      horizon: tint(a.horizon, sky),
+      sunColour: tint(a.sunColour, moonlight),
+      sun: a.sun * NIGHT.sun,
+      sunElevation: NIGHT.elevation,
+      sunGlow: a.sunGlow * NIGHT.glow,
+      hemiSky,
+      hemiGround,
+      hemi,
+      // the rooms have lamps: the land outside the window stays dark
+      indoorSky: hemiSky,
+      indoorGround: hemiGround,
+      indoor: hemi,
+      cloudLit: times(a.cloudLit, sky),
+      cloudThick: times(a.cloudThick, sky),
+    },
+    mirror: { low: times(day.mirror.low, mirror), high: times(day.mirror.high, mirror), cloud: times(day.mirror.cloud, mirror), land: mirror },
+    water: { low: times(day.water.low, mirror), high: times(day.water.high, mirror), sun: times(day.water.sun, moonlight).map((v) => v * NIGHT.sun) as unknown as Triple },
+    ...(day.flakes ? { flakes: { ...day.flakes, colour: tint(day.flakes.colour, sky) } } : {}),
+    night: { ...NIGHT.lights, stars: a.sunDisc },
+  };
+}
+
+const NIGHTS = Object.fromEntries(Object.entries(LIGHT_LOOKS).map(([name, look]) => [name, nightOf(look)])) as Record<LightLookName, LightLook>;
+
+/** The look of a weather, by day or by night (always the same object for the same choice). */
+export const lightLook = (weather: LightLookName, night: boolean): LightLook => (night ? NIGHTS : LIGHT_LOOKS)[weather];

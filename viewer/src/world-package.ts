@@ -653,7 +653,7 @@ export class WorldStreamer implements Scenery {
       }),
     });
     if (m.tunnels?.files.length || opts.source.watch) {
-      const tunnels = new Tunnels(this.network);
+      const tunnels = new Tunnels(this.network, this.opts.graphics.night);
       this.tunnels = tunnels;
       this.root.add(tunnels.root);
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
@@ -1877,6 +1877,7 @@ export class WorldStreamer implements Scenery {
       }
       if (!it.bridge && data?.slabs.length) {
         const mesh = bridgeMesh(data, detail);
+        this.opts.graphics.lightAtNight(mesh.material);
         it.object.add(mesh);
         it.bridge = { data, detail, mesh };
       }

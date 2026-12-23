@@ -8,12 +8,15 @@
  * become short streaks; they turn fainter with the speed, so the road stays
  * readable.
  *
+ * At night the flakes are dark but for those in the headlights.
+ *
  * No flakes show inside the `shelters` (tunnels, the house), wherever the
  * camera is: from inside one sees the snow fall outside.
  */
 import { Color, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, MathUtils, Mesh, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type Camera } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Quality } from './graphics.ts';
+import { HEADLIGHTS_GLSL, headlightUniforms, type HeadlightUniforms } from './headlights.ts';
 import type { LightLook } from './light-looks.ts';
 import { boxDistance, MAX_BOXES, openingUniforms, OPENINGS_GLSL, setOpenings } from './tunnels.ts';
 
@@ -70,9 +73,12 @@ uniform vec3 vtOffset;
 uniform vec3 vtStreak;
 uniform float vtSway;
 uniform vec2 vtScreen;
+uniform vec3 vtColour;
 varying vec3 vtAt;
 varying float vtAlpha;
+varying vec3 vtLit;
 ${OPENINGS_GLSL}
+${HEADLIGHTS_GLSL}
 void main() {
   vec3 q = fract(seed.xyz + vtOffset);
   vec3 p = (q - 0.5) * vec3(${WIDTH}.0, ${HEIGHT}.0, ${WIDTH}.0);
@@ -81,9 +87,13 @@ void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   vtAt = vec3(0.0);
   vtAlpha = 0.0;
+  vtLit = vtColour;
   vec3 a = (modelViewMatrix * vec4(p, 1.0)).xyz;
   float near = -a.z;
-  if (near < 0.4 || vtInOpening((modelMatrix * vec4(p, 1.0)).xyz)) return;
+  vec3 at0 = (modelMatrix * vec4(p, 1.0)).xyz;
+  if (near < 0.4 || vtInOpening(at0)) return;
+  // (display values, like the colour)
+  if (vtHeadReach > 0.0) vtLit = min(vtColour + 0.6 * sqrt(vtHeadBeam(at0)), 1.0);
   // where it was a moment ago, in front of the eye
   vec3 b = a - (viewMatrix * vec4(vtStreak, 0.0)).xyz;
   if (b.z > -0.4) b = mix(a, b, (near - 0.4) / max(near + b.z, 1e-4));
@@ -112,16 +122,16 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */ `
-uniform vec3 vtColour;
 uniform float vtOpacity;
 varying vec3 vtAt;
 varying float vtAlpha;
+varying vec3 vtLit;
 void main() {
   // a capsule with soft edges
   float d = length(vec2(vtAt.x, vtAt.y - clamp(vtAt.y, 0.0, vtAt.z)));
   float alpha = (1.0 - smoothstep(0.35, 1.0, d)) * vtAlpha * vtOpacity;
   if (alpha < 0.004) discard;
-  gl_FragColor = vec4(vtColour, alpha);
+  gl_FragColor = vec4(vtLit, alpha);
 }`;
 
 function flakeGeometry(count: number): InstancedBufferGeometry {
@@ -137,16 +147,7 @@ function flakeGeometry(count: number): InstancedBufferGeometry {
 export class Snowfall {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private readonly openings = openingUniforms();
-  private readonly uniforms = {
-    vtOffset: { value: new Vector3() },
-    vtStreak: { value: new Vector3() },
-    vtSway: { value: 0 },
-    /** Half the viewport, pixels. */
-    vtScreen: { value: new Vector2(1, 1) },
-    vtColour: { value: new Color() },
-    vtOpacity: { value: 1 },
-    ...this.openings,
-  };
+  private readonly uniforms;
   private opacity = 1;
   /** How far the flakes have drifted, m, each coordinate within one period. */
   private readonly drift = new Vector3();
@@ -156,7 +157,20 @@ export class Snowfall {
   private readonly ahead = new Vector3();
   private fresh = true;
 
-  constructor() {
+  /** `headlights`: the lights of the player's vehicle, which the flakes show at night. */
+  constructor(headlights: HeadlightUniforms = headlightUniforms()) {
+    const { vtHeadReach, vtHeadPos, vtHeadFrame, vtHeadSide, vtHeadColour } = headlights;
+    this.uniforms = {
+      vtOffset: { value: new Vector3() },
+      vtStreak: { value: new Vector3() },
+      vtSway: { value: 0 },
+      /** Half the viewport, pixels. */
+      vtScreen: { value: new Vector2(1, 1) },
+      vtColour: { value: new Color() },
+      vtOpacity: { value: 1 },
+      ...this.openings,
+      ...{ vtHeadReach, vtHeadPos, vtHeadFrame, vtHeadSide, vtHeadColour },
+    };
     const material = new ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, fog: false, toneMapped: false });
     this.mesh = new Mesh(flakeGeometry(FLAKES.high), material);
     this.mesh.name = 'snowfall';

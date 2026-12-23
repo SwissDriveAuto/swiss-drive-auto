@@ -25,7 +25,13 @@
  *   The haze takes the sun's glow on the sunny side.
  * - **Light looks:** the colours and strengths of all this come as one set of
  *   values per weather (light-looks.ts): the sunny day, and the closed grey sky
- *   of "Snowing" with its falling snow (snowfall.ts). `setLook` changes it.
+ *   of "Snowing" with its falling snow (snowfall.ts), each by day or by night.
+ *   `setLook` changes it.
+ * - **Night:** the moon takes the sun's place, with its shadow maps; the sky
+ *   has stars. No light is added to the scene, so no shader is built again:
+ *   the headlights and the lamps of rooms and tunnels are uniforms
+ *   (headlights.ts). What is unlit by day is multiplied by the night's light;
+ *   low and lowest show their photo copies for that.
  * - **Indoors:** the hemisphere fill rises while the camera is inside the
  *   house, like eyes adapting, so rooms the sun does not reach stay readable.
  *
@@ -64,19 +70,11 @@ import {
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
-import { LIGHT_LOOKS, type LightLook, type LightLookName } from './light-looks.ts';
+import { Headlights, lightAtNight, type HeadlightPose, type NightUniforms } from './headlights.ts';
+import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { SKY_MIRROR_UNIFORMS } from './sky-mirror.ts';
 import { Snowfall, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
-
-/**
- * The sun: bearing and height above the horizon, degrees. Read from the
- * aerial imagery (top-down views, north up): tree and building shadows point
- * north-west (bearing about 310°), about as long as the objects are high or
- * a little shorter, i.e. a summer late-morning sun in the south-east.
- */
-export const SUN_AZIMUTH_DEG = 130;
-export const SUN_ELEVATION_DEG = 48;
 
 /** The atmospheric look (medium, high), what is the same in every light look (light-looks.ts has the rest). */
 const ATMOS = {
@@ -128,7 +126,7 @@ function cloudTexture(): ReturnType<typeof tilingTexture> {
 }
 
 /** Uniforms shared by every patched material (one update reaches all of them). */
-interface WorldUniforms {
+interface WorldUniforms extends NightUniforms {
   vtShadowTint: { value: Vector3 };
   vtPhotoDark: { value: Vector2 };
   /** (centre x, centre z, half-size in x, half-size in z) of the area. */
@@ -155,6 +153,9 @@ interface WorldUniforms {
   vtMirrorLow: { value: Vector3 };
   vtMirrorHigh: { value: Vector3 };
   vtMirrorCloud: { value: Vector3 };
+  vtMirrorLand: { value: Vector3 };
+  /** The lamps of the tunnels on the road in them, by night (road-material.ts). */
+  vtTunnelLight: { value: Vector3 };
 }
 
 /**
@@ -241,6 +242,7 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   m.onBeforeCompile = source.onBeforeCompile;
   m.customProgramCacheKey = source.customProgramCacheKey;
   patchWorldMaterial(m, uniforms, 'photo');
+  lightAtNight(m, uniforms, { unlit: true });
   return m;
 }
 
@@ -252,7 +254,7 @@ const srgb = (hex: number): Vector3 => {
 };
 
 /** A sky dome around the camera: a gradient from the horizon haze to the zenith, a glow and a disc around the sun (display colours, no tone mapping). The light look sets its colours (`showLook`). */
-function makeSky(sun: Vector3, shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
+function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     uniforms: {
       zenith: { value: new Vector3() },
@@ -262,7 +264,8 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh<SphereGeometry, Shad
       sunDisc: { value: 1 },
       cloudLit: { value: new Vector3() },
       cloudThick: { value: new Vector3() },
-      sunDir: { value: sun.clone() },
+      sunDir: shared.vtSunDir,
+      stars: { value: 0 },
       vtCloudTex: shared.vtCloudTex,
       vtTime: shared.vtTime,
       vtSunDir: shared.vtSunDir,
@@ -288,15 +291,40 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh<SphereGeometry, Shad
       uniform vec3 cloudLit;
       uniform vec3 cloudThick;
       uniform vec3 sunDir;
+      uniform float stars;
       varying vec3 vDir;
       ${CLOUD_GLSL}
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      // at most one star in each cell of a grid around the eye, mostly faint ones; none is smaller than a pixel, so they do not flicker
+      vec3 starlight(vec3 d, float pixel) {
+        vec3 cell = floor(d * 60.0);
+        float seed = hash(cell);
+        if (seed < 0.8) return vec3(0.0);
+        vec3 star = normalize((cell + 0.5 + 0.5 * (vec3(hash(cell + 3.1), hash(cell + 7.7), hash(cell + 13.3)) - 0.5)) / 60.0);
+        float bright = hash(cell + 21.9);
+        bright = 0.12 + 0.88 * bright * bright * bright * bright * bright;
+        float size = max(pixel, 0.0007) * (0.75 + 0.5 * bright);
+        float away = length(d - star) / size;
+        return mix(vec3(1.0, 0.86, 0.7), vec3(0.76, 0.86, 1.0), hash(cell + 31.3)) * bright * exp(-away * away);
+      }
       void main() {
         vec3 d = normalize(vDir);
+        float pixel = length(fwidth(d));
         // below the horizon the haze colour, which is also the fog and edge colour
         vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
         float s = max(dot(d, sunDir), 0.0);
         c += sunColour * sunGlow * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
         float disc = smoothstep(0.99996, 0.99999, s) * sunDisc;
+        vec3 face = vec3(1.0);
+        if (stars > 0.0) {
+          // the moon, a little larger than the real one, with its dark plains
+          vec3 right = normalize(vec3(-sunDir.z, 0.0, sunDir.x));
+          vec2 m = vec2(dot(d, right), dot(d, cross(right, sunDir))) / 0.0125;
+          float r = length(m);
+          disc = s > 0.0 ? 1.0 - smoothstep(1.0 - pixel / 0.0125, 1.0, r) : 0.0;
+          face = vec3(0.96, 0.95, 0.9) * (1.0 - 0.45 * smoothstep(0.45, 0.75, texture2D(vtCloudTex, m * 0.11 + 0.37).r) - 0.12 * r * r);
+          c += starlight(d, pixel) * stars * (1.0 - disc) * smoothstep(0.02, 0.3, d.y);
+        }
         // clouds on a plane above: bright where the sun comes through, grey in the thick middle and on the side away from it
         float above = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
         if (d.y > 0.015 && above > 0.0) {
@@ -310,7 +338,7 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh<SphereGeometry, Shad
           c = mix(c, cloud, a);
           disc *= 1.0 - a;
         }
-        c = mix(c, vec3(1.0), disc);
+        c = mix(c, face, disc);
         // dither against banding in the smooth gradient
         c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
@@ -340,7 +368,14 @@ export interface FrameState {
   gameGround: boolean;
   /** The covered places within r of (x, z), the nearest first: no snow falls there. */
   shelters: Shelters;
+  /** The player's vehicle, whose headlights are on at night. */
+  headlights?: HeadlightPose | undefined;
+  /** Whether that vehicle is in a tunnel. */
+  inTunnel?: boolean;
 }
+
+/** Whose light a thing gets at night besides the moon's and the headlights': the rooms' lamps, the tunnels' (vehicles), or always one of its own (what must be found). */
+export type NightLamps = 'rooms' | 'vehicle' | 'marks';
 
 export class Graphics {
   /** The level shown now (low while in a WebXR session). */
@@ -352,7 +387,7 @@ export class Graphics {
   private shadowsOn = true;
   private settings: QualitySettings;
   /** The light look shown (light-looks.ts); `apply` sets its values. */
-  private look: LightLook = LIGHT_LOOKS.sunny;
+  private look: LightLook = lightLook('sunny', false);
   readonly sun = new SunLight();
   private readonly hemi = new HemisphereLight();
   /** The fill light of the look, outdoors and inside the house. */
@@ -362,6 +397,8 @@ export class Graphics {
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
   /** The falling snow, made when it first snows. */
   private snowfall: Snowfall | undefined;
+  private readonly headlights = new Headlights();
+  private readonly lamps: Readonly<Record<NightLamps, { value: Vector3 }>> = { rooms: { value: new Vector3() }, vehicle: { value: new Vector3() }, marks: { value: new Vector3() } };
   private readonly uniforms: WorldUniforms = {
     vtShadowTint: { value: new Vector3(...ATMOS.shadowTint) },
     vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
@@ -378,7 +415,14 @@ export class Graphics {
     vtWaterHigh: { value: new Vector3() },
     vtWaterSun: { value: new Vector3() },
     ...SKY_MIRROR_UNIFORMS,
+    ...this.headlights.uniforms,
+    vtUnlit: { value: new Vector3(1, 1, 1) },
+    vtTunnelLight: { value: new Vector3() },
   };
+  /** What the night's own unlit things read (the tunnels, the flakes). */
+  readonly night: NightUniforms = this.uniforms;
+  /** Unlit materials whose own colour the night darkens. */
+  private readonly dimmed = new Map<MeshBasicMaterial, Color>();
   /** The map area: centre and half-sizes, once known. */
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
   /** The low level's fog, and where it lies on this map (none without a map). */
@@ -391,7 +435,9 @@ export class Graphics {
   private readonly photoOf = new Map<Material, Material>();
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
+  private readonly nightly = new WeakSet<Material>();
   private indoor = 0;
+  private inTunnel = 0;
   /** The snow asked for, 0 … 1; it lies only in the game look (`update`). */
   private snow = 0;
   private readonly renderer: WebGLRenderer;
@@ -402,16 +448,12 @@ export class Graphics {
     this.scene = scene;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
-    const d = sunDirection(SUN_AZIMUTH_DEG, SUN_ELEVATION_DEG);
-    const dir = new Vector3(d.x, d.y, d.z);
     this.sun.name = 'sun';
     this.sun.shadow = new CachedSunShadow();
-    this.sun.position.copy(dir);
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;
     this.oldSun.position.set(6, 10, 4);
-    this.uniforms.vtSunDir.value.copy(dir);
-    this.sky = makeSky(dir, this.uniforms);
+    this.sky = makeSky(this.uniforms);
     scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
     this.chosen = this.quality = quality;
     this.settings = QUALITY_SETTINGS[quality];
@@ -436,11 +478,17 @@ export class Graphics {
     this.snow = MathUtils.clamp(amount, 0, 1);
   }
 
-  /** Shows another light look (the weather), at once. */
-  setLook(name: LightLookName): void {
-    if (this.look === LIGHT_LOOKS[name]) return;
-    this.look = LIGHT_LOOKS[name];
+  /** Shows another light look (the weather, by day or by night), at once. */
+  setLook(weather: LightLookName, night = false): void {
+    const look = lightLook(weather, night);
+    if (this.look === look) return;
+    this.look = look;
     this.apply();
+  }
+
+  /** Whether unlit terrain and roads show their photo copies: for the sun's shadows, and at night for its light. */
+  private get photos(): boolean {
+    return this.settings.atmosphere || !!this.look.night;
   }
 
   /** Entering or leaving a WebXR session: the session always gets the cheap path. */
@@ -479,7 +527,7 @@ export class Graphics {
         }
         const swap = { mesh, unlit: mat, photo };
         this.swaps.add(swap);
-        mesh.material = this.settings.atmosphere ? photo : mat;
+        mesh.material = this.photos ? photo : mat;
       } else this.patch(mat, 'ground');
     });
   }
@@ -496,7 +544,7 @@ export class Graphics {
         this.patch(material, 'ground');
         sw.other = material;
       } else delete sw.other;
-      mesh.material = material ?? (this.settings.atmosphere ? sw.photo : sw.unlit);
+      mesh.material = material ?? (this.photos ? sw.photo : sw.unlit);
       return;
     }
   }
@@ -548,8 +596,9 @@ export class Graphics {
    * cast with their back faces, so lit faces never shadow themselves; the
    * house's roof sheets cast with both faces, since with only the underside
    * casting the sun leaked in where the roof does not meet the walls.
+   * `lamps`: the light it gets at night besides the moon's and the headlights'.
    */
-  adopt(root: Object3D, opts: { cast?: boolean; edge?: boolean } = {}): void {
+  adopt(root: Object3D, opts: { cast?: boolean; edge?: boolean; lamps?: NightLamps } = {}): void {
     root.traverse((c) => {
       const mesh = c as Mesh;
       if (!mesh.isMesh) return;
@@ -559,7 +608,34 @@ export class Graphics {
       const kind = (mat.userData.surface as { kind?: string } | undefined)?.kind ?? '';
       if (mesh.castShadow && kind.startsWith('roof')) mat.shadowSide = DoubleSide;
       if (opts.edge) this.patch(mat);
+      else this.lightAtNight(mat, opts.lamps);
     });
+  }
+
+  /** Lets the headlights, and `lamps`, light a material that is not patched like the world's own (what takes no light stays as it is). */
+  lightAtNight(mat: Material, lamps?: NightLamps): void {
+    const lit = mat as { isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshStandardMaterial?: boolean };
+    if (this.nightly.has(mat) || !(lit.isMeshLambertMaterial || lit.isMeshPhongMaterial || lit.isMeshStandardMaterial)) return;
+    this.nightly.add(mat);
+    lightAtNight(mat, this.uniforms, { lamps: lamps && this.lamps[lamps] });
+  }
+
+  /** As `lightAtNight`, for all meshes under `root`. */
+  lightTree(root: Object3D, lamps: NightLamps): void {
+    root.traverse((c) => {
+      if ((c as Mesh).isMesh) this.lightAtNight((c as Mesh).material as Material, lamps);
+    });
+  }
+
+  /** Lets the night darken the colour of an unlit material (the edge of the map). */
+  dimAtNight(mat: MeshBasicMaterial): void {
+    this.dimmed.set(mat, mat.color.clone());
+    this.dim();
+  }
+
+  private dim(): void {
+    const { x, y, z } = this.uniforms.vtUnlit.value;
+    for (const [mat, day] of this.dimmed) mat.color.setRGB(day.r * x, day.g * y, day.b * z);
   }
 
   /** Lets a material fade into the haze at the edge of the area like the terrain and the buildings (it keeps its own lighting). */
@@ -571,6 +647,7 @@ export class Graphics {
     if (this.patched.has(mat)) return;
     this.patched.add(mat);
     patchWorldMaterial(mat, this.uniforms, mode);
+    this.lightAtNight(mat);
   }
 
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
@@ -601,6 +678,14 @@ export class Graphics {
     this.hemi.intensity = hemi + (indoor - hemi) * k;
     this.hemi.color.lerpColors(this.fill.sky, this.fill.indoorSky, k);
     this.hemi.groundColor.lerpColors(this.fill.ground, this.fill.indoorGround, k);
+    this.inTunnel += ((state.inTunnel ? 1 : 0) - this.inTunnel) * Math.min(1, dt * 6);
+    const night = this.look.night;
+    if (night) {
+      this.lamps.rooms.value.fromArray(night.rooms).multiplyScalar(k);
+      this.lamps.vehicle.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
+    }
+    // (the house has walls and the light no shadows: none of it comes in)
+    this.headlights.update(state.indoor ? undefined : state.headlights, night?.headlights, dt);
     if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
   }
 
@@ -618,7 +703,7 @@ export class Graphics {
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
     this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
-    for (const sw of this.swaps) sw.mesh.material = sw.other ?? (atmos ? sw.photo : sw.unlit);
+    for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
     if (s.shadows) {
@@ -635,11 +720,14 @@ export class Graphics {
 
   /** Sets every light, colour and distance of the light look. */
   private showLook(atmos: boolean, q: Quality): void {
-    const { flat, atmosphere: a, mirror, water, flakes } = this.look;
+    const { flat, atmosphere: a, mirror, water, flakes, night } = this.look;
     this.oldHemi.color.set(flat.hemiSky);
     this.oldHemi.groundColor.set(flat.hemiGround);
     this.oldHemi.intensity = flat.hemi;
     this.oldSun.intensity = flat.sun;
+    const d = sunDirection(a.sunAzimuth, a.sunElevation);
+    this.uniforms.vtSunDir.value.set(d.x, d.y, d.z);
+    this.sun.position.copy(this.uniforms.vtSunDir.value);
     this.sun.color.set(a.sunColour);
     this.sun.intensity = a.sun;
     this.fill.sky.set(a.hemiSky);
@@ -665,6 +753,7 @@ export class Graphics {
     sky.sunColour!.value.copy(sun);
     sky.sunGlow!.value = a.sunGlow;
     sky.sunDisc!.value = a.sunDisc;
+    sky.stars!.value = night?.stars ?? 0;
     sky.cloudLit!.value.set(...a.cloudLit);
     sky.cloudThick!.value.set(...a.cloudThick);
 
@@ -674,11 +763,17 @@ export class Graphics {
     u.vtMirrorLow.value.set(...mirror.low);
     u.vtMirrorHigh.value.set(...mirror.high);
     u.vtMirrorCloud.value.set(...mirror.cloud);
+    u.vtMirrorLand.value.set(...mirror.land);
     u.vtWaterLow.value.set(...water.low);
     u.vtWaterHigh.value.set(...water.high);
     u.vtWaterSun.value.set(...water.sun);
+    u.vtUnlit.value.set(...(night?.unlit ?? [1, 1, 1]));
+    u.vtTunnelLight.value.set(...(night?.tunnels ?? [0, 0, 0]));
+    this.dim();
+    this.lamps.marks.value.set(...(night?.marks ?? [0, 0, 0]));
+    if (!night) for (const lamp of [this.lamps.rooms, this.lamps.vehicle]) lamp.value.set(0, 0, 0);
 
-    if (flakes && !this.snowfall) this.scene.add((this.snowfall = new Snowfall()).mesh);
+    if (flakes && !this.snowfall) this.scene.add((this.snowfall = new Snowfall(this.uniforms)).mesh);
     this.snowfall?.show(flakes, q);
   }
 }
