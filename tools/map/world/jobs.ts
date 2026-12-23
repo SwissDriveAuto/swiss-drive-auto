@@ -43,7 +43,7 @@ import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { NETWORK_BEYOND, NETWORK_MARGIN, ROADS_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
@@ -114,7 +114,7 @@ export type JobDef =
   | { kind: 'border' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
-  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[] };
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -152,7 +152,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; decks?: Map<string, P2[][]> } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -173,6 +173,14 @@ const NO_TOWN = new Set(['Treibhaus', 'Lagertank', 'Mauer gross', 'Mauer gross g
 /** The built-over share of the land by the building outlines of swissTLM3D: of the whole country, so it is the same on both sides of a block's edge. */
 const builtShareOf = (ctx: JobContext, gpkg: string): BuiltShare =>
   (worker(ctx).built ??= builtShareFrom((r) => featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', ['objektart'], r, 'geom', { optional: true }).flatMap((f) => (NO_TOWN.has(f.objektart as string) || !(f.geom instanceof Uint8Array) ? [] : parseGpkg(f.geom).polygons))));
+
+/** The roads of a shard that a bridge or a deck carries. */
+async function decksIn(ctx: JobContext, file: string): Promise<P2[][]> {
+  const decks = (worker(ctx).decks ??= new Map<string, P2[][]>());
+  let list = decks.get(file);
+  if (!list) decks.set(file, (list = (await loadShards([file])).lines.filter((l) => l.carried).map((l) => l.pts)));
+  return list;
+}
 
 /** Releases the files a worker keeps open between jobs. */
 export async function releaseWorker(): Promise<void> {
@@ -1164,13 +1172,14 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     }
   }
   const widths = widthsOf(ctx);
+  const decks = def.pavements ? (await Promise.all(def.shards.map((f) => decksIn(ctx, f)))).flat() : [];
   const near = pad(def.rect, 30);
   const inside = buildings.filter((b) => {
     const es = [b.c[0]!, b.c[2]!, b.c[4]!, b.c[6]!];
     const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg) } } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

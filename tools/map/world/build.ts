@@ -37,7 +37,7 @@ import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
-const PAVEMENTS_VERSION = 1;
+const PAVEMENTS_VERSION = 2;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -470,16 +470,17 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       if (!selected(t.rect)) continue;
       const cells = plan.cells.filter((c) => rectsOverlap(c.rect, pad(t.rect, 30)));
       const leaf = t.t.level === g.levels - 1;
-      // open data has its own pavements (tools/osm-import), but for a strip with swisstopo's streets in it; the national base's widest tiles show none
+      // open data has its own pavements (tools/osm-import), but for a strip with swisstopo's streets in it: there the rule holds on both sides
+      // of the border, with the buildings of both, so a street beyond it may get a pavement that the import, without the Swiss buildings, does not give; the national base's widest tiles show none
       const pavements = (!files.open || !!files.open.mixed) && t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE;
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
         key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}`,
-        // the buildings of these cells (their boxes) are part of the input
-        deps: cells.map((c) => `buildings:${c.id}`),
+        // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
+        deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.map((c) => boxesFile(ctx, c.id)) }),
+        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [] }),
       });
     }
   if (layers.has('far'))

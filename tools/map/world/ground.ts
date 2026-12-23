@@ -12,9 +12,10 @@
  * paths, paved roads.
  */
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { pointInPolygon } from '../../house/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
-import { isStreet, pavementAreas, type BuiltShare, type StreetAttributes } from '../pavements.ts';
+import { isStreet, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { RoadWidth } from '../../survey/format.ts';
@@ -236,6 +237,8 @@ export interface GroundSources {
   /** Pavements by the rule (../pavements.ts), where no other source says what lies beside the streets; without it, none. */
   pavements?: {
     built: BuiltShare;
+    /** The roads on bridges and decks near the tile, as the road network draws them: also where the data marks no bridge. */
+    decks?: readonly (readonly (readonly [number, number])[])[];
     /** Whether another source decides at a place: the rule paints nothing there. */
     decided?: (e: number, n: number) => boolean;
   };
@@ -416,17 +419,23 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         }
     };
     if (src.pavements) {
-      const { built, decided } = src.pavements;
-      const streets = rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], q).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
+      const { built, decided, decks = [] } = src.pavements;
+      const roadsIn = (r: Rect) => rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], r).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
+      // (all that decides about a place in the tile, so the tile beside it finds the same)
+      const streets = roadsIn(pad(rect, PAVEMENT_REACH));
       // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
       const oneSided = (a: RoadAttributes): boolean => a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
       const key = (e: number, n: number): string => `${Math.round(e * 10)},${Math.round(n * 10)}`;
       const oneSidedEnds = new Set(streets.flatMap(({ row, a }) => (oneSided(a) && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines.flatMap((l) => [key(l[0]!, l[1]!), key(l[l.length - 3]!, l[l.length - 2]!)]) : [])));
+      // the island of a roundabout, all of it: a street may meet the ring between its ends or at a small angle
+      const ringLines = (of: typeof streets) => of.flatMap(({ row, a }) => (a.kreisel === 'Wahr' && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines : []));
+      const islands = ringsOf(ringLines(streets), (e, n) => ringLines(roadsIn({ minE: e - 0.1, minN: n - 0.1, maxE: e + 0.1, maxN: n + 0.1 })));
+      const skip = islands.length ? (e: number, n: number): boolean => !!decided?.(e, n) || islands.some((ring) => pointInPolygon([e, n], ring)) : decided;
       for (const { row, a } of streets) {
         const c = row.geom instanceof Uint8Array && isStreet(a) ? classifyRoad(a, src.widths ? { widths: src.widths } : {}) : 'other';
         if (typeof c === 'string') continue;
         const how = oneSided(a) ? { rightOnly: true } : { stops: (e: number, n: number) => oneSidedEnds.has(key(e, n)) };
-        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, how)) raster.fillPolygon(flatRings(p), 'asphalt', undefined, decided);
+        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, { ...how, without: stretchesOf(l, decks) })) raster.fillPolygon(flatRings(p), 'asphalt', undefined, skip);
       }
     }
     paintAreas(AREAS);
