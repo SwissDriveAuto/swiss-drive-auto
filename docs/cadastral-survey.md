@@ -196,6 +196,8 @@ Reasons:
 
 Not taken now: buildings (swissBUILDINGS3D stays), parcels, addresses and building numbers (never), stairs, shelters and car ports, pools, fountains, single trees, masts and rail areas. Some of them are good ideas for later tasks.
 
+> Pavements, islands, road areas and yards are built in #126: see [tools/map/README.md](../tools/map/README.md#pavements-islands-and-yards). One change from the table: a road area farther than 15 m from a paved line is also asphalt when it lies in a town. Without this, the middle of a square was grass.
+
 ## Where there is no free data
 
 The fallback is decided per 10 m cell of the coverage grid, not per canton. So it also works in the parts of NE, TI and VS that have no data, in a block that lies across a canton border, and in a canton that was not downloaded.

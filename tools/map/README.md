@@ -176,7 +176,7 @@ swissTLM3D does not say what lies beside a street. Without paved land there, the
 - **Order:** after the buildings' yards, before everything else. So forest, water, car parks and rail yards stay as they are.
 - **Edges:** the outlines are read from the whole file, not from the area of the build, so the tiles and the blocks on both sides of an edge get the same pavements.
 - **Ends:** the area of a segment is half its width longer at both ends, so that bends have no gap. Not where a street ends at a roundabout or at a divided street, so that nothing is paved on the island. A pavement also goes a few metres along the start of a bridge, on the ground below it.
-- **Other sources first:** the rule is the last source. `GroundSources.pavements.decided` says for a place that another source knows what is there; the rule then paints nothing at that place. No source uses it yet (the cadastral survey: #126, OpenStreetMap: #42).
+- **Other sources first:** the rule is the last source. `GroundSources.pavements.decided` says for a place that another source knows what is there; the rule then paints nothing at that place. The cadastral survey uses it ([Pavements, islands and yards](#pavements-islands-and-yards)), OpenStreetMap will (#42).
 - **Other open data:** a world of `tools/osm-import` has the pavements as areas in its GeoPackage, so the build does not use the rule. In a strip across the border it does, for the streets of both sides: on the other side it paints the same places again.
 - **Key:** the version of the rule (`PAVEMENTS_VERSION` in `world/build.ts`) is in the key of the ground tiles that it paints in, so a change of it leaves the worlds of other open data as they are. Tiles wider than 16 km have no pavements: they would be less than a tenth of a pixel.
 
@@ -184,7 +184,7 @@ The pavements are paint: they have no height and do not change the grip. They ch
 
 ## Cadastral survey
 
-`npm run blocks -- survey-cut` ([tools/blocks/README.md](../blocks/README.md#cadastral-survey)) writes what a block needs of the cadastral survey into `data/swisstopo/ch.geodienste.av.cut/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the data of the block and 100 m around it. The code and the names are in `tools/survey/format.ts`. The world build reads the road widths in it when it gets the cut (`npm run blocks -- build --survey`); it does not read the other tables yet.
+`npm run blocks -- survey-cut` ([tools/blocks/README.md](../blocks/README.md#cadastral-survey)) writes what a block needs of the cadastral survey into `data/swisstopo/ch.geodienste.av.cut/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the data of the block and 100 m around it. The code and the names are in `tools/survey/format.ts`. The world build reads the road widths, the areas and the coverage grid in it when it gets the cut (`npm run blocks -- build --survey`); it does not read the walls yet.
 
 | Table | Contents |
 |---|---|
@@ -200,6 +200,24 @@ The pavements are paint: they have no height and do not change the grip. They ch
 - The entry in `swisstopo/manifest.json` (collection `ch.geodienste.av.cut`, item `av-cut_<block>`) has the rest in `cut`: the version, for each canton the date of the extract, the SHA-256 of its file and its terms page, in `tables` one checksum for each table, and in `widths` the checksum of the swissTLM3D file and the cantons that gave a width. A build job that reads a table puts the checksum of that table in its key.
 
 A layer made with the survey is named in `survey` of the world manifest: `{ "ground": [{ "canton": "TI", "date": "2026-12-22" }] }`, with the layers `roads` (the measured widths, which also shape the terrain and the tunnels), `ground` and `walls`. The credit of each canton goes into `attribution` (`withSurveyCredits` in `tools/lib/source-terms.ts`).
+
+### Pavements, islands and yards
+
+With the survey, the ground layer shows what really lies beside the streets (`tools/map/world/survey-cover.ts`). The place decides: in a cell of the coverage grid (10 m) with data the survey decides, also when it says "nothing here". In all other cells the build paints as it does without the survey: the [rule for pavements](#pavements) and the 3 m ring of gravel around buildings.
+
+| `kind` | Ground |
+|---|---|
+| `road` | Asphalt within 15 m of the line of a paved road, and everywhere in a town (squares). Not elsewhere: farm and forest tracks stay as their line draws them. Bridges and tunnels do not count as paved road here |
+| `pavement` | Asphalt |
+| `island` | Gravel up to 100 m², grass above. Never asphalt |
+| `paved` | A yard: asphalt in a town, gravel elsewhere. The middle of its box decides for the whole yard |
+| `vineyard` | Not painted yet (#128) |
+
+- A town is where 7% or more of the land is built over, as in the rule for pavements.
+- **Order:** yards after the buildings and before the special areas and the land cover of swissTLM3D, so car parks and forests win over them. Road areas, pavements and islands after the land cover, but not over water. The drawn roads come last, so an island under a drawn road does not show.
+- **Clearance:** the painted road areas and all islands count as road. So the viewer puts no parked car, lamp or tree into a bus bay or on an island, and no kerb where the real road is wider than the drawn one.
+- **Edges:** the areas are whole in the cut and the cut reaches 100 m over the block, so two blocks paint the same at their edge when their cuts come from the same files.
+- **Key:** the checksums of `cover`, `coverage` and `road_width`, and `COVER_VERSION` in `world/build.ts`, are in the keys of the ground tiles, only in a build with a cut. All other builds keep their files. The manifest names all cantons of the cut for the ground.
 
 ### Road widths
 
