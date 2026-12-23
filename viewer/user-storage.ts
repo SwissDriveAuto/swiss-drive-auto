@@ -5,6 +5,8 @@
  * `data/`). See viewer/README.md "Races: storage".
  *
  *   GET    /api/user/<collection>        → { entries: [{ id, bytes, modified }] }
+ *   GET    /api/user/races?summaries=1[&box=minE,minN,maxE,maxN]
+ *                                        → { entries, summaries: [the digests of all races, or of those that start in the box] }
  *   GET    /api/user/<collection>/<id>   → the document
  *   PUT    /api/user/<collection>/<id>   ← the document (application/json)
  *   DELETE /api/user/<collection>/<id>   → moved into trash/
@@ -18,12 +20,17 @@
  * `<id>.json.bak`; nothing is ever deleted: DELETE moves the file (and its
  * `.bak`) to `trash/<collection>/<id>.<time>.json`. Requests that a browser
  * sends from another site (an `Origin` that is not this server) are refused.
+ *
+ * The digests of the races (src/race-summary.ts) are kept in one file at the top of the folder, `race-index.json`. It is
+ * compared with the race files at each question, so it follows every change, also one made by hand; it can be deleted.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect } from 'vite';
-import { isSlug } from './src/race-model.ts';
+import { formatId, isFormat } from '../tools/lib/format-id.ts';
+import { checkRace, isNum, isObj, isSlug } from './src/race-model.ts';
+import { checkDigest, inQuery, parseBox, raceDigest, type RaceDigest, type RaceQuery } from './src/race-summary.ts';
 import { assertReplaces, COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './src/user-store.ts';
 
 export const API_PREFIX = '/api/user/';
@@ -48,6 +55,28 @@ export function parseApiPath(rel: string): { collection: Collection; id?: string
   const [c, id, ...rest] = parts;
   if (!c || !isCollection(c) || rest.length || (id !== undefined && id !== '' && !isSlug(id))) throw new HttpError(404, 'no such collection or id');
   return id ? { collection: c, id } : { collection: c };
+}
+
+const INDEX_FILE = 'race-index.json';
+const INDEX_FORMAT = formatId('race-index');
+/** To raise when `raceDigest` gives something else for the same race: every digest is then made again. */
+const INDEX_VERSION = 1;
+/** An index of more bytes is not read or written (about 30,000 races). */
+const INDEX_MAX_BYTES = 16 * 1024 * 1024;
+
+/** A race in the index: its digest, and the size and the time of the file it was made from. */
+type IndexedRace = Pick<StoredEntry, 'bytes' | 'modified'> & { summary: RaceDigest };
+
+/** The index file's races by id; throws when it is not a valid index of this version. */
+export function checkRaceIndex(json: unknown): Map<string, IndexedRace> {
+  if (!isObj(json) || !isFormat(json.format, INDEX_FORMAT) || json.version !== INDEX_VERSION || !Array.isArray(json.races)) throw new Error(`not a ${INDEX_FORMAT} of version ${INDEX_VERSION}`);
+  return new Map(
+    json.races.map((r: unknown) => {
+      if (!isObj(r) || !isNum(r.bytes) || !isNum(r.modified)) throw new Error('a race without the size and the time of its file');
+      const summary = checkDigest(r.summary);
+      return [summary.id, { bytes: r.bytes, modified: r.modified, summary }];
+    }),
+  );
 }
 
 /** The files of the store; every path is built from a known collection and a slug, so it stays inside `dir`. */
@@ -102,12 +131,16 @@ export class FileStore {
         throw new HttpError(409, err instanceof Error ? err.message : String(err));
       }
     }
-    const f = this.file(collection, id);
+    this.replace(this.file(collection, id), text, true);
+  }
+
+  /** Writes a file atomically; `keep`: with the previous version as `.bak`. */
+  private replace(f: string, text: string, keep: boolean): void {
     mkdirSync(path.dirname(f), { recursive: true });
     const tag = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const tmp = `${f}.tmp-${tag}`;
     writeFileSync(tmp, `${text}\n`, { flag: 'wx' });
-    if (existsSync(f)) {
+    if (keep && existsSync(f)) {
       const bakTmp = `${f}.bak.tmp-${tag}`;
       copyFileSync(f, bakTmp);
       renameSync(bakTmp, `${f}.bak`);
@@ -127,6 +160,53 @@ export class FileStore {
     renameSync(f, target);
     if (existsSync(`${f}.bak`)) renameSync(`${f}.bak`, `${target}.bak`);
     return true;
+  }
+
+  /** The digests of the races (`UserStore.raceSummaries`), from the index; only new and changed races are read. A race that cannot be read is left out. */
+  raceSummaries(query: RaceQuery = {}): RaceDigest[] {
+    const before = this.readIndex();
+    const index = new Map<string, IndexedRace>();
+    let changed = !before;
+    for (const { id, bytes, modified } of this.list('races')) {
+      const known = before?.get(id);
+      if (known?.bytes === bytes && known.modified === modified) {
+        index.set(id, known);
+        continue;
+      }
+      try {
+        // the file's name is the id that the race is asked for with, also in a copy made by hand
+        index.set(id, { bytes, modified, summary: raceDigest({ ...checkRace(JSON.parse(this.read('races', id) ?? '')), id }) });
+        changed = true;
+      } catch (err) {
+        console.warn(`[user storage] races/${id}:`, err);
+      }
+    }
+    if (changed || index.size !== before?.size) this.writeIndex(index);
+    return [...index.values()].map((r) => r.summary).filter((d) => inQuery(d, query));
+  }
+
+  /** The index file's races, none when there is no file; undefined when it cannot be used. */
+  private readIndex(): Map<string, IndexedRace> | undefined {
+    const f = path.join(this.dir, INDEX_FILE);
+    try {
+      if (!existsSync(f)) return new Map();
+      if (statSync(f).size > INDEX_MAX_BYTES) throw new Error(`more than ${INDEX_MAX_BYTES} bytes`);
+      return checkRaceIndex(JSON.parse(readFileSync(f, 'utf8')));
+    } catch (err) {
+      console.warn(`[user storage] ${INDEX_FILE} is made again:`, err);
+      return undefined;
+    }
+  }
+
+  /** Without an index the next question reads the races again: a failure is only logged. */
+  private writeIndex(index: ReadonlyMap<string, IndexedRace>): void {
+    try {
+      const text = JSON.stringify({ format: INDEX_FORMAT, version: INDEX_VERSION, races: [...index.values()] });
+      if (Buffer.byteLength(text) > INDEX_MAX_BYTES) throw new Error(`more than ${INDEX_MAX_BYTES} bytes`);
+      this.replace(path.join(this.dir, INDEX_FILE), text, false);
+    } catch (err) {
+      console.warn(`[user storage] ${INDEX_FILE} not written:`, err);
+    }
   }
 }
 
@@ -176,7 +256,12 @@ export function userStorage(store: FileStore): Connect.NextHandleFunction {
         const method = req.method ?? 'GET';
         if (!id) {
           if (method !== 'GET') throw new HttpError(405, 'only GET on a collection');
-          return send(res, 200, { entries: store.list(collection) });
+          const params = new URL(url, 'http://localhost').searchParams;
+          if (collection !== 'races' || params.get('summaries') !== '1') return send(res, 200, { entries: store.list(collection) });
+          const text = params.get('box');
+          const box = text === null ? undefined : parseBox(text);
+          if (text !== null && !box) throw new HttpError(400, 'box is not minE,minN,maxE,maxN');
+          return send(res, 200, { entries: store.list(collection), summaries: store.raceSummaries(box && { box }) });
         }
         if (method === 'GET') {
           const text = store.read(collection, id);

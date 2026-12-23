@@ -9,7 +9,7 @@
  * custom width for the ones created after it.
  */
 import { isNumberField } from './number-field.ts';
-import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind, type RaceProblem } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 import { rampLeg, type LegDeps } from './race-approach.ts';
 import { t } from './locale.ts';
@@ -156,13 +156,7 @@ export class RaceEditor {
 
   /** Everything selectable in order: start, checkpoints, finish, ramps. */
   items(): Selection[] {
-    const r = this.race;
-    return [
-      ...(r.start ? [{ kind: 'start' } as const] : []),
-      ...r.checkpoints.map((_, index) => ({ kind: 'checkpoint', index }) as const),
-      ...(r.finish ? [{ kind: 'finish' } as const] : []),
-      ...r.ramps.map((_, index) => ({ kind: 'ramp', index }) as const),
-    ];
+    return raceItems(this.race);
   }
 
   /** Selects the next (+1) or previous (−1) item, wrapping round. */
@@ -181,12 +175,7 @@ export class RaceEditor {
 
   /** The pose of a selection (undefined when it does not exist). */
   pose(s: Selection | undefined = this.selection): (Pose & { width?: number }) | undefined {
-    if (!s) return undefined;
-    const r = this.race;
-    if (s.kind === 'start') return r.start;
-    if (s.kind === 'finish') return r.finish;
-    if (s.kind === 'checkpoint') return r.checkpoints[s.index];
-    return r.ramps[s.index];
+    return s && itemPose(this.race, s);
   }
 
   // ---------------------------------------------------------------- race settings
@@ -480,6 +469,18 @@ export function shortcutLetter(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
 export const sameSelection = (a: Selection | undefined, b: Selection | undefined): boolean =>
   !!a && !!b && a.kind === b.kind && ('index' in a ? a.index : -1) === ('index' in b ? b.index : -1);
 
+/** Everything on a race's course in order: start, checkpoints, finish, ramps. */
+export const raceItems = (r: RaceDoc): Selection[] => [
+  ...(r.start ? [{ kind: 'start' } as const] : []),
+  ...r.checkpoints.map((_, index) => ({ kind: 'checkpoint', index }) as const),
+  ...(r.finish ? [{ kind: 'finish' } as const] : []),
+  ...r.ramps.map((_, index) => ({ kind: 'ramp', index }) as const),
+];
+
+/** Where an item of a race stands (undefined when it does not exist). */
+export const itemPose = (r: RaceDoc, s: Selection): (Pose & { width?: number }) | undefined =>
+  s.kind === 'start' ? r.start : s.kind === 'finish' ? r.finish : s.kind === 'checkpoint' ? r.checkpoints[s.index] : r.ramps[s.index];
+
 /** A label for a selection: "Start", "Checkpoint 3", "Finish", "Ramp 2". */
 export function selectionLabel(s: Selection | undefined): string {
   if (!s) return t('races.sel.none');
@@ -497,8 +498,8 @@ export function selectionName(s: Selection | undefined): string {
 }
 
 /** Why a race cannot be driven, in the player's language ('' when it can). */
-export function problemText(r: RaceDoc): string {
-  const p = raceProblem(r);
+export const problemText = (r: RaceDoc): string => problemWords(raceProblem(r));
+export function problemWords(p: RaceProblem | ''): string {
   return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
 }
 

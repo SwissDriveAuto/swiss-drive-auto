@@ -350,28 +350,36 @@ export class MapScreen {
    * Shows a box (world coordinates) whole, with a margin, zoomed in to at most `minMpp` (a single point: centred at that
    * zoom) and out within the map's limits. `cover`: where a panel on the left of the map ends (viewport x, CSS pixels,
    * as `getBoundingClientRect().right`): the box is fitted into the rest, beside the map's own side panel on the right.
-   * `below`: where that panel ends at the bottom (viewport y): on a screen too narrow for a place beside it, the box
-   * goes under it.
+   * `below`: where that panel ends at the bottom (viewport y): on a screen too narrow for a place between the two panels,
+   * the box goes under it, or, when it is too long for that, beside it and under the map's own panel.
    */
   fit(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number; below?: number } = {}): void {
     const v = this.view;
     const { left: origin, top: over } = this.canvas.getBoundingClientRect();
     const side = this.root.querySelector<HTMLElement>('.map-side');
-    const right = side?.offsetWidth ? Math.max(0, v.width - (side.getBoundingClientRect().left - origin)) : 0;
+    const sideBox = side?.offsetWidth ? side.getBoundingClientRect() : undefined;
+    const right = sideBox ? Math.max(0, v.width - (sideBox.left - origin)) : 0;
     const left = opts.cover !== undefined ? Math.max(0, opts.cover - origin) : 0;
-    // too narrow beside the panels (a phone): the whole width, the panels over it
-    const free = v.width - left - right > 160 ? { left, right } : { left: 0, right: 0 };
+    const under = opts.below !== undefined ? Math.max(0, opts.below - over) : 0;
+    const underSide = sideBox ? Math.max(0, sideBox.bottom - over) : 0;
+    const free =
+      v.width - left - right > 160
+        ? { left, right, top: 0 }
+        : under && v.height - under > 160
+          ? { left: 0, right: 0, top: under }
+          : under && v.width - left > 160 && v.height - underSide > 160
+            ? { left, right: 0, top: underSide }
+            : // no place beside the panels (a phone): the whole map, the panels over it
+              { left: 0, right: 0, top: 0 };
     const margin = 40;
     const w = Math.max(80, v.width - free.left - free.right - 2 * margin);
-    const under = opts.below !== undefined && !free.left ? opts.below - over : 0;
-    const top = v.height - under > 160 ? Math.max(0, under) : 0;
-    const h = Math.max(80, v.height - top - 2 * margin);
+    const h = Math.max(80, v.height - free.top - 2 * margin);
     const max = this.maxMpp();
     const mpp = Math.min(max, Math.max(MIN_MPP, opts.minMpp ?? 4, (box.maxX - box.minX) / w, (box.maxZ - box.minZ) / h));
     v.mpp = mpp;
     // the box's centre in the middle of the free part
     v.cx = (box.minX + box.maxX) / 2 - ((free.left - free.right) / 2) * mpp;
-    v.cz = (box.minZ + box.maxZ) / 2 - (top / 2) * mpp;
+    v.cz = (box.minZ + box.maxZ) / 2 - (free.top / 2) * mpp;
     this.clampView();
     this.dirty = true;
   }
