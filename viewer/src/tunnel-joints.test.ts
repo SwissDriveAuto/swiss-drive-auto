@@ -190,6 +190,20 @@ describe('two tubes in one mouth', () => {
     assert.ok(push(t, 4 + hw - 0.2, -20)!.x < 0);
   });
 
+  it('leaves the way into a mouth free of the head wall of a higher one beside it', () => {
+    const t = make(302);
+    assert.equal(t.portalCount, 2);
+    // the higher mouth stands 6 m further in; the lower one's head wall reaches in front of it
+    for (const z of [12, 8, 4, 3, 2, 0, -2, -5, -8, -12]) assert.equal(push(t, 4, z, 302), undefined, `free at z ${z}`);
+    const heads: Mesh[] = [];
+    t.root.traverse((o) => {
+      if ((o as Mesh).isMesh) heads.push(o as Mesh);
+    });
+    const ray = new Raycaster(new Vector3(4, 303, 20), new Vector3(0, 0, -1), 0, 40);
+    for (const m of heads) m.material = new MeshBasicMaterial({ side: DoubleSide });
+    assert.deepEqual(ray.intersectObjects(heads).map((h) => h.point.z.toFixed(1)), [], 'and nothing is drawn there');
+  });
+
   it('keeps the upper of two bores its own mouth', () => {
     const t = make(320);
     assert.equal(t.portalCount, 2);

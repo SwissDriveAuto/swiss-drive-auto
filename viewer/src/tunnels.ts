@@ -23,7 +23,7 @@ import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Extent, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
-import { beforeMouth, collarCover, goesOn, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
+import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -39,6 +39,8 @@ const CELL = 1000;
 const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
+/** Whether two mouths open to the same side (not towards each other over a gap between two tunnels). */
+const sideBySide = (p: TunnelPortal, q: TunnelPortal) => p.dx * q.dx + p.dz * q.dz > 0;
 /** Tubes and mouths this near to a mouth can be one bore with it, m. */
 const NEAR_MOUTH = 40;
 
@@ -259,8 +261,13 @@ export class Tunnels {
       if (p.x < box.minX - NEAR_MOUTH || p.x > box.maxX + NEAR_MOUTH || p.z < box.minZ - NEAR_MOUTH || p.z > box.maxZ + NEAR_MOUTH) continue;
       for (const t of tubes) if (t.stations.some((s, i) => Math.hypot(s.x - p.x, s.z - p.z) < NEAR_MOUTH + (t.stations[i + 1] ?? s).s - s.s)) out.push(t.cover);
     }
+    return [...out, ...this.mouthsBeside(p).map((q) => collarCover(q))];
+  }
+
+  private mouthsBeside(p: TunnelPortal): TunnelPortal[] {
+    const out: TunnelPortal[] = [];
     this.near(p.x, p.z, NEAR_MOUTH, (q) => {
-      if (q !== p && !q.closed && Math.hypot(q.x - p.x, q.z - p.z) < NEAR_MOUTH) out.push(collarCover(q));
+      if (q !== p && !q.closed && Math.hypot(q.x - p.x, q.z - p.z) < NEAR_MOUTH) out.push(q);
     });
     return out;
   }
@@ -312,7 +319,7 @@ export class Tunnels {
         if (this.mouths.has(k)) continue;
         const portals = this.grid.get(k)!.map((i) => this.portals[i]!);
         const bores = new Map(portals.map((p) => [p, p.closed ? [] : this.boresAt(p)]));
-        const g = portalGeometry(portals, (p) => bores.get(p)!);
+        const g = portalGeometry(portals, (p) => bores.get(p)!, (p) => this.mouthsBeside(p).filter((q) => sideBySide(p, q)).map((q) => collarCover(q, true)));
         if (!g) continue;
         const mesh = tunnelMesh(g, this.material, `tunnels/portals/${k}`);
         this.root.add(mesh);
@@ -499,14 +506,19 @@ export class Tunnels {
           for (const t of tubes) if (meet(t.box, here, radius)) rooms.push(t.cover);
           onward.push(...ends);
         }
-        for (const p of portals) if (Math.hypot(p.x - x, p.z - z) < NEAR_MOUTH) rooms.push(collarCover(p));
-        const held = rooms.length ? spacePush(rooms, x, z, lo, hi, radius, (px, pz) => portals.some((p) => beforeMouth(p, px, pz)) || onward.some((o) => o(px, pz))) : 'outside';
+        const ways = portals.filter((p) => Math.hypot(p.x - x, p.z - z) < NEAR_MOUTH).map((p) => ({ p, way: collarCover(p, true) }));
+        for (const { p } of ways) rooms.push(collarCover(p));
+        const free = (px: number, pz: number) => ways.some(({ way }) => inCover(way, px, pz, lo, radius)) || onward.some((o) => !!o(px, pz));
+        const held = rooms.length ? spacePush(rooms, x, z, lo, hi, radius, free) : 'outside';
         if (held !== 'outside') return held && !over(held.deck, false) ? { x: held.x, z: held.z } : undefined;
         // beside them, or in front of a mouth
         const larger = (a: { x: number; z: number } | undefined, b: { x: number; z: number } | undefined) => (!a || (b && Math.hypot(b.x, b.z) > Math.hypot(a.x, a.z)) ? b : a);
-        const wall = this.network.tunnelPush(x, z, lo, hi, radius);
+        // the way into a mouth is free of what belongs to the mouths beside it
+        const into = ways.filter(({ way }) => inCover(way, x, z, lo, radius)).map(({ p }) => p);
+        const wall = into.length ? undefined : this.network.tunnelPush(x, z, lo, hi, radius);
         let push = wall && !over(wall.deck, false) ? { x: wall.x, z: wall.z } : undefined;
         for (const p of portals) {
+          if (!into.includes(p) && into.some((q) => sideBySide(p, q))) continue;
           const q = portalPush(p, x, z, lo, hi, radius);
           if (q && !over(portalLocal(p, x, z).deck, true)) push = larger(push, q);
         }

@@ -246,9 +246,10 @@ export function tubeGeometry(tubes: readonly Tube[], collars: readonly Cover[] =
 /**
  * A portal's collar (the tube from the head wall to the portal) and its head
  * wall around the mouth, without what lies inside another bore (`others`: the
- * tubes and the other mouths' collars there).
+ * tubes and the other mouths' collars there), and without the part of its head
+ * wall that stands in the way into another mouth (`lanes`).
  */
-export function portalGeometry(portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[] = () => []): BufferGeometry | undefined {
+export function portalGeometry(portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[] = () => [], lanes: (p: TunnelPortal) => readonly Cover[] = () => []): BufferGeometry | undefined {
   const b = new Builder();
   for (const p of portals) {
     if (p.closed) continue;
@@ -268,7 +269,7 @@ export function portalGeometry(portals: readonly TunnelPortal[], others: (p: Tun
       const u = (x - w.x) * w.nx + (z - w.z) * w.nz;
       return Math.abs(u) > hw ? undefined : [w.y - FLOOR, w.y + roof(u)];
     };
-    const wall = wallPieces(w, [p.dx, p.dz], -hw - wing, hw + wing, () => w.y - 1.5, () => top, [own, ...covers], sec);
+    const wall = wallPieces(w, [p.dx, p.dz], -hw - wing, hw + wing, () => w.y - 1.5, () => top, [own, ...covers, ...lanes(p)], sec);
     drawWalls(b, wall, w, TUBE_KIND.headWall);
     // its coping: a slab on top, 0.6 m deep into the hill
     const back = at(-collar + 0.6);

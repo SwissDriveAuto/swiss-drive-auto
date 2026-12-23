@@ -341,10 +341,13 @@ export function endWall(t: Tube, k: 0 | 1, others: readonly Cover[]): WallPiece[
   return wallPieces(at, ahead, -t.sec.halfWidth, t.sec.halfWidth, () => at.y - FLOOR, (u) => at.y + roof(u), others, t.sec);
 }
 
-/** The volume of a mouth's collar. */
-export function collarCover(p: TunnelPortal): Cover {
+/** The way into a mouth stays free this far in front of it, m: who leaves the collar is held at its sides, not stopped by its edge. */
+const LANE = 10;
+
+/** The volume of a mouth's collar; with `lane` also the way into it, which no other mouth's head wall crosses. */
+export function collarCover(p: TunnelPortal, lane = false): Cover {
   const sec = portalSection(p);
-  const [a0, a1] = [-collarOf(p), COLLAR_IN + (p.reach ?? 0)];
+  const [a0, a1] = [-collarOf(p) - (lane ? LANE : 0), COLLAR_IN + (p.reach ?? 0)];
   const roof = drawnRoof(sec);
   const cover: Cover = (x, z) => {
     const { a, u, deck } = portalLocal(p, x, z);
@@ -354,13 +357,6 @@ export function collarCover(p: TunnelPortal): Cover {
   const own = { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r };
   cover.within = (box) => (meet(own, box) ? cover : undefined);
   return cover;
-}
-
-/** Whether (x, z) is just in front of a mouth, in line with it: who leaves the collar is held at its sides, not stopped by its edge. */
-export function beforeMouth(p: TunnelPortal, x: number, z: number): boolean {
-  const { a, u } = portalLocal(p, x, z);
-  const front = -collarOf(p) - a;
-  return front >= -1e-3 && front < 2 && Math.abs(u) <= portalSection(p).halfWidth;
 }
 
 /** A mouth's collar: its section, its stations by the distance into the tunnel, and the wall at its inner end around the tubes that it leads into (`others`). */
@@ -373,6 +369,12 @@ export function mouthOf(p: TunnelPortal, others: readonly Cover[]): { sec: TubeS
   // (nothing to go around until its tubes are loaded)
   const inner = others.some((c) => c(end.x, end.z)) ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roof(u), others, sec) : [];
   return { sec, at, inner };
+}
+
+/** Whether an upright capsule is over a volume's deck and under its roof at (x, z). */
+export function inCover(cover: Cover, x: number, z: number, lo: number, radius: number): boolean {
+  const c = cover(x, z);
+  return !!c && c[0] <= lo - radius + STEP && c[1] >= lo - radius;
 }
 
 /** A vehicle passes where a roof is this much over its collision ball's foot, m. */
