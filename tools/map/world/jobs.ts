@@ -30,7 +30,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import type { Rect } from '../../lib/geometry.ts';
+import { pad, pointsBox, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
@@ -45,6 +45,7 @@ import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { STRUCTURE_REACH } from '../road-heights.ts';
+import { SHIFT_REACH } from '../road-shift.ts';
 import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -123,20 +124,6 @@ export interface JobResult {
   files: string[];
   bytes: number;
   [key: string]: unknown;
-}
-
-const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
-
-/** The bounding box of flat [E, N, H, …] points. */
-function pointsBox(pts: ArrayLike<number>): Rect {
-  const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
-  for (let i = 0; i + 1 < pts.length; i += 3) {
-    r.minE = Math.min(r.minE, pts[i]!);
-    r.maxE = Math.max(r.maxE, pts[i]!);
-    r.minN = Math.min(r.minN, pts[i + 1]!);
-    r.maxN = Math.max(r.maxN, pts[i + 1]!);
-  }
-  return r;
 }
 
 /** Writes a file atomically (through a temporary name), creating its folder. */
@@ -400,15 +387,18 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const t0 = performance.now();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   // with connectors (swissTLM3D) the network and what is read for it reach further, so a ramp merged into a road just outside
-  // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need
-  let read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN + 2 * CONNECTOR_REACH), { tunnels: true });
+  // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need. Beyond the network, the lines
+  // that say where a connector or a moved carriageway in it lies
+  const beyond = Math.max(CONNECTOR_REACH, SHIFT_REACH);
+  let read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN + CONNECTOR_REACH + beyond), { tunnels: true });
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
-  if (!reach) read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN), { tunnels: true });
+  const margin = NETWORK_MARGIN + reach + (reach ? beyond : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  if (!reach) read = readRoads(gpkg, pad(ctx.area, margin), { tunnels: true });
   const area = pad(ctx.area, NETWORK_MARGIN + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
-    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN + 2 * reach)));
+    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), margin)));
   }
   // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);

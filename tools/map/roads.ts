@@ -86,6 +86,9 @@ const HIDDEN = new Set(['in/auf Gebaeude']);
  */
 export type MarkingStyle = 'none' | 'centre-dashed' | 'centre-dashed-edges' | 'centre-solid-edges' | 'lanes-edges' | 'motorway' | 'edges';
 
+/** Classes whose separated carriageways have their line on the inner edge (`RoadLine.axisOffset`): the two lines lie 1 to 5 m apart. */
+const INNER_EDGE = new Set(['Autobahn', 'Autostrasse']);
+
 export interface RoadLine {
   /** The swissTLM3D class (`objektart`). */
   kind: string;
@@ -103,9 +106,10 @@ export interface RoadLine {
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
   connector?: boolean;
   /**
-   * How far the drawn road's centre lies to the right of the line, m. A
-   * swissTLM3D motorway line runs along the inner (left) edge of its
-   * carriageway (checked against the imagery), so its carriageway is drawn to its right.
+   * How far the drawn road's centre lies to the right of the line, m. The
+   * swissTLM3D line of a motorway's or an expressway's carriageway runs along
+   * its inner (left) edge (checked against the imagery), so the carriageway is
+   * drawn to its right (road-shift.ts).
    */
   axisOffset: number;
   points: Polyline3;
@@ -175,7 +179,8 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const width = roadWidth(a);
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
-  const axisOffset = a.objektart === 'Autobahn' && a.richtungsgetrennt === 'Wahr' ? width / 2 - 0.5 : 0;
+  // a roundabout on an expressway has its line in the middle of the ring
+  const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   if (tunnel) line.tunnel = true;
   if (isConnector(a)) line.connector = true;
