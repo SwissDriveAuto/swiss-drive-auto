@@ -134,6 +134,38 @@ describe('Road design', () => {
     assert.equal(new RibbonDesign(roads, path.slice(0, 1)).bind(wide), undefined, 'the style of the expressway');
     assert.deepEqual(painted(new RibbonDesign(roads, [{ ...path[0]!, edge: 1 }]).bind(wide)!), [20, 100, 0, 80]);
   });
+  it('covers a divided street and a ramp beside their line, and in the middle in packages from before', () => {
+    for (const [cls, over] of [['road6', { width: 7, markings: 'edges' as const }], ['ramp', { kind: 'Ausfahrt', width: 6, markings: 'edges' as const }], ['ramp', { kind: 'Ausfahrt', width: 9.5, markings: 'lanes-edges' as const }], ['road10', { kind: '10m Strasse', width: 11, markings: 'edges' as const }]] as const) {
+      // the opposite direction 2 m to the left, and a two-way road to the right
+      const road = { ...first, cls };
+      const roads = graph(road, { ...line(100, -2, 0, -2, 3), cls }, line(0, 14, 100, 14));
+      for (const axisOffset of [over.width / 2, 0]) {
+        const said = `${cls}, ${over.width} m, offset ${axisOffset}`;
+        const design = new RibbonDesign(roads, path.slice(0, 1));
+        assert.deepEqual(painted(design.bind(ribbon(road, { ...over, axisOffset }))!), [20, 100, 0, 80], said);
+        assert.equal(design.skipped, false, said);
+        assert.equal(design.bind(ribbon({ ...line(100, -2, 0, -2, 3), cls }, { ...over, axisOffset })), undefined, `${said}: the opposite direction`);
+      }
+    }
+  });
+  it('tells two ramps half a width apart by what the build did with the others', () => {
+    const ramp = (z: number): GraphLine => ({ ...line(0, z, 100, z, 3), cls: 'ramp' });
+    // two in the same direction, 3 m apart, and the start of a third that nothing is beside
+    const roads = graph(ramp(0), ramp(3), ramp(40));
+    const drawnAs = (offset: number): BufferGeometry => {
+      const make = (z: number): RoadLine => ({ kind: 'Ausfahrt', surface: 'paved', width: 6, carried: false, markings: 'edges', axisOffset: offset, points: ramp(z).points });
+      return ribbon(ramp(0), { kind: 'Ausfahrt', width: 6, markings: 'edges', axisOffset: offset }, area, [make(3), make(40)]);
+    };
+    const across = (geo: BufferGeometry, edge: number): number => {
+      const out = new RibbonDesign(roads, [{ ...path[0]!, edge }]).bind(geo)!;
+      const [p, s] = [out.getAttribute('position'), out.getAttribute('vtRoadStyle')];
+      const zs = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.getZ(i) > 0).map((i) => p.getZ(i));
+      return (Math.min(...zs) + Math.max(...zs)) / 2;
+    };
+    const design = (offset: number, edge: number): number => Math.round(across(drawnAs(offset), edge));
+    assert.deepEqual([design(3, 0), design(3, 1), design(3, 2)], [3, 6, 43], 'moved');
+    assert.deepEqual([design(0, 0), design(0, 1), design(0, 2)], [0, 3, 40], 'on their lines');
+  });
   it('gives the strips where roads merge the road\'s surface, without its lines', () => {
     for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }], ['expressway', { width: 9, axisOffset: 4, markings: 'lanes-edges' as const }]] as const) {
       const road = { ...first, cls };
