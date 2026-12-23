@@ -659,8 +659,9 @@ const BARE_SNOW = /* glsl */ `
       float lie = smoothstep(0.2, 0.6, vtSnowUp(normalize(vNormal)));
       if (vtTwigUv.x > -0.5) {
         float k = smoothstep(0.7, 1.6, length(dx) * ${SPRAY_SIZE.toFixed(1)});
-        float edge = 1.0 - smoothstep(0.35, 0.75, textureGrad(vtTwigTex, vtTwigUv + vtTwigUp * ${(2.2 / SPRAY_SIZE).toFixed(5)}, dx, dy).a);
-        lie = mix(edge, ${TWIG_SNOW.toFixed(2)}, k);
+        lie = ${TWIG_SNOW.toFixed(2)};
+        // (a second look at the twigs only where it shows)
+        if (k < 1.0) lie = mix(1.0 - smoothstep(0.35, 0.75, textureGrad(vtTwigTex, vtTwigUv + vtTwigUp * ${(2.2 / SPRAY_SIZE).toFixed(5)}, dx, dy).a), lie, k);
       }
       diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, 0.95 * lie * vtSnow);
     }
