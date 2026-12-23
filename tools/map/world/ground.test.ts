@@ -238,6 +238,44 @@ describe('ground tile from swissTLM3D', () => {
     }
   });
 
+  it('gives the area of a road the surface of the road on the ground beside it, and nothing of a bridge to the ground', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      let files = 0;
+      const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
+      /** The asphalt at some places of a town. */
+      const asphalt = (roads: RoadFeature[], areas: CoverArea[], at: number[][], decks: [number, number][][] = []): number[] => {
+        const file = path.join(dir, `${files++}.gpkg`);
+        writeRoadsGpkg(file, roads);
+        const { tile } = groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, pavements: { built: () => 0.2, decks }, survey: { areas: () => areas, covered: () => true, built: () => 0.2 } });
+        return at.map(([e, n]) => groundShare(tile, 'asphalt', Math.floor(e! * 2), 199 - Math.floor(n! * 2)));
+      };
+      // a track of 3.5 m from west to east, drawn from N + 48.25 to 51.75; the survey has it 7 m wide
+      const track: RoadFeature = { objektart: '3m Strasse', belagsart: 'Natur', points: [[E - 50, N + 50, 500], [E + 150, N + 50, 500]] };
+      const area: CoverArea = { kind: 'road', polygon: box(-50, 46.5, 150, 53.5) };
+      assert.deepEqual(asphalt([track], [area], [[10, 53], [50, 47], [90, 50]]), [0, 0, 0], 'no strips of asphalt beside a track in a town');
+      // a paved street of 9 m to the north, from N + 60 on: it has the part of the area that is nearer to its edge
+      const street: RoadFeature = { objektart: '8m Strasse', points: [[E - 50, N + 64.5, 500], [E + 150, N + 64.5, 500]] };
+      assert.deepEqual(asphalt([track, street], [{ kind: 'road', polygon: box(-50, 46.5, 150, 69) }], [[50, 53], [50, 58.5]]), [0, 1]);
+      assert.deepEqual(asphalt([track], [{ kind: 'road', polygon: box(0, 70, 40, 100) }], [[20, 90]]), [1], 'a square with no road near');
+
+      // a bridge of 9 m from south to north
+      const line: [number, number, number][] = [[E + 50, N - 50, 510], [E + 50, N + 150, 510]];
+      const bridge: RoadFeature = { objektart: '8m Strasse', kunstbaute: 'Bruecke', points: line };
+      const beside = [[50, 53], [57, 53], [43, 47]];
+      assert.deepEqual(asphalt([track, bridge], [area], beside).slice(1), [0, 0], 'nor where a bridge goes over it');
+      const over: CoverArea[] = [{ kind: 'road', polygon: box(43, -50, 57, 150) }, { kind: 'pavement', polygon: box(54.5, -50, 57, 150) }];
+      assert.deepEqual(asphalt([bridge], over, [[44, 20], [55.75, 20]]), [0, 0], 'the edge and the pavement of a bridge are not on the ground below it');
+      const deck: [number, number][] = [[E + 50, N], [E + 50, N + 50]];
+      assert.deepEqual(asphalt([{ objektart: '8m Strasse', points: line }], over, [[55.75, 20], [55.75, 80]], [deck]), [0, 1], 'the same on a deck that the data does not mark, but not beside it');
+      // the street of N + 64.5 goes under the bridge, with a pavement of its own from N + 57 to 60; the bridge ends at N + 90
+      const under = asphalt([street, { ...bridge, points: [line[0]!, [E + 50, N + 90, 510]] }, { objektart: '8m Strasse', points: [[E + 50, N + 90, 510], line[1]!] }], [...over, { kind: 'pavement', polygon: box(0, 57, 100, 60) }], [[52, 58], [56, 58], [80, 58], [55.75, 92], [55.75, 80]]);
+      assert.deepEqual(under, [1, 1, 1, 1, 0], 'the pavement of the street below stays, and that at the end of the bridge');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('paints no pavement on the island of a roundabout, wherever and however the streets meet it', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {
