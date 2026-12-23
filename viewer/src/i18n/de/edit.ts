@@ -144,4 +144,17 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.track': 'Feldweg',
   'edit.road.class.path': 'Fussweg',
   'edit.road.class.trail': 'Pfad',
+
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Zebrastreifen',
+  'edit.crossing.add': 'Hier einen Zebrastreifen hinzufügen',
+  'edit.crossing.player': 'Von dir. Zieh ihn auf der Karte, um ihn zu verschieben.',
+  'edit.crossing.guessed': 'Vom Spiel geschätzt.',
+  'edit.crossing.mapped': 'Aus OpenStreetMap.',
+  'edit.crossing.hidden': 'Von dir ausgeblendet.',
+  'edit.crossing.remove': 'Diesen Zebrastreifen entfernen',
+  'edit.crossing.hide': 'Diesen Zebrastreifen ausblenden',
+  'edit.crossing.show': 'Diesen Zebrastreifen wieder zeigen',
+  'edit.crossing.close': 'Diesen Zebrastreifen schliessen',
+  'edit.crossing.hint': 'Zoome hinein, um die Zebrastreifen zu sehen, und klicke einen an, um ihn zu ändern. Die Zebrastreifen des Spiels sind nur in deiner Nähe zu sehen.',
 };

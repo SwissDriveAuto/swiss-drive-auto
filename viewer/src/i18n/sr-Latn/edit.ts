@@ -144,4 +144,17 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.track': 'Poljski put',
   'edit.road.class.path': 'Pešačka staza',
   'edit.road.class.trail': 'Staza',
+
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Pešački prelaz',
+  'edit.crossing.add': 'Dodaj pešački prelaz ovde',
+  'edit.crossing.player': 'Tvoj. Prevuci ga na mapi da ga pomeriš.',
+  'edit.crossing.guessed': 'Pretpostavila ga je igra.',
+  'edit.crossing.mapped': 'Iz OpenStreetMap-a.',
+  'edit.crossing.hidden': 'Sakriven na tvoj zahtev.',
+  'edit.crossing.remove': 'Ukloni ovaj pešački prelaz',
+  'edit.crossing.hide': 'Sakrij ovaj pešački prelaz',
+  'edit.crossing.show': 'Ponovo prikaži ovaj pešački prelaz',
+  'edit.crossing.close': 'Zatvori ovaj pešački prelaz',
+  'edit.crossing.hint': 'Uvećaj mapu da vidiš pešačke prelaze i klikni na jedan da ga izmeniš. Prelazi iz igre vide se samo blizu tebe.',
 };

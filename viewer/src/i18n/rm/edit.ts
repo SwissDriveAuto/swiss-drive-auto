@@ -144,4 +144,17 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.track': 'Via champestra',
   'edit.road.class.path': 'Senda per peduns',
   'edit.road.class.trail': 'Senda',
+
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Strivlas da zebra',
+  'edit.crossing.add': 'Agiuntar qua strivlas da zebra',
+  'edit.crossing.player': 'Tias. Tira ellas sin la charta per las spustar.',
+  'edit.crossing.guessed': 'Supponidas dal gieu.',
+  'edit.crossing.mapped': 'Dad OpenStreetMap.',
+  'edit.crossing.hidden': 'Zuppentadas da tai.',
+  'edit.crossing.remove': 'Allontanar questas strivlas da zebra',
+  'edit.crossing.hide': 'Zuppentar questas strivlas da zebra',
+  'edit.crossing.show': 'Mussar puspè questas strivlas da zebra',
+  'edit.crossing.close': 'Serrar questas strivlas da zebra',
+  'edit.crossing.hint': 'Zooma en per vesair las strivlas da zebra e clicca sin ina per la midar. Quellas dal gieu èn visiblas mo en tia vischinanza.',
 };

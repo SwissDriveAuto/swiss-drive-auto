@@ -144,4 +144,17 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.track': 'Lauko kelias',
   'edit.road.class.path': 'Pėsčiųjų takas',
   'edit.road.class.trail': 'Takelis',
+
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Pėsčiųjų perėja',
+  'edit.crossing.add': 'Pridėti čia pėsčiųjų perėją',
+  'edit.crossing.player': 'Tavo. Vilk ją žemėlapyje, kad perkeltum.',
+  'edit.crossing.guessed': 'Spėjama žaidimo.',
+  'edit.crossing.mapped': 'Iš OpenStreetMap.',
+  'edit.crossing.hidden': 'Tavo paslėpta.',
+  'edit.crossing.remove': 'Pašalinti šią pėsčiųjų perėją',
+  'edit.crossing.hide': 'Paslėpti šią pėsčiųjų perėją',
+  'edit.crossing.show': 'Vėl rodyti šią pėsčiųjų perėją',
+  'edit.crossing.close': 'Uždaryti šią pėsčiųjų perėją',
+  'edit.crossing.hint': 'Priartink žemėlapį, kad matytum pėsčiųjų perėjas, ir spustelėk vieną, kad ją pakeistum. Žaidimo sukurtos perėjos matomos tik šalia tavęs.',
 };

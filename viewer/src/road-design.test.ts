@@ -474,7 +474,7 @@ describe('Road styles of version 1 in the browser', () => {
   it('a host that moves from a storage to a store takes its styles along, once', async () => {
     const storage = new Shelf();
     storage.setItem(key(0, 0), v1(g, path.slice(1)));
-    const crossing = { id: 'c-9', kind: 'crossing' };
+    const crossing = { id: 'c-9', kind: 'crossing', at: { line: [[48, 0, 500], [52, 0, 500]], cls: 'road6', flags: 1 } };
     const before = await DesignLayer.open({ mapId: '/map/', storage }, frame);
     // the old layer was reset in the meantime
     assert.ok(await before.save([crossing, ...changePath(g, origin, [], path.slice(0, 1))]));
