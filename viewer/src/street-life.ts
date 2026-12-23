@@ -110,6 +110,8 @@ export interface Strip {
   dx: number;
   dy: number;
   dz: number;
+  /** How much it rises per metre to its left (looking along it). Absent: level. */
+  tilt?: number;
 }
 
 /** Seeded by a place, to the decimetre. */
@@ -254,18 +256,33 @@ function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject)
   return c;
 }
 
+/** The pieces of a bar along the road, so it lies on a road that bends, rises or leans. */
+const BAR_PIECES = 3;
+/** The asphalt is drawn up to this far above the surface the wheels roll on, m. */
+const ASPHALT = 0.035;
+
 /** The bars of a crossing across the whole width of the drawn road. */
 function zebra(roads: CrossingRoads, c: OnRoad): Strip[] {
-  const count = Math.floor((2 * c.s.half - 0.3) / ZEBRA.pitch);
   // a path too narrow for a crossing
-  if (count < 2) return [];
+  if (c.s.half < 1.25) return [];
+  // from edge to edge, one bar on the middle line, which would show between two
+  const wide = 2 * c.s.half - ZEBRA.width - 0.2;
+  const count = 2 * Math.round(wide / ZEBRA.pitch / 2) + 1;
+  const pitch = wide / (count - 1);
   const near = roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
-  return Array.from({ length: count }, (_, k) => {
-    const u = (k - (count - 1) / 2) * ZEBRA.pitch;
-    const [a, b] = [onCrossing(c, -ZEBRA.length / 2, u), onCrossing(c, ZEBRA.length / 2, u)];
-    const [ya, yb] = [a, b].map((p) => roads.groundAt(...p, near, near) ?? near) as [number, number];
-    return { x: (a[0] + b[0]) / 2, y: (ya + yb) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (yb - ya) / 2, dz: (b[1] - a[1]) / 2 };
-  });
+  const height = ([x, z]: [number, number]): number => (roads.groundAt(x, z, near, near) ?? near) + ASPHALT;
+  const half = ZEBRA.length / BAR_PIECES / 2;
+  const out: Strip[] = [];
+  for (let k = 0; k < count; k++)
+    for (let i = 0; i < BAR_PIECES; i++) {
+      const u = (k - (count - 1) / 2) * pitch;
+      const e = (2 * i + 1 - BAR_PIECES) * half;
+      const [x, z] = onCrossing(c, e, u);
+      const [ya, yb] = [height(onCrossing(c, e - half, u)), height(onCrossing(c, e + half, u))];
+      const tilt = (height(onCrossing(c, e, u + ZEBRA.width / 2)) - height(onCrossing(c, e, u - ZEBRA.width / 2))) / ZEBRA.width;
+      out.push({ x, y: (ya + yb) / 2, z, dx: c.ux * half, dy: (yb - ya) / 2, dz: c.uz * half, tilt });
+    }
+  return out;
 }
 
 /** What stands and lies along the streets within `reach` of (x, z). */
@@ -611,9 +628,10 @@ export class StreetLife implements TrunkSource {
     });
     const lay = (mesh: InstancedMesh, list: readonly Strip[]): void =>
       list.forEach((k, i) => {
-        // along z with its length, level across
+        // along z with its length, across as its tilt says
         back.set(k.dx, k.dy, k.dz);
         side.set(0, 1, 0).cross(back).normalize();
+        if (k.tilt) side.setY(k.tilt).normalize();
         up.crossVectors(back, side).normalize();
         mesh.setMatrixAt(i, m.makeBasis(side, up, back).setPosition(k.x, k.y, k.z));
       });

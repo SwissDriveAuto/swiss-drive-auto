@@ -78,6 +78,9 @@ describe('the build of a run', () => {
     assert.equal(compareBuilds(A, ground, noTrees), 'same', 'nothing of the ground is in the way');
     const { ground: _, ...without } = IDS;
     assert.equal(compareBuilds({ '2592-1200': without }, A, realistic), 'other', 'the map got the layer since');
+    const objects = { '2592-1200': { ...IDS, objects: 'bbbb0005' } };
+    assert.equal(compareBuilds(A, objects, arcade), 'same', 'no lamp and no parked car is in the way');
+    assert.equal(compareBuilds(A, objects, realistic), 'other', 'the map got the mapped lamps since');
     assert.equal(compareBuilds({ '2592-1200': { ...IDS, later: 'eeee0001' } }, A, realistic), 'same', 'a group this version does not know');
   });
 

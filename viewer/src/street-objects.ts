@@ -31,7 +31,7 @@ export const LAMP_CLEAR = 25;
 export const LAMP_STRETCH = 50;
 /** A lamp stands at most this far beyond the edge of the street it lights, m; farther along the street more, as streets bend. */
 const LAMP_ASIDE = 8;
-const BEND = 0.25;
+const BEND = 0.15;
 /** The light of a lamp hangs across the street it lights, up to this cosine. */
 const ACROSS = Math.sin((40 * Math.PI) / 180);
 const CELL = 64;
