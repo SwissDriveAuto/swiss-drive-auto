@@ -130,8 +130,12 @@ export class Tunnels {
   private active: OpeningBox[] = [];
   readonly uniforms = openingUniforms();
 
-  constructor(network: RoadNetwork) {
+  private readonly terrainAt: (x: number, z: number) => number | undefined;
+
+  /** `terrainAt` is the height of the terrain: it tells who is on the ground over a low tunnel from who is in it. */
+  constructor(network: RoadNetwork, terrainAt: (x: number, z: number) => number | undefined = () => undefined) {
     this.network = network;
+    this.terrainAt = terrainAt;
     this.root.name = 'tunnels';
   }
 
@@ -277,9 +281,16 @@ export class Tunnels {
     material.needsUpdate = true;
   }
 
-  /** Whether the terrain at (x, h, z) is not drawn (it lies in an open portal's box): it does not collide either. */
+  /**
+   * Whether the terrain at (x, h, z) is not drawn (it lies in an open portal's box): it does not collide either,
+   * except under a road that passes over the tunnel there, which is drawn and carries the walker.
+   */
   hidesTerrain(x: number, h: number, z: number): boolean {
-    for (const b of this.active) if (insideOpening(b, x, h, z)) return true;
+    for (const b of this.active) {
+      if (!insideOpening(b, x, h, z)) continue;
+      const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
+      if (!this.network.coversTunnel(x, z, h + 0.5, h, deck, true)) return true;
+    }
     return false;
   }
 
@@ -398,10 +409,13 @@ export class Tunnels {
         const z = (bottom.z + top.z) / 2;
         const lo = Math.min(bottom.y, top.y);
         const hi = Math.max(bottom.y, top.y);
-        let push = this.network.tunnelPush(x, z, lo, hi, radius);
+        // the walls stand in the ground under who is on a road over the tunnel
+        const over = (deck: number, roadOnly: boolean) => this.network.coversTunnel(x, z, lo, this.terrainAt(x, z), deck, roadOnly);
+        const wall = this.network.tunnelPush(x, z, lo, hi, radius);
+        let push: { x: number; z: number } | undefined = wall && !over(wall.deck, false) ? { x: wall.x, z: wall.z } : undefined;
         this.near(x, z, 100, (p) => {
           const q = portalPush(p, x, z, lo, hi, radius);
-          if (q && (!push || Math.hypot(q.x, q.z) > Math.hypot(push.x, push.z))) push = q;
+          if (q && !over(portalLocal(p, x, z).deck, true) && (!push || Math.hypot(q.x, q.z) > Math.hypot(push.x, push.z))) push = q;
         });
         return push;
       },
@@ -410,7 +424,7 @@ export class Tunnels {
 
   /** The name of the tunnel at (x, y, z) ("Tunnel" in the player's language when it has none), or undefined outside one. */
   nameAt(x: number, y: number, z: number): string | undefined {
-    const t = this.network.tubeAt(x, z, y);
+    const t = this.network.tunnelAt(x, z, y, this.terrainAt(x, z));
     return t ? (t.segment.tunnel?.name ?? tr('world.tunnel.unnamed')) : undefined;
   }
 

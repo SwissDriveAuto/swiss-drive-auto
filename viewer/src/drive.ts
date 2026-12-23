@@ -94,7 +94,7 @@ export class Driving {
     this.bike = new Bike(env);
     for (const v of [this.car, this.bike]) v.onStep = (dt) => this.onStep?.(dt);
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)
-    this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw);
+    this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw, this.bike.position.y);
     this.model.root.visible = false;
     this.bikeModel.root.visible = false;
   }
@@ -151,11 +151,19 @@ export class Driving {
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
   }
 
-  /** Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. */
-  placeAt(x: number, z: number, yaw: number): void {
+  /** The height by which `RoadNetwork.nearest` tells the roads of this level for someone at (x, y, z): in a tunnel its deck. */
+  private levelAt(x: number, z: number, y: number): number {
+    return this.world.roads.tunnelAt(x, z, y, this.world.terrainHeightAt(x, z))?.deck ?? y;
+  }
+
+  /**
+   * Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. With
+   * `nearY` (the height it was at) not into a tunnel under it.
+   */
+  placeAt(x: number, z: number, yaw: number, nearY?: number): void {
     const t = this.world.terrainHeightAt(x, z);
     // on a bridge or in a tunnel the deck (as when getting in), elsewhere the road on the ground
-    const hit = this.world.roads.nearest(x, z, 10, yaw);
+    const hit = this.world.roads.nearest(x, z, 10, yaw, nearY === undefined ? undefined : this.levelAt(x, z, nearY));
     const near = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? this.world.roads.heightOn(hit.segment, hit.t) : (t ?? 0);
     const y = this.groundAt(x, z, near) ?? near;
     this.vehicle.place(x, z, yaw, y + 0.3);
@@ -163,8 +171,8 @@ export class Driving {
   }
 
   /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
-  placeClear(x: number, z: number, yaw: number): void {
-    this.placeAt(x, z, yaw);
+  placeClear(x: number, z: number, yaw: number, nearY?: number): void {
+    this.placeAt(x, z, yaw, nearY);
     const p = this.vehicle.position;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
@@ -239,8 +247,8 @@ export class Driving {
   }
 
   private placeOnRoad(x: number, z: number, yaw: number, nearY: number): boolean {
-    // a tunnel only from inside it (not from the hill above)
-    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw, nearY);
+    // a tunnel only from inside it (not from the hill or the road above)
+    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw, this.levelAt(x, z, nearY));
     if (!hit) return false;
     // keep right on a two-lane road
     const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
@@ -320,12 +328,13 @@ export class Driving {
     }
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
-    const tube = this.world.roads.tubeAt(p.x, p.z, p.y + 0.5);
+    const tube = this.world.roads.tunnelAt(p.x, p.z, p.y + 0.5, this.world.terrainHeightAt(p.x, p.z));
     if (tube) {
       const roof = this.world.roads.tunnelCeilingAt(this.cam.x, this.cam.z, Math.min(this.cam.y, tube.roof - 0.5));
       this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
     } else {
-      const g = this.groundAt(this.cam.x, this.cam.z, this.cam.y);
+      // on the vehicle's level: behind a car that leaves a low underpass the camera is as high as the road over it
+      const g = this.groundAt(this.cam.x, this.cam.z, Math.min(this.cam.y, p.y + 0.9));
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
