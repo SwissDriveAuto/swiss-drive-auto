@@ -92,6 +92,14 @@ export interface RoadCentreline {
   /** Width of the soft shoulder drawn beyond each side of the road, m. */
   shoulder?: number;
   /**
+   * Where the drawn road is wider or narrower than its `width` (before a
+   * tunnel, and where its width changes): knots as flat `[s, by, s, by, …]`,
+   * s as in `profile` and by how much further each side reaches than
+   * `width / 2`, m (below 0: less far); linear in between. Absent where the
+   * road has one width, and in older packages.
+   */
+  taper?: number[];
+  /**
    * Per end (first point, last point): whether the road stops dead there with
    * a round cap (no other line meets it). Absent in older files, where the
    * viewer counts the line ends meeting there; a file cut out of a larger
