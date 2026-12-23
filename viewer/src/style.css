@@ -1736,7 +1736,7 @@ kbd {
     box-sizing: border-box;
   }
   #race-prompt {
-    min-width: min(340px, 92vw);
+    min-width: min(380px, 92vw);
   }
   /* the column ends above a race's box */
   .yourmap-game:has(#race-prompt:not([hidden]), #race-finished:not([hidden], :empty)) #hud-left {
