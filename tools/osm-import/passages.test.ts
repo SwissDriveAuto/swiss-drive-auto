@@ -262,6 +262,8 @@ test('a house of some storeys over a dual carriageway keeps its walls', () => {
   assert.equal(kind({ building: 'yes' }, 'covered'), 'roof');
   assert.equal(kind({ building: 'yes', 'building:levels': '1' }, 'covered'), 'roof');
   assert.equal(kind({ building: 'yes', 'building:levels': '6' }, 'covered'), 'opening');
+  // a customs yard that is only mapped as a public building
+  assert.equal(kind({ building: 'public', amenity: 'police' }, 'public'), 'roof');
   assert.equal(kind({ building: 'office' }, 'covered'), 'opening');
   assert.equal(kind({ building: 'yes' }, 'passage'), 'opening');
   // what is mapped as a customs building is one

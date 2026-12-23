@@ -86,8 +86,10 @@ const isYard = (t: Tags): boolean => t.barrier === 'border_control' || t.barrier
 /** Whether a building is mapped as raised over what is under it. */
 const isRaised = (t: Tags): boolean => Number(t.layer ?? 0) > 0 || Number(t.min_height ?? 0) > 2 || Number(t['building:min_level'] ?? 0) > 0;
 
+/** Kinds of building that can as well be the roof of a yard. */
+const VAGUE = new Set(['yes', 'public', 'civic', 'government', 'service', 'transportation']);
 /** Whether the tags leave open what a building is, and do not make it a house of some storeys. */
-const saysNothing = (t: Tags): boolean => t.building === 'yes' && !(Number.parseFloat(t['building:levels'] ?? '') >= 2) && !(Number.parseFloat(t.height ?? '') > 8);
+const saysNothing = (t: Tags): boolean => VAGUE.has(t.building ?? '') && !(Number.parseFloat(t['building:levels'] ?? '') >= 2) && !(Number.parseFloat(t.height ?? '') > 8);
 /** Whether a road is mapped as a passage or as under a roof. */
 export const isMapped = (pass: Row['pass']): boolean => pass === 'covered' || pass === 'passage';
 
