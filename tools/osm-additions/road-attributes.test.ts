@@ -1,0 +1,87 @@
+/** Lanes, widths and directions of OpenStreetMap roads on the lines of swissTLM3D, on made-up streets. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { gpkgLine } from '../map/test-helpers.ts';
+import { LocalMap } from '../osm-import/features.ts';
+import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
+import { roadCutOf } from './cut.ts';
+import type { RoadAttributes } from './format.ts';
+import { laneCount, matchRoads, metres, valuesOf } from './road-attributes.ts';
+
+type XY = readonly [number, number];
+const [E, N] = [2600000, 1200000];
+
+/** An extract whose degrees are LV95 metres already: ways by their number, points from the centre. */
+function osm(ways: Record<number, readonly [Tags, readonly XY[]]>): LocalMap {
+  const positions = new Map<number, [number, number]>();
+  const byId = new Map(Object.entries(ways).map(([id, [tags, pts]]) => [Number(id), { id: Number(id), tags, refs: pts.map(([x, y], i) => (positions.set(Number(id) * 100 + i, [E + x, N + y]), Number(id) * 100 + i)) }]));
+  return new LocalMap({ positions, nodes: [], ways: byId, relations: [] } as unknown as OsmExtract, { fromWgs84: ({ lon, lat }: { lon: number; lat: number }) => ({ e: lon, n: lat }) } as unknown as ConstructorParameters<typeof LocalMap>[1]);
+}
+const row = (uuid: string, points: readonly XY[], more: Record<string, unknown> = {}): Record<string, unknown> => ({ uuid, geom: gpkgLine(points.map(([x, y]) => [E + x, N + y, 500] as const)), objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Falsch', kreisel: 'Falsch', verkehrsbedeutung: 'k_W', ...more });
+const MOTORWAY = { objektart: 'Autobahn', richtungsgetrennt: 'Wahr' };
+const RAMP = { objektart: 'Ausfahrt', richtungsgetrennt: 'Wahr' };
+const motorway = (lanes: number): Tags => ({ highway: 'motorway', oneway: 'yes', lanes: String(lanes) });
+const attributes = (map: LocalMap, rows: Record<string, unknown>[]): Record<string, RoadAttributes | undefined> => Object.fromEntries(matchRoads(map, rows).lines.map((m) => [m.line.uuid, m.value]));
+
+test('tags: only whole lanes and plausible widths, and the lanes per direction when they add up', () => {
+  assert.deepEqual(['2', '2.5', '0', '2;3', undefined].map(laneCount), [2, undefined, undefined, undefined, undefined]);
+  assert.deepEqual(['6.5', '7 m', '5,5', '0.5', "12'", undefined].map(metres), [6.5, 7, 5.5, undefined, undefined, undefined]);
+  const three = { lanes: '3', 'lanes:forward': '2', 'lanes:backward': '1' };
+  assert.equal(valuesOf(three, 0, false).forward, 2);
+  assert.equal(valuesOf(three, 0, true).forward, 1, 'drawn the other way round');
+  assert.equal(valuesOf({ lanes: '3', 'lanes:backward': '1' }, 0, false).forward, 2);
+  assert.equal(valuesOf({ lanes: '4', 'lanes:forward': '1', 'lanes:backward': '1' }, 0, false).forward, null, 'a middle lane for both');
+  assert.deepEqual([valuesOf({ lanes: '1' }, 1, true).oneWay, valuesOf({ lane_markings: 'no' }, 0, false).painted], [-1, false]);
+});
+
+test('a carriageway takes the lanes of its own road, and a side road never those of the motorway beside it', () => {
+  const map = osm({ 1: [motorway(3), [[0, -5.7], [400, -5.7]]], 2: [{ highway: 'service', lanes: '1' }, [[0, -16], [400, -16]]], 3: [motorway(2), [[400, 7.6], [0, 7.6]]] });
+  const got = attributes(map, [row('east', [[0, 0], [400, 0]], MOTORWAY), row('west', [[400, 3.8], [0, 3.8]], MOTORWAY), row('side', [[0, -12], [400, -12]], { objektart: '3m Strasse' }), row('nothing', [[0, -9], [400, -9]], { objektart: '4m Strasse' })]);
+  assert.deepEqual([got.east?.lanes, got.west?.lanes, got.side?.lanes, got.nothing?.lanes], [3, 2, 1, undefined]);
+});
+
+test('an interchange that is a ramp in OpenStreetMap gives its lanes, but not beside the motorway itself', () => {
+  const link = { highway: 'motorway_link', oneway: 'yes', lanes: '1' };
+  const pts: XY[] = [[0, -2], [300, -2]];
+  const line = row('m', [[0, 0], [300, 0]], MOTORWAY);
+  assert.equal(attributes(osm({ 1: [link, pts] }), [line]).m?.lanes, 1);
+  assert.equal(attributes(osm({ 1: [link, pts], 2: [motorway(2), [[0, -11], [300, -11]]] }), [line]).m, undefined);
+});
+
+test('two roads that could both be the one, or a street that is two roads in one source only, give nothing', () => {
+  const line = row('a', [[0, 0], [300, 0]]);
+  const two = (l1: string, l2: string) => osm({ 1: [{ highway: 'residential', lanes: l1 }, [[0, 2], [300, 2]]], 2: [{ highway: 'residential', lanes: l2 }, [[0, -2.5], [300, -2.5]]] });
+  assert.equal(attributes(two('2', '3'), [line]).a, undefined);
+  assert.equal(attributes(two('2', '2'), [line]).a?.lanes, 2, 'the same on both');
+  const split = osm({ 1: [{ highway: 'primary', oneway: 'yes', lanes: '2' }, [[0, -4], [300, -4]]], 2: [{ highway: 'primary', oneway: 'yes', lanes: '2' }, [[300, 4], [0, 4]]] });
+  assert.equal(attributes(split, [line]).a, undefined);
+  assert.equal(attributes(osm({ 1: [{ highway: 'primary', lanes: '4' }, [[0, -2], [300, -2]]] }), [row('d', [[0, 0], [300, 0]], { richtungsgetrennt: 'Wahr' })]).d, undefined, 'one direction of a road that is one line');
+});
+
+test('a line takes a value when most of it found its road; gaps and short odd pieces take that of the road on both sides', () => {
+  const lanes = (n: number, a: number, b: number) => [motorway(n), [[a, -3.9], [b, -3.9]]] as const;
+  const pieces = [[0, 300], [300, 360], [360, 700], [700, 1000], [1000, 1300], [1300, 1900], [1900, 2300]];
+  const rows = pieces.map(([a, b], i) => row(`p${i}`, [[a!, 0], [b!, 0]], MOTORWAY));
+  // p1 has one lane more for 60 m, p3 no road for 300 m, p5 none for 600 m
+  const got = attributes(osm({ 1: lanes(2, 0, 300), 2: lanes(3, 300, 360), 3: lanes(2, 360, 700), 4: lanes(2, 1000, 1300), 5: lanes(2, 1900, 2300) }), rows);
+  assert.deepEqual(rows.map((_, i) => got[`p${i}`]?.lanes), [2, 2, 2, 2, 2, undefined, 2]);
+  assert.deepEqual([got.p0!.share > 0.9, got.p1!.share, got.p3!.share], [true, 0, 0]);
+  const half = attributes(osm({ 1: lanes(2, 0, 100) }), [rows[0]!]);
+  assert.equal(half.p0, undefined, 'a third of the line');
+});
+
+test('no lanes for a ring, a path or a connector', () => {
+  const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]] });
+  const pts: XY[] = [[0, 0], [300, 0]];
+  assert.deepEqual(attributes(map, [row('ring', pts, { kreisel: 'Wahr' }), row('path', pts, { objektart: '2m Weg' }), row('tie', pts, { objektart: 'Verbindung', belagsart: 'k_W', kunstbaute: 'k_W', richtungsgetrennt: 'k_W' })]), {});
+});
+
+test('the cut lists what found no road, in both directions, and is the same in any order of the lines', () => {
+  const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]], 2: [{ highway: 'residential' }, [[0, 80], [120, 80]]], 3: [{ highway: 'service' }, [[0, 120], [90, 120]]] });
+  const rows = [row('found', [[0, 0], [300, 0]]), row('alone', [[0, 40], [200, 40]], { objektart: '4m Strasse' })];
+  const rect = { minE: E - 10, minN: N - 10, maxE: E + 400, maxN: N + 200 };
+  const cut = roadCutOf(map, rows, rect);
+  assert.deepEqual(cut.unmatched, [{ side: 'osm', id: 'w2', kind: 'residential', length: 120 }, { side: 'tlm', id: 'alone', kind: '4m Strasse', length: 200 }]);
+  assert.deepEqual(cut.classes.map((c) => `${c.side} ${c.kind} ${c.foundLines}/${c.lines} ${c.foundLength}/${c.length} ${c.lanesLength}`), ['osm primary 1/1 300/300 300', 'osm residential 0/1 0/120 0', 'osm service 0/1 0/90 0', 'tlm 4m Strasse 0/1 0/200 0', 'tlm 6m Strasse 1/1 300/300 300']);
+  assert.deepEqual(roadCutOf(map, rows.toReversed(), rect), cut);
+});

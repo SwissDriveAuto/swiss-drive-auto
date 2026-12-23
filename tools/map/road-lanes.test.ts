@@ -1,0 +1,146 @@
+/** Lanes from OpenStreetMap: widths, markings, and the tapers where the lanes change, on made-up roads at fictional coordinates. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Rect } from '../lib/geometry.ts';
+import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
+import { taperLanes, wideningAt } from './lane-tapers.ts';
+import { lanesCode, lanesThatFit } from './road-lanes.ts';
+import { roadMesh } from './road-mesh.ts';
+import { buildRoadNetwork, stationAt, type NetLine } from './road-network.ts';
+import { classifyRoad, type RoadAttributes, type RoadLine } from './roads.ts';
+import { layTunnelLanes, TWO_LANES } from './tunnel-lanes.ts';
+import { ROAD_LANES_CODE } from './types.ts';
+
+const [E, N] = [2600000, 1200000];
+const area: Rect = { minE: E - 2000, minN: N - 300, maxE: E + 2000, maxN: N + 300 };
+const mapped = (over: Partial<OsmAttributes>): OsmAttributes => ({ uuid: 'x', lanes: null, forward: null, width: null, oneWay: 0, painted: true, share: 1, way: 1, ...over });
+const classed = (a: Partial<RoadAttributes>, o?: Partial<OsmAttributes>, measured?: number): Omit<RoadLine, 'points'> => {
+  const c = classifyRoad({ uuid: 'x', objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Falsch', ...a }, { tunnels: true, ...(o ? { lanes: new Map([['x', mapped(o)]]) } : {}), ...(measured ? { widths: new Map([['x', { uuid: 'x', width: measured, share: 1, source: 'measured' as const }]]) } : {}) });
+  assert.ok(typeof c === 'object');
+  return c;
+};
+const MOTORWAY = { objektart: 'Autobahn', richtungsgetrennt: 'Wahr' };
+const RAMP = { objektart: 'Ausfahrt', richtungsgetrennt: 'Wahr' };
+const one = (lanes: number, over: Partial<OsmAttributes> = {}): Partial<OsmAttributes> => ({ lanes, oneWay: 1, ...over });
+const line = (l: Omit<RoadLine, 'points'>, from: number, to: number): RoadLine => ({ ...l, points: [E + from, N, 500, E + to, N, 500] });
+
+describe('the width of a road with lanes', () => {
+  it('a motorway: its lanes and its shoulders, the inner edge where it was', () => {
+    assert.deepEqual([1, 2, 3, 4].map((n) => classed(MOTORWAY, one(n))).map((l) => [l.width, l.axisOffset - l.width / 2]), [[7.5, -0.5], [11, -0.5], [14.5, -0.5], [18, -0.5]]);
+    const three = classed(MOTORWAY, one(3));
+    assert.deepEqual([three.classWidth, three.widthSource, three.lanes], [11, 'lanes', [3, 0]]);
+  });
+
+  it('a ramp with one lane keeps its width, with two it gets a lane more', () => {
+    assert.deepEqual([classed(RAMP, one(1)).width, classed(RAMP, one(2)).width], [6, 9.5]);
+  });
+
+  it('a street gets no wider than its class was measured to be, and no narrower than it is drawn', () => {
+    assert.deepEqual([1, 2, 3].map((n) => classed({}, { lanes: n }).width), [7, 7, 8.2]);
+    assert.deepEqual([4, 5].map((n) => classed({ objektart: '10m Strasse' }, { lanes: n }).width), [14, 17.5]);
+    assert.equal(classed({ objektart: '4m Strasse' }, { lanes: 2 }).width, 6.2);
+  });
+
+  it('the survey first, then the width of OpenStreetMap, then the lanes', () => {
+    assert.equal(classed({}, { lanes: 3, width: 6.5 }, 7.4).width, 7.4);
+    assert.deepEqual([classed({}, { lanes: 3, width: 6.5 }).width, classed({}, { width: 6.5 }).widthSource], [6.5, 'tagged']);
+    for (const width of [2, 25]) assert.equal(classed({}, { width }).width, 7, `${width} m is a mistake`);
+  });
+
+  it('a ring and a track stay as they are', () => {
+    for (const a of [{ kreisel: 'Wahr' }, { belagsart: 'Natur' }]) assert.deepEqual(classed(a, { lanes: 4, width: 9 }), classed(a));
+  });
+});
+
+describe('the lanes painted', () => {
+  it('at most as many as fit at 2.5 m each', () => {
+    assert.deepEqual(lanesThatFit(mapped(one(4)), 8.2), [3, 0]);
+    assert.deepEqual(lanesThatFit(mapped(one(4, { oneWay: -1 })), 20), [0, 4]);
+    assert.deepEqual(lanesThatFit(mapped({ lanes: 3, forward: 2 }), 8.2), [2, 1]);
+    assert.deepEqual(lanesThatFit(mapped({ lanes: 3, forward: 2 }), 7), [1, 1]);
+    assert.deepEqual(lanesThatFit(mapped({ lanes: 3 }), 11), [1, 1], 'nobody says which side the third is on');
+    assert.deepEqual(lanesThatFit(mapped({ lanes: 2 }), 4.2), [1, 0]);
+  });
+
+  it('the markings follow them', () => {
+    const of = (a: Partial<RoadAttributes>, o: Partial<OsmAttributes>): string => classed(a, o).markings;
+    assert.equal(of({}, { lanes: 2 }), 'centre-dashed-edges');
+    assert.equal(of({}, { lanes: 1 }), 'edges');
+    assert.equal(of({}, one(2)), 'lanes-edges');
+    assert.equal(of({}, one(1)), 'edges', 'no middle line on a one-way road');
+    assert.equal(of({}, { lanes: 2, painted: false }), 'edges');
+    assert.equal(of({ objektart: '10m Strasse' }, { lanes: 4 }), 'centre-solid-edges');
+    assert.equal(of(RAMP, one(2)), 'lanes-edges');
+    assert.equal(of(MOTORWAY, one(3)), 'motorway');
+  });
+
+  it('the style code names them only where the style does not say it', () => {
+    assert.deepEqual([lanesCode('motorway', [2, 0]), lanesCode('motorway', [3, 0]), lanesCode('lanes-edges', [0, 2]), lanesCode('centre-dashed', [1, 1]), lanesCode('centre-solid-edges', [2, 1]), lanesCode('edges', [1, 0]), lanesCode('motorway', undefined)], [0, 3, 0, 0, 10, 0, 0]);
+  });
+
+  it('a tunnel has two lanes when OpenStreetMap counts two', () => {
+    const tunnel = (a: Partial<RoadAttributes>, o?: Partial<OsmAttributes>): boolean => {
+      const l = line(classed({ objektart: '4m Strasse', kunstbaute: 'Tunnel', ...a }, o), 0, 100);
+      layTunnelLanes([l]);
+      return l.width >= TWO_LANES;
+    };
+    assert.deepEqual([tunnel({}), tunnel({}, { lanes: 1 }), tunnel({}, { lanes: 2 }), tunnel({ richtungsgetrennt: 'Wahr' }), tunnel({ richtungsgetrennt: 'Wahr' }, one(2))], [true, false, true, false, true]);
+  });
+});
+
+describe('where the lanes change', () => {
+  const build = (lines: RoadLine[]) => buildRoadNetwork(lines, area, { heightAt: () => 500 });
+  /** The north coordinates of both edges at E + e. */
+  const edgesAt = (l: NetLine, e: number): [left: number, right: number] => {
+    let [a, b] = [0, l.length];
+    for (let i = 0; i < 50; i++) {
+      const m = (a + b) / 2;
+      if (stationAt(l, m).c[0] - E < e) a = m;
+      else b = m;
+    }
+    const n = stationAt(l, a).c[1] - N;
+    const hw = l.hw + wideningAt(l, a);
+    return [n + hw, n - hw];
+  };
+  const of = (net: { lines: NetLine[] }, from: number): NetLine => net.lines.find((l) => Math.abs(stationAt(l, 0).c[0] - E - from) < 1)!;
+
+  it('a carriageway gets its third lane on the right: the inner edge runs straight on, the outer one without a step', () => {
+    const net = build([line(classed(MOTORWAY, one(2)), -800, 0), line(classed(MOTORWAY, one(3)), 0, 800)]);
+    const at = (e: number) => edgesAt(of(net, e < 0 ? -800 : 0), e);
+    let last = at(-799)[1];
+    for (let e = -795; e < 799; e += 5) {
+      const [left, right] = at(e);
+      assert.ok(Math.abs(left - 0.5) < 0.06, `the inner edge at ${e}: ${left}`);
+      assert.ok(right <= last + 0.02 && last - right < 0.35, `the outer edge at ${e}: ${last} to ${right}`);
+      last = right;
+    }
+    assert.ok(Math.abs(at(-700)[1] + 10.5) < 0.05 && Math.abs(at(700)[1] + 14) < 0.05);
+  });
+
+  it('a bridge keeps one width, so the change is beside it', () => {
+    const deck = { ...line(classed(MOTORWAY, one(2)), 0, 300), carried: true };
+    const net = build([line(classed(MOTORWAY, one(2)), -800, 0), deck, line(classed(MOTORWAY, one(3)), 300, 900)]);
+    const [bridge, after] = [net.lines.find((l) => l.carried)!, of(net, 300)];
+    assert.equal(bridge.widening, undefined);
+    assert.ok(Math.abs(after.hw + wideningAt(after, 0) - bridge.hw) < 0.01, 'the next road begins as wide as the bridge');
+    assert.ok(Math.abs(wideningAt(after, after.length)) < 1e-9);
+  });
+
+  it('without lanes nothing is widened, and the mesh is the same byte for byte', () => {
+    const lines = () => [line(classed(MOTORWAY), -800, 0), line(classed({ ...MOTORWAY, objektart: 'Autostrasse' }), 0, 800)];
+    const net = build(lines());
+    assert.deepEqual(taperLanes(net), { tapers: 0, steps: 0 });
+    assert.ok(net.lines.every((l) => !l.widening && !l.lanes));
+    const origin = { e0: E, n0: N };
+    const two = lines().map((l) => ({ ...l, lanes: undefined }));
+    assert.deepEqual(roadMesh(net, area, origin).mesh, roadMesh(build(two as unknown as RoadLine[]), area, origin).mesh);
+  });
+
+  it('the mesh carries the lanes in its style code', () => {
+    const codes = (lanes: number): number[] => {
+      const { mesh } = roadMesh(build([line(classed(MOTORWAY, one(lanes)), -300, 300)]), area, { e0: E, n0: N });
+      return [...new Set(mesh.uvs2.filter((_, i) => i % 2 === 1))].map((c) => Math.floor(c / ROAD_LANES_CODE));
+    };
+    assert.deepEqual([codes(2).every((c) => c === 0), codes(3).includes(3)], [true, true]);
+  });
+});
