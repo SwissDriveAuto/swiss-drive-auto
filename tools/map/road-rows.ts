@@ -13,18 +13,17 @@ import type { RoadWidth } from '../survey/format.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import { changedLine, closedRings, endKeys, joinChanges, moveRing, ringBox, type LineChange, type Piece, type RingLine } from './road-rings.ts';
+import { classifyNavRoad, type NavRoadAttributes } from './world/nav-class.ts';
 import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
 
 /** Raise it when the lines of roundabouts come out differently: it is part of the keys of the jobs that read roads (world/build.ts). */
-export const RINGS_VERSION = 3;
+export const RINGS_VERSION = 4;
 
 type Row = Record<string, unknown>;
 type Widths = ReadonlyMap<string, RoadWidth>;
 
 /** The rings are looked up in squares of this size, m. */
 const CELL = 500;
-/** A ring moves by less than this, m: how far beside a rectangle one can lie that moves into it. */
-const REACH = 15;
 
 /** The roads of an OpenStreetMap import (named by their way): their ring is the middle of the road already. */
 const isOpen = (uuid: string): boolean => /^w\d/.test(uuid);
@@ -37,7 +36,8 @@ function ringLineOf(row: Row, widths?: Widths): RingLine | undefined {
   const [points, ...more] = parseGpkgLines(row.geom);
   if (!points || points.length < 6 || more.length) return undefined;
   const c = classifyRoad(row as unknown as RoadAttributes, { tunnels: true, ...(widths ? { widths } : {}) });
-  return { id: lineId(row.uuid, points), points, width: typeof c === 'string' ? 0 : c.width };
+  const nav = classifyNavRoad(row as unknown as NavRoadAttributes);
+  return { id: lineId(row.uuid, points), points, width: typeof c === 'string' ? 0 : c.width, flags: nav?.flags ?? 0 };
 }
 
 /** The squares that a rectangle meets. */
@@ -49,8 +49,17 @@ function* squares(r: Rect): Generator<string> {
 function ringColumns(db: DatabaseSync): string[] {
   const have = new Set((db.prepare(`PRAGMA table_info(${ROADS_TABLE})`).all() as { name: string }[]).map((c) => c.name));
   const known = have.has('kreisel') && have.has('uuid') && !!db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(`rtree_${ROADS_TABLE}_geom`);
-  return known ? ['uuid', ...ROAD_COLUMNS].filter((c) => have.has(c)) : [];
+  return known ? ['uuid', ...ROAD_COLUMNS, 'befahrbarkeit', 'verkehrsbeschraenkung'].filter((c) => have.has(c)) : [];
 }
+
+/**
+ * How far from a ring a line can change: its new end lies on the moved ring,
+ * and the line turns there over at most twice the way that its end moved.
+ */
+const zoneOf = (ring: readonly Piece[]): Rect => {
+  const box = ringBox(ring);
+  return pad(box, 2 * Math.hypot(box.maxE - box.minE, box.maxN - box.minN) + 1);
+};
 
 class MovedRings {
   private readonly gpkg: string;
@@ -61,6 +70,9 @@ class MovedRings {
   private readonly rings = new Map<string, Set<Piece[]>>();
   /** By `lineId`. */
   private readonly changes = new Map<string, LineChange>();
+  /** Where the changed lines are now, and a point of each in the table; and the squares they lie in. */
+  private readonly places = new Map<string, { box: Rect; from: Rect }>();
+  private readonly placesAt = new Map<string, Set<string>>();
 
   constructor(gpkg: string, widths?: Widths) {
     this.gpkg = gpkg;
@@ -72,7 +84,7 @@ class MovedRings {
       // (the whole table, some seconds for the country: the index does not know the roundabouts, and asking it square by square takes longer)
       const rows = db.prepare(`SELECT ${this.columns.join(', ')}, geom FROM ${ROADS_TABLE} WHERE kreisel = 'Wahr'`).all() as Row[];
       const lines = rows.flatMap((row) => (isOpen(String(row.uuid)) ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
-      for (const ring of closedRings(lines)) for (const k of squares(ringBox(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
+      for (const ring of closedRings(lines)) for (const k of squares(zoneOf(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
     } finally {
       db.close();
     }
@@ -83,7 +95,7 @@ class MovedRings {
     for (const k of squares(r))
       for (const ring of this.rings.get(k) ?? []) {
         const box = ringBox(ring);
-        for (const q of squares(box)) this.rings.get(q)!.delete(ring);
+        for (const q of squares(zoneOf(ring))) this.rings.get(q)!.delete(ring);
         const around = featuresInRect(this.gpkg, ROADS_TABLE, this.columns, box);
         const rings = new Set<string>();
         const lines: RingLine[] = [];
@@ -94,12 +106,22 @@ class MovedRings {
           if (row.kreisel === 'Wahr') rings.add(line.id);
         }
         lines.sort((a, b) => (a.id < b.id ? -1 : 1));
-        for (const [line, change] of moveRing(ring, lines, (l) => rings.has(l))) this.changes.set(line, joinChanges(this.changes.get(line), change));
+        const pointsOf = new Map(lines.map((l) => [l.id, l.points]));
+        for (const [id, change] of moveRing(ring, lines, (l) => rings.has(l))) {
+          const joined = joinChanges(this.changes.get(id), change);
+          this.changes.set(id, joined);
+          const points = pointsOf.get(id)!;
+          const now = [false, true].flatMap((graph) => changedLine(points, joined, graph) ?? []);
+          if (!now.length) continue;
+          const place = { box: pointsBox(now), from: { minE: points[0]!, maxE: points[0]!, minN: points[1]!, maxN: points[1]! } };
+          this.places.set(id, place);
+          for (const q of squares(place.box)) (this.placesAt.get(q) ?? this.placesAt.set(q, new Set()).get(q)!).add(id);
+        }
       }
   }
 
   /** The rows with their lines as the build uses them, without those that have none left. */
-  apply(rows: readonly Row[]): Row[] {
+  apply(rows: readonly Row[], graph = false): Row[] {
     if (!this.rings.size) return [...rows];
     return rows.flatMap((row) => {
       if (typeof row.uuid !== 'string' || !(row.geom instanceof Uint8Array)) return [row];
@@ -107,29 +129,30 @@ class MovedRings {
       for (const p of lines) for (const i of [0, p.length - 3]) if (p.length) this.load({ minE: p[i]!, maxE: p[i]!, minN: p[i + 1]!, maxN: p[i + 1]! });
       const change = lines.length === 1 && lines[0]!.length ? this.changes.get(lineId(row.uuid, lines[0]!)) : undefined;
       if (!change) return [row];
-      const line = changedLine(lines[0]!, change);
-      return line ? [{ ...row, geom: geometryBlob({ values: {}, line })!.blob }] : [];
+      const line = changedLine(lines[0]!, change, graph);
+      return line ? [{ ...row, ...(change.width ? { ring_width: change.width } : {}), geom: geometryBlob({ values: {}, line })!.blob }] : [];
     });
   }
 
   /** The rows whose lines, as the build uses them, may meet a rectangle. */
-  read(columns: readonly string[], rect: Rect, optional: boolean): Row[] {
+  read(columns: readonly string[], rect: Rect, optional: boolean, graph: boolean): Row[] {
     const rows = featuresInRect(this.gpkg, ROADS_TABLE, columns, rect, 'geom', { optional });
     if (!this.rings.size) return rows;
-    const out = this.apply(rows);
+    const out = this.apply(rows, graph);
     // the lines beside the rectangle that move into it
-    this.load(pad(rect, REACH));
-    if (!this.changes.size) return out;
+    this.load(rect);
     const idOf = (r: Row): string | undefined => {
       const [points] = typeof r.uuid === 'string' && r.geom instanceof Uint8Array ? parseGpkgLines(r.geom) : [];
       return points?.length ? lineId(r.uuid as string, points) : undefined;
     };
-    const read = new Set(rows.map(idOf));
-    const more = featuresInRect(this.gpkg, ROADS_TABLE, columns, pad(rect, REACH), 'geom', { optional }).filter((r) => {
-      const id = idOf(r);
-      return id !== undefined && !read.has(id) && this.changes.has(id);
-    });
-    return [...out, ...this.apply(more).filter((r) => rectsOverlap(pointsBox(parseGpkgLines(r.geom as Uint8Array)[0]!), rect))];
+    const near = new Set([...squares(rect)].flatMap((k) => [...(this.placesAt.get(k) ?? [])]));
+    if (!near.size) return out;
+    for (const r of rows) near.delete(idOf(r)!);
+    const more = [...near]
+      .filter((id) => rectsOverlap(this.places.get(id)!.box, rect))
+      .sort()
+      .flatMap((id) => featuresInRect(this.gpkg, ROADS_TABLE, columns, this.places.get(id)!.from, 'geom', { optional }).filter((r) => idOf(r) === id));
+    return [...out, ...this.apply(more, graph).filter((r) => rectsOverlap(pointsBox(parseGpkgLines(r.geom as Uint8Array)[0]!), rect))];
   }
 }
 
@@ -146,10 +169,10 @@ function ringsOf(gpkg: string, widths?: Widths): MovedRings {
   return known.rings;
 }
 
-/** `featuresInRect` for the road table, with the rings of the roundabouts in their place. `widths`: those measured in the survey, if the build has them. */
-export function roadRowsInRect(gpkg: string, columns: readonly string[], rect: Rect, { widths, optional = false }: { widths?: Widths; optional?: boolean } = {}): Row[] {
+/** `featuresInRect` for the road table, with the rings of the roundabouts in their place. `widths`: those measured in the survey, if the build has them. `graph`: with every connection at a ring, also those too short to draw. */
+export function roadRowsInRect(gpkg: string, columns: readonly string[], rect: Rect, { widths, optional = false, graph = false }: { widths?: Widths; optional?: boolean; graph?: boolean } = {}): Row[] {
   const hasId = columns.includes('uuid');
-  const rows = ringsOf(gpkg, widths).read(hasId ? columns : [...columns, 'uuid'], rect, optional);
+  const rows = ringsOf(gpkg, widths).read(hasId ? columns : [...columns, 'uuid'], rect, optional, graph);
   return hasId ? rows : rows.map(({ uuid: _, ...row }) => row);
 }
 
@@ -164,7 +187,7 @@ export function hasMovedRings(gpkg: string): boolean {
 }
 
 /** The same for rows that are read already (with `uuid` and `geom`). */
-export const movedRows = (gpkg: string, rows: readonly Row[], widths?: Widths): Row[] => ringsOf(gpkg, widths).apply(rows);
+export const movedRows = (gpkg: string, rows: readonly Row[], { widths, graph }: { widths?: Widths; graph?: boolean } = {}): Row[] => ringsOf(gpkg, widths).apply(rows, graph);
 
 
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */

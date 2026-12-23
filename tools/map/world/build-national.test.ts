@@ -6,7 +6,7 @@
  * road tiles of its motorway.
  */
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
@@ -14,9 +14,9 @@ import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { testZip } from '../../swisstopo-download/mock-api.ts';
 import type { ManifestEntry } from '../../swisstopo-download/manifest.ts';
-import { readSwisstopoFiles, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { fingerprint, readSwisstopoFiles, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgPolygon, writeFixture, writeLandCover, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
-import { buildWorld, type WorldBuildOptions, type WorldBuildResult } from './build.ts';
+import { buildWorld, nationalRoadCells, type WorldBuildOptions, type WorldBuildResult } from './build.ts';
 import type { MapTileFile } from './nav-format.ts';
 import { readState, type BuildState } from './schedule.ts';
 import { tileFile, tileRect } from './quadtree.ts';
@@ -159,6 +159,16 @@ describe('world build with the national base', () => {
     // the first build had none
     assert.equal(first.manifest.map!.border, undefined);
     assert.ok(!first.manifest.sources.some((s) => s.dataset === 'swissBOUNDARIES3D'));
+  });
+
+  it('selects the cells of the national roads again when only the place of the roundabouts changes', async () => {
+    const cache = path.join(fx.dataDir, 'cells');
+    await mkdir(cache);
+    // as an earlier version left it, whose key had only the source file
+    await writeFile(path.join(cache, 'national-road-cells.json'), JSON.stringify({ key: fingerprint(files.roads[0]!), cells: ['1,1'] }));
+    const cells = await nationalRoadCells(files.roads[0]!, cache, () => undefined);
+    assert.ok(cells.length > 1 && !cells.includes('1,1'));
+    assert.deepEqual(await nationalRoadCells(files.roads[0]!, cache, () => assert.fail()), cells);
   });
 
   it('skips everything on a third run', async () => {
