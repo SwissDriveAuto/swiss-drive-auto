@@ -8,6 +8,7 @@
  * default: the `map-teleport` binding) takes the player to the destination
  * (teleport.ts). M or Esc closes it.
  */
+import { inputHeld } from './input-hold.ts';
 import { MapMenu } from './map-menu.ts';
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
@@ -857,7 +858,7 @@ export class MapScreen {
     });
     // keys while the map is open (the viewer's own keys are paused)
     window.addEventListener('keydown', (e) => {
-      if (!this.open || e.target === this.search || e.timeStamp < this.openedAt) return;
+      if (!this.open || inputHeld(this.root) || e.target === this.search || e.timeStamp < this.openedAt) return;
       // the open menu is on top: Escape closes it first
       if (e.code === 'Escape' && this.editMenu.isOpen) {
         e.preventDefault();
