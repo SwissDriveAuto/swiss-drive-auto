@@ -26,7 +26,7 @@ import { builtCover, checkOutput, namedScene, readAround, readBlock, run } from 
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
-import { MAX_GRADE } from './grades.ts';
+import { landEnds, MAX_GRADE } from './grades.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -392,6 +392,27 @@ test('a tunnel lies deep enough for the build to leave the ground above it close
   assert.ok(heights.every((h) => Math.abs(h - (100 - TUNNEL_DEPTH)) < 1e-6 && 100 > h + tubeSection(7, 0.45).height + 2), String(heights));
 });
 
+test('a tunnel of several lines goes evenly from mouth to mouth, and does not follow the hill over it', () => {
+  // a hill of 60 m, and a valley of 30 m that the second tunnel passes under
+  const hill = (x: number): number => 100 + 60 * Math.max(0, 1 - Math.abs(x) / 150);
+  const chain = (ground: (x: number) => number): Row[] => {
+    const osm = extract({ 1: [-500, 0], 2: [-200, 0], 3: [-20, 0], 4: [0, 0], 5: [200, 0], 6: [500, 0] }, [
+      { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
+      ...[[2, 3], [3, 4], [4, 5]].map((refs, i) => ({ id: i + 2, refs, tags: { highway: 'secondary', tunnel: 'yes', layer: '-1' } })),
+      { id: 5, refs: [5, 6], tags: { highway: 'secondary' } },
+    ]);
+    return roadTables(new LocalMap(osm, tmercConverter(FRAME)), (e) => ground(e - FRAME.e0), () => undefined).tables.tlm_strassen_strasse!.filter((x) => x.values.kunstbaute === 'Tunnel');
+  };
+  const through = chain(hill).flatMap((x) => x.line!);
+  assert.equal(chain(hill).length, 3);
+  for (let i = 0; i < through.length; i += 3) assert.ok(Math.abs(through[i + 2]! - (100 - TUNNEL_DEPTH)) < 0.01, `${through[i + 2]} at ${through[i]! - FRAME.e0}`);
+  // under the valley it goes down, so the ground over it stays closed
+  const valley = (x: number): number => 100 - 30 * Math.max(0, 1 - Math.abs(x) / 150);
+  const under = chain(valley);
+  for (const [k, x] of [[0, -20], [1, 0]] as const) assert.ok(under[k]!.line!.at(-1)! <= valley(x) - TUNNEL_DEPTH + 0.01);
+  assert.ok(under[2]!.line!.at(-1)! > 100 - TUNNEL_DEPTH - 0.01);
+});
+
 test('a bridge clears the road below, its ramps come down to the ground, and the map build reads the lines', async () => {
   // a bridge from x = −20 to 20 over a road along y, with 300 m of road on both sides
   const osm = extract({ 1: [-320, 0], 2: [-20, 0], 3: [20, 0], 4: [320, 0], 5: [0, -200], 6: [0, 200] }, [
@@ -419,6 +440,24 @@ test('a bridge clears the road below, its ramps come down to the ground, and the
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('a raised pedestrian street does not carry a ramp for cars on', () => {
+  // the ramp ends 25 m from the bridge, 4 m up, at another street
+  const kinds = (highway: string): (string | null | undefined)[] => {
+    const osm = extract({ 1: [-320, 0], 2: [-20, 0], 3: [20, 0], 4: [45, 0], 5: [45, 200], 6: [0, -200], 7: [0, 200] }, [
+      { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
+      { id: 2, refs: [2, 3], tags: { highway: 'secondary', bridge: 'yes', layer: '1' } },
+      { id: 3, refs: [3, 4], tags: { highway: 'secondary' } },
+      { id: 4, refs: [4, 5], tags: { highway } },
+      { id: 5, refs: [6, 7], tags: { highway: 'residential' } },
+    ]);
+    const roads = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined).tables.tlm_strassen_strasse!;
+    assert.ok(roads[2]!.ramp && roads[3]!.ramp && roads[2]!.line!.at(-1)! > 103.9);
+    return landEnds(roads, () => 100).slice(1, 4).map((r) => r.values.kunstbaute);
+  };
+  assert.deepEqual(kinds('residential'), ['Bruecke', 'Bruecke', 'Bruecke']);
+  assert.deepEqual(kinds('pedestrian'), ['Bruecke', 'Keine', 'Bruecke']);
 });
 
 test('a road follows the ground near a bridge, not only at its own nodes', () => {

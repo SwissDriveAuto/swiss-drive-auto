@@ -40,11 +40,12 @@ test.describe('pictures', () => {
 
   test('switches change the picture at once: trees, distant houses, minimap, compass, coordinates, frame rate, resolution', async ({ game }) => {
     await game.open({ x: 100, y: 100, up: 60 });
-    const page = await game.settings('World');
+    const page = await game.settings('Graphics');
     const cards = () => game.vt((vt) => vt.world.trees + vt.world.cards);
     await expect.poll(cards, { message: 'trees stand' }).toBeGreaterThan(0);
     await page.locator('#opt-trees').uncheck();
     await expect.poll(cards, { message: 'trees off' }).toBe(0);
+    await game.settings('World');
     for (const [option, box, off] of [['minimap', '#minimap', true], ['compass', '#compass', true], ['showStats', '#stats-box', true], ['showCoords', '#location-coords', false]] as const) {
       const shown = game.page.locator(box);
       await expect(shown, `${option} before`).toBeVisible({ visible: off });
@@ -53,6 +54,7 @@ test.describe('pictures', () => {
     }
     const width = () => game.vt((vt) => vt.renderer.domElement.width);
     const full = await width();
+    await game.settings('Graphics');
     await page.locator('#opt-resolution').fill('0.5');
     await expect.poll(width, { message: 'half of the resolution' }).toBe(full / 2);
   });

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { BIKE_LOOKS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
+import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
+import { BIKE_LOOKS, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -72,6 +73,18 @@ describe('settings storage', () => {
     assert.deepEqual([o.quality, o.resolution, o.trees, o.farBuildings, o.shadows, o.antialias], [3, 0.25, false, false, false, false]);
     assert.deepEqual(toStored(settings).options, { resolution: 0.25, trees: false, farBuildings: false, shadows: false, antialias: false });
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
+  });
+
+  it('has the sky on and the tree and grass detail as the quality level by default, keeps them, and reads a saved switch as a level', () => {
+    assert.deepEqual([DEFAULT_OPTIONS.sky, DETAIL_CHOICES[DEFAULT_OPTIONS.treeDetail], DETAIL_CHOICES[DEFAULT_OPTIONS.grassDetail]], [true, 'quality', 'quality']);
+    assert.deepEqual(toStored(fromStored({ version: 1, options: { quality: 1 } }).settings).options, { quality: 1 });
+    const { settings, warnings } = fromStored({ version: 1, options: { sky: false, treeDetail: 9, grassDetail: DETAIL_OFF } });
+    assert.deepEqual(warnings, []);
+    assert.deepEqual([settings.options.sky, DETAIL_CHOICES[settings.options.treeDetail], DETAIL_CHOICES[settings.options.grassDetail]], [false, 'high', 'off']);
+    assert.deepEqual(fromStored(toStored(settings)).settings.options, settings.options);
+    assert.ok(DETAIL_OPTIONS.has('grassDetail') && DETAIL_OPTIONS.has('treeDetail'));
+    assert.equal(fromStored({ version: 1, options: { grassDetail: false } }).settings.options.grassDetail, DETAIL_OFF);
+    assert.equal(fromStored({ version: 1, options: { grassDetail: true } }).settings.options.grassDetail, 0);
   });
 
   it('has the Xmas Edition off by default, also in settings stored before it, and keeps it', () => {

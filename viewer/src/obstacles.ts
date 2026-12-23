@@ -4,6 +4,7 @@
  * kind joins with one line there, and the layer that draws it asks `obstacleRules`.
  *
  * Trees are not in this list: they have their own setting and their own part of the race class (race-model.ts `RaceClass`).
+ * Those on a roundabout also need `roundabouts`.
  */
 import type { Options } from './settings.ts';
 
@@ -31,7 +32,7 @@ export const PARKED_CARS_CHOICES = ['many', 'few', 'none'] as const;
 export const PARKED_CARS_SHARE: Readonly<Record<(typeof PARKED_CARS_CHOICES)[number], number>> = { many: 1, few: 0.3, none: 0 };
 
 /** The settings of the free drive that the kinds follow, and whether it is night, which counts in every mode but never for what is solid. */
-export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails' | 'night'>;
+export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails' | 'roadHumps' | 'night'>;
 
 interface ObstacleKindSpec {
   /** In a free drive (default: it stands). */
@@ -46,6 +47,8 @@ const SPECS = {
   streetLamps: { arcade: (o) => (o.night ? SHOWN : GONE) },
   /** The mapped traffic lights, benches, fountains and bus stops (street-furniture.ts). */
   streetFurniture: {},
+  /** What stands in the middle of a roundabout: the trees and the mound (roundabouts.ts). */
+  roundabouts: { free: (o) => (o.roadHumps ? STANDS : GONE) },
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
 } satisfies Record<string, ObstacleKindSpec>;

@@ -215,8 +215,8 @@ export function writePlacesGpkg(file: string, offset: FixtureOffset = NO_OFFSET)
   db.close();
 }
 
-/** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees. */
-export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET): void {
+/** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees (and `trees`, metres east and north of the centre). */
+export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET, trees: readonly (readonly [number, number])[] = []): void {
   const c = fixtureCentre(offset);
   const height = shiftedHeight(offset);
   const sq = (e0: number, n0: number, e1: number, n1: number): [number, number][] => [
@@ -237,6 +237,7 @@ export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET):
     [
       [c.e - 50, c.n + 60],
       [c.e + 30, c.n - 40],
+      ...trees.map(([e, n]) => [c.e + e, c.n + n]),
     ].map(([e, n]) => ({ geom: gpkgPoint(e!, n!, height(e!, n!)), objektart: 'Einzelbaum', box: [e!, e!, n!, n!] as [number, number, number, number] })),
   );
   db.close();
@@ -306,6 +307,10 @@ export interface FixtureOptions {
   buildings?: readonly string[];
   /** Height on top of the tilted plane, m (LV95): a hill. */
   relief?: (e: number, n: number) => number;
+  /** Distance between the heights, m (default `TERRAIN_GSD`): finer for a small relief. */
+  terrainGsd?: number;
+  /** Single trees beside the two of `writeLandCover`, metres east and north of the centre. */
+  trees?: readonly (readonly [number, number])[];
 }
 
 /**
@@ -321,6 +326,7 @@ export async function writeFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   const plane = shiftedHeight(offset);
   const height = opts.relief ? (e: number, n: number) => plane(e, n) + opts.relief!(e, n) : plane;
   const c = fixtureCentre(offset);
+  const gsd = opts.terrainGsd ?? TERRAIN_GSD;
   const dataDir = await mkdtemp(path.join(tmpdir(), 'yourmap-test-'));
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   const entries: ManifestEntry[] = [];
@@ -333,7 +339,7 @@ export async function writeFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     for (const nk of [1200 + offset.n / 1000, 1201 + offset.n / 1000]) {
       const minE = ek * 1000;
       const maxN = (nk + 1) * 1000;
-      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${TERRAIN_GSD}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, TERRAIN_GSD, 1000 / TERRAIN_GSD, height)));
+      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${gsd}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, gsd, 1000 / gsd, height)));
       await add('ch.swisstopo.swissimage-dop10', 'imagery', `swissimage-dop10_2021_${ek}-${nk}_${IMAGERY_GSD}_2056.tif`, new Uint8Array(rgbTiff(minE, maxN, IMAGERY_GSD, 1000 / IMAGERY_GSD)), '2021');
     }
   const h = height;
@@ -349,7 +355,7 @@ export async function writeFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
   writeRoadsGpkg(gpkg, [...fixtureRoads(offset), ...(opts.roads ?? [])]);
-  writeLandCover(gpkg, offset);
+  writeLandCover(gpkg, offset, opts.trees);
   if (opts.places) writePlacesGpkg(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
   await rm(gpkg);
