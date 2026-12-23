@@ -129,6 +129,8 @@ export interface Stair extends Annotated {
   /** Thickness of landings. Default 0.2. */
   thickness?: number;
   finish?: Finish;
+  /** False: no railings on the stair and around its hole in the floor above. Default true. */
+  railing?: boolean;
   /** Ordered from bottom to top. Each flight rises `risers × riserHeight`; landings are flat. */
   parts: StairPart[];
 }
@@ -187,6 +189,7 @@ export interface Defaults {
   roofUnderside?: Finish;
   door?: Finish;
   window?: Finish;
+  railing?: Finish;
 }
 
 export interface Plan extends Annotated {

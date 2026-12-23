@@ -158,6 +158,49 @@ describe('build', () => {
     assert.ok(Math.abs(lower.min[1]) < 1e-9);
   });
 
+  /** Distance along x or z that the handrail of a node covers near (x, z), at its top. */
+  const railNear = (nodes: SceneNode[], name: string, p: Vec2): boolean =>
+    triangles(meshOf(nodes, name)).some((t) => {
+      const [xs, zs] = [0, 2].map((k) => [t.a[k]!, t.b[k]!, t.c[k]!]) as [number[], number[]];
+      return p[0] > Math.min(...xs) - 0.05 && p[0] < Math.max(...xs) + 0.05 && p[1] > Math.min(...zs) - 0.05 && p[1] < Math.max(...zs) + 0.05;
+    });
+
+  it('puts a railing on the open side of the stair, not along the wall', () => {
+    const rail = 'stair/main-stair/rail';
+    assert.ok(railNear(levelNodes(0), rail, [6.93, 4]), 'open side of the lower flight');
+    assert.ok(!railNear(levelNodes(0), rail, [7.77, 4]), 'the east wall is there');
+    const b = meshOf(levelNodes(0), 'stair/main-stair/balusters').bounds();
+    assert.ok(b.min[1] >= 0.17, 'balusters stand on the steps');
+  });
+
+  it('guards the stairwell in the upper floor, open where the stair arrives', () => {
+    const rail = 'railing/L1-stairwell/rail';
+    const near = (p: Vec2) => railNear(levelNodes(1), rail, p);
+    assert.ok(near([6.5, 1.02]) && near([6.82, 3]) && near([7.4, 4.23]) && near([7.8, 4.23]), 'up to the wall');
+    assert.ok(!near([5.87, 1.55]), 'the stair arrives here');
+    assert.ok(!near([7.88, 3]), 'the east wall is there');
+    assert.equal(meshOf(levelNodes(1), rail).bounds().max[1], 3.8);
+  });
+
+  it('puts railings around an open landing and leaves them out on request', () => {
+    // away from all walls and far below the upper floor: rails on the free sides of the landing, none where the flights join
+    const p = clone(plan);
+    p.walls = p.walls.filter((w) => w.level === 'L1');
+    p.openings = [];
+    const stair = p.stairs![0]!;
+    const [lower, , upper] = stair.parts;
+    if (lower!.type === 'flight' && upper!.type === 'flight') [lower!.risers, upper!.risers] = [4, 12];
+    const nodes = flatten(buildHouse(p).levels[0]!.root);
+    const near = (q: Vec2) => railNear(nodes, 'stair/main-stair/rail', q);
+    assert.ok(near([7.35, 1.13]) && near([7.77, 1.5]) && near([7.77, 4]));
+    const y = 4 * 0.175;
+    const onLanding = triangles(meshOf(nodes, 'stair/main-stair/balusters')).filter((t) => Math.min(t.a[1], t.b[1], t.c[1]) === y && centroid(t)[0] > 7 && centroid(t)[0] < 7.7);
+    assert.ok(onLanding.length > 0 && !onLanding.some((t) => centroid(t)[2] > 1.96), 'open towards the lower flight');
+    stair.railing = false;
+    const bare = buildHouse(p);
+    assert.ok(!bare.levels.flatMap((l) => flatten(l.root)).some((n) => n.extras?.kind === 'railing'));
+  });
+
   it('draws a stepped flight profile', () => {
     assert.deepEqual(flightProfile(2, 0.2, 0.25), [
       [0, 0],
@@ -180,7 +223,7 @@ describe('build', () => {
     );
     const r = (v: number[]) => v.map((x) => Math.round(x * 100) / 100);
     assert.deepEqual(r(glb0.min), [-0.15, -0.25, -0.15]); // slab bottom at −0.25
-    assert.deepEqual(r(glb0.max), [8.15, 2.8, 6.15]); // stair top reaches level 1
+    assert.deepEqual(r(glb0.max), [8.15, 2.96, 6.15]); // the handrail of the stair ends above level 1
     const glb1 = readGlbInfo(writeGlb([house.levels[1]!.root]));
     assert.deepEqual(r(glb1.min), [-0.15, 2.55, -0.15]);
     assert.deepEqual(r(glb1.max), [8.15, 7.1, 6.15]); // gable walls up to the ridge underside

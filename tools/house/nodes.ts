@@ -15,6 +15,7 @@ export const DEFAULT_FINISHES: Required<Defaults> = {
   roofUnderside: { color: '#c8a27a', material: 'wood' },
   door: { color: '#9c7a55', material: 'wood' },
   window: { color: '#f4f4f2', material: 'painted' },
+  railing: { color: '#4a4d50', material: 'metal' },
 };
 
 export const finishOf = (plan: Plan, key: keyof Defaults, own?: Finish): Finish => own ?? plan.defaults?.[key] ?? DEFAULT_FINISHES[key];

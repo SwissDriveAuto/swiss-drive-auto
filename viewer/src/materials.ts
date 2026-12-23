@@ -19,6 +19,7 @@ export const KIND_COLOURS: Record<string, string> = {
   ceiling: '#f7f7f4',
   'stair-flight': '#3f7cc0',
   'stair-landing': '#5b93cf',
+  railing: '#4a4d50',
   'roof-top': '#9b3b2b',
   'roof-underside': '#c9a070',
   'door-frame': '#8a6a48',

@@ -61,6 +61,19 @@ describe('walker', () => {
     assert.ok(near(w.position.y, 0), `ground floor height, got ${w.position.y}`);
   });
 
+  it('is stopped by the railings of the stair and the stairwell', () => {
+    const w = new Walker(world);
+    // from the upper floor towards the stairwell (its edge at x = 6.85)
+    w.teleport(6, 2.8, 3);
+    assert.ok(!followPath(w, [[7.35, 3]], { maxTime: 4 }));
+    assert.ok(near(w.position.y, 2.8) && w.position.x < 6.7);
+    // half way up, towards the open side of the lower flight
+    w.teleport(7.35, 1.2, 3.4);
+    const y = w.position.y;
+    assert.ok(!followPath(w, [[6, 3.4]], { maxTime: 4 }));
+    assert.ok(near(w.position.y, y) && w.position.x > 6.9);
+  });
+
   it('walks through the inner door but not through a window', () => {
     const w = new Walker(world);
     // inner wall at x = 5, door centred at z = 0.15 + 4.35

@@ -92,11 +92,13 @@ Every wall is also clipped to the roof underside wherever a roof part covers it.
 
 **Slabs** — `level`, `outline`, `holes[]` (each with an `id` and `outline`, e.g. stair openings), `floor` and `underside` finishes. The slab of a level lies below its elevation; its holes are also cut from the ceiling of the level below. The importer creates one rectangular slab per level from the walls' bounding box.
 
-**Stairs** — `fromLevel`, `toLevel`, `riserHeight`, `width`, `thickness` (landings), `finish`, and `parts` from bottom to top:
+**Stairs** — `fromLevel`, `toLevel`, `riserHeight`, `width`, `thickness` (landings), `finish`, `railing`, and `parts` from bottom to top:
 - `flight`: `from` = centre of the front edge of the lowest step, `to` = centre of the back edge of the highest tread, `risers`. Tread depth = length / risers. Each flight rises `risers × riserHeight`.
 - `landing`: a flat `outline` at the height reached so far.
 
 Turns are expressed by placing the next part where the previous one ends: an L stair is flight, landing, flight; a U stair is flight, landing, flight running back. `validate` requires the sum of `risers × riserHeight` to equal the level difference, so the riser height stays an explicit, measurable value. *Why this shape:* flights and landings are what one measures on site (number of steps, riser, tread, landing size), positions are explicit so nothing is inferred, and the rise check catches wrong counts. Winders (triangular steps) are not expressible yet.
+
+`build` puts railings where one could fall: on the sides of flights and landings that have no wall within 0.3 m, and around the slab hole the stair comes up through, except where it arrives. Next to the upper floor (less than 0.75 m below it) only the railing on that floor stands. The handrail is 0.95 m above the steps and 1 m above flat floor. `"railing": false` on the stair leaves all of them out; `defaults.railing` sets their colour.
 
 **Roof** — one `roof` with `level` (part heights are measured from its floor), `thickness`, `finish`, `undersideFinish`, and `parts`:
 - `gable`: rectangle `min`/`max` at the eave lines, `ridgeAxis` (`x` or `z`; the ridge lies in the middle), `eaveHeight` and `ridgeHeight` of the roof **underside**, `overhang` (a number, or per side `-x`, `+x`, `-z`, `+z`).
@@ -116,11 +118,13 @@ Y up, metres, house-local frame. One root node per file (`level/<id>` or `roof/<
 | `slab/<slabId>/underside`, `slab/<slabId>/edge` | Rest of the slab |
 | `ceiling/<levelId>` | Flat ceiling of a level |
 | `stair/<stairId>/<partId>` | A flight or landing (in the GLB of the stair's lower level) |
+| `stair/<stairId>/rail`, `stair/<stairId>/balusters` | Handrail with its posts, and the balusters, of a stair |
+| `railing/<holeId>/rail`, `railing/<holeId>/balusters` | The same around a stairwell (in the GLB of the upper level) |
 | `window/<id>/frame`, `window/<id>/glass` | Frame with sashes, and the panes (see-through) |
 | `door/<id>/frame`, `door/<id>/leaf-<n>` | Door frame, and one node per leaf at its hinge, with the children `handle` and, for a glass door, `glass` |
 | `roof/<partId>/top`, `roof/<partId>/underside` | Roof covering (with edges) and underside |
 
-Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant), because some loaders rewrite names: three.js's `GLTFLoader` strips `/` from node names, so look nodes up by `userData.kind` and `userData.id`. `solid: false` marks what the player walks through (door frames and leaves; the viewer opens the leaves when somebody comes near), and a door leaf has the `door` extras described under [Optional furnishings](#optional-furnishings).
+Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant), because some loaders rewrite names: three.js's `GLTFLoader` strips `/` from node names, so look nodes up by `userData.kind` and `userData.id`. `solid: false` marks what the player walks through (door frames and leaves, and the balusters under a handrail that does stop; the viewer opens the leaves when somebody comes near), and a door leaf has the `door` extras described under [Optional furnishings](#optional-furnishings).
 
 ## Known limitations
 
@@ -128,7 +132,7 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
 - Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture (railings included) is ignored.
 - Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
-- Stairs have no winders, no railings, and no headroom check.
+- Stairs have no winders and no headroom check. Slab holes without a stair get no railing.
 - Roof parts are axis-aligned rectangles (gable or lean-to); the roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
 

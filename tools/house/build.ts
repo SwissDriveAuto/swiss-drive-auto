@@ -1,6 +1,7 @@
 /**
  * `build`: plan.json → one GLB per level (walls with openings cut out, their
- * doors and windows, floor slab with stair holes, ceiling, stairs) and roof.glb. Y up, metres,
+ * doors and windows, floor slab with stair holes, ceiling, stairs with their
+ * railings) and roof.glb. Y up, metres,
  * house-local frame. Every wall side, floor, ceiling, stair part and roof
  * surface is its own named node with its own material.
  */
@@ -10,6 +11,7 @@ import { levelMap, nextLevel, roofPartHeight, roofPartRect, sortedLevels, wallEn
 import type { SceneNode } from './gltf.ts';
 import { finishOf, node, wallSpace } from './nodes.ts';
 import { buildOpeningNodes } from './openings.ts';
+import { buildStairRailing, buildStairwellRailings } from './railings.ts';
 import type { Level, Opening, Plan, RoofPart, Stair, Vec2, Wall } from './types.ts';
 
 // ---------------------------------------------------------------- walls
@@ -252,7 +254,8 @@ export function buildLevel(plan: Plan, level: Level, index: number): BuiltLevel 
   children.push(...buildSlabNodes(plan, level));
   const ceiling = buildCeilingNode(plan, level);
   if (ceiling) children.push(ceiling);
-  for (const stair of (plan.stairs ?? []).filter((s) => s.fromLevel === level.id)) children.push(...buildStairNodes(plan, stair));
+  for (const stair of (plan.stairs ?? []).filter((s) => s.fromLevel === level.id)) children.push(...buildStairNodes(plan, stair), ...buildStairRailing(plan, stair));
+  children.push(...buildStairwellRailings(plan, level));
   return {
     level,
     index,
