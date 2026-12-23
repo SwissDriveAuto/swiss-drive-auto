@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Ninguno',
   'settings.option.guardrails.label': 'Guardarraíles: los puentes mantienen el vehículo en la carretera',
   'settings.option.guardrails.note': 'conducción libre; desactivados: el vehículo los atraviesa; en las carreras siempre aguantan',
+  'settings.option.trains.label': 'Trenes',
+  'settings.option.trains.note': 'conducción libre, en mapas con vías de tren: un tren espera en la estación más cercana; ponlo en marcha en uno de sus extremos',
   'settings.option.realisticRaces.label': 'Carreras realistas: coches aparcados, farolas y otros objetos de la calle estorban el paso',
   'settings.option.realisticRaces.note': 'desactivado (arcade): desaparecen durante la carrera; los dos tipos conservan sus propios mejores tiempos y fantasmas; un cambio cuenta desde el próximo intento',
   'settings.option.ghostCar.label': 'Coche fantasma: repetir el mejor recorrido de una carrera',
