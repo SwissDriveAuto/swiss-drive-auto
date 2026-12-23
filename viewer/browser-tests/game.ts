@@ -8,7 +8,8 @@ import path from 'node:path';
 import { translator } from '../src/i18n.ts';
 import { messages } from '../src/i18n/en/index.ts';
 import { SETTINGS_KEY } from '../src/storage-keys.ts';
-import { newRace, type PackageStamp, type Pose, type RaceDoc } from '../src/race-model.ts';
+import { addResult, newRace, type PackageStamp, type Pose, type RaceDoc, type ResultDoc } from '../src/race-model.ts';
+import type { RunBuild } from '../src/race-build.ts';
 import type { Options } from '../src/settings.ts';
 import { housePort, SOFTWARE, userFolder, workerPort } from './places.ts';
 
@@ -213,6 +214,13 @@ export class Game {
     };
     this.put('races', doc);
     return doc;
+  }
+
+  /** Puts best times into the user folder, as if these runs were driven with the car on an earlier day: `[player, seconds, build of the map]`. */
+  addResults(race: string, ...runs: [string, number, RunBuild?][]): void {
+    const car = { vehicle: 'car', trees: true, realistic: false } as const;
+    const doc = runs.reduce<ResultDoc | undefined>((prev, [player, time, build]) => addResult(prev, race, STAMP, time, [time], new Date('2020-01-03T00:00:00Z'), car, player, build).doc, undefined)!;
+    this.put('results', doc);
   }
 
   /** The settings page, on the tab with this name. */
