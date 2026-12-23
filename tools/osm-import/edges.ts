@@ -6,8 +6,8 @@
  * depends on the roads it leads to, so two imports could give one bridge two
  * heights at the edge between them. So the roads near each kilometre of an
  * edge are graded on their own first, from what both imports have: the ways
- * with a node within `MARGIN` m of it, on the ground up to `GROUND` m from it.
- * Their heights on the edge are then fixed for the whole import.
+ * that cross it or have a node within `MARGIN` m of it, on the ground up to
+ * `GROUND` m from it. Their heights on the edge are then fixed for the whole import.
  */
 import type { Converter } from '../lib/crs.ts';
 import { BLOCK_SIZE, CELL_SIZE } from '../lib/blocks.ts';
@@ -98,7 +98,7 @@ export function edgeHeights(osm: OsmExtract, crs: Converter, cells: readonly Rec
     const box = boxOf(edge, MARGIN);
     const near = new Set<number>();
     for (let e = cell(box.minE); e <= cell(box.maxE); e++) for (let n = cell(box.minN); n <= cell(box.maxN); n++) for (const i of at.get(`${e},${n}`) ?? []) near.add(i);
-    const list = [...near].sort((a, b) => a - b).map((i) => ways[i]!).filter(({ pts }) => pts.some(([e, n]) => e >= box.minE && e <= box.maxE && n >= box.minN && n <= box.maxN));
+    const list = [...near].sort((a, b) => a - b).map((i) => ways[i]!).filter(({ pts }) => pts.some(([e, n]) => e >= box.minE && e <= box.maxE && n >= box.minN && n <= box.maxN) || crossings(pts.flatMap(([e, n]) => [e, n, 0]), edge).length > 0);
     if (!list.some(({ w }) => isStructure(w))) continue;
     const local = new LocalMap({ positions: osm.positions, nodes: [], ways: new Map(list.map(({ w }) => [w.id, w])), relations: [] }, crs);
     const held = boxOf(edge, GROUND);
@@ -109,14 +109,21 @@ export function edgeHeights(osm: OsmExtract, crs: Converter, cells: readonly Rec
   return out;
 }
 
-/** The roads with a point at these heights where they cross the edges, and whether a point is one of these (for `limitGrades`). */
-export function holdEdges(rows: readonly Row[], heights: readonly EdgeHeight[]): { rows: Row[]; fixed: (key: string) => boolean } {
+/**
+ * The roads with a point at these heights where they cross the edges, and what
+ * keeps its height (for `limitGrades`): a node with all roads that meet there,
+ * or a point inside one road, which a road over or under it does not share.
+ */
+export function holdEdges(rows: readonly Row[], heights: readonly EdgeHeight[]): { rows: Row[]; fixed: (key: string, inside?: Row) => boolean } {
   const byWay = new Map<string, EdgeHeight[]>();
   for (const h of heights) byWay.set(h.way, [...(byWay.get(h.way) ?? []), h]);
-  const fixed = new Map<string, number>();
+  const nodes = new Map<string, number>();
+  const inside = new Map<Row, Set<string>>();
+  const drawn = (row: Row): row is Row & { line: number[] } => !!row.line && row.values.kunstbaute !== 'Tunnel';
+  const endsOf = (line: readonly number[]): [string, string] => [keyOf(line[0]!, line[1]!), keyOf(line.at(-3)!, line.at(-2)!)];
   const out = rows.map((row): Row => {
     const list = byWay.get(wayOf(row));
-    if (!list || !row.line || row.values.kunstbaute === 'Tunnel') return row;
+    if (!list || !drawn(row)) return row;
     const points: { i: number; p: P; h: number }[] = [];
     for (const edge of new Set(list.map((x) => x.edge)))
       for (const c of crossings(row.line, edge)) {
@@ -125,6 +132,8 @@ export function holdEdges(rows: readonly Row[], heights: readonly EdgeHeight[]):
         if (same.length) points.push({ ...c, h: same.reduce((a, b) => (away(b) < away(a) ? b : a)).h });
       }
     if (!points.length) return row;
+    const ends = endsOf(row.line);
+    const own = new Map<string, number>();
     const line: number[] = [];
     for (let i = 0; i < row.line.length; i += 3) {
       const [e, n, h] = row.line.slice(i, i + 3) as [number, number, number];
@@ -132,18 +141,26 @@ export function holdEdges(rows: readonly Row[], heights: readonly EdgeHeight[]):
       const [de, dn] = [(row.line[i + 3] ?? e) - e, (row.line[i + 4] ?? n) - n];
       for (const c of points.filter((x) => x.i === i).sort((a, b) => (a.p[0] - b.p[0]) * de + (a.p[1] - b.p[1]) * dn)) {
         const key = keyOf(...c.p);
-        fixed.set(key, c.h);
+        (ends.includes(key) ? nodes : own).set(key, c.h);
         // (it may be a point of the line already)
         if (key !== keyOf(line.at(-3)!, line.at(-2)!) && key !== keyOf(row.line[i + 3]!, row.line[i + 4]!)) line.push(...c.p, c.h);
       }
     }
-    return { ...row, line };
+    const held = { ...row, line: line.map((v, i) => (i % 3 === 2 ? (own.get(keyOf(line[i - 2]!, line[i - 1]!)) ?? v) : v)) };
+    inside.set(held, new Set(own.keys()));
+    return held;
   });
-  // every road at such a point has its height
-  const held = out.map((row): Row => {
-    const { line } = row;
-    if (!line || row.values.kunstbaute === 'Tunnel' || !line.some((_, i) => i % 3 === 0 && fixed.has(keyOf(line[i]!, line[i + 1]!)))) return row;
-    return { ...row, line: line.map((v, i) => (i % 3 === 2 ? (fixed.get(keyOf(line[i - 2]!, line[i - 1]!)) ?? v) : v)) };
-  });
-  return { rows: held, fixed: (key) => fixed.has(key) };
+  // every road that ends at such a node has its height there
+  for (const [i, row] of out.entries()) {
+    if (!drawn(row)) continue;
+    const [a, b] = endsOf(row.line).map((k) => nodes.get(k));
+    if (a === undefined && b === undefined) continue;
+    const line = [...row.line];
+    if (a !== undefined) line[2] = a;
+    if (b !== undefined) line[line.length - 1] = b;
+    const held = { ...row, line };
+    if (inside.has(row)) inside.set(held, inside.get(row)!);
+    out[i] = held;
+  }
+  return { rows: out, fixed: (key, row) => (row ? !!inside.get(row)?.has(key) : nodes.has(key)) };
 }

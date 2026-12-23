@@ -14,11 +14,11 @@
  * - Every other building stays solid: beside a road, at the end of a drive,
  *   and over a service road that is not mapped as a passage.
  */
-import { pad, pointsBox, type Polygon } from '../lib/geometry.ts';
+import { pad, pointsBox, signedArea, type Polygon } from '../lib/geometry.ts';
 import { buildRoadNetwork, pointAt, profileAt } from '../map/road-network.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
-import { inRing, signedArea, type Row } from './features.ts';
+import { inRing, type Row } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = readonly [number, number];

@@ -153,3 +153,37 @@ export function wgs84BboxToRect([minLon, minLat, maxLon, maxLat]: BboxWgs84): Re
     maxN: Math.max(...pts.map((p) => p.n)),
   };
 }
+
+/** The area of a ring, m²: positive when it runs counter-clockwise. */
+export const signedArea = (r: readonly (readonly [number, number])[]): number => {
+  let a = 0;
+  const o = r[0] ?? [0, 0];
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i]!;
+    const q = r[(i + 1) % r.length]!;
+    a += (p[0] - o[0]) * (q[1] - o[1]) - (q[0] - o[0]) * (p[1] - o[1]);
+  }
+  return a / 2;
+};
+
+/** A strip `width` wide along a line, one quadrilateral per segment, lengthened by half the width at the joints. `rightOnly`: only the half to the right of the line. */
+export function strips(pts: readonly (readonly [number, number])[], width: number, rightOnly = false): Polygon[] {
+  const out: Polygon[] = [];
+  const h = width / 2;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [a, b] = [pts[i]!, pts[i + 1]!];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-6) continue;
+    const ue = ((b[0] - a[0]) / l) * h;
+    const un = ((b[1] - a[1]) / l) * h;
+    const [le, ln] = rightOnly ? [0, 0] : [un, ue];
+    const c: Ring = [
+      [a[0] - ue - le, a[1] - un + ln],
+      [b[0] + ue - le, b[1] + un + ln],
+      [b[0] + ue + un, b[1] + un - ue],
+      [a[0] - ue + un, a[1] - un - ue],
+    ];
+    out.push([[...c, c[0]!]]);
+  }
+  return out;
+}

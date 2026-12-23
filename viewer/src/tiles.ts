@@ -382,8 +382,8 @@ export function layerTiles(m: WorldManifest, layer: WorldLayer | undefined): Lay
  * (3D distance to their box), or within `radius · hysteresis` when already
  * loaded. Nearest first.
  */
-export function selectLayer(tiles: readonly LayerTile[], view: { x: number; y: number; z: number }, radius: number, hysteresis: number, loaded: (id: string) => boolean): LayerTile[] {
-  const out: { t: LayerTile; d: number }[] = [];
+export function selectLayer<T extends LayerTile>(tiles: readonly T[], view: { x: number; y: number; z: number }, radius: number, hysteresis: number, loaded: (id: string) => boolean): T[] {
+  const out: { t: T; d: number }[] = [];
   for (const t of tiles) {
     const d = boxDistance(t.box, view.x, view.y, view.z);
     if (d <= radius * (loaded(t.id) ? hysteresis : 1)) out.push({ t, d });

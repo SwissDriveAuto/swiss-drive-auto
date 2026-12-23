@@ -311,7 +311,7 @@ The issue already holds these four points: it was changed while this design was 
 - `sidewalk*`: only in cells that the survey does not cover.
 - Split "record the map version with each race result" into its own task (question 8).
 
-**#111, the pavement rule:**
+**#111, the pavement rule** (built, see [tools/map/README.md](../tools/map/README.md#pavements)):
 
 - The rule becomes the last fallback. Give it a test "is this place decided by another source?", so that the survey (#126) and OpenStreetMap (#42) can switch it off per place.
 - Share the 7% built-over test with the yards of this design.

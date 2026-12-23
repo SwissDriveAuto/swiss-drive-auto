@@ -376,7 +376,7 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
           const joined = open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : []));
           // the Swiss roads keep their heights, so the open ones start from these
           const ends = new Set(own.flatMap((o, i) => (joins.split.get(i) ?? [o.road.line]).flatMap((l) => [nodeOf(l[0]!, l[1]!), nodeOf(l.at(-3)!, l.at(-2)!)])));
-          outside = { ...open, [ROADS]: landEnds(limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node) => ends.has(node)), ground, (node, e, n) => ends.has(node) || !isRead(e, n)) };
+          outside = { ...open, [ROADS]: landEnds(limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node, inside) => !inside && ends.has(node)), ground, (node, e, n) => ends.has(node) || !isRead(e, n)) };
           Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }

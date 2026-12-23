@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rect } from '../lib/geometry.ts';
 import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.ts';
+import { ownHeightAt } from '../map/road-heights.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
 import { dugGround, landEnds, limitGrades, MAX_GRADE } from './grades.ts';
@@ -276,6 +277,24 @@ test('the map build keeps the grade of a motorway before its bridge', () => {
     return most;
   };
   assert.ok(steep(true) < 0.065 && steep(false) > 0.1, `${steep(true)}, and ${steep(false)} for a Swiss road`);
+});
+
+test('the grade of an imported approach stays where a Swiss road goes on from it', () => {
+  // as above; the join lies 150 m from the bridge, or 60 m, within the reach of the import
+  const ground: Ground = (e) => 100 + 8 * Math.max(0, Math.min(1, (e + 100) / 30));
+  for (const join of [-170, -80]) {
+    const rows = [row(onGround([join, 0], [-20, 0], ground), MOTORWAY), row([-20, 0, 108, 20, 0, 108], { ...MOTORWAY, ...BRIDGE }), row(onGround([20, 0], [500, 0], ground), MOTORWAY)];
+    const graded = limitGrades(rows, [], ground, (k) => k === keyOf(join, 0));
+    const swiss = row([-500, 0, 100, join, 0, graded[0]!.line![2]!], MOTORWAY);
+    const lines = [...graded, swiss].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), ...(r === swiss ? {} : { open: true }), points: r.line! }));
+    const net = buildRoadNetwork(lines, { minE: -600, minN: -100, maxE: 600, maxN: 100 }, { heightAt: ground });
+    const l = net.lines.find((x) => x.open && x.pts[0]![0] < 0)!;
+    // the built road follows the imported line, in the first 90 m from the bridge
+    for (let s = Math.max(5, l.length - 90); s <= l.length; s += 2) assert.ok(Math.abs(profileAt(l.profile, s).h - ownHeightAt(l, s)) < 0.25, `join ${join}, ${(l.length - s).toFixed()} m from the bridge: ${profileAt(l.profile, s).h} and ${ownHeightAt(l, s)}`);
+    // far from it the Swiss road is on the terrain
+    const s = net.lines.find((x) => !x.open)!;
+    assert.ok(Math.abs(profileAt(s.profile, 50).h - 100) < 0.05);
+  }
 });
 
 test('a wall beside a bridge reaches the ground between a lowered post and the next one', () => {

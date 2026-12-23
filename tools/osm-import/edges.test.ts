@@ -8,6 +8,7 @@ import { lv95Area } from './area.ts';
 import { edgeHeights, holdEdges, MARGIN, sharedEdges } from './edges.ts';
 import { landTables, LocalMap } from './features.ts';
 import { limitGrades } from './grades.ts';
+import { keyOf } from './joins.ts';
 import type { OsmExtract, OsmWay } from './pbf.ts';
 import { roadTables } from './roads.ts';
 
@@ -98,5 +99,30 @@ test('roads that meet on an edge all get the height there, without a point twice
     { way: 'w3', edge, p: [E0, N0 + 90.5], h: 103 },
   ]);
   assert.deepEqual(rows.map((r) => r.line!.filter((_, i) => i % 3 === 2)), [[100, 102], [102, 100], [102, 100], [100, 103, 100]]);
-  assert.ok(fixed(`${E0 / 0.02},${N0 / 0.02}`));
+  assert.ok(fixed(keyOf(E0, N0)));
+  // the point inside the last road is that road's own
+  assert.ok(fixed(keyOf(E0, N0 + 90), rows[3]) && !fixed(keyOf(E0, N0 + 90)) && !fixed(keyOf(E0, N0 + 90), rows[0]));
+});
+
+test('a bridge and the road under it that cross on an edge keep their own heights', () => {
+  const edge = sharedEdges(lv95Area(['2608,1208']).cells).find((e) => e.axis === 0 && e.at === E0)!;
+  const row = (id: string, h: number, n: number) => ({ values: { uuid: id, kunstbaute: h > 100 ? 'Bruecke' : 'Keine' }, line: [E0 - 50, N0 - n, h, E0 + 50, N0 + n, h] });
+  const heights = [{ way: 'w1', edge, p: [E0, N0] as [number, number], h: 106 }, { way: 'w2', edge, p: [E0, N0] as [number, number], h: 100 }];
+  for (const list of [heights, [...heights].reverse()]) {
+    const { rows, fixed } = holdEdges([row('w1-0', 106, 0), row('w2-1', 100, 40)], list);
+    const graded = limitGrades(rows, [], () => 100, fixed);
+    assert.deepEqual(graded.map((r) => r.line!.filter((_, i) => i % 3 === 2)), [[106, 106, 106], [100, 100, 100]]);
+  }
+});
+
+test('a long bridge without a node near the edge has one height there too', () => {
+  const ground: Ground = (e) => 100 + 0.25 * Math.max(0, Math.min(80, e - 400));
+  const ways = [
+    { tags: motorway, line: [[-900, 0], [-400, 0]] as [number, number][] },
+    { tags: { ...motorway, bridge: 'yes', layer: '1' }, line: [[-400, 0], [400, 0]] as [number, number][] },
+    { tags: motorway, line: [[400, 0], [480, 0]] as [number, number][] },
+    { tags: motorway, line: [[480, 0], [900, 0]] as [number, number][] },
+  ];
+  const [west, east] = [imported(WEST, ways, ground), imported(EAST, ways, ground)];
+  assert.ok(Math.abs(west.built[0]! - east.built[0]!) < 0.05, `${west.built[0]} and ${east.built[0]}`);
 });
