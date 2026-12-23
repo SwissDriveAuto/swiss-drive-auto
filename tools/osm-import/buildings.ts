@@ -402,12 +402,14 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
 const SWISS_TILES = ['#827a72', '#736c63', '#93887f', '#827a72', '#85827d', '#8f776a', '#7d685c', '#6e6a66', '#595552', '#aaa49c'];
 /** The share of the buildings without a mapped shape that get a flat roof beside Swiss ones, %: they have it more often than the pitched roofs of `isPitched` leave. */
 const SWISS_FLAT = 15;
+/** Above this plan area, m², the map build (`chooseMaterial`) takes a building without a known material for a hall. */
+const HALL_AREA = 500;
 
 /**
  * A building beyond the Swiss border, in a strip: where the map says nothing,
  * it looks like the Swiss buildings beside it. The map build chooses its wall
  * material and colour as it does for those, its tiles have their colours, and
- * more roofs are flat. What is mapped stays, and so do churches and halls.
+ * more roofs are flat. What is mapped stays, and churches keep their own look.
  */
 export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): ReturnType<typeof buildingModel> {
   const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
@@ -419,6 +421,8 @@ export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: nu
   if (!sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
     delete model.facade;
     if (!t['building:colour']) delete model.wallColour;
+    // the map build makes a large low building a hall with band windows; one that is not mapped as a hall stays a house
+    if (!HALLS.has(t.building ?? '') && !flat && signedArea(cleanRing(polygon[0]!)) > HALL_AREA) model.facade = 'plaster';
   }
   return model;
 }

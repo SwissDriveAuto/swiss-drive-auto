@@ -234,6 +234,9 @@ test('beside Swiss buildings the roofs are grey and brown and the map build choo
   assert.equal(mapped.roofColour, '#a4453a');
   assert.equal(mapped.wallColour, '#aabbcc');
   assert.equal(make({ building: 'church' }).facade, 'town');
+  const big = (tags: Record<string, string>) => swissModel('osm-w4', { 'roof:shape': 'gabled', ...tags }, [square(40, 20)], ground, 1)!;
+  assert.equal(big({ building: 'yes' }).facade, 'plaster', 'a large house is no hall');
+  assert.equal(big({ building: 'warehouse' }).facade, undefined, 'a hall the map build chooses');
   const many = Array.from({ length: 200 }, (_, i) => make({ building: 'house' }, `osm-w${i}`));
   const flat = many.filter((m) => m.roofs.every((r) => r[0]!.every((p) => p[2] === r[0]![0]![2]))).length;
   assert.ok(flat > 10 && flat < 55, `${flat} flat roofs of 200`);
