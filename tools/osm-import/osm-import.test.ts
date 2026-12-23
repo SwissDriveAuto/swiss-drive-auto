@@ -12,7 +12,8 @@ import { blocksOfCells, LN02_OFFSET, lv95Area, parseCells, squareArea } from './
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import { readRoads } from '../map/roads.ts';
+import { shiftCarriageways } from '../map/road-shift.ts';
+import { classifyRoad, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
@@ -248,6 +249,39 @@ test('a motorway exit stays joined to its carriageway after the carriageway is m
   for (const [e, n] of at2) assert.ok(Math.hypot(e - at2[0]![0], n - at2[0]![1]) < 0.01 && n - FRAME.n0 > 4.9, `${e - FRAME.e0} ${n - FRAME.n0}`);
   // the exit's other end stays where it is
   assert.ok(ends.some(([e, n]) => Math.hypot(e - FRAME.e0 - 150, n - FRAME.n0 + 100) < 0.01));
+});
+
+test('the build draws an imported motorway where OpenStreetMap has it, up to the slip road or the expressway it becomes', () => {
+  // a carriageway in a slight curve, in two ways, that becomes a slip road in the east and starts from a trunk road in the west
+  const nodes: Record<number, [number, number]> = { 1: [-700, 40], 2: [-400, 10], 3: [0, 0], 4: [400, 10], 5: [600, -10], 6: [200, 2] };
+  const osm = extract(nodes, [
+    { id: 1, refs: [1, 2], tags: { highway: 'trunk', oneway: 'yes' } },
+    { id: 2, refs: [2, 3, 6], tags: { highway: 'motorway' } },
+    { id: 3, refs: [6, 4], tags: { highway: 'motorway' } },
+    { id: 4, refs: [4, 5], tags: { highway: 'motorway_link' } },
+  ]);
+  const map = new LocalMap(osm, tmercConverter(FRAME));
+  const { tables } = roadTables(map, () => 100, () => undefined);
+  const lines = tables.tlm_strassen_strasse!.map((r) => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as RoadLine), points: r.line! }));
+  const drawn = shiftCarriageways(lines);
+  // each way's own points lie on the drawn line, and in between it stays on the way
+  const at = (id: number): readonly [number, number] => map.at(id)!;
+  for (const [i, refs] of [[0, [1, 2]], [1, [2, 3, 6]], [2, [6, 4]], [3, [4, 5]]] as const) {
+    const p = drawn[i]!.points;
+    for (let k = 0; k < p.length; k += 3) {
+      const off = Math.min(...refs.slice(1).map((r, j) => {
+        const [a, b] = [at(refs[j]!), at(r)];
+        const [de, dn] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((p[k]! - a[0]) * de + (p[k + 1]! - a[1]) * dn) / (de * de + dn * dn)));
+        return Math.hypot(p[k]! - a[0] - t * de, p[k + 1]! - a[1] - t * dn);
+      }));
+      assert.ok(off < 0.05, `line ${i} is ${off} m beside its way`);
+    }
+    const [a, b] = [at(refs[0]!), at(refs[refs.length - 1]!)];
+    assert.ok(Math.hypot(p[0]! - a[0], p[1]! - a[1]) < 0.02 && Math.hypot(p[p.length - 3]! - b[0], p[p.length - 2]! - b[1]) < 0.02, `line ${i} ends at its nodes`);
+  }
+  // in the tables the motorway lies on its inner edge, but where the other roads are it does not move
+  assert.ok(Math.abs(lines[1]!.points[0]! - at(2)[0]) < 0.01 && Math.abs(lines[2]!.points[1]! - at(6)[1] - 5) < 0.1);
 });
 
 test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {
