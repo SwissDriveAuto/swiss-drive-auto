@@ -366,7 +366,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 
 ## H: House
 
-For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For your own house: [house schema and tools](house-schema.md).
+For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For H19 and H20, import your own drawing with its furniture first ([guide](build-your-house.md)). For your own house: [house schema and tools](house-schema.md).
 
 For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
 
@@ -390,6 +390,10 @@ For H16, give the person only the guide and a map. It takes about half an hour.
 | H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
 | H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
 | H16 | Ask a person who is no programmer to follow [Build your own house](build-your-house.md), parts 1 and 2. Do not help. | The person walks through the sample house, also on the map. No step is missing or unclear. |
+| H17 | Walk through the living room and the upper floor of the sample house. Look at the furniture from all sides. | The pieces look right and stand on the floor. Nothing flickers. The glass of the cabinet is see-through. |
+| H18 | Walk into the table, over the carpet and around the chairs. | Furniture stops you, the carpet does not. You do not get stuck. |
+| H19 | With your own drawing: compare each room with the 3D view of Sweet Home 3D. | Each piece has the right place, size, direction and colour. The import named each one that is missing. |
+| H20 | Walk through your own furnished house, through every door. | You reach every room. The picture stays smooth. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 

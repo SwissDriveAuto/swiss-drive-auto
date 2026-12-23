@@ -9,7 +9,7 @@
  */
 import type { Mesh, Object3D } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { Manifest, Plan } from '../../tools/house/types.ts';
+import { INTERIOR_FILES, type Manifest, type Plan } from '../../tools/house/types.ts';
 import { houseFootprint } from './footprint.ts';
 import { glbJson } from './glb.ts';
 import { failureOf, LoadError } from './load-failure.ts';
@@ -25,8 +25,8 @@ export interface HouseSource {
    * `renew` the URLs given before were refused: give new ones.
    */
   resolve: Resolver;
-  /** Whether to load the furniture (`interior.glb`). */
-  interior: boolean;
+  /** Whether to load the furniture; the name of its file when it is not `interior.glb`. With checksums `true` finds the file in the manifest. */
+  interior: boolean | string;
   /** SHA-256 of `manifest.json` (lowercase hex), when the host knows it: then the manifest is checked too. */
   manifestSha256?: string;
 }
@@ -36,6 +36,8 @@ export interface HousePackage {
   /** The package's files, by their path in the package. */
   files: PackageFiles;
   plan: Plan;
+  /** The file with the furniture: `interior.glb`, or the `furniture.glb` of the drawing when the manifest lists only that one. */
+  interior: string;
   /** Whether the manifest lists checksums; without them only the limits and the form of the files are checked. */
   checked: boolean;
   /** Gives the models of the package by their path, like `GLTFLoader`. */
@@ -233,6 +235,6 @@ export async function openHouse(o: HouseSource, opts: { signal?: AbortSignal; fe
     const glbs = [...files.floors.map((f) => f.url), ...(files.roof ? [files.roof] : [])];
     const [plan, ...models] = await Promise.all([readJson(files.plan, HOUSE_LIMITS.plan, signal).then((p) => checkHousePlan(p, files)), ...glbs.map((g) => model(g, signal))]);
     const loaded = new Map(glbs.map((g, i) => [g, models[i]!]));
-    return { manifest, files, plan, checked: !!list, loader: { loadAsync: async (file) => loaded.get(file) ?? limited((s) => model(file, s)) } };
+    return { manifest, files, plan, interior: INTERIOR_FILES.find((f) => list?.has(f)) ?? INTERIOR_FILES[0], checked: !!list, loader: { loadAsync: async (file) => loaded.get(file) ?? limited((s) => model(file, s)) } };
   });
 }

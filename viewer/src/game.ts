@@ -25,7 +25,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
-import { prepareHinges, prepareInterior } from './interior.ts';
+import { mergeFurniture, prepareHinges, prepareInterior } from './interior.ts';
 import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
@@ -66,7 +66,7 @@ import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys
 import { readKeyboardLayout } from './control-text.ts';
 import { openHouse, type HousePackage, type HouseSource } from './house-package.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
-import type { Manifest } from '../../tools/house/types.ts';
+import { INTERIOR_FILES, type Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
@@ -138,11 +138,11 @@ const MEASURE_MS = 30_000;
 /** The road tool shows the game's crossings this far around the player, m: about as far as roads and land cover are loaded. */
 const CROSSINGS_REACH = 300;
 
-/** Where the house package is served, and whether to load its furniture (`interior.glb`). */
+/** Where the house package is served, and whether to load its furniture: `interior.glb`, or the file that is named. */
 export interface HouseOptions {
   /** Base URL of the package, ending in `/` (its manifest is `manifest.json` there). */
   url: string;
-  interior: boolean;
+  interior: boolean | string;
 }
 
 /** A start over an LV95 point instead of over the house or the site centre. */
@@ -1007,7 +1007,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The doors of the house itself. */
   let houseDoors: ReturnType<typeof prepareHinges> | undefined;
 
-  async function loadHouse(files: PackageFiles, housePlan: Plan, loader: Pick<GLTFLoader, 'loadAsync'>, furnished: boolean): Promise<number> {
+  async function loadHouse(files: PackageFiles, housePlan: Plan, loader: Pick<GLTFLoader, 'loadAsync'>, interiorFile: string | undefined): Promise<number> {
     const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
     if (disposed) {
       for (const g of [...floorScenes, roofScene]) if (g) disposeObject(g.scene);
@@ -1053,9 +1053,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // the furniture has its own collision part; the doors are not solid
     houseRoots = [...structure, ...roots.slice(1)];
     // Attach after the static pass. Door hinges need live transforms.
-    if (furnished) {
+    if (interiorFile) {
       try {
-        const model = (await loader.loadAsync(houseUrl + 'interior.glb')).scene;
+        const model = (await loader.loadAsync(houseUrl + interiorFile)).scene;
         if (disposed) {
           disposeObject(model);
           alive();
@@ -1063,6 +1063,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
+        mergeFurniture(model);
         graphics.adopt(model, { lamps: 'rooms' });
       } catch (error) {
         if (error instanceof GameDisposed) throw error;
@@ -1189,7 +1190,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (houseFiles && plan) {
       splash.step(t('game.loading.house'), 0.7, 0.8);
-      const surfaces = await loadHouse(houseFiles, plan, checkedHouse?.loader ?? loader, !!options.house?.interior);
+      const furnished = options.house?.interior;
+      const surfaces = await loadHouse(houseFiles, plan, checkedHouse?.loader ?? loader, furnished === true ? (checkedHouse?.interior ?? INTERIOR_FILES[0]) : furnished || undefined);
       alive();
       houseReady = true;
       renderHelpPanels(settings.bindings);
