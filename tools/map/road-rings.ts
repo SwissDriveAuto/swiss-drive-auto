@@ -223,11 +223,11 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   const nodes = firsts.map((i) => ({ key: nodeKey(vertices[i]![0], vertices[i]![1]), s: s0 + ((at0(i) - s0 + loop.length) % loop.length) }));
   if (nodes.some((x, i) => i > 0 && x.s < nodes[i - 1]!.s)) return out;
 
-  /** Whether all of a line lies within the ring road: from the island to its outer edge. */
+  /** Whether all of a line lies within the ring road: from the island (whose edge it may touch) to its outer edge. */
   const withinRoad = (pts: readonly P3[]): boolean =>
     pts.every((p, i) => {
       const n = i ? Math.ceil(far(pts[i - 1]!, p)) : 1;
-      return Array.from({ length: n }, (_, k) => (i ? between(pts[i - 1]!, p, (k + 1) / n) : p)).every(([e, m]) => footOf(road, [e, m]).d <= width / 2 || (pointInPolygon([e, m], road) && !pointInPolygon([e, m], island)));
+      return Array.from({ length: n }, (_, k) => (i ? between(pts[i - 1]!, p, (k + 1) / n) : p)).every(([e, m]) => footOf(road, [e, m]).d <= width / 2 || (pointInPolygon([e, m], road) && !(pointInPolygon([e, m], island) && footOf(closed, [e, m]).d > CORNER)));
     });
 
   // ---- the lines that end at the ring, and those behind the ones that are within the ring road
