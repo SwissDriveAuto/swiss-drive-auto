@@ -968,10 +968,12 @@ kbd {
   font: 800 14px system-ui, sans-serif;
 }
 #race-prompt[hidden],
-#race-design[hidden] {
+#race-design[hidden],
+#house-place[hidden] {
   display: none;
 }
-#race-design {
+#race-design,
+#house-place {
   top: 50px;
   right: 10px;
   width: 300px;
@@ -983,8 +985,11 @@ kbd {
   background: rgba(12, 17, 22, 0.86);
 }
 #race-design button,
+#house-place button,
 #race-design select,
-#race-design input {
+#house-place select,
+#race-design input,
+#house-place input {
   font: inherit;
   color: inherit;
   background: #26343d;
@@ -992,7 +997,8 @@ kbd {
   border-radius: 5px;
   padding: 3px 7px;
 }
-#race-design .map-buttons {
+#race-design .map-buttons,
+#house-place .map-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;

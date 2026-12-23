@@ -332,6 +332,8 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 
 For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For your own house: [house schema and tools](house-schema.md).
 
+For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
+
 | No. | Do | You must see |
 |---|---|---|
 | H1 | Walk through all rooms and doors. | The rooms have the right size. You do not get stuck. |
@@ -347,6 +349,8 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 | H11 | Look at the windows from inside and from outside. | Frames and glass look real. You can see through the glass. |
 | H12 | Look at the railings of the stairs, from below and from the upper floor. | They look real, stand on the steps and leave the way free. |
 | H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
+| H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
+| H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 
