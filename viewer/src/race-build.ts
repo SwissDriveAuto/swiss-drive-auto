@@ -49,14 +49,22 @@ export class RunBuildRecorder {
   private readonly blocks: RunBuild = {};
   private last: RaceBuild | undefined;
 
-  /** The vehicle is at `x`, `z` (scene coordinates) in a map with the race builds `map`. */
-  add(x: number, z: number, origin: { e0: number; n0: number } | undefined, map: readonly RaceBuild[]): void {
+  /**
+   * The vehicle is at `x`, `z` (scene coordinates) in a map with the race builds `map`. `objectsKnown`: the street
+   * objects there are the map's (WorldStreamer.objectsKnownAt); a run that once drove without them has no id for them
+   * in that block, so in a realistic race it counts as one on another build.
+   */
+  add(x: number, z: number, origin: { e0: number; n0: number } | undefined, map: readonly RaceBuild[], objectsKnown = true): void {
     if (!origin) return;
     const e = origin.e0 + x;
     const n = origin.n0 - z;
     const holds = ({ area: a }: RaceBuild): boolean => e >= a.minE && e < a.maxE && n >= a.minN && n < a.maxN;
-    if (this.last && holds(this.last)) return;
-    this.last = map.find(holds);
+    if (!this.last || !holds(this.last)) this.enter(map.find(holds));
+    if (!objectsKnown && this.last && Object.hasOwn(this.blocks, this.last.id)) delete this.blocks[this.last.id]!.objects;
+  }
+
+  private enter(block: RaceBuild | undefined): void {
+    this.last = block;
     // the last place is for the unknown ones
     if (this.last && (Object.hasOwn(this.blocks, this.last.id) || Object.keys(this.blocks).length < RUN_BLOCKS_MAX - 1)) this.blocks[this.last.id] ??= { ...this.last.groups };
     else this.blocks[UNKNOWN_BLOCK] = {};
