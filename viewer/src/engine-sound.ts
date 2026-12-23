@@ -114,7 +114,6 @@ export interface SoundPack {
   name: string;
   vehicle: 'car' | 'bike';
   /** Where it came from and its licence (shown on the settings page). */
-  credit?: string;
   loops: { file: string; rpm: number }[];
   /** Idle and redline, rpm (default: the lowest and highest loop). */
   idle?: number;

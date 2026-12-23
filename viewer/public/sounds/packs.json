@@ -2,7 +2,6 @@
   {
     "name": "Four-cylinder saloon (recorded loops)",
     "vehicle": "car",
-    "credit": "Mercedes-Benz 190E-16V loops by Chippy569, https://freesound.org/people/Chippy569/packs/9658/ (sounds 162515, 162506, 162509, 162512), CC0 (the Freesound previews, looped with a short crossfade and levelled)",
     "idle": 1000,
     "redline": 6500,
     "loops": [
@@ -15,7 +14,6 @@
   {
     "name": "Racing car (recorded loops)",
     "vehicle": "car",
-    "credit": "\"racing car engine sound loops\" by domasx2, https://opengameart.org/content/racing-car-engine-sound-loops, CC0 (cut from a public-domain pdsounds.org recording)",
     "idle": 1000,
     "redline": 6500,
     "loops": [
@@ -30,7 +28,6 @@
   {
     "name": "Car engine (recorded loop)",
     "vehicle": "car",
-    "credit": "\"Car Engine Loop 96kHz, 4s\" by qubodup, https://opengameart.org/content/car-engine-loop-96khz-4s, CC-BY 3.0 (the normalized version, mixed down to mono)",
     "idle": 1000,
     "redline": 6500,
     "loops": [
@@ -40,7 +37,6 @@
   {
     "name": "Motorbike (recorded loop)",
     "vehicle": "bike",
-    "credit": "\"Motorcycle Engine_50Km/h.wav\" by Cmart94, https://freesound.org/s/518178/, CC-BY 4.0 (the Freesound preview, looped with a short crossfade, mono and levelled)",
     "idle": 1500,
     "redline": 10000,
     "loops": [

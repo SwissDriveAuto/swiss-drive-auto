@@ -457,9 +457,31 @@ kbd {
   gap: 4px;
   flex: 1;
 }
+.credits-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.credits-list li {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
 .settings-tabs[hidden],
 .settings-bottom[hidden] {
   display: none;
+}
+/* a narrow screen: the tabs wrap onto rows of their own, under the title and Close */
+@media (max-width: 700px) {
+  .settings-panel:not(.menu-page) .settings-head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .settings-panel:not(.menu-page) .settings-tabs {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
 }
 /* a host's menu page: its title and the × in the title row, then its own content */
 .settings-panel:focus {

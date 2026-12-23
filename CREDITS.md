@@ -2,7 +2,7 @@
 
 Works and data from others that this project uses. Thank you to everyone who shares their work.
 
-**When you add something from others, add it here in the same change** (rules: "3D models and textures: reuse first" in [AGENTS.md](AGENTS.md)). Write the title, the author, the source link, the licence and what we changed. List CC0 works too: they need no credit, but it shows where they come from. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. A share-alike work (CC BY-SA, Free Art License) stays in its own file.
+**When you add something from others, add it here in the same change** (rules: "3D models and textures: reuse first" in [AGENTS.md](AGENTS.md)). Write the title, the author, the source link, the licence and what we changed. List CC0 works too: they need no credit, but it shows where they come from. The game shows the two tables below (settings, "Credits"), and a test asks for a row for every sound, model and texture file: keep the columns, one row per work, the files in backticks (a folder ends in `/`). MIT, BSD and Apache works also need their copyright and licence text in a file next to them. A share-alike work (CC BY-SA, Free Art License) stays in its own file.
 
 ## Models and textures
 
