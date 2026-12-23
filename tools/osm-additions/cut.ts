@@ -270,7 +270,7 @@ export function roadCutOf(map: LocalMap, rows: readonly Record<string, unknown>[
   };
 }
 
-const attributeValues = (r: RoadAttributes): SqlValue[] => [r.uuid, r.lanes, r.forward, r.width, r.oneWay, Number(r.painted), r.share, r.way];
+const attributeValues = (r: RoadAttributes): SqlValue[] => [r.uuid, r.lanes, r.forward, r.width, r.room, r.oneWay, Number(r.painted), r.share, r.way];
 
 /** The tables of the roads: only `road_attr` shapes a package, the others are for the report (tools/map/road-report.ts). */
 const roadTables = (c: RoadCut): NonNullable<PackageContents['attributes']> => {
@@ -283,7 +283,7 @@ const roadTables = (c: RoadCut): NonNullable<PackageContents['attributes']> => {
     },
   });
   return [
-    table('road_attr', 'uuid TEXT PRIMARY KEY NOT NULL, lanes INTEGER, forward INTEGER, width REAL, one_way INTEGER NOT NULL, painted INTEGER NOT NULL, share REAL NOT NULL, way INTEGER NOT NULL', c.rows.map(attributeValues)),
+    table('road_attr', 'uuid TEXT PRIMARY KEY NOT NULL, lanes INTEGER, forward INTEGER, width REAL, room REAL, one_way INTEGER NOT NULL, painted INTEGER NOT NULL, share REAL NOT NULL, way INTEGER NOT NULL', c.rows.map(attributeValues)),
     table('road_match', 'side TEXT NOT NULL, kind TEXT NOT NULL, lines INTEGER NOT NULL, length INTEGER NOT NULL, found_lines INTEGER NOT NULL, found_length INTEGER NOT NULL, lanes_length INTEGER NOT NULL, beside_length INTEGER NOT NULL', c.classes.map((s) => [s.side, s.kind, s.lines, s.length, s.foundLines, s.foundLength, s.lanesLength, s.besideLength])),
     table('road_unmatched', 'side TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, length INTEGER NOT NULL', c.unmatched.map((u) => [u.side, u.id, u.kind, u.length])),
   ];

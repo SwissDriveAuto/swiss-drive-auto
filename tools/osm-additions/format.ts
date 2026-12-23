@@ -48,6 +48,8 @@ export interface RoadAttributes {
   forward: number | null;
   /** As tagged, m. */
   width: number | null;
+  /** The widest it can be drawn beside the road next to it, m, where its lanes ask for more (road-room.ts). */
+  room: number | null;
   /** The way of the traffic: 1 with the line, −1 against it, 0 both. */
   oneWay: -1 | 0 | 1;
   /** Whether the lanes are painted. */
@@ -93,7 +95,7 @@ const readTable = <T>(file: string, sql: string): T[] => {
 export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
   const out = new Map<string, RoadAttributes>();
   for (const file of files)
-    for (const { painted, ...r } of readTable<Omit<RoadAttributes, 'painted'> & { painted: number }>(file, 'SELECT uuid, lanes, forward, width, one_way AS oneWay, painted, share, way FROM road_attr ORDER BY uuid')) {
+    for (const { painted, ...r } of readTable<Omit<RoadAttributes, 'painted'> & { painted: number }>(file, 'SELECT uuid, lanes, forward, width, room, one_way AS oneWay, painted, share, way FROM road_attr ORDER BY uuid')) {
       const known = out.get(r.uuid);
       if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1 });
     }

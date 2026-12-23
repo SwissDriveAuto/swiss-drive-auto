@@ -70,6 +70,16 @@ test('a line takes a value when most of it found its road; gaps and short odd pi
   assert.equal(half.p0, undefined, 'a third of the line');
 });
 
+test('two ramps side by side in opposite directions get no wider than there is room, one alone or beside its own direction does', () => {
+  const ways = (y: number, back: boolean) => osm({ 1: [{ highway: 'motorway_link', oneway: 'yes', lanes: '2' }, [[0, 0], [300, 0]]], 2: [{ highway: 'motorway_link', oneway: 'yes', lanes: '1' }, back ? [[300, y], [0, y]] : [[0, y], [300, y]]] });
+  const down = row('down', [[0, 0], [300, 0]], RAMP);
+  const beside = (y: number, back: boolean) => row('beside', back ? [[300, y], [0, y]] : [[0, y], [300, y]], RAMP);
+  const room = (y: number, back = true) => attributes(ways(y, back), [down, beside(y, back)]).down?.room;
+  assert.deepEqual([room(6), room(7), room(8.5)], [6, 8, null]);
+  assert.equal(room(6, false), null, 'they can be about to merge');
+  assert.equal(attributes(ways(40, true), [down]).down?.room, null);
+});
+
 test('no lanes for a ring, a path or a connector', () => {
   const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]] });
   const pts: XY[] = [[0, 0], [300, 0]];

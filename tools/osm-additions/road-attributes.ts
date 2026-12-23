@@ -14,6 +14,7 @@ import type { Tags } from '../osm-import/pbf.ts';
 import type { RoadAttributes } from './format.ts';
 import { forCars, MATCH_REACH, osmRoads, RoadMatcher, STATION_STEP, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
 import type { LocalMap } from '../osm-import/features.ts';
+import { fitRoom } from './road-room.ts';
 
 /** Roads this near to a place are looked at when it is not clear which one it is, m. */
 const LOOK_REACH = 12;
@@ -53,7 +54,7 @@ export function metres(v: string | undefined): number | undefined {
 }
 
 /** The values of a road's tags as a line sees them that runs with it, or against it (`reversed`). */
-export function valuesOf(t: Tags, oneWay: -1 | 0 | 1, reversed: boolean): Omit<RoadAttributes, 'uuid' | 'share' | 'way'> {
+export function valuesOf(t: Tags, oneWay: -1 | 0 | 1, reversed: boolean): Omit<RoadAttributes, 'uuid' | 'share' | 'way' | 'room'> {
   const lanes = laneCount(t.lanes) ?? null;
   const way = (reversed ? -oneWay : oneWay) as -1 | 0 | 1;
   let [forward, backward] = [laneCount(t['lanes:forward']), laneCount(t['lanes:backward'])];
@@ -144,7 +145,7 @@ function matchLine(matcher: RoadMatcher, line: TlmLine, offsetAt: (s: number) =>
   // the lanes with their directions belong together
   const lanes = mostCommon(values, (v) => `${v.lanes},${v.forward},${v.oneWay},${v.painted}`)!;
   const width = mostCommon(values, (v) => `${v.width}`)!;
-  const value: RoadAttributes = { uuid: line.uuid, ...lanes.value, width: width.count >= SHARE * stations ? width.value.width : null, share: Math.round((lanes.count / stations) * 100) / 100 };
+  const value: RoadAttributes = { uuid: line.uuid, room: null, ...lanes.value, width: width.count >= SHARE * stations ? width.value.width : null, share: Math.round((lanes.count / stations) * 100) / 100 };
   return value.lanes || value.width || value.oneWay ? { ...out, value } : out;
 }
 
@@ -240,6 +241,7 @@ export function matchRoads(map: LocalMap, rows: readonly Record<string, unknown>
     return [m];
   });
   smooth(lines);
+  fitRoom(all, new Map(lines.flatMap((m) => (m.value ? [[m.line.uuid, m.value]] : []))));
   return {
     lines,
     roads: roads.filter(forCars).map((road) => {

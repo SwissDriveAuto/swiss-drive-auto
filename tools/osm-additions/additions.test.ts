@@ -502,7 +502,7 @@ test('with --osm the roads and the ground get the lanes and widths, and without 
     return read();
   };
   const files = await cut({ width: '6.4', lanes: '2' }, '2026-02-03');
-  assert.deepEqual(readRoadAttributes(files.additions.map((a) => a.file)).get('{ROAD 1}'), { uuid: '{ROAD 1}', lanes: 2, forward: null, width: 6.4, oneWay: 0, painted: true, share: 1, way: 20 });
+  assert.deepEqual(readRoadAttributes(files.additions.map((a) => a.file)).get('{ROAD 1}'), { uuid: '{ROAD 1}', lanes: 2, forward: null, width: 6.4, room: null, oneWay: 0, painted: true, share: 1, way: 20 });
 
   const out = path.join(fx.dataDir, 'world');
   const base: WorldBuildOptions = { files, origin: { e0: E, n0: N }, area, out, layers: ['terrain', 'roads', 'ground'], shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };

@@ -30,12 +30,14 @@ export type LaneWidthSource = 'tagged' | 'lanes';
 
 /** The width that OpenStreetMap gives a road, or undefined where the class decides. `carriageway`: one of a motorway or an expressway. */
 export function laneWidth(kind: string, classWidth: number, a: OsmAttributes, carriageway: boolean): { width: number; source: LaneWidthSource } | undefined {
+  const room = Math.max(classWidth, a.room ?? Infinity);
   const shoulders = kind in CLASS_LANES ? Math.max(0, classWidth - CLASS_LANES[kind]! * LANE_WIDTH) : 0;
   const byLanes = a.lanes ? a.lanes * LANE_WIDTH + shoulders : classWidth;
-  if (a.width && a.width >= TAGGED.least * classWidth && a.width <= Math.min(Math.max(classWidth, byLanes), CLASS_END[kind] ?? Infinity) + TAGGED.more) return { width: a.width, source: 'tagged' };
+  if (a.width && a.width >= TAGGED.least * classWidth && a.width <= Math.min(Math.max(classWidth, byLanes), CLASS_END[kind] ?? Infinity) + TAGGED.more) return { width: Math.min(a.width, room), source: 'tagged' };
   // only a carriageway of a motorway gets narrower than its class: that is made for two lanes, and one keeps the shoulders
   const width = carriageway && kind === 'Autobahn' ? byLanes : Math.max(classWidth, Math.min(byLanes, CLASS_END[kind] ?? Infinity));
-  return Math.abs(width - classWidth) < 0.05 ? undefined : { width: Math.round(width * 10) / 10, source: 'lanes' };
+  const fits = Math.round(Math.min(width, room) * 10) / 10;
+  return Math.abs(fits - classWidth) < 0.05 ? undefined : { width: fits, source: 'lanes' };
 }
 
 /** The lanes that fit into a width, or undefined where their number or their directions are not known (an odd lane of a two-way road is left out). */

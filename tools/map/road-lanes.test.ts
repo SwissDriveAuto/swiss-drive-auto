@@ -13,7 +13,7 @@ import { ROAD_LANES_CODE } from './types.ts';
 
 const [E, N] = [2600000, 1200000];
 const area: Rect = { minE: E - 2000, minN: N - 300, maxE: E + 2000, maxN: N + 300 };
-const mapped = (over: Partial<OsmAttributes>): OsmAttributes => ({ uuid: 'x', lanes: null, forward: null, width: null, oneWay: 0, painted: true, share: 1, way: 1, ...over });
+const mapped = (over: Partial<OsmAttributes>): OsmAttributes => ({ uuid: 'x', lanes: null, forward: null, width: null, room: null, oneWay: 0, painted: true, share: 1, way: 1, ...over });
 const classed = (a: Partial<RoadAttributes>, o?: Partial<OsmAttributes>, measured?: number): Omit<RoadLine, 'points'> => {
   const c = classifyRoad({ uuid: 'x', objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Falsch', ...a }, { tunnels: true, ...(o ? { lanes: new Map([['x', mapped(o)]]) } : {}), ...(measured ? { widths: new Map([['x', { uuid: 'x', width: measured, share: 1, source: 'measured' as const }]]) } : {}) });
   assert.ok(typeof c === 'object');
@@ -45,6 +45,11 @@ describe('the width of a road with lanes', () => {
     assert.equal(classed({}, { lanes: 3, width: 6.5 }, 7.4).width, 7.4);
     assert.deepEqual([classed({}, { lanes: 3, width: 6.5 }).width, classed({}, { width: 6.5 }).widthSource], [6.5, 'tagged']);
     for (const width of [2, 25]) assert.equal(classed({}, { width }).width, 7, `${width} m is a mistake`);
+  });
+
+  it('no wider than there is room beside the next road, and no narrower than its class', () => {
+    assert.deepEqual([classed(RAMP, one(2, { room: 7.2 })).width, classed(RAMP, one(2, { room: 4 })).width], [7.2, 6]);
+    assert.deepEqual(classed(RAMP, one(2, { room: 4 })).lanes, [2, 0]);
   });
 
   it('a ring and a track stay as they are', () => {
