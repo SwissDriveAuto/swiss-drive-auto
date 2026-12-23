@@ -126,6 +126,9 @@ export interface WorldLayer {
  */
 export type SurveyRecord = Record<string, { canton: string; date: string }[]>;
 
+/** The OpenStreetMap data added to a package: per layer that holds some, or is made from one that does, the days of the extracts, YYYY-MM-DD. */
+export type OsmRecord = Record<string, string[]>;
+
 export interface WorldManifest {
   format: typeof WORLD_FORMAT;
   /** 1: terrain GLBs with embedded images; 2: terrain heights and the imagery layer. */
@@ -163,6 +166,11 @@ export interface WorldManifest {
   map?: MapManifest;
   /** Building addresses, named and numbered roads, motorway exits and settlement areas per 1 km tile, for the viewer's location line (layer `address`, address-format.ts). */
   address?: AddressManifest;
+  /**
+   * Single objects on and beside the roads, one file per road tile (layer `objects`, objects-format.ts); the tiles have
+   * no heights (0) and the number of objects. Only in packages built with OpenStreetMap data.
+   */
+  objects?: WorldLayer;
   /** Road tunnels (spec v0.24): the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
   tunnels?: WorldTunnels;
   /** Which build of the layers that can change a race this is (race-build.ts): one entry, in a world of joined blocks one for each block. Absent in packages built before, and while a build runs. */
@@ -173,6 +181,8 @@ export interface WorldManifest {
   sources: SourceDataset[];
   /** The cadastral survey in the layers; absent in a package without it. Not in `sources`, from which the stamps of races are made. */
   survey?: SurveyRecord;
+  /** The OpenStreetMap data added to the layers; absent in a package without it. Not in `sources` either. */
+  osm?: OsmRecord;
   attribution: string;
 }
 
@@ -188,7 +198,7 @@ export interface WorldTunnels {
  * The groups of layers that can change how a race drives, each with an id of its own (race-build.ts). A group is what
  * counts in the same races, whatever the race classes are called: viewer/src/race-build.ts says in which.
  */
-export type RaceGroup = 'roads' | 'tunnels' | 'terrain' | 'buildings' | 'ground';
+export type RaceGroup = 'roads' | 'tunnels' | 'terrain' | 'buildings' | 'ground' | 'objects';
 
 /** The race build of a package or block: ids that change when what is in the files of a group changes. */
 export interface RaceBuild {

@@ -5,7 +5,7 @@
  *
  * Worker protocol (structured clone, the bytes transferred both ways):
  * - request `{ id, job }` with `job` one of
- *   - `{ op: 'file', shift: 'glb' | 'road-lines' | 'corner' | 'tunnels', bytes: ArrayBuffer, dx, dz }`,
+ *   - `{ op: 'file', shift: 'glb' | 'road-lines' | 'objects' | 'corner' | 'tunnels', bytes: ArrayBuffer, dx, dz }`,
  *   - `{ op: 'merge', kind: 'graph' | 'places', parts: { bytes?: ArrayBuffer, dx, dz }[] }` (by block id);
  * - reply `{ id, bytes: ArrayBuffer }` or `{ id, error: string }`.
  * Jobs are answered one at a time, in order. Nothing is kept in the worker between jobs.

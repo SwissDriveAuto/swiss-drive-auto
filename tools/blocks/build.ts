@@ -12,8 +12,12 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { blockRect, BLOCK_SIZE, type Block } from '../lib/blocks.ts';
 import type { Rect } from '../lib/geometry.ts';
-import { readSwisstopoFiles, type SwisstopoFiles } from '../map/sources.ts';
+import { readSwisstopoFiles, type AdditionsFile, type SwisstopoFiles } from '../map/sources.ts';
 import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../map/world/build.ts';
+import { replacedExtracts, surveyCutOf } from '../survey/cut.ts';
+import type { CutFile } from '../survey/format.ts';
+import { readManifest } from '../swisstopo-download/manifest.ts';
+import type { WorldManifest } from '../map/world/types.ts';
 import { mergeCells, type SelectedBlock } from './select.ts';
 
 export const BLOCK_FORMAT = 'your-map-block';
@@ -53,7 +57,7 @@ export function filesRect(b: Block): Rect {
 }
 
 /** The world build options of one block. */
-export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
+export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; survey?: CutFile; osm?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
   return {
     files: o.files,
     origin: blockOrigin(o.block),
@@ -61,6 +65,8 @@ export function blockBuildOptions(o: { block: Block; cells: string[]; files: Swi
     region: o.cells,
     out: path.join(o.mapDir, o.block.id),
     layers: blockLayers(o.aerial),
+    ...(o.survey ? { survey: o.survey } : {}),
+    ...(o.osm ? { osm: true } : {}),
     ...(o.jobs !== undefined ? { jobs: o.jobs } : {}),
     ...(o.dryRun ? { dryRun: true } : {}),
     ...(o.log ? { log: o.log } : {}),
@@ -76,9 +82,23 @@ export async function readBlockState(dir: string): Promise<BlockState | undefine
   }
 }
 
-/** Builds the selected blocks one after the other; returns the ids that failed. */
-export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
+/** Whether the block's package has road widths of the cadastral survey. */
+const hasSurvey = async (dir: string): Promise<boolean> => !!(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.survey?.roads;
+
+/** A warning when a block and a neighbour were cut from OpenStreetMap extracts of different days: what was moved over their edge in between is in both, or in none. */
+export function dateWarnings(block: Block, additions: readonly AdditionsFile[]): string[] {
+  const { e, n } = block;
+  const day = (a: AdditionsFile): string => a.entry.itemDate.slice(0, 10);
+  const nameOf = (a: AdditionsFile): string => `${a.rect.minE / 1000}-${a.rect.minN / 1000}`;
+  const own = additions.find((a) => a.rect.minE === e && a.rect.minN === n);
+  const others = own ? additions.filter((a) => day(a) !== day(own)).map((a) => `${nameOf(a)} (${day(a)})`).sort() : [];
+  return own && others.length ? [`warning: block ${block.id} was cut from the OpenStreetMap extract of ${day(own)}, beside it ${others.join(', ')}: an object near the edge can be there twice or not at all; cut neighbouring blocks from the same extract`] : [];
+}
+
+/** Builds the selected blocks one after the other; returns the ids that failed. `survey`: with the road widths of the cadastral survey, where a block has a cut of it. */
+export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; survey?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
   const failed: string[] = [];
+  const entries = o.survey ? ((await readManifest(o.swisstopoDir))?.entries ?? []) : [];
   for (const [i, s] of selected.entries()) {
     const dir = path.join(o.mapDir, s.block.id);
     const before = await readBlockState(dir);
@@ -91,7 +111,19 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
       failed.push(s.block.id);
       continue;
     }
-    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
+    if (o.osm && files.additions.every((a) => a.rect.minE !== s.block.e || a.rect.minN !== s.block.n)) {
+      o.log(`block ${s.block.id}: no OpenStreetMap additions, skipped (npm run blocks -- osm-cut first, or build without --osm)`);
+      failed.push(s.block.id);
+      continue;
+    }
+    if (o.osm) for (const line of dateWarnings(s.block, files.additions)) o.log(line);
+    if (!o.survey && (await hasSurvey(dir))) o.log(`block ${s.block.id}: it was built with --survey; this build gives its roads the width of their class again`);
+    const cut = surveyCutOf(entries, s.block.id);
+    if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class`);
+    const replaced = cut?.cut ? replacedExtracts(entries, cut.cut) : [];
+    if (replaced.length) o.log(`block ${s.block.id}: its cut was made from another survey file of ${replaced.join(', ')} than the one on disk; to use that one, cut again (npm run blocks -- survey-cut), also the blocks beside it`);
+    const survey = cut?.cut ? { file: path.join(o.swisstopoDir, cut.path), cut: cut.cut } : undefined;
+    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(survey ? { survey } : {}), ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) continue;
     if (res.run.failed.length || res.run.left > 0) {
       failed.push(s.block.id);

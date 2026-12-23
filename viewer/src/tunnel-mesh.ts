@@ -21,7 +21,7 @@
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
-import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
+import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 import { ARCH, coversIn, drawnRoof, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 
 /** Lamps along the crown every this many metres. */
@@ -333,7 +333,7 @@ const FRAGMENT_BODY = /* glsl */ `
   }`;
 
 /** The one material of the tubes, collars and head walls (unlit, both sides, in the fog). */
-export function tunnelMaterial(night: NightUniforms = { ...headlightUniforms(), vtUnlit: { value: new Vector3(1, 1, 1) } }): MeshBasicMaterial {
+export function tunnelMaterial(night: NightUniforms = nightUniforms()): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
   m.name = 'tunnel';
   m.onBeforeCompile = (shader) => {

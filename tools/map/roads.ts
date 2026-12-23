@@ -8,6 +8,7 @@
  * at their own heights with their name. The network, the driving profile and
  * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
+import type { RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
@@ -61,6 +62,18 @@ export function roadWidth(a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutu
   return ROAD_WIDTHS[a.objektart];
 }
 
+/** Classes of motorways, expressways and their ramps. */
+const MOTORWAY = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Zufahrt']);
+
+/**
+ * Whether a line belongs to a motorway or an expressway and has surveyed
+ * heights, which are trusted where they leave the terrain (road-off-terrain.ts).
+ * An OpenStreetMap import has the same classes, but estimates its heights and
+ * never gives this importance (tools/osm-import/roads.ts); swissTLM3D gives it
+ * to all of them but the service areas, a class that the import does not have.
+ */
+const isSurveyedMotorway = (a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutung'>): boolean => a.objektart === 'Raststaette' || (MOTORWAY.has(a.objektart) && a.verkehrsbedeutung === 'Hochleistungsstrasse');
+
 /** Plain colours (sRGB) per surface, close to the tones of the aerial imagery. */
 export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
   paved: '#77777a',
@@ -95,6 +108,10 @@ export interface RoadLine {
   kind: string;
   surface: RoadSurface;
   width: number;
+  /** The width of its class, where `width` was measured in the cadastral survey; it still says the road's markings, surface and rank. */
+  classWidth?: number;
+  /** How `width` was found, where it was measured. */
+  widthSource?: WidthSource;
   /** On a bridge, dam or footbridge: drawn at the line's own heights. */
   carried: boolean;
   /** In a tunnel (only where tunnels are built, `tunnels: true`): drawn at the line's own heights, under the terrain. */
@@ -104,6 +121,8 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
+  /** Part of a motorway or an expressway with surveyed heights: a carriageway, a ramp, an access road, a service area. */
+  motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
   connector?: boolean;
   /**
@@ -116,7 +135,12 @@ export interface RoadLine {
   points: Polyline3;
 }
 
+/** The width of a road's class: what it ranks by. */
+export const classWidthOf = (l: { width: number; classWidth?: number }): number => l.classWidth ?? l.width;
+
 export interface RoadAttributes {
+  /** The line's id; read only with measured widths. */
+  uuid?: string | null;
   objektart: string;
   belagsart: string | null;
   kunstbaute: string | null;
@@ -133,6 +157,8 @@ export interface RoadAttributes {
 export interface ClassifyOptions {
   /** Keep tunnel lines (as `tunnel: true`) instead of leaving them out (world packages, spec v0.24). */
   tunnels?: boolean;
+  /** The widths measured in the cadastral survey, by `uuid` (tools/survey): used instead of those of the classes. */
+  widths?: ReadonlyMap<string, RoadWidth>;
 }
 
 /** Roads of through or connecting traffic: a 4–6 m road of this kind gets a dashed centre line. */
@@ -183,7 +209,10 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   // a roundabout on an expressway has its line in the middle of the ring
   const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
+  const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
+  if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
   if (tunnel) line.tunnel = true;
+  if (isSurveyedMotorway(a)) line.motorway = true;
   if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
   if (covered && opts.tunnels) line.covered = covered;
@@ -242,7 +271,8 @@ export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name'] as const;
 
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
 export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
-  return roadsOf(opts.tunnels ? featuresInRect(gpkg, ROADS_TABLE, TUNNEL_COLUMNS, rect, 'geom', { optional: true }) : featuresInRect(gpkg, ROADS_TABLE, ROAD_COLUMNS, rect), opts);
+  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths ? ['uuid'] : [])];
+  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional: !!opts.tunnels }), opts);
 }
 
 /**
@@ -287,6 +317,8 @@ export interface ClippedLine {
   points: Polyline3;
   cutStart: boolean;
   cutEnd: boolean;
+  /** How far its first and its last segment go on beyond the cut, m. */
+  beyond: [number, number];
 }
 
 /** The parts of a polyline inside `rect` (Liang–Barsky per segment), heights interpolated. */
@@ -322,13 +354,15 @@ export function clipPolyline(points: Polyline3, rect: Rect): ClippedLine[] {
       cur = undefined;
       continue;
     }
+    const length = Math.hypot(dx, dy);
     if (!cur || t0 > 0) {
       if (cur) out.push(cur);
-      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false };
+      cur = { points: at(i, t0, i + 1), cutStart: t0 > 0 || (i > 0 && !cur), cutEnd: false, beyond: [t0 * length, 0] };
     }
     cur.points.push(...at(i, t1, i + 1));
     if (t1 < 1) {
       cur.cutEnd = true;
+      cur.beyond[1] = (1 - t1) * length;
       out.push(cur);
       cur = undefined;
     }

@@ -5,10 +5,11 @@
  * of the building (always the same for the same building). Roof shapes follow
  * `roof:shape`, else small and low buildings get a pitched roof.
  */
-import type { Polygon } from '../lib/geometry.ts';
+import { signedArea, type Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
-import { inRing, signedArea, type LocalMap } from './features.ts';
+import { builtShare } from '../map/pavements.ts';
+import { inRing, type LocalMap } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -189,22 +190,6 @@ export function facadeOf(t: Tags, area: number, eave: number, urban: number, see
 export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) => number {
   const share = builtShare(outlines);
   return (e, n) => Math.min(1, Math.max(0, (share(e, n) - 0.22) / 0.16));
-}
-
-/** The share of the land around a point (about 150 m) that is built over. */
-export function builtShare(outlines: Iterable<Polygon>): (e: number, n: number) => number {
-  const CELL = 100;
-  const built = new Map<string, number>();
-  const key = (e: number, n: number): string => `${Math.floor(e / CELL)},${Math.floor(n / CELL)}`;
-  for (const p of outlines) {
-    const [e, n] = p[0]![0]!;
-    built.set(key(e, n), (built.get(key(e, n)) ?? 0) + Math.abs(signedArea(p[0]!)) - p.slice(1).reduce((s, h) => s + Math.abs(signedArea(h)), 0));
-  }
-  return (e, n) => {
-    let sum = 0;
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += built.get(key(e + x * CELL, n + y * CELL)) ?? 0;
-    return sum / (9 * CELL * CELL);
-  };
 }
 
 const up = (r: readonly P2[], z: number): P3[] => r.map(([e, n]) => [e, n, z]);
@@ -398,8 +383,42 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   return { id, walls: [...walls, ...roof.gables, ...on.walls], roofs: [...roof.roofs, ...on.roofs].map((r) => [r]), roofColour: colour, ...look, estimated };
 }
 
-/** Every building of the map; a building drawn in parts by its parts. */
-export function buildings(map: LocalMap, ground: (e: number, n: number) => number): { models: BuildingModel[]; outlines: Polygon[]; estimated: number } {
+/** The roofs as the Swiss buildings have them from the aerial image, mostly grey and brown: one for each of `TILES`. */
+const SWISS_TILES = ['#827a72', '#736c63', '#93887f', '#827a72', '#85827d', '#8f776a', '#7d685c', '#6e6a66', '#595552', '#aaa49c'];
+/** The share of the buildings without a mapped shape that get a flat roof beside Swiss ones, %: they have it more often than the pitched roofs of `isPitched` leave. */
+const SWISS_FLAT = 15;
+/** Above this plan area, m², the map build (`chooseMaterial`) takes a building without a known material for a hall. */
+const HALL_AREA = 500;
+
+/**
+ * A building beyond the Swiss border, in a strip: where the map says nothing,
+ * it looks like the Swiss buildings beside it. The map build chooses its wall
+ * material and colour as it does for those, its tiles have their colours, and
+ * more roofs are flat. What is mapped stays, and churches keep their own look.
+ */
+export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): ReturnType<typeof buildingModel> {
+  const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
+  const flat = !sacred && !t['roof:shape'] && hash32(`flat:${id}`) % 100 < SWISS_FLAT;
+  const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban);
+  if (!model) return undefined;
+  const tile = TILES.indexOf(model.roofColour ?? '');
+  if (!sacred && !t['roof:colour'] && tile >= 0) model.roofColour = SWISS_TILES[tile]!;
+  if (!sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
+    if (t['building:colour']) {
+      // a material that shows the mapped colour; the map build could choose stone, which hides it
+      if (model.facade === 'town') model.facade = 'plaster';
+    } else {
+      delete model.facade;
+      delete model.wallColour;
+      // the map build makes a large low building a hall with band windows; one that is not mapped as a hall stays a house
+      if (!HALLS.has(t.building ?? '') && signedArea(cleanRing(polygon[0]!)) > HALL_AREA) model.facade = 'plaster';
+    }
+  }
+  return model;
+}
+
+/** Every building of the map; a building drawn in parts by its parts. `look`: how one is made (`swissModel` in a strip). */
+export function buildings(map: LocalMap, ground: (e: number, n: number) => number, look: typeof buildingModel = buildingModel): { models: BuildingModel[]; outlines: Polygon[]; estimated: number } {
   const models: BuildingModel[] = [];
   const outlines: Polygon[] = [];
   let estimated = 0;
@@ -408,7 +427,7 @@ export function buildings(map: LocalMap, ground: (e: number, n: number) => numbe
   const urban = urbanity(areas.flatMap((a) => a.polygons));
   for (const a of areas)
     a.polygons.forEach((polygon, i) => {
-      const m = buildingModel(`osm-${a.id}${i ? `-${i}` : ''}`, a.tags, polygon, ground, urban(...polygon[0]![0]!));
+      const m = look(`osm-${a.id}${i ? `-${i}` : ''}`, a.tags, polygon, ground, urban(...polygon[0]![0]!));
       if (!m) return;
       const { estimated: guess, ...model } = m;
       if (guess) estimated++;

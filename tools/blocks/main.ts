@@ -5,6 +5,7 @@
  *   npm run blocks -- download <selection> [--yes]    the swisstopo data of the blocks, one block at a time
  *   npm run blocks -- download --survey <selection> [--yes]   the cadastral survey of its cantons (../survey/download.ts)
  *   npm run blocks -- survey-cut <selection> [--yes]  the survey cut into one file per block (../survey/cut.ts)
+ *   npm run blocks -- osm-cut  <selection> [--yes]    what the build takes from OpenStreetMap, one file per block (../osm-additions/cut.ts)
  *   npm run blocks -- build    <selection> [--yes]    the blocks into <map dir>/<block id>
  *   npm run blocks -- overview                        the overview map for the block picker (overview.ts)
  *   npm run blocks -- race-build [--blocks <ids>] [--yes]   the race build of built blocks, without building (../map/world/race-build.ts)
@@ -19,19 +20,21 @@ import { BLOCK_SIZE, type Block } from '../lib/blocks.ts';
 import { polygonIntersectsRect, type MultiPolygon, type Rect } from '../lib/geometry.ts';
 import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { run as download } from '../swisstopo-download/main.ts';
-import { readSwisstopoFiles } from '../map/sources.ts';
+import { ADDITIONS_COLLECTION, readSwisstopoFiles } from '../map/sources.ts';
 import { CANTONS, cantonOutline } from '../map/world/region.ts';
 import { cutRect, cutSurvey } from '../survey/cut.ts';
 import { downloadSurvey, type WantedCanton } from '../survey/download.ts';
 import { CUT_COLLECTION } from '../survey/format.ts';
 import { surveyEntries } from '../survey/source.ts';
+import { cutBlockAdditions } from '../osm-additions/cut.ts';
+import { cutOf } from '../osm-import/cut.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
-import { buildCountryPlaces, buildOverview } from './overview.ts';
+import { borderModule, buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
 import { storeFromEnv } from '../storage/s3.ts';
@@ -42,6 +45,9 @@ const REPO = path.resolve(import.meta.dirname, '..', '..');
 export const OVERVIEW_FILE = path.join(REPO, 'viewer', 'public', 'ch-overview.json');
 /** The country's places beside it (`buildCountryPlaces`). */
 export const COUNTRY_PLACES_FILE = path.join(REPO, 'viewer', 'public', 'ch-places.json');
+
+/** The national border in the engine (`borderModule`). */
+export const BORDER_MODULE = path.join(REPO, 'viewer', 'src', 'swiss-border.ts');
 
 const USAGE = `Usage: npm run blocks -- <command> [selection] [options]
 
@@ -61,6 +67,8 @@ Commands:
   download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
                      or of the cantons of the blocks: one file per canton, at most once a day.
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
+  osm-cut            Cut the crossings and street lamps of OpenStreetMap out of the extract of each block
+                     ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
   race-build         Write which build of the roads and what else changes a race into the manifests of
@@ -72,6 +80,9 @@ Commands:
 Options:
   --imagery <q>      download: low (2 m, default; roof colours), high (10 cm, large) or none.
   --aerial           build: also the aerial imagery tiles (the Y key); a block keeps it once built with it.
+  --survey           build: with the road widths measured in the cadastral survey, in blocks with a cut
+                     (survey-cut); give it at every build of such a block, or its roads lose them.
+  --osm              build: also the objects of OpenStreetMap (osm-cut first); without it they are left out.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).
@@ -97,6 +108,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       imagery: { type: 'string', default: 'low' },
       aerial: { type: 'boolean', default: false },
       survey: { type: 'boolean', default: false },
+      osm: { type: 'boolean', default: false },
       'map-dir': { type: 'string' },
       'data-dir': { type: 'string' },
       out: { type: 'string' },
@@ -110,26 +122,35 @@ export async function run(argv: string[], log: (line: string) => void = console.
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  const command = positionals[0];
+  const [command, ...more] = positionals;
   if (values.help || !command) {
     log(USAGE);
     return values.help ? 0 : 2;
+  }
+  // "--survey off" would turn the survey on: an option without a value leaves the value over
+  if (more.length) {
+    log(`unexpected "${more.join(' ')}": an option such as --survey or --yes takes no value; for a build without the survey, run it without --survey`);
+    return 2;
   }
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
   if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), log);
   if (command === 'race-build') return raceBuild(values.blocks, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), values.yes, log);
-  if (!['list', 'download', 'survey-cut', 'build'].includes(command)) {
+  if (!['list', 'download', 'survey-cut', 'osm-cut', 'build'].includes(command)) {
     log(`unknown command ${command}\n\n${USAGE}`);
     return 2;
   }
 
-  if (values.survey && command !== 'download') {
-    log(`--survey belongs to download, not to ${command}`);
+  if (values.osm && command !== 'build') {
+    log(`--osm belongs to build, not to ${command}`);
     return 2;
   }
-  if (values.survey) {
+  if (values.survey && command !== 'download' && command !== 'build') {
+    log(`--survey belongs to download and build, not to ${command}`);
+    return 2;
+  }
+  if (values.survey && command === 'download') {
     // the cantons by their codes only: their outlines are not needed
     const { canton, ...rest } = values;
     const where = await selection(rest, dataDir, swisstopoDir, log);
@@ -158,6 +179,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
 
   if (command === 'survey-cut') return surveyCut(blocks.map((s) => s.block), swisstopoDir, values.yes, log);
 
+  if (command === 'osm-cut') return osmCut(blocks.map((s) => s.block), swisstopoDir, values.yes, log);
+
   if (command === 'download') {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'blocks-'));
     try {
@@ -175,7 +198,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
   }
 
-  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(values.aerial ? { aerial: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
+  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
   log(failed.length ? `not finished: ${failed.join(', ')} (run the same command again)` : `built ${blocks.length} blocks -> ${mapDir}`);
   return failed.length ? 1 : 0;
 }
@@ -224,16 +247,32 @@ async function surveyCut(blocks: readonly Block[], swisstopoDir: string, yes: bo
   }
   const outlines = await cantonOutlines(swisstopoDir, undefined, log);
   if (!outlines) return 2;
-  const plan = blocks.map((block) => ({ block, cantons: cantonsIn(outlines, cutRect(block)) }));
   if (!yes) {
     const dates = new Map(have.map((e) => [e.survey.canton, e.itemDate.slice(0, 10)]));
-    for (const p of plan) log(`${p.block.id}  ${p.cantons.map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
+    for (const b of blocks) log(`${b.id}  ${cantonsIn(outlines, cutRect(b)).map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
     log('Nothing cut: run again with --yes.');
     return 0;
   }
-  const done = await cutSurvey({ swisstopoDir, blocks: plan, log });
+  const done = await cutSurvey({ swisstopoDir, blocks, cantonsIn: (rect) => cantonsIn(outlines, rect), log });
   log(`cut ${done.length} of ${blocks.length} blocks -> ${path.join(swisstopoDir, CUT_COLLECTION)}`);
   return 0;
+}
+
+async function osmCut(blocks: readonly Block[], swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
+  const roads = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).roads[0];
+  if (!roads) {
+    log('osm-cut needs swissTLM3D: npm run blocks -- download');
+    return 1;
+  }
+  if (!yes) {
+    const manifest = await readManifest(swisstopoDir);
+    for (const b of blocks) log(`${b.id}  extract: ${cutOf(manifest, b.id)?.itemDate.slice(0, 10) ?? 'none (npm run osm:import -- cut)'}`);
+    log('Nothing cut: run again with --yes.');
+    return 0;
+  }
+  const done = await cutBlockAdditions({ swisstopoDir, blocks, roads, log });
+  log(`cut ${done.length} of ${blocks.length} blocks -> ${path.join(swisstopoDir, ADDITIONS_COLLECTION)}`);
+  return done.length ? 0 : 1;
 }
 
 async function selection(values: Record<string, string | boolean | undefined>, dataDir: string, swisstopoDir: string, log: (l: string) => void): Promise<Selection | undefined> {
@@ -367,6 +406,7 @@ async function overview(swisstopoDir: string, out: string | undefined, log: (l: 
   await writeFile(file, json + '\n');
   const pts = (ls: number[][]) => ls.reduce((s, l) => s + l.length / 2, 0);
   if (!out) {
+    await writeFile(BORDER_MODULE, borderModule(boundariesGpkg, path.basename(boundaries.file)));
     const places = buildCountryPlaces(boundariesGpkg, tlmGpkg);
     const placesJson = JSON.stringify(places);
     await writeFile(COUNTRY_PLACES_FILE, placesJson + '\n');

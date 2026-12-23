@@ -21,6 +21,7 @@ import {
   MeshPhongMaterial,
   type Material,
 } from 'three';
+import { TailLight } from './headlights.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { CAR, type Vehicle } from './vehicle.ts';
 
@@ -194,7 +195,8 @@ export class CarModel {
   readonly root = new Group();
   private readonly pivots: Group[] = [];
   private readonly spins: Group[] = [];
-  private readonly brakeMat = new MeshBasicMaterial({ color: BRAKE_OFF });
+  /** The rear light. */
+  readonly tail = new TailLight(BRAKE_OFF, BRAKE_ON);
   private readonly owned: (BufferGeometry | Material)[] = [];
 
   constructor() {
@@ -240,7 +242,7 @@ export class CarModel {
       const h = box(0.3, 0.05, 0.16, head, s * 0.56, BODY_SHELL.top(F + 0.24) - 0.035, F + 0.24);
       h.rotation.set(-0.42, s * -0.5, 0);
     }
-    const tail = new Mesh(this.geo(new BoxGeometry(1.36, 0.055, 0.05)), this.brakeMat);
+    const tail = new Mesh(this.geo(new BoxGeometry(1.36, 0.055, 0.05)), this.tail.material);
     tail.position.set(0, 0.7, R - 0.012);
     this.root.add(tail);
 
@@ -304,11 +306,11 @@ export class CarModel {
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const p of this.pivots) p.rotation.y = -v.steer;
     for (const s of this.spins) s.rotation.x = -v.wheelSpin;
-    this.brakeMat.color.setHex(v.braking ? BRAKE_ON : BRAKE_OFF);
+    this.tail.set({ braking: v.braking });
   }
 
   dispose(): void {
     for (const o of this.owned) o.dispose();
-    this.brakeMat.dispose();
+    this.tail.material.dispose();
   }
 }

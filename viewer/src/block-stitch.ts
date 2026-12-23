@@ -9,15 +9,16 @@
  * can be added to a stitch later (a neighbour opened while playing): the start block's frame and every tile number
  * already given stay as they are, so what is loaded stays valid.
  *
- * Files whose contents are in a block's world frame (building and road meshes, road lines, map and address tiles,
- * tunnel portals) are shifted to the start block's frame (`transformFile`); terrain, land cover and imagery are placed
+ * Files whose contents are in a block's world frame (building and road meshes, road lines, street objects, map and
+ * address tiles, tunnel portals) are shifted to the start block's frame (`transformFile`); terrain, land cover and imagery are placed
  * by the grid and are used as they are. The road graph and the place index are merged (`mergeGraphs`, `mergePlaces`:
  * graph nodes at the same point are one). The result depends only on the set of blocks, not on the order they came in.
  */
 import { mergeAttributions } from '../../tools/lib/credits.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { EDGE_FIELDS, NAV_FORMAT, PLACES_FORMAT, type MapManifest, type NavGraphFile, type PlacesFile } from '../../tools/map/world/nav-format.ts';
-import { WORLD_FORMAT, type SurveyRecord, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
+import { WORLD_FORMAT, type OsmRecord, type SurveyRecord, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
+import type { ObjectsFile } from '../../tools/map/world/objects-format.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 
@@ -36,7 +37,7 @@ export interface Placement extends BlockManifest {
 }
 
 /** How a file of a block is changed for the stitched world. */
-export type Shift = 'glb' | 'road-lines' | 'corner' | 'tunnels';
+export type Shift = 'glb' | 'road-lines' | 'objects' | 'corner' | 'tunnels';
 
 /** What a path of the stitched package maps to: a block's file and how to shift it, or a merged file. */
 export type StitchRoute =
@@ -57,8 +58,8 @@ export interface StitchOptions {
   has?: (block: string, file: string) => boolean;
 }
 
-const LAYERS = ['buildings', 'buildingsFar', 'roads', 'roadLines'] as const;
-const LAYER_SHIFT: Record<(typeof LAYERS)[number], Shift> = { buildings: 'glb', buildingsFar: 'glb', roads: 'glb', roadLines: 'road-lines' };
+const LAYERS = ['buildings', 'buildingsFar', 'roads', 'roadLines', 'objects'] as const;
+const LAYER_SHIFT: Record<(typeof LAYERS)[number], Shift> = { buildings: 'glb', buildingsFar: 'glb', roads: 'glb', roadLines: 'road-lines', objects: 'objects' };
 export const GRAPH_FILE = 'nav/graph.json';
 export const PLACES_FILE = 'nav/places.json';
 const BLOCK_FILE = /^blocks\/(\d{4}-\d{4})\/(.+)$/;
@@ -208,6 +209,9 @@ export class Stitch {
     const survey = mergeSurvey(P.map((p) => p.manifest));
     if (survey) m.survey = survey;
     else delete m.survey;
+    const osm = mergeOsm(P.map((p) => p.manifest));
+    if (osm) m.osm = osm;
+    else delete m.osm;
     for (const key of LAYERS) {
       const layers = P.filter((p) => p.manifest[key]);
       if (!layers.length) {
@@ -425,6 +429,12 @@ function mergeSurvey(ms: readonly WorldManifest[]): SurveyRecord | undefined {
   );
 }
 
+/** The OpenStreetMap data added to every block: per layer the days of the extracts, each once. */
+function mergeOsm(ms: readonly WorldManifest[]): OsmRecord | undefined {
+  const layers = [...new Set(ms.flatMap((m) => Object.keys(m.osm ?? {})))].sort();
+  return layers.length ? Object.fromEntries(layers.map((layer) => [layer, [...new Set(ms.flatMap((m) => m.osm?.[layer] ?? []))].sort()])) : undefined;
+}
+
 function mergeSources(ms: readonly WorldManifest[]): WorldManifest['sources'] {
   const by = new Map<string, WorldManifest['sources'][number]>();
   for (const m of ms) {
@@ -453,6 +463,7 @@ export function transformFile(shift: Shift | undefined, bytes: Uint8Array, dx: n
   if (shift === 'glb') return shiftGlb(bytes, dx, dz);
   const json = JSON.parse(fromUtf8(bytes)) as unknown;
   if (shift === 'road-lines') shiftRoadLines(json as RoadLinesFile, dx, dz);
+  else if (shift === 'objects') shiftObjects(json as ObjectsFile, dx, dz);
   else if (shift === 'tunnels') shiftTunnels(json as TunnelsFile, dx, dz);
   else {
     const c = json as { x0: number; z0: number };
@@ -523,6 +534,13 @@ export function shiftGlb(glb: Uint8Array, dx: number, dz: number): Uint8Array {
   out.set(jsonBytes, 20);
   out.set(rest, 20 + jsonBytes.byteLength);
   return out;
+}
+
+export function shiftObjects(f: ObjectsFile, dx: number, dz: number): void {
+  for (const o of f.objects) {
+    o.x = Math.round((o.x + dx) * 100) / 100;
+    o.z = Math.round((o.z + dz) * 100) / 100;
+  }
 }
 
 export function shiftRoadLines(f: RoadLinesFile, dx: number, dz: number): void {
