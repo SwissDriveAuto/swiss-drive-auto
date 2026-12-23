@@ -168,6 +168,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Aucune',
   'settings.option.guardrails.label': 'Glissières de sécurité : les ponts retiennent le véhicule sur la route',
   'settings.option.guardrails.note': 'conduite libre ; désactivées : le véhicule les traverse ; en course elles retiennent toujours',
+  'settings.option.roadHumps.label': 'Giratoires et ralentisseurs : arbres et buttes font obstacle',
+  'settings.option.roadHumps.note': 'conduite libre ; désactivé : le véhicule passe tout droit, sur un sol plat ; en course, « Courses réalistes » décide',
   'settings.option.trains.label': 'Trains',
   'settings.option.trains.note': 'conduite libre, sur les cartes avec des voies ferrées : un train attend à la gare la plus proche ; démarre-le à l’une de ses extrémités',
   'settings.option.realisticRaces.label': 'Courses réalistes : voitures garées, lampadaires et autres objets de la rue font obstacle',

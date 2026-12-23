@@ -173,6 +173,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Нет',
   'settings.option.guardrails.label': 'Ограждения: мосты удерживают транспорт на дороге',
   'settings.option.guardrails.note': 'свободная езда; выключено: транспорт проезжает сквозь них; в гонках они держат всегда',
+  'settings.option.roadHumps.label': 'Круговые перекрёстки и лежачие полицейские: деревья и насыпи стоят на пути',
+  'settings.option.roadHumps.note': 'свободная езда; выключено: транспорт едет прямо по ровной земле; в гонках решает «Реалистичные гонки»',
   'settings.option.trains.label': 'Поезда',
   'settings.option.trains.note': 'свободная езда, на картах с железной дорогой: на ближайшей станции ждёт поезд; запусти его с одного из концов',
   'settings.option.realisticRaces.label': 'Реалистичные гонки: припаркованные машины, фонари и другие объекты у дороги стоят на пути',

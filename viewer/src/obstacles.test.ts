@@ -6,11 +6,12 @@ import { DEFAULT_OPTIONS } from './settings.ts';
 const kinds = Object.keys(OBSTACLES) as ObstacleKind[];
 const stands = { share: 1, solid: true };
 /** Free drive settings with nothing in the way. */
-const clear = { parkedCars: 2, guardrails: false, night: false };
+const clear = { parkedCars: 2, guardrails: false, roadHumps: false, night: false };
 
-test('by default every kind stands in a free drive', () => {
+test('by default every kind stands in a free drive, but the roundabouts are clear', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
-  for (const k of kinds) assert.deepEqual(r[k], stands, k);
+  for (const k of kinds) assert.deepEqual(r[k], k === 'roundabouts' ? { share: 0, solid: false } : stands, k);
+  assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).roundabouts, stands);
 });
 
 test('the free drive follows its settings', () => {

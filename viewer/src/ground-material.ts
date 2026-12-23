@@ -434,24 +434,11 @@ export function gridNormals(geometry: BufferGeometry, n: number): void {
   const s = n + 1;
   const count = pos.count;
   const out = new Float32Array(count * 3);
-  const h = (i: number, j: number) => pos.getY(j * s + i);
+  const normal = postNormals(pos, n);
+  for (let k = 0; k < s * s; k++) normal(k, out);
+  // the skirt: each vertex below an edge post gets that post's normal
   const dx = (pos.getX(n) - pos.getX(0)) / n;
   const dz = (pos.getZ(n * s) - pos.getZ(0)) / n;
-  for (let j = 0; j <= n; j++)
-    for (let i = 0; i <= n; i++) {
-      const i0 = Math.max(0, i - 1);
-      const i1 = Math.min(n, i + 1);
-      const j0 = Math.max(0, j - 1);
-      const j1 = Math.min(n, j + 1);
-      const gx = (h(i1, j) - h(i0, j)) / ((i1 - i0) * dx);
-      const gz = (h(i, j1) - h(i, j0)) / ((j1 - j0) * dz);
-      const l = Math.hypot(gx, 1, gz);
-      const o = (j * s + i) * 3;
-      out[o] = -gx / l;
-      out[o + 1] = 1 / l;
-      out[o + 2] = -gz / l;
-    }
-  // the skirt: each vertex below an edge post gets that post's normal
   for (let v = s * s; v < count; v++) {
     const i = Math.round((pos.getX(v) - pos.getX(0)) / dx);
     const j = Math.round((pos.getZ(v) - pos.getZ(0)) / dz);
@@ -461,4 +448,46 @@ export function gridNormals(geometry: BufferGeometry, n: number): void {
     out[v * 3 + 2] = out[k + 2]!;
   }
   geometry.setAttribute('normal', new BufferAttribute(out, 3));
+}
+
+/** Writes the normal of post k of a grid of n × n cells into `out`. */
+function postNormals(pos: BufferGeometry['attributes'][string], n: number): (k: number, out: ArrayLike<number> & { [i: number]: number }) => void {
+  const s = n + 1;
+  const h = (i: number, j: number) => pos.getY(j * s + i);
+  const dx = (pos.getX(n) - pos.getX(0)) / n;
+  const dz = (pos.getZ(n * s) - pos.getZ(0)) / n;
+  return (k, out) => {
+    const i = k % s;
+    const j = (k - i) / s;
+    const i0 = Math.max(0, i - 1);
+    const i1 = Math.min(n, i + 1);
+    const j0 = Math.max(0, j - 1);
+    const j1 = Math.min(n, j + 1);
+    const gx = (h(i1, j) - h(i0, j)) / ((i1 - i0) * dx);
+    const gz = (h(i, j1) - h(i, j0)) / ((j1 - j0) * dz);
+    const l = Math.hypot(gx, 1, gz);
+    out[k * 3] = -gx / l;
+    out[k * 3 + 1] = 1 / l;
+    out[k * 3 + 2] = -gz / l;
+  };
+}
+
+/** Gives posts of a terrain tile's grid of n × n cells other heights, with the normals there; only these rows go to the graphics card again. */
+export function setPostHeights(geometry: BufferGeometry, n: number, posts: readonly number[], heights: readonly number[]): void {
+  const s = n + 1;
+  const pos = geometry.getAttribute('position') as BufferAttribute;
+  posts.forEach((k, i) => pos.setY(k, heights[i]!));
+  const normals = geometry.getAttribute('normal') as BufferAttribute | undefined;
+  if (normals) {
+    const normal = postNormals(pos, n);
+    // a post's height counts in the normals of its neighbours
+    const near = new Set(posts.flatMap((k) => [k, k - s, k + s, ...(k % s ? [k - 1] : []), ...(k % s < n ? [k + 1] : [])]).filter((k) => k >= 0 && k < s * s));
+    for (const k of near) normal(k, normals.array);
+  }
+  const from = Math.max(0, Math.min(...posts) - s);
+  const to = Math.min(s * s, Math.max(...posts) + s + 1);
+  for (const a of [pos, normals]) {
+    a?.addUpdateRange(from * 3, (to - from) * 3);
+    if (a) a.needsUpdate = true;
+  }
 }

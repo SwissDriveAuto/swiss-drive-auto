@@ -168,6 +168,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Yok',
   'settings.option.guardrails.label': 'Bariyerler: köprüler aracı yolda tutar',
   'settings.option.guardrails.note': 'serbest sürüş; kapalı: araç içlerinden geçer; yarışlarda her zaman tutarlar',
+  'settings.option.roadHumps.label': 'Dönel kavşaklar ve hız tümsekleri: ağaçlar ve tepecikler yolda engel olur',
+  'settings.option.roadHumps.note': 'serbest sürüş; kapalı: araç düz zeminde dümdüz üzerinden geçer; yarışlarda “Gerçekçi yarışlar” belirler',
   'settings.option.trains.label': 'Trenler',
   'settings.option.trains.note': 'serbest sürüş, demir yolu olan haritalarda: en yakın istasyonda bir tren bekler; onu uçlarından birinde hareket ettir',
   'settings.option.realisticRaces.label': 'Gerçekçi yarışlar: park etmiş arabalar, sokak lambaları ve diğer sokak nesneleri yolda engel olur',
