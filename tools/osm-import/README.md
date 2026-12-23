@@ -107,11 +107,11 @@ Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is m
 | Data | Used as | Terms |
 |---|---|---|
 | OpenStreetMap | Roads, buildings, water, railways, land use, names, addresses | © OpenStreetMap contributors, ODbL: a package built from it that you publish is share-alike |
-| Copernicus DEM GLO-30 | Terrain heights (30 m) | Free with the credit |
-| Sentinel-2 L2A | Aerial look (10 m), the least cloudy summer scenes | Free with the credit |
-| ESA WorldCover 2021 | Tree cover (10 m) | CC BY 4.0 |
+| Copernicus DEM GLO-30 | Terrain heights (30 m) | [Free with the credit](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf) and a sentence on liability |
+| Sentinel-2 L2A | Aerial look (10 m), the least cloudy summer scenes | [Free with the credit](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice) |
+| ESA WorldCover 2021 | Tree cover (10 m) | [CC BY 4.0](https://esa-worldcover.org/en/data-access) |
 
-The manifest of the files carries the credits (`open.attribution`); the build copies them to the package and the viewer shows them.
+The manifest of the files carries the credits (`open.attribution`); the build copies them to the package and the viewer shows them. The texts are the ones the sources ask for (`tools/lib/source-terms.ts`); how to publish such a block is in [tools/blocks/README.md](../blocks/README.md), "Data sources and credits".
 
 ## What is mapped and what is estimated
 
@@ -303,7 +303,7 @@ This is our reading of the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/
 | What must a publisher do? | Name the licence and the ODbL layers in the block index. Offer the data behind the layers free of charge in a form a machine can read (ODbL 4.6). Painted ground tiles are not enough: they lose the outlines. So `publish` also uploads the additions file of the block and names it in the index, and the block index links the open build tools. Add no terms and no technical lock that takes this right away (ODbL 4.7). A login is allowed. |
 | What about a closed game? | Its own code and its other data stay closed. The ODbL layers do not. |
 
-For #58: `TERMS` in `tools/blocks/publish.ts` gets an entry for `org.openstreetmap.`. `publish` reads the `osm` key, not only `sources`, and only for the layers it uploads. The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `TERMS`.
+For #58: the terms, the credit and the licence of OpenStreetMap are in `tools/lib/source-terms.ts` since #168, and `layerLicences` in `tools/blocks/publish.ts` names the ODbL layers in the block index; both work for blocks across the border. `publish` still has to read the `osm` key, not only `sources`, and only for the layers it uploads. The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `source-terms.ts`.
 
 ### First step
 
