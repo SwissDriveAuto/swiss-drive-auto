@@ -66,12 +66,13 @@ This makes one 3D file for each floor and one for the roof. The last line is `Up
 
 2. Open `https://localhost:5173/` in your browser.
 3. The browser says that the connection is not private. This is normal for a page from your own computer. Choose **Advanced**, then **Proceed to localhost** (Chromium), or **Accept the risk and continue** (Firefox).
-4. Walk with W, A, S and D, or with the arrow keys. To look around, hold a mouse button and drag.
-5. Press 2 to go to the upper floor. Press 1 to come back.
-6. Press G on a floor with a staircase. The game walks the stairs for you.
-7. Press R to take the roof off and to put it back.
+4. You stand in the living room. The box on the left shows the keys. Press H to hide it or to show it.
+5. Walk with W, A, S and D, or with the arrow keys. To look around, hold a mouse button and drag.
+6. Press 2 to go to the upper floor. Press 1 to come back.
+7. Press G on a floor with a staircase. The game walks the stairs for you.
+8. Press R to take the roof off and to put it back.
 
-Press H to see all keys. When you are done, click in the terminal and press Ctrl+C. This stops the game.
+When you are done, click in the terminal and press Ctrl+C. This stops the game.
 
 ![The sample house with its roof off, seen from above](images/house-guide-walk.jpg)
 
@@ -90,7 +91,7 @@ The commands here use `data/world-area-small`, the name from that page. If your 
 2. Open `https://localhost:5173/`. You fly over the map.
 3. Press M to open the full-screen map.
 4. Click **Edit map**, then **Your house**. The game brings you to the house. If the place of the house is outside your map, the house comes to you.
-5. Click **Bring it here** to put the house on the ground in front of you.
+5. If you want the house far from there, fly to an open field with W, A, S and D. Then click **Bring it here**. The house now stands on the ground in front of you.
 6. Drag the house with the mouse to move it. Turn the mouse wheel to turn it. The arrow keys and `[` `]` do the same in small steps. The panel lists all the controls, also for a gamepad.
 7. Click **Save**.
 
@@ -151,7 +152,7 @@ Your map must show the area around your house: when you [build the map](../READM
 MAP_DIR=data/world-area-small HOUSE_DIR=data/personal/house npm run viewer:dev -- --host 127.0.0.1
 ```
 
-Then do the steps of [part 2](#part-2-place-the-house-on-the-map), without **Bring it here**: your house already has its real place. Move and turn it a little until it fits the aerial image (press Y to see it).
+Then do steps 2 to 7 of [part 2](#part-2-place-the-house-on-the-map), but skip step 5: your house already has its real place. Move and turn it a little until it fits the aerial image (press Y to see it).
 
 ## Change your house later
 
