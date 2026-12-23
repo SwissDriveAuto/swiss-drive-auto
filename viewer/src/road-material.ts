@@ -112,6 +112,11 @@ float vtDash(float v, float period, float on) {
   float w = max(fwidth(v), 1e-4);
   return clamp((vtDashInt(v + 0.5 * w, period, on) - vtDashInt(v - 0.5 * w, period, on)) / w, 0.0, 1.0);
 }
+// an arrow of 8 m from a = 0 on, 'lean' m to the left for each metre
+float vtArrow(float x, float a, float lean) {
+  float d = x - lean * (a - 4.0);
+  return max(vtBand(d, -0.1, 0.1) * vtBand(a, 0.0, 5.8), vtBand(d, -0.5 * (8.0 - a) / 2.4, 0.5 * (8.0 - a) / 2.4) * vtBand(a, 5.6, 8.0));
+}
 // lanes: in the direction of the line (on the right, u < 0) and against it; (0, 0): the ones the style always has
 float vtPaint(float style, float u, float v, float hw, vec2 lanes) {
   float p = 0.0;
@@ -132,12 +137,32 @@ float vtPaint(float style, float u, float v, float hw, vec2 lanes) {
     p = max(p, max(vtLine(u, edge, 0.15), vtLine(u, -edge, 0.15)));
   if (style == ${f(S.motorway)}) {
     // the carriageway's own left: edge line; 3.75 m lanes, two unless the code counts them; the hard shoulder on the right
+    // (widths and lengths of the lines: Swiss signal ordinance, SR 741.21, annex 1 part VI)
     float left = hw - 0.6;
-    p = max(p, vtLine(u, left, 0.2));
+    p = max(p, vtLine(u, left, 0.25));
     float n = lanes.x + lanes.y > 0.0 ? lanes.x + lanes.y : 2.0;
     float k = floor((left - u) / 3.75 + 0.5);
-    if (k > 0.5 && k < n - 0.5) p = max(p, vtLine(u, left - 3.75 * k, 0.15) * vtDash(v, 18.0, 6.0));
-    p = max(p, vtLine(u, left - 3.75 * n, 0.25));
+    float slip = min(lanes.x, lanes.y);
+    float right = n;
+    if (slip > 0.0) {
+      bool leaves = lanes.x >= lanes.y;
+      float through = leaves ? lanes.x : lanes.y;
+      slip = n - through;
+      // the slip lane opens from the edge line, by as much as the road is wider there (tools/map/slip-lanes.ts)
+      float open = clamp((2.0 * hw - 4.0 - 3.5 * through) / (3.75 * slip + 0.25 * through - 3.15), 0.0, 1.0);
+      right = through + slip * open;
+      if (k == through && open > 0.1) {
+        float at = left - 3.75 * through;
+        // an exit: short dashes; an entry: a solid line on the side of the lanes that go through, long dashes beside it
+        p = max(p, leaves ? vtLine(u, at, 0.2) * vtDash(v, 6.0, 3.0) : max(vtLine(u, at + 0.16, 0.2), vtLine(u, at - 0.16, 0.2) * vtDash(v, 18.0, 6.0)));
+        k = 0.0;
+      }
+      float x = u - left + 3.75 * (clamp(floor((left - u) / 3.75), through, n - 1.0) + 0.5);
+      if (open > 0.97 && abs(x) < 1.8) p = max(p, leaves ? vtArrow(x, mod(v, 66.0) - 30.0, 0.0) : vtArrow(x, mod(v, 33.0) - 12.0, 0.15));
+      if (k > right - 0.5) k = 0.0;
+    }
+    if (k > 0.5 && k < n - 0.5) p = max(p, vtLine(u, left - 3.75 * k, 0.2) * vtDash(v, 18.0, 6.0));
+    p = max(p, vtLine(u, left - 3.75 * right, 0.25));
   }
   return p;
 }`;
@@ -196,6 +221,10 @@ const FRAGMENT_BODY = /* glsl */ `
         float wear = smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid));
         paint *= clamp(0.65 + 0.25 * wear + 0.52 * fleck, 0.35, 1.0);
         col = mix(col, vec3(0.72, 0.72, 0.70), paint);
+      } else if (style == ${f(S.gore)}) {
+        // bars of 1 m, 2 m apart, that point against the traffic
+        float bars = vtDash((vtUv.y - au) * 0.7071, 3.0, 1.0);
+        col = mix(col, vec3(0.72, 0.72, 0.70), bars * clamp(0.65 + 0.25 * smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid)) + 0.52 * fleck, 0.35, 1.0));
       }
       // On unmarked roads, let loose grit reach onto the asphalt before
       // the shoulder fades into grass. Vary the worn edge with the gravel.
