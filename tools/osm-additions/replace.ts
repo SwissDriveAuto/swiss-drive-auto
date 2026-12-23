@@ -36,6 +36,8 @@ const FADE = 8;
 const LEAST_FADE = 15;
 /** An old road that lost the road at its end goes on to a new one up to this far, m. */
 const LOOSE = 30;
+/** Longer than this, m, it does not turn by more than 60° to get there. */
+const SHARP = 6;
 /** A rest of an old road that ends nowhere goes when it is no longer than this, m. */
 const STUB = 60;
 /** Roads that meet differ no more than this in height, m. */
@@ -476,21 +478,14 @@ class Net {
 
   /** The old roads whose end lost its road go on to the new one, or stay as they are when they have others there. */
   joinLoose(): void {
-    // a connector ties two roads together: without one of them it is nothing
-    for (let more = true; more; ) {
-      more = false;
-      for (const e of [...this.edges])
-        if (e.connector && endsOf(e).some((p) => this.touched.has(keyOf(p)) && this.at(p).every((o) => o === e || o.connector))) {
-          this.remove(e);
-          more = true;
-        }
-    }
-    // the end of a rest beside the new road that has taken its place
+    const alone = (p: P3, e: Edge): boolean => this.touched.has(keyOf(p)) && this.at(p).every((o) => o === e || (!!e.connector && !!o.connector));
     for (let more = true; more; ) {
       more = false;
       for (const e of [...this.edges]) {
-        if (e.osm || !e.tlm || !e.street || isWhole(e) || lengthOf(e.pts) > STUB) continue;
-        if (!endsOf(e).some((p) => this.touched.has(keyOf(p)) && this.at(p).length < 2)) continue;
+        // a connector ties two roads together: without one of them it is nothing. A rest beside the new road that has taken
+        // its place, and a short ramp that nothing leads to
+        const goes = e.connector || (!e.osm && e.street && (!isWhole(e) || e.tlm!.line.accepts.has('ramp')) && lengthOf(e.pts) <= STUB);
+        if (!goes || !endsOf(e).some((p) => alone(p, e))) continue;
         this.remove(e);
         more = true;
       }
@@ -509,6 +504,9 @@ class Net {
           continue;
         }
         const node = this.nodeOn(to.edge, to.s, 5);
+        const before = e.pts[last ? e.pts.length - 2 : 1]!;
+        const [[a, b], [c, d]] = [[p[0] - before[0], p[1] - before[1]], [node[0] - p[0], node[1] - p[1]]] as [[number, number], [number, number]];
+        if (Math.hypot(c, d) > SHARP && a * c + b * d < 0.5 * Math.hypot(a, b) * Math.hypot(c, d)) throw new Refused('an old road beside the new one would have to turn sharply to join it', p);
         this.lift(e);
         e.pts = last ? [...e.pts, node] : [node, ...e.pts];
         this.add(e);

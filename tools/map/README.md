@@ -285,7 +285,7 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 
 swissTLM3D is revised area by area, every few years. A junction that was rebuilt since is still the old one there, while OpenStreetMap often has the new one. With `--osm` such a place is taken from OpenStreetMap as a whole. Without `--osm`, or without a file, all roads are as before.
 
-**Finding the places** (`tools/osm-additions/changed.ts`): both networks are compared every 10 m, by place and direction (`compare.ts`). A stretch of at least 25 m that the other source does not have within 8 m (14 m for the two carriageways of a street, 20 m along a motorway, where a building site moves the lanes) is new or gone. Stretches within 40 m of each other are one place. Only streets count: a road that OpenStreetMap has as a path or as `construction` or `proposed` is not gone, and a tunnel is never compared, as its line is a guess in OpenStreetMap. A place counts when it has at least 60 m of new main road, or of a ramp.
+**Finding the places** (`tools/osm-additions/changed.ts`): both networks are compared every 10 m, by place and direction (`compare.ts`). A stretch of at least 25 m that the other source does not have within 8 m (14 m for the two carriageways of a street, 20 m along a motorway, where a building site moves the lanes) is new or gone. Stretches within 40 m of each other are one place. Only streets count: a road that OpenStreetMap has as a path or as `construction` is not gone (`proposed` is no road), and a tunnel is never compared, as its line is a guess in OpenStreetMap. A place counts when it has at least 60 m of new main road, or of a ramp.
 
 **Which source is newer:** the last edit of the ways and nodes there, against `herkunft` and `revision` of the lines in swissTLM3D. OpenStreetMap is taken when at least half of the new length was edited after the youngest of the old lines.
 
@@ -293,7 +293,7 @@ swissTLM3D is revised area by area, every few years. A junction that was rebuilt
 
 - The old stretches go. Rests that lead nowhere, up to 60 m, go with them, and connectors that have lost their road.
 - The new roads come, split at their junctions, with the class, the name and the direction that `osm-import` gives such a way. A roundabout comes with its whole ring.
-- Where a new road goes on as an old one, it follows its way back until it lies on it and joins it there, at a node when one is within 10 m; its last metres move over evenly. A ramp ends beside its carriageway and gets a connector to it, as in swissTLM3D. An old road that lost its end goes on to the new road, up to 30 m.
+- Where a new road goes on as an old one, it follows its way back until it lies on it and joins it there, at a node when one is within 10 m; its last metres move over evenly. A ramp ends beside its carriageway and gets a connector to it, as in swissTLM3D. An old road that lost its end goes on to the new road, up to 30 m, and not round a sharp corner.
 - New roads lie on the ground (swissALTI3D). A new bridge takes the heights of the old one within 12 m, or runs evenly from end to end.
 - The place stays as swissTLM3D has it, with the reason in `road_group`, when it changes a carriageway of a motorway or a part of a roundabout, a main road would end nowhere, a street would lose its connection, a new road finds nothing to join, the ground is too steep for it (older than the road, or a bridge that is not mapped), a new bridge has no room below it, or it is larger than 800 m.
 

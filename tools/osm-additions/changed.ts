@@ -23,7 +23,6 @@ const LEAST = 25;
 /** Within a group a road is the same one only this near, m, and shorter stretches count. */
 const CLOSE = 4;
 const CLOSE_GAP = 10;
-const NOT_OPEN = new Set(['construction', 'proposed']);
 /** Changed roads this near to each other are one group, m. */
 const TOGETHER = 40;
 /** A group needs so much of a main road that swissTLM3D does not have, m. */
@@ -98,9 +97,9 @@ export function changedRoads(map: LocalMap, rows: readonly Record<string, unknow
   const dates = new Map(rows.map((r) => [r.uuid as string, lineDate(r)]));
   const drawn = lines.map((line) => ({ line, pts: drawnPoints(line) }));
   const [tlm, osm] = [new SegmentIndex(drawn), new SegmentIndex(roads)];
-  // a road that OpenStreetMap has as a path, or as not open yet, is no road that is gone
+  // a road that OpenStreetMap has as a path, or as one under construction, is no road that is gone (one that is only `proposed` is not there)
   const paths = new SegmentIndex(osmRoads(map).filter((r) => !forCars(r)));
-  const sites = new SegmentIndex([...map.osm.ways.values()].filter((w) => NOT_OPEN.has(w.tags.highway ?? '')).map((w) => ({ pts: map.points(w.refs) })));
+  const sites = new SegmentIndex([...map.osm.ways.values()].filter((w) => w.tags.highway === 'construction').map((w) => ({ pts: map.points(w.refs) })));
   /** `same`: how near a road must be to be the same one. `wanted`: which places are looked at; the others count as unchanged. */
   const newIn = (r: OsmRoad, same: number, wanted: (p: P) => boolean = () => true, ...lengths: [number?, number?, number?]): Stretch<OsmRoad>[] => {
     if (!STREETS.has(r.tags.highway!) || r.level === 'tunnel') return [];
