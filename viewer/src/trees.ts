@@ -574,10 +574,11 @@ const CROWN_SNOW = /* glsl */ `
     #ifdef VT_PLAIN_TREES
     float rough = 0.0;
     #else
-    float rough = vtLeaf.r - 0.5;
+    // (the mean of each leaf texture taken off, so a crown of cards carries as much as a solid one)
+    float rough = vtLeaf.r - (vtTwigUv.x > -0.5 ? 0.68 : 0.42);
     #endif
     // a conifer carries it on every layer of branches, a crown in leaf only a little
-    float lie = vtTwigUv.y < -2.5 ? 0.85 * smoothstep(0.4, 0.7, up + 0.3 * rough) : 0.5 * smoothstep(0.1, 0.7, up + 0.9 * rough);
+    float lie = vtTwigUv.y < -2.5 ? 0.85 * smoothstep(0.42, 0.72, up + 0.3 * rough) : 0.5 * smoothstep(0.1, 0.7, up + 0.9 * rough);
     diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, lie * vtSnow);
   }`;
 
