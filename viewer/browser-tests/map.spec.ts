@@ -93,7 +93,8 @@ test.describe('map', () => {
     await game.clickMap(300, -300);
     await expect.poll(() => destination(game)).toBeTruthy();
     const point = (await destination(game))!;
-    await game.page.getByRole('button', { name: text('map.button.copy'), exact: true }).last().click();
+    // the player's own position has the first button, the point the second
+    await game.page.locator('.map-copy').nth(1).click();
     const clipboard = () => game.page.evaluate(() => navigator.clipboard.readText());
     await expect.poll(clipboard, { message: 'the clipboard has a position' }).toMatch(/\d/);
     const copied = await clipboard();

@@ -1,7 +1,8 @@
 /** Where the browser tests run: ports, workers and the temporary folder, the same in the runner, its workers and the server. */
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
+import { testFolder } from '../../tools/lib/test-folder.ts';
 
 const env = process.env;
 /** Draw in software: `BROWSER_TEST_GPU=0`, or a Linux computer without a graphics card. Slow, so the tests wait longer. */
@@ -11,7 +12,7 @@ export const WORKERS = Number(env.BROWSER_TEST_WORKERS) || Math.max(1, Math.min(
 /** The first port (`BROWSER_TEST_PORT`): the sample house; the workers' servers follow. */
 export const housePort = Number(env.BROWSER_TEST_PORT) || 5400;
 export const workerPort = (worker: number): number => housePort + 1 + worker;
-/** Made by the first process that asks, then handed down in the environment. */
-export const TEST_DIR = (env.BROWSER_TEST_DIR ??= mkdtempSync(path.join(tmpdir(), 'yourmap-browser-tests-')));
+/** Made by the first process that asks, which also removes it at its end; handed down in the environment. */
+export const TEST_DIR = (env.BROWSER_TEST_DIR ??= testFolder('yourmap-browser-tests-'));
 /** The user folder (races, results, players) of a worker's server. */
 export const userFolder = (worker: number): string => path.join(TEST_DIR, `user-${worker}`);

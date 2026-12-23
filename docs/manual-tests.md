@@ -361,7 +361,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 ## Change this guide
 
 - A change that a person must see adds a test here, or changes one. The pull request names the numbers to do.
-- First ask: can a script test it? Then write a script test, not a manual one. "The setting is saved" is for a script. "The snow looks natural at 100 km/h" is for a person.
+- First ask: can a script test it? Then write a [browser test](../viewer/README.md#browser-tests), not a manual one. "The setting is saved" is for a script. "The snow looks natural at 100 km/h" is for a person.
 - A new test gets the next free number of its group. Never give a number a new meaning: when a test changes completely, delete it and add a new one.
 - One line for each test, at most three short steps, in simple English. No place names and no private data: write "a motorway junction", not which one.
 - A new group has 10 to 15 minutes of tests and says what you need.

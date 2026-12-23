@@ -4,7 +4,6 @@
  * folder, and one without a map, which shows the sample house. All of it lives in the temporary folder `TEST_DIR`,
  * never in `data/`, and goes away at the end.
  */
-import { rmSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { build, preview } from 'vite';
@@ -17,9 +16,6 @@ const outDir = path.join(TEST_DIR, 'dist');
 const map = path.join(TEST_DIR, 'map');
 // the block picker's folder (package-server.ts, `dataFolder`): never the real one
 process.env.DATA_DIR = path.join(TEST_DIR, 'data');
-
-// (vite ends the process on a signal)
-process.on('exit', () => rmSync(TEST_DIR, { recursive: true, force: true }));
 
 const serve = (port: number, dirs: Parameters<typeof viewerPackages>[0]) =>
   preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages(dirs)], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
