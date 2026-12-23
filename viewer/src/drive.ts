@@ -334,7 +334,7 @@ export class Driving {
       this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
     } else {
       // on the vehicle's level: behind a car that leaves a low underpass the camera is as high as the road over it
-      const g = this.groundAt(this.cam.x, this.cam.z, Math.min(this.cam.y, p.y + 0.9));
+      const g = this.groundAt(this.cam.x, this.cam.z, Math.min(this.cam.y, p.y + 0.3));
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
