@@ -52,7 +52,25 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
 
-The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
+The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game") and `debug` (the console and test object; not part of the API).
+
+## A screen of your own over the game
+
+While your screen is open (a "How to play" card, a sign-in, a dialog), hold the game's input, or the player moves behind it:
+
+```ts
+const release = handle.holdInput(); // in a plugin: ctx.holdInput?.()
+dialog.addEventListener('close', release, { once: true });
+dialog.showModal();
+```
+
+- While held, the keyboard, the mouse on the 3D view, the gamepad and the VR controllers do nothing: no driving, walking or flying, no race start, no shortcut; the engine's own panels and dialogs ignore keys and the gamepad too. The picture goes on: a moving car rolls on, a race's clock runs, the head of a VR player still moves the view.
+- Several holds work at once: the input is back after the last release. Calling one release again does nothing. A plugin's holds are also released when the game is disposed.
+- After the last release, a key or button that is still down (also a trigger or a stick pushed past half way) acts only once it is pressed again.
+- It works at any time, also before `handle.ready`, for example from a `LoadingScreen` of your own whose `done()` keeps a card open: the plugin context has it from `setup` on.
+- The mouse on your screen is yours: the engine releases the pointer lock and takes the focus from its own controls, but its buttons stay clickable where your screen does not cover them. A modal `<dialog>` (`showModal()`) covers everything and keeps Tab inside it. Call `holdInput` before you focus something of your own inside the game's container.
+
+[`examples/custom-host/main.ts`](../examples/custom-host/main.ts) shows a card like this.
 
 ## Messages while the map loads
 
