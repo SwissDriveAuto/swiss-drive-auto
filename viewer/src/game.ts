@@ -2247,7 +2247,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const s = { ...settings, options: { ...settings.options, helpLevel: next } };
     applySettings(s);
     helpEl.hidden = next < 2;
-    // no note: the level is visible on screen and in Settings → Graphics
+    // no note: the level is visible on screen and in Settings → World
   }
 
   $('stats-close').addEventListener('click', () => {
