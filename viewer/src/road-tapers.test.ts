@@ -82,3 +82,37 @@ describe('where a road gets narrower', () => {
     assert.equal(one.groundAt(50, 0, 500, VALLEY), VALLEY);
   });
 });
+
+describe('a motorway exit on a viaduct, with its slip lane and gore', () => {
+  const deck = (kind: string, width: number, points: readonly (readonly [number, number])[], over: Partial<RoadLine>): RoadLine => ({ kind, surface: 'paved', width, carried: true, markings: 'edges', axisOffset: 0, points: points.flatMap(([x, y]) => [E + x, N + y, 500]), ...over });
+  const main = { markings: 'motorway', axisOffset: 5, lanes: [2, 0] } as const;
+  const wide = { minE: E - 800, minN: N - 300, maxE: E + 600, maxN: N + 300 };
+  const lines = [
+    deck('Autobahn', 11, [[-800, 0], [0, 0]], main),
+    deck('Autobahn', 11, [[0, 0], [600, 0]], main),
+    deck('Verbindung', 5, [[0, 0], [0, -11]], { connector: true, markings: 'none', carried: false }),
+    deck('Ausfahrt', 6, [[0, -11], [150, -18], [400, -60]], { leftEdge: true }),
+  ];
+  const junction = buildRoadNetwork(lines, wide, { heightAt: () => VALLEY });
+  const tiles = [[-800, -60], [-60, 600]].map(([from, to]) => roadCentrelines(junction, { ...wide, minE: E + from!, maxE: E + to! }, { e0: E, n0: N }).file);
+  const drive = networkOf(tiles);
+  const gore = junction.nodes.filter((n) => n.kind === 'gore').map((n) => [n.p[0] - E, N - n.p[1]] as const);
+
+  it('a wheel stays on the road all the way from the lanes over the slip lane and the gore to the ramp', () => {
+    assert.ok(gore.length > 3);
+    const first = Math.min(...gore.map(([x]) => x));
+    for (let x = first - 90; x < -1; x += 1) {
+      // to the middle of the slip lane, and beside the gore of the ramp
+      const to = Math.max(9.4, ...gore.filter(([g]) => Math.abs(g - x) < 5).map(([, z]) => z + 2));
+      for (let z = 0; z <= to; z += 0.25) {
+        const y = drive.groundAt(x, z, 500, VALLEY)!;
+        assert.ok(Math.abs(y - 500) < 0.05, `at ${x}, ${z}: ${y}`);
+      }
+    }
+  });
+
+  it('no guardrail stands between the motorway and its ramp', () => {
+    tiles.forEach((_, i) => drive.bridgeTile(String(i)));
+    for (const [x, z] of gore) assert.equal(drive.railPush(x, 500, z, 0.5), undefined, `at ${x}, ${z}`);
+  });
+});
