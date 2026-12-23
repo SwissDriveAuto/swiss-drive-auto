@@ -2,7 +2,7 @@
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
  * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
- * the start panel, a box after a finish, a corner line, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
+ * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`).
@@ -37,6 +37,31 @@ const finishes: RaceFinishedEvent[] = [];
 const examplePlugin: GamePlugin<GameHandle> = {
   name: 'example',
   setup(ctx) {
+    // a screen of the host's own over the game: while it is open, no key, mouse or gamepad moves the player behind it.
+    // A modal <dialog> also keeps the clicks and the focus to itself; Escape closes it
+    const howTo = document.createElement('dialog');
+    const howToForm = Object.assign(document.createElement('form'), { method: 'dialog' });
+    howToForm.append(
+      Object.assign(document.createElement('p'), { textContent: 'This card comes from the example host. The game does not listen while it is open.' }),
+      Object.assign(document.createElement('button'), { textContent: 'Start playing' }),
+    );
+    howTo.append(howToForm);
+    const showHowTo = () => {
+      const release = ctx.holdInput?.();
+      document.body.append(howTo);
+      howTo.addEventListener(
+        'close',
+        () => {
+          howTo.remove();
+          release?.();
+        },
+        { once: true },
+      );
+      howTo.showModal();
+    };
+    ctx.on('worldReady', showHowTo);
+    ctx.signal.addEventListener('abort', () => howTo.remove());
+
     // a settings page that lists the finishes
     const content = document.createElement('div');
     const intro = document.createElement('p');
