@@ -19,7 +19,7 @@ import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
-import { builtCover, checkOutput, namedScene, run } from './main.ts';
+import { builtCover, checkOutput, namedScene, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
@@ -682,6 +682,19 @@ test('extracts of neighbouring blocks merge into one, whatever their order', () 
   for (const parts of [[moved, b], [b, moved]]) {
     const x = mergeExtracts(parts);
     assert.deepEqual([[...x.ways.keys()], x.positions.get(2), x.nodes.find((n) => n.id === 2)!.tags], [[7, 8], [1.5, 0], { ref: '9' }]);
+  }
+});
+
+test('the objects of a block have the date of its own extract', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-dates-'));
+  try {
+    const file = path.join(dir, 'x.osm.pbf');
+    await writeFile(file, blob('OSMHeader', [...varint(32 * 8), ...varint(1577836800)]));
+    const extracts = [{ file, date: '2026-02-03', block: '2592-1200' }, { file, date: '2026-02-05', block: '2608-1200' }];
+    const dateOf = async (list: { file: string; date?: string; block?: string }[], block: string) => (await readBlock(list, block, [0, 0, 1, 1], LV95)).date;
+    assert.deepEqual([await dateOf(extracts, '2592-1200'), await dateOf(extracts, '2608-1200'), await dateOf([{ file }], '2608-1200')], ['2026-02-03', '2026-02-05', '2020-01-01T00:00:00.000Z']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

@@ -105,6 +105,7 @@ data/world/
 ├── nav/graph.json                   # the road graph for routes
 ├── nav/places.json                  # the place index for the map's search (names: private, like the whole package)
 ├── nav/border.json                  # the national border for the minimap (only where it runs through the package)
+├── objects/<x>_<y>.json             # crossings and street lamps of OpenStreetMap (only with --osm)
 ├── nav/address/<x>_<y>.json         # per 1 km tile: addresses, named and numbered roads, motorway exits, settlement areas (location line; private)
 ├── ground/<level>/<x>_<y>.bin       # the land cover of one terrain tile for the viewer's game look (gzip; see below)
 └── .cache/                          # intermediate files (fill field, road shards, parsed building sheets, far boxes, DHM25 grid, national road shards); not served
@@ -182,6 +183,55 @@ data/world/
 - The entry in `swisstopo/manifest.json` (collection `ch.geodienste.av.cut`, item `av-cut_<block>`) has the rest in `cut`: the version, for each canton the date of the extract, the SHA-256 of its file and its terms page, and in `tables` one checksum for each table. A build job that reads a table puts the checksum of that table in its key.
 
 A layer made with the survey is named in `survey` of the world manifest: `{ "ground": [{ "canton": "TI", "date": "2026-12-22" }] }`, with the layers `roads` (the measured widths, which also shape the terrain, the map and the tunnels), `ground` and `walls`. The credit of each canton goes into `attribution` (`withSurveyCredits` in `tools/lib/source-terms.ts`).
+
+## OpenStreetMap additions
+
+`npm run blocks -- osm-cut` ([tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap)) writes what a block needs of OpenStreetMap into `data/swisstopo/org.openstreetmap.additions/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the data of the block and 50 m around it. A world of `osm-import` gets the same file in its own frame. The code and the types are in `tools/osm-additions/`.
+
+| Table | Contents |
+|---|---|
+| `object` | One point per crossing or lamp, where it is mapped. `kind` (`crossing`, `street-lamp`), `osm` (`n` and the number of the node), `uuid` (the swissTLM3D line of the crossing's road; null when no line was found, and for a lamp), `direction` (degrees clockwise from north: for a crossing that of its OpenStreetMap road, 0 to 180; for a lamp where it points, only when OpenStreetMap says so) and `marked` (a crossing: 1 with paint, 0 without) |
+| `meta` | `format` (`yourmap-osm-additions`), `version` and `roads`, the fingerprint of the swissTLM3D file that the lines come from |
+
+- Crossings that are on no street for cars, and objects in a tunnel, are not in the file.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `objects` job names the table `object` only, so a later table does not build it again.
+- The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
+
+**Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
+
+### Street objects (layer `objects`)
+
+One file per road tile, only for tiles that have an object:
+
+```json
+{ "format": "yourmap-objects", "version": 1, "objects": [
+  { "kind": "crossing", "osm": "n123", "x": 12.4, "z": -80.1, "heading": 1.57 },
+  { "kind": "crossing", "osm": "n124", "x": 40.2, "z": -80.3, "heading": 1.57, "marked": false },
+  { "kind": "street-lamp", "osm": "n125", "x": 20, "z": -75.5, "heading": 0.2 }
+] }
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | A reader skips a kind that it does not know |
+| `osm` | The mapped object. An object without it is guessed (none today) |
+| `x`, `z` | World frame, m, rounded to centimetres. No height: take it from the road or the ground |
+| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing: along its road, 0 to π. A lamp: towards the street that it lights; absent when none is near |
+| `marked` | `false` for a crossing without paint |
+
+The `objects` job (`world/objects.ts`) puts each object in its place on the drawn roads:
+
+- **Crossing:** moved to the middle of its road, at most 8 m. When its road has no match, it goes to the one drawn paved road within 8 m that runs in the same direction. When there is none, or more than one, it is left out. So the crossing of a driveway, which swissTLM3D does not have, never lands on the main street beside it. Of two parallel crossings closer than 3 m one stays (the painted one): OpenStreetMap often has two carriageways where the map draws one road.
+  The drawn road is the one that runs where its swissTLM3D line does, in the same direction and at the same height, so never the bridge over it. Two crossings of one road closer than 3 m are one; on two roads above each other both stay.
+- **Lamp:** stays where it is mapped. On a drawn road it moves 0.5 m beyond the edge. It is left out when it then stands on another road or in a building (the building outlines of swissTLM3D).
+- **Edges of tiles and blocks:** the job reads 50 m around the tile and keeps what ends up in it. West and south edges belong to the tile, so each object comes once.
+- The log of the build has a line per kind: how many are placed, moved and left out, and why.
+
+**Manifest:** `objects` is a layer like `roads` (its tiles have the number of objects, and no heights or triangles). `osm` names the layers with OpenStreetMap data and the days of the extracts: `{ "objects": ["2026-12-20"] }`. The credit of OpenStreetMap goes into `attribution`. OpenStreetMap is not in `sources`, because the stamps of races come from there.
+
+**Switch:** the layer is built only with `--osm` (`world` and `blocks -- build`), and always in a world of `osm-import`. A build with this layer but without `--osm` takes an earlier one out, with its files, its entry and its credit. A build of other layers leaves it as it is. `--layers objects` alone needs the current roads of the package and stops without them, also when a build of the terrain alone has made the road network again and the drawn roads are older.
+
+**Races:** the objects are data only, so no group of `raceBuild` names them, and the ids are the same with and without `--osm`. As soon as something of the layer stops or lifts a vehicle (#57: solid lamps, in realistic races), `objects` must join `RACE_GROUP_LAYERS` (`world/race-build.ts`), with only the solid kinds, and count in the races where they stand.
 
 ## Tests
 
