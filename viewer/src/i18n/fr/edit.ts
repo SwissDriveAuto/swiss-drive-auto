@@ -174,6 +174,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Sentier piéton',
   'edit.road.class.trail': 'Sentier',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Passage piéton',
+  'edit.crossing.add': 'Ajouter un passage piéton ici',
+  'edit.crossing.player': 'À toi. Fais-le glisser sur la carte pour le déplacer.',
+  'edit.crossing.guessed': 'Supposé par le jeu.',
+  'edit.crossing.mapped': "D'OpenStreetMap.",
+  'edit.crossing.hidden': 'Masqué par toi.',
+  'edit.crossing.remove': 'Supprimer ce passage piéton',
+  'edit.crossing.hide': 'Masquer ce passage piéton',
+  'edit.crossing.show': 'Afficher de nouveau ce passage piéton',
+  'edit.crossing.close': 'Fermer ce passage piéton',
+  'edit.crossing.hint': "Zoome pour voir les passages piétons et clique sur l'un d'eux pour le modifier. Ceux du jeu ne sont visibles que près de toi.",
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Ta maison',
   'edit.house.close': 'Arrêter de placer la maison',

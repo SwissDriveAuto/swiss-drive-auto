@@ -174,6 +174,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Alee pietonală',
   'edit.road.class.trail': 'Potecă',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Trecere de pietoni',
+  'edit.crossing.add': 'Adaugă aici o trecere de pietoni',
+  'edit.crossing.player': 'A ta. Trage-o pe hartă ca să o muți.',
+  'edit.crossing.guessed': 'Presupusă de joc.',
+  'edit.crossing.mapped': 'Din OpenStreetMap.',
+  'edit.crossing.hidden': 'Ascunsă de tine.',
+  'edit.crossing.remove': 'Elimină această trecere de pietoni',
+  'edit.crossing.hide': 'Ascunde această trecere de pietoni',
+  'edit.crossing.show': 'Arată din nou această trecere de pietoni',
+  'edit.crossing.close': 'Închide această trecere de pietoni',
+  'edit.crossing.hint': 'Mărește harta ca să vezi trecerile de pietoni și dă clic pe una ca să o schimbi. Cele ale jocului se văd doar în apropierea ta.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Casa ta',
   'edit.house.close': 'Oprește așezarea casei',

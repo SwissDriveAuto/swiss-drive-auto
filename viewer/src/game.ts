@@ -127,6 +127,8 @@ const VR_SPEED = 1.5;
 const PAD_TURN = 2.6;
 const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
+/** The road tool shows the game's crossings this far around the player, m: about as far as roads and land cover are loaded. */
+const CROSSINGS_REACH = 300;
 
 /** Where the house package is served, and whether to load its furniture (`interior.glb`). */
 export interface HouseOptions {
@@ -1138,6 +1140,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roadEditor = new RoadEditor(layer, {
         show(design) {
           if (!disposed) w.setRoadDesign(design);
+        },
+        showCrossings(crossings) {
+          if (!disposed) w.setCrossings(crossings);
+        },
+        crossings() {
+          const { x, z } = navPlayer();
+          return w.crossingsAt(x, z, CROSSINGS_REACH);
         },
         linesAt: (x, z) => w.roadLinesAt(x, z),
         source: () => roadSourceOf(w.manifest),

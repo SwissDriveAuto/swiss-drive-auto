@@ -6,8 +6,8 @@
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { t } from './locale.ts';
 import { assertReplaces, mapDocId, newRevision, Revisions, type SaveProblem } from './map-doc.ts';
-import { changesOfV1, checkRoads, isStyleChange, newChangeId, partOfStyle, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
-import { findStretch, stretchLength, stretchOf, type Found, type Origin } from './road-place.ts';
+import { changesOfV1, checkRoads, isCrossingChange, isStyleChange, newChangeId, partOfStyle, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
+import { findStretch, stretchLength, stretchOf, type Found, type Origin, type Stretch } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 import { sha256Plain } from './sha256.ts';
 import type { UserStore } from './user-store.ts';
@@ -73,9 +73,9 @@ const SLIVER = 0.05;
 /** … and those up to this long that have no road any more (the road got a little shorter): nobody could select them, m. */
 const REMAINDER = 5;
 
-const places = new WeakMap<NavGraph, WeakMap<StylePart, Found[]>>();
+const places = new WeakMap<NavGraph, WeakMap<Stretch, Found[]>>();
 /** Where a saved stretch lies on the graph; asked again for the same two (each click on the map), the same answer. */
-function placeOf(g: NavGraph, o: Origin, part: StylePart): Found[] {
+export function placeOf(g: NavGraph, o: Origin, part: Stretch): Found[] {
   let known = places.get(g);
   if (!known) places.set(g, (known = new WeakMap()));
   let found = known.get(part);
@@ -140,22 +140,27 @@ export const restyle = (changes: readonly RoadChange[], id: string, { layout, su
 /** The changes on the roads of today. */
 export interface Laid {
   spans: Span[];
-  /** Stretches whose road is gone: the map covers the place, and no road is there. */
-  gone: ReadonlySet<StylePart>;
+  /** Stretches (of styles and of crossings) whose road is gone: the map covers the place, and no road is there. */
+  gone: ReadonlySet<Stretch>;
 }
 
 /** Lays the changes on a road graph, the later ones on top. `covers`: whether the graph has the roads of this point (a stretch outside is not gone). */
 export function layChanges(g: NavGraph, o: Origin, changes: readonly RoadChange[], covers: (x: number, z: number) => boolean): Laid {
   const spans = new Map<number, Span[]>();
-  const gone = new Set<StylePart>();
+  const gone = new Set<Stretch>();
+  /** Where a stretch lies, noted when its road is gone. */
+  const find = (part: Stretch): Found[] => {
+    const found = placeOf(g, o, part);
+    if (!found.length && [part.line[0]!, part.line.at(-1)!].every(([e, n]) => covers(e - o.e0, o.n0 - n))) gone.add(part);
+    return found;
+  };
   for (const c of changes) {
+    if (isCrossingChange(c)) find(c.at);
     if (!drawable(c)) continue;
     const { layout, surface, paint } = c;
     const own = new Map<number, Span[]>();
     for (const part of c.parts) {
-      const found = placeOf(g, o, part);
-      if (!found.length && [part.line[0]!, part.line.at(-1)!].every(([e, n]) => covers(e - o.e0, o.n0 - n))) gone.add(part);
-      for (const f of found) {
+      for (const f of find(part)) {
         const sign = f.forward ? 1 : -1;
         own.set(f.edge, [...(own.get(f.edge) ?? []), { layout, surface, paint, edge: f.edge, lo: f.lo, hi: f.hi, offset: part.phase + f.from - sign * (f.forward ? f.lo : f.hi), sign }]);
       }
@@ -366,7 +371,7 @@ export class DesignLayer {
   }
 
   /** The changes without the stretches whose road is gone. */
-  without(gone: ReadonlySet<StylePart>): RoadChange[] {
-    return this.changes.flatMap((c) => (isStyleChange(c) && c.parts.some((s) => gone.has(s)) ? withParts(c, c.parts.filter((s) => !gone.has(s))) : [c]));
+  without(gone: ReadonlySet<Stretch>): RoadChange[] {
+    return this.changes.filter((c) => !isCrossingChange(c) || !gone.has(c.at)).flatMap((c) => (isStyleChange(c) && c.parts.some((s) => gone.has(s)) ? withParts(c, c.parts.filter((s) => !gone.has(s))) : [c]));
   }
 }

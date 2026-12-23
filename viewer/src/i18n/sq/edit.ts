@@ -174,6 +174,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Rrugë këmbësorësh',
   'edit.road.class.trail': 'Shteg',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Vijat e bardha',
+  'edit.crossing.add': 'Shto vija të bardha këtu',
+  'edit.crossing.player': "Të tuat. Tërhiqi në hartë për t'i zhvendosur.",
+  'edit.crossing.guessed': 'Të hamendësuara nga loja.',
+  'edit.crossing.mapped': 'Nga OpenStreetMap.',
+  'edit.crossing.hidden': 'Të fshehura nga ti.',
+  'edit.crossing.remove': 'Hiq këto vija të bardha',
+  'edit.crossing.hide': 'Fshih këto vija të bardha',
+  'edit.crossing.show': 'Shfaq përsëri këto vija të bardha',
+  'edit.crossing.close': 'Mbyll këto vija të bardha',
+  'edit.crossing.hint': "Zmadho hartën për të parë vijat e bardha dhe kliko mbi to për t'i ndryshuar. Ato të lojës shihen vetëm pranë teje.",
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Shtëpia jote',
   'edit.house.close': 'Përfundo vendosjen e shtëpisë',

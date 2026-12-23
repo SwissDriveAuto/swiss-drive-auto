@@ -174,6 +174,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Sentiero pedonale',
   'edit.road.class.trail': 'Traccia',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Strisce pedonali',
+  'edit.crossing.add': 'Aggiungi qui delle strisce pedonali',
+  'edit.crossing.player': 'Tue. Trascinale sulla mappa per spostarle.',
+  'edit.crossing.guessed': 'Ipotizzate dal gioco.',
+  'edit.crossing.mapped': 'Da OpenStreetMap.',
+  'edit.crossing.hidden': 'Nascoste da te.',
+  'edit.crossing.remove': 'Rimuovi queste strisce pedonali',
+  'edit.crossing.hide': 'Nascondi queste strisce pedonali',
+  'edit.crossing.show': 'Mostra di nuovo queste strisce pedonali',
+  'edit.crossing.close': 'Chiudi queste strisce pedonali',
+  'edit.crossing.hint': 'Ingrandisci per vedere le strisce pedonali e cliccane una per modificarla. Quelle create dal gioco si vedono solo vicino a te.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'La tua casa',
   'edit.house.close': 'Smetti di posizionare la casa',

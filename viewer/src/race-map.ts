@@ -1313,7 +1313,7 @@ export class RaceMap implements MapOverlay {
 
   down(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
     const e = this.editor;
-    if (!e) return false;
+    if (!e) return !!this.host.roadEditor?.down(x, z, ev, mpp);
     this.lastMpp = mpp;
     const h = this.handle(mpp);
     if (h && e.selection && Math.hypot(h.x - x, h.z - z) < 10 * mpp) {
@@ -1337,8 +1337,9 @@ export class RaceMap implements MapOverlay {
   }
 
   move(x: number, z: number): void {
+    if (!this.editor) return this.host.roadEditor?.move(x, z);
     const d = this.drag;
-    const p = d && this.editor?.pose(d.sel);
+    const p = d && this.editor.pose(d.sel);
     if (!d || !p) return;
     if (d.kind === 'move') {
       d.x = x + d.dx;
@@ -1346,11 +1347,12 @@ export class RaceMap implements MapOverlay {
     } else d.yaw = yawTo(p, { x, z });
   }
 
-  up(_x: number, _z: number, ev: PointerEvent, moved: boolean): void {
+  up(x: number, z: number, ev: PointerEvent, moved: boolean): void {
     const d = this.drag;
     const e = this.editor;
     this.drag = undefined;
-    if (!d || !e || !moved) return;
+    if (!e) return this.host.roadEditor?.up(x, z, ev, moved);
+    if (!d || !moved) return;
     if (d.kind === 'rotate') return e.rotate(d.yaw, d.sel);
     const p = e.pose(d.sel)!;
     // a moved gate snaps to the road again (not with Shift), keeping its way
@@ -1422,7 +1424,7 @@ export class RaceMap implements MapOverlay {
   // ---------------------------------------------------------------- drawing
 
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void {
-    this.host.roadEditor?.draw(c, sx, sy, k);
+    this.host.roadEditor?.draw(c, sx, sy, k, mpp);
     this.lastMpp = mpp;
     const races = this.host.races;
     const e = this.editor;
