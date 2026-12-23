@@ -18,10 +18,11 @@
 import { BufferAttribute, type BufferGeometry, type Material } from 'three';
 import { SNOW_GLSL } from './ground-material.ts';
 
-/** The attribute with the distances to the three edges of a triangle, cm / 65535; w 0 marks that it is there (WebGL gives 1 where it is not). */
+/** The attribute with a corner's distances to up to four outer edges, cm / 65535, the last one at half the scale: its values stay under one half, so the 1 that WebGL gives without the attribute stands out. */
 export const RIM = 'vtRim';
 /** An edge inside a roof: no rim along it. */
 const NO_RIM = 65535;
+const NO_RIM_W = 32767;
 /** How wide the uncovered strip along a roof's outer edges is, m. */
 const RIM_WIDTH = 0.2;
 
@@ -73,10 +74,10 @@ const RIM_BODY = /* glsl */ `
   float vtSnowRim = 1.0;
   {
     vec3 d = vtRimV.xyz * 655.35;
-    float e = min(d.x, min(d.y, d.z));
+    float e = min(min(d.x, d.y), min(d.z, vtRimV.w * 655.35));
     float w = max(fwidth(e), 0.04);
     // (a strip thinner than a pixel counts by its share)
-    vtSnowRim = max(clamp((e - ${RIM_WIDTH.toFixed(2)}) / w + 0.5, 0.0, 1.0), step(0.5, vtRimV.w));
+    vtSnowRim = max(clamp((e - ${RIM_WIDTH.toFixed(2)}) / w + 0.5, 0.0, 1.0), step(0.75, vtRimV.w));
   }
 `;
 
@@ -104,7 +105,7 @@ export function snowOn(material: Material, opts: { rims?: boolean; snow?: { valu
 /** An `RIM` attribute of `count` corners, all `cm` from any edge. */
 export function evenRims(count: number, cm = NO_RIM): BufferAttribute {
   const data = new Uint16Array(count * 4).fill(cm);
-  for (let i = 3; i < data.length; i += 4) data[i] = 0;
+  for (let i = 3; i < data.length; i += 4) data[i] = Math.min(cm, NO_RIM_W);
   return new BufferAttribute(data, 4, true);
 }
 
@@ -118,7 +119,9 @@ const mix = (a: number, b: number): number => {
 /**
  * The `RIM` attribute of a tile's roofs: per corner the distance to each edge
  * of its triangle that no other triangle shares, so it is right at every
- * point between. Undefined where triangles share corners (such a tile keeps
+ * point between; and to those of the flat neighbours, so the strip goes on
+ * across the edge between them (not into a third triangle at the same corner:
+ * a small gap there). Undefined where triangles share corners (such a tile keeps
  * snow up to the edges).
  */
 export function snowRims(g: BufferGeometry): BufferAttribute | undefined {
@@ -144,10 +147,10 @@ export function snowRims(g: BufferGeometry): BufferAttribute | undefined {
     if (table[s]! < 0) table[s] = c;
     place[c] = table[s]!;
   }
-  // the edges the same way, edge `c` from corner c to the next one of its triangle; and whether another triangle has it
+  // the edges the same way, edge `c` from corner c to the next one of its triangle; and the same edge of another triangle (−1: an outer edge)
   table.fill(-1);
   const next = (c: number): number => (c % 3 === 2 ? c - 2 : c + 1);
-  const shared = new Uint8Array(corners);
+  const twin = new Int32Array(corners).fill(-1);
   for (let c = 0; c < corners; c++) {
     const a = place[c]!;
     const b = place[next(c)]!;
@@ -159,25 +162,66 @@ export function snowRims(g: BufferGeometry): BufferAttribute | undefined {
       if ((oa === a && ob === b) || (oa === b && ob === a)) break;
     }
     if (table[s]! < 0) table[s] = c;
-    else shared[c] = shared[table[s]!] = 1;
+    else {
+      twin[c] = table[s]!;
+      twin[table[s]!] = c;
+    }
   }
   const rims = evenRims(corners);
   const out = rims.array;
+  // the vector from corner a to corner b, and the cross product of two
+  const to = (v: Float64Array, a: number, b: number): void => {
+    for (let d = 0; d < 3; d++) v[d] = p[b * 3 + d]! - p[a * 3 + d]!;
+  };
+  const dot = (v: Float64Array, w: Float64Array): number => v[0]! * w[0]! + v[1]! * w[1]! + v[2]! * w[2]!;
+  const cross = (v: Float64Array, w: Float64Array, out: Float64Array): void => {
+    out[0] = v[1]! * w[2]! - v[2]! * w[1]!;
+    out[1] = v[2]! * w[0]! - v[0]! * w[2]!;
+    out[2] = v[0]! * w[1]! - v[1]! * w[0]!;
+  };
+  const [u, v, m, n, w] = Array.from({ length: 5 }, () => new Float64Array(3)) as [Float64Array, Float64Array, Float64Array, Float64Array, Float64Array];
   for (let a = 0; a < corners; a++) {
-    if (shared[a]) continue;
+    if (twin[a]! >= 0) continue;
     const k = a % 3;
     const b = next(a);
     const c = next(b);
-    const ux = p[b * 3]! - p[a * 3]!;
-    const uy = p[b * 3 + 1]! - p[a * 3 + 1]!;
-    const uz = p[b * 3 + 2]! - p[a * 3 + 2]!;
-    const vx = p[c * 3]! - p[a * 3]!;
-    const vy = p[c * 3 + 1]! - p[a * 3 + 1]!;
-    const vz = p[c * 3 + 2]! - p[a * 3 + 2]!;
-    const length = Math.sqrt(ux * ux + uy * uy + uz * uz);
-    const height = length > 0 ? Math.sqrt((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) / length : 0;
+    to(u, a, b);
+    to(v, a, c);
+    cross(u, v, n);
+    const length = Math.sqrt(dot(u, u));
+    const area = Math.sqrt(dot(n, n));
+    const height = length > 0 ? area / length : 0;
     out[a * 4 + k] = out[b * 4 + k] = 0;
     out[c * 4 + k] = Math.min(NO_RIM, Math.round(height * 100));
+    if (!area) continue;
+    // the triangles across the two other edges, where they lie in the same plane and the corner they share with this edge is no wide one
+    for (const [e, corner, end] of [[b, b, a], [c, a, b]] as const) {
+      const f = twin[e]!;
+      if (f < 0) continue;
+      const t0 = f - (f % 3);
+      const far = next(next(f));
+      to(v, t0, t0 + 1);
+      to(w, t0, t0 + 2);
+      cross(v, w, m);
+      if (Math.abs(dot(m, n)) < 0.999 * area * Math.sqrt(dot(m, m))) continue;
+      to(v, corner, end);
+      to(w, corner, far);
+      if (dot(v, w) < -0.87 * length * Math.sqrt(dot(w, w))) continue;
+      // a free place: one of the inner edges', or the fourth
+      let slot = 0;
+      while (slot < 3 && (twin[t0 + slot]! < 0 || out[t0 * 4 + slot] !== NO_RIM || out[t0 * 4 + 4 + slot] !== NO_RIM)) slot++;
+      if (slot === 3 && out[t0 * 4 + 3] !== NO_RIM_W) continue;
+      // signed: only a triangle wholly on the inner side of the edge
+      let inside = true;
+      for (let q = 0; q < 3 && inside; q++) {
+        to(v, a, t0 + q);
+        cross(u, v, m);
+        const d = dot(m, n) / (area * length);
+        inside = d > -0.01;
+        w[q] = Math.max(0, Math.round(d * 100));
+      }
+      if (inside) for (let q = 0; q < 3; q++) out[(t0 + q) * 4 + slot] = Math.min(slot === 3 ? NO_RIM_W : NO_RIM, w[q]!);
+    }
   }
   return rims;
 }

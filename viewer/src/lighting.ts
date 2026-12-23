@@ -337,7 +337,7 @@ export interface FrameState {
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
   indoor: boolean;
-  /** Whether the ground shows the game look (not the aerial imagery). */
+  /** Whether the ground shows the game look (not the aerial imagery), or there is no map at all. */
   gameGround: boolean;
   /** The covered places within r of (x, z), the nearest first: no snow falls there. */
   shelters: Shelters;
