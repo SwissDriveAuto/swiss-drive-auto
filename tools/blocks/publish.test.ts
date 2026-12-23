@@ -467,6 +467,12 @@ test('street objects from OpenStreetMap: published with the credit and the terms
   // a lost credit comes back; a malformed record is refused
   editManifest(mapDir, (x) => (x.attribution = '© swisstopo'));
   assert.equal((await planBlock(mapDir, BLOCK, ['terrain', 'objects'])).index.credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
+  // objects of unknown origin are not published: nothing would name their licence
+  for (const osm of [undefined, { objects: [] }, { roads: ['2026-02-03'] }]) {
+    editManifest(mapDir, (x) => (x.osm = osm));
+    await assert.rejects(planBlock(mapDir, BLOCK, ['terrain', 'objects']), /"osm" does not say from which OpenStreetMap data/);
+    await planBlock(mapDir, BLOCK, ['terrain']);
+  }
   for (const osm of [{ objects: ['2026'] }, { objects: '2026-02-03' }, []] as unknown[]) {
     editManifest(mapDir, (x) => (x.osm = osm as WorldManifest['osm']));
     await assert.rejects(planBlock(mapDir, BLOCK), /"osm" is not a list/);

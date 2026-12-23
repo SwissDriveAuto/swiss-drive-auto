@@ -1,10 +1,13 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
-import { readFile, rm, stat } from 'node:fs/promises';
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { readManifest } from '../swisstopo-download/manifest.ts';
+import { blockRect, parseBlockId } from '../lib/blocks.ts';
+import { EXTRACT_COLLECTION } from '../osm-import/cut.ts';
+import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { OSM_CREDIT } from '../lib/source-terms.ts';
+import { parseGpkgLines } from '../map/geopackage.ts';
 import { roadsOf, type RoadAttributes } from '../map/roads.ts';
 import { buildRoadNetwork } from '../map/road-network.ts';
 import { readSwisstopoFiles } from '../map/sources.ts';
@@ -15,7 +18,7 @@ import type { ObjectsFile } from '../map/world/objects-format.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
-import { additionsOf, compassOf, cutAdditions, isMarked } from './cut.ts';
+import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
 import { readObjects, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 
@@ -37,7 +40,7 @@ function osm(nodes: Record<number, readonly [number, number, Tags?]>, ways: { id
 }
 
 /** A row of swissTLM3D. */
-const row = (uuid: string, points: readonly XY[], more: Partial<RoadAttributes> = {}): Record<string, unknown> => ({ uuid, geom: gpkgLine(points.map(([x, y]) => [E + x, N + y, 500] as const)), objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Falsch', kreisel: 'Falsch', verkehrsbedeutung: 'k_W', ...more });
+const row = (uuid: string, points: readonly XY[], more: Partial<RoadAttributes> = {}, height = 500): Record<string, unknown> => ({ uuid, geom: gpkgLine(points.map(([x, y]) => [E + x, N + y, height] as const)), objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Falsch', kreisel: 'Falsch', verkehrsbedeutung: 'k_W', ...more });
 
 const CROSSING: Tags = { highway: 'crossing', crossing: 'uncontrolled' };
 const LAMP: Tags = { highway: 'street_lamp' };
@@ -94,7 +97,7 @@ const at = (kind: MappedObject['kind'], id: number, x: number, y: number, more: 
 /** Places objects on the drawn roads of these rows; the origin is the centre, so x is east and −z north of it. */
 function place(rows: Record<string, unknown>[], objects: MappedObject[], more: Partial<Placing> = {}) {
   const net = buildRoadNetwork(roadsOf(rows, { tunnels: true }).lines, { minE: E - 400, minN: N - 400, maxE: E + 400, maxN: N + 400 }, { heightAt: (e: number, n: number) => fixtureHeight(e, n) } as unknown as Parameters<typeof buildRoadNetwork>[2]);
-  const sources = new Map(tlmLines(rows).map((l) => [l.uuid, [l.pts]]));
+  const sources = new Map(rows.map((r) => [r.uuid as string, parseGpkgLines(r.geom as Uint8Array).map((l) => ({ pts: Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!] as const), zs: Array.from({ length: l.length / 3 }, (_, i) => l[i * 3 + 2]!) }))]));
   return placeObjects({ rect: RECT, origin: { e0: E, n0: N }, objects, lines: net.lines, sources, buildings: [], ...more });
 }
 const EAST = row('east', [[-150, 0], [150, 0]]);
@@ -121,6 +124,29 @@ test('a road mapped as two carriageways and drawn as one has one crossing, the p
   const r = place([EAST], [at('crossing', 1, 0, 3, { uuid: 'east', direction: 90, marked: false }), at('crossing', 2, 1, -3, { uuid: 'east', direction: 90 })]);
   assert.deepEqual(r.objects.map((o) => o.osm), ['n2']);
   assert.deepEqual(r.counts.crossing!.left, { double: 1 });
+});
+
+test('a crossing under a bridge stays on its own road, whichever is drawn first', () => {
+  const ground = row('ground', [[0, -150], [0, 150]]);
+  const under = [at('crossing', 1, 0, 0, { uuid: 'ground', direction: 0 })];
+  // over it across, and over it along the same line
+  for (const over of [row('bridge', [[-150, 0], [150, 0]], { kunstbaute: 'Bruecke' }, 508), row('bridge', [[0.5, -100], [0.5, 100]], { kunstbaute: 'Bruecke' }, 508)])
+    for (const rows of [[over, ground], [ground, over]]) assert.deepEqual(place(rows, under).objects.map((o) => [o.x, o.z, o.heading]), [[0, 0, 0]]);
+  // on a junction the other roads start at the same place
+  const corner = [row('side', [[0, 0], [150, 0]]), row('south', [[0, -150], [0, 0]]), row('north', [[0, 0], [0, 150]])];
+  assert.deepEqual(place(corner, [at('crossing', 1, 0, 0.5, { uuid: 'north', direction: 0 })]).objects.map((o) => o.heading), [0]);
+});
+
+test('two roads that meet keep a crossing each, and one that is left out takes no other with it', () => {
+  const r = place([row('west', [[-150, 0], [0, 0]]), row('east', [[0, 0], [150, 0]]), row('north', [[0, 0], [0, 150]])], [at('crossing', 1, 2, 0, { uuid: 'east', direction: 90 }), at('crossing', 2, 0, 2, { uuid: 'north', direction: 0 })]);
+  assert.deepEqual([r.objects.map((o) => o.osm), r.counts.crossing!.left], [['n1', 'n2'], {}]);
+  const row3 = [0, 2, 4].map((x, i) => at('crossing', i + 1, x, 0, { uuid: 'east', direction: 90 }));
+  assert.deepEqual(place([EAST], row3).objects.map((o) => o.osm), ['n1', 'n3']);
+  // the same decision in both tiles where the edge runs between them, wherever it is
+  for (const edge of [1, 2, 3, 4]) {
+    const both = [{ ...RECT, maxE: E + edge }, { ...RECT, minE: E + edge }].flatMap((rect) => place([EAST], row3, { rect }).objects.map((o) => o.osm));
+    assert.deepEqual(both, ['n1', 'n3'], `edge at ${edge}`);
+  }
 });
 
 test('a lamp stands beside the drawn road and looks at it, or where OpenStreetMap says; not in a building', () => {
@@ -189,6 +215,20 @@ test('cut, build, build again without it', async (t) => {
   for (const f of m.roads!.tiles.map((r) => m.roads!.files.replace('{x}', String(r[0])).replace('{y}', String(r[1])))) assert.deepEqual(await readFile(path.join(base.out, f)), await readFile(path.join(fx.dataDir, 'plain', f)));
 
   assert.equal((await buildWorld({ ...opts, dryRun: true })).preview!.objects!.build, 0, 'built once');
+  // the same objects from a newer extract: nothing to build, but the date is the one of the extract
+  const later = await (async () => {
+    await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-09T00:00:00Z' }) }], roads: files.roads[0]!, lv95: true, log: () => {} });
+    return buildWorld({ ...opts, files: await read() });
+  })();
+  assert.deepEqual([later.run.perKind.objects!.built, later.manifest.osm], [0, { objects: ['2026-02-09'] }]);
+  await buildWorld(opts);
+  // the layer alone: on the roads of the package only
+  const alone = { ...opts, layers: ['objects' as const] };
+  assert.deepEqual((await buildWorld(alone)).manifest.objects, m.objects);
+  await rename(path.join(base.out, '.cache', 'roads'), path.join(base.out, '.cache', 'roads-away'));
+  await assert.rejects(buildWorld(alone), /the objects need the current roads/);
+  await rename(path.join(base.out, '.cache', 'roads-away'), path.join(base.out, '.cache', 'roads'));
+  await assert.rejects(buildWorld({ ...alone, out: path.join(fx.dataDir, 'no-roads') }), /the objects need the current roads/);
   // a build of other layers keeps it, with its credit
   const kept = (await buildWorld({ ...base, files, layers: ['buildings'] })).manifest;
   assert.deepEqual([kept.objects, kept.osm, kept.attribution], [m.objects, m.osm, m.attribution]);
@@ -198,10 +238,38 @@ test('cut, build, build again without it', async (t) => {
   assert.deepEqual(JSON.parse(await readFile(path.join(base.out, 'manifest.json'), 'utf8')) as WorldManifest, plain);
   await assert.rejects(stat(file), /ENOENT/);
 
+  // the last object is gone from OpenStreetMap: the layer goes too
+  await buildWorld(opts);
+  await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map: osm({ 1: [-300, -4], 3: [-110, -4] }, [street(20, [1, 3])]), date: '2026-02-10T00:00:00Z' }) }], roads: files.roads[0]!, lv95: true, log: () => {} });
+  assert.deepEqual((await buildWorld({ ...opts, files: await read() })).manifest, plain);
+
   // a new edition of swissTLM3D: the matches are of the old one
   const [tlm] = files.roads;
   await assert.rejects(buildWorld({ ...opts, files: { ...files, roads: [{ ...tlm!, entry: { ...tlm!.entry, sha256: 'new', itemDate: '2027' } }] } }), /made from another swissTLM3D file: cut it again/);
   // a world of open data has the layer without --osm
   const open = (await buildWorld({ ...base, out: path.join(fx.dataDir, 'open'), files: { ...files, open: { attribution: OSM_CREDIT, datasets: {} } } })).manifest;
   assert.deepEqual([open.objects!.tiles.length, open.osm, open.attribution], [1, { objects: ['2026-02-03'] }, OSM_CREDIT]);
+});
+
+test('a cut made with an older swissTLM3D does not take the place of the newer one', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const file = path.join(fx.swisstopoDir, 'manifest.json');
+  const block = parseBlockId('2592-1200');
+  const area = blockRect(block);
+  const edit = async (entries: (all: ManifestEntry[]) => ManifestEntry[]) => {
+    const m = (await readManifest(fx.swisstopoDir))!;
+    await writeFile(file, JSON.stringify({ ...m, entries: entries([...m.entries]) }));
+  };
+  // an extract without objects
+  await writeFile(path.join(fx.swisstopoDir, 'x.osm.pbf'), '');
+  await edit((all) => [...all, { dataset: 'osm-extract', collection: EXTRACT_COLLECTION, item: `osm_${block.id}`, itemDate: '2026-02-03T00:00:00Z', asset: 'x.osm.pbf', size: 0, sha256: 'x', path: 'x.osm.pbf', href: '' }]);
+  const old = (await readSwisstopoFiles(fx.swisstopoDir, area)).roads[0]!;
+  const lines: string[] = [];
+  const cut = () => cutBlockAdditions({ swisstopoDir: fx.swisstopoDir, blocks: [block], roads: old, log: (l) => void lines.push(l) });
+  assert.equal((await cut()).length, 1);
+  // a new release arrives while a cut still runs with the one before, which stays listed
+  await edit((all) => [...all, { ...old.entry, item: 'newer', itemDate: '2027', sha256: 'newer', path: 'newer.gpkg.zip' }]);
+  assert.equal((await cut()).length, 0);
+  assert.match(lines.at(-1)!, /not recorded/);
 });

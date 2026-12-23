@@ -54,13 +54,14 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 swissTLM3D has no pedestrian crossings and no street lamps. OpenStreetMap has many of them. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer does not draw the layer yet (#57).
 
 ```sh
-npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --yes   # once: the extract of the block (needs osmium)
-npm run blocks -- osm-cut --blocks 2592-1200 --yes                            # what the build uses of it
+npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --out data   # once: the extract of the block, into data/swisstopo (needs osmium)
+npm run blocks -- osm-cut --blocks 2592-1200 --yes                                 # what the build uses of it
 npm run blocks -- build --blocks 2592-1200 --osm --yes
 ```
 
 - **Cut.** `osm-cut` finds the road of each crossing in swissTLM3D and writes one small GeoPackage per block (0.5 to 2 MB, 5 to 30 seconds) to `data/swisstopo/org.openstreetmap.additions/`. Its format, the matching and the format of the layer are in [tools/map/README.md](../map/README.md#openstreetmap-additions). Without `--yes` the command lists the extracts that it would read. A new extract gives another file only when an object or its road changed. Older files stay on disk.
 - **Cut again** after a new extract, and after a new edition of swissTLM3D: the build stops when the file belongs to another edition.
+- **Neighbouring blocks: the same extract.** An object that was moved over the edge between two days would be in both blocks, or in none. Cut the extracts of all neighbours from one country file, then `osm-cut` them all and build them again. A build warns when a neighbour is from another day.
 - **Off means off.** When you build a block again without `--osm`, the layer goes, with its credit. Give `--osm` each time to keep it.
 - A block without a file is not built with `--osm`; the command goes on with the next one and names it at the end.
 
