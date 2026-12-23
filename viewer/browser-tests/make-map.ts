@@ -2,7 +2,8 @@
  * The map of the browser tests: a fictional place of 2 km × 2 km, made by code and built with the real map build. It is
  * the fixture of the map tools (tools/map/test-helpers.ts: a tilted plane with a lake, a forest, single trees, four
  * settlements with stations, a street across the centre) with a ring road, houses along the street, a bridge with a road
- * below it, a hill with a tunnel, a wall beside the east road, and a roundabout at (400, -300) with a mound and a tree on its island.
+ * below it, a hill with a tunnel, a wall beside the east road, a roundabout at (400, -300) with a mound and a tree on its island, and a street with a
+ * carriageway for each direction from (100, 300) to (700, 300), drawn 3.5 m beside the lines of the data.
  *
  * Positions here and in the tests are metres east and north of the centre, (0, 0):
  *
@@ -42,6 +43,8 @@ const ring = (from: number, to: number): RoadFeature => {
   const point = (deg: number) => at(ISLAND.x + ISLAND.r * Math.cos((deg * Math.PI) / 180), ISLAND.y + ISLAND.r * Math.sin((deg * Math.PI) / 180));
   return road('Round Road', Array.from({ length: n + 1 }, (_, i) => point(from + ((to - from) * i) / n)), { objektart: '6m Strasse', kreisel: 'Wahr' });
 };
+/** One carriageway of a street with separated directions: the line of swissTLM3D is its left edge. */
+const divided = (points: Point[]): RoadFeature => road('Divided Road', points, { objektart: '6m Strasse', richtungsgetrennt: 'Wahr' });
 
 const ROADS: RoadFeature[] = [
   road('Example Street', [at(300, 20), at(500, 20), at(700, 20)], { objektart: '6m Strasse' }),
@@ -58,6 +61,10 @@ const ROADS: RoadFeature[] = [
   ring(90, 270),
   road('Round Road', [at(400, -290), at(400, -150)], { objektart: '6m Strasse' }),
   road('Round Road', [at(400, -310), at(400, -600)], { objektart: '6m Strasse' }),
+  // its lines 6 m apart: a carriageway 3.5 m to the right of each
+  road('Divided Road', [at(700, 300), at(600, 300)]),
+  divided([at(600, 300), at(560, 303), at(140, 303), at(100, 300)]),
+  divided([at(100, 300), at(140, 297), at(560, 297), at(600, 300)]),
   road('Under Road', [at(50, -900), at(50, -600), at(50, -300)], { objektart: '4m Strasse' }),
   road('Tunnel Road', [at(-600, 600), at(-400, 600), at(-230, 600)]),
   road('Tunnel Road', [at(-230, 600), at(0, 600), at(230, 600)], { kunstbaute: 'Tunnel' }),

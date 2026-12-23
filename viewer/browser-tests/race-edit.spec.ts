@@ -1,5 +1,5 @@
 import type { RaceDoc } from '../src/race-model.ts';
-import { expect, test, text, type Game } from './game.ts';
+import { expect, gate, test, text, type Game } from './game.ts';
 
 const list = (game: Game) => game.page.locator('.map-races');
 const button = (game: Game, name: string) => list(game).getByRole('button', { name, exact: true });
@@ -43,6 +43,33 @@ test.describe('races on the map', () => {
     await game.reload();
     await openRaces(game);
     await expect(list(game).locator('.race-table')).toContainText('Street race');
+  });
+
+  test('on a street with separated carriageways the points stand in the middle of theirs, a saved race stays, and the test drive starts there', async ({ game }) => {
+    // an older race, its gates on the line of the data; the carriageway to the east is drawn around y = 293.5, the one to the west around 306.5
+    const old = game.addRace({ id: 'old', name: 'Old race', start: gate(200, 297), checkpoints: [gate(300, 297)], finish: gate(500, 297) });
+    await game.open({ x: 200, y: 280 });
+    await openRaces(game);
+    await game.openMap(350, 300, 0.6);
+    await startEditing(game, 'editTip');
+    const places = async () => {
+      const r = await edited(game);
+      return [r.start!, ...r.checkpoints, ...r.ramps].map((p) => [p.x, -p.z].map((v) => Math.round(v * 10) / 10));
+    };
+    await game.press('BracketRight', 'BracketRight', 'Digit1');
+    await game.clickMap(400, 296);
+    await expect.poll(places).toEqual([[200, 297], [300, 297], [400, 293.5]]);
+    await game.press('Digit4');
+    await game.clickMap(350, 304);
+    await expect.poll(places).toEqual([[200, 297], [300, 297], [400, 293.5], [350, 306.5]]);
+    await game.press('Control+z', 'Control+z');
+    await expect.poll(places, { message: 'one step for each point' }).toEqual([[200, 297], [300, 297]]);
+    expect(game.saved<RaceDoc>('races')[0], 'the file').toEqual(JSON.parse(JSON.stringify(old)));
+    await game.press('Control+y');
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 1 }));
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('the car stands before the checkpoint', (vt) => vt.races.racing && vt.driving.x > 350 && vt.driving.x < 390);
+    expect(await game.vt((vt) => -vt.driving.z), 'in the middle of the carriageway').toBeCloseTo(293.5, 0);
   });
 
   test('the keys of the editor: tools, select, width, default, delete, undo and redo, also on a QWERTZ keyboard', async ({ game }) => {

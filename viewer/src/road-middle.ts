@@ -21,6 +21,8 @@ const REACH = 12;
 /** The usual widths of the roads that have a carriageway for each direction (`ROAD_WIDTHS` in tools/map/roads.ts), m. */
 export const CARRIAGEWAY_WIDTHS: Readonly<Partial<Record<NavClass, number>>> = { motorway: 11, expressway: 9, ramp: 6, road10: 11, road8: 9, road6: 7, road4: 5, road3: 3.4 };
 
+/** A road that meets a carriageway is drawn to its middle: so much shorter than its graph line, m. */
+const SHORT = 6;
 /** A thing on a road stands at most this far from the line of its graph, m. */
 const UNDER = 8;
 
@@ -44,12 +46,12 @@ export interface GraphSpot {
 /** A piece of a drawn road line. */
 export type Piece = Pick<Segment, 'ax' | 'ay' | 'az' | 'bx' | 'by' | 'bz' | 'half' | 'kind'>;
 
-/** The spot of the graph at `along` on `edge`; not at the ends of the edge, where the next road is as near. */
-export function spotAt(g: NavGraph, { edge, along: wanted }: Pick<Snap, 'edge' | 'along'>): GraphSpot | undefined {
+/** The spot of the graph at `along` on `edge`; not at the ends of the edge, where the next road is as near, but with `exact` there too (in the direction of the edge a little before its end). */
+export function spotAt(g: NavGraph, { edge, along: wanted }: Pick<Snap, 'edge' | 'along'>, exact = false): GraphSpot | undefined {
   const length = g.planLength[edge]!;
   const inset = Math.min(2, length / 2);
   const along = Math.max(inset, Math.min(length - inset, wanted));
-  const [x, z, y] = g.pointAt(edge, along);
+  const [x, z, y] = g.pointAt(edge, exact ? wanted : along);
   const [a, b] = [g.pointAt(edge, Math.max(0, along - 1)), g.pointAt(edge, Math.min(length, along + 1))];
   const run = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (!run) return undefined;
@@ -63,31 +65,33 @@ export function spotAt(g: NavGraph, { edge, along: wanted }: Pick<Snap, 'edge' |
 /** Whether a drawn line of this kind may be a road of this class (the access road of a motorway is a road6 of the graph). */
 export const isOfClass = (kind: string | undefined, cls: NavClass): boolean => kind !== undefined && (CLASS_OF[kind] === cls || (cls === 'road6' && kind === 'Zufahrt'));
 
-/** The nearest point of a drawn piece to the spot, as the way to it, and how far it is from where the spot's road may be drawn; undefined when it is another road. */
-export function besideSpot(s: GraphSpot, p: Piece): { way: Way; off: number } | undefined {
+/** The nearest point of a drawn piece to the spot, as the way to it, and how far it is from where the spot's road may be drawn; undefined when it is another road. `short`: the drawn road may end this far before the spot, m. */
+export function besideSpot(s: GraphSpot, p: Piece, short = 0): { way: Way; off: number } | undefined {
   if (!isOfClass(p.kind, s.cls)) return undefined;
   const [dx, dz] = [p.bx - p.ax, p.bz - p.az];
   const len = Math.hypot(dx, dz);
   if (!len) return undefined;
   const cos = (dx * s.ux + dz * s.uz) / len;
   if ((s.oneway ? cos : Math.abs(cos)) < 0.8) return undefined;
-  const f = Math.max(0, Math.min(1, ((s.x - p.ax) * dx + (s.z - p.az) * dz) / (len * len)));
+  const t = ((s.x - p.ax) * dx + (s.z - p.az) * dz) / (len * len);
+  const f = Math.max(0, Math.min(1, t));
   const [ox, oz] = [p.ax + f * dx - s.x, p.az + f * dz - s.z];
   if (Math.abs(p.ay + f * (p.by - p.ay) - s.y) > HEIGHT) return undefined;
   // it is drawn to the right of its graph line, less far where it comes back to it, or not at all in an older package
   const right = oz * s.ux - ox * s.uz;
   const reach = s.inside === undefined ? 0 : Math.max(0, Math.min(right, p.half - s.inside));
   const off = Math.hypot(ox + s.uz * reach, oz - s.ux * reach);
-  return off > SIDE ? undefined : { way: [ox, oz], off };
+  const past = Math.min(short, Math.abs(t - f) * len);
+  return Math.sqrt(Math.max(0, off * off - past * past)) > SIDE ? undefined : { way: [ox, oz], off };
 }
 
 /** The way from the graph line to the middle of the road drawn for that point, among the pieces that `each` gives; undefined when none is this road. */
 function drawnWay(g: NavGraph, at: Pick<Snap, 'edge' | 'along'>, each: (spot: GraphSpot, fn: (p: Piece) => void) => void): Way | undefined {
-  const spot = spotAt(g, at);
+  const spot = spotAt(g, at, true);
   if (!spot) return undefined;
   let best: { way: Way; off: number } | undefined;
   each(spot, (p) => {
-    const hit = besideSpot(spot, p);
+    const hit = besideSpot(spot, p, spot.inside === undefined ? SHORT : 0);
     if (hit && (!best || hit.off < best.off)) best = hit;
   });
   return best?.way;
@@ -220,7 +224,13 @@ export class DrawnRoute {
       if (i > first && !beside(k) && !beside(k + 1)) for (let j = first; j < i; j++) ss.push(cum[j]!);
     }
     ss.push(s1);
-    return ss.map((s) => this.point(s));
+    // (the last metres of a road that is drawn shorter are one place)
+    const out: [number, number, number][] = [];
+    for (const p of ss.map((s) => this.point(s))) {
+      const last = out.at(-1);
+      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.1) out.push(p);
+    }
+    return out;
   }
 }
 
