@@ -86,6 +86,8 @@ test(`${FREE_WIDTH} m of the street stay free: a car moves out a little, else it
   // nor where the street goes on in another piece between the two
   const pieces = [row('one', [[-150, 0], [12, 0]]), row('two', [[12, 0], [150, 0]]), row('side', [[12, 0], [12, 90]])];
   assert.equal(cars(place([parking('w1', block(5, -HALF, 11, -HALF + 2)), parking('w2', block(16, HALF - 2, 22, HALF))], {}, pieces)).length, 1);
+  // two rows that both begin beside the first piece and end beside the second
+  assert.deepEqual([...new Set(cars(place([parking('w1', block(-40, -HALF, 30, -HALF + 2)), parking('w2', block(-40, HALF - 2, 30, HALF))], {}, pieces)).map((o) => o.osm))], ['w1']);
   // across the street, a metre into it too much: it moves; far into it: none
   const near = place([parking('w1', block(0, -HALF - 0.8, 25, -HALF + 4.2))]);
   assert.equal(cars(near).length, 10);

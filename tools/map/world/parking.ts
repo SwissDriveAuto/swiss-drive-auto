@@ -149,6 +149,8 @@ interface Space extends Box {
   /** Its number in its area. */
   k: number;
   line: NetLine;
+  /** The drawn pieces of its street beside it: a row of cars can go on past the end of one. */
+  beside: readonly NetLine[];
 }
 
 /** The places of an area, before anything around them is asked; `lost`: it lies on no drawn street. */
@@ -177,7 +179,7 @@ function rowsOf(area: MappedArea, lines: readonly NetLine[]): { spaces: Space[];
     const nose: V = how === 'parallel' ? along : how === 'perpendicular' ? out : [(along[0] + out[0]) * Math.SQRT1_2, (along[1] + out[1]) * Math.SQRT1_2];
     for (let r = 0; r < rows; r++)
       for (let i = 0; i < count; i++)
-        spaces.push({ osm: area.osm, k: spaces.length, line: own.line, at: plus(piece.at, along, ((i + 0.5) / count - 0.5) * length, out, rows > 1 ? (r - 0.5) * (depth / 2) : 0), dir: nose, half: [CAR.length / 2, CAR.width / 2] });
+        spaces.push({ osm: area.osm, k: spaces.length, line: own.line, beside: [own.line], at: plus(piece.at, along, ((i + 0.5) / count - 0.5) * length, out, rows > 1 ? (r - 0.5) * (depth / 2) : 0), dir: nose, half: [CAR.length / 2, CAR.width / 2] });
   }
   return { spaces, lost };
 }
@@ -209,6 +211,7 @@ function settle(space: Space, src: ParkingSources): Space | NoSpace {
   const same = (line: NetLine, c: Box): boolean => Math.abs(dot(directionAt(line, projectOnLine(line, [...c.at]).s), directionAt(space.line, projectOnLine(space.line, [...c.at]).s))) >= SAME_WAY;
   const near = src.lines.filter((l) => !l.tunnel && projectOnLine(l, [...space.at]).d < l.hw + 5);
   const beside = near.filter((l) => isStreet(l) && same(l, space));
+  car = { ...car, beside: [...new Set([space.line, ...beside])] };
   // (roads that run the same way: the pieces of the street, or its two carriageways)
   const over = Math.max(0, ...beside.map((l) => excess(l, car)));
   if (over > 0) {
@@ -222,11 +225,14 @@ function settle(space: Space, src: ParkingSources): Space | NoSpace {
   if (space.line.carried || near.some((l) => !beside.includes(l) && pointsOf(car, ROAD_CLEAR).some((p) => projectOnLine(l, [...p]).d < l.hw))) return 'on-road';
   const points = pointsOf(car);
   if (src.solid.some((p) => reaches(p, points, car)) || src.trees.some((t) => covers(car, t, TRUNK))) return 'solid';
-  const mine = projectOnLine(space.line, [...car.at]);
-  const long = car.half[0] * Math.abs(dot(car.dir, directionAt(space.line, mine.s))) + car.half[1] * Math.abs(dot(left(car.dir), directionAt(space.line, mine.s)));
-  for (const stop of src.stops) {
-    const q = projectOnLine(space.line, [...stop]);
-    if (q.d < space.line.hw + 4 && q.u * mine.u >= 0 && Math.abs(q.s - mine.s) < STOP_CLEAR + long) return 'bus-stop';
+  for (const line of car.beside) {
+    const mine = projectOnLine(line, [...car.at]);
+    const dir = directionAt(line, mine.s);
+    const long = car.half[0] * Math.abs(dot(car.dir, dir)) + car.half[1] * Math.abs(dot(left(car.dir), dir));
+    for (const stop of src.stops) {
+      const q = projectOnLine(line, [...stop]);
+      if (q.d < line.hw + 4 && q.u * mine.u >= 0 && Math.abs(q.s - mine.s) < STOP_CLEAR + long) return 'bus-stop';
+    }
   }
   return car;
 }
@@ -234,9 +240,9 @@ function settle(space: Space, src: ParkingSources): Space | NoSpace {
 /** The order of two places where only one can stay: by their area, then their number in it. */
 const before = (a: Space, b: Space): boolean => (a.osm === b.osm ? a.k < b.k : a.osm < b.osm);
 
-/** Whether two cars on both sides of a street leave too little between them; the street can go on in another piece between them. */
+/** Whether two cars on both sides of a street leave too little between them, on any piece of it. */
 const narrow = (a: Space, b: Space): boolean =>
-  [a.line, b.line].some((line) => {
+  [...a.beside, ...b.beside].some((line) => {
     const [p, q] = [across(line, a), across(line, b)];
     if (!p || !q || p.s0 > q.s1 + GAP_ALONG || q.s0 > p.s1 + GAP_ALONG) return false;
     const [low, high] = p.u0 + p.u1 < q.u0 + q.u1 ? [p, q] : [q, p];
