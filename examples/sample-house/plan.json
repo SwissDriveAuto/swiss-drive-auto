@@ -351,6 +351,102 @@
       ],
       "name": "Living room",
       "source": "Home.xml#g-living"
+    },
+    {
+      "id": "L0-r2",
+      "level": "L0",
+      "outline": [
+        [
+          5.06,
+          0.15
+        ],
+        [
+          7.85,
+          0.15
+        ],
+        [
+          7.85,
+          5.85
+        ],
+        [
+          5.06,
+          5.85
+        ]
+      ],
+      "name": "Entrance hall",
+      "source": "Home.xml#g-hall"
+    },
+    {
+      "id": "L1-r1",
+      "level": "L1",
+      "outline": [
+        [
+          0.15,
+          0.15
+        ],
+        [
+          4.94,
+          0.15
+        ],
+        [
+          4.94,
+          2.95
+        ],
+        [
+          0.15,
+          2.95
+        ]
+      ],
+      "name": "Bedroom",
+      "source": "Home.xml#u-bedroom"
+    },
+    {
+      "id": "L1-r2",
+      "level": "L1",
+      "outline": [
+        [
+          0.15,
+          3.05
+        ],
+        [
+          4.94,
+          3.05
+        ],
+        [
+          4.94,
+          5.85
+        ],
+        [
+          0.15,
+          5.85
+        ]
+      ],
+      "name": "Study",
+      "source": "Home.xml#u-study"
+    },
+    {
+      "id": "L1-r3",
+      "level": "L1",
+      "outline": [
+        [
+          5.06,
+          0.15
+        ],
+        [
+          7.85,
+          0.15
+        ],
+        [
+          7.85,
+          5.85
+        ],
+        [
+          5.06,
+          5.85
+        ]
+      ],
+      "name": "Landing",
+      "source": "Home.xml#u-landing"
     }
   ],
   "slabs": [

@@ -92,7 +92,7 @@ The outlines of slabs, holes, landings, rooms and roofs may repeat a point, for 
 
 `"fillOpenings": false` at the top of the plan leaves all holes empty, `true` always fills them. Without it `build` fills them, except when your `interior.glb` has doors of its own (`door` extras): then all holes stay empty, and `build` says so. A package built before keeps its empty holes until it is built again.
 
-**Rooms** — optional: `level`, `name`, `outline`. Metadata only for now.
+**Rooms** — optional: `level`, `name`, `outline`. The viewer shows the name of the room one is in (the location line, [`viewer/README.md`](../viewer/README.md#location-and-coordinates)); `build` does not use rooms.
 
 **Slabs** — `level`, `outline`, `holes[]` (each with an `id` and `outline`, e.g. stair openings), `floor` and `underside` finishes. The slab of a level lies below its elevation; its holes are also cut from the ceiling of the level below. The importer creates one rectangular slab per level from the walls' bounding box.
 
@@ -138,7 +138,7 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 - Walls that cross in the middle still overlap: split them where they meet. Corners sharper than about 20° are cut square.
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
 - Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows, straight staircases and roofs.
-- Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
+- Rooms are not used by `build` (only the viewer reads them, for their names); floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders and no headroom check. Slab holes without a stair get no railing.
 - Each roof part has a convex outline with one eave height and one ridge height: no kinked slopes (mansard, bell-cast eaves), no chimneys, windows or gutters. The roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
