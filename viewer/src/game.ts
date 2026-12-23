@@ -2184,6 +2184,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       {
         roads: dr.roads,
         terrainHeightAt: scenery.terrainHeightAt,
+        ...(dr.barriers ? { barriers: dr.barriers } : {}),
         ...(dr.collarRoofAt ? { collarRoofAt: dr.collarRoofAt } : {}),
         // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
         // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh

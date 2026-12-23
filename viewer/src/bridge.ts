@@ -41,6 +41,33 @@ export function exposed(a: EdgePoint, b: EdgePoint, blocked: (p: EdgePoint) => b
   return runs;
 }
 
+/** What moves a body circle out of a rail or a wall, in plan. */
+export interface Push {
+  x: number;
+  z: number;
+}
+
+/** A boost can start after the vehicle chose this frame's subdivisions. Sweep
+ * the body circle, which has moved by (dx, dz) to (x, z), at intervals shorter than its radius even in that first frame. */
+export function sweptPush(pushAt: (x: number, z: number) => Push | undefined, x: number, z: number, radius: number, dx: number, dz: number): Push | undefined {
+  if (!(radius > 0)) return undefined;
+  const step = radius * 0.8;
+  if (dx * dx + dz * dz <= step * step) return pushAt(x, z);
+  const samples = Math.ceil(Math.hypot(dx, dz) / step);
+  for (let j = samples - 1; j >= 0; j--) {
+    const rx = (dx * j) / samples;
+    const rz = (dz * j) / samples;
+    const push = pushAt(x - rx, z - rz);
+    if (!push) continue;
+    // Keep the remaining travel along the rail, cancel only motion into it.
+    const dot = rx * push.x + rz * push.z;
+    if (dot >= 0) return push;
+    const scale = 1 - dot / (push.x * push.x + push.z * push.z);
+    return { x: push.x * scale, z: push.z * scale };
+  }
+  return undefined;
+}
+
 /** Finite line against the vehicle's body circles on every physics substep.
  * Only lateral correction, even on a bank. The height is measured at the wheels. */
 export function railPush({ a, b }: Rail, x: number, y: number, z: number, radius: number) {
