@@ -262,7 +262,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
               running.delete(j.id);
               hashes.set(j.id, hash);
               done.add(j.id);
-              state.jobs[j.id] = { hash, result: r, at: new Date().toISOString(), ms: Math.round(ms) };
+              state.jobs[j.id] = { hash, result: j.notes ? { ...r, ...j.notes } : r, at: new Date().toISOString(), ms: Math.round(ms) };
               summary.built++;
               const k = kind(j.kind);
               k.meanMs = (k.meanMs * k.built + ms) / (k.built + 1);

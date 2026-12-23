@@ -30,6 +30,8 @@ export interface Segment {
   bz: number;
   /** Half the drawn width, m. */
   half: number;
+  /** Half the width of its class, m, where the drawn width was measured: what kind of street it is. */
+  classHalf?: number;
   surface: RoadSurface;
   carried: boolean;
   line: number;
@@ -289,6 +291,7 @@ export class RoadNetwork {
           by: p[i + 1]!,
           bz: p[i + 2]!,
           half: l.width / 2,
+          ...(l.classWidth !== undefined ? { classHalf: l.classWidth / 2 } : {}),
           surface: l.surface,
           carried: l.carried,
           line,
