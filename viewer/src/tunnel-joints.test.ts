@@ -115,6 +115,19 @@ describe('tunnel tubes that meet', () => {
   it('has low ceilings where its arms have them', () => assert.ok(height({ w: 5, deg: 0, roof: 2.4 }) < height({ w: 5, deg: 0 })));
 });
 
+describe('plants at a tunnel', () => {
+  it('keep out of an opening that bends away from its portal, and grow on the hill over the tunnel', () => {
+    const roads = new RoadNetwork([{ ...arm({ w: 6, deg: 0 }), points: [0, 300, 0, 0, 300, -10, 30, 300, -40], profile: [0, 300, 0, 52, 300, 0] }]);
+    const tunnels = new Tunnels(roads, (x) => (x > 20 ? 320 : 302));
+    const portal: TunnelPortal = { x: 0, y: 300, z: 0, dx: 0, dz: -1, grade: 0, width: 6, shoulder: 0.4, open: 25, openings: [[0, -5, 0, -1, 6, 4.5, 300, 0, 1.5, 6], [8, -18, 0.7071, -0.7071, 12, 4.5, 300, 0, 1.5, 6]] };
+    tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals: [portal], lines: 1, length: 52 }]);
+    assert.ok(tunnels.blocked(12, -22), 'in the bend');
+    assert.ok(tunnels.blocked(18, -28), 'where the ground is lower than the roof further in');
+    assert.ok(!tunnels.blocked(25, -35), 'not on the hill over it');
+    assert.ok(!tunnels.blocked(12, -5), 'not beside it');
+  });
+});
+
 describe('two tubes in one mouth', () => {
   const portal = (x: number, z: number, y = 300): TunnelPortal => ({ x, y, z, dx: 0, dz: -1, grade: 0, width: 6, shoulder: 0.45, open: 20, openings: [[x, z - 10, 0, -1, 13, 5, y, 0, 1.5, 7]] });
   const line = (x: number, z: number, y = 300): RoadCentreline => ({ kind: 'Einfahrt', surface: 'paved', width: 6, carried: false, tunnel: {}, points: [x, y, z, x, y, z - 60], profile: [0, y, 0, 60, y, 0], shoulder: 0.45 });
