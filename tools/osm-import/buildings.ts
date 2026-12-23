@@ -5,10 +5,11 @@
  * of the building (always the same for the same building). Roof shapes follow
  * `roof:shape`, else small and low buildings get a pitched roof.
  */
-import type { Polygon } from '../lib/geometry.ts';
+import { signedArea, type Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
-import { inRing, signedArea, type LocalMap } from './features.ts';
+import { builtShare } from '../map/pavements.ts';
+import { inRing, type LocalMap } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -189,22 +190,6 @@ export function facadeOf(t: Tags, area: number, eave: number, urban: number, see
 export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) => number {
   const share = builtShare(outlines);
   return (e, n) => Math.min(1, Math.max(0, (share(e, n) - 0.22) / 0.16));
-}
-
-/** The share of the land around a point (about 150 m) that is built over. */
-export function builtShare(outlines: Iterable<Polygon>): (e: number, n: number) => number {
-  const CELL = 100;
-  const built = new Map<string, number>();
-  const key = (e: number, n: number): string => `${Math.floor(e / CELL)},${Math.floor(n / CELL)}`;
-  for (const p of outlines) {
-    const [e, n] = p[0]![0]!;
-    built.set(key(e, n), (built.get(key(e, n)) ?? 0) + Math.abs(signedArea(p[0]!)) - p.slice(1).reduce((s, h) => s + Math.abs(signedArea(h)), 0));
-  }
-  return (e, n) => {
-    let sum = 0;
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += built.get(key(e + x * CELL, n + y * CELL)) ?? 0;
-    return sum / (9 * CELL * CELL);
-  };
 }
 
 const up = (r: readonly P2[], z: number): P3[] => r.map(([e, n]) => [e, n, z]);

@@ -7,13 +7,14 @@
  * later classes over earlier ones; each image pixel then holds the share of
  * each surface among its 16 samples, so thin roads and streams fade instead
  * of breaking up in the coarse tiles. Order (later wins): ground around
- * buildings, special areas, wetland, forest, scree and rock, snow and ice,
+ * buildings, pavements of town streets (../pavements.ts), special areas, wetland, forest, scree and rock, snow and ice,
  * water areas, paved runways, aprons and platforms, streams, tracks and
  * paths, paved roads.
  */
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
+import { isStreet, pavementAreas, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { RoadWidth } from '../../survey/format.ts';
@@ -94,8 +95,8 @@ export class ClassRaster {
     this.rows = Array.from({ length: size }, () => []);
   }
 
-  /** Fills a polygon (outer ring and holes, flat [E, N, …], even–odd) with `cls`; over forest with `underTrees` when given. */
-  fillPolygon(rings: readonly (readonly number[])[], cls: GroundClass, underTrees?: GroundClass): void {
+  /** Fills a polygon (outer ring and holes, flat [E, N, …], even–odd) with `cls`; over forest with `underTrees` when given; not where `skip` says so. */
+  fillPolygon(rings: readonly (readonly number[])[], cls: GroundClass, underTrees?: GroundClass, skip?: (e: number, n: number) => boolean): void {
     const value = CLASS_INDEX.get(cls)!;
     const under = underTrees ? CLASS_INDEX.get(underTrees)! : value;
     const { rect, step, size, rows } = this;
@@ -133,7 +134,10 @@ export class ClassRaster {
         const c0 = Math.max(0, Math.ceil(xs[i]!));
         const c1 = Math.min(size - 1, Math.ceil(xs[i + 1]!) - 1);
         if (c1 < c0) continue;
-        if (under === value) this.data.fill(value, base + c0, base + c1 + 1);
+        if (skip) {
+          const n = rect.maxN - (r + 0.5) * step;
+          for (let c = c0; c <= c1; c++) if (!skip(rect.minE + (c + 0.5) * step, n)) this.data[base + c] = value;
+        } else if (under === value) this.data.fill(value, base + c0, base + c1 + 1);
         else for (let c = base + c0; c <= base + c1; c++) this.data[c] = FORESTED.has(this.data[c]!) ? under : value;
       }
       xs.length = 0;
@@ -229,6 +233,12 @@ export interface GroundSources {
   buildings: readonly PlanRect[];
   /** The widths measured in the cadastral survey (tools/survey), by the `uuid` of the lines. */
   widths?: ReadonlyMap<string, RoadWidth>;
+  /** Pavements by the rule (../pavements.ts), where no other source says what lies beside the streets; without it, none. */
+  pavements?: {
+    built: BuiltShare;
+    /** Whether another source decides at a place: the rule paints nothing there. */
+    decided?: (e: number, n: number) => boolean;
+  };
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -405,6 +415,17 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
           }
         }
     };
+    if (src.pavements) {
+      const { built, decided } = src.pavements;
+      for (const row of rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], q)) {
+        const a = row as unknown as RoadAttributes & StreetAttributes;
+        const c = row.geom instanceof Uint8Array && isStreet(a) ? classifyRoad(a, src.widths ? { widths: src.widths } : {}) : 'other';
+        if (typeof c === 'string') continue;
+        // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
+        const rightOnly = a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
+        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, rightOnly)) raster.fillPolygon(flatRings(p), 'asphalt', undefined, decided);
+      }
+    }
     paintAreas(AREAS);
     {
       const byClass = new Map<GroundClass, Polygon[]>();

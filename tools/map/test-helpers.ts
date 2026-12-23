@@ -158,6 +158,17 @@ function writeTable(db: DatabaseSync, table: string, rows: readonly { geom: Uint
   for (const r of rows) index.run(insert.run(r.geom, r.objektart).lastInsertRowid, ...r.box);
 }
 
+/** Building outlines of a swissTLM3D-like GeoPackage: rectangles [min E, min N, max E, max N], each a "Gebaeude" or what is named. */
+export function writeFootprints(file: string, rects: readonly { box: readonly [number, number, number, number]; objektart?: string }[]): void {
+  const db = new DatabaseSync(file);
+  writeTable(
+    db,
+    'tlm_bauten_gebaeude_footprint',
+    rects.map(({ box: [e0, n0, e1, n1], objektart = 'Gebaeude' }) => ({ geom: gpkgPolygon([[[e0, n0], [e1, n0], [e1, n1], [e0, n1], [e0, n0]]]), objektart, box: [e0, e1, n0, n1] })),
+  );
+  db.close();
+}
+
 /** Fictional names of the fixture's places, one per 1 km cell (west to east, south to north). */
 export const FIXTURE_PLACE_NAMES = ['Eckdorf', 'Nordeck', 'Ostweiler', 'Kantenhof'] as const;
 
@@ -223,6 +234,7 @@ export interface RoadFeature {
   richtungsgetrennt?: string;
   kreisel?: string;
   verkehrsbedeutung?: string;
+  verkehrsbeschraenkung?: string;
   /** The `name` column (default: a fictional street name). */
   name?: string;
   points: [number, number, number][];
@@ -231,12 +243,12 @@ export interface RoadFeature {
 /** A minimal swissTLM3D-like GeoPackage: the road table with its R-tree index (no gpkg_* metadata tables, which the reader does not need). */
 export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): void {
   const db = new DatabaseSync(file);
-  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, uuid TEXT, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, name TEXT);
+  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, uuid TEXT, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, verkehrsbeschraenkung TEXT, name TEXT);
     CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy);`);
-  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, uuid, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, uuid, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, verkehrsbeschraenkung, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
   for (const [i, f] of features.entries()) {
-    const r = insert.run(gpkgLine(f.points), f.uuid ?? `line-${i + 1}`, f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.name ?? 'Fictional Street');
+    const r = insert.run(gpkgLine(f.points), f.uuid ?? `line-${i + 1}`, f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.verkehrsbeschraenkung ?? 'Keine', f.name ?? 'Fictional Street');
     const es = f.points.map((p) => p[0]);
     const ns = f.points.map((p) => p[1]);
     index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
