@@ -1,7 +1,12 @@
 /** Rail paths from synthetic lines (fictional places): joining, heights, stations, the cut at the edge of an area. */
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { buildRails, joinLines, type RailLine, type RailSource } from './rails.ts';
+import { buildRails, joinLines, layOpenLines, readRails, type RailLine, type RailSource } from './rails.ts';
+import { writeRailway } from './test-helpers.ts';
 import type { RailPath, RailsFile } from './world/rails-format.ts';
 
 const E = 2600000;
@@ -19,6 +24,23 @@ const heightAt = (f: RailsFile, k: number, x: number): number => {
   const [a, b] = [v[i - 1]!, v[i]!];
   return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
 };
+
+describe('the railway lines of a GeoPackage', () => {
+  it('are read with what carries them, their gauge, and as open data where the class is missing', async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'rails-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'tlm.gpkg');
+    const rows: [string | null, string | null, string | null][] = [['Normalspur', 'Keine', 'Falsch'], ['Schmalspur', 'Bruecke', 'Wahr'], ['Normalspur', 'Gedeckte Bruecke', 'Falsch'], ['Normalspur', 'Galerie', 'Falsch'], ['Schmalspur mit Normalspur', 'Bruecke', 'Falsch'], [null, 'Tunnel', null]];
+    writeRailway(file, rows.map((_, i) => [[E, N + 100 * i, 5], [E + 500, N + 100 * i, 5]]), [{ name: 'Musterwil', e: E + 200, n: N + 5 }]);
+    const db = new DatabaseSync(file);
+    db.exec('ALTER TABLE tlm_oev_eisenbahn ADD COLUMN kunstbaute TEXT; ALTER TABLE tlm_oev_eisenbahn ADD COLUMN auf_strasse TEXT; CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, name TEXT, uuid TEXT); CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy)');
+    rows.forEach((r, i) => db.prepare('UPDATE tlm_oev_eisenbahn SET objektart = ?, kunstbaute = ?, auf_strasse = ? WHERE id = ?').run(...r, i + 1));
+    db.close();
+    const src = readRails(file, area);
+    assert.deepEqual(src.lines.map((l) => [l.on, l.narrow, !!l.dual, !!l.open]), [[undefined, false, false, false], ['street', true, false, false], ['bridge', false, false, false], ['tunnel', false, false, false], ['bridge', false, true, false], ['tunnel', false, false, true]]);
+    assert.deepEqual(src.stops.map((s) => [s.name, s.narrow]), [['Musterwil', false]]);
+  });
+});
 
 describe('rail paths', () => {
   it('goes straight on at a switch, whichever way the lines run, and ends the branch there', () => {
@@ -81,6 +103,74 @@ describe('rail paths', () => {
     const platforms = [[[[E + 900, N + 495], [E + 1100, N + 495], [E + 1100, N + 498.3], [E + 900, N + 498.3], [E + 900, N + 495]] as [number, number][]]];
     const { file } = buildRails(source(lines, { stops: [{ name: 'Musterwil', number: 1, e: E + 1010, n: N + 501 }, { name: 'Nowhere', e: E + 1000, n: N + 2000 }], platforms }), area, origin)!;
     assert.deepEqual(file.stations, [{ name: 'Musterwil', number: 1, stops: [{ path: 0, at: 1010, platform: [900, 1100] }, { path: 1, at: 1010 }] }]);
+  });
+
+  it('stays on a long straight beside a short piece or an arc', () => {
+    // the bend of a neighbour a third of a metre long, and an arc of 300 m radius in pieces of 20 m
+    const jog = line([[100, 1000, 5], [200, 1000, 5], [200.3, 1000.05, 5], [300, 1000.05, 5]]);
+    const arc = Array.from({ length: 8 }, (_, i): [number, number, number] => [2000 + 300 * Math.sin((i * 20) / 300), 2300 - 300 * Math.cos((i * 20) / 300), 5]);
+    const straight = line([[1700, 2000, 5], ...arc]);
+    const { file } = buildRails(source([jog, straight]), area, origin)!;
+    const all = file.paths.flatMap(pts).map(([x, , z]) => [x, 4000 - z] as const);
+    for (const [x, n] of all) {
+      if (x <= 300) assert.ok(n > 999.95 && n < 1000.1, `${x}: ${n}`);
+      else if (x <= 2000) assert.ok(Math.abs(n - 2000) < 0.05, `${x}: ${n}`);
+    }
+  });
+
+  it('gives lines without heights those of the terrain, and leaves out where it is not known', () => {
+    const open = (points: [number, number][], more: Partial<RailLine> = {}): RailLine => line(points.map(([e, n]) => [e, n, 0]), { open: true, ...more });
+    const ground = (e: number): number => (e > E + 3500 ? Number.NaN : 300 + (e - E) / 100);
+    // a surveyed line; the open one goes on from it, over a bridge of two pieces over a valley, and one far from any terrain
+    const lines = [line([[0, 500, 299.9], [1000, 500, 310.2]]), open([[1000.2, 500], [2000, 500]]), open([[2000, 500], [2100, 500]], { on: 'bridge' }), open([[2100, 500], [2300, 500]], { on: 'bridge' }), open([[2300, 500], [3000, 500]]), open([[3600, 900], [3900, 900]])];
+    const { lines: laid, skipped } = layOpenLines(lines, (e) => (e > E + 2010 && e < E + 2290 ? 250 : ground(e)));
+    assert.equal(skipped, 1);
+    const { file } = buildRails(source(laid), area, origin)!;
+    assert.equal(file.paths.length, 1);
+    assert.ok(Math.abs(heightAt(file, 0, 1500) - 315) < 0.1);
+    assert.ok(Math.abs(heightAt(file, 0, 2100) - 321) < 0.1);
+    assert.ok(pts(file.paths[0]!).every((p) => p[1] > 299));
+  });
+
+  it('gives a station near the border to the tracks on both sides', () => {
+    const stops = [{ name: 'Musterwil', number: 7, e: E + 3995, n: N + 500 }];
+    const lines = [line([[3990, 0, 5], [3990, 3000, 5]]), line([[4010, 0, 5], [4010, 3000, 5]])];
+    const east = { area: { ...area, minE: E + 4000, maxE: E + 8000 }, origin: { e0: E + 6000, n0: N + 2000 } };
+    const at = (ls: RailLine[], a = area, o = origin) => buildRails(source(ls, { stops }), a, o)?.file.stations.map((s) => [s.number, s.stops.length]);
+    assert.deepEqual([at(lines), at(lines, east.area, east.origin)], [[[7, 1]], [[7, 1]]]);
+    assert.deepEqual(at([lines[1]!], east.area, east.origin), [[7, 1]]);
+  });
+
+  it('gives no stop to a track that ends on the way to the station, nor to one far under it', () => {
+    const lines = [line([[0, 500, 500], [1000, 500, 500]]), line([[1000, 500, 500], [2000, 500, 500]]), line([[1000, 500, 500], [1020, 502, 500], [1040, 506, 500], [1200, 530, 500]]), line([[0, 520, 440], [3000, 520, 440]], { on: 'tunnel' })];
+    const { file } = buildRails(source(lines, { stops: [{ name: 'Musterwil', e: E + 970, n: N + 505, h: 501 }] }), area, origin)!;
+    assert.equal(file.stations[0]!.stops.length, 1);
+    assert.ok(Math.abs(lengthOf(file.paths[file.stations[0]!.stops[0]!.path]!) - 2000) < 1);
+  });
+
+  it('joins a narrow track through rails of both gauges, but never two gauges', () => {
+    const [a, b, c] = [[[0, 100, 5], [1000, 100, 5]], [[1000, 100, 5], [1500, 100, 5]], [[1500, 100, 5], [3000, 100, 5]]] as [number, number, number][][];
+    const both = line(b!, { dual: true });
+    const one = buildRails(source([line(a!, { narrow: true }), both, line(c!, { narrow: true })]), area, origin)!.file.paths;
+    assert.deepEqual([one.length, one[0]!.narrow], [1, true]);
+    assert.equal(buildRails(source([line(a!, { narrow: true }), both, line(c!)]), area, origin)!.file.paths.length, 2);
+  });
+
+  it('ends a branch at the height of the track it joins', () => {
+    const hump = line([[0, 500, 500], [980, 500, 500], [1000, 500, 501], [1020, 500, 500], [2000, 500, 500]].slice(0, 3) as [number, number, number][]);
+    const lines = [hump, line([[1000, 500, 501], [1020, 500, 500], [2000, 500, 500]]), line([[1000, 500, 501], [1100, 506, 501], [2000, 700, 501]])];
+    const { file } = buildRails(source(lines), area, origin)!;
+    const at = file.paths.map((p) => pts(p).find((q) => Math.hypot(q[0] - 1000, q[2] - 3500) < 0.02)![1]);
+    assert.ok(at[0]! < 500.9, 'the hump is smoothed');
+    assert.ok(Math.abs(at[0]! - at[1]!) < 0.011, `${at}`);
+  });
+
+  it('keeps a short piece beyond the border, and starts a ring at the same place whatever the order of the lines', () => {
+    const out = line([[3000, 1000, 5], [3995, 1000, 5], [4000.3, 1000.5, 5], [3995, 1001, 5], [3000, 1100, 5]]);
+    assert.equal(buildRails(source([out]), { ...area, minE: E + 4000, maxE: E + 8000 }, origin)!.file.paths.length, 1);
+    const ring = [0, 1, 2, 3].map((q) => line(Array.from({ length: 6 }, (_, i): [number, number, number] => [2000 + 100 * Math.cos(((q + i / 5) * Math.PI) / 2), 2000 + 100 * Math.sin(((q + i / 5) * Math.PI) / 2), 5])));
+    const [p, q] = [[0, 1, 2, 3], [2, 3, 0, 1]].map((o) => buildRails(source(o.map((i) => ring[i]!)), area, origin)!.file.paths[0]!.points);
+    assert.deepEqual(p, q);
   });
 
   it('leaves the ballast out where a road crosses on the level, not over or under it', () => {

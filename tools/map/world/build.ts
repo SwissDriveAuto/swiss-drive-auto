@@ -698,7 +698,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const rails = layers.has('rails') ? state.jobs.rails?.result : undefined;
   if (rails?.files.length) {
     const n = (k: string, digits = 0) => (rails[k] as number).toFixed(digits);
-    log(`rails: ${n('paths')} paths, ${(Number(n('length')) / 1000).toFixed(1)} km, ${n('tunnels')} tunnels (${(Number(n('tunnel')) / 1000).toFixed(1)} km), ${n('stations')} stations; steepest 100 m of a main line ${((rails.steepest as number) * 100).toFixed(1)} %, ${((rails.steep as number) * 100).toFixed(2)} % of them above 3 %`);
+    log(`rails: ${n('paths')} paths, ${(Number(n('length')) / 1000).toFixed(1)} km, ${n('tunnels')} tunnels (${(Number(n('tunnel')) / 1000).toFixed(1)} km), ${n('stations')} stations; steepest 100 m of a main line ${((rails.steepest as number) * 100).toFixed(1)} %, ${((rails.steep as number) * 100).toFixed(2)} % of them above 3 %${rails.skipped ? `; ${n('skipped')} open data lines left out: no terrain heights there` : ''}`);
   }
   if (run.failed.length || run.left) {
     log('the manifest has no race build: the build is not complete');

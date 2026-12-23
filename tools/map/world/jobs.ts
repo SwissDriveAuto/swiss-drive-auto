@@ -424,6 +424,30 @@ export interface Shard {
   nodes: NetNode[];
 }
 
+/** The terrain at 2 m around the area, per 1 km cell: for the profiles of the roads, and for railway lines without heights. */
+async function networkGrids(ctx: JobContext): Promise<Map<string, Grid>> {
+  const { heights } = worker(ctx);
+  const cells = new Map<string, Grid>();
+  for (const { e, n } of networkCells(ctx.area)) {
+    const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
+    if (!heights.covers(cell)) continue;
+    // read by the heights jobs beforehand (in parallel), else here
+    let grid: Grid | undefined;
+    try {
+      grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
+    } catch {
+      grid = await roadHeights(heights, cell);
+    }
+    cells.set(`${e / 1000},${n / 1000}`, grid);
+  }
+  return cells;
+}
+
+const heightIn = (cells: ReadonlyMap<string, Grid>) => (e: number, n: number): number => {
+  const g = cells.get(`${Math.floor(e / 1000)},${Math.floor(n / 1000)}`);
+  return g ? sample(g, e, n) : Number.NaN;
+};
+
 /** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
 const SHARD_MARGIN = 40;
 
@@ -447,27 +471,10 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     const near = regionTest(ctx.region);
     read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), margin)));
   }
-  // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
-  const { heights } = worker(ctx);
-  const cells = new Map<string, Grid>();
-  for (const { e, n } of networkCells(ctx.area)) {
-    const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
-    if (!heights.covers(cell)) continue;
-    // read by the heights jobs beforehand (in parallel), else here
-    let grid: Grid | undefined;
-    try {
-      grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
-    } catch {
-      grid = await roadHeights(heights, cell);
-    }
-    cells.set(`${e / 1000},${n / 1000}`, grid);
-  }
-  await heights.closeAll();
+  const cells = await networkGrids(ctx);
+  await worker(ctx).heights.closeAll();
   const tHeights = performance.now();
-  const heightAt = (e: number, n: number): number => {
-    const g = cells.get(`${Math.floor(e / 1000)},${Math.floor(n / 1000)}`);
-    return g ? sample(g, e, n) : Number.NaN;
-  };
+  const heightAt = heightIn(cells);
   coverBuried(read.lines, heightAt);
   const lanes = layTunnelLanes(read.lines);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
@@ -1312,11 +1319,19 @@ async function railsJob(ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0 };
   const inRegion = regionTest(ctx.region);
   const widths = widthsOf(ctx);
-  const rails = railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }), widths ? { widths } : {});
+  const rails = await railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, {
+    inside: (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }),
+    ...(widths ? { roads: { widths } } : {}),
+    heights: async () => {
+      const cells = await networkGrids(ctx);
+      await worker(ctx).heights.closeAll();
+      return heightIn(cells);
+    },
+  });
   if (!rails) return { files: [], bytes: 0 };
   const json = JSON.stringify(rails.file);
   await put(path.join(ctx.out, RAILS_FILE), json);
-  return { files: [RAILS_FILE], bytes: json.length, ...rails.counts };
+  return { files: [RAILS_FILE], bytes: json.length, ...rails.counts, ...(rails.skipped ? { skipped: rails.skipped } : {}) };
 }
 
 /** The map tiles of one block (a square of whole tiles of every map level). */
