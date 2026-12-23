@@ -32,12 +32,17 @@ export interface ModelLimits {
   bytes: number;
 }
 
+/*
+ * Measured in the game (1920 × 1080, quality "high", RTX 3070, December 2026): triangles cost little (15 million more,
+ * drawn with their shadows, 1 ms), parts with a material of their own cost much (700 of them 4 ms), and a new image makes
+ * one frame longer (512 px 1 ms, 1024 px 6 ms, 2048 px 35 ms). A small computer or a headset has much less room.
+ */
 /** Things that stand in the map in numbers. */
-const MANY: ModelLimits = { triangles: 1500, materials: 3, images: 1, imageSide: 512, bytes: 500 * KB };
+const MANY: ModelLimits = { triangles: 1500, materials: 3, images: 2, imageSide: 256, bytes: 500 * KB };
 /** Things that stand alone or in small groups. */
-const SINGLE: ModelLimits = { triangles: 5000, materials: 4, images: 2, imageSide: 1024, bytes: 2 * MB };
+const SINGLE: ModelLimits = { triangles: 5000, materials: 5, images: 4, imageSide: 512, bytes: 2 * MB };
 /** One famous building or structure: there is only one of it. */
-const LANDMARK: ModelLimits = { triangles: 30_000, materials: 8, images: 4, imageSide: 2048, bytes: 10 * MB };
+const LANDMARK: ModelLimits = { triangles: 30_000, materials: 8, images: 4, imageSide: 1024, bytes: 5 * MB };
 
 /** The kinds of objects. Those that the map has too carry the same id (tools/map/world/objects-format.ts). */
 export const KINDS = {

@@ -11,6 +11,7 @@ import { checkFiles, checkZip, KINDS, LICENCES, OBJECT_JSON, PACKAGE_LIMITS, typ
 import { checkPath } from './files.ts';
 import { imageHeader } from './image-size.ts';
 import { run } from './main.ts';
+import { bytesText } from './report.ts';
 
 const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
 type Json = Record<string, any>;
@@ -107,6 +108,17 @@ test('the check has no Node imports, so a page can use it', () => {
 
 test('the kinds of the map are kinds of objects too, except the painted crossing', () => {
   for (const kind of OBJECT_KINDS) assert.equal(Object.hasOwn(KINDS, kind), kind !== 'crossing');
+});
+
+test('the guide has the limits, the licences and the example of the standard', () => {
+  const guide = readFileSync(path.resolve(import.meta.dirname, '../../docs/make-an-object.md'), 'utf8');
+  for (const [kind, l] of Object.entries(KINDS)) {
+    const row = guide.split('\n').find((line) => line.startsWith('|') && line.split('|')[1]!.includes(`\`${kind}\``) && line.includes('px'));
+    assert.ok(row?.endsWith(`| ${l.triangles.toLocaleString('en')} | ${l.materials} | ${l.images} | ${l.imageSide} px | ${bytesText(l.bytes)} |`), `${kind}: ${row}`);
+  }
+  for (const id of Object.keys(LICENCES)) assert.ok(guide.includes(`\`${id}\``), id);
+  assert.ok(guide.includes(readFileSync(path.join(EXAMPLE, 'object.json'), 'utf8').trim()));
+  assert.ok(guide.includes(`at most ${bytesText(PACKAGE_LIMITS.bytes)} and ${PACKAGE_LIMITS.files} files`));
 });
 
 test('files: a missing one, one that does not belong, two names that differ in capitals, too many bytes', () => {

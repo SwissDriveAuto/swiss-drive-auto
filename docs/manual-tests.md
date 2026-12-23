@@ -382,6 +382,8 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U5 | Run `npm run play` without a name. | You can choose a map, and the browser opens. |
 | U6 | Open the game in another browser, for example Firefox. Drive for five minutes. | It looks and feels the same. |
 | U7 | Run `MAP_DIR=data/<your map> npm run example:dev`. Open `http://localhost:5190/` and the menu at the top right. | The pages of the example fit the look of the game. |
+| U8 | Run `npm run object -- show examples/objects/wooden-fountain`. Turn the view. | The fountain, the person and the car have believable sizes. You understand the arrow for the front. |
+| U9 | Make a small object of your own with [the guide](make-an-object.md), with an AI if you like. Make one mistake and check it. | You always know what to do next. The message tells you how to correct the mistake. |
 
 ## Change this guide
 

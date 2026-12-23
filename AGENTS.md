@@ -31,17 +31,19 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `manual-tests.md` (the tests that a person does by hand), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `manual-tests.md` (the tests that a person does by hand), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `make-an-object.md` (the standard for 3D objects made by others), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
 | `tools/survey/` | yes | Cadastral survey: downloads the canton files and cuts them into one file per block (commands of `tools/blocks/`). See `tools/blocks/README.md`. |
 | `tools/osm-additions/` | yes | Crossings, street lamps, traffic lights, benches, fountains and bus stops of OpenStreetMap for the Swiss maps: matches them with the roads and cuts them into one file per block (`osm-cut` of `tools/blocks/`). See `tools/map/README.md`. |
+| `tools/object/` | yes | The check of 3D objects that people make for the map, and a page that shows one (`check`, `show`). See `docs/make-an-object.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
 | `tools/storage/` | yes | Object storage adapter (S3-compatible and local folder) and its live check. See `tools/storage/README.md`. |
 | `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and map packages. See `viewer/README.md`. |
 | `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |
+| `examples/objects/` | yes | Example of a 3D object that follows the standard. |
 | `examples/custom-host/` | yes | A second app on the engine's public API (`viewer/ENGINE.md`); the template for other hosts. |
 | `data/personal/` | no | The owner's private inputs: house files, measurements, photos, `site.json`. |
 | `data/swisstopo/` | no | Downloaded swisstopo geodata. |

@@ -54,7 +54,7 @@ function person(): Group {
 /** An arrow on the ground that points to +z. */
 function arrow(size: number): Mesh {
   const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute([-0.5, 0, 0, 0, 0, 1, 0.5, 0, 0].map((v) => v * size), 3));
+  g.setAttribute('position', new Float32BufferAttribute([-0.12, 0, 0, -0.12, 0, 1, 0.12, 0, 1, -0.12, 0, 0, 0.12, 0, 1, 0.12, 0, 0, -0.35, 0, 1, 0, 0, 1.6, 0.35, 0, 1].map((v) => v * size), 3));
   return new Mesh(g, new MeshBasicMaterial({ color: 0xffc400 }));
 }
 
@@ -82,10 +82,10 @@ async function show(): Promise<void> {
   }
 
   const reach = Math.max(width + 9, length + 6, height * 1.5);
-  const ground = new Mesh(new CircleGeometry(reach * 6, 64).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d8a68 }));
+  const ground = new Mesh(new CircleGeometry(reach * 40, 64).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d8a68 }));
   ground.receiveShadow = true;
   const metres = 2 * Math.ceil(reach);
-  const grid = new GridHelper(metres, metres, 0x55604a, 0x6b7759);
+  const grid = new GridHelper(metres, metres, 0x39422f, 0x5d694b);
   grid.position.y = 0.005;
   const front = arrow(Math.max(0.3, Math.min(2, width / 4)));
   front.position.set(0, 0.01, length / 2 + 0.3);
@@ -104,8 +104,8 @@ async function show(): Promise<void> {
   renderer.toneMapping = NeutralToneMapping;
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   document.body.append(renderer.domElement);
-  const camera = new PerspectiveCamera(45, 1, 0.05, reach * 20);
-  camera.position.set(-0.55, 0.45, 1).normalize().multiplyScalar(reach * 1.15);
+  const camera = new PerspectiveCamera(45, 1, 0.05, reach * 60);
+  camera.position.set(-0.55, 0.45, 1).normalize().multiplyScalar(reach * 0.85);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target = new Vector3(0, height / 2, 0);
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
