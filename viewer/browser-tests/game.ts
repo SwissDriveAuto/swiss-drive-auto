@@ -3,11 +3,12 @@
  * texts of the engine. A test fails when the page writes an error to its console, throws, or misses a file.
  */
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { translator } from '../src/i18n.ts';
 import { messages } from '../src/i18n/en/index.ts';
 import { SETTINGS_KEY } from '../src/storage-keys.ts';
+import { newRace, type RaceDoc } from '../src/race-model.ts';
 import type { Options } from '../src/settings.ts';
 import { housePort, SOFTWARE, userFolder, workerPort } from './places.ts';
 
@@ -22,7 +23,7 @@ export type Vt = any;
 export interface Place {
   x: number;
   y: number;
-  /** Above the ground, m; 0 stands on it (default). */
+  /** Flying this high above the ground, m; 0 walks (default). */
   up?: number;
   /** Degrees from north (default 0). */
   heading?: number;
@@ -58,6 +59,7 @@ export class Game {
     for (const [k, v] of [...params]) if (v === '') params.delete(k);
     await this.page.goto(`http://127.0.0.1:${workerPort(this.worker)}/?${params}`);
     await this.ready();
+    if (at && !at.up) await this.vt((vt) => (vt.walker.fly = false));
   }
 
   /** Opens the sample house, without a map. */
@@ -84,17 +86,83 @@ export class Game {
   }
 
   /** Runs `fn` in the page with `window.vt`. */
-  vt<R, A = undefined>(fn: (vt: Vt, arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+  vt<R, A = undefined>(fn: ((vt: Vt, arg: A) => R | Promise<R>) | string, arg?: A): Promise<R> {
     return this.page.evaluate(`(${fn.toString()})(window.vt, ${JSON.stringify(arg) ?? 'undefined'})`) as Promise<R>;
   }
 
-  /** Waits until `fn` is true in the page; `what` says in words what did not come. */
-  async until<A = undefined>(what: string, fn: (vt: Vt, arg: A) => unknown, arg?: A, timeout = 20_000): Promise<void> {
-    await expect.poll(() => this.vt(`async (vt, arg) => !!(await (${fn.toString()})(vt, arg))` as unknown as typeof fn, arg), { message: what, timeout: SOFTWARE ? timeout * 4 : timeout, intervals: [50, 100, 200] }).toBe(true);
+  /** Waits until `fn` (a function, or its source) is true in the page; `what` says in words what did not come. */
+  async until<A = undefined>(what: string, fn: ((vt: Vt, arg: A) => unknown) | string, arg?: A, timeout = 20_000): Promise<void> {
+    await expect.poll(() => this.vt(`async (vt, arg) => !!(await (${fn.toString()})(vt, arg))`, arg), { message: what, timeout: SOFTWARE ? timeout * 4 : timeout, intervals: [50, 100, 200] }).toBe(true);
   }
 
   press(...keys: string[]): Promise<void> {
     return keys.reduce((before, key) => before.then(() => this.page.keyboard.press(key)), Promise.resolve());
+  }
+
+  /** Holds a key until `fn` is true in the page. */
+  async hold(key: string, what: string, fn: (vt: Vt) => unknown): Promise<void> {
+    await this.page.keyboard.down(key);
+    try {
+      await this.until(what, fn);
+    } finally {
+      await this.page.keyboard.up(key);
+    }
+  }
+
+  /** Gets into the car (or onto the motorbike) on the street or at another place, facing `heading`, degrees from north. */
+  async drive(at: Omit<Place, 'up'> = { x: 420, y: 20, heading: 90 }): Promise<void> {
+    if (!(await this.vt((vt) => vt.driving?.active))) {
+      await this.press('KeyV');
+      await this.until('V gets into the vehicle', (vt) => vt.driving?.active);
+    }
+    await this.vt((vt, p) => vt.placeCar(p.x, -p.y, (-(p.heading ?? 0) * Math.PI) / 180), at);
+  }
+
+  /**
+   * Drives along the road by itself, with the keys that a player holds, up to `kmh`, until `fn` is true. Returns the
+   * largest jump of the vehicle's height between two pictures, beyond a slope of 20 %, m.
+   */
+  async driveUntil(what: string, kmh: number, fn: ((vt: Vt) => unknown) | string): Promise<number> {
+    await this.vt((vt, speed) => {
+      const w = window as unknown as { pilot: { jump: number; stop(): void } };
+      const down = new Set<string>();
+      const key = (code: string, on: boolean) => {
+        if (on === down.has(code)) return;
+        if (on) down.add(code);
+        else down.delete(code);
+        window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true }));
+      };
+      let last: { x: number; y: number; z: number } | undefined;
+      const pilot = {
+        jump: 0,
+        stop() {
+          clearInterval(timer);
+          for (const code of [...down]) key(code, false);
+        },
+      };
+      const timer = setInterval(() => {
+        const d = vt.driving;
+        if (!d?.active) return;
+        if (last) pilot.jump = Math.max(pilot.jump, Math.abs(d.y - last.y) - 0.2 * Math.hypot(d.x - last.x, d.z - last.z));
+        last = { x: d.x, y: d.y, z: d.z };
+        const ahead = vt.roadAhead(Math.max(8, d.speedKmh / 5));
+        // positive: the point ahead lies to the left
+        const turn = ahead ? Math.atan2(-(ahead.x - d.x), -(ahead.z - d.z)) - d.yaw : 0;
+        const off = Math.atan2(Math.sin(turn), Math.cos(turn));
+        key('KeyA', off > 0.03);
+        key('KeyD', off < -0.03);
+        const wanted = Math.abs(off) > 0.3 ? Math.min(25, speed) : speed;
+        key('KeyW', d.speedKmh < wanted);
+        key('KeyS', d.speedKmh > wanted + 10);
+      }, 15);
+      w.pilot = pilot;
+    }, kmh);
+    try {
+      await this.until(what, fn, undefined, 45_000);
+    } finally {
+      await this.page.evaluate(() => (window as unknown as { pilot: { stop(): void } }).pilot.stop());
+    }
+    return this.page.evaluate(() => (window as unknown as { pilot: { jump: number } }).pilot.jump);
   }
 
   /** The note at the top right shows this text of the engine (or a text like it). */
@@ -121,11 +189,27 @@ export class Game {
       .map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as T);
   }
 
+  /** Puts a race into the user folder, as if it was made on an earlier day; it runs east along the street. */
+  addRace(race: Partial<RaceDoc> & { id: string }): RaceDoc {
+    const gate = (x: number) => ({ x, z: -20, yaw: -1.571 });
+    const doc = {
+      ...newRace(race.name ?? race.id, { format: 'yourmap-world', version: 2, origin: { e0: 2601000, n0: 1201000 }, data: 'swissALTI3D 2020, SWISSIMAGE 2021, swissBUILDINGS3D 3.0 Beta 2022, swissTLM3D 2024' }, new Date('2020-01-02T00:00:00Z')),
+      start: gate(420),
+      checkpoints: [gate(500), gate(560)],
+      finish: gate(640),
+      ...race,
+    };
+    const dir = path.join(userFolder(this.worker), 'races');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `${race.id}.json`), JSON.stringify(doc));
+    return doc;
+  }
+
   /** The settings page, on the tab with this name. */
   async settings(tab: string): Promise<Locator> {
     const page = this.page.locator('.settings-panel');
     if (!(await page.isVisible())) await this.press('Comma');
-    await page.locator('.settings-tabs').getByRole('button', { name: tab }).click();
+    await page.locator('.settings-tabs').getByRole('tab', { name: tab }).click();
     return page;
   }
 

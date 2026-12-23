@@ -16,6 +16,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     locale: 'en-GB',
     launchOptions: { args: SOFTWARE ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [...(process.platform === 'linux' ? ['--use-angle=vulkan'] : []), '--enable-gpu', '--ignore-gpu-blocklist'] },
+    actionTimeout: SOFTWARE ? 60_000 : 10_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },

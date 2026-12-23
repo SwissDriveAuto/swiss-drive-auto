@@ -9,7 +9,7 @@ export const SOFTWARE = env.BROWSER_TEST_GPU === '0' || (process.platform === 'l
 /** Tests at the same time: `BROWSER_TEST_WORKERS`, else half the processors, at most four. */
 export const WORKERS = Number(env.BROWSER_TEST_WORKERS) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 /** The first port (`BROWSER_TEST_PORT`): the sample house; the workers' servers follow. */
-export const housePort = Number(env.BROWSER_TEST_PORT) || 5273;
+export const housePort = Number(env.BROWSER_TEST_PORT) || 5400;
 export const workerPort = (worker: number): number => housePort + 1 + worker;
 /** Made by the first process that asks, then handed down in the environment. */
 export const TEST_DIR = (env.BROWSER_TEST_DIR ??= mkdtempSync(path.join(tmpdir(), 'yourmap-browser-tests-')));
