@@ -66,6 +66,8 @@ export interface RaceSceneHost {
   keepBright(root: Object3D): void;
 }
 
+/** Gates, pads and start markers this near the camera are put on the ground again as finer tiles load, m. */
+const GROUND_REACH = 400;
 const ARCH_TUBE = 0.28;
 const ARCH_SINK = 0.4;
 const GLOW_DEPTH = 3;
@@ -132,6 +134,8 @@ interface MarkerObject {
 }
 
 interface GateObject {
+  /** Stands on loaded ground. */
+  known: boolean;
   root: Group;
   arch: MeshBasicMaterial;
   glow: MeshBasicMaterial;
@@ -380,14 +384,23 @@ export class RaceScene {
       const g = new Mesh(this.glowGeo(gate.width), glow);
       g.renderOrder = 2;
       root.add(a, g);
-      root.position.set(gate.x, this.host.groundAt(gate.x, gate.z) ?? 0, gate.z);
+      root.position.set(gate.x, 0, gate.z);
       root.rotation.y = gate.yaw;
       root.visible = false;
-      root.userData.heightKnown = this.host.groundAt(gate.x, gate.z) !== undefined;
       this.gateRoot.add(root);
-      this.gates.push({ root, arch, glow, gate });
+      const object: GateObject = { root, arch, glow, gate, known: false };
+      this.groundGate(object);
+      this.gates.push(object);
     }
     this.states = gates.map(() => 'hidden');
+  }
+
+  /** Puts a gate on the ground as it is loaded now; where none is loaded it stays as it is. */
+  private groundGate(g: GateObject): void {
+    const y = this.host.groundAt(g.gate.x, g.gate.z);
+    if (y === undefined) return;
+    g.root.position.y = y;
+    g.known = true;
   }
 
   get gateCount(): number {
@@ -417,7 +430,7 @@ export class RaceScene {
     }
   }
 
-  /** Pulse of the next gate's light column; gates placed before their ground was loaded are put on it. */
+  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). */
   animate(now: number, camX: number, camZ: number, camY?: number): void {
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
@@ -427,13 +440,9 @@ export class RaceScene {
     this.animatePads(now, camX, camZ);
     if (now - this.lastHeights > 1) {
       this.lastHeights = now;
-      for (const g of this.gates) {
-        if (g.root.userData.heightKnown) continue;
-        const y = this.host.groundAt(g.gate.x, g.gate.z);
-        if (y === undefined) continue;
-        g.root.position.y = y;
-        g.root.userData.heightKnown = true;
-      }
+      this.gates.forEach((g, i) => {
+        if (!g.known || i === this.columnGate || Math.hypot(g.gate.x - camX, g.gate.z - camZ) < GROUND_REACH) this.groundGate(g);
+      });
       const c = this.gates[this.columnGate];
       if (c) this.column.position.copy(c.root.position);
     }
@@ -480,7 +489,7 @@ export class RaceScene {
     if (now - this.lastPadDrape < 2) return;
     this.lastPadDrape = now;
     for (const set of this.rampSets.values())
-      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < 400) this.drapePad(p);
+      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < GROUND_REACH) this.drapePad(p);
   }
 
   private drapePad(p: PadObject): void {
@@ -674,7 +683,7 @@ export class RaceScene {
       m.decal.visible = m.known;
       const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
       if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
-      if ((redrape && d < 400) || (!m.known && redrape)) {
+      if ((redrape && d < GROUND_REACH) || (!m.known && redrape)) {
         m.known = drape(m.decal.geometry, m.pose, this.host.groundAt);
         m.decal.visible = m.known;
         const y = this.host.groundAt(m.pose.x, m.pose.z);
