@@ -121,10 +121,10 @@ vec3 vtHeadBeam(vec3 p) {
   float d = length(q);
   if (q.z < 0.02) {
     float back = -q.z - vtTailBack;
-    if (back < 0.0 || back > 12.0) return vec3(0.0);
-    float aside = q.x / (1.0 + 0.55 * back);
-    float end = 1.0 - back / 12.0;
-    return vtTailColour * (exp(-aside * aside - 0.4 * max(q.y, 0.0)) * end * end * smoothstep(0.0, 0.3, back) / (1.0 + 0.12 * back * back));
+    if (back < 0.0 || back > 7.0) return vec3(0.0);
+    float aside = q.x / (0.9 + 0.4 * back);
+    float end = 1.0 - back / 7.0;
+    return vtTailColour * (exp(-aside * aside - 0.4 * max(q.y, 0.0)) * end * end * smoothstep(-0.2, 1.4, back) / (1.0 + 0.15 * back * back));
   }
   if (d > vtHeadReach) return vec3(0.0);
   // the lamp on this side, softly from one to the other

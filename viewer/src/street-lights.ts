@@ -254,11 +254,11 @@ void main() {
   vtQ = position.xy;
   // the haze around the lamp, and no less than a few pixels
   float pixels = projectionMatrix[1][1] * vtScreen.y / max(-mvPosition.z, 0.1);
-  float r = max(1.5, 2.6 / pixels);
+  float r = max(2.2, 2.8 / pixels);
   // (a point the size of a pixel or two shines for the whole lamp, fainter with the distance)
   float far = smoothstep(60.0, 350.0, d);
   vtCore = far;
-  vtGlow = mix(0.32, mix(1.0, 0.45, smoothstep(300.0, 1200.0, d)), far) * (1.0 - smoothstep(0.8, 1.0, d / vtLightReach.y));
+  vtGlow = mix(0.6, mix(1.0, 0.45, smoothstep(300.0, 1200.0, d)), far) * (1.0 - smoothstep(0.8, 1.0, d / vtLightReach.y));
   // in front of its own housing
   mvPosition.xyz *= 1.0 - min(0.4, 0.2 * d) / max(d, 0.1);
   mvPosition.xy += position.xy * r;
@@ -276,7 +276,7 @@ void main() {
   float d2 = dot(vtQ, vtQ);
   if (d2 >= 1.0) discard;
   float edge = 1.0 - d2;
-  float light = edge * edge * mix(0.35 + 0.65 * exp(-d2 * 14.0), exp(-d2 * 3.0), vtCore) * vtGlow;
+  float light = edge * edge * mix(0.3 * exp(-d2 * 3.0) + 0.7 * exp(-d2 * 40.0), exp(-d2 * 3.0), vtCore) * vtGlow;
   // (display values: the lamp's colour, whiter in the middle)
   gl_FragColor = vec4(mix(sqrt(vtStreetLight), vec3(1.0, 0.95, 0.85), 0.5 * exp(-d2 * 9.0)) * light, 1.0);
   // the haze takes light away and adds none of its own here
