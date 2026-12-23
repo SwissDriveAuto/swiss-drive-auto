@@ -10,12 +10,15 @@ export const OBJECTS_VERSION = 1;
 export const OBJECTS_FILES = 'objects/{x}_{y}.json';
 
 /** The kinds this build writes, in the order of a file. The ids are those of the object catalogue; a reader skips a kind that it does not know. */
-export const OBJECT_KINDS = ['crossing', 'street-lamp'] as const;
+export const OBJECT_KINDS = ['crossing', 'street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop'] as const;
 export type ObjectKind = (typeof OBJECT_KINDS)[number];
 
 export interface MapObject {
   kind: string;
-  /** The mapped object in OpenStreetMap: `n`, `w` or `r` and its number. Absent: a guessed object. */
+  /**
+   * The mapped object in OpenStreetMap: `n`, `w` or `r` and its number. Absent: a guessed object. Not unique: a traffic
+   * light in the middle of a junction gives one at each arm, a bus stop on the road one on each side with a platform.
+   */
   osm?: string;
   /** World frame, m. No height: it is that of the road or of the ground there. */
   x: number;
@@ -23,11 +26,15 @@ export interface MapObject {
   /**
    * Radians clockwise from north, seen from above: the direction is (sin, −cos) in (x, z). A crossing: along the
    * road, 0 to π, as a road has two directions. A street lamp: where its light hangs, to the street; absent when no
-   * street is near.
+   * street is near. A traffic light: where its lights point, against the traffic it is for. A bus stop: to its street.
+   * A bench: where the people on it look, to the nearest road or path. A fountain has none.
    */
   heading?: number;
   /** A crossing: false when it has no paint. */
   marked?: false;
+  /** A bus stop: it has a shelter, a bench. */
+  shelter?: true;
+  bench?: true;
 }
 
 export interface ObjectsFile {
