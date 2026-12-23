@@ -85,7 +85,8 @@ body {
 }
 #location {
   font: 15px/1.35 system-ui, sans-serif;
-  max-width: min(60ch, calc(100vw - 40px));
+  /* clear of the settings button at the top right, also on a narrow screen */
+  max-width: min(60ch, calc(100vw - 92px));
 }
 #location-coords {
   font: 12px/1.35 ui-monospace, monospace;

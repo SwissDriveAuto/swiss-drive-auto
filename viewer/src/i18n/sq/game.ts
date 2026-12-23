@@ -105,6 +105,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Shpejtësia e fluturimit {kmh} km/h (me tastin e vrapimit deri në {max} km/h)',
   'game.hint.flying': 'Fluturim: {fly} për t’u ulur dhe për të ecur, {first}…{last} për të hyrë në shtëpi',
   'game.hint.flyingNoHouse': 'Fluturim: {fly} për t’u ulur dhe për të ecur',
+  'game.house.failed': 'Shtëpia nuk u ngarkua dot. Loja vazhdon pa të.',
   'game.hint.onFoot': 'Në këmbë: po ecën ({fly} për të fluturuar, {drive} për të ngarë sërish)',
   'game.crouch.on': 'I përkulur',
   'game.crouch.off': 'Në këmbë',
