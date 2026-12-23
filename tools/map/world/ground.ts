@@ -7,9 +7,9 @@
  * later classes over earlier ones; each image pixel then holds the share of
  * each surface among its 16 samples, so thin roads and streams fade instead
  * of breaking up in the coarse tiles. Order (later wins): ground around
- * buildings, pavements of town streets (../pavements.ts), special areas, wetland, forest, scree and rock, snow and ice,
- * water areas, paved runways, aprons and platforms, streams, tracks and
- * paths, paved roads.
+ * buildings, pavements of town streets (../pavements.ts), paved yards of the survey, special areas, wetland, forest, scree and rock, snow and ice,
+ * water areas, paved runways, aprons and platforms, road areas, pavements and traffic islands of the survey (survey-cover.ts; not over water),
+ * streams, tracks and paths, paved roads.
  */
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
@@ -17,7 +17,8 @@ import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
 import { isStreet, pavementAreas, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
-import type { RoadWidth } from '../../survey/format.ts';
+import type { CoverKind, RoadWidth } from '../../survey/format.ts';
+import { islandClass, pavedRoadArea, ROAD_AREA_REACH, yardClass, type SurveyCover } from './survey-cover.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
@@ -144,6 +145,11 @@ export class ClassRaster {
     }
   }
 
+  /** The class at a place inside the grid. */
+  classAt(e: number, n: number): GroundClass {
+    return GROUND_CLASS_IDS[this.data[Math.floor((this.rect.maxN - n) / this.step) * this.size + Math.floor((e - this.rect.minE) / this.step)]!]!;
+  }
+
   /** Draws a polyline (flat, `stride` numbers per point, E and N first) as strips `width` wide, each segment lengthened by half the width at both ends so joints are covered. */
   strokeLine(points: readonly number[], stride: number, width: number, cls: GroundClass, underTrees?: GroundClass): void {
     const h = width / 2;
@@ -239,6 +245,8 @@ export interface GroundSources {
     /** Whether another source decides at a place: the rule paints nothing there. */
     decided?: (e: number, n: number) => boolean;
   };
+  /** The areas of the cadastral survey; where it has data, it decides what lies beside the streets, and around the buildings. */
+  survey?: SurveyCover;
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -266,6 +274,12 @@ export interface ClearLine {
   narrow: boolean;
 }
 
+/** An area that counts as road for the clearance; `counts`: only where it says so. */
+export interface ClearArea {
+  polygon: Polygon;
+  counts?: (e: number, n: number) => boolean;
+}
+
 /** Distance from (e, n) to segment a–b. */
 function segmentDistance(e: number, n: number, ae: number, an: number, be: number, bn: number): { d: number; t: number } {
   const de = be - ae;
@@ -279,10 +293,11 @@ function segmentDistance(e: number, n: number, ae: number, an: number, be: numbe
  * The clearance plane of a tile (ground-format.ts): per pixel centre the
  * distance to the edge of the nearest wide road (with its shoulders) or
  * building plan rectangle, and to the edge of the nearest narrow path;
- * negative inside. Each line segment and rectangle updates only the pixels
- * within the stored range of it.
+ * negative inside. The road areas and the islands of the survey count as wide
+ * roads. Each line segment and rectangle updates only the pixels within the
+ * stored range of it.
  */
-export function clearanceField(rect: Rect, size: number, lines: readonly ClearLine[], buildings: readonly PlanRect[]): Uint8Array {
+export function clearanceField(rect: Rect, size: number, lines: readonly ClearLine[], buildings: readonly PlanRect[], areas: readonly ClearArea[] = []): Uint8Array {
   const step = (rect.maxE - rect.minE) / size;
   const field = [new Float32Array(size * size).fill(CLEARANCE_MAX), new Float32Array(size * size).fill(CLEARANCE_MAX)];
   /** Pixels whose centres lie in [e0, e1] × [n0, n1]. */
@@ -328,6 +343,29 @@ export function clearanceField(rect: Rect, size: number, lines: readonly ClearLi
       if (pos === 0 || neg === 0) d = -d;
       if (d < roads[k]!) roads[k] = d;
     });
+  }
+  for (const { polygon, counts } of areas) {
+    for (const ring of polygon)
+      for (let i = 0; i + 1 < ring.length; i++) {
+        const [[ae, an], [be, bn]] = [ring[i]!, ring[i + 1]!];
+        // in pieces, as only a part of a long edge may count
+        const n = Math.max(1, Math.ceil(Math.hypot(be - ae, bn - an) / 10));
+        for (let k = 0; k < n; k++) {
+          const at = (t: number): [number, number] => [ae + ((be - ae) * t) / n, an + ((bn - an) * t) / n];
+          const [[pe, pn], [qe, qn]] = [at(k), at(k + 1)];
+          if (Math.max(pe, qe) < rect.minE - CLEARANCE_MAX || Math.min(pe, qe) > rect.maxE + CLEARANCE_MAX || Math.max(pn, qn) < rect.minN - CLEARANCE_MAX || Math.min(pn, qn) > rect.maxN + CLEARANCE_MAX || (counts && !counts((pe + qe) / 2, (pn + qn) / 2))) continue;
+          each(Math.min(pe, qe) - CLEARANCE_MAX, Math.min(pn, qn) - CLEARANCE_MAX, Math.max(pe, qe) + CLEARANCE_MAX, Math.max(pn, qn) + CLEARANCE_MAX, (p, e, m) => {
+            const d = segmentDistance(e, m, pe, pn, qe, qn).d;
+            if (d < roads[p]!) roads[p] = d;
+          });
+        }
+      }
+  }
+  // inside an area: as deep as its nearest edge (an edge between two areas counts too: there it is 0)
+  if (areas.length) {
+    const inside = new ClassRaster(rect, size);
+    for (const { polygon, counts } of areas) inside.fillPolygon(flatRings(polygon), 'asphalt', undefined, counts && ((e, n) => !counts(e, n)));
+    for (let k = 0; k < size * size; k++) if (inside.data[k] && roads[k]! > 0) roads[k] = -roads[k]!;
   }
   const outBytes = new Uint8Array(size * size * 2);
   for (let k = 0; k < size * size; k++) {
@@ -393,10 +431,12 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   const stats: GroundStats = { polygons: 0, lines: 0, buildings: 0, trees: 0, nudged: 0, dropped: 0 };
   const withClearance = (rect.maxE - rect.minE) / size <= CLEARANCE_MAX_PIXEL;
   const clearLines: ClearLine[] = [];
+  const clearAreas: ClearArea[] = [];
+  const survey = src.survey;
   // a little margin: strips and polygons reaching in from outside
   const q: Rect = { minE: rect.minE - 20, minN: rect.minN - 20, maxE: rect.maxE + 20, maxN: rect.maxN + 20 };
   for (const b of src.buildings) {
-    raster.fillPolygon([widenRect(b.c, BUILDING_MARGIN)], 'gravel');
+    raster.fillPolygon([widenRect(b.c, BUILDING_MARGIN)], 'gravel', undefined, survey?.covered);
     stats.buildings++;
   }
   const gpkg = src.gpkg;
@@ -416,7 +456,8 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         }
     };
     if (src.pavements) {
-      const { built, decided } = src.pavements;
+      const { built } = src.pavements;
+      const decided = src.pavements.decided ?? survey?.covered;
       const streets = rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], q).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
       // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
       const oneSided = (a: RoadAttributes): boolean => a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
@@ -429,6 +470,10 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, how)) raster.fillPolygon(flatRings(p), 'asphalt', undefined, decided);
       }
     }
+    // the clearance reaches further than the painting: what lies within its range
+    const qc = withClearance ? pad(rect, 40) : q;
+    const cover = survey?.areas(qc) ?? [];
+    for (const { kind, polygon } of cover) if (kind === 'paved') raster.fillPolygon(flatRings(polygon), yardClass(polygon, survey!.built));
     paintAreas(AREAS);
     {
       const byClass = new Map<GroundClass, Polygon[]>();
@@ -446,6 +491,21 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         }
     }
     paintAreas(PAVED_STRUCTURES);
+    if (survey && cover.length) {
+      const lines = rows('tlm_strassen_strasse', [...ROAD_COLUMNS], pad(qc, ROAD_AREA_REACH)).flatMap((row) => {
+        const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes) : 'other';
+        return typeof c === 'string' || c.surface !== 'paved' ? [] : parseGpkg(row.geom as Uint8Array).lines;
+      });
+      const counts = pavedRoadArea(lines, survey.built);
+      const water = (e: number, n: number): boolean => raster.classAt(e, n) === 'water';
+      const paint = (wanted: CoverKind, cls: (p: Polygon) => GroundClass, not: (e: number, n: number) => boolean): void => {
+        for (const { kind, polygon } of cover) if (kind === wanted) raster.fillPolygon(flatRings(polygon), cls(polygon), undefined, not);
+      };
+      paint('road', () => 'asphalt', (e, n) => !counts(e, n) || water(e, n));
+      paint('pavement', () => 'asphalt', water);
+      paint('island', islandClass, water);
+      if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts } : { polygon });
+    }
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;
         for (const l of parseGpkg(row.geom).lines) {
@@ -455,8 +515,6 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      // the clearance reaches further than the painting: the lines within its range
-      const qc = withClearance ? { minE: rect.minE - 40, minN: rect.minN - 40, maxE: rect.maxE + 40, maxN: rect.maxN + 40 } : q;
       // as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
       const linesIn = (r: Rect): RoadLine[] =>
         rows('tlm_strassen_strasse', [...ROAD_COLUMNS, ...(src.widths ? ['uuid'] : [])], r).flatMap((row) => {
@@ -498,6 +556,6 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   stats.trees = trees.length / 2;
   const { a, b } = raster.shares(SUPERSAMPLE);
   const tile: GroundTile = { size, a, b, trees: Uint16Array.from(trees) };
-  if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings);
+  if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings, clearAreas);
   return { tile, stats };
 }

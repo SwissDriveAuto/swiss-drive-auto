@@ -73,6 +73,7 @@ import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, SurveyRecord, WorldLevel } from './types.ts';
 import { readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { widthStats } from '../width-stats.ts';
+import { surveyCover, type SurveyCover } from './survey-cover.ts';
 
 export const GENERATOR = 'your-map-your-rules world build';
 
@@ -91,8 +92,8 @@ export interface JobContext {
   addressFile?: SourceFile;
   /** swissBOUNDARIES3D (zipped GeoPackage), when downloaded: the national border on the map. */
   boundariesFile?: SourceFile;
-  /** The block's cut of the cadastral survey, in a build with the survey: the file, and the cantons (with the days of their extracts) that gave its road widths. */
-  survey?: { file: string; roads: SurveyRecord[string] };
+  /** The block's cut of the cadastral survey, in a build with the survey: the file, and the cantons (with the days of their extracts) that gave its road widths, and those that gave anything in it. */
+  survey?: { file: string; roads: SurveyRecord[string]; ground: SurveyRecord[string] };
   /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
@@ -152,7 +153,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; cover?: SurveyCover } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -173,6 +174,9 @@ const NO_TOWN = new Set(['Treibhaus', 'Lagertank', 'Mauer gross', 'Mauer gross g
 /** The built-over share of the land by the building outlines of swissTLM3D: of the whole country, so it is the same on both sides of a block's edge. */
 const builtShareOf = (ctx: JobContext, gpkg: string): BuiltShare =>
   (worker(ctx).built ??= builtShareFrom((r) => featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', ['objektart'], r, 'geom', { optional: true }).flatMap((f) => (NO_TOWN.has(f.objektart as string) || !(f.geom instanceof Uint8Array) ? [] : parseGpkg(f.geom).polygons))));
+
+/** The areas of the survey for the ground, in a build with the survey. */
+const coverOf = (ctx: JobContext, gpkg: string): SurveyCover | undefined => (ctx.survey ? (worker(ctx).cover ??= surveyCover(ctx.survey.file, builtShareOf(ctx, gpkg))) : undefined);
 
 /** Releases the files a worker keeps open between jobs. */
 export async function releaseWorker(): Promise<void> {
@@ -1164,17 +1168,18 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     }
   }
   const widths = widthsOf(ctx);
+  const survey = gpkg ? coverOf(ctx, gpkg) : undefined;
   const near = pad(def.rect, 30);
   const inside = buildings.filter((b) => {
     const es = [b.c[0]!, b.c[2]!, b.c[4]!, b.c[6]!];
     const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg) } } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg) } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
-  return { files: [file], bytes: data.byteLength, ...stats, ...(ctx.survey ? { survey: ctx.survey.roads } : {}) };
+  return { files: [file], bytes: data.byteLength, ...stats, ...(ctx.survey ? { survey: ctx.survey.ground } : {}) };
 }
 
 // ------------------------------------------------------------------ map and navigation
