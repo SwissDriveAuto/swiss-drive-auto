@@ -14,6 +14,11 @@
  *   runs: a street's stretch is more or less full. Lamps stand at the outer
  *   edge of the pavement, on one side, their arm over the street. By night
  *   they shine (street-lights.ts).
+ * - **Mapped or guessed:** the slots above are guesses. Where the package has
+ *   mapped street objects (street-objects.ts) their lamps and crossings stand
+ *   instead: those that are guessed keep away from them, and no parked car
+ *   stands where a mapped lamp or a painted mapped crossing is. A package
+ *   without them looks and drives as if there were none anywhere.
  * - **Kerbs** run along the paved edge of the streets; **zebra crossings** lie
  *   before some of the junctions of streets wide enough for two cars. Both
  *   are only drawn (a vehicle rolls over them).
@@ -28,12 +33,14 @@
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, PlaneGeometry, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { curve, loft } from './car.ts';
+import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import { snowOn } from './snow-cover.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import type { Quality } from './graphics.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { hash } from './procedural.ts';
-import type { RoadNetwork, Segment } from './roadnet.ts';
+import { RoadNetwork, type Segment } from './roadnet.ts';
+import { facing, type StreetObjects } from './street-objects.ts';
 import type { TrunkSource } from './trees.ts';
 
 /** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in realistic races too. */
@@ -56,6 +63,10 @@ const KERB_SHARE = 0.55;
 export const KERB = { width: 0.16, height: 0.1 };
 /** The bars of a crossing: length along the street, width, and the distance from one to the next, m. */
 export const ZEBRA = { length: 3, width: 0.5, pitch: 1 };
+/** A mapped crossing that lies on a junction moves at most this far along its road, to before the junction, m. */
+export const CROSSING_SHIFT = 10;
+/** A lamp whose place is no more than this beside a bridge's deck, m, stands on the bridge's edge, if the deck is this much higher than the ground, m. */
+const BY_DECK = { beside: 1.2, over: 1 } as const;
 
 /** The land beside a street at a point: the paved share, and the distance to the nearest building or road, m. */
 export interface StreetGround {
@@ -121,17 +132,40 @@ function eachSlot(roads: Pick<RoadNetwork, 'junctionAt'>, s: Segment, step: numb
 /** A street that has cars and lamps beside it. */
 const furnished = (s: Segment): boolean => s.surface === 'paved' && !s.carried && !s.tunnel && s.half >= PARKING.min && s.half <= 5 && s.length >= 0.5;
 
-type LampRoads = Pick<RoadNetwork, 'forEachNear' | 'junctionAt'>;
+type LampRoads = Pick<RoadNetwork, 'forEachNear' | 'junctionAt' | 'heightOn' | 'drawnHalf'>;
+
+/** Where a mapped lamp stands: where it is mapped, on the ground; on the edge of the bridge that it lights. Undefined where nothing can stand, or while the map there is not loaded. */
+function mappedLamp(src: { roads: LampRoads } & Pick<StreetSource, 'ground' | 'terrain'>, o: MapObject): Lamp | undefined {
+  // (without a street near it, it hangs over whatever is there: to the east)
+  const [dx, dz] = o.heading === undefined ? [1, 0] : facing(o.heading);
+  const y = src.terrain(o.x, o.z);
+  // no ground: not loaded, or a place kept clear; a junction is wider than the roads that meet in it
+  if (y === undefined || !src.ground(o.x, o.z) || src.roads.junctionAt(o.x, o.z) !== undefined) return undefined;
+  let on: Lamp | undefined;
+  src.roads.forEachNear(o.x, o.z, BY_DECK.beside, (s) => {
+    if (on || !s.carried || s.tunnel) return;
+    const hit = RoadNetwork.project(s, o.x, o.z);
+    const ext = src.roads.drawnHalf(s);
+    const deck = src.roads.heightOn(s, hit.t);
+    const [ox, oz] = [(o.x - hit.x) / hit.distance, (o.z - hit.z) / hit.distance];
+    if (hit.distance < ext || hit.distance > ext + BY_DECK.beside || deck < y + BY_DECK.over || ox * dx + oz * dz > -0.7) return;
+    on = { x: hit.x + ox * (ext + 0.1), y: deck, z: hit.z + oz * (ext + 0.1), dx, dz };
+  });
+  return on ?? { x: o.x, y, z: o.z, dx, dz };
+}
 
 /**
- * Every lamp that stands along the streets whose middle is `within` a part of
- * the square of half side `reach` around (x, z). This is the one place that
- * knows where a lamp stands: what draws the posts, what they stop and what
- * they light (street-lights.ts) all ask here, so a lamp from another source
- * (mapped ones) joins here and does all of it.
+ * Every lamp, guessed ones along the streets whose middle is `within` a part
+ * of the square of half side `reach` around (x, z), and the mapped ones that
+ * are. This is the one place that knows where a lamp stands: what draws the
+ * posts, what they stop and what they light (street-lights.ts) all ask here.
  */
-export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground' | 'terrain'>, x: number, z: number, reach: number, within: (x: number, z: number) => boolean): Lamp[] {
+export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground' | 'terrain' | 'mapped'>, x: number, z: number, reach: number, within: (x: number, z: number) => boolean): Lamp[] {
   const out: Lamp[] = [];
+  for (const o of src.mapped?.near('street-lamp', x, z, reach) ?? []) {
+    const lamp = within(o.x, o.z) ? mappedLamp(src, o) : undefined;
+    if (lamp) out.push(lamp);
+  }
   src.roads.forEachNear(x, z, reach, (s) => {
     if (!furnished(s)) return;
     const ux = (s.bx - s.ax) / s.length;
@@ -143,6 +177,7 @@ export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground
       const pz = s.az + uz * d - ux * u;
       const g = src.ground(px, pz);
       if (!g || g.paved < PAVED || g.clear < 0.5) return;
+      if (src.mapped && !src.mapped.guessesLamp(s.ax + ux * d, s.az + uz * d, ux, uz, s.half)) return;
       const y = src.terrain(px, pz);
       if (y !== undefined) out.push({ x: px, y, z: pz, dx: -side * uz, dz: side * ux });
     });
@@ -153,10 +188,90 @@ export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground
 /** Whether a thing stays when only a `share` of its kind is drawn: by its place, so the same ones stay every time. */
 export const keeps = (item: { x: number; z: number }, share: number): boolean => share >= 1 || at(item.x, item.z, 983) < share;
 
-/** The cars and lamps along the streets within `reach` of (x, z). */
-export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt' | 'groundAt'>, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined): Furniture {
+/** A piece of a road's middle line: where it is `d` m along the line, and the unit vector along it. */
+interface Along {
+  s: Segment;
+  d: number;
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+}
+
+/** Where on its road a mapped crossing is painted; `moved`: beside the place where it is mapped. */
+type OnRoad = Along & { moved: boolean };
+
+type CrossingRoads = Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt' | 'groundAt'>;
+
+/** The place `u` m to the left of a crossing's middle and `e` m along the road. */
+const onCrossing = (c: Along, e: number, u: number): [number, number] => [c.x + c.ux * e + c.uz * u, c.z + c.uz * e - c.ux * u];
+
+/**
+ * The place on the drawn road for a mapped crossing: where it is mapped, or
+ * the nearest place along its road where all of it is before the junction and
+ * not on it, as a junction's patch is wider than the road. Undefined without
+ * such a place, or without its road (not loaded; the build puts a crossing on
+ * the middle of one).
+ */
+function crossingPlace(roads: CrossingRoads, o: MapObject): OnRoad | undefined {
+  const [hx, hz] = facing(o.heading ?? 0);
+  let own: { s: Segment; t: number; distance: number } | undefined;
+  roads.forEachNear(o.x, o.z, 1, (s) => {
+    if (s.surface !== 'paved' || s.tunnel || Math.abs((s.bx - s.ax) * hx + (s.bz - s.az) * hz) < 0.95 * s.length) return;
+    const hit = RoadNetwork.project(s, o.x, o.z);
+    if (hit.distance < (own?.distance ?? 0.5)) own = { s, t: hit.t, distance: hit.distance };
+  });
+  if (!own) return undefined;
+  const { s: on, t } = own;
+  const line: Segment[] = [];
+  roads.forEachNear(o.x, o.z, CROSSING_SHIFT, (s) => s.line === on.line && line.push(s));
+  const at = (d: number): Along | undefined => {
+    const s = line.find((l) => d >= l.s0 && d <= l.s0 + l.length);
+    if (!s) return undefined;
+    const [ux, uz] = [(s.bx - s.ax) / s.length, (s.bz - s.az) / s.length];
+    return { s, d, x: s.ax + ux * (d - s.s0), z: s.az + uz * (d - s.s0), ux, uz };
+  };
+  const free = (c: Along): boolean => [-ZEBRA.length / 2, 0, ZEBRA.length / 2].every((e) => [-c.s.half, 0, c.s.half].every((u) => roads.junctionAt(...onCrossing(c, e, u)) === undefined));
+  const d0 = on.s0 + t * on.length;
+  for (let shift = 0; shift <= CROSSING_SHIFT; shift += 0.5)
+    for (const d of shift ? [d0 - shift, d0 + shift] : [d0]) {
+      const c = at(d);
+      if (c && free(c)) return { ...c, moved: shift > 0 };
+    }
+  return undefined;
+}
+
+/** Where a mapped crossing is painted, if it is: one that had to move gives way to another that is already where it would go. */
+function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject): OnRoad | undefined {
+  if (o.marked === false) return undefined;
+  const c = crossingPlace(roads, o);
+  if (!c?.moved) return c;
+  for (const other of mapped.near('crossing', o.x, o.z, 2 * CROSSING_SHIFT + ZEBRA.length)) {
+    if (other === o || other.marked === false) continue;
+    const there = crossingPlace(roads, other);
+    if (there && Math.hypot(there.x - c.x, there.z - c.z) < ZEBRA.length + 1 && (!there.moved || (other.osm ?? '') < (o.osm ?? ''))) return undefined;
+  }
+  return c;
+}
+
+/** The bars of a crossing across the whole width of the drawn road. */
+function zebra(roads: CrossingRoads, c: OnRoad): Strip[] {
+  const count = Math.floor((2 * c.s.half - 0.3) / ZEBRA.pitch);
+  // a path too narrow for a crossing
+  if (count < 2) return [];
+  const near = roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
+  return Array.from({ length: count }, (_, k) => {
+    const u = (k - (count - 1) / 2) * ZEBRA.pitch;
+    const [a, b] = [onCrossing(c, -ZEBRA.length / 2, u), onCrossing(c, ZEBRA.length / 2, u)];
+    const [ya, yb] = [a, b].map((p) => roads.groundAt(...p, near, near) ?? near) as [number, number];
+    return { x: (a[0] + b[0]) / 2, y: (ya + yb) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (yb - ya) / 2, dz: (b[1] - a[1]) / 2 };
+  });
+}
+
+/** What stands and lies along the streets within `reach` of (x, z). */
+export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects): Furniture {
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
-  const out: Furniture = { cars: [], lamps: lampsNear({ roads, ground, terrain }, x, z, reach, near), kerbs: [], bars: [] };
+  const out: Furniture = { cars: [], lamps: lampsNear({ roads, ground, terrain, mapped }, x, z, reach, near), kerbs: [], bars: [] };
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => {
     const g = ground(px, pz);
@@ -194,6 +309,7 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
         const mid = t - dir * (ZEBRA.length / 2 + 0.4) * step;
         const [mx, mz] = on(mid, 0);
         if (mid < 0 || mid > 1 || Math.hypot(mx - x, mz - z) > near || at(mx, mz, 977) > 0.6) break;
+        if (mapped && !mapped.guessesCrossing(mx, mz)) break;
         if ([1, -1].some((side) => !free(...on(mid, side * (s.half + 0.9)), 0.25))) break;
         const bars = Math.floor((2 * s.half - 0.3) / ZEBRA.pitch);
         const h = (ZEBRA.length / 2) * step;
@@ -208,6 +324,13 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
         break;
       }
     }
+  };
+  const crossings = (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
+  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) out.bars.push(...zebra(roads, c));
+  /** A car in the middle of (px, pz), along the unit vector (ux, uz), would stand on a mapped lamp's post or a painted crossing. */
+  const taken = (px: number, pz: number, ux: number, uz: number): boolean => {
+    const over = (o: { x: number; z: number }, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;
+    return crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || !!mapped?.near('street-lamp', px, pz, 3).some((o) => over(o, 2.4, 1.2));
   };
   roads.forEachNear(x, z, reach, (s: Segment) => {
     if (!furnished(s)) return;
@@ -231,6 +354,7 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
           // beyond the car there is still pavement, and no wall, at both its ends
           const beyond = s.half + 2;
           if ([-2.2, 2.2].some((e) => !free(...place(d + e, side * beyond), 0.9))) continue;
+          if (mapped && taken(px, pz, ux, uz)) continue;
           const y = terrain(px, pz);
           if (y === undefined) continue;
           const nose = at(px, pz, 967) < 0.85 ? -side : side;
@@ -360,6 +484,8 @@ export interface StreetSource {
   roads: RoadNetwork;
   ground: (x: number, z: number) => StreetGround | undefined;
   terrain: (x: number, z: number) => number | undefined;
+  /** The mapped objects loaded, with the roads of their tiles. */
+  mapped?: StreetObjects | undefined;
   /** Changes when roads, land cover or terrain are loaded. */
   version: () => number;
 }
@@ -426,7 +552,7 @@ export class StreetLife implements TrunkSource {
     this.lastVersion = version;
     this.lastReach = reach;
     this.lastTime = now;
-    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain);
+    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped);
     // kerbs and crossings are detail of medium and high: they do not collide
     if (quality === 'low' || quality === 'lowest') this.all = { ...this.all, kerbs: [], bars: [] };
     this.applyRules();

@@ -71,6 +71,7 @@ import {
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../tools/map/world/ground-format.ts';
@@ -88,6 +89,7 @@ import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
+import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
@@ -252,6 +254,20 @@ export function checkWorld(manifest: unknown): WorldManifest {
   return m;
 }
 
+/** A tile of road centrelines, loaded together with the file of its street objects: nothing is ever guessed beside a road before what is mapped there is known. */
+type LinesTile = LayerTile & { objects?: string };
+
+/** The centreline tiles with their objects, and those that have only objects (their `file` is empty). */
+function linesTiles(m: WorldManifest): LinesTile[] {
+  const objects = new Map(layerTiles(m, m.objects).map((t) => [t.id, t]));
+  const lines: LinesTile[] = layerTiles(m, m.roadLines).map((t) => {
+    const file = objects.get(t.id)?.file;
+    objects.delete(t.id);
+    return file ? { ...t, objects: file } : t;
+  });
+  return [...lines, ...[...objects.values()].map((t) => ({ ...t, file: '', objects: t.file }))];
+}
+
 // ------------------------------------------------------------------ loaded items
 
 type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'lines' | 'ground';
@@ -298,6 +314,8 @@ interface Item {
   /** Far: the hide mask uniform. */
   hide?: { value: number[] };
   lines?: RoadLinesFile;
+  /** Lines: the street objects of the tile. */
+  objects?: MapObject[];
   bridge?: { data: Bridge; detail: boolean; mesh: Mesh };
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
@@ -498,6 +516,8 @@ export class WorldStreamer implements Scenery {
   buildingStyle: BuildingStyle = 'coloured';
   /** The road network of the loaded centreline tiles (driving, minimap, nearest road). */
   readonly network = new RoadNetwork();
+  /** The mapped street objects of the loaded road tiles. */
+  private readonly streetObjects = new StreetObjects();
   /** The road tunnels, in packages that have them (or a world that may grow). */
   readonly tunnels: Tunnels | undefined;
   /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
@@ -509,7 +529,7 @@ export class WorldStreamer implements Scenery {
   private buildingTiles: LayerTile[];
   private farTiles: LayerTile[];
   private roadTiles: LayerTile[];
-  private lineTiles: LayerTile[];
+  private lineTiles: LinesTile[];
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
@@ -621,7 +641,7 @@ export class WorldStreamer implements Scenery {
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
-    this.lineTiles = layerTiles(m, m.roadLines);
+    this.lineTiles = linesTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
     this.separateImagery = m.version === 2;
@@ -647,7 +667,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, version: () => this.loadVersion + this.linesVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
@@ -720,7 +740,7 @@ export class WorldStreamer implements Scenery {
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
-    this.lineTiles = layerTiles(m, m.roadLines);
+    this.lineTiles = linesTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
     return added;
@@ -1387,7 +1407,7 @@ export class WorldStreamer implements Scenery {
     this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
 
     // what to have loaded, with priorities (smaller first)
-    const wanted = new Map<string, { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number; bytes: number }>();
+    const wanted = new Map<string, { kind: ItemKind; id: string; file: string; objects?: string | undefined; box: Box3Like; priority: number; bytes: number }>();
     sel.want.forEach((t: TileNode, i) => {
       const d = boxDistance(t.box, view.x, view.y, view.z);
       // coarse levels first (they stand in for the rest), then by distance; the selection order breaks ties
@@ -1407,11 +1427,11 @@ export class WorldStreamer implements Scenery {
     // centrelines around the player (walker or car), not the camera
     for (const t of selectLayer(this.lineTiles, { x: focus.x, y: focus.y, z: focus.z }, LINES_RADIUS, HYSTERESIS, (id) => loaded(`lines:${id}`))) {
       const d = boxDistance(t.box, focus.x, t.box.minY, focus.z);
-      wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: d * 0.5, bytes: 0 });
+      wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, objects: t.objects, box: t.box, priority: d * 0.5, bytes: 0 });
     }
     // and those a vehicle there waits for (drivableAt), whatever their height
     for (const t of this.lineTiles)
-      if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+      if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, objects: t.objects, box: t.box, priority: 0, bytes: 0 });
     // roots stay (those within the horizon)
     for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= b.horizon) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
@@ -1545,7 +1565,7 @@ export class WorldStreamer implements Scenery {
     return new Promise((resolve) => this.settleWaiters.push({ resolve, until: performance.now() + timeoutMs, onProgress }));
   }
 
-  private startLoad(key: string, w: { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number }): void {
+  private startLoad(key: string, w: { kind: ItemKind; id: string; file: string; objects?: string | undefined; box: Box3Like; priority: number }): void {
     const abort = new AbortController();
     const it: Item = { key, kind: w.kind, id: w.id, file: w.file, box: w.box, state: 'loading', textures: [], bytes: 0, lastUsed: this.frame, priority: w.priority, abort };
     this.items.set(key, it);
@@ -1556,19 +1576,19 @@ export class WorldStreamer implements Scenery {
     };
     /** The bytes arrived: a failure after this is in the data, and trying again would not help. */
     let fetched = false;
-    this.source
-      .fetch(w.file, abort.signal)
-      .then(async (buf) => {
+    Promise.all([w.file ? this.source.fetch(w.file, abort.signal) : undefined, w.objects ? this.source.fetch(w.objects, abort.signal) : undefined])
+      .then(async ([buf, objects]) => {
         fetched = true;
         this.failures.delete(key);
-        if (!buf) {
-          it.state = 'missing';
+        if (it.kind === 'lines' && (buf || objects)) {
+          if (buf) it.lines = checkRoadLines(JSON.parse(new TextDecoder().decode(buf)));
+          if (objects) it.objects = readStreetObjects(objects);
+          it.bytes = (buf?.byteLength ?? 0) + (objects?.byteLength ?? 0);
+          it.state = 'parsed';
           return;
         }
-        if (it.kind === 'lines') {
-          it.lines = checkRoadLines(JSON.parse(new TextDecoder().decode(buf)));
-          it.bytes = buf.byteLength;
-          it.state = 'parsed';
+        if (!buf) {
+          it.state = 'missing';
           return;
         }
         if (it.kind === 'ground') {
@@ -1732,6 +1752,10 @@ export class WorldStreamer implements Scenery {
         this.network.addTile(it.id, it.lines);
         this.linesVersion++;
         this.tunnels?.addTile(it.id, it.lines);
+      }
+      if (it.objects) {
+        this.streetObjects.addTile(it.id, it.box, it.objects);
+        this.linesVersion++;
       }
       it.state = 'ready';
       this.counters.loaded++;
@@ -1982,6 +2006,7 @@ export class WorldStreamer implements Scenery {
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
+      this.streetObjects.removeTile(it.id);
       this.tunnels?.removeTile(it.id);
     } else if (it.kind === 'ground') {
       const t = this.items.get(`terrain:${it.id}`);

@@ -19,7 +19,7 @@ export const UNKNOWN_BLOCK = '?';
 
 /**
  * In which races a group counts. The `ground` layer says where the trees stand, and the parked cars and lamps of
- * realistic races: it counts where one can hit them.
+ * realistic races: it counts where one can hit them. The street `objects` move only the lamps and the parked cars.
  */
 export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>> = {
   roads: () => true,
@@ -27,6 +27,7 @@ export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>>
   terrain: () => true,
   buildings: () => true,
   ground: (c) => c.trees || !!c.realistic,
+  objects: (c) => !!c.realistic,
 };
 
 /** At most this many blocks in one run (blocks are 16 km wide). */
