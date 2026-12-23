@@ -67,7 +67,7 @@ vec3 vtTownDots(vec2 q, float pw, float level) {
   float r = max(0.62, 0.85 * pw);
   vec2 centre = clamp((w + 0.5) * ${f(CELL)} + 0.7 * (vec2(fract(h * 91.7), fract(h * 57.3)) - 0.5), cell * side + min(r, 0.5 * side), (cell + 1.0) * side - min(r, 0.5 * side));
   vec2 d = (q - centre) / r;
-  return vtRoomColour(fract(h * 33.1)) * (exp(-dot(d, d)) * min(1.5, 0.5 * exp2(2.0 * level) / (r * r)));
+  return vtRoomColour(fract(h * 33.1)) * (exp(-dot(d, d)) * min(1.7, 0.68 * exp2(2.0 * level) / (r * r)));
 }
 vec3 vtTownLights(vec3 n, vec2 q, float pw) {
   float wall = 1.0 - smoothstep(0.3, 0.6, abs(n.y));
@@ -77,7 +77,7 @@ vec3 vtTownLights(vec3 n, vec2 q, float pw) {
   float l = floor(level);
   vec3 dots = mix(vtTownDots(q, pw, l), vtTownDots(q, pw, l + 1.0), level - l);
   // very far off, where a wall is a pixel or two: its mean
-  return wall * mix(dots, vtWindowLight * 0.05, smoothstep(3.0, 9.0, pw));
+  return wall * mix(dots, vtWindowLight * 0.07, smoothstep(3.0, 9.0, pw));
 }`;
 
 /**
