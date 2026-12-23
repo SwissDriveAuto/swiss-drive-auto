@@ -3,7 +3,8 @@
  * width changes evenly instead of in a step. A carriageway of a motorway
  * changes over the same length and by the same curve as its middle moves
  * (road-shift.ts), so its inner edge runs straight on and the lane is added
- * on the right.
+ * on the right. For a slip lane (slip-lanes.ts) both change over a shorter
+ * way on one side of the node, also on a bridge.
  *
  * The ends of a bridge, a tunnel, a junction and the next change limit it.
  *
@@ -14,6 +15,7 @@
  * that is narrower than the road before it keeps its width.
  */
 import { SHIFT_LENGTH, smoothstep } from './road-shift.ts';
+import { SLIP_CHANGE } from './slip-lanes.ts';
 import type { LineEnd, NetLine, RoadNetwork } from './road-network.ts';
 
 /** Length of a change per metre that each edge moves. */
@@ -44,7 +46,7 @@ interface Piece {
   hw: number;
   /** Its width does not change along it: a deck (but at the end where it is the wider one), and what is `closed`. */
   fixed: boolean;
-  /** Nor does any change reach into it: a tunnel, or a road that is not paved. */
+  /** Nor does any change reach into it: a tunnel, a road that is not paved, or a ramp beside its gore, which has its own. */
   closed: boolean;
 }
 
@@ -66,7 +68,7 @@ function chains(net: RoadNetwork): Piece[][] {
     for (let at: LineEnd | undefined = start; at && !seen.has(at.line); at = next({ line: at.line, atStart: !at.atStart })) {
       seen.add(at.line);
       const l = net.lines[at.line]!;
-      const closed = !!l.tunnel || l.surface !== 'paved';
+      const closed = !!l.tunnel || l.surface !== 'paved' || !!l.gore;
       chain.push({ line: at.line, forward: at.atStart, from, length: l.length, hw: l.hw, fixed: l.carried || closed, closed });
       from += l.length;
     }
@@ -105,6 +107,13 @@ export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } 
     const endsAtJunction = ({ line, forward }: Piece, start: boolean): boolean => net.nodes[net.lines[line]!.nodes[forward === start ? 0 : 1]]?.kind === 'junction';
     const curves: { at: number; from: number; length: number; by: number }[] = [];
     changes.forEach((c, k) => {
+      const slip = c.after.forward ? net.lines[c.after.line]!.change : undefined;
+      if (slip) {
+        // (never cut short by the next change: the middle of the road moves over the same way, and the two add up)
+        out.tapers++;
+        curves.push({ at: c.at, from: slip > 0 ? c.at : c.at - SLIP_CHANGE, length: SLIP_CHANGE, by: c.by });
+        return;
+      }
       const i = chain.indexOf(c.after);
       /** How far the change can reach back and ahead, up to a piece that `stops` it, m. */
       const roomBack = (stops: (p: Piece) => boolean, off = 0): number => {

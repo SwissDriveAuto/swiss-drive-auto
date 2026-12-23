@@ -25,6 +25,7 @@
  * the moved line.
  */
 import type { Polyline3 } from './geopackage.ts';
+import { SLIP_CHANGE } from './slip-lanes.ts';
 
 type P2 = [number, number];
 
@@ -33,6 +34,8 @@ export interface ShiftLine {
   points: Polyline3;
   axisOffset: number;
   connector?: boolean;
+  /** For a slip lane: the offset changes over SLIP_CHANGE past the start of the line (1) or before it (−1), not over SHIFT_LENGTH around it. */
+  change?: 1 | -1;
 }
 
 /** The speed the change of an offset is made for, km/h. */
@@ -104,7 +107,7 @@ const lengthOf = (p: Polyline3): number => {
 
 /** One carriageway over its lines, and where each starts along it. */
 interface Chain {
-  lines: { line: number; from: number; offset: number }[];
+  lines: { line: number; from: number; offset: number; change: 1 | -1 | undefined }[];
   length: number;
 }
 
@@ -160,17 +163,17 @@ function offsetsAlong({ lines, length }: Chain, ends: readonly [number | undefin
   // the change at an end lies inside the chain, one between two offsets around their node
   const from = start === undefined ? -Infinity : SHIFT_LENGTH / 2;
   const to = end === undefined ? Infinity : length - SHIFT_LENGTH / 2;
-  const steps: { at: number; by: number }[] = [];
+  const steps: { at: number; by: number; over: number }[] = [];
   let now = start ?? own[0];
-  const change = (at: number, offset: number): void => {
-    if (offset !== now) steps.push({ at, by: offset - now });
+  const change = (at: number, offset: number, slip?: 1 | -1): void => {
+    if (offset !== now) steps.push({ at: at + ((slip ?? 0) * SLIP_CHANGE) / 2, by: offset - now, over: slip ? SLIP_CHANGE : SHIFT_LENGTH });
     now = offset;
   };
   if (start !== undefined) change(from, (lines.findLast((l) => l.from <= from) ?? lines[0]!).offset);
-  for (const l of lines) if (l.from > from && l.from < to) change(l.from, l.offset);
+  for (const l of lines) if (l.from > from && l.from < to) change(l.from, l.offset, l.change);
   if (end !== undefined) change(to, end);
   const first = start ?? own[0];
-  return (s) => steps.reduce((d, step) => d + step.by * smoothstep((s - step.at) / SHIFT_LENGTH + 0.5), first);
+  return (s) => steps.reduce((d, step) => d + step.by * smoothstep((s - step.at) / step.over + 0.5), first);
 }
 
 /** An end of a line: 0 its start, 1 its end. */
@@ -260,7 +263,7 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
     const chain: Chain = { lines: [], length: 0 };
     for (let i: number | undefined = first; i !== undefined && !chains.has(i); i = next.get(i)) {
       chains.set(i, { chain });
-      chain.lines.push({ line: i, from: chain.length, offset: lines[i]!.axisOffset });
+      chain.lines.push({ line: i, from: chain.length, offset: lines[i]!.axisOffset, change: lines[i]!.change });
       chain.length += lengthOf(lines[i]!.points);
     }
     const own = { chain };

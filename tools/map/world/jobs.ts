@@ -510,7 +510,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   // the tunnel portals of the region's road tiles, and the terrain to open at them
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: ownCells });
   cells.clear();
-  for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
+  for (const node of net.nodes) node.bridge ??= node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
 
   const shards = await writeShards(ctx, net, def.cells);
@@ -629,7 +629,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
   fine.clear();
-  for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
+  for (const node of net.nodes) node.bridge ??= node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
   const shards = await writeShards(ctx, net, def.cells, (id) => nationalShardFile(ctx, id));
   const tunnelsFile = 'roads/tunnels-national.json';
@@ -714,6 +714,9 @@ async function writeShards(ctx: JobContext, net: RoadNetwork, cells: readonly { 
       const l = net.lines[g]!;
       return { ...l, nodes: [nodeOf(l.nodes[0]), nodeOf(l.nodes[1])] as [number, number] };
     });
+    // (no line ends at the pieces of a gore)
+    const rect = pad(c.rect, SHARD_MARGIN);
+    for (const [g, node] of net.nodes.entries()) if (node.kind === 'gore' && node.p[0] > rect.minE && node.p[0] < rect.maxE && node.p[1] > rect.minN && node.p[1] < rect.maxN) nodeOf(g);
     // a cap needs the node's real number of ends: keep the ones outside the shard as placeholders
     for (const [k, node] of nodes.entries()) {
       const src = net.nodes[nodeIds[k]!]!;

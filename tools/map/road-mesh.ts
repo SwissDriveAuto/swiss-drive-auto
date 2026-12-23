@@ -40,6 +40,10 @@ export interface RoadMeshResult {
 }
 
 
+/** The place of gores, and of the ramps beside them, among the roads: after the widest one. */
+const GORE_ON_TOP = 95;
+const RAMP_ON_TOP = 96;
+
 /** Two bridge decks within this height of each other where they overlap are side by side on one structure, m. */
 const SIDE_BY_SIDE = 1.5;
 
@@ -222,7 +226,7 @@ function patchSurface(net: RoadNetwork, node: NetNode, ring: NonNullable<NetNode
   const triangles = ring.map((q, k): [Corner, Corner, Corner] => [[...node.p, node.h], [...q.p, q.h], [...next(k).p, next(k).h]]);
   // an arm goes on across the two edges at its centre point (u = 0)
   const edges = ring.flatMap((q, k): [P2, P2][] => (q.u === 0 || next(k).u === 0 ? [] : [[q.p, next(k).p]]));
-  return { box: boxOf(triangles.flat()), carried: node.ends.some((e) => net.lines[e.line]?.carried), triangles, edges };
+  return { box: boxOf(triangles.flat()), carried: node.kind === 'gore' ? !!node.bridge : node.ends.some((e) => net.lines[e.line]?.carried), triangles, edges };
 }
 
 /** Per bridge line (by its index), the drawn surfaces of the other roads around it, tunnels apart. */
@@ -296,12 +300,13 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
     // inside a tunnel the viewer lights the road like the tube
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
-    const code = styleCode(line.markings, line.surface) + inTunnel + ROAD_LANES_CODE * lanesCode(line.markings, line.lanes);
+    const code = styleCode(line.markings, line.surface) + inTunnel + ROAD_LANES_CODE * lanesCode(line.markings, line.lanes, line.slip);
     const capCode = styleCode('junction', line.surface) + inTunnel;
     const openCode = styleCode(line.markings === 'motorway' ? 'opening-motorway' : 'opening', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
     const sideColour = colour.map((c) => c * 0.6);
-    useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.width);
+    // a ramp beside its gore lies on its carriageway, and its left edge line is the border of the gore: drawn after both
+    useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.gore ? RAMP_ON_TOP : line.width);
     const from = line.trim[0];
     const to = line.length - line.trim[1];
     for (const [a, b] of insideIntervals(line, rect)) {
@@ -318,11 +323,13 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
         const flare = flareAt(line, s);
         const hw = line.hw + flare;
         const ext = line.ext + flare;
-        const l = [st.c[0] + st.off[0] * ext, st.c[1] + st.off[1] * ext] as P2;
+        // (a ramp beside its gore has no verge there)
+        const left = line.gore ? hw : ext;
+        const l = [st.c[0] + st.off[0] * left, st.c[1] + st.off[1] * left] as P2;
         const r = [st.c[0] - st.off[0] * ext, st.c[1] - st.off[1] * ext] as P2;
-        const hl = h + bank * ext;
+        const hl = h + bank * left;
         const hr = h - bank * ext;
-        const next: [number, number] = [vertex(l, hl, ext, s, hw, code, colour), vertex(r, hr, -ext, s, hw, code, colour)];
+        const next: [number, number] = [vertex(l, hl, left, s, hw, code, colour), vertex(r, hr, -ext, s, hw, code, colour)];
         if (prev) {
           tri(prev[0], prev[1], next[1]);
           tri(prev[0], next[1], next[0]);
@@ -389,6 +396,16 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const inTunnel = tunnelJunction(net, node);
     const code = styleCode('junction', surface) + (inTunnel ? ROAD_TUNNEL_CODE : 0);
     const widest = Math.max(...node.patch.map((p) => p.hw));
+    if (node.kind === 'gore') {
+      const gore = styleCode('gore', surface);
+      useLayer(node.bridge ? 3 : 1, GORE_ON_TOP);
+      // (its edges are under the lines of the roads beside it: no soft edge)
+      const at = (p: P2, h: number, u: number, v: number): number => vertex(p, h, u, v, widest + 2, gore, colour);
+      const mid = at(node.p, node.h, 0, node.patch.reduce((sum, q) => sum + (q.v ?? 0), 0) / node.patch.length);
+      const corners = node.patch.map((q) => at(q.p, q.h, q.u, q.v ?? 0));
+      corners.forEach((c, k) => tri(mid, c, corners[(k + 1) % corners.length]!));
+      continue;
+    }
     useLayer(2, widest * 2);
     const centre = vertex(node.p, node.h, 0, 0, widest, code, colour);
     const ring = node.patch.map((q) => vertex(q.p, q.h, q.u, 0, q.hw, code, colour));

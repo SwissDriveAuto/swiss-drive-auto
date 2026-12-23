@@ -11,7 +11,7 @@
 import { distance, placeOn, type P } from '../lib/polyline.ts';
 import { carriagewayShifts } from '../map/road-shift.ts';
 import type { Tags } from '../osm-import/pbf.ts';
-import type { RoadAttributes } from './format.ts';
+import type { LaneRuns, RoadAttributes } from './format.ts';
 import { drawnPoints, forCars, MATCH_REACH, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import { fitRoom } from './road-room.ts';
@@ -31,6 +31,8 @@ const LANE = 3.75;
 const GAP = 500;
 /** So does a piece with another value, up to this long: too short to change the width and back. */
 const ODD = 100;
+/** On a carriageway of a motorway: a shorter stretch with other lanes is left out, m. */
+const SHORT_RUN = 40;
 /** How far beyond the lines that are wanted the others are read, m. */
 export const ATTRIBUTES_REACH = GAP + 100;
 /** Lines that turn less than this at their node are one road (cosine of 30°). */
@@ -56,7 +58,7 @@ export function metres(v: string | undefined): number | undefined {
 }
 
 /** What a line takes from the tags of a road. */
-export type RoadValues = Omit<RoadAttributes, 'uuid' | 'share' | 'way' | 'room'>;
+export type RoadValues = Omit<RoadAttributes, 'uuid' | 'share' | 'way' | 'room' | 'runs'>;
 
 /** The values of a road's tags as a line sees them that runs with it, or against it (`reversed`). */
 export function valuesOf(t: Tags, oneWay: -1 | 0 | 1, reversed: boolean): RoadValues {
@@ -190,6 +192,40 @@ function mostCommon<T>(list: readonly T[], keyOf: (v: T) => string): { value: T;
   return [...counts].sort(([a, x], [b, y]) => y.count - x.count || (a < b ? -1 : 1))[0]?.[1];
 }
 
+/** The lanes along a line where they change (the slip lanes of its exits and entries, above all), from those of its stations; a station that does not know its own has those of the one before it. */
+export function laneRuns(lanes: readonly (number | null)[], length: number): LaneRuns | undefined {
+  const step = length / lanes.length;
+  const runs: { lanes: number; count: number }[] = [];
+  let ahead = 0;
+  for (const n of lanes) {
+    const last = runs[runs.length - 1];
+    if (n === null && !last) ahead++;
+    else if (n === null || last?.lanes === n) last!.count++;
+    else runs.push({ lanes: n, count: 1 + (last ? 0 : ahead) });
+  }
+  // the shortest first: it goes to the longer of its neighbours
+  for (;;) {
+    const short = runs.length > 1 && runs.reduce((a, b) => (b.count < a.count ? b : a));
+    if (!short || short.count * step >= SHORT_RUN) break;
+    const i = runs.indexOf(short);
+    const [before, after] = [runs[i - 1], runs[i + 1]];
+    const to = !after || (before && before.count >= after.count) ? before! : after;
+    to.count += short.count;
+    runs.splice(i, 1);
+    if (before && after && before.lanes === after.lanes) {
+      before.count += after.count;
+      runs.splice(runs.indexOf(after), 1);
+    }
+  }
+  if (runs.length < 2) return undefined;
+  let at = 0;
+  return runs.map((r) => {
+    const from = Math.round(at * step);
+    at += r.count;
+    return [from, r.lanes] as const;
+  });
+}
+
 function matchLine(matcher: RoadMatcher, index: LineIndex, line: TlmLine, offsetAt: (s: number) => number): LineMatch & { roads: OsmRoad[] } {
   const stations = Math.max(1, Math.round(line.length / STATION_STEP));
   const all = Array.from({ length: stations }, (_, i) => stationOf(matcher, line, ((i + 0.5) * line.length) / stations, offsetAt(((i + 0.5) * line.length) / stations), index));
@@ -202,6 +238,8 @@ function matchLine(matcher: RoadMatcher, index: LineIndex, line: TlmLine, offset
   const lanes = mostCommon(values, (v) => `${v.lanes},${v.forward},${v.oneWay},${v.painted}`)!;
   const width = mostCommon(values, (v) => `${v.width}`)!;
   const value: RoadAttributes = { uuid: line.uuid, room: null, ...lanes.value, width: width.count >= SHARE * stations ? width.value.width : null, share: Math.round((lanes.count / stations) * 100) / 100 };
+  const runs = line.kind === 'Autobahn' && line.divided && value.lanes ? laneRuns(all.map((x) => (typeof x === 'string' || !x.clear ? null : x.values.lanes)), line.length) : undefined;
+  if (runs) value.runs = runs;
   return value.lanes || value.width || value.oneWay ? { ...out, value } : out;
 }
 
@@ -294,7 +332,7 @@ function smooth(found: readonly LineMatch[]): void {
       const from = before.way < after.way || (before.way === after.way && before.uuid < after.uuid) ? before : after;
       const forward = before.forward === after.forward ? before.forward : null;
       for (const { m, forward: along } of r.of) {
-        const value = { ...from, forward };
+        const { runs: _, ...value } = { ...from, forward };
         filled.push([m, { ...(along ? value : turned(value)), uuid: m.line.uuid, width: m.value?.width ?? null, room: null, share: 0 }]);
       }
     });
@@ -315,7 +353,11 @@ function joinPieces(matches: readonly LineMatch[]): void {
   for (const list of pieces.values()) {
     if (list.length < 2) continue;
     const [best] = list.filter((m) => m.value).sort((a, b) => b.stations * b.value!.share - a.stations * a.value!.share || b.stations - a.stations || a.value!.way - b.value!.way);
-    if (best) for (const m of list) m.value = best.value!;
+    // (their arc lengths begin anew in each piece)
+    if (best) {
+      const { runs: _, ...value } = best.value!;
+      for (const m of list) m.value = value;
+    }
   }
 }
 

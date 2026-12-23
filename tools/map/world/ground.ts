@@ -14,7 +14,9 @@
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { pointInPolygon } from '../../house/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
+import { goreAreas, mergeConnectors } from '../road-connectors.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
+import { laySlipLanes, SLIP_REACH } from '../slip-lanes.ts';
 import { centreStreets } from '../street-shift.ts';
 import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { centredRows, roadRowsInRect } from '../road-rows.ts';
@@ -577,6 +579,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     }
     paintAreas(PAVED_STRUCTURES);
     // the roads as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
+    let gores: [number, number][][] = [];
     const roadsNear = (r: Rect): RoadLine[] => {
       const linesIn = (of: Rect): RoadLine[] =>
         roadRows([...ROAD_COLUMNS, 'uuid'], of).flatMap((row) => {
@@ -585,7 +588,16 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         });
       let lines = linesIn(r);
       // where a carriageway lies depends on the roads it goes on in
-      if (lines.some((l) => l.axisOffset !== 0 || l.leftEdge)) lines = shiftCarriageways(centreStreets(linesIn(pad(r, SHIFT_REACH)))).filter((l) => rectsOverlap(pointsBox(l.points), r));
+      if (lines.some((l) => l.axisOffset !== 0 || l.leftEdge)) {
+        const slips = src.lanes && lines.some((l) => l.markings === 'motorway');
+        const { lines: laid } = laySlipLanes(linesIn(pad(r, SHIFT_REACH + (slips ? SLIP_REACH : 0))));
+        const centred = centreStreets(laid);
+        const shifted = shiftCarriageways(centred);
+        // the ramps beside their gores, and the gores, which are no lines of the data
+        const beside = laid.some((l) => l.gore) ? mergeConnectors(centred, shifted).tapers.filter((t) => t.gore) : [];
+        gores = beside.flatMap((t) => goreAreas(t).map(({ corners }) => corners.map(({ p }) => p)));
+        lines = [...shifted, ...beside.flatMap((t) => t.pieces)].filter((l) => rectsOverlap(pointsBox(l.points), r));
+      }
       return lines.filter((l) => !l.tunnel);
     };
     let drawn: RoadLine[] | undefined;
@@ -627,6 +639,10 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       for (const r of roads.sort((a, b) => (a.cls === b.cls ? 0 : a.cls === 'gravel' ? -1 : 1))) {
         raster.strokeLine(r.points, 3, r.width, r.cls, r.cls === 'gravel' && r.width < PATH_WIDTH ? 'forestPath' : undefined);
         stats.lines++;
+      }
+      for (const ring of gores) {
+        raster.fillPolygon([ring.flat()], 'asphalt');
+        if (withClearance) clearAreas.push({ polygon: [ring] });
       }
       // (only what is seen from close by: in a coarser image the strip would cover the lanes)
       const pixel = (rect.maxE - rect.minE) / size;

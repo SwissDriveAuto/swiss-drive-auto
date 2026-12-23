@@ -35,6 +35,8 @@ export const ROAD_STYLE_CODES = {
   /** Laid over a ribbon where its edge lines and verge stop (road-openings.ts): no markings; its half width is the drawn one plus 1 m. On a motorway carriageway: the second. */
   opening: 9,
   'opening-motorway': 10,
+  /** The area between a motorway and its ramp (slip-lanes.ts): barred. u is the way from its middle, v the way along it in the direction of travel. A viewer from before it draws plain asphalt. */
+  gore: 11,
 } as const;
 
 /**
@@ -48,7 +50,10 @@ export const ROAD_TUNNEL_CODE = 64;
  * Added to the style code, times the number of the lanes (`lanesCode`,
  * road-lanes.ts): the lanes in the direction of the line plus 8 times those
  * against it. Only where they are not the ones that the style has anyway (the
- * roads with more than two lanes of a build with OpenStreetMap data).
+ * roads with more than two lanes of a build with OpenStreetMap data). A
+ * motorway with both numbers has slip lanes: those of an exit are the second
+ * number, those of an entry the first; the first is the larger one or equal at
+ * an exit. The sum is always the number of the lanes.
  */
 export const ROAD_LANES_CODE = 128;
 
