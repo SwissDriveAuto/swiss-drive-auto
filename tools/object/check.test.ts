@@ -360,3 +360,9 @@ test('a value that brings its own "toString" is named, not called', () => {
   assert.ok(rules(checkFiles(folder(fields, edited((j) => (j.extensionsUsed = [trap]))))).has('content'));
   checkFiles(folder(fields, edited((j) => Object.assign(j.materials[0], { name: trap }))));
 });
+
+test('a host gets the check of a folder as its own export, apart from the one for pages', async () => {
+  const folder = await import('your-map-your-rules/tools/object-check-folder');
+  assert.equal(folder.checkPath, checkPath);
+  assert.ok(!('checkPath' in (await import('your-map-your-rules/tools/object-check'))));
+});
