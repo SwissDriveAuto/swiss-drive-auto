@@ -163,6 +163,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Asnjë',
   'settings.option.guardrails.label': 'Barrierat mbrojtëse: urat e mbajnë mjetin në rrugë',
   'settings.option.guardrails.note': 'ngasje e lirë; fikur: mjeti kalon përmes tyre; në gara mbajnë gjithmonë',
+  'settings.option.trains.label': 'Trenat',
+  'settings.option.trains.note': 'ngasje e lirë, në harta me shina hekurudhore: një tren pret në stacionin më të afërt; nise nga njëri skaj i tij',
   'settings.option.realisticRaces.label': 'Gara realiste: makinat e parkuara, llambat e rrugës dhe objekte të tjera të rrugës të dalin përpara',
   'settings.option.realisticRaces.note': 'fikur (arcade): zhduken gjatë garës; të dy llojet mbajnë kohët e tyre më të mira dhe fantazmat e tyre; ndryshimi vlen nga përpjekja tjetër',
   'settings.option.ghostCar.label': 'Makinë fantazmë: riluaj përshkimin më të mirë të një gare',

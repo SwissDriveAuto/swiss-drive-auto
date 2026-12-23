@@ -161,6 +161,8 @@ export const settings = {
   'settings.option.parkedCars.choice.none': 'None',
   'settings.option.guardrails.label': 'Guardrails: bridges keep the vehicle on the road',
   'settings.option.guardrails.note': 'free drives; off: the vehicle drives through them; in races they always hold',
+  'settings.option.trains.label': 'Trains',
+  'settings.option.trains.note': 'free drives, on maps with railway tracks: a train waits at the nearest station; start it at one of its ends',
   'settings.option.realisticRaces.label': 'Realistic races: parked cars, street lamps and other street objects stand in the way',
   'settings.option.realisticRaces.note': 'off (arcade): they are gone while you race; both kinds keep their own best times and ghosts; a change counts from the next run',
   'settings.option.ghostCar.label': 'Ghost car: replay the best run of a race',

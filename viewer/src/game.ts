@@ -47,6 +47,7 @@ import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
+import { TrainRide } from './train-ride.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
@@ -675,6 +676,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let carSpeed = 0;
   /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
   let keyLean = 0;
+  /** The train the player goes with. */
+  let ride: TrainRide | undefined;
+  /** The time of the trains, s: it stands still while the map is open. */
+  let trainTime = 0;
+  /** The player on foot is at the end of a waiting train (the note comes once). */
+  let atTrain = false;
 
   /** The vehicle chosen in the settings. */
   const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
@@ -686,6 +693,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.treeCollisions = p.treeCollisions;
       const mode = races?.obstacleMode ?? 'free';
       worldPkg.setObstacles(obstacleRules(mode, o), mode === 'realistic');
+      // a race is the same for everyone: no trains
+      worldPkg.trains.enabled = o.trains && mode === 'free';
+      if (!worldPkg.trains.enabled) ride = undefined;
     }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -876,6 +886,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const wo = effectiveOptions(settings, urlSettings);
       w.treeCollisions = wo.treeCollisions;
       w.setObstacles(obstacleRules('free', wo));
+      w.trains.enabled = wo.trains;
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
       w.treeSeason = treeSeason(wo);
@@ -1187,6 +1198,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...tw,
       hold(x, y, z, yaw) {
         teleportHold = { x, y, z, yaw };
+        ride = undefined;
         autopilot?.resolve(false);
         autopilot = undefined;
         walker!.position.set(x, y, z);
@@ -1521,6 +1533,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   function teleport(x: number, y: number, z: number, yaw?: number): void {
     if (!walker) return;
+    ride = undefined;
     if (walker.fly) walker.position.set(x, y, z);
     else walker.teleport(x, y, z);
     if (yaw !== undefined) {
@@ -1604,6 +1617,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
       return;
     }
+    if (trainAction(a)) return;
     if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
     if (a.startsWith('design-')) {
       designer?.action(a as ActionId);
@@ -1762,6 +1776,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   renderer.xr.addEventListener('sessionstart', () => {
     graphics.setXr(true);
     if (driving?.active) leaveCar();
+    ride = undefined;
     xrRecentre = true;
     hud.panel.visible = true;
     helpEl.hidden = true;
@@ -1797,7 +1812,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         ...(dr.collarRoofAt ? { collarRoofAt: dr.collarRoofAt } : {}),
         // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
         // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh
-        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'street' || name === 'tunnels'),
+        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'street' || name === 'tunnels' || name === 'trains'),
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
@@ -1820,6 +1835,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
     if (driving?.active) return leaveCar();
+    ride = undefined;
     autopilot?.resolve(false);
     autopilot = undefined;
     drivingLoad ??= makeDriving().catch((err: unknown) => {
@@ -1921,6 +1937,72 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     driveHud.race = races?.hud();
     driveHud.update(d, now, camera);
     wheelieMeter.update(bike ? d.bike : undefined);
+  }
+
+  // ---------------------------------------------------------------- trains
+
+  /** What a key does at the end of a waiting train, and with a train; true when it was for the train. */
+  function trainAction(a: Action): boolean {
+    const trains = worldPkg?.trains;
+    if (!trains || !walker || driving?.active || renderer.xr.isPresenting) return false;
+    if (!ride) {
+      const cab = a === 'drive' && !walker.fly && !races?.racing ? trains.cabAt(walker.position) : undefined;
+      if (!cab) return false;
+      if (!trains.start(cab.train, cab.dir)) hud.setNote(t('game.train.lineEnds'));
+      else {
+        autopilot?.resolve(false);
+        autopilot = undefined;
+        ride = new TrainRide(cab.train, (x, z) => worldPkg?.terrainHeightAt(x, z));
+        desktop.yaw = desktop.pitch = 0;
+        hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
+      }
+      return true;
+    }
+    if (a === 'jump') {
+      const { train } = ride;
+      if (train.moving) {
+        trains.stop(train);
+        hud.setNote(t('game.train.stops'));
+      } else hud.setNote(trains.start(train, train.dir) ? t('game.train.goesOn') : t('game.train.lineEnds'));
+      return true;
+    }
+    if (a === 'drive') {
+      const door = ride.door();
+      if (!door) hud.setNote(t('game.train.noExit'));
+      else {
+        teleport(door.x, door.y + 0.1, door.z, door.yaw);
+        atTrain = true;
+      }
+      return true;
+    }
+    // the feet and the levels of the house wait until one is off the train
+    return a === 'fly' || a === 'crouch' || a === 'stairs' || a.startsWith('level-') || a.startsWith('design');
+  }
+
+  /** The trains of a frame, before the camera that may follow one. */
+  function updateTrains(dt: number): void {
+    const trains = worldPkg?.trains;
+    if (!trains || !walker) return;
+    trainTime += dt;
+    trains.update(trainTime, camera.getWorldPosition(camPos), driving?.active ? driving.vehicle.position : walker.position);
+    if (ride || driving?.active || walker.fly || races?.racing) return;
+    const at = !!trains.cabAt(walker.position);
+    if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
+    atTrain = at;
+  }
+
+  /** A frame with a train: the camera follows it, and the world loads around it. */
+  function updateRide(r: TrainRide, dt: number): void {
+    const pad = gamepad.intent;
+    desktop.yaw -= desktop.value('turn') * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
+    desktop.pitch = Math.max(-1.1, Math.min(0.2, desktop.pitch + desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt));
+    const pose = r.camera(dt, desktop.yaw, desktop.pitch);
+    walker!.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
+    walker!.velocityY = 0;
+    rig.position.copy(walker!.position);
+    rig.rotation.y = pose.yaw;
+    camera.position.y = EYE_HEIGHT;
+    camera.rotation.set(pose.pitch, 0, 0);
   }
 
   // ---------------------------------------------------------------- per frame
@@ -2357,13 +2439,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.position.y = EYE_HEIGHT;
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
+      updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (driving?.active) updateDriving(dt, time / 1000, dataHold);
+      else if (ride) updateRide(ride, dt);
       else updateDesktop(dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {
         // a far-reaching view needs a larger near plane while flying, to keep depth precision
-        const near = walker.fly ? 0.5 : driving?.active ? 0.2 : 0.1;
+        const near = walker.fly || ride ? 0.5 : driving?.active ? 0.2 : 0.1;
         if (camera.near !== near) {
           camera.near = near;
           camera.updateProjectionMatrix();
@@ -2643,6 +2727,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         driving?.vehicle.place(x, z, yaw);
       },
       toggleDriving,
+      /** The trains of a world package: `vt.trains.test(5, vt.walker.position)` puts five moving trains on the tracks near the player, `test(0, …)` takes them away. */
+      get trains() {
+        return worldPkg?.trains;
+      },
+      /** The train the player goes with (tests). */
+      get ride() {
+        return ride;
+      },
       /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
       teleportTo,
       startRace,

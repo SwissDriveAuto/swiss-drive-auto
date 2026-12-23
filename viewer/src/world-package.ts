@@ -106,6 +106,7 @@ import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
 import { RailTracks } from './rail-tracks.ts';
+import { Trains } from './trains.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
@@ -531,6 +532,8 @@ export class WorldStreamer implements Scenery {
   /** The railway tracks, in packages that have them, once their files are read. */
   rails: RailNet | undefined;
   private tracks: RailTracks | undefined;
+  /** The trains on them (`Trains.enabled` switches them off). */
+  readonly trains: Trains;
   private readonly railFiles = new Map<string, RailsFile | undefined>();
   /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
   private readonly tunnelFiles = new Map<string, TunnelsFile | undefined>();
@@ -690,6 +693,8 @@ export class WorldStreamer implements Scenery {
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
+    this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
+    opts.world.add({ name: 'trains', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.trains });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
     opts.world.add({
@@ -767,10 +772,11 @@ export class WorldStreamer implements Scenery {
           this.opts.graphics.snowOn(m);
           this.opts.graphics.fadeAtEdge(m);
         }, this.opts.renderer.capabilities.getMaxAnisotropy());
-        this.root.add(this.tracks.root);
+        this.root.add(this.tracks.root, this.trains.root);
       }
       this.rails = new RailNet([...this.railFiles.values()].filter((f): f is RailsFile => !!f));
       this.tracks.setNet(this.rails);
+      this.trains.setNet(this.rails);
     });
   }
 
@@ -2142,6 +2148,7 @@ export class WorldStreamer implements Scenery {
     this.grass.dispose();
     this.tunnels?.dispose();
     this.tracks?.dispose();
+    this.trains.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();
