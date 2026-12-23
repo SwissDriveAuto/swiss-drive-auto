@@ -347,6 +347,16 @@ describe('road network', () => {
       for (let s = 1; s < l.length; s += 2) assert.ok(Math.abs(profileAt(l.profile, s).h - hill(pointAt(l, s)[0], N + 50)) < 0.03);
   });
 
+  it('keeps the level part of a junction as long as with the class widths where a road was measured wider', () => {
+    // a main road on a dome, so its profile leaves the junction's plane; the side road is drawn 4 m wider than its class
+    const dome = (e: number, n: number) => 500 - 0.004 * (e - E - 100) ** 2 - 0.05 * (n - N - 50);
+    const at = (side: Partial<RoadLine>) => net([road([[0, 50], [100, 50]]), road([[100, 50], [200, 50]]), road([[100, 50], [100, 120]], side)], dome);
+    const [plain, wide] = [at({ width: 7 }), at({ width: 11, classWidth: 7 })];
+    const main = (n: RoadNetwork) => n.lines.find((l) => pointAt(l, 0)[0] === E)!;
+    assert.ok(main(wide).trim[1] > main(plain).trim[1] + 1.9, 'the patch is as large as the road is wide');
+    for (let s = 50; s <= 100; s++) assert.ok(Math.abs(profileAt(main(wide).profile, s).h - profileAt(main(plain).profile, s).h) < 0.021, `the same heights along the main road at ${s} m`);
+  });
+
   it('fits the terrain to a road that runs out of the network area', () => {
     const n = net([road([[50, 50], [500, 50]])]);
     assert.equal(n.lines[0]!.nodes[1], -1);

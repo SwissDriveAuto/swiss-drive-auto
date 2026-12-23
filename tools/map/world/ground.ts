@@ -14,8 +14,9 @@
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
-import { classifyRoad, type RoadAttributes, type RoadLine } from '../roads.ts';
+import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
+import type { RoadWidth } from '../../survey/format.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
@@ -226,6 +227,8 @@ export interface GroundSources {
   gpkg?: string;
   /** Plan rectangles of the buildings near the tile. */
   buildings: readonly PlanRect[];
+  /** The widths measured in the cadastral survey (tools/survey), by the `uuid` of the lines. */
+  widths?: ReadonlyMap<string, RoadWidth>;
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -432,8 +435,8 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       const qc = withClearance ? { minE: rect.minE - 40, minN: rect.minN - 40, maxE: rect.maxE + 40, maxN: rect.maxN + 40 } : q;
       // as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
       const linesIn = (r: Rect): RoadLine[] =>
-        rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'], r).flatMap((row) => {
-          const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true }) : 'other';
+        rows('tlm_strassen_strasse', [...ROAD_COLUMNS, ...(src.widths ? ['uuid'] : [])], r).flatMap((row) => {
+          const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true, ...(src.widths ? { widths: src.widths } : {}) }) : 'other';
           return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, points }));
         });
       let lines = linesIn(qc);

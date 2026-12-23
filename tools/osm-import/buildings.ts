@@ -480,6 +480,45 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   return { id, walls: [...walls, ...roof.gables, ...on.walls], roofs: [...roof.roofs, ...on.roofs].map((r) => [r]), roofColour: colour, ...look, estimated };
 }
 
+/** The roofs as the Swiss buildings have them from the aerial image, mostly grey and brown: one for each of `TILES`. */
+const SWISS_TILES = ['#827a72', '#736c63', '#93887f', '#827a72', '#85827d', '#8f776a', '#7d685c', '#6e6a66', '#595552', '#aaa49c'];
+/** The share of the buildings without a mapped shape that get a flat roof beside Swiss ones, %: they have it more often than the pitched roofs of `isPitched` leave. */
+const SWISS_FLAT = 15;
+/** Above this plan area, m², the map build (`chooseMaterial`) takes a building without a known material for a hall. */
+const HALL_AREA = 500;
+
+/**
+ * A building beyond the Swiss border, in a strip: where the map says nothing,
+ * it looks like the Swiss buildings beside it. The map build chooses its wall
+ * material and colour as it does for those, its tiles have their colours, and
+ * more roofs are flat. What is mapped stays, and churches keep their own look.
+ */
+export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0, passage?: Passage): ReturnType<typeof buildingModel> {
+  const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
+  const flat = !sacred && !t['roof:shape'] && hash32(`flat:${id}`) % 100 < SWISS_FLAT;
+  const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban, passage);
+  if (!model) return undefined;
+  const tile = TILES.indexOf(model.roofColour ?? '');
+  if (!sacred && !t['roof:colour'] && tile >= 0) model.roofColour = SWISS_TILES[tile]!;
+  // (a roof on posts has no walls to change)
+  const open = passage ? passage.kind === 'roof' : isRoof(t);
+  if (!open && !sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
+    if (t['building:colour']) {
+      // a material that shows the mapped colour; the map build could choose stone, which hides it
+      if (model.facade === 'town') model.facade = 'plaster';
+    } else {
+      delete model.facade;
+      delete model.wallColour;
+      // the map build makes a large low building a hall with band windows; one that is not mapped as a hall stays a house
+      if (!HALLS.has(t.building ?? '') && signedArea(cleanRing(polygon[0]!)) > HALL_AREA) model.facade = 'plaster';
+    }
+  }
+  return model;
+}
+
+/** How a building is made: `buildingModel` or `swissModel`. */
+type Look = typeof buildingModel;
+
 /** What a building was made from, to make it again when the roads are known. */
 export interface Plan {
   id: string;
@@ -490,13 +529,14 @@ export interface Plan {
 
 /**
  * Makes the buildings over a road again, as roofs on posts or with openings.
- * `passage` finds the roads through one (passages.ts). Returns how many of each.
+ * `passage` finds the roads through one (passages.ts), `look` makes one (as in
+ * `buildings`). Returns how many of each.
  */
-export function openBuildings(models: BuildingModel[], plans: readonly Plan[], ground: (e: number, n: number) => number, passage: (t: Tags, polygon: Polygon) => Passage | undefined): Record<Passage['kind'], number> {
+export function openBuildings(models: BuildingModel[], plans: readonly Plan[], ground: (e: number, n: number) => number, passage: (t: Tags, polygon: Polygon) => Passage | undefined, look: Look = buildingModel): Record<Passage['kind'], number> {
   const count = { roof: 0, opening: 0 };
   plans.forEach((p, i) => {
     const through = passage(p.tags, p.polygon);
-    const m = through && buildingModel(p.id, p.tags, p.polygon, ground, p.urban, through);
+    const m = through && look(p.id, p.tags, p.polygon, ground, p.urban, through);
     if (!m) return;
     const { estimated: _, ...model } = m;
     models[i] = model;
@@ -505,8 +545,8 @@ export function openBuildings(models: BuildingModel[], plans: readonly Plan[], g
   return count;
 }
 
-/** Every building of the map; a building drawn in parts by its parts. */
-export function buildings(map: LocalMap, ground: (e: number, n: number) => number): { models: BuildingModel[]; outlines: Polygon[]; plans: Plan[]; estimated: number } {
+/** Every building of the map; a building drawn in parts by its parts. `look`: how one is made (`swissModel` in a strip). */
+export function buildings(map: LocalMap, ground: (e: number, n: number) => number, look: Look = buildingModel): { models: BuildingModel[]; outlines: Polygon[]; plans: Plan[]; estimated: number } {
   const models: BuildingModel[] = [];
   const outlines: Polygon[] = [];
   const plans: Plan[] = [];
@@ -517,7 +557,7 @@ export function buildings(map: LocalMap, ground: (e: number, n: number) => numbe
   for (const a of areas)
     a.polygons.forEach((polygon, i) => {
       const plan: Plan = { id: `osm-${a.id}${i ? `-${i}` : ''}`, tags: a.tags, polygon, urban: urban(...polygon[0]![0]!) };
-      const m = buildingModel(plan.id, plan.tags, polygon, ground, plan.urban);
+      const m = look(plan.id, plan.tags, polygon, ground, plan.urban);
       if (!m) return;
       const { estimated: guess, ...model } = m;
       if (guess) estimated++;

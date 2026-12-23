@@ -19,6 +19,8 @@ export interface ObstacleRule {
 }
 
 const STANDS: ObstacleRule = { share: 1, solid: true };
+/** Drawn, and driven through. */
+const SHOWN: ObstacleRule = { share: 1, solid: false };
 /** What does not stop the vehicle in an arcade race is not drawn either. */
 const GONE: ObstacleRule = { share: 0, solid: false };
 
@@ -26,19 +28,20 @@ const GONE: ObstacleRule = { share: 0, solid: false };
 export const PARKED_CARS_CHOICES = ['many', 'few', 'none'] as const;
 export const PARKED_CARS_SHARE: Readonly<Record<(typeof PARKED_CARS_CHOICES)[number], number>> = { many: 1, few: 0.3, none: 0 };
 
-/** The settings of the free drive that the kinds follow. */
-export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails'>;
+/** The settings of the free drive that the kinds follow, and whether it is night, which counts in every mode but never for what is solid. */
+export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails' | 'night'>;
 
 interface ObstacleKindSpec {
   /** In a free drive (default: it stands). */
   free?: (o: ObstacleOptions) => ObstacleRule;
   /** In an arcade race (default: it is gone). In a realistic race every kind stands. */
-  arcade?: ObstacleRule;
+  arcade?: ObstacleRule | ((o: Pick<ObstacleOptions, 'night'>) => ObstacleRule);
 }
 
 const SPECS = {
   parkedCars: { free: (o) => ({ share: PARKED_CARS_SHARE[PARKED_CARS_CHOICES[o.parkedCars] ?? 'many'], solid: true }) },
-  streetLamps: {},
+  // (by night they light an arcade race too, and the vehicle drives through them)
+  streetLamps: { arcade: (o) => (o.night ? SHOWN : GONE) },
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
 } satisfies Record<string, ObstacleKindSpec>;
@@ -48,8 +51,9 @@ export const OBSTACLES: Readonly<Record<ObstacleKind, ObstacleKindSpec>> = SPECS
 
 export type ObstacleRules = Readonly<Record<ObstacleKind, ObstacleRule>>;
 
-/** Every kind's rule in `mode`; the settings `o` count in a free drive only. */
+/** Every kind's rule in `mode`; the settings `o` count in a free drive only, but for the night. */
 export function obstacleRules(mode: ObstacleMode, o: ObstacleOptions): ObstacleRules {
-  const rule = (s: ObstacleKindSpec): ObstacleRule => (mode === 'realistic' ? STANDS : mode === 'arcade' ? (s.arcade ?? GONE) : (s.free?.(o) ?? STANDS));
+  const arcade = (r: NonNullable<ObstacleKindSpec['arcade']>): ObstacleRule => (typeof r === 'function' ? r(o) : r);
+  const rule = (s: ObstacleKindSpec): ObstacleRule => (mode === 'realistic' ? STANDS : mode === 'arcade' ? arcade(s.arcade ?? GONE) : (s.free?.(o) ?? STANDS));
   return Object.fromEntries(Object.entries(OBSTACLES).map(([kind, spec]) => [kind, rule(spec)])) as Record<ObstacleKind, ObstacleRule>;
 }
