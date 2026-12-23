@@ -60,6 +60,15 @@ describe('low tunnels', () => {
     assert.ok(tunnel!.roof! >= LEAST_ROOM);
   });
 
+  it('does not squeeze a tunnel for a path in front of the portal that no roof can clear', () => {
+    const heightAt = bank(3.2);
+    const roofs = [undefined, DECK + 2.5].map((h) => {
+      const net = buildRoadNetwork([...lines(3.2), ...(h ? [fixtureRoad([[-HALF - 1.5, -40, h], [-HALF - 1.5, 40, h]], { width: 1.2, kind: '1m Weg', carried: true })] : [])], area, { heightAt });
+      return { ...fitRoofs(net, heightAt), roof: tunnelsOf(net)[0]!.roof };
+    });
+    assert.deepEqual(roofs[1], roofs[0]);
+  });
+
   it('keeps the arch of a tunnel that another road network goes on with', () => {
     const heightAt = bank(3.2);
     const net = buildRoadNetwork(lines(3.2), area, { heightAt });
