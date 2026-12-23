@@ -5,7 +5,7 @@ import type { Rect } from '../lib/geometry.ts';
 import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
 import { taperLanes, wideningAt } from './lane-tapers.ts';
 import { lanesCode, lanesThatFit } from './road-lanes.ts';
-import { roadMesh } from './road-mesh.ts';
+import { roadCentrelines, roadMesh } from './road-mesh.ts';
 import { buildRoadNetwork, stationAt, type NetLine } from './road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from './roads.ts';
 import { layTunnelLanes, TWO_LANES } from './tunnel-lanes.ts';
@@ -175,5 +175,18 @@ describe('where the lanes change', () => {
       return [...new Set(mesh.uvs2.filter((_, i) => i % 2 === 1))].map((c) => Math.floor(c / ROAD_LANES_CODE));
     };
     assert.deepEqual([codes(2).every((c) => c === 0), codes(3).includes(3)], [true, true]);
+  });
+
+  it('the road lines say how many lanes are painted, and where the width and the road come from', () => {
+    const said = (l: Omit<RoadLine, 'points'>) => {
+      const { file } = roadCentrelines(build([line(l, -300, 300)]), area, { e0: E, n0: N });
+      const { lanes, widthSource, source, width } = file.lines[0]!;
+      return { file: file.source, lanes, widthSource, source, width };
+    };
+    const plain = { file: 'swisstopo', lanes: undefined, widthSource: undefined, source: undefined };
+    assert.deepEqual(said(classed({})), { ...plain, width: 7 });
+    assert.deepEqual(said(classed(MOTORWAY, one(3))), { ...plain, lanes: [3, 0], widthSource: 'osm', width: 14.5 });
+    assert.deepEqual(said(classed({}, { lanes: 2 }, 7.4)), { ...plain, lanes: [1, 1], widthSource: 'survey', width: 7.4 });
+    assert.deepEqual(said({ ...classed({}), osm: true }), { ...plain, source: 'osm', width: 7 });
   });
 });

@@ -336,10 +336,12 @@ export class MapScreen {
    * Shows a box (world coordinates) whole, with a margin, zoomed in to at most `minMpp` (a single point: centred at that
    * zoom) and out within the map's limits. `cover`: where a panel on the left of the map ends (viewport x, CSS pixels,
    * as `getBoundingClientRect().right`): the box is fitted into the rest, beside the map's own side panel on the right.
+   * `below`: where that panel ends at the bottom (viewport y): on a screen too narrow for a place beside it, the box
+   * goes under it.
    */
-  fit(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number } = {}): void {
+  fit(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number; below?: number } = {}): void {
     const v = this.view;
-    const origin = this.canvas.getBoundingClientRect().left;
+    const { left: origin, top: over } = this.canvas.getBoundingClientRect();
     const side = this.root.querySelector<HTMLElement>('.map-side');
     const right = side?.offsetWidth ? Math.max(0, v.width - (side.getBoundingClientRect().left - origin)) : 0;
     const left = opts.cover !== undefined ? Math.max(0, opts.cover - origin) : 0;
@@ -347,13 +349,15 @@ export class MapScreen {
     const free = v.width - left - right > 160 ? { left, right } : { left: 0, right: 0 };
     const margin = 40;
     const w = Math.max(80, v.width - free.left - free.right - 2 * margin);
-    const h = Math.max(80, v.height - 2 * margin);
+    const under = opts.below !== undefined && !free.left ? opts.below - over : 0;
+    const top = v.height - under > 160 ? Math.max(0, under) : 0;
+    const h = Math.max(80, v.height - top - 2 * margin);
     const max = this.maxMpp();
     const mpp = Math.min(max, Math.max(MIN_MPP, opts.minMpp ?? 4, (box.maxX - box.minX) / w, (box.maxZ - box.minZ) / h));
     v.mpp = mpp;
     // the box's centre in the middle of the free part
     v.cx = (box.minX + box.maxX) / 2 - ((free.left - free.right) / 2) * mpp;
-    v.cz = (box.minZ + box.maxZ) / 2;
+    v.cz = (box.minZ + box.maxZ) / 2 - (top / 2) * mpp;
     this.clampView();
     this.dirty = true;
   }
