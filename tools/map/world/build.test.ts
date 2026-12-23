@@ -290,6 +290,27 @@ describe('world build', () => {
     assert.equal(third.run.built, 1);
     assert.ok((await stat(file)).size > 0);
     assert.deepEqual(third.manifest.terrain.tiles, manifest.terrain.tiles);
+    // the tile built again has the same contents: a race on it is the same
+    assert.deepEqual(Object.keys(manifest.raceBuild![0]!.groups), ['roads', 'tunnels', 'terrain', 'buildings', 'ground']);
+    assert.deepEqual(third.manifest.raceBuild, manifest.raceBuild);
+  });
+
+  it('gives a new build of the same data the same race build, at another time and in worker threads', async () => {
+    const again = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-again'), inProcess: false, now: new Date('2021-05-06T00:00:00Z') });
+    assert.deepEqual(again.run.failed, []);
+    assert.deepEqual(again.manifest.raceBuild, manifest.raceBuild);
+  });
+
+  it('has no race build until every job of a build is done', async () => {
+    const o = { ...opts, out: path.join(fx.dataDir, 'world-stopped'), layers: ['terrain' as const] };
+    const whole = await buildWorld(o);
+    assert.ok(whole.manifest.raceBuild);
+    const t = whole.manifest.terrain.tiles.find((x) => x[0] === 3)!;
+    await rm(path.join(o.out, tileFile(whole.manifest.terrain.files, { level: t[0], x: t[1], y: t[2] })));
+    const stopped = await buildWorld({ ...o, maxMinutes: -1 });
+    assert.ok(stopped.run.left > 0);
+    assert.equal(stopped.manifest.raceBuild, undefined);
+    assert.deepEqual((await buildWorld(o)).manifest.raceBuild, whole.manifest.raceBuild);
   });
 
   it('rebuilds the roads when heights change as far out as their network reads them', async () => {

@@ -6,6 +6,7 @@
  * way, for a host that has its rows at hand.
  */
 import { classKey, classResults, formatRaceTime, sameClass, type RaceClass, type ResultDoc } from './race-model.ts';
+import type { RunBuild } from './race-build.ts';
 import type { Player } from './players.ts';
 import { RACE_CLASSES, classMarker, type RaceRow } from './race-rows.ts';
 import { activeLocale, t } from './locale.ts';
@@ -139,6 +140,8 @@ export interface BoardEntry {
   rank: number;
   /** The player's own row. */
   me?: boolean;
+  /** The build of the map the time was driven on (`raceFinished` gives it): the dialog marks a time of another build than the map's now. It does not change the rank. */
+  build?: RunBuild;
 }
 
 /** What the dialog asks a source for: one page of a category, or of all of them (`class` undefined). */
@@ -236,7 +239,7 @@ export function localLeaderboard(results: Readonly<ResultDoc> | undefined, playe
       plays += runs;
       const at = r.recent[0]?.at ?? r.best?.at;
       if (at && (!last || Date.parse(at) > Date.parse(last))) last = at;
-      if (r.best) rows.push({ player: player.name, class: { ...c }, time: r.best.time, runs, ...(player.id === me ? { me: true } : {}) });
+      if (r.best) rows.push({ player: player.name, class: { ...c }, time: r.best.time, runs, ...(r.best.build ? { build: r.best.build } : {}), ...(player.id === me ? { me: true } : {}) });
     }
     categories.push({ class: { ...c }, plays, ...(last ? { last } : {}) });
   }

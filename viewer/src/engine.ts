@@ -69,6 +69,8 @@ export { DEFAULT_OPTIONS, RACE_TOP_SPEED_KMH, urlOptions } from './settings.ts';
 export type { Options, Settings } from './settings.ts';
 
 export { RACE_RULES_VERSION, FIRST_PLAYER, playerResults } from './race-model.ts';
+export { compareBuilds, mapBuild, RACE_GROUPS } from './race-build.ts';
+export type { RaceBuild, RaceGroup, RunBuild } from './race-build.ts';
 export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, LAYOUT_TURN_TOLERANCE } from './race-course.ts';
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
 export type { RaceDoc, PackageStamp, RaceClass, ResultDoc, PlayerResults } from './race-model.ts';

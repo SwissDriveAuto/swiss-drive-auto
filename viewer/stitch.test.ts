@@ -164,6 +164,15 @@ test('mergeGraphs joins nodes at the same point and keeps a shared edge once', (
   assert.deepEqual(g.names, ['Main']);
 });
 
+test('the race build of a stitched world has the entry of every block that has one', () => {
+  const entry = (id: string, roads: string) => ({ id, area: { minE: 0, minN: 0, maxE: 1, maxN: 1 }, groups: { roads } });
+  const of = (n: number, roads?: string) => ({ id: `2592-${n / 1000}`, dir: '/nonexistent', manifest: { ...blockManifest(2592000, n), ...(roads ? { raceBuild: [entry(`2592-${n / 1000}`, roads)] } : {}) } });
+  assert.deepEqual(new StitchedWorld([of(1184000, 'aaaa0001'), of(1200000, 'bbbb0001')], '2592-1200').manifest.raceBuild, [entry('2592-1184', 'aaaa0001'), entry('2592-1200', 'bbbb0001')]);
+  // the start block has one, the other not: only the start block's, once
+  assert.deepEqual(new StitchedWorld([of(1184000), of(1200000, 'bbbb0001')], '2592-1200').manifest.raceBuild, [entry('2592-1200', 'bbbb0001')]);
+  assert.equal('raceBuild' in new StitchedWorld([of(1184000), of(1200000)], '2592-1200').manifest, false);
+});
+
 test('the credits and the survey record of a stitched world are those of every block', () => {
   const block = (n: number, more: Partial<WorldManifest>) => ({ id: `2592-${n / 1000}`, dir: '/nonexistent', manifest: { ...blockManifest(2592000, n), ...more } });
   const notice = 'Heights © Someone; all rights reserved';

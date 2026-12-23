@@ -7,10 +7,11 @@
  *   npm run blocks -- survey-cut <selection> [--yes]  the survey cut into one file per block (../survey/cut.ts)
  *   npm run blocks -- build    <selection> [--yes]    the blocks into <map dir>/<block id>
  *   npm run blocks -- overview                        the overview map for the block picker (overview.ts)
+ *   npm run blocks -- race-build [--blocks <ids>] [--yes]   the race build of built blocks, without building (../map/world/race-build.ts)
  *   npm run blocks -- publish --blocks <ids> --to <s3|dir:path> [--yes]   built blocks to object storage (publish.ts)
  */
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -27,7 +28,9 @@ import { surveyEntries } from '../survey/source.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
-import { buildBlocks, readBlockState } from './build.ts';
+import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
+import type { WorldManifest } from '../map/world/types.ts';
+import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
 import { buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
@@ -60,6 +63,9 @@ Commands:
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
+  race-build         Write which build of the roads and what else changes a race into the manifests of
+                     blocks built before it existed, from their files; nothing is built. All built
+                     blocks of <map dir>, or --blocks. <map dir> may also be one world package.
   publish            Upload built blocks (--blocks) to object storage, content-addressed, with an
                      index per revision and catalog.json (dry run without --yes; README "Publishing").
 
@@ -115,6 +121,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
   if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), log);
+  if (command === 'race-build') return raceBuild(values.blocks, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), values.yes, log);
   if (!['list', 'download', 'survey-cut', 'build'].includes(command)) {
     log(`unknown command ${command}\n\n${USAGE}`);
     return 2;
@@ -296,6 +303,34 @@ async function publish(values: { blocks?: string; to?: string; layers?: string; 
   printPublish(res, log);
   log(`${dryRun ? 'Dry run, nothing uploaded: run again with --yes.' : `done in ${((performance.now() - t0) / 1000).toFixed(1)} s`}`);
   return 0;
+}
+
+/** `race-build`: the race build of packages whose manifest has none, or that were changed by an older version of the build. */
+async function raceBuild(ids: string | undefined, mapDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
+  const wanted = (ids ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const dirs = existsSync(path.join(mapDir, 'manifest.json')) ? [mapDir] : (wanted.length ? wanted : existsSync(mapDir) ? (await readdir(mapDir)).sort() : []).map((id) => path.join(mapDir, id)).filter((d) => wanted.length || existsSync(path.join(d, BLOCK_FILE)));
+  if (!dirs.length) {
+    log(`no built blocks in ${mapDir}`);
+    return 1;
+  }
+  let failed = 0;
+  for (const dir of dirs) {
+    const name = path.basename(dir);
+    try {
+      if (!yes) {
+        const m = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as WorldManifest;
+        log(`${name}  ${m.raceBuild ? 'has a race build' : 'no race build'}`);
+        continue;
+      }
+      const { manifest, changed } = await withPackage(dir, () => writeRaceBuild(dir));
+      log(`${name}  ${Object.entries(manifest.raceBuild![0]!.groups).map(([g, id]) => `${g} ${id}`).join(', ')}${changed ? '' : ' (as before)'}`);
+    } catch (err) {
+      failed++;
+      log(`${name}  failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (!yes) log('Nothing written: run again with --yes.');
+  return failed ? 1 : 0;
 }
 
 const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
