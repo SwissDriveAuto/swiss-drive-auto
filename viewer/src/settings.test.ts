@@ -95,6 +95,14 @@ describe('settings storage', () => {
     assert.equal(fromStored(toStored(s)).settings.options.snowing, true);
   });
 
+  it('keeps the night off by default and stores it when it is on', () => {
+    assert.equal(DEFAULT_OPTIONS.night, false);
+    const s = defaultSettings();
+    s.options.night = true;
+    assert.deepEqual(toStored(s).options, { night: true });
+    assert.equal(fromStored(toStored(s)).settings.options.night, true);
+  });
+
   it('shows bare trees with the Xmas Edition unless a season is chosen, also with settings stored before', () => {
     const season = (options: object) => treeSeason(fromStored({ version: 1, options }).settings.options);
     assert.equal(DEFAULT_OPTIONS.treeSeason, 0);

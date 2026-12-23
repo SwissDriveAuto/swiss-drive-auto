@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fromArrayBuffer } from 'geotiff';
@@ -12,7 +13,8 @@ import { blocksOfCells, LN02_OFFSET, lv95Area, parseCells, squareArea } from './
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import { readRoads } from '../map/roads.ts';
+import { shiftCarriageways } from '../map/road-shift.ts';
+import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
@@ -258,6 +260,78 @@ test('a motorway exit stays joined to its carriageway after the carriageway is m
   for (const [e, n] of at2) assert.ok(Math.hypot(e - at2[0]![0], n - at2[0]![1]) < 0.01 && n - FRAME.n0 > 4.9, `${e - FRAME.e0} ${n - FRAME.n0}`);
   // the exit's other end stays where it is
   assert.ok(ends.some(([e, n]) => Math.hypot(e - FRAME.e0 - 150, n - FRAME.n0 + 100) < 0.01));
+});
+
+test('the build draws an imported motorway where OpenStreetMap has it, up to the slip road or the expressway it becomes', () => {
+  // a carriageway in a slight curve, in two ways, that becomes a slip road in the east and starts from a trunk road in the west
+  const nodes: Record<number, [number, number]> = { 1: [-700, 40], 2: [-400, 10], 3: [0, 0], 4: [400, 10], 5: [600, -10], 6: [200, 2] };
+  const osm = extract(nodes, [
+    { id: 1, refs: [1, 2], tags: { highway: 'trunk', oneway: 'yes' } },
+    { id: 2, refs: [2, 3, 6], tags: { highway: 'motorway' } },
+    { id: 3, refs: [6, 4], tags: { highway: 'motorway' } },
+    { id: 4, refs: [4, 5], tags: { highway: 'motorway_link' } },
+  ]);
+  const map = new LocalMap(osm, tmercConverter(FRAME));
+  const { tables } = roadTables(map, () => 100, () => undefined);
+  const lines = tables.tlm_strassen_strasse!.map((r) => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as RoadLine), points: r.line! }));
+  const drawn = shiftCarriageways(lines);
+  // each way's own points lie on the drawn line, and in between it stays on the way
+  const at = (id: number): readonly [number, number] => map.at(id)!;
+  for (const [i, refs] of [[0, [1, 2]], [1, [2, 3, 6]], [2, [6, 4]], [3, [4, 5]]] as const) {
+    const p = drawn[i]!.points;
+    for (let k = 0; k < p.length; k += 3) {
+      const off = Math.min(...refs.slice(1).map((r, j) => {
+        const [a, b] = [at(refs[j]!), at(r)];
+        const [de, dn] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((p[k]! - a[0]) * de + (p[k + 1]! - a[1]) * dn) / (de * de + dn * dn)));
+        return Math.hypot(p[k]! - a[0] - t * de, p[k + 1]! - a[1] - t * dn);
+      }));
+      assert.ok(off < 0.05, `line ${i} is ${off} m beside its way`);
+    }
+    const [a, b] = [at(refs[0]!), at(refs[refs.length - 1]!)];
+    assert.ok(Math.hypot(p[0]! - a[0], p[1]! - a[1]) < 0.02 && Math.hypot(p[p.length - 3]! - b[0], p[p.length - 2]! - b[1]) < 0.02, `line ${i} ends at its nodes`);
+  }
+  // in the tables the motorway lies on its inner edge, but where the other roads are it does not move
+  assert.ok(Math.abs(lines[1]!.points[0]! - at(2)[0]) < 0.01 && Math.abs(lines[2]!.points[1]! - at(6)[1] - 5) < 0.1);
+});
+
+test('the build draws an imported motorway where OpenStreetMap has it at forks, bends and roundabouts', () => {
+  const ways = {
+    fork: { nodes: { 1: [0, 0], 2: [300, 90], 3: [300, -90], 4: [420, -140] }, refs: [[[1, 2], 'motorway'], [[1, 3], 'motorway'], [[3, 4], 'motorway_link']] },
+    // a fork behind a carriageway, whose arm soon becomes a slip road
+    exit: { nodes: { 1: [-400, 0], 2: [0, 0], 3: [400, 10], 4: [80, -12], 5: [200, -50] }, refs: [[[1, 2], 'motorway'], [[2, 3], 'motorway'], [[2, 4], 'motorway'], [[4, 5], 'motorway_link']] },
+    bend: { nodes: { 1: [-300, 0], 2: [0, 0], 3: [200, 80], 4: [330, 60] }, refs: [[[1, 2], 'motorway'], [[2, 3], 'motorway'], [[3, 4], 'motorway_link']] },
+    ring: { nodes: { 1: [-400, 0], 2: [0, 0], 3: [40, 40], 4: [80, 0], 5: [40, -40] }, refs: [[[1, 2], 'motorway'], [[2, 5, 4, 3, 2], 'motorway', 'circular']] },
+  } as Record<string, { nodes: Record<number, [number, number]>; refs: [number[], string, string?][] }>;
+  for (const [name, { nodes, refs }] of Object.entries(ways)) {
+    const map = new LocalMap(extract(nodes, refs.map(([r, highway, junction], i) => ({ id: i + 1, refs: r, tags: { highway, ...(junction ? { junction } : {}) } }))), tmercConverter(FRAME));
+    const { tables } = roadTables(map, () => 100, () => undefined);
+    const drawn = shiftCarriageways(tables.tlm_strassen_strasse!.map((r) => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as RoadLine), points: r.line! })));
+    // every node of the ways is on the lines that hold it
+    const ends = drawn.flatMap(({ points: p }) => [[p[0]!, p[1]!], [p[p.length - 3]!, p[p.length - 2]!]] as const);
+    for (const [e, n] of ends) {
+      const off = Math.min(...Object.keys(nodes).map((id) => Math.hypot(e - map.at(Number(id))![0], n - map.at(Number(id))![1])));
+      assert.ok(off < 0.02, `${name}: an end ${off} m from its node`);
+    }
+  }
+});
+
+test('the build knows an import with the motorway lines of an earlier version', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'vt-osm-'));
+  try {
+    const row = (objektart: string): Row => ({ values: { objektart, richtungsgetrennt: 'Wahr' }, line: [5_500_000, 5_200_000, 1, 5_500_100, 5_200_000, 1] });
+    for (const [name, objektart, old] of [['motorway', 'Autobahn', true], ['street', '6m Strasse', false]] as const) {
+      const file = path.join(dir, `${name}.gpkg`);
+      writeGeoPackage(file, { tlm_strassen_strasse: [row(objektart)] });
+      assert.equal(hasOldImportLines(file), false, 'a new import');
+      const db = new DatabaseSync(file);
+      db.exec('PRAGMA user_version = 0');
+      db.close();
+      assert.equal(hasOldImportLines(file), old, `${name} of before`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {
@@ -653,7 +727,7 @@ test('the source files keep the cuts in their manifest, and a zip of the same co
     const kept = { dataset: 'openstreetmap', collection: EXTRACT_COLLECTION, item: 'osm_2592-1200', itemDate: '', asset: 'c', size: 1, path: 'c', href: '' };
     const pkg = new SourcePackage(dir);
     await pkg.add('a', 'a', 'a.bin', Uint8Array.of(1), '2020-01-01');
-    await pkg.finish({ source: 'osm-import' }, [kept]);
+    await pkg.finish({ source: 'osm-import' }, () => [kept]);
     assert.deepEqual((await readManifest(dir))!.entries.map((e) => e.item), ['osm_2592-1200', 'a']);
     // the date and time in the zip's header: 1 January 1980, 0:00, whenever it is written
     assert.equal(Buffer.from(zipOne('a', Uint8Array.of(1, 2))).readUInt32LE(10), 0x00210000);

@@ -8,8 +8,7 @@ import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { Rect } from '../../lib/geometry.ts';
-import { rectsOverlap } from '../../lib/geometry.ts';
+import { pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
@@ -19,6 +18,7 @@ import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type Wor
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
+import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
@@ -32,7 +32,7 @@ import { isFormat } from '../../lib/format-id.ts';
 import { OPEN_DATA_COLLECTION } from '../../lib/source-terms.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 12, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 5, address: 2, dhm25: 1, 'roads-national': 13, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -132,8 +132,6 @@ export function defaultJobs(): number {
 }
 
 const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;
-
-const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
 
 /** The fingerprints of the raster tiles overlapping `rect`, as one string. */
 function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
@@ -549,8 +547,12 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       });
   }
 
+  const preview = previewJobs(jobs, state, out);
+  const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
+  // (the names the import gives its files; swisstopo's have their own user_version)
+  if (tlm && drawsRoads && path.basename(tlm.file).startsWith('osm_') && hasOldImportLines(await extractFirstEntry(tlm.file, log)))
+    throw new Error(`${path.basename(tlm.file)} was imported from OpenStreetMap by an earlier version: its motorways would lie up to 5 m beside their place. Import the area again (npm run osm:import, see tools/osm-import/README.md), then build.`);
   if (opts.dryRun) {
-    const preview = previewJobs(jobs, state, out);
     const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
     return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
   }

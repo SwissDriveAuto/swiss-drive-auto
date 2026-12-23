@@ -1,5 +1,6 @@
 import { BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
 import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
+import type { SurveyRecord } from '../map/world/types.ts';
 
 /**
  * The terms of use of the map's source data: the credit each source asks for,
@@ -7,7 +8,7 @@ import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/pr
  * that hold it. The import writes the credits (tools/osm-import), the
  * publisher checks them and names the terms (tools/blocks/publish.ts).
  *
- * The pages were read on 2026-12-23. Not legal advice (LICENSE-DATA.md).
+ * The pages were read on 2026-12-23, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
  */
 
 export interface SourceTerms {
@@ -96,9 +97,60 @@ const OPEN_DATASETS: Readonly<Record<string, readonly SourceTerms[]>> = {
   'OpenStreetMap addresses': [OPENSTREETMAP],
 };
 
+/** The cadastral survey of the cantons (tools/survey): the canton's code follows, as `ch.geodienste.av.TI`. */
+export const SURVEY_COLLECTION = 'ch.geodienste.av';
+
+const survey = (name: string, terms: readonly string[], credit: (date: string) => string): SourceTerms => ({
+  name: `cadastral survey ${name}`,
+  credit: credit('<date of the extract>'),
+  credited: (a, dates) => dates.length > 0 && dates.every((d) => a.includes(credit(d))),
+  terms,
+});
+
+/** How the credit of a canton is written, with the full date of the extract. */
+const SURVEY_CREDITS: Readonly<Record<string, (date: string) => string>> = {
+  // general conditions, 5.3.1: this form at least, with the date; 5.3.2: say that the data was changed
+  GE: (date) => `Source : Portail des données SITG (État de Genève), extrait en date du ${date}, données modifiées`,
+  // the page and the general conditions, 3: at least the text up to "Canton Ticino"
+  TI: (date) => `Fonte: Amministrazione cantonale - Canton Ticino (misurazione ufficiale, ${date}, dati modificati)`,
+  // a credit is recommended, without a form
+  ZH: (date) => `Amtliche Vermessung, Kanton Zürich (${date}, bearbeitet)`,
+};
+
+/**
+ * The cantons whose terms were read and allow a published map with a credit. Others stop the publish. Not SG: its
+ * terms (18, read on 2026-12-23) allow the display in one's own free applications, but the data may be passed on only
+ * with the canton's permission, and a published block passes it on.
+ */
+const SURVEY_TERMS: Readonly<Record<string, SourceTerms>> = {
+  GE: survey('GE', ['https://sitg.ge.ch/ressources/conditions-utilisation-donnees'], SURVEY_CREDITS.GE!),
+  TI: survey('TI', ['https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/'], SURVEY_CREDITS.TI!),
+  ZH: survey('ZH', ['https://geo.zh.ch/terms-of-use'], SURVEY_CREDITS.ZH!),
+};
+
+/** The cadastral survey in a package as datasets, one per canton with the days of its extracts: as `sources`, but not in them, so that a new extract does not mark races as made on other data. */
+export function surveyDatasets(record: SurveyRecord | undefined): { dataset: string; collection: string; dates: string[] }[] {
+  const days = new Map<string, Set<string>>();
+  for (const { canton, date } of Object.values(record ?? {}).flat()) days.set(canton, (days.get(canton) ?? new Set()).add(date));
+  return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([canton, dates]) => ({ dataset: `Cadastral survey ${canton}`, collection: `${SURVEY_COLLECTION}.${canton}`, dates: [...dates].sort() }));
+}
+
+/** An attribution with the credit of every canton whose survey is in the package, also of one that may not be published. */
+export function withSurveyCredits(attribution: string, record: SurveyRecord | undefined): string {
+  const credits = surveyDatasets(record).flatMap(({ collection, dates }) => {
+    const canton = collection.slice(SURVEY_COLLECTION.length + 1);
+    return dates.map(SURVEY_CREDITS[canton] ?? ((date) => `Amtliche Vermessung, Kanton ${canton} (${date})`));
+  });
+  return [attribution, ...credits.filter((c) => !attribution.includes(c))].join('; ');
+}
+
 /** The sources a dataset of a package is made of; undefined when its terms are not known. */
 export function termsOf(d: { dataset: string; collection: string }): readonly SourceTerms[] | undefined {
   if (SWISSTOPO_COLLECTIONS.includes(d.collection)) return [SWISSTOPO];
+  if (d.collection.startsWith(`${SURVEY_COLLECTION}.`)) {
+    const canton = d.collection.slice(SURVEY_COLLECTION.length + 1);
+    return Object.hasOwn(SURVEY_TERMS, canton) ? [SURVEY_TERMS[canton]!] : undefined;
+  }
   return d.collection === OPEN_DATA_COLLECTION && Object.hasOwn(OPEN_DATASETS, d.dataset) ? OPEN_DATASETS[d.dataset] : undefined;
 }
 

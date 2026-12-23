@@ -48,6 +48,7 @@ export interface RacesHost {
   scene: Object3D;
   world: CompositeWorld;
   adopt(root: Object3D): void;
+  keepBright(root: Object3D): void;
   /** The road surface or terrain height at (x, z), undefined where not loaded. */
   groundAt(x: number, z: number): number | undefined;
   /** Gets into the car if one is not in it yet; the driving mode, or why there is none. */
@@ -244,7 +245,7 @@ export class Races {
 
   constructor(host: RacesHost) {
     this.host = host;
-    this.scene = new RaceScene({ groundAt: host.groundAt, world: host.world, adopt: host.adopt });
+    this.scene = new RaceScene({ groundAt: host.groundAt, world: host.world, adopt: host.adopt, keepBright: host.keepBright });
     host.scene.add(this.scene.root);
     this.panel = new RacePromptPanel();
     this.panel.onAction = (id) => void this.act(id);

@@ -125,6 +125,8 @@ export const settings = {
   'settings.option.xmasEdition.note': 'snow lies on the land in the game look; the aerial imagery stays without snow, and driving is the same',
   'settings.option.snowing.label': 'Snowing',
   'settings.option.snowing.note': 'a grey sky and falling snow instead of the sun; driving is the same',
+  'settings.option.night.label': 'Night',
+  'settings.option.night.note': 'moonlight and stars instead of the sun, with the headlights on; driving is the same',
   'settings.option.treeSeason.label': 'Season of the trees',
   'settings.option.treeSeason.note': 'the leaves of the broadleaf trees in the game look: automatic shows bare trees with “{xmas}” on, else summer trees; conifers stay green, and driving is the same',
   'settings.option.treeSeason.choice.auto': 'Automatic',

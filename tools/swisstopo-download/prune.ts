@@ -5,14 +5,14 @@
  * them again. `planPrune` only reads; `applyPrune` deletes. See README.md.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { blockRect, CELL_SIZE, GRID_EXTENT, parseBlockId } from '../lib/blocks.ts';
 import { formatBytes, table } from '../lib/format.ts';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readEnvelope } from '../map/citygml.ts';
 import { parseTileName } from '../map/sources.ts';
-import { BACKUP_NAME, MANIFEST_NAME, readManifest, writeManifest, type Manifest, type ManifestEntry } from './manifest.ts';
+import { BACKUP_NAME, changeManifest, MANIFEST_NAME, readManifest, type Manifest, type ManifestEntry } from './manifest.ts';
 
 export const KEEP_FORMAT = 'your-map-swisstopo-keep';
 export const KEEP_VERSION = 1;
@@ -184,8 +184,7 @@ export function pruneBlocker(plan: PrunePlan): string | undefined {
  * Every target must resolve inside the folder: a linked subfolder is refused.
  */
 export async function applyPrune(swisstopoDir: string, plan: PrunePlan, now = new Date()): Promise<{ failed: { path: string; error: string }[] }> {
-  const manifest = await readManifest(swisstopoDir);
-  if (!manifest) throw new Error('manifest vanished');
+  if (!(await readManifest(swisstopoDir))) throw new Error('manifest vanished');
   const root = await realpath(swisstopoDir);
   const targets = new Set(plan.removed.map((e) => e.path));
   const gone = new Set<string>();
@@ -205,8 +204,11 @@ export async function applyPrune(swisstopoDir: string, plan: PrunePlan, now = ne
       failed.push({ path: p, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  await writeFile(path.join(swisstopoDir, BACKUP_NAME), `${JSON.stringify(manifest, null, 2)}\n`);
-  await writeManifest(swisstopoDir, { ...manifest, updated: now.toISOString(), entries: manifest.entries.filter((e) => !gone.has(e.path)) });
+  // read again: a download may have added entries meanwhile, also for a file that is back
+  await changeManifest(swisstopoDir, (current) => {
+    if (!current) throw new Error('manifest vanished');
+    return { ...current, updated: now.toISOString(), entries: current.entries.filter((e) => !gone.has(e.path) || existsSync(path.join(swisstopoDir, e.path))) };
+  });
   return { failed };
 }
 

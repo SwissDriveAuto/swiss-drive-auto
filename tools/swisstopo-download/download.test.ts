@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { downloadFile } from './download.ts';
 import { body, FILES, mockApi, multihash, testZip } from './mock-api.ts';
 import { NATIONAL_HEIGHTS } from './profiles.ts';
-import { verifyZip } from './zip-check.ts';
+import { inflateRange, verifyZip } from './zip-check.ts';
 import type { PlannedFile } from './plan.ts';
 import { sha256FromMultihash } from './stac.ts';
 
@@ -92,4 +92,10 @@ test('verifyZip finds a flipped byte', async () => {
   bad[40]! ^= 0xff;
   await writeFile(path.join(dir, 'bad.zip'), bad);
   await assert.rejects(verifyZip(path.join(dir, 'bad.zip')));
+});
+
+test('a read error of an archive ends the inflated stream with that error, not the process', async () => {
+  await assert.rejects(async () => {
+    for await (const _ of inflateRange(path.join(await tmp(), 'gone.zip'), 0));
+  }, /ENOENT/);
 });

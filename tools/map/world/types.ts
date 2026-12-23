@@ -120,6 +120,12 @@ export interface WorldLayer {
   tiles: WorldLayerTile[];
 }
 
+/**
+ * The cadastral survey in a package: per layer made with it (`roads`: the measured widths, which also shape what is
+ * fitted to the roads; `ground`; `walls`) the cantons and the days of their extracts, YYYY-MM-DD.
+ */
+export type SurveyRecord = Record<string, { canton: string; date: string }[]>;
+
 export interface WorldManifest {
   format: typeof WORLD_FORMAT;
   /** 1: terrain GLBs with embedded images; 2: terrain heights and the imagery layer. */
@@ -163,6 +169,8 @@ export interface WorldManifest {
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];
   sources: SourceDataset[];
+  /** The cadastral survey in the layers; absent in a package without it. Not in `sources`, from which the stamps of races are made. */
+  survey?: SurveyRecord;
   attribution: string;
 }
 
