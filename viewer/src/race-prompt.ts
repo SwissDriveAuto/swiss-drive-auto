@@ -14,7 +14,7 @@ import { formatRaceTime, type RaceKind } from './race-model.ts';
 import { formatDistance } from './route.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { t } from './locale.ts';
-import { iconButton } from './ui-buttons.ts';
+import { iconButton, iconMark } from './ui-buttons.ts';
 
 /** The panel shows within this of a start (horizontally), m. */
 export const PROMPT_REACH = 25;
@@ -45,6 +45,8 @@ export interface PromptInput {
   realistic?: boolean;
   /** Best time in that class (`vehicle`, `trees`, `realistic`), s. */
   best?: number;
+  /** That time was driven on another build of the map. */
+  otherBuild?: boolean;
   /** Length of the race (all laps), m. */
   length?: number;
   /** The driver whose run it would be (players.ts). */
@@ -62,6 +64,8 @@ export interface Prompt {
   title: string;
   /** Kind, laps, length and best time. */
   facts: string;
+  /** The best time was driven on another build of the map: marked. */
+  otherBuild?: boolean;
   /** Why it cannot start as it is, or a remark ('' when none). */
   reason: string;
   action?: { id: PromptActionId; label: string };
@@ -83,7 +87,7 @@ export function startPrompt(i: PromptInput): Prompt {
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
   const best = bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', i.realistic ? t('races.prompt.realistic') : '', best].filter(Boolean).join(' · ');
-  const base = { title: i.name, facts, ...(i.driver ? { driver: { ...i.driver } } : {}) };
+  const base = { title: i.name, facts, ...(i.otherBuild ? { otherBuild: true } : {}), ...(i.driver ? { driver: { ...i.driver } } : {}) };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {
     if (i.editing.problem) return { ...base, state: 'editor', reason: t('races.prompt.editorProblem', { problem: i.editing.problem }) };
@@ -143,7 +147,7 @@ export class RacePromptPanel {
     this.root.className = `state-${p.state}`;
     const title = el('div', { className: 'race-prompt-title' }, el('span', { className: 'race-prompt-flag', textContent: '⚑' }), el('span', { className: 'race-prompt-name', textContent: p.title }));
     if (board) title.append(iconButton('board', t('races.board.openTip'), () => board.open()));
-    const parts: Node[] = [title, el('div', { className: 'race-prompt-facts', textContent: p.facts })];
+    const parts: Node[] = [title, el('div', { className: 'race-prompt-facts' }, p.facts, ...(p.otherBuild ? [' ', iconMark('history', t('races.time.otherBuildTip'))] : []))];
     if (p.driver) parts.push(this.driverChip(p.driver, keys.driver ?? ''));
     if (p.reason) parts.push(el('div', { className: 'race-prompt-reason', textContent: p.reason }));
     if (p.action) {

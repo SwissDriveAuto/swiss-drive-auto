@@ -6,6 +6,7 @@
  * the same columns the same way. The category marker of a class (`classMarker`)
  * is the one every screen uses for "car with trees" and the like.
  */
+import { compareBuilds, type RunBuild } from './race-build.ts';
 import { classResults, RECENT_RUNS, sameClass, type PlayerResults, type RaceClass, type RaceDoc } from './race-model.ts';
 import type { RaceEstimate } from './race-time.ts';
 import { t, type EngineKey } from './locale.ts';
@@ -55,6 +56,10 @@ export interface ClassTimes {
   marker: ClassMarker;
   /** The best time, s. */
   best?: number;
+  /** The best time was driven on another build of the map (`RaceRowInput.build`): it keeps its place, with a mark. */
+  otherBuild?: boolean;
+  /** Then the best time on this build, s, when there is one. */
+  buildBest?: number;
   /** The typical time: the median of the last runs kept (`runs` of them, at most `RECENT_RUNS`), s. */
   typical?: number;
   runs: number;
@@ -87,6 +92,8 @@ export interface RaceRowInput {
   race: { id: string; name: string; kind: RaceDoc['kind']; laps: number; gates: number; ramps: number };
   /** The driver's results of the race (race-model.ts `playerResults`). */
   results?: PlayerResults;
+  /** The build of the map now (race-build.ts `mapBuild`), to mark best times of another one; without it none is marked. */
+  build?: RunBuild;
   estimate?: Pick<RaceEstimate, 'length' | 'seconds'>;
 }
 
@@ -98,13 +105,15 @@ export const TYPICAL_RUNS = RECENT_RUNS;
  * typical time of the class with the most runs (ties: the order of
  * `RACE_CLASSES`) with its best, or the estimate while no class has a run.
  */
-export function raceRow({ race, results, estimate }: RaceRowInput): RaceRow {
+export function raceRow({ race, results, estimate, build }: RaceRowInput): RaceRow {
   const classes = RACE_CLASSES.flatMap((c): ClassTimes[] => {
     const r = classResults(results, c);
     const recent = r?.recent.map((x) => x.time) ?? [];
     if (!r?.best && !recent.length) return [];
     const typical = median(recent);
-    return [{ class: { ...c }, marker: classMarker(c), ...(r?.best ? { best: r.best.time } : {}), ...(typical !== undefined ? { typical } : {}), runs: recent.length }];
+    const other = !!r?.best && compareBuilds(r.best.build, build, c) === 'other';
+    const now = other && r?.buildBest && compareBuilds(r.buildBest.build, build, c) === 'same' ? r.buildBest.time : undefined;
+    return [{ class: { ...c }, marker: classMarker(c), ...(r?.best ? { best: r.best.time } : {}), ...(other ? { otherBuild: true } : {}), ...(now !== undefined ? { buildBest: now } : {}), ...(typical !== undefined ? { typical } : {}), runs: recent.length }];
   });
   const most = classes.reduce<ClassTimes | undefined>((m, c) => (c.typical !== undefined && (!m || c.runs > m.runs) ? c : m), undefined);
   const time: TimeCell | undefined = most

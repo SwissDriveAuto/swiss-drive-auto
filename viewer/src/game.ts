@@ -580,7 +580,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
     const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), tabs });
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), ...(races?.mapBuild ? { build: races.mapBuild } : {}), tabs });
   }
   /** The players of this computer (players.ts), with a user store and the feature on. */
   const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;
@@ -1300,6 +1300,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return address ? townNear(await address.load(x, z, TOWN_REACH), x, z) : '';
       },
       stamp,
+      raceBuilds: () => worldPkg?.manifest.raceBuild,
       scene,
       world,
       adopt: (root) => graphics.adopt(root),
@@ -1367,7 +1368,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: e.realistic || !e.trees };
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, ...(e.build ? { build: e.build } : {}), physics, physicsModified: e.realistic || !e.trees };
         plugins.events.emit('raceFinished', ev);
         // told after the earlier runs are saved: the player may have left or started again meanwhile
         if (r.run?.run.state === 'finished') showFinished(ev);

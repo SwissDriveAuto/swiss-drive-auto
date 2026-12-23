@@ -1187,6 +1187,18 @@ kbd {
   height: 16px;
 }
 
+/* a small icon beside a text (ui-buttons.ts `iconMark`): a time driven on another build of the map */
+.icon-mark {
+  display: inline-block;
+  color: #ffc36b;
+}
+.icon-mark svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin-bottom: -2px;
+}
+
 /* a race's "All times" icon in the start panel and in the box after a finish */
 #race-prompt .race-prompt-title .icon-button,
 #race-finished .race-finished-head .icon-button {

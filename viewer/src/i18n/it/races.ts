@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Tempo stimato: {time} per {length} (fino alla tua prima corsa)',
   'races.time.typicalTip': { one: 'Il tuo tempo tipico ({category}): {time}, dalla tua unica corsa finora (si tengono le ultime {kept} corse)', other: 'Il tuo tempo tipico ({category}): {time}, la mediana delle tue ultime {count} corse (si tengono le ultime {kept})' },
   'races.time.bestTip': 'Il tuo miglior tempo ({category}): {time}',
+  'races.time.otherBuildTip': 'Ottenuto su un’altra versione della mappa: le strade potevano essere diverse',
+  'races.time.buildBestTip': 'Il tuo miglior tempo sulla mappa attuale: {time}',
   'races.dest.start': 'Partenza di {name}',
   'races.dest.teleport': 'la partenza di {name}',
 

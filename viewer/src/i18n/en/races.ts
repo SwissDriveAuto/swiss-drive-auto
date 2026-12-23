@@ -63,6 +63,8 @@ export const races = {
   'races.time.estimateTip': 'Estimated time: {time} for {length} (until your first run)',
   'races.time.typicalTip': { one: 'Your typical time ({category}): {time}, from your only run so far (the last {kept} runs are kept)', other: 'Your typical time ({category}): {time}, the median of your last {count} runs (the last {kept} are kept)' },
   'races.time.bestTip': 'Your best time ({category}): {time}',
+  'races.time.otherBuildTip': 'Driven on another version of the map: the roads may have been different',
+  'races.time.buildBestTip': 'Your best time on the map as it is now: {time}',
   'races.dest.start': 'Start of {name}',
   'races.dest.teleport': 'the start of {name}',
 
