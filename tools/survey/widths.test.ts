@@ -62,9 +62,23 @@ test('a line gets the width of the road area around it, and its class limits hol
   assert.deepEqual(widths([{ id: 'a', kind: '3m Strasse', at: [[0, 0], [200, 0]] }], [box(-20, -1.3, 220, 1.3)]), { a: '3 least' }, 'never narrower than the viewer drives');
 });
 
-test('only the paved classes are measured, no roundabout and no single carriageway', () => {
+test('only the paved classes are measured, no open piece of a roundabout and no single carriageway', () => {
   const area = [box(-20, -4, 220, 4)];
   for (const l of [{ kind: 'Autobahn' }, { kind: 'Autostrasse' }, { kind: 'Einfahrt' }, { kind: 'Platz' }, { kind: '2m Weg' }, { ring: true }, { divided: true }]) assert.deepEqual(widths([{ id: 'a', at: [[0, 0], [200, 0]], ...l }], area), {}, JSON.stringify(l));
+});
+
+test('a roundabout has one width: from its line, the edge of the island, to the outer edge between its roads', () => {
+  const circle = (r: number, from = 0, to = 360): XY[] => Array.from({ length: Math.round((to - from) / 10) + 1 }, (_, i) => [r * Math.cos(((from + i * 10) * Math.PI) / 180), r * Math.sin(((from + i * 10) * Math.PI) / 180)]);
+  const at = (r: number): [number, number][] => circle(r).map(([e, n]) => [E + e, N + n]);
+  const ring: Line[] = [{ id: 'a', ring: true, at: circle(10, 0, 90) }, { id: 'b', ring: true, at: circle(10, 90, 360) }];
+  const arms: Line[] = [{ id: 'x', at: [[10, 0], [150, 0]] }, { id: 'y', at: [[0, 10], [0, 150]] }];
+  const mouths = [box(17.9, -4, 170, 4), box(-4, 17.9, 4, 170)];
+  /** `inner`: the edge of the island in the survey. */
+  const of = (outer: number, inner = 10) => widths([...ring, ...arms], [[at(outer), at(inner)], ...mouths]);
+  assert.deepEqual([of(18).a, of(18).b], ['8 measured', '8 measured']);
+  assert.equal(of(18, 8).a, '8 measured', 'the paved rim of the island is not a part of the ring');
+  assert.equal(of(21).a, '10 most');
+  assert.equal(widths(ring, []).a, undefined, 'no survey');
 });
 
 test('a line beside the middle of its road draws at most half a metre over the edge', () => {

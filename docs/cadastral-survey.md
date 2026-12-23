@@ -215,6 +215,8 @@ The cantons without free data are JU, LU, NE, NW, OW and VD. SG is built but not
 
 ## Road widths
 
+> Roundabouts got a rule of their own later, see the final rule.
+>
 > Built in #146. The final rule is in [tools/map/README.md](../tools/map/README.md#road-widths). It differs from the design below: a line is measured together with the road it goes on in (100 m to both sides), which removed nine of ten jumps of 1 m or more between two lines of one road; roundabouts and the single carriageways of divided roads keep their class width, because their line is not in the middle (that of a carriageway runs along its inner edge); a bridge takes the narrower road at its ends and does not use the bridge objects, because these include the pavements (median 1 m too wide, 4 m for one in ten); no road is narrower than 3 m; the job versions did not go up, because a build without the survey gives the same files.
 
 The width is measured once per swissTLM3D line, in the cut step, over the whole line. So two blocks that share a line get the same width, and no road changes its width at a block edge. The cut uses every canton file on disk that the line touches. When a neighbour canton is downloaded later, the blocks at that border are cut again (the manifest entry of a cut shows which canton files it used).

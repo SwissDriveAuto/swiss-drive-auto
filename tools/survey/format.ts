@@ -22,9 +22,8 @@ export type CoverKind = (typeof COVER_KINDS)[keyof typeof COVER_KINDS];
 
 /**
  * The classes that are measured. Motorways, expressways, ramps, access roads
- * and squares never are, nor are roundabouts and divided carriageways: their
- * line runs beside the middle of the ring, or along the inner edge of the
- * carriageway.
+ * and squares never are, nor are divided carriageways: their line runs along
+ * the inner edge of the carriageway. A roundabout has a rule of its own.
  */
 export const MEASURED_CLASSES: ReadonlySet<string> = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse']);
 

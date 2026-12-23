@@ -208,7 +208,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const width = roadWidth(a);
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
-  // a roundabout on an expressway has its line in the middle of the ring
+  // (the ring of a roundabout is in the middle of its road when it gets here: road-rows.ts)
   const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
