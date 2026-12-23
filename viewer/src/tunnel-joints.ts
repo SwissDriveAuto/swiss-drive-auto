@@ -225,7 +225,7 @@ export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
     if (!l.tunnel) return;
     const stations = stationsOf(l);
     if (stations.length < 2) return;
-    tubes.push({ line, sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof), stations, past: [0, 0], joint: [false, false], cover: () => undefined, box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } });
+    tubes.push({ line, sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof, l.tunnel.walkway), stations, past: [0, 0], joint: [false, false], cover: () => undefined, box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } });
   });
   if (!tubes.length) return tubes;
   const near = (a: { x: number; y: number; z: number }, x: number, y: number, z: number) => Math.hypot(a.x - x, a.z - z) <= JOINT_PLAN && Math.abs(a.y - y) <= JOINT_HEIGHT;
