@@ -55,7 +55,7 @@ import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
 import { shiftCarriageways } from './road-shift.ts';
-import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
+import { classWidthOf, clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
@@ -140,6 +140,8 @@ export interface NetLine {
   kind: string;
   surface: RoadSurface;
   width: number;
+  /** The width of its class, where the drawn one was measured. */
+  classWidth?: number;
   carried: boolean;
   /** In a tunnel: the profile follows the line's own heights, the terrain is not fitted to it. */
   tunnel?: boolean;
@@ -194,6 +196,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     kind: src.kind,
     surface: src.surface,
     width: src.width,
+    ...(src.classWidth !== undefined ? { classWidth: src.classWidth } : {}),
     carried: src.carried,
     ...(src.tunnel ? { tunnel: true } : {}),
     ...(src.name ? { name: src.name } : {}),
@@ -425,7 +428,17 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
 
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();
-  for (const node of net.nodes) if (node.kind === 'junction') junctions.set(node, junctionGeometry(net, node));
+  /** Per arm of a junction: how far it follows the junction's plane. */
+  const holds = new Map<string, number>();
+  for (const node of net.nodes) {
+    if (node.kind !== 'junction') continue;
+    const plan = junctionGeometry(net, node, (l) => l.ext);
+    junctions.set(node, plan);
+    for (const { e, line, trim } of plan.arms) line.trim[e.atStart ? 0 : 1] = trim;
+    // a measured width does not make the level part of a junction longer: on a slope that would break the grade of its roads more
+    const level = node.ends.some((e) => net.lines[e.line]!.classWidth !== undefined) ? junctionGeometry(net, node, (l) => l.ext - l.hw + classWidthOf(l) / 2) : plan;
+    for (const { e, line, trim } of level.arms) holds.set(endId(e), Math.min(trim, line.trim[e.atStart ? 0 : 1]));
+  }
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);
@@ -435,7 +448,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     const pad = profilePad(l);
     return denseProfile(net, i, ground, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
   });
-  pinProfiles(net, dense, through);
+  pinProfiles(net, dense, through, holds);
   layTapers(net, dense, merged.tapers, madeFrom);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
   for (const node of net.nodes) {
@@ -506,13 +519,13 @@ interface Dense {
 }
 
 /** Gaussian width of the profile smoothing, m. */
-export const smoothingSigma = (line: Pick<NetLine, 'width' | 'carried'>): number => (line.carried ? 2 : Math.max(4, Math.min(8, line.width)));
+export const smoothingSigma = (line: Pick<NetLine, 'width' | 'classWidth' | 'carried'>): number => (line.carried ? 2 : Math.max(4, Math.min(8, classWidthOf(line))));
 
 /** Whether a line keeps its own heights (a bridge or a tunnel): it holds the height at its ends, and the terrain is not fitted to it. */
 export const ownHeights = (line: Pick<NetLine, 'carried' | 'tunnel'>): boolean => line.carried || !!line.tunnel;
 
-/** Rank of a road at a junction: paved first, then the wider. */
-const roadRank = (l: NetLine): number => (l.surface === 'paved' ? 1000 : 0) + l.width;
+/** Rank of a road at a junction: paved first, then the wider class (a measured width differs a little from line to line, which must not change what goes through). */
+const roadRank = (l: NetLine): number => (l.surface === 'paved' ? 1000 : 0) + classWidthOf(l);
 
 const endId = (e: LineEnd): string => `${e.line}:${e.atStart ? 0 : 1}`;
 
@@ -533,7 +546,7 @@ function throughPairs(net: RoadNetwork, node: NetNode): [LineEnd, LineEnd][] {
       if (turn > SHARP_TURN) continue;
       const a = net.lines[ends[i]!.line]!;
       const b = net.lines[ends[j]!.line]!;
-      cands.push({ i, j, rank: Math.min(roadRank(a), roadRank(b)), same: a.kind === b.kind && a.width === b.width, turn });
+      cands.push({ i, j, rank: Math.min(roadRank(a), roadRank(b)), same: a.kind === b.kind && classWidthOf(a) === classWidthOf(b), turn });
     }
   cands.sort((x, y) => y.rank - x.rank || Number(y.same) - Number(x.same) || x.turn - y.turn);
   const used = new Set<number>();
@@ -743,13 +756,14 @@ function bend(x: number): number {
  * join or a bridge end: a common height and bank, as a correction fading out
  * along each line. At a junction: one plane through the node, which every arm
  * follows exactly up to where the junction patch trims it (so the patch is
- * that plane) and bends back from to its own profile, with its grade and bank
+ * that plane; with a measured width at most up to where the width of its class
+ * would be trimmed, `holds`) and bends back from to its own profile, with its grade and bank
  * continuous, over a length that keeps the bend's radius at least
  * TRANSITION_RADIUS. The plane continues the through road (its grade along
  * it, its bank across; at a crossing of equal roads both grades), else it is
  * fitted to the main roads.
  */
-function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [LineEnd, LineEnd][]>): void {
+function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [LineEnd, LineEnd][]>, holds: ReadonlyMap<string, number>): void {
   const endValue = (d: Dense, atStart: boolean, arr: 'h' | 'b'): number => (atStart ? d[arr][0]! : d[arr][d[arr].length - 1]!);
   const sampleAt = (values: number[], step: number, s: number): number => {
     const x = Math.max(0, Math.min(values.length - 1, s / step));
@@ -775,7 +789,7 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
     let weights = 0;
     for (const e of votes) {
       const line = net.lines[e.line]!;
-      const wgt = line.width ** 2 * Math.min(1, line.length / (2 * smoothingSigma(line)));
+      const wgt = classWidthOf(line) ** 2 * Math.min(1, line.length / (2 * smoothingSigma(line)));
       sum += wgt * endValue(dense[e.line]!, e.atStart, 'h');
       weights += wgt;
     }
@@ -789,7 +803,7 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
         const line = net.lines[e.line]!;
         pins.set(endId(e), {
           plane: true,
-          hold: line.trim[e.atStart ? 0 : 1],
+          hold: holds.get(endId(e))!,
           h: (s) => h0 + dot(g, sub(pointAt(line, s), node.p)),
           b: (s) => dot(g, leftOf(directionAt(line, s))),
         });
@@ -1047,8 +1061,8 @@ function throughPlane(net: RoadNetwork, dense: Dense[], node: NetNode, pairs: [L
   const main = pairs[0]!;
   const lineOf = (e: LineEnd) => net.lines[e.line]!;
   const surface = (e: LineEnd) => lineOf(e).surface === 'paved';
-  const width = Math.min(...main.map((e) => lineOf(e).width));
-  const equal = (e: LineEnd) => surface(e) === surface(main[0]!) && lineOf(e).width >= Math.max(EQUAL_WIDTH * width, width - 2);
+  const width = Math.min(...main.map((e) => classWidthOf(lineOf(e))));
+  const equal = (e: LineEnd) => surface(e) === surface(main[0]!) && classWidthOf(lineOf(e)) >= Math.max(EQUAL_WIDTH * width, width - 2);
   const used = pairs.filter((p, i) => i === 0 || p.every(equal));
   let a11 = 0;
   let a12 = 0;
@@ -1192,12 +1206,12 @@ interface JunctionGeometry {
   gaps: ({ kind: 'x'; ti: number; tj: number; p: P2 } | { kind: 'straight' } | { kind: 'arc'; from: number; sweep: number; r: number })[];
 }
 
-/** Trims the lines meeting at junction `node` (sets their `trim`) and returns the junction's plan view. */
-function junctionGeometry(net: RoadNetwork, node: NetNode): JunctionGeometry {
+/** The plan view of junction `node`, with its lines `half(line)` wide to each side. */
+function junctionGeometry(net: RoadNetwork, node: NetNode, half: (line: NetLine) => number): JunctionGeometry {
   const arms = node.ends.map((e) => {
     const line = net.lines[e.line]!;
     const d = outward(net, e);
-    return { e, line, d, n: leftOf(d), h: line.ext, angle: Math.atan2(d[1], d[0]), trim: 0 };
+    return { e, line, d, n: leftOf(d), h: half(line), angle: Math.atan2(d[1], d[0]), trim: 0 };
   });
   arms.sort((a, b) => a.angle - b.angle);
   const widest = Math.max(...arms.map((a) => a.h));
@@ -1242,7 +1256,6 @@ function junctionGeometry(net: RoadNetwork, node: NetNode): JunctionGeometry {
     // a corner beyond a clamped arm end would run along that arm: connect the arm ends instead
     if (g.kind === 'x' && (g.ti > arms[i]!.trim + 1e-6 || g.tj > arms[(i + 1) % m]!.trim + 1e-6)) gaps[i] = { kind: 'straight' };
   }
-  for (const a of arms) a.line.trim[a.e.atStart ? 0 : 1] = a.trim;
   return { arms, gaps };
 }
 

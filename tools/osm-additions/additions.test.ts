@@ -10,7 +10,7 @@ import { OSM_CREDIT } from '../lib/source-terms.ts';
 import { parseGpkgLines } from '../map/geopackage.ts';
 import { roadsOf, type RoadAttributes } from '../map/roads.ts';
 import { buildRoadNetwork } from '../map/road-network.ts';
-import { readSwisstopoFiles } from '../map/sources.ts';
+import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
@@ -19,6 +19,8 @@ import { STATE_FILE } from '../map/world/schedule.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
+import { writeCut } from '../survey/cut.ts';
+import { CUT_VERSION, emptyCoverage } from '../survey/format.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
 import { readObjects, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
@@ -232,12 +234,21 @@ test('cut, build, build again without it', async (t) => {
   for (const f of m.roads!.tiles.map((r) => m.roads!.files.replace('{x}', String(r[0])).replace('{y}', String(r[1])))) assert.deepEqual(await readFile(path.join(base.out, f)), await readFile(path.join(fx.dataDir, 'plain', f)));
 
   assert.equal((await buildWorld({ ...opts, dryRun: true })).preview!.objects!.build, 0, 'built once');
+  // with the widths of a survey cut too: both sources stay up to date
+  const surveyFile = path.join(fx.dataDir, 'survey.gpkg');
+  const roadsPrint = fingerprint(files.roads[0]!);
+  writeCut(surveyFile, { features: { cover: [], wall_area: [], wall_line: [] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows: [{ uuid: '{ROAD 1}', width: 6.4, share: 0.9, source: 'measured' }], roads: roadsPrint, cantons: ['XX'] });
+  const both = { ...opts, out: path.join(fx.dataDir, 'both'), survey: { file: surveyFile, cut: { version: CUT_VERSION, cantons: [{ canton: 'XX', date: '2026-12-02', sha256: 's', terms: 't' }], tables: { road_width: 'sum' }, widths: { roads: roadsPrint, cantons: ['XX'] } } } };
+  assert.deepEqual((await buildWorld(both)).manifest.osm, { objects: ['2026-02-03'] });
   // the same objects from a newer extract: nothing to build, but the date is the one of the extract
   const later = await (async () => {
     await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-09T00:00:00Z' }) }], roads: files.roads[0]!, lv95: true, log: () => {} });
     return buildWorld({ ...opts, files: await read() });
   })();
   assert.deepEqual([later.run.perKind.objects!.built, later.manifest.osm], [0, { objects: ['2026-02-09'] }]);
+  const laterBoth = await buildWorld({ ...both, files: await read() });
+  assert.deepEqual([laterBoth.run.built, laterBoth.manifest.osm, laterBoth.manifest.survey?.roads], [0, { objects: ['2026-02-09'] }, [{ canton: 'XX', date: '2026-12-02' }]]);
+  assert.match(laterBoth.manifest.attribution, /XX.*OpenStreetMap/);
   await buildWorld(opts);
   // the layer alone: on the roads of the package only
   const alone = { ...opts, layers: ['objects' as const] };
