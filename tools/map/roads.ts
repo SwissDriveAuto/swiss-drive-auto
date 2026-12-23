@@ -61,8 +61,17 @@ export function roadWidth(a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutu
   return ROAD_WIDTHS[a.objektart];
 }
 
-/** Classes of motorways, expressways and what belongs to them: their survey is trusted where they leave the terrain (road-off-terrain.ts). Their access roads are `isMotorwayAccess`. */
-const MOTORWAY = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Raststaette']);
+/** Classes of motorways, expressways and their ramps. */
+const MOTORWAY = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Zufahrt']);
+
+/**
+ * Whether a line belongs to a motorway or an expressway and has surveyed
+ * heights, which are trusted where they leave the terrain (road-off-terrain.ts).
+ * An OpenStreetMap import has the same classes, but estimates its heights and
+ * never gives this importance (tools/osm-import/roads.ts); swissTLM3D gives it
+ * to all of them but the service areas, a class that the import does not have.
+ */
+const isSurveyedMotorway = (a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutung'>): boolean => a.objektart === 'Raststaette' || (MOTORWAY.has(a.objektart) && a.verkehrsbedeutung === 'Hochleistungsstrasse');
 
 /** Plain colours (sRGB) per surface, close to the tones of the aerial imagery. */
 export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
@@ -107,7 +116,7 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
-  /** Part of a motorway or an expressway: a carriageway, a ramp, an access road, a service area. */
+  /** Part of a motorway or an expressway with surveyed heights: a carriageway, a ramp, an access road, a service area. */
   motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
   connector?: boolean;
@@ -189,7 +198,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   if (tunnel) line.tunnel = true;
-  if (MOTORWAY.has(a.objektart) || isMotorwayAccess(a)) line.motorway = true;
+  if (isSurveyedMotorway(a)) line.motorway = true;
   if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
   if (covered && opts.tunnels) line.covered = covered;

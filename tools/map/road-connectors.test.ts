@@ -26,8 +26,6 @@ const lineOf = (f: RoadFeature): RoadLine => {
   assert.ok(typeof c !== 'string');
   return { ...c, points: f.points.flat() };
 };
-/** The same roads surveyed on another ground. */
-const on = (ground: typeof slope, features: RoadFeature[]): RoadFeature[] => features.map((f) => ({ ...f, points: f.points.map(([e, n]) => [e!, n!, ground(e!, n!)]) }));
 const net = (features: RoadFeature[], heightAt = slope): RoadNetwork => buildRoadNetwork(features.map(lineOf), area, { heightAt });
 const ofKind = (n: RoadNetwork, kind: string): NetLine[] => n.lines.filter((l) => l.kind === kind);
 
@@ -203,7 +201,7 @@ describe('swissTLM3D connectors', () => {
 
   it('follows a climbing motorway past the node and at an angle to it', () => {
     const climb = (e: number, _n: number) => 500 + 0.1 * (e - E);
-    const n = net(on(climb, [motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [22, -11]]), feature('Ausfahrt', [[22, -11], [120, -25]])]), climb);
+    const n = net([motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [22, -11]]), feature('Ausfahrt', [[22, -11], [120, -25]])], climb);
     const hosts = ofKind(n, 'Autobahn');
     let checked = 0;
     for (const l of ofKind(n, 'Ausfahrt'))
@@ -245,7 +243,7 @@ describe('swissTLM3D connectors', () => {
   it('does not lift a ramp where the ground dips at its end', () => {
     // level ground with a 4 m dip where the ramp starts, beside the motorway's embankment
     const dip = (e: number, n: number) => 500 - (n < N - 9 ? 4 * Math.max(0, 1 - Math.abs(e - E) / 12) : 0);
-    const n = net(on(() => 500, [motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [0, -13]]), feature('Ausfahrt', [[0, -13], [200, -40]])]), dip);
+    const n = net([motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [0, -13]]), feature('Ausfahrt', [[0, -13], [200, -40]])], dip);
     const w = walk(n, 'Ausfahrt', [200, -40]);
     for (const { p, h } of w) assert.ok(h < 500.3 && h > 498.5, `${h.toFixed(2)} m at ${(p[0] - E).toFixed(0)}`);
   });

@@ -11,11 +11,11 @@
  * is the road: a stretch counts only where the line is about as even as a
  * road, or at least as even as the terrain. And where only the straight line
  * between two of its points leaves a smooth terrain, nobody measured the road
- * there (the lines of an OpenStreetMap import have the terrain's height at
- * their points, which can lie far apart).
+ * there.
  *
  * Only motorways, expressways, their ramps, access roads and service areas
  * (`RoadLine.motorway`): the class where the survey is good and a dip hurts.
+ * Not those of an OpenStreetMap import, whose heights are estimates.
  */
 import { BETWEEN, OWN_REACH, stationOn, type RawLine, type Span } from './road-decks.ts';
 

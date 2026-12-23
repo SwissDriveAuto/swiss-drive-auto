@@ -145,6 +145,20 @@ describe('Motorways off the terrain', () => {
     assert.ok(Math.abs(offAt(national, 250) + 5) < 0.05);
   });
 
+  it('reads surveyed motorways from the data, not the estimates of an import', () => {
+    const of = (objektart: string, verkehrsbedeutung: string): boolean | undefined => {
+      const c = classifyRoad({ objektart, belagsart: 'Hart', kunstbaute: 'Keine', verkehrsbedeutung });
+      assert.ok(typeof c !== 'string');
+      return c.motorway;
+    };
+    for (const kind of ['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Zufahrt']) assert.equal(of(kind, 'Hochleistungsstrasse'), true, kind);
+    assert.equal(of('Raststaette', 'k_W'), true);
+    // what an import writes
+    assert.equal(of('Autobahn', 'Durchgangsstrasse'), undefined);
+    for (const kind of ['Ausfahrt', 'Zufahrt']) assert.equal(of(kind, 'k_W'), undefined, kind);
+    assert.equal(of('10m Strasse', 'Hochleistungsstrasse'), undefined, 'another class');
+  });
+
   it('is the same where the network is cut elsewhere, as in the next block', () => {
     const west = build([ramp(-300, 300, z)], dip, {}, { ...area, maxE: E + 107 });
     const east = build([ramp(-300, 300, z)], dip, {}, { ...area, minE: E - 101 });
@@ -156,12 +170,5 @@ describe('Motorways off the terrain', () => {
   it('changes nothing beside a marked bridge, where a road has its own heights anyway', () => {
     const bridge = (motorway: boolean): NetLine[] => build([ramp(-300, 0, () => 500, { motorway }), ramp(0, 40, () => 500, { carried: true, motorway }), ramp(40, 300, () => 500, { motorway })], (e) => (e > -20 && e < 60 ? 494 : 500)).lines;
     assert.deepEqual(bridge(true), bridge(false));
-  });
-
-  it('knows the roads of a motorway', () => {
-    const of = (objektart: string, verkehrsbedeutung?: string): boolean => (classifyRoad({ objektart, belagsart: 'Hart', kunstbaute: null, verkehrsbedeutung }) as RoadLine).motorway ?? false;
-    for (const kind of ['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Raststaette']) assert.ok(of(kind), kind);
-    assert.ok(of('Zufahrt', 'Hochleistungsstrasse'));
-    for (const kind of ['Zufahrt', '10m Strasse', '6m Strasse', '2m Weg']) assert.ok(!of(kind), kind);
   });
 });

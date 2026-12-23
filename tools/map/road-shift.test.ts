@@ -184,7 +184,7 @@ describe('a motorway whose class changes', () => {
 
   it('goes on as an expressway in one line, height and tilt', () => {
     // a slope along and across
-    const net = buildRoadNetwork([line('Autobahn', [[-500, 0, 485], [0, 0, 500]]), line('Autostrasse', [[0, 0, 500], [500, 0, 515]])], area, { heightAt: (e, n) => 500 + 0.03 * (e - E) + 0.04 * (n - N) });
+    const net = buildRoadNetwork([line('Autobahn', [[-500, 0], [0, 0]]), line('Autostrasse', [[0, 0], [500, 0]])], area, { heightAt: (e, n) => 500 + 0.03 * (e - E) + 0.04 * (n - N) });
     const [m, x] = ['Autobahn', 'Autostrasse'].map((k) => net.lines.find((l) => l.kind === k)!) as [NetLine, NetLine];
     assert.equal(net.nodes.filter((n) => n.ends.length === 1).length, 2, 'only the far ends are dead ends');
     const [a, b] = [profileAt(m.profile, m.length), profileAt(x.profile, 0)];
