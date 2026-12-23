@@ -24,6 +24,7 @@ import { isFormat } from '../../tools/lib/format-id.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
+import { mergeCredits } from '../../tools/lib/credits.ts';
 import { Stitch } from './block-stitch.ts';
 import { t } from './locale.ts';
 import { indexedDbRecords } from './content-cache.ts';
@@ -90,7 +91,6 @@ export class PublishedWorld implements TileSource {
   /** The start block's source; its download queue, cache and counters are shared by all blocks. */
   readonly first: PublishedSource;
   readonly stitch: Stitch;
-  readonly credits: Credits;
   private readonly sources = new Map<string, PublishedSource>();
   private readonly states = new Map<string, WorldBlock & { retryAt?: number; failures?: number }>();
   private readonly listeners = new Set<(manifest: WorldManifest) => void>();
@@ -119,10 +119,14 @@ export class PublishedWorld implements TileSource {
     this.runner = o.runner ?? defaultRunner();
     this.log = o.log ?? ((m) => console.warn(`[published] ${m}`));
     this.first = first;
-    this.credits = first.credits;
     this.sources.set(first.block, first);
     this.states.set(first.block, { id: first.block, state: 'open', revision: first.revision });
     this.stitch = new Stitch([{ id: first.block, manifest }], first.block, { has: (block, file) => this.sources.get(block)?.entry(file) !== undefined });
+  }
+
+  /** The credits of every open block (the start block's alone while no other is open). */
+  get credits(): Credits {
+    return mergeCredits(this.stitch.blocks.map((p) => this.sources.get(p.id)!.credits));
   }
 
   /**

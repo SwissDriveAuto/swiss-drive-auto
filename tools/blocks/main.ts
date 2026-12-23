@@ -3,6 +3,8 @@
  *
  *   npm run blocks -- list     <selection>            the blocks and cells of a selection, and what is built
  *   npm run blocks -- download <selection> [--yes]    the swisstopo data of the blocks, one block at a time
+ *   npm run blocks -- download --survey <selection> [--yes]   the cadastral survey of its cantons (../survey/download.ts)
+ *   npm run blocks -- survey-cut <selection> [--yes]  the survey cut into one file per block (../survey/cut.ts)
  *   npm run blocks -- build    <selection> [--yes]    the blocks into <map dir>/<block id>
  *   npm run blocks -- overview                        the overview map for the block picker (overview.ts)
  *   npm run blocks -- publish --blocks <ids> --to <s3|dir:path> [--yes]   built blocks to object storage (publish.ts)
@@ -12,11 +14,17 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { BLOCK_SIZE } from '../lib/blocks.ts';
+import { BLOCK_SIZE, type Block } from '../lib/blocks.ts';
+import { polygonIntersectsRect, type MultiPolygon, type Rect } from '../lib/geometry.ts';
 import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { run as download } from '../swisstopo-download/main.ts';
 import { readSwisstopoFiles } from '../map/sources.ts';
-import { cantonOutline } from '../map/world/region.ts';
+import { CANTONS, cantonOutline } from '../map/world/region.ts';
+import { cutRect, cutSurvey } from '../survey/cut.ts';
+import { downloadSurvey, type WantedCanton } from '../survey/download.ts';
+import { CUT_COLLECTION } from '../survey/format.ts';
+import { surveyEntries } from '../survey/source.ts';
+import { readManifest } from '../swisstopo-download/manifest.ts';
 import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { buildBlocks, readBlockState } from './build.ts';
@@ -47,6 +55,9 @@ south-west corner in km (e.g. 2592-1200). A selection picks blocks:
 Commands:
   list               The blocks of the selection, their cells and what is built.
   download           Download their swisstopo data, one block at a time (dry run without --yes).
+  download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
+                     or of the cantons of the blocks: one file per canton, at most once a day.
+  survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
   publish            Upload built blocks (--blocks) to object storage, content-addressed, with an
@@ -79,6 +90,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       margin: { type: 'string' },
       imagery: { type: 'string', default: 'low' },
       aerial: { type: 'boolean', default: false },
+      survey: { type: 'boolean', default: false },
       'map-dir': { type: 'string' },
       'data-dir': { type: 'string' },
       out: { type: 'string' },
@@ -101,9 +113,20 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
   if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), log);
-  if (!['list', 'download', 'build'].includes(command)) {
+  if (!['list', 'download', 'survey-cut', 'build'].includes(command)) {
     log(`unknown command ${command}\n\n${USAGE}`);
     return 2;
+  }
+
+  if (values.survey && command !== 'download') {
+    log(`--survey belongs to download, not to ${command}`);
+    return 2;
+  }
+  if (values.survey) {
+    // the cantons by their codes only: their outlines are not needed
+    const { canton, ...rest } = values;
+    const where = await selection(rest, dataDir, swisstopoDir, log);
+    return where ? surveyDownload((canton ?? '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean), where, swisstopoDir, values.yes, log) : 2;
   }
 
   const sel = await selection(values, dataDir, swisstopoDir, log);
@@ -125,6 +148,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
     if (command === 'build') log('Nothing built: run again with --yes.');
     return 0;
   }
+
+  if (command === 'survey-cut') return surveyCut(blocks.map((s) => s.block), swisstopoDir, values.yes, log);
 
   if (command === 'download') {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'blocks-'));
@@ -148,6 +173,62 @@ export async function run(argv: string[], log: (line: string) => void = console.
   return failed.length ? 1 : 0;
 }
 
+interface CantonOutline {
+  code: string;
+  polygon: MultiPolygon;
+}
+
+/** The outlines of cantons (undefined: of all); undefined, with the reason logged, without swissBOUNDARIES3D. */
+async function cantonOutlines(swisstopoDir: string, codes: readonly string[] | undefined, log: (l: string) => void): Promise<CantonOutline[] | undefined> {
+  const zip = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).boundaries[0];
+  if (!zip) {
+    log('the cantons need swissBOUNDARIES3D: npm run swisstopo:download -- --profile canton --datasets boundaries --yes');
+    return undefined;
+  }
+  const gpkg = await extractFirstEntry(zip.file, log);
+  return (codes ?? Object.keys(CANTONS)).map((code) => ({ code: code.toUpperCase(), polygon: cantonOutline(gpkg, code).polygon }));
+}
+
+const cantonsIn = (outlines: readonly CantonOutline[], rect: Rect): string[] => outlines.filter((c) => polygonIntersectsRect(c.polygon, rect)).map((c) => c.code).sort();
+
+/** The survey of the cantons named, and of the cantons of the blocks picked in another way. */
+async function surveyDownload(codes: readonly string[], where: Selection, swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
+  const wanted: WantedCanton[] = [...new Set(codes)].map((code) => ({ code, named: true }));
+  const blocks = resolveSelection(where);
+  if (!wanted.length && !blocks.length) {
+    log('the selection is empty: give --canton, --blocks, --around or --area');
+    return 2;
+  }
+  if (blocks.length) {
+    const outlines = await cantonOutlines(swisstopoDir, undefined, log);
+    if (!outlines) return 2;
+    const found = new Set(blocks.flatMap((s) => cantonsIn(outlines, cutRect(s.block))));
+    for (const code of [...found].sort()) if (!wanted.some((w) => w.code === code)) wanted.push({ code, named: false });
+  }
+  const failed = await downloadSurvey({ swisstopoDir, cantons: wanted, yes, log });
+  return failed.length ? 1 : 0;
+}
+
+async function surveyCut(blocks: readonly Block[], swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
+  const have = surveyEntries((await readManifest(swisstopoDir))?.entries);
+  if (!have.length) {
+    log('no survey downloaded: npm run blocks -- download --survey --canton <A,B> --yes');
+    return 1;
+  }
+  const outlines = await cantonOutlines(swisstopoDir, undefined, log);
+  if (!outlines) return 2;
+  const plan = blocks.map((block) => ({ block, cantons: cantonsIn(outlines, cutRect(block)) }));
+  if (!yes) {
+    const dates = new Map(have.map((e) => [e.survey.canton, e.itemDate.slice(0, 10)]));
+    for (const p of plan) log(`${p.block.id}  ${p.cantons.map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
+    log('Nothing cut: run again with --yes.');
+    return 0;
+  }
+  const done = await cutSurvey({ swisstopoDir, blocks: plan, log });
+  log(`cut ${done.length} of ${blocks.length} blocks -> ${path.join(swisstopoDir, CUT_COLLECTION)}`);
+  return 0;
+}
+
 async function selection(values: Record<string, string | boolean | undefined>, dataDir: string, swisstopoDir: string, log: (l: string) => void): Promise<Selection | undefined> {
   const str = (k: string) => (typeof values[k] === 'string' ? (values[k] as string) : undefined);
   const list = (k: string) => (str(k) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -165,13 +246,9 @@ async function selection(values: Record<string, string | boolean | undefined>, d
   }
   const codes = list('canton');
   if (codes.length) {
-    const zip = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).boundaries[0];
-    if (!zip) {
-      log('--canton needs swissBOUNDARIES3D: npm run swisstopo:download -- --profile canton --datasets boundaries --yes');
-      return undefined;
-    }
-    const gpkg = await extractFirstEntry(zip.file, log);
-    sel.cantons = codes.map((code) => ({ code: code.toUpperCase(), polygon: cantonOutline(gpkg, code).polygon }));
+    const outlines = await cantonOutlines(swisstopoDir, codes, log);
+    if (!outlines) return undefined;
+    sel.cantons = outlines;
   }
   const around = str('around');
   if (around) {

@@ -10,12 +10,12 @@ import path from 'node:path';
 import { zipSync } from 'fflate';
 import { writeArrayBuffer } from 'geotiff';
 import type { Polygon } from '../lib/geometry.ts';
-import { writeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { changeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { IMPORT_LINES_VERSION } from '../map/roads.ts';
 import type { Address, Row, Tables } from './features.ts';
 
-/** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. */
-export function geometryBlob(row: Row): { blob: Uint8Array; box: [number, number, number, number] } | undefined {
+/** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. A line whose heights are NaN is written without heights. */
+export function geometryBlob(row: Row, srsId = 0): { blob: Uint8Array; box: [number, number, number, number] } | undefined {
   const box: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
   const grow = (e: number, n: number): void => {
     box[0] = Math.min(box[0], e);
@@ -23,12 +23,14 @@ export function geometryBlob(row: Row): { blob: Uint8Array; box: [number, number
     box[2] = Math.min(box[2], n);
     box[3] = Math.max(box[3], n);
   };
+  const flat = !!row.line && Number.isNaN(row.line[2]);
   const polygonSize = (p: Polygon): number => 9 + p.reduce((s, r) => s + 4 + r.length * 16, 0);
-  const size = row.polygons ? 9 + row.polygons.reduce((s, p) => s + polygonSize(p), 0) : row.line ? 9 + row.line.length * 8 : row.point ? 21 : 0;
+  const size = row.polygons ? 9 + row.polygons.reduce((s, p) => s + polygonSize(p), 0) : row.line ? 9 + (row.line.length / 3) * (flat ? 16 : 24) : row.point ? 21 : 0;
   if (!size) return undefined;
   const blob = new Uint8Array(8 + size);
   const dv = new DataView(blob.buffer);
   blob.set([0x47, 0x50, 0, 1]);
+  dv.setInt32(4, srsId, true);
   let o = 8;
   const head = (type: number, count?: number): void => {
     blob[o] = 1;
@@ -58,9 +60,9 @@ export function geometryBlob(row: Row): { blob: Uint8Array; box: [number, number
       }
     }
   } else if (row.line) {
-    head(1002, row.line.length / 3);
+    head(flat ? 2 : 1002, row.line.length / 3);
     for (let i = 0; i < row.line.length; i += 3) grow(row.line[i]!, row.line[i + 1]!);
-    row.line.forEach(float);
+    row.line.forEach((v, i) => (flat && i % 3 === 2) || float(v));
   } else if (row.point) {
     head(1);
     grow(...row.point);
@@ -166,9 +168,8 @@ export class SourcePackage {
     await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date, open);
   }
 
-  /** Writes the manifest: the entries in `kept` (files that were there before), then those added. */
-  async finish(info: Pick<Manifest, 'source' | 'open'>, kept: readonly ManifestEntry[] = []): Promise<void> {
-    const manifest: Manifest = { ...info, updated: new Date().toISOString(), entries: [...kept, ...this.entries] };
-    await writeManifest(this.dir, manifest);
+  /** Writes the manifest: the entries that `keep` picks of those there now (files that were there before), then those added. */
+  async finish(info: Pick<Manifest, 'source' | 'open'>, keep: (current: readonly ManifestEntry[]) => readonly ManifestEntry[] = () => []): Promise<void> {
+    await changeManifest(this.dir, (current) => ({ ...info, updated: new Date().toISOString(), entries: [...keep(current?.entries ?? []), ...this.entries] }));
   }
 }

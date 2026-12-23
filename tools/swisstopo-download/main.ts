@@ -3,7 +3,6 @@
  * swisstopo-download — fetches swisstopo open data (STAC API) for a profile.
  * Dry run by default; downloads only with --yes. See README.md in this folder.
  */
-import { rename } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatBytes, table } from '../lib/format.ts';
@@ -11,7 +10,7 @@ import { mapPool, type FetchFn, type RetryOptions } from '../lib/http.ts';
 import { defaultSitePath, readSite, resolveDataDir, siteRect } from '../lib/site.ts';
 import { cantonArea, rectArea, type Area } from './area.ts';
 import { downloadFile, isComplete } from './download.ts';
-import { readManifest, updateEntries, updateManifest } from './manifest.ts';
+import { readManifest, readOrSetAside, updateEntries, updateManifest } from './manifest.ts';
 import { pruneCommand, readKeepList } from './prune.ts';
 import { reindexEntries } from './reindex.ts';
 import { planDataset, type DatasetPlan, type PlannedFile } from './plan.ts';
@@ -126,16 +125,7 @@ export async function run(opts: RunOptions): Promise<number> {
   }
   if (values.reindex) {
     const dir = path.join(resolveDataDir(values['data-dir'], opts.env ?? process.env), 'swisstopo');
-    let manifest: Awaited<ReturnType<typeof readManifest>>;
-    try {
-      manifest = await readManifest(dir);
-    } catch (err) {
-      // unreadable: set it aside (never deleted) and rebuild every entry from the disk
-      const aside = path.join(dir, `manifest.json.unreadable-${Date.now()}`);
-      await rename(path.join(dir, 'manifest.json'), aside);
-      log(`${err instanceof Error ? err.message : String(err)}; set aside as ${path.basename(aside)}, rebuilding from the files on disk`);
-      manifest = undefined;
-    }
+    const manifest = await readManifest(dir).catch(() => readOrSetAside(dir, log));
     if (manifest?.open) {
       log(otherData(dir));
       return 2;

@@ -7,6 +7,8 @@ npm run blocks -- list --canton UR,SZ                 # the blocks and cells of 
 npm run blocks -- download --canton UR,SZ             # dry run: what would be downloaded
 npm run blocks -- download --canton UR,SZ --yes       # download, one block at a time
 npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-1200
+npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
+npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json
 ```
 
@@ -23,7 +25,24 @@ Base and extras:
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
 
-Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `main.ts` (commands).
+Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `main.ts` (commands).
+
+## Cadastral survey
+
+The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks beside the streets: pavements, traffic islands, the area of each road, paved yards and walls. The design is in [docs/cadastral-survey.md](../../docs/cadastral-survey.md), the code in `tools/survey/`. The builds do not read the survey yet; without a cut nothing changes.
+
+**Download.** `download --survey` reads the catalogue of [geodienste.ch](https://www.geodienste.ch) and downloads one file per canton (30 to 760 MB zipped, about three times that unzipped, both stay on disk).
+
+- `--canton <A,B>` names the cantons. With `--blocks`, `--around` or `--area` the command takes every canton that the blocks touch.
+- Without `--yes` it only says what it would download.
+- Only cantons with free data: a canton that needs an approval is refused when you name it, and left out when a block touches it.
+- **At most one download a day for each canton.** The platform allows no more, also after a failed one, so a download that fails before any data came is tried again the next day only. The day is the one just before the request, so do not start a download in the second around midnight. A canton whose file did not change is not downloaded again. A download that stopped goes on where it was, as long as the file is still the same.
+- Only one run at a time for each canton (`download.lock` in its folder).
+- The file is checked against the MD5 of the catalogue, unzipped, and its tables are checked. Only then does it get its entry in `swisstopo/manifest.json`, with the date of the extract, its SHA-256 and the terms page of the canton (`survey`).
+- It goes to `data/swisstopo/ch.geodienste.av/<canton>/`, with its date in the name. A newer file never replaces an older one. The command names the older one; you may delete it.
+- The web feature service (WFS) of the platform is never used.
+
+**Cut.** `survey-cut` writes one small GeoPackage per block (60 to 95 MB in dense areas, 5 to 15 seconds) to `data/swisstopo/ch.geodienste.av.cut/`. Its format is in [tools/map/README.md](../map/README.md#cadastral-survey). A cut has no date inside and its name holds its checksum, so a new download gives another file only for the blocks whose data changed. A block without survey data gets no cut. Older cuts stay on disk.
 
 ## Publishing
 
@@ -105,7 +124,17 @@ A block across the Swiss border (`npm run osm:import -- strip`) also holds the d
 | OpenStreetMap | [Copyright and licence](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | The credit, the name of the licence, and share-alike |
 | ESA WorldCover 2021 | [Data access](https://esa-worldcover.org/en/data-access), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | The attribution text of the project, a link to the licence, and a note that the data was changed (this table: we take the tree cover from it, as forest areas) |
 
+
+A block made with the cadastral survey says so in the manifest's `survey`: for each layer the cantons and the full date of each extract. The survey is not in `sources`, because the stamps of races come from there and a new extract would mark every race. `publish` takes the terms from `survey`: it adds a missing credit, writes `ch.geodienste.av.<canton>` into `credits.datasets`, and stops for a canton that is not in this table. Terms read on 2026-12-23:
+
+| Canton | Terms | What they ask for |
+|---|---|---|
+| GE | [Conditions of use of the SITG data](https://sitg.ge.ch/ressources/conditions-utilisation-donnees) and the general conditions linked there | Open data (level A): use, change and distribution are free, also commercial. At least "Source : Portail des données SITG (État de Genève), extrait en date du …", a note that the data was changed, and a link to the terms |
+| TI | [Conditions of use](https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/) and the general conditions linked there | Public data (level A): use, change and distribution are free, also commercial. At least "Fonte: Amministrazione cantonale - Canton Ticino", also when the data is passed on |
+| ZH | [Terms of use](https://geo.zh.ch/terms-of-use) | Open data without limits. A credit is recommended |
+| SG, not published | [General conditions](https://www.sg.ch/bauen/geoinformation/datenbezug/agb.html) | Free display in one's own application, when that is internal or free for the public (18b). Passing the data on needs the permission of the canton, and a published block passes it on. Local maps are fine |
+
 - **Checks.** The publish stops when a dataset has no known terms, or when the manifest's `attribution` lacks the credit of one of its sources (for Sentinel-2: a year of its images). Of swisstopo's collections only those the builds use are known. Blocks built from an import before 2026-12-23 have shorter credits for GLO-30 and WorldCover; the publish writes them in full (the dry run says so), so you need not build them again. A border block built before that date without roads and ground (for example only `terrain` and `map`) does not say that its map comes from OpenStreetMap: the publish refuses it, and a new `blocks -- build` writes its sources.
 - **ODbL layers.** Decided by the owner (#32): a published layer that holds OpenStreetMap data is under the ODbL as a whole. In a block across the border these are all layers except `imagery`, also the terrain alone: the import clears its heights with the buildings of OpenStreetMap. The dry run lists them, and the block index names them in `credits.licences`.
 - **What you must do as the publisher** (ODbL 4.2 to 4.7): keep the credits and the licence with the data. Let people download the ODbL layers free of charge; a login is allowed, further terms or a technical lock are not. Offer also the data that is behind them: the files of the import (`org.openstreetmap.extract/` and the `osm_*` files in its data folder), or your changes together with the open build tools (`tools` in the index; if you changed the tools, offer your version). The publish does not upload these files.
-- **Not ready in the viewer yet:** a world of several published blocks shows only the credits of the block it started in ([#144](https://github.com/firepol-ai/your-map-your-rules/issues/144)). Until that is done, do not publish blocks across the border next to Swiss ones for others to play.
+- **On screen:** a world of several blocks shows the credits and the terms pages of all its open blocks, also of a block that joins while you play.

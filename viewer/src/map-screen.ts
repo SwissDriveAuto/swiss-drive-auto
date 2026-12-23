@@ -16,16 +16,10 @@ import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './location.ts';
 import type { Route } from './route.ts';
+import { creditElements, type MapCredits } from './credits.ts';
 import { t } from './locale.ts';
 import { iconButton } from './ui-buttons.ts';
 import type { Arrival } from './teleport.ts';
-
-/** The terms of use pages as links (http and https only), each after a middle dot. */
-function termsLinks(urls: readonly string[] | undefined): (Node | string)[] {
-  return (urls ?? [])
-    .filter((url) => /^https?:\/\//.test(url))
-    .flatMap((url) => [' · ', Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: t('game.credits.terms') })]);
-}
 
 /** The map at a point: in the world now, in a block it can still open (`far`), or none. */
 export type MapAt = 'here' | 'far' | 'none';
@@ -57,9 +51,7 @@ export interface MapScreenHost {
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
   /** The data's credits, shown at the bottom right of the map (the game shows them only there while a map exists). */
-  attribution: string;
-  /** Links to the data's terms of use, after the credits. */
-  terms?: readonly string[];
+  credits: MapCredits;
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The country outline drawn outside the loaded area (map-overview.ts); with it the view may cover its whole extent. */
@@ -177,6 +169,7 @@ export class MapScreen {
   private readonly pointCoords = el('span', { className: 'map-coords-text' });
   private readonly pointRow: HTMLElement;
   private readonly scale: HTMLElement;
+  private readonly credits = el('div', { className: 'map-panel map-attribution' });
   /** "Edit map" beside the search: the tools that change the map. */
   private readonly editMenu: MapMenu;
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
@@ -219,6 +212,7 @@ export class MapScreen {
     close.setAttribute('aria-label', t('map.button.close.title'));
     close.addEventListener('click', () => this.close());
     this.scale = el('div', { className: 'map-scale' });
+    this.setCredits(host.credits);
     const copyButton = (title: string, text: () => string | undefined) => {
       const b = el('button', { type: 'button', textContent: t('map.button.copy'), title, className: 'map-copy' });
       b.addEventListener('click', () => {
@@ -248,7 +242,7 @@ export class MapScreen {
       el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it
-      el('div', { className: 'map-corner' }, this.scale, el('div', { className: 'map-panel map-attribution' }, host.attribution, ...termsLinks(host.terms))),
+      el('div', { className: 'map-corner' }, this.scale, this.credits),
     );
     if (host.overlay) {
       this.root.appendChild(host.overlay.panel);
@@ -272,6 +266,11 @@ export class MapScreen {
   /** Draws the map again at the next frame (something drawn on it changed). */
   redraw(): void {
     this.dirty = true;
+  }
+
+  /** The credits of the data on the map now (again when a block joined). */
+  setCredits(credits: MapCredits): void {
+    this.credits.replaceChildren(...creditElements(credits));
   }
 
   /** The map's tiles of a world that grew: painted again from them, the view, search and destination kept. */
