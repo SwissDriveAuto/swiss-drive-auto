@@ -74,7 +74,9 @@ const CELL = 40;
  * for all lines of a bore: that of the widest road with its verge in it or
  * leading into it, so who drives in along the edge of the road or a bridge's
  * rail meets no head wall, and no step in the wall further in. Two bores that
- * would touch by a few centimetres get narrower.
+ * would touch by a few centimetres get narrower. It sees only what is in the
+ * network: a bore over a block edge gets one width in both blocks when what
+ * decides it lies within NETWORK_MARGIN (README, "Two bores").
  */
 export function fitBores(net: RoadNetwork): void {
   const bore = new Map<number, number>();

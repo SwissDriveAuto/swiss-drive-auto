@@ -102,6 +102,21 @@ describe('the two bores of a motorway', () => {
     for (const l of bores) assert.ok(Math.abs(tubeOf(l).halfWidth - wide.ext) < 0.01, `${tubeOf(l).halfWidth}`);
   });
 
+  it('have one width on both sides of a block edge as long as both networks reach the road that decides it', () => {
+    const [before, tunnel, after] = carriageways(100);
+    const lines = [before!, { ...tunnel!, width: 9 }, { ...after!, width: 9 }];
+    const half = (from: number, to: number) => {
+      const net = buildRoadNetwork(lines, { ...area, minE: E + from, maxE: E + to }, { heightAt: tunnelHill });
+      return tubeOf(net.lines.find((l) => l.tunnel)!).halfWidth;
+    };
+    const whole = half(-300, 300);
+    assert.ok(Math.abs(whole - 5.95) < 0.01);
+    assert.equal(half(-300, 50), whole, 'the block with the mouth');
+    assert.equal(half(-150, 300), whole, 'the next one, with the mouth in its margin');
+    // the limit: a network that ends inside the bore knows only its own road
+    assert.ok(Math.abs(half(-50, 300) - 4.95) < 0.01);
+  });
+
   it('are one hall where the drawn roads overlap', () => {
     const net = buildRoadNetwork(carriageways(9), area, { heightAt: tunnelHill });
     assert.equal(mergeMouths(tunnelPortals(net, { heightAt: tunnelHill, origin }).portals).length, 2);
