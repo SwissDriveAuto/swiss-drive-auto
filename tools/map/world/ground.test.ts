@@ -5,9 +5,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
-import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine } from './ground.ts';
+import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine, type GroundSources } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
+import type { AreaKind, MappedArea } from '../../osm-additions/format.ts';
 import type { Polygon } from '../../lib/geometry.ts';
 
 const E = 2600000;
@@ -191,6 +192,27 @@ describe('ground tile from swissTLM3D', () => {
       for (let n = 0; n < 99; n++) assert.ok(Math.abs(big(99, n) - (town(99, n) + town(99, n + 0.5) + town(99.5, n) + town(99.5, n + 0.5)) / 4) <= 0.26, `${n}`);
       const east = at({ minE: E + 100, minN: N, maxE: E + 200, maxN: N + 100 }, { pavements: { built } });
       for (let n = 0.25; n < 100; n += 0.5) assert.equal(east(0.2, n), town(99.8, n), `at the edge, ${n}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('paints squares and parking of OpenStreetMap: after the survey, before the rule', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      writeRoadsGpkg(file, [{ objektart: '4m Strasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] }]);
+      const area = (kind: AreaKind, e0: number, n0: number, e1: number, n1: number, gravel = false): MappedArea => ({ kind, osm: 'w1', polygons: [[[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]]], gravel, orientation: null, capacity: null });
+      const areas = [area('square', 10, 55, 90, 90), area('green', 20, 70, 30, 80), area('pedestrian', 10, 10, 20, 20, true), area('parking', 70, 40, 90, 47.5, true)];
+      const at = (more: Partial<GroundSources>) => {
+        const { tile } = groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, ...more });
+        return (e: number, n: number) => [groundShare(tile, 'asphalt', e * 2, 199 - n * 2), groundShare(tile, 'gravel', e * 2, 199 - n * 2)];
+      };
+      const all = at({ areas, pavements: { built: () => 0.2 } });
+      assert.deepEqual([[50, 80], [25, 75], [15, 15], [95, 80]].map(([e, n]) => all(e!, n!)), [[1, 0], [0, 0], [0, 1], [0, 0]], 'the square, its lawn, a gravel area, beside them');
+      assert.deepEqual([all(80, 46), all(60, 46)], [[0, 1], [1, 0]], 'OpenStreetMap before the rule, the rule elsewhere');
+      const half = at({ areas, pavements: { built: () => 0.2 }, survey: { areas: () => [], covered: (e) => e < E + 60, built: () => 0.2 } });
+      assert.deepEqual([half(50, 80), half(80, 80)], [[0, 0], [1, 0]], 'nothing where the survey has data');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

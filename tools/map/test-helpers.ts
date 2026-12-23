@@ -303,7 +303,7 @@ export interface Fixture {
  * `fixtureRoads` (and with `places` those of `writePlacesGpkg`). With `offset` (whole kilometres) everything, heights
  * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean } = {}): Promise<Fixture> {
+export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean; /** Beside those of `fixtureRoads`. */ roads?: readonly RoadFeature[] } = {}): Promise<Fixture> {
   const offset = opts.offset ?? NO_OFFSET;
   const height = shiftedHeight(offset);
   const c = fixtureCentre(offset);
@@ -333,7 +333,7 @@ export async function writeFixture(opts: { offset?: FixtureOffset; places?: bool
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
-  writeRoadsGpkg(gpkg, fixtureRoads(offset));
+  writeRoadsGpkg(gpkg, [...fixtureRoads(offset), ...(opts.roads ?? [])]);
   writeLandCover(gpkg, offset);
   if (opts.places) writePlacesGpkg(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
