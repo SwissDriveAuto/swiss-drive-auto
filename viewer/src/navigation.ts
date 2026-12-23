@@ -13,6 +13,7 @@ import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.t
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
+import type { MapCredits } from './credits.ts';
 import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
@@ -28,11 +29,8 @@ export interface NavigationHost {
   source: TileSource;
   /** The element the route panel and the map screen are added to (the game's container). */
   parent: HTMLElement;
-  attribution: string;
-  /** Links to the data's terms of use, after the attribution (the map's credits line). */
-  terms?: readonly string[];
-  /** What the map, roads and names come from, for the map's credit (default swissTLM3D). */
-  mapSource?: string;
+  /** The credits of the data, shown on the map. */
+  credits: MapCredits;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
   origin?: { e0: number; n0: number };
@@ -168,8 +166,7 @@ export class Navigation {
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
-        attribution: `${this.host.attribution}; map, roads and names ${this.host.mapSource ?? 'swissTLM3D'}`,
-        ...(this.host.terms ? { terms: this.host.terms } : {}),
+        credits: this.host.credits,
         extent: this.host.extent,
         outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
@@ -189,10 +186,12 @@ export class Navigation {
   /**
    * The world grew (a neighbouring block of a published map joined): the map and its extent cover the larger area, and
    * the road graph and the places are read again if they were (the old ones serve meanwhile), and the destination's
-   * route is planned again on the new roads. An open map stays open and paints the new tiles.
+   * route is planned again on the new roads. An open map stays open, paints the new tiles and shows the new credits.
    */
-  setWorld(map: MapManifest | undefined): void {
+  setWorld(map: MapManifest | undefined, credits: MapCredits): void {
     this.host.map = map;
+    this.host.credits = credits;
+    this.screen?.setCredits(credits);
     if (map && this.screen) this.screen.setData(new MapData(map, this.host.source));
     // read again if it was ever read (also after a failed read)
     if (this.loads > 0) {

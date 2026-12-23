@@ -66,8 +66,6 @@ export interface Scenery {
   extent: Extent;
   /** Lowest terrain height, m (the walker's fall limit is below it). */
   lowest: number;
-  /** The attribution line (geodata sources). */
-  attribution: string;
   /** swisstopo buildings left out because the house replaces them (ids). */
   hidden: string[];
   /** Buildings loaded now. */
