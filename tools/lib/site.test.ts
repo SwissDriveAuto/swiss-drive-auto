@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readSite, resolveDataDir, siteRect } from './site.ts';
+import { testFolder } from './test-folder.ts';
 
 async function tmpFile(content: string): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'vt-site-'));
+  const dir = testFolder('vt-site-');
   const file = path.join(dir, 'site.json');
   await writeFile(file, content);
   return file;

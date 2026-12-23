@@ -168,8 +168,28 @@ interface SlotWait {
   fail: (err: unknown) => void;
 }
 
+/** What the downloads need of the options: also the house package's reader (house-package.ts) uses them. */
+type FetcherOptions = Pick<PublishedSourceOptions, 'resolve' | 'fetch' | 'log' | 'batchWindowMs' | 'batchSize' | 'concurrency'>;
+
+/** The bytes of an answer; stops as soon as there are more than `max`, whatever its headers say. */
+async function readAtMost(res: Response, max: number, what: string): Promise<ArrayBuffer> {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for (const reader = res.body?.getReader(); reader; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      void reader.cancel().catch(() => undefined);
+      throw new PublishedError(`${what}: larger than the ${max} bytes it may have`, { reason: 'broken' });
+    }
+    parts.push(value);
+  }
+  return new Blob(parts).arrayBuffer();
+}
+
 /** Downloads objects: URLs from the resolver in batches, a few downloads at once, each checked by its hash and cached. */
-class ObjectFetcher {
+export class ObjectFetcher {
   readonly stats: PublishedStats = { cacheHits: 0, downloads: 0, bytes: 0, requests: 0, resolverCalls: 0, renewals: 0, integrityFailures: 0, busy: 0, failures: 0, shared: 0 };
   readonly cache: ContentCache | undefined;
   readonly log: (message: string) => void;
@@ -190,7 +210,7 @@ class ObjectFetcher {
   /** Reads under way, by hash: shared by every source on this fetcher (the blocks of one map share objects). */
   readonly jobs = new Map<string, Job>();
 
-  constructor(o: PublishedSourceOptions, cache: ContentCache | undefined) {
+  constructor(o: FetcherOptions, cache: ContentCache | undefined) {
     this.cache = cache;
     this.resolver = o.resolve;
     this.fetchImpl = o.fetch ?? globalThis.fetch.bind(globalThis);
@@ -200,8 +220,8 @@ class ObjectFetcher {
     this.concurrency = Math.max(1, o.concurrency ?? 6);
   }
 
-  /** Downloads and checks an object (one more try with a renewed URL after a refusal or a hash mismatch, a few after a busy answer), and caches it. An empty `sha256` is not checked or cached. */
-  async download(object: PublishedObject, type: string, what: string, signal: AbortSignal, lane: () => number): Promise<ArrayBuffer> {
+  /** Downloads and checks an object (one more try with a renewed URL after a refusal or a hash mismatch, a few after a busy answer), and caches it. An empty `sha256` is not checked or cached. With `maxBytes` a larger file is refused while it downloads. */
+  async download(object: PublishedObject, type: string, what: string, signal: AbortSignal, lane: () => number, maxBytes?: number): Promise<ArrayBuffer> {
     this.stats.downloads++;
     for (let attempt = 0; ; attempt++) {
       const renew = attempt > 0;
@@ -219,7 +239,7 @@ class ObjectFetcher {
             if (failure.reason === 'busy') this.stats.busy++;
             throw new PublishedError(`${what}: HTTP ${res.status}`, failure);
           }
-          return { bytes: await res.arrayBuffer() } as const;
+          return { bytes: maxBytes === undefined ? await res.arrayBuffer() : await readAtMost(res, maxBytes, what) } as const;
         });
       });
       if ('refused' in outcome) {

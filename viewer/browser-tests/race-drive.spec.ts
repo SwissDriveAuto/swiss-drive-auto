@@ -1,0 +1,83 @@
+import type { PlayerResults, RaceDoc } from '../src/race-model.ts';
+import { expect, test, text, type Game } from './game.ts';
+
+const run = (game: Game) => game.page.locator('#drive-run');
+const dialog = (game: Game) => game.page.locator('.confirm-dialog');
+const results = (game: Game) => game.saved<{ players: Record<string, PlayerResults> }>('results')[0]?.players['player-1'];
+
+/** At the start of the race on the street, in the vehicle, on the line. */
+async function atStart(game: Game, race: Partial<RaceDoc> = {}): Promise<void> {
+  game.addRace({ id: 'street', name: 'Street race', ...race });
+  await game.open({ x: 420, y: 15 });
+  await expect(game.page.locator('#race-prompt')).toContainText('Street race');
+  await game.press('Enter');
+  await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+}
+
+test.describe('driving a race', () => {
+  test('Enter at the start gets in; the gates, the finish, the best time and the ghost are saved', async ({ game }) => {
+    await atStart(game);
+    expect(await game.vt((vt) => vt.races.run.elapsed), 'the clock waits').toBeFalsy();
+    await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);
+    await expect(run(game)).toContainText(text('races.finish.first'));
+    await expect.poll(() => results(game)?.best?.splits.length, { message: 'the best time, with two checkpoints and the finish, in the user folder' }).toBe(3);
+    await expect.poll(() => game.saved('ghosts').length, { message: 'the ghost in the user folder' }).toBe(1);
+    // the second run has the ghost
+    await game.press('KeyN');
+    await game.until('N starts again, now with a ghost', (vt) => vt.races.run && !vt.races.run.summary && vt.races.run.ghost);
+    await game.press('KeyM');
+    await expect(game.page.locator('#map-screen')).toBeVisible();
+  });
+
+  test('the wrong way gives its message, and Backspace asks before it ends the race', async ({ game }) => {
+    await atStart(game);
+    await game.hold('KeyW', 'the car drives', (vt) => vt.driving.x > 440);
+    await game.vt((vt) => vt.placeCar(480, 20, Math.PI / 2));
+    await game.hold('KeyW', 'back towards the start', (vt) => vt.driving.x < 470);
+    await expect(run(game)).toContainText(text('races.run.wrongWay'));
+    await game.press('Backspace');
+    await expect(dialog(game)).toBeVisible();
+    await game.press('Escape');
+    await expect(dialog(game), 'Escape is no').toBeHidden();
+    expect(await game.vt((vt) => vt.races.racing)).toBe(true);
+    await game.press('Backspace');
+    await game.press('Enter');
+    await game.note(text('races.run.aborted'));
+    expect(await game.vt((vt) => vt.races.racing)).toBe(false);
+    expect(game.saved('results'), 'no result').toEqual([]);
+  });
+
+  test('a circuit counts all laps', async ({ game }) => {
+    const gate = (x: number, z: number, yaw: number) => ({ x, z, yaw });
+    // a straight "circuit": the laps are driven by putting the car back
+    await atStart(game, { kind: 'circuit', laps: 2, start: gate(420, -20, -Math.PI / 2), checkpoints: [gate(450, -20, -Math.PI / 2)], finish: undefined });
+    for (const lap of [1, 2]) {
+      await game.hold('KeyW', `the checkpoint of lap ${lap}`, (vt) => vt.driving.x > 455);
+      await game.vt((vt) => vt.placeCar(410, -20, -Math.PI / 2));
+      await game.hold('KeyW', `the line at the end of lap ${lap}`, (vt) => vt.driving.x > 424);
+      if (lap === 1) expect(await game.vt((vt) => !!vt.races.run.summary), 'one lap is not the race').toBe(false);
+    }
+    await expect.poll(() => results(game)?.best, { message: 'the time of both laps is saved' }).toBeTruthy();
+  });
+
+  test('the motorbike has its own best time, and in races the top speed is 300', async ({ game }) => {
+    await game.page.addInitScript(() => localStorage.getItem('yourmap.settings.v1') ?? localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { bikeTopSpeed: 50, vehicle: 1 } })));
+    await atStart(game);
+    expect(await game.vt((vt) => [vt.driving.kind, vt.driving.topSpeedScale.bike]), 'the race has its own top speed').toEqual(['bike', 3]);
+    await game.driveUntil('the bike reaches the finish', 120, (vt) => vt.races.run?.summary);
+    await expect.poll(() => results(game)?.bike?.best, { message: 'the best time of the motorbike' }).toBeTruthy();
+    expect(results(game)!.best, 'none for the car').toBeUndefined();
+  });
+
+  test('"Start" in the list drives there, and a teleport is refused during the race', async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race' });
+    await game.open({ x: -590, y: 200 });
+    await game.openMap(0, 0);
+    await game.page.locator('.map-races-button').click();
+    await game.page.locator('.map-races .race-start-button').click();
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && Math.abs(vt.driving.x - 420) < 5);
+    await game.vt((vt) => vt.teleportTo(0, 0, 'far'));
+    await game.note(text('game.teleport.racing', { keys: 'Backspace' }).slice(0, 25));
+    expect(await game.vt((vt) => Math.round(vt.driving.x))).toBeGreaterThan(400);
+  });
+});

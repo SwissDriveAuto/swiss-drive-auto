@@ -61,6 +61,19 @@
           "properties": { "glb": { "type": "string" } }
         }
       ]
+    },
+    "files": {
+      "type": "object",
+      "description": "Size and SHA-256 of the files a viewer reads, by their path in the folder. Optional; written by `house checksums`.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["size", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
     }
   }
 }

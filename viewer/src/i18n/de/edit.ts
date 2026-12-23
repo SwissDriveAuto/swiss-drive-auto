@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Noch nichts entfernt.',
 
   'edit.road.unreadable': 'Die Strassenstile konnten nicht gelesen werden. Bearbeiten ausgeschaltet.',
+  'edit.road.copyIncomplete': 'Einige ältere Strassenstile in diesem Browser konnten nicht gelesen werden. Sie wurden nicht kopiert.',
   'edit.road.disconnected': 'Unterbrochener oder doppelt befahrener Weg. Wähl einen anderen Punkt.',
   'edit.road.ambiguous': 'Nicht eindeutig. Zoom hinein und klick entlang eines einzigen Asts.',
   'edit.road.tooFar': 'Klick näher an eine Strasse.',

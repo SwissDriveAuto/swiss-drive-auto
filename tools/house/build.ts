@@ -1,33 +1,20 @@
 /**
- * `build`: plan.json → one GLB per level (walls with openings cut out, floor
- * slab with stair holes, ceiling, stairs) and roof.glb. Y up, metres,
+ * `build`: plan.json → one GLB per level (walls with openings cut out, their
+ * doors and windows, floor slab with stair holes, ceiling, stairs with their
+ * railings) and roof.glb. Y up, metres,
  * house-local frame. Every wall side, floor, ceiling, stair part and roof
  * surface is its own named node with its own material.
  */
-import { EPS, pointInPolygon, type Vec3 } from './geometry.ts';
+import { distToSegment, dot2, EPS, pointInPolygon, sub2, type Vec3 } from './geometry.ts';
 import { Mesh } from './mesh.ts';
-import { levelMap, nextLevel, roofPartHeight, roofPartRect, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
+import { levelMap, nextLevel, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile, type WallEnd } from './model.ts';
+import { roofFaces, roofShape } from './roof.ts';
 import type { SceneNode } from './gltf.ts';
-import type { Defaults, Finish, Level, Opening, Plan, RoofPart, Stair, Vec2, Wall } from './types.ts';
-
-export const DEFAULT_FINISHES: Required<Defaults> = {
-  wall: { color: '#f2efe8', material: 'plaster' },
-  floor: { color: '#b08d64', material: 'wood' },
-  ceiling: { color: '#ffffff', material: 'plaster' },
-  slab: { color: '#bdbdbd', material: 'concrete' },
-  stair: { color: '#8a6a4a', material: 'wood' },
-  roof: { color: '#8c4a3a', material: 'tiles' },
-  roofUnderside: { color: '#c8a27a', material: 'wood' },
-};
-
-const finishOf = (plan: Plan, key: keyof Defaults, own?: Finish): Finish => own ?? plan.defaults?.[key] ?? DEFAULT_FINISHES[key];
-
-const node = (name: string, mesh: Mesh, finish: Finish, extras?: Record<string, unknown>): SceneNode => ({
-  name,
-  mesh,
-  color: finish.color,
-  extras: { ...extras, ...(finish.material ? { material: finish.material } : {}) },
-});
+import { finishOf, node, wallSpace } from './nodes.ts';
+import { buildOpeningNodes } from './openings.ts';
+import { tidyPlan } from './tidy.ts';
+import { buildStairRailing, buildStairwellRailings } from './railings.ts';
+import type { Level, Opening, Plan, Stair, Vec2, Wall } from './types.ts';
 
 // ---------------------------------------------------------------- walls
 
@@ -36,30 +23,28 @@ const TOP = Infinity;
 /** Builds the two sides and the edge faces (top, ends, reveals) of one wall. */
 export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readonly Opening[]): { left: Mesh; right: Mesh; edges: Mesh } {
   const f = wallFrame(wall);
-  const [startEnd, endEnd] = wallEnds(plan, wall);
-  const u0 = -startEnd.extend;
-  const u1 = f.length + endEnd.extend;
+  const [start, end] = wallEnds(plan, wall);
+  const u0 = Math.min(start.left, start.right, start.middle);
+  const u1 = Math.max(end.left, end.right, end.middle);
   const half = wall.thickness / 2;
-  const y0 = level.elevation;
   const ops = openings.map((o) => ({ a: o.offset - o.width / 2, b: o.offset + o.width / 2, sill: o.sill, head: o.sill + o.height }));
   const extra = ops.flatMap((o) => [o.a, o.b]);
-  const us = [...new Set([...wallTopProfile(plan, wall, level, half, u0, u1, extra), ...wallTopProfile(plan, wall, level, -half, u0, u1, extra)].map((s) => s.u))]
+  const us = [...new Set([start.left, start.right, start.middle, end.left, end.right, end.middle, ...[half, -half].flatMap((s) => wallTopProfile(plan, wall, level, s, u0, u1, extra).map((p) => p.u))])]
     .sort((a, b) => a - b)
     .filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-5);
   const topAt = (u: number, s: number) => wallTopAt(plan, wall, level, wallPoint(f, u, s));
-  const P = (u: number, s: number, v: number): Vec3 => {
-    const p = wallPoint(f, u, s);
-    return [p[0], y0 + v, p[1]];
-  };
+  const P = wallSpace(f, level.elevation);
   const dir: Vec3 = [f.dir[0], 0, f.dir[1]];
   const leftN: Vec3 = [f.left[0], 0, f.left[1]];
   const rightN: Vec3 = [-f.left[0], 0, -f.left[1]];
 
-  const face = (s: number, hint: Vec3): Mesh => {
+  const between = (from: number, to: number) => us.filter((u) => u > from - 1e-5 && u < to + 1e-5);
+  const face = (s: number, from: number, to: number, hint: Vec3): Mesh => {
     const m = new Mesh();
-    for (let i = 0; i + 1 < us.length; i++) {
-      const ua = us[i]!;
-      const ub = us[i + 1]!;
+    const own = between(from, to);
+    for (let i = 0; i + 1 < own.length; i++) {
+      const ua = own[i]!;
+      const ub = own[i + 1]!;
       const ta = topAt(ua, s);
       const tb = topAt(ub, s);
       const mid = (ua + ub) / 2;
@@ -84,14 +69,36 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
 
   const edges = new Mesh();
   const up: Vec3 = [0, 1, 0];
-  for (let i = 0; i + 1 < us.length; i++) {
-    const ua = us[i]!;
-    const ub = us[i + 1]!;
-    edges.quad(P(ua, half, topAt(ua, half)), P(ub, half, topAt(ub, half)), P(ub, -half, topAt(ub, -half)), P(ua, -half, topAt(ua, -half)), up);
+  const top = (u: number, s: number): Vec3 => P(u, s, topAt(u, s));
+  // The top: straight across where the wall has both sides, and a cap over each cut end.
+  const from = Math.max(start.left, start.right, start.middle);
+  const to = Math.min(end.left, end.right, end.middle);
+  if (from < to) {
+    const both = between(from, to);
+    for (let i = 0; i + 1 < both.length; i++) edges.quad(top(both[i]!, half), top(both[i + 1]!, half), top(both[i + 1]!, -half), top(both[i]!, -half), up);
+    edges.cap([...between(start.left, from).map((u) => top(u, half)), ...between(start.right, from).reverse().map((u) => top(u, -half)), top(start.middle, 0)]);
+    edges.cap([...between(to, end.left).map((u) => top(u, half)), top(end.middle, 0), ...between(to, end.right).reverse().map((u) => top(u, -half))]);
+  } else {
+    edges.cap([...between(start.left, end.left).map((u) => top(u, half)), top(end.middle, 0), ...between(start.right, end.right).reverse().map((u) => top(u, -half)), top(start.middle, 0)]);
   }
-  const endFace = (u: number, hint: Vec3) => edges.quad(P(u, half, 0), P(u, -half, 0), P(u, -half, topAt(u, -half)), P(u, half, topAt(u, half)), hint);
-  if (!startEnd.covered) endFace(u0, [-dir[0], 0, -dir[2]]);
-  if (!endEnd.covered) endFace(u1, dir);
+  // The ends, above the walls that hide them.
+  const endFace = (ua: number, sa: number, ub: number, sb: number, joined: Wall | undefined, hint: Vec3) => {
+    let behind = joined;
+    // the wall behind does not hide it where an opening of that wall reaches into the joint
+    if (joined) {
+      const g = wallFrame(joined);
+      const at = [[ua, sa], [ub, sb]].map(([u, s]) => dot2(sub2(wallPoint(f, u!, s!), g.start), g.dir));
+      if (plan.openings.some((o) => o.wall === joined.id && o.offset - o.width / 2 < Math.max(...at) - 1e-4 && o.offset + o.width / 2 > Math.min(...at) + 1e-4)) behind = undefined;
+    }
+    const hidden = (u: number, s: number) => (behind ? Math.min(topAt(u, s), wallTopAt(plan, behind, level, wallPoint(f, u, s))) : 0);
+    const [ha, hb] = [hidden(ua, sa), hidden(ub, sb)];
+    if (topAt(ua, sa) - ha < 1e-4 && topAt(ub, sb) - hb < 1e-4) return;
+    edges.quad(P(ua, sa, ha), P(ub, sb, hb), top(ub, sb), top(ua, sa), hint);
+  };
+  for (const [e, hint] of [[start, [-dir[0], 0, -dir[2]]], [end, dir]] as [WallEnd, Vec3][]) {
+    endFace(e.left, half, e.middle, 0, e.behindLeft, hint);
+    endFace(e.middle, 0, e.right, -half, e.behindRight, hint);
+  }
   for (const o of ops) {
     // Reveals follow each face's own top, so a head that runs into a sloped roof is clipped per face.
     const span = [o.a, o.b, ...us.filter((u) => u > o.a && u < o.b)];
@@ -105,7 +112,7 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
     if (o.sill > EPS) edges.quad(P(o.a, half, o.sill), P(o.b, half, o.sill), P(o.b, -half, o.sill), P(o.a, -half, o.sill), up);
     if (o.head < Math.max(topL, topR) - EPS) edges.quad(P(o.a, half, hL), P(o.b, half, hL), P(o.b, -half, hR), P(o.a, -half, hR), [0, -1, 0]);
   }
-  return { left: face(half, leftN), right: face(-half, rightN), edges };
+  return { left: face(half, start.left, end.left, leftN), right: face(-half, start.right, end.right, rightN), edges };
 }
 
 // ---------------------------------------------------------------- slabs, ceilings
@@ -186,68 +193,36 @@ export function buildStairNodes(plan: Plan, stair: Stair): SceneNode[] {
 
 // ---------------------------------------------------------------- roof
 
-interface RoofPlane {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  /** Plane edges that are internal (the ridge) and get no edge face. */
-  inner: ('x0' | 'x1' | 'z0' | 'z1')[];
-}
-
-function roofPlanes(part: RoofPart): RoofPlane[] {
-  const r = roofPartRect(part);
-  const all: RoofPlane = { x0: r.min[0], x1: r.max[0], z0: r.min[1], z1: r.max[1], inner: [] };
-  if (part.type !== 'gable') return [all];
-  if (part.ridgeAxis === 'x') {
-    const c = (part.min[1] + part.max[1]) / 2;
-    return [
-      { ...all, z1: c, inner: ['z1'] },
-      { ...all, z0: c, inner: ['z0'] },
-    ];
-  }
-  const c = (part.min[0] + part.max[0]) / 2;
-  return [
-    { ...all, x1: c, inner: ['x1'] },
-    { ...all, x0: c, inner: ['x0'] },
-  ];
-}
-
 export function buildRoofNodes(plan: Plan): SceneNode[] {
   const roof = plan.roof;
   if (!roof) return [];
   const base = levelMap(plan).get(roof.level)!.elevation;
-  const t = roof.thickness;
   const nodes: SceneNode[] = [];
-  for (const part of roof.parts) {
+  for (const [n, faces] of roofFaces(roof.parts).entries()) {
+    const part = roof.parts[n]!;
+    const border = roofShape(part).outline;
+    const onBorder = (p: Vec2, q: Vec2) => border.some((a, i) => [p, q].every((v) => distToSegment(v, a, border[(i + 1) % border.length]!).dist < 1e-5));
     const top = new Mesh();
     const under = new Mesh();
-    for (const pl of roofPlanes(part)) {
-      const h = (x: number, z: number) => base + roofPartHeight(part, x, z);
-      const corners: Vec2[] = [
-        [pl.x0, pl.z0],
-        [pl.x1, pl.z0],
-        [pl.x1, pl.z1],
-        [pl.x0, pl.z1],
-      ];
-      const lo = corners.map((c): Vec3 => [c[0], h(c[0], c[1]), c[1]]);
-      const hi = lo.map((p): Vec3 => [p[0], p[1] + t, p[2]]);
-      under.quad(lo[0]!, lo[1]!, lo[2]!, lo[3]!, [0, -1, 0]);
-      top.quad(hi[0]!, hi[1]!, hi[2]!, hi[3]!, [0, 1, 0]);
-      const sides: [number, number, Vec3, RoofPlane['inner'][number]][] = [
-        [0, 1, [0, 0, -1], 'z0'],
-        [1, 2, [1, 0, 0], 'x1'],
-        [2, 3, [0, 0, 1], 'z1'],
-        [3, 0, [-1, 0, 0], 'x0'],
-      ];
-      for (const [a, b, hint, key] of sides) {
-        if (!pl.inner.includes(key)) top.quad(lo[a]!, lo[b]!, hi[b]!, hi[a]!, hint);
+    for (const face of faces) {
+      const lo = face.outline.map((p): Vec3 => [p[0], base + face.height(p), p[1]]);
+      const hi = lo.map((p): Vec3 => [p[0], p[1] + roof.thickness, p[2]]);
+      for (let i = 1; i + 1 < lo.length; i++) {
+        under.triangle(lo[0]!, lo[i]!, lo[i + 1]!, [0, -1, 0]);
+        top.triangle(hi[0]!, hi[i]!, hi[i + 1]!, [0, 1, 0]);
       }
+      // the sides, only along the edge of the roof, not at ridges and valleys
+      face.outline.forEach((p, i) => {
+        const j = (i + 1) % lo.length;
+        const q = face.outline[j]!;
+        if (onBorder(p, q)) top.quad(lo[i]!, lo[j]!, hi[j]!, hi[i]!, [q[1] - p[1], 0, p[0] - q[0]]);
+      });
     }
     nodes.push(node(`roof/${part.id}/top`, top, finishOf(plan, 'roof', roof.finish), { kind: 'roof-top', id: part.id }));
     nodes.push(node(`roof/${part.id}/underside`, under, finishOf(plan, 'roofUnderside', roof.undersideFinish), { kind: 'roof-underside', id: part.id }));
   }
-  return nodes;
+  // a part may lie wholly under another
+  return nodes.filter((n) => !n.mesh!.isEmpty);
 }
 
 // ---------------------------------------------------------------- house
@@ -258,8 +233,32 @@ export interface BuiltLevel {
   root: SceneNode;
 }
 
+/** Joins the frames and panes that do not move into one node per kind and finish (fewer draw calls); door leaves stay. */
+function mergeFixed(level: string, nodes: readonly SceneNode[]): SceneNode[] {
+  const out: SceneNode[] = [];
+  const groups = new Map<string, SceneNode>();
+  for (const n of nodes) {
+    const kind = n.extras!.kind as string;
+    if (kind === 'door-leaf') {
+      out.push(n);
+      continue;
+    }
+    const key = `${kind} ${n.color} ${String(n.extras!.material)}`;
+    const group = groups.get(key);
+    if (group) group.mesh!.append(n.mesh!);
+    else {
+      const number = [...groups.values()].filter((g) => g.extras!.kind === kind).length + 1;
+      const own = { ...n, name: `${kind}/${level}/${number}`, extras: { ...n.extras, id: level } };
+      groups.set(key, own);
+      out.push(own);
+    }
+  }
+  return out;
+}
+
 export function buildLevel(plan: Plan, level: Level, index: number): BuiltLevel {
   const children: SceneNode[] = [];
+  const fills: SceneNode[] = [];
   for (const wall of plan.walls.filter((w) => w.level === level.id)) {
     if (wallFrame(wall).length < EPS) continue;
     const ops = plan.openings.filter((o) => o.wall === wall.id);
@@ -268,11 +267,13 @@ export function buildLevel(plan: Plan, level: Level, index: number): BuiltLevel 
     children.push(node(`wall/${wall.id}/left`, m.left, finishOf(plan, 'wall', wall.left), { ...extras, kind: 'wall-side', side: 'left' }));
     children.push(node(`wall/${wall.id}/right`, m.right, finishOf(plan, 'wall', wall.right), { ...extras, kind: 'wall-side', side: 'right' }));
     children.push(node(`wall/${wall.id}/edges`, m.edges, finishOf(plan, 'wall'), { ...extras, kind: 'wall-edges' }));
+    fills.push(...ops.flatMap((o) => buildOpeningNodes(plan, wall, level, o)));
   }
-  children.push(...buildSlabNodes(plan, level));
+  children.push(...mergeFixed(level.id, fills), ...buildSlabNodes(plan, level));
   const ceiling = buildCeilingNode(plan, level);
   if (ceiling) children.push(ceiling);
-  for (const stair of (plan.stairs ?? []).filter((s) => s.fromLevel === level.id)) children.push(...buildStairNodes(plan, stair));
+  for (const stair of (plan.stairs ?? []).filter((s) => s.fromLevel === level.id)) children.push(...buildStairNodes(plan, stair), ...buildStairRailing(plan, stair));
+  children.push(...buildStairwellRailings(plan, level));
   return {
     level,
     index,
@@ -280,7 +281,8 @@ export function buildLevel(plan: Plan, level: Level, index: number): BuiltLevel 
   };
 }
 
-export function buildHouse(plan: Plan): { levels: BuiltLevel[]; roof?: SceneNode } {
+export function buildHouse(source: Plan): { levels: BuiltLevel[]; roof?: SceneNode } {
+  const plan = tidyPlan(source);
   const levels = sortedLevels(plan).map((l, i) => buildLevel(plan, l, i));
   const roofNodes = buildRoofNodes(plan);
   return { levels, roof: roofNodes.length ? { name: `roof/${plan.roof!.id}`, children: roofNodes, extras: { kind: 'roof', id: plan.roof!.id } } : undefined };

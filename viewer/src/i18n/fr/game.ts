@@ -105,6 +105,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Vitesse de vol {kmh} km/h (avec la touche de course jusqu’à {max} km/h)',
   'game.hint.flying': 'En vol : {fly} pour atterrir et marcher, {first}…{last} pour entrer dans la maison',
   'game.hint.flyingNoHouse': 'En vol : {fly} pour atterrir et marcher',
+  'game.house.failed': 'La maison n’a pas pu être chargée. Le jeu continue sans elle.',
   'game.hint.onFoot': 'À pied : tu marches ({fly} pour voler, {drive} pour conduire à nouveau)',
   'game.crouch.on': 'Accroupi',
   'game.crouch.off': 'Debout',

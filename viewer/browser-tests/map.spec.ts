@@ -1,0 +1,142 @@
+import { expect, test, text, type Game } from './game.ts';
+
+const search = (game: Game) => game.page.locator('#map-screen .map-search');
+const results = (game: Game) => game.page.locator('#map-screen .map-results li');
+const destination = (game: Game) => game.vt((vt) => vt.nav.state.destination && { x: vt.nav.state.destination.x, y: -vt.nav.state.destination.z, label: vt.nav.state.destination.label });
+
+test.describe('map', () => {
+  test('M, Esc and × close it, and the world waits while it is open', async ({ game }) => {
+    await game.open({ x: 0, y: -60, up: 20 });
+    const screen = game.page.locator('#map-screen');
+    for (const close of ['KeyM', 'Escape', '×']) {
+      await game.press('KeyM');
+      await expect(screen).toBeVisible();
+      const z = await game.vt((vt) => vt.walker.position.z);
+      await game.page.keyboard.down('KeyW');
+      await game.vt(async () => {
+        for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      });
+      await game.page.keyboard.up('KeyW');
+      expect(await game.vt((vt) => vt.walker.position.z), 'the player waits').toBe(z);
+      if (close === '×') await game.page.getByRole('button', { name: text('map.button.close.title') }).click();
+      else await game.press(close);
+      await expect(screen, `${close} closes the map`).toBeHidden();
+    }
+  });
+
+  test('drag, wheel, + and −, and C move the map', async ({ game }) => {
+    await game.open({ x: 0, y: -60 });
+    await game.openMap(0, 0, 2);
+    const view = () => game.vt((vt) => vt.nav.map.state);
+    const mouse = game.page.mouse;
+    await mouse.move(640, 500);
+    await mouse.down();
+    await mouse.move(740, 550, { steps: 4 });
+    await mouse.up();
+    const dragged = await view();
+    expect([dragged.cx, dragged.cz].map(Math.round), 'dragged 100 pixels to the right and 50 down, 2 m each').toEqual([-200, -100]);
+    expect(await destination(game), 'a drag sets no destination').toBeFalsy();
+    await mouse.wheel(0, -300);
+    await expect.poll(async () => (await view()).mpp, { message: 'the wheel zooms in' }).toBeLessThan(2);
+    const near = (await view()).mpp;
+    await game.press('Minus');
+    await expect.poll(async () => (await view()).mpp, { message: '− zooms out' }).toBeGreaterThan(near);
+    const far = (await view()).mpp;
+    await game.press('Equal');
+    await expect.poll(async () => (await view()).mpp, { message: '+ zooms in' }).toBeLessThan(far);
+    await game.press('KeyC');
+    await expect.poll(async () => { const v = await view(); return [v.cx, v.cz].map(Math.round); }, { message: 'C goes back to the player' }).toEqual([0, 60]);
+  });
+
+  test('the search finds a part of a name, with the keyboard, and a street', async ({ game }) => {
+    await game.open();
+    await game.openMap();
+    await search(game).fill('ostwei');
+    await expect(results(game).first()).toContainText('Ostweiler');
+    await game.press('ArrowDown');
+    await expect(results(game).nth(1), 'the second result is chosen').toHaveClass(/selected/);
+    await game.press('ArrowUp', 'Enter');
+    await expect.poll(async () => (await destination(game))?.label).toContain('Ostweiler');
+    await search(game).fill('zzzz');
+    await expect(results(game)).toHaveCount(0);
+  });
+
+  test('a pasted position: the point, and the teleport takes its height and heading', async ({ game }) => {
+    await game.open();
+    await game.openMap();
+    for (const paste of [`${game.position({ x: 300, y: -200, up: 40, heading: 90 })}`, `https://localhost/?at=${game.position({ x: 300, y: -200, up: 40, heading: 90 })}`]) {
+      await search(game).fill(paste);
+      await expect(results(game)).toHaveCount(1);
+      await game.press('Enter');
+      await expect.poll(async () => { const d = await destination(game); return d && [d.x, d.y].map(Math.round); }).toEqual([300, -200]);
+      await game.press('Delete');
+      await expect.poll(() => destination(game), { message: 'Delete clears the destination' }).toBeFalsy();
+    }
+    await search(game).fill(game.position({ x: 300, y: -200, up: 40, heading: 90 }));
+    await expect(results(game)).toHaveCount(1);
+    await game.press('Enter');
+    await expect.poll(() => destination(game)).toBeTruthy();
+    await game.press('KeyT');
+    await expect(game.page.locator('#map-screen'), 'the teleport closes the map').toBeHidden();
+    await game.until('the player is 40 m above the point', (vt) => {
+      const p = vt.walker.position;
+      return Math.hypot(p.x - 300, p.z - 200) < 2 && Math.abs(p.y - vt.village.terrainHeightAt(p.x, p.z) - 40) < 3;
+    });
+    const look = await game.vt((vt) => vt.camera.getWorldDirection(vt.camera.position.clone()));
+    expect((Math.atan2(look.x, -look.z) * 180) / Math.PI, 'the heading, degrees from north').toBeCloseTo(90, 0);
+  });
+
+  test('"Copy" gives a text that the search reads back to the same place', async ({ game, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await game.open();
+    await game.openMap(300, -300);
+    await game.clickMap(300, -300);
+    await expect.poll(() => destination(game)).toBeTruthy();
+    const point = (await destination(game))!;
+    // the player's own position has the first button, the point the second
+    await game.page.locator('.map-copy').nth(1).click();
+    const clipboard = () => game.page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(clipboard, { message: 'the clipboard has a position' }).toMatch(/\d/);
+    const copied = await clipboard();
+    await game.page.getByRole('button', { name: text('map.button.clear.title') }).click();
+    await expect.poll(() => destination(game), { message: 'the button clears the destination' }).toBeFalsy();
+    await search(game).fill(copied);
+    await expect(results(game)).toHaveCount(1);
+    await game.press('Enter');
+    await expect.poll(async () => { const d = await destination(game); return d ? Math.hypot(d.x - point.x, d.y - point.y) : 1e9; }, { message: 'metres between the copied and the found point' }).toBeLessThan(2);
+  });
+
+  test('a route by car: a click, the way over the roads, its arrival', async ({ game }) => {
+    await game.open({ x: 420, y: 20 });
+    await game.drive({ x: 420, y: 20, heading: 90 });
+    await game.openMap(550, 20, 1);
+    await game.clickMap(560, 20);
+    await game.until('a route is found', (vt) => vt.nav.state.route);
+    const length = await game.vt((vt) => vt.nav.state.route.length);
+    expect(length, 'metres to drive').toBeGreaterThan(120);
+    expect(length, 'metres to drive').toBeLessThan(170);
+    await expect(game.page.locator('#map-screen .map-status')).toContainText('m');
+    await game.press('KeyM');
+    await game.driveUntil('the car arrives and the destination goes away', 60, (vt) => !vt.nav.state.destination || vt.driving.x > 640);
+    expect(await destination(game), 'arrived').toBeFalsy();
+  });
+
+  test('the teleport puts the car on the road and a walker beside a house', async ({ game }) => {
+    await game.open({ x: 0, y: -60 });
+    await game.openMap(16, 15, 0.5);
+    // into the house at (10, 10) to (22, 20)
+    await game.clickMap(16, 15);
+    await game.press('KeyT');
+    await game.until('the walker arrives', (vt) => Math.hypot(vt.walker.position.x - 16, vt.walker.position.z + 15) < 40 && !vt.nav.mapOpen);
+    // (held over the point until the house is loaded)
+    await game.until('the walker is put outside of the house', (vt) => {
+      const { x, z } = vt.walker.position;
+      return !(x > 10 && x < 22 && -z > 10 && -z < 20);
+    });
+    await game.drive();
+    await game.openMap(-600, 200, 1);
+    await game.clickMap(-560, 200);
+    await game.press('KeyT');
+    await game.until('the car stands on the road nearby', (vt) => Math.abs(vt.driving.x + 600) < 6 && Math.abs(vt.driving.z + 200) < 30);
+  });
+});
