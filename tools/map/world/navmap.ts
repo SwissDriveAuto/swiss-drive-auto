@@ -445,6 +445,7 @@ export const LINE_MIN_LEVEL: Readonly<Record<MapLineClass, number>> = {
   road: 0,
   rail: 0,
   railtunnel: 0,
+  border: 0,
   tunnel: 1,
   minor: 1,
   track: 1,
@@ -462,9 +463,11 @@ export const AREA_MIN_LEVEL: Readonly<Record<MapAreaClass, number>> = { water: 0
  * map draws it at every zoom. Only the classes in NATIONAL_MAP_CLASSES.
  */
 export const NATIONAL_MAP_LEVEL: MapLevelSpec = { size: 32000, quantum: 8, tolerance: 20, minArea: 400000, minMetresPerPixel: 40 };
-export const NATIONAL_MAP_CLASSES: ReadonlySet<string> = new Set<MapLineClass | MapAreaClass>(['motorway', 'expressway', 'ramp', 'major', 'main', 'rail', 'water', 'forest', 'rock']);
+export const NATIONAL_MAP_CLASSES: ReadonlySet<string> = new Set<MapLineClass | MapAreaClass>(['motorway', 'expressway', 'ramp', 'major', 'main', 'rail', 'border', 'water', 'forest', 'rock']);
 /** Where the country overview's tiles are, relative to the package. */
 export const NATIONAL_MAP_FILES = 'map/n/{x}_{y}.json';
+/** The national border alone, for the minimap (`MapManifest.border`). */
+export const BORDER_FILE = 'nav/border.json';
 
 /**
  * The map tiles of one block (a square of whole tiles of every level):
@@ -509,11 +512,7 @@ export function buildMapTiles(features: readonly MapFeature[], block: Rect, grid
         const box = lineBox(s, 2);
         for (const t of tiles) {
           if (!overlaps(box, t.padded)) continue;
-          const flat3: number[] = [];
-          for (let i = 0; i < s.length; i += 2) flat3.push(s[i]!, s[i + 1]!, 0);
-          for (const piece of clipPolyline(flat3, t.padded)) {
-            const p2: number[] = [];
-            for (let i = 0; i < piece.points.length; i += 3) p2.push(piece.points[i]!, piece.points[i + 1]!);
+          for (const p2 of clipFlat(s, t.padded)) {
             const enc = encode(t, p2);
             if (enc.length >= 4) (t.tile.lines[f.cls] ??= []).push(enc);
           }
@@ -548,6 +547,33 @@ export function buildMapTiles(features: readonly MapFeature[], block: Rect, grid
     }
   });
   return out;
+}
+
+/** The pieces of a line of E, N pairs inside `rect`. */
+function clipFlat(points: readonly number[], rect: Rect): number[][] {
+  const flat3: number[] = [];
+  for (let i = 0; i < points.length; i += 2) flat3.push(points[i]!, points[i + 1]!, 0);
+  return clipPolyline(flat3, rect).map((piece) => piece.points.filter((_, i) => i % 3 < 2));
+}
+
+/** The pieces of the national border (`borderLines`) that may pass through `rect`, as features. */
+export function borderFeatures(lines: readonly number[][], rect: Rect): MapFeature[] {
+  return lines.filter((l) => overlaps(lineBox(l, 2), rect)).map((points) => ({ kind: 'line', cls: 'border', minLevel: LINE_MIN_LEVEL.border, points }));
+}
+
+/**
+ * The national border in `rect` as one map tile with the detail of the middle
+ * zoom, or undefined where it has none. The tile is the square from the
+ * north-west corner of `rect` that holds it.
+ */
+export function borderTile(lines: readonly number[][], rect: Rect, origin: Origin): MapTileFile | undefined {
+  const size = Math.max(rect.maxE - rect.minE, rect.maxN - rect.minN);
+  const square = { minE: rect.minE, maxE: rect.minE + size, minN: rect.maxN - size, maxN: rect.maxN };
+  // only what lies in `rect` itself; simplified before the cut, so neighbouring packages meet at their edge
+  const inside = borderFeatures(lines, rect).flatMap((f) => (f.kind === 'line' ? clipFlat(simplify(f.points, 2, MAP_LEVELS[1]!.tolerance), rect).map((points) => ({ ...f, points })) : []));
+  if (!inside.length) return undefined;
+  const tiles = buildMapTiles(inside, square, { originE: square.minE, originN: square.maxN }, origin, [{ ...MAP_LEVELS[1]!, size }]);
+  return tiles.get('0/0_0')?.tile;
 }
 
 // ------------------------------------------------------------------ reading the GeoPackage

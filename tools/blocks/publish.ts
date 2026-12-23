@@ -175,7 +175,7 @@ export function manifestFiles(m: WorldManifest): Map<Layer, string[]> {
     out.set('imagery', sets.flatMap(([set, flag]) => tiles.filter((t) => t[5] & flag).map(([level, x, y]) => fill(m.imagery!.files, { set, level, x, y }))));
   }
   for (const k of ['buildings', 'buildingsFar', 'roads', 'roadLines'] as const) if (m[k]) out.set(k, layerFiles(m[k]));
-  if (m.map) out.set('map', [...m.map.levels.flatMap((l) => l.tiles.map(([x, y]) => fill(l.files, { x, y }))), m.map.graph, m.map.places]);
+  if (m.map) out.set('map', [...m.map.levels.flatMap((l) => l.tiles.map(([x, y]) => fill(l.files, { x, y }))), m.map.graph, m.map.places, ...(m.map.border ?? [])]);
   if (m.tunnels) out.set('tunnels', [...m.tunnels.files]);
   if (m.address) out.set('address', m.address.tiles.map(([x, y]) => fill(m.address!.files, { x, y })));
   return out;

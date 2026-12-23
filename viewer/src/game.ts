@@ -79,6 +79,7 @@ import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays, type MapAt } from './map-screen.ts';
+import { BorderLine } from './border-line.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
@@ -951,6 +952,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) {
       nav = makeNavigation(worldPkg);
+      minimap.border = new BorderLine(worldPkg.source);
+      minimap.border.add(worldPkg.manifest.map?.border);
       // with a map the credits are on the map (M), not over the 3D view
       attributionEl.hidden = !!worldPkg.manifest.map;
     }
@@ -1033,6 +1036,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
     nav?.setWorld(w.manifest.map);
+    minimap.border?.add(w.manifest.map?.border);
     attributionEl.hidden = !!w.manifest.map;
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
