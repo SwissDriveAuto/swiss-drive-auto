@@ -332,10 +332,10 @@ function besides(all: readonly Road[], used: ReadonlySet<Road>, apart: (a: Road,
 /**
  * The road rows with the bridges, and the roads near and under them, no
  * steeper than `maxGrade`. `rails`: the railway rows a bridge must clear.
- * `fixed` says whether a node (or a point of a line) keeps its height; `ground` is the height of the
- * terrain the map shows. Rows that do not change are returned as they are.
+ * `fixed` says whether a node keeps its height, or a point `inside` a row;
+ * `ground` is the height of the terrain the map shows. Rows that do not change are returned as they are.
  */
-export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground: Ground, fixed: (node: string) => boolean = () => false): Row[] {
+export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground: Ground, fixed: (node: string, inside?: Row) => boolean = () => false): Row[] {
   const roads = new Map<Row, Road>();
   const tunnelEnds = new Set<string>();
   for (const row of rows) {
@@ -396,7 +396,7 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
       }
       return p;
     };
-    const held = (k: number): boolean => fixed(keyOf(line[k * 3]!, line[k * 3 + 1]!));
+    const held = (k: number): boolean => fixed(keyOf(line[k * 3]!, line[k * 3 + 1]!), r.row);
     const straight = r.own && !r.beside && isStraight(r) && !at.some((_, k) => k > 0 && k < at.length - 1 && held(k));
     const inner = straight ? [] : at.slice(1, -1).map((s, k) => {
       const p = net.point(line[k * 3 + 5]!, `${line[k * 3 + 3]},${line[k * 3 + 4]}`);

@@ -8,7 +8,7 @@
  */
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
-import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
+import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { exposed, railPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
@@ -184,6 +184,8 @@ export class RoadNetwork {
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
   private profiled = 0;
+  /** Segments of low tunnels with a flat roof. */
+  private boxes = 0;
   /** Bounds of all segments ever added, world x/z. */
   readonly min = { x: Infinity, z: Infinity };
   readonly max = { x: -Infinity, z: -Infinity };
@@ -257,7 +259,7 @@ export class RoadNetwork {
       const p = l.points;
       const prof = Array.isArray(l.profile) && l.profile.length >= 6 ? l.profile : undefined;
       const ext = l.width / 2 + (l.shoulder ?? 0);
-      const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
+      const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
       const line = this.slot(
         this.surfaces,
         this.free.lines,
@@ -304,7 +306,10 @@ export class RoadNetwork {
         };
         s0 += length;
         if (length === 0) continue;
-        if (tunnel) s.tunnel = tunnel;
+        if (tunnel) {
+          s.tunnel = tunnel;
+          if (tunnel.section.rise === 0) this.boxes++;
+        }
         if (q === 0 && l.caps) s.capA = l.caps[0];
         if (q === n - 2 && l.caps) s.capB = l.caps[1];
         const pad = this.padOf(s, prof ? ext : undefined);
@@ -360,6 +365,7 @@ export class RoadNetwork {
         if (at >= 0) list.splice(at, 1);
         if (!list.length) this.grid.delete(k);
       });
+      if (s.tunnel?.section.rise === 0) this.boxes--;
       this.segments[i] = undefined;
       this.free.segments.push(i);
     }
@@ -531,7 +537,31 @@ export class RoadNetwork {
     // in a tunnel the deck is the ground, whatever the terrain far above
     const tube = this.tunnelAt(x, z, nearY, terrain, reach, level, airborne);
     if (tube) return tube.deck;
-    return this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const ground = this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const slab = this.slabAt(x, z, nearY + LAND_REACH);
+    return slab !== undefined && (ground === undefined || ground < slab) ? slab : ground;
+  }
+
+  /** The roof slab of a low tunnel's box under (x, z), at most at height y: it carries who is on it where it stands out of the ground. With `floor` also its floor, up to the outside of its walls: the ground is opened there. */
+  slabAt(x: number, z: number, y: number, floor = false): number | undefined {
+    let best: number | undefined;
+    if (this.boxes)
+      this.forEachNear(x, z, 0, (s) => {
+        if (s.tunnel?.section.rise !== 0) return;
+        const at = RoadNetwork.station(s, x, z);
+        if (!at || at.past || Math.abs(at.u) > s.tunnel.section.halfWidth + BOX_WALL) return;
+        const deck = this.heightOn(s, at.t);
+        const slab = deck + s.tunnel.section.height + BOX_SLAB;
+        const top = floor && slab > y ? deck : slab;
+        if (top <= y && (best === undefined || top > best)) best = top;
+      });
+    return best;
+  }
+
+  /** The flat roof of a low tunnel over someone in it at (x, z), y: a jump ends there. (An arch turns a body to its middle, `tunnelPush`.) */
+  flatRoofAt(x: number, z: number, y: number): number | undefined {
+    const tube = this.boxes ? this.tubeAt(x, z, y, TUBE_BELOW, true) : undefined;
+    return tube?.segment.tunnel?.section.rise === 0 ? tube.roof : undefined;
   }
 
   /**
@@ -734,11 +764,12 @@ export class RoadNetwork {
    * `hi`, `radius`) inside the tunnel tubes: undefined where it is clear of
    * the walls in some tube (tubes that meet, at junctions or forks, form one
    * space), else the smallest push back in from a wall it is within
-   * WALL_BAND of, with the height of that tube's deck. Away from every tube
+   * WALL_BAND of, with the height of that tube's deck and the top of its slab
+   * (a low tunnel's concrete box, else undefined). Away from every tube
    * (the open road, the rock) nothing.
    */
-  tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number; deck: number } | undefined {
-    let push: { x: number; z: number; d: number; deck: number } | undefined;
+  tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number; deck: number; slab?: number } | undefined {
+    let push: { x: number; z: number; d: number; deck: number; slab?: number } | undefined;
     let inside = false;
     this.forEachNear(x, z, radius, (s) => {
       if (inside || !s.tunnel) return;
@@ -747,7 +778,8 @@ export class RoadNetwork {
       const sec = s.tunnel.section;
       const deck = this.heightOn(s, at.t);
       // the capsule's height range must meet the tube's
-      if (hi < deck - TUBE_BELOW || lo > deck + sec.height) return;
+      // (a flat roof may be lower than the middle of a vehicle's collision ball)
+      if (hi < deck - TUBE_BELOW || (sec.rise === 0 ? lo - radius : lo) > deck + sec.height) return;
       const h = Math.max(0, Math.min(sec.height, hi - deck));
       const room = Math.max(0, halfWidthAt(sec, h) - radius);
       const au = Math.abs(at.u);
@@ -756,16 +788,19 @@ export class RoadNetwork {
         return;
       }
       if (au > sec.halfWidth + WALL_BAND) return;
-      const d = au - room;
-      if (push && push.d <= d) return;
+      // beside a box that stands out of the ground its wall keeps out
+      const outside = sec.rise === 0 && au > sec.halfWidth + BOX_WALL / 2;
+      const d = outside ? au - sec.halfWidth - BOX_WALL - radius : au - room;
+      if (outside && d >= 0) return;
+      if (push && Math.abs(push.d) <= Math.abs(d)) return;
       // back towards the centreline: along the station's left offset, against the side the point is on
       const ox = s.ma[0] + (s.mb[0] - s.ma[0]) * at.t;
       const oz = s.ma[1] + (s.mb[1] - s.ma[1]) * at.t;
       const ol = Math.hypot(ox, oz) || 1;
       const k = (-Math.sign(at.u) * d) / ol;
-      push = { x: ox * k, z: oz * k, d, deck };
+      push = { x: ox * k, z: oz * k, d, deck, ...(sec.rise === 0 ? { slab: deck + sec.height + BOX_SLAB } : {}) };
     });
-    return inside || !push ? undefined : { x: push.x, z: push.z, deck: push.deck };
+    return inside || !push ? undefined : { x: push.x, z: push.z, deck: push.deck, ...(push.slab === undefined ? {} : { slab: push.slab }) };
   }
 
   /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined; patches at a height that `skip` refuses are left out. */
@@ -789,6 +824,11 @@ export class RoadNetwork {
       }
     }
     return undefined;
+  }
+
+  /** Half the width of the road as drawn, with its shoulder, m: a bridge's rails stand there. */
+  drawnHalf(s: Segment): number {
+    return this.surfaces[s.line]?.ext ?? s.half;
   }
 
   /** The road height at distance `t` (0…1) along segment `s`'s centreline: its profile, or the stored points. */

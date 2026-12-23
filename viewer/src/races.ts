@@ -48,6 +48,8 @@ export interface RacesHost {
   stamp: PackageStamp;
   /** The race builds of the map as it is loaded now (its manifest's `raceBuild`; blocks can join later). */
   raceBuilds?(): readonly RaceBuild[] | undefined;
+  /** Whether the street objects near (x, z) are loaded as that build has them. */
+  objectsKnown?(x: number, z: number): boolean;
   scene: Object3D;
   world: CompositeWorld;
   adopt(root: Object3D): void;
@@ -1211,7 +1213,7 @@ export class Races {
     const events = a.run.update(a.last.x, a.last.z, t0, p.x, p.z, a.clock, v.yaw, v.speed);
     a.last = { x: p.x, z: p.z, t: a.clock };
     // not after the finish: the step that ends the run can end in the next block
-    if (a.run.state === 'running') a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? []);
+    if (a.run.state === 'running') a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? [], this.host.objectsKnown?.(p.x, p.z));
     for (const e of events) this.onEvent(a, e);
   }
 

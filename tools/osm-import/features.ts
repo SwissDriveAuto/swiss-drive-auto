@@ -4,7 +4,7 @@
  * streams, places and addresses in the terms of swissTLM3D (the map build
  * reads those; see tools/map/README.md).
  */
-import type { Polygon, Rect, Ring } from '../lib/geometry.ts';
+import { signedArea, strips, type Polygon, type Rect, type Ring } from '../lib/geometry.ts';
 import type { Converter } from '../lib/crs.ts';
 import type { OsmExtract, OsmRelation, OsmWay, Tags } from './pbf.ts';
 
@@ -37,17 +37,6 @@ type P = readonly [number, number];
 
 /** The layer of a road or a railway: the mapped one, else 1 for a bridge and −1 for a tunnel. */
 export const layerOf = (t: Tags): number => Number.parseInt(t.layer ?? '', 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0);
-
-export const signedArea = (r: readonly P[]): number => {
-  let a = 0;
-  const o = r[0] ?? [0, 0];
-  for (let i = 0; i < r.length; i++) {
-    const p = r[i]!;
-    const q = r[(i + 1) % r.length]!;
-    a += (p[0] - o[0]) * (q[1] - o[1]) - (q[0] - o[0]) * (p[1] - o[1]);
-  }
-  return a / 2;
-};
 
 export const inRing = (p: P, r: readonly P[]): boolean => {
   let inside = false;
@@ -164,27 +153,6 @@ export function trafficArea(t: Tags): [string, string] | undefined {
   if (t.aeroway === 'apron') return ['tlm_bauten_verkehrsbaute_ply', 'Rollfeld Hartbelag'];
   if (t.railway === 'platform' || t.public_transport === 'platform') return ['tlm_bauten_verkehrsbaute_ply', 'Perron'];
   return undefined;
-}
-
-/** A strip `width` wide along a line, one quadrilateral per segment, lengthened by half the width at the joints. */
-export function strips(pts: readonly P[], width: number): Polygon[] {
-  const out: Polygon[] = [];
-  const h = width / 2;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [a, b] = [pts[i]!, pts[i + 1]!];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (l < 1e-6) continue;
-    const ue = ((b[0] - a[0]) / l) * h;
-    const un = ((b[1] - a[1]) / l) * h;
-    const c: Ring = [
-      [a[0] - ue - un, a[1] - un + ue],
-      [b[0] + ue - un, b[1] + un + ue],
-      [b[0] + ue + un, b[1] + un - ue],
-      [a[0] - ue + un, a[1] - un - ue],
-    ];
-    out.push([[...c, c[0]!]]);
-  }
-  return out;
 }
 
 /** The population class of swissTLM3D (`einwohnerkategorie`); without a number, by the kind of place. */
