@@ -16,6 +16,7 @@
     "./i18n": "./viewer/src/i18n.ts",
     "./tools/storage": "./tools/storage/index.ts",
     "./tools/object-check": "./tools/object/check.ts",
+    "./tools/object-check-folder": "./tools/object/files.ts",
     "./package.json": "./package.json"
   },
   "engines": {
