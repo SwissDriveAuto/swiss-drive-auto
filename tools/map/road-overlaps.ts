@@ -15,14 +15,20 @@ import { denseAt, directionAt, leftOf, pointAt, projectOnLine, smoothingSigma, t
 
 /** A road is followed at most this far, m. */
 export const FOLLOW_MAX = 530;
-/** Longest way back to the road's own profile, m. */
+/** The way back to the road's own profile takes up to this, m, if it needs it, */
+const RETURN_NEED = 100;
+/** and up to this where there is room and no other road lies level with it, for a softer curve. */
 export const RETURN_MAX = 150;
 /** How far from where two roads meet the one can change, m: a network must reach this far beyond where its heights are used. */
 export const OVERLAP_REACH = FOLLOW_MAX + RETURN_MAX;
 /** Shortest one, m. */
 const RETURN_MIN = 15;
-/** It bends the road over no tighter vertical curve than about this, m (1.1 m/s² at 120 km/h), where it is not longer than RETURN_MAX. */
-const RETURN_RADIUS = 1000;
+/** Most mean grade it adds to the road's own, */
+const RETURN_GRADE = 0.04;
+/** and the tightest vertical curve it needs to keep to, m (about 2.2 m/s² at 120 km/h). */
+const RETURN_RADIUS = 500;
+/** The softer curve bends the road over no tighter radius than this, m. */
+const SOFT_RADIUS = 1000;
 /** Steepest change of the cross-fall on it, per metre. */
 const RETURN_BANK_RATE = 0.005;
 /** Two roads further apart in height than this, m, are on two levels. */
@@ -38,6 +44,8 @@ const STEP = 2;
 const BEND = 0.03;
 /** The way back starts this far before the edges part, m: it leaves the surface so slowly that no step shows by then. */
 const EARLY = 6;
+/** The surface it takes is the mean over this far to either side, m: the nearest place on a road jumps where that road bends, which would be a ripple. */
+const MEAN = 6;
 /** From a junction the road comes to the other's surface over at least this far, m. */
 const EASE = 10;
 
@@ -106,10 +114,48 @@ export function chainFrom(net: RoadNetwork, e: LineEnd, length: number, stop: Re
   return out;
 }
 
-/** Whether a curve of `r` m from height `h0` and grade `g0` to `h1` and `g1` (bent most at its two ends), which also turns the cross-fall by `turn`, is long enough for a motorway. */
+/** Whether a curve of `r` m from height `h0` and grade `g0` to `h1` and `g1` (bent most at its two ends), which also turns the cross-fall by `turn`, is as soft as a motorway wants it. */
 export function isGentle(r: number, h0: number, g0: number, h1: number, g1: number, turn: number): boolean {
   const mean = (6 * (h1 - h0)) / r;
-  return Math.max(Math.abs(mean - 4 * g0 - 2 * g1), Math.abs(mean - 2 * g0 - 4 * g1)) <= r / RETURN_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+  return Math.max(Math.abs(mean - 4 * g0 - 2 * g1), Math.abs(mean - 2 * g0 - 4 * g1)) <= r / SOFT_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+}
+
+/** The lines that come near each line (their ribbons may overlap). */
+export function neighbours(net: RoadNetwork): (line: number) => number[] {
+  const boxes = net.lines.map((l) => {
+    const [e, n] = [l.pts.map((p) => p[0]), l.pts.map((p) => p[1])];
+    const min = (v: number[]): number => v.reduce((a, b) => Math.min(a, b), Infinity);
+    const max = (v: number[]): number => v.reduce((a, b) => Math.max(a, b), -Infinity);
+    return [min(e) - l.hw, min(n) - l.hw, max(e) + l.hw, max(n) + l.hw] as const;
+  });
+  return (line) => {
+    const a = boxes[line]!;
+    return boxes.flatMap((b, i) => (i !== line && b[0] <= a[2] && b[2] >= a[0] && b[1] <= a[3] && b[3] >= a[1] ? [i] : []));
+  };
+}
+
+/** Lines that may lie level with a road, and whether they leave the same road as it: then they count once the two have parted. */
+export type Others = ReadonlyMap<number, boolean>;
+
+/** How far along a chain no line of `others` lies on it level with it, looked at from `first` to `most` m. */
+export function clearOf(net: RoadNetwork, dense: readonly Dense[], chain: Chain, others: Others, first: number, most: number): number {
+  let from = 0;
+  const together = new Set([...others].filter(([, leaves]) => leaves).map(([o]) => o));
+  for (const { line, forward } of chain) {
+    const l = net.lines[line]!;
+    for (let s = Math.max(0, first - from); s <= l.length && from + s < most; s += STEP) {
+      const at = forward ? s : l.length - s;
+      const p = pointAt(l, at);
+      const h = denseAt(dense[line]!, 'h', at);
+      for (const o of others.keys()) {
+        const near = projectOnLine(net.lines[o]!, p);
+        if (near.d >= l.hw + net.lines[o]!.hw) together.delete(o);
+        else if (!together.has(o) && Math.abs(denseAt(dense[o]!, 'h', near.s) + denseAt(dense[o]!, 'b', near.s) * near.u - h) < LEVEL) return from + s;
+      }
+    }
+    from += l.length;
+  }
+  return most;
 }
 
 /** Where a road starts on the surface of others. */
@@ -122,6 +168,8 @@ export interface Start {
   from: number;
   /** Whether it already lies on that surface there (a taper); else it comes to it over EASE. */
   on: boolean;
+  /** Other roads that may lie level with a line: the way back is not made longer onto them. */
+  others?: (chain: readonly number[]) => Others;
 }
 
 /**
@@ -171,7 +219,10 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
   const at = hostAt(first);
   const apart = Math.abs(at.h - own('h', first));
   // smoothstep's tightest curve has a radius of length² / (6 × rise); it turns the cross-fall by 1.5 × change / length
-  const ease = Math.max(EASE, Math.sqrt(6 * RETURN_RADIUS * apart), (1.5 * Math.abs(at.b - own('b', first))) / RETURN_BANK_RATE);
+  const easeFor = (s: number): number => Math.max(EASE, Math.sqrt(6 * RETURN_RADIUS * Math.abs(hostAt(s).h - own('h', s))), (1.5 * Math.abs(hostAt(s).b - own('b', s))) / RETURN_BANK_RATE);
+  let ease = easeFor(first);
+  // the two may part further along it
+  if (!start.on) for (let s = first; s < Math.min(first + ease, hold); s += STEP) ease = Math.max(ease, Math.min(easeFor(s), (hold - first) / 2));
   // it is not on that surface after all: two ramps that leave one road at places too far apart
   if (start.on && apart > 2 * SEEN) return false;
   if (!start.on && (hold <= first + ease || apart > LEVEL)) return false;
@@ -186,24 +237,46 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
     return (own('h', s1) - own('h', s0)) / (s1 - s0);
   };
   /** Whether the way back from `s` is long enough with `r` metres. */
-  const gentle = (s: number, r: number): boolean => {
+  const enough = (s: number, r: number): boolean => {
     const on = hostAt(s);
-    return isGentle(r, on.h, on.h - hostAt(s - 1).h, own('h', s + r), ownGrade(s + r), on.b - own('b', s));
+    return Math.abs(own('h', s + r) - on.h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS)) && 1.5 * Math.abs(on.b - own('b', s)) <= RETURN_BANK_RATE * r;
   };
   // a road that ends before the way back is over starts it earlier
-  while (hold > first && end - hold < RETURN_MAX && !gentle(hold, end - hold)) hold -= STEP;
+  while (hold > first && end - hold < RETURN_NEED && !enough(hold, end - hold)) hold -= STEP;
   if (hold <= first) return false;
   const back = hostAt(hold);
   const grade = back.h - hostAt(hold - 1).h;
-  const most = Math.min(RETURN_MAX, end - hold);
+  const most = Math.min(RETURN_NEED, end - hold);
   let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!)));
-  while (reach < most && !gentle(hold, reach)) reach = Math.min(most, reach + STEP);
+  while (reach < most && !enough(hold, reach)) reach = Math.min(most, reach + STEP);
+  // softer where there is room for it
+  const isSoft = (): boolean => isGentle(reach, back.h, grade, own('h', hold + reach), ownGrade(hold + reach), back.b - own('b', hold));
+  if (start.others && !isSoft()) {
+    const room = clearOf(net, dense, chain, start.others(chain.map((c) => c.line)), hold, Math.min(end, hold + RETURN_MAX)) - hold;
+    while (reach < room && !isSoft()) reach = Math.min(room, reach + STEP);
+  }
   const [h1, g1] = [own('h', hold + reach), ownGrade(hold + reach)];
+  /** The surface it takes, every metre from `first` to `hold`. */
+  const taken = Array.from({ length: Math.ceil(hold - first) + 1 }, (_, k) => hostAt(Math.min(hold, first + k)));
+  const onHost = (s: number): { h: number; b: number } => {
+    const mean = (arr: 'h' | 'b'): number => {
+      const x = Math.min(taken.length - 1, s - first);
+      const at = (v: number): number => {
+        const k = Math.max(0, Math.min(taken.length - 2, Math.floor(v)));
+        return taken[k]![arr] + (taken[k + 1]![arr] - taken[k]![arr]) * (Math.min(taken.length - 1, v) - k);
+      };
+      const w = Math.min(MEAN, x, taken.length - 1 - x);
+      let sum = 0;
+      for (let k = -MEAN; k <= MEAN; k++) sum += at(x + (w * k) / MEAN);
+      return sum / (2 * MEAN + 1);
+    };
+    return { h: mean('h'), b: mean('b') };
+  };
   /** What to add to the road's own height and cross-fall at s. */
   const change = (s: number): [number, number] => {
     if (s >= hold + reach || s < first) return [0, 0];
     if (s <= hold) {
-      const on = hostAt(s);
+      const on = onHost(s);
       const w = start.on ? 1 : 1 - fade((s - first) / ease);
       return [(on.h - own('h', s)) * w, (on.b - own('b', s)) * w];
     }
