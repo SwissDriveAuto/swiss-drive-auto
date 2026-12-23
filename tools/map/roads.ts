@@ -8,10 +8,12 @@
  * at their own heights with their name. The network, the driving profile and
  * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
+import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
 import type { RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
+import { laneMarkings, lanesThatFit, laneWidth, type Lanes, type LaneWidthSource } from './road-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
 export const ROADS_TABLE = 'tlm_strassen_strasse';
@@ -108,10 +110,12 @@ export interface RoadLine {
   kind: string;
   surface: RoadSurface;
   width: number;
-  /** The width of its class, where `width` was measured in the cadastral survey or is that of a tunnel with two lanes (tunnel-lanes.ts); it still says the road's markings, surface and rank. */
+  /** The width of its class, where `width` was measured in the cadastral survey, comes from OpenStreetMap or is that of a tunnel with two lanes (tunnel-lanes.ts); it still says the road's markings, surface and rank. */
   classWidth?: number;
-  /** How `width` was found, where it was measured. */
-  widthSource?: WidthSource;
+  /** How `width` was found, where it was measured or comes from OpenStreetMap. */
+  widthSource?: WidthSource | LaneWidthSource;
+  /** The lanes that are painted, where OpenStreetMap counts them (road-lanes.ts). */
+  lanes?: Lanes;
   /** On a bridge, dam or footbridge: drawn at the line's own heights. */
   carried: boolean;
   /** In a tunnel (only where tunnels are built, `tunnels: true`): drawn at the line's own heights, under the terrain. */
@@ -165,6 +169,8 @@ export interface ClassifyOptions {
   tunnels?: boolean;
   /** The widths measured in the cadastral survey, by `uuid` (tools/survey): used instead of those of the classes. */
   widths?: ReadonlyMap<string, RoadWidth>;
+  /** What OpenStreetMap says about the lines, by `uuid` (tools/osm-additions): widths where the survey has none, and lanes. */
+  lanes?: ReadonlyMap<string, OsmAttributes>;
 }
 
 /** Roads of through or connecting traffic: a 4–6 m road of this kind gets a dashed centre line. */
@@ -213,10 +219,22 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
   // (the ring of a roundabout is in the middle of its road when it gets here: road-rows.ts)
-  const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
+  const carriageway = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr';
+  const axisOffset = carriageway ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
   if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
+  // (a ring is one road with one width)
+  const mapped = a.uuid && surface === 'paved' && a.kreisel !== 'Wahr' ? opts.lanes?.get(a.uuid) : undefined;
+  if (mapped) {
+    const wide = measured ? undefined : laneWidth(a.objektart, width, mapped, carriageway);
+    if (wide) Object.assign(line, { width: wide.width, classWidth: width, widthSource: wide.source });
+    // the inner edge stays where it is
+    if (carriageway) line.axisOffset = line.width / 2 - 0.5;
+    const lanes = lanesThatFit(mapped, line.width);
+    if (lanes) line.lanes = lanes;
+    line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
+  }
   if (tunnel) line.tunnel = true;
   if ((tunnel || (a.kunstbaute && COVERED[a.kunstbaute])) && a.richtungsgetrennt === 'Wahr') line.oneWay = true;
   if (isSurveyedMotorway(a)) line.motorway = true;

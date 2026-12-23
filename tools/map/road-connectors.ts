@@ -26,6 +26,9 @@ type P3 = [number, number, number];
 export interface MergeLine {
   points: Polyline3;
   width: number;
+  /** With lanes from OpenStreetMap: which of two roads is the larger one is still said by the class. */
+  classWidth?: number;
+  lanes?: unknown;
   surface: RoadSurface;
   carried: boolean;
   tunnel?: boolean;
@@ -162,7 +165,8 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     }
   });
   const from = (e: End): P3[] => pointsFrom(out[e.line]!.points, e.atStart);
-  const widest = (list: readonly End[]): End => list.reduce((a, b) => (out[b.line]!.width > out[a.line]!.width ? b : a));
+  const rank = ({ line }: End): number => (out[line]!.lanes ? out[line]!.classWidth : undefined) ?? out[line]!.width;
+  const widest = (list: readonly End[]): End => list.reduce((a, b) => (rank(b) > rank(a) ? b : a));
 
   const extra: T[] = [];
   const tapers: (Omit<Taper<T>, 'hosts' | 'tail'> & { hosts: number[]; tail: number })[] = [];
@@ -337,7 +341,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     const b = ends.get(keyOf(path[path.length - 1]!));
     if (!a || !b) continue;
     // the tail: the side where one road ends; of two such, the narrower
-    const aTail = a.length === 1 && (b.length > 1 || out[a[0]!.line]!.width <= out[b[0]!.line]!.width);
+    const aTail = a.length === 1 && (b.length > 1 || rank(a[0]!) <= rank(b[0]!));
     const [tail, host] = aTail ? [a, b] : [b, a];
     const [t, h] = [out[tail[0]!.line]!, out[widest(host).line]!];
     if (tail.length > 1 || used.has(endId(tail[0]!)) || tail[0]!.line === host[0]!.line || !!t.tunnel !== !!h.tunnel) links.push({ a, b, path });

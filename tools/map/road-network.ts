@@ -52,9 +52,11 @@
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
 import { mergeConnectors, type Taper } from './road-connectors.ts';
+import { taperLanes, type Widening } from './lane-tapers.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
+import type { Lanes } from './road-lanes.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -157,6 +159,10 @@ export interface NetLine {
   walkway?: number;
   /** Per end: how the road widens towards the tunnel that it goes on in there (tunnel-lanes.ts, `flareAt`). */
   flare?: [Flare | undefined, Flare | undefined];
+  /** Where the lanes change: how its width goes over into that of the next line (lane-tapers.ts, `flareAt`). */
+  widening?: Widening;
+  /** The lanes that are painted, where OpenStreetMap counts them. */
+  lanes?: Lanes;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -214,6 +220,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     ...(src.name ? { name: src.name } : {}),
     ...(src.open ? { open: true } : {}),
     ...(src.walkway !== undefined ? { walkway: src.walkway } : {}),
+    ...(src.lanes ? { lanes: src.lanes } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],
@@ -466,6 +473,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     for (const { e, line, trim } of level.arms) holds.set(endId(e), Math.min(trim, line.trim[e.atStart ? 0 : 1]));
   }
   taperToTunnels(net);
+  taperLanes(net);
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);

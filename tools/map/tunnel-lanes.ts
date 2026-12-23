@@ -15,6 +15,7 @@
  *   bore is nowhere narrower than what leads into it.
  * - **Taper:** the open road widens before the mouth to the width of the tunnel.
  */
+import { wideningAt, type Widening } from './lane-tapers.ts';
 import { classWidthOf, type RoadLine } from './roads.ts';
 import { ownHeightAt } from './road-heights.ts';
 import { outward, pointAt, stationAt, tubeOf, type LineEnd, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
@@ -35,7 +36,10 @@ const ROCK = 0.04;
 /** Whether a tunnel line is the road of a tunnel with two lanes that its class draws too narrow. An import's classes come from its own lane tags. */
 function hasTwoLanes(l: RoadLine): boolean {
   if (!l.tunnel || l.covered === 'underpass' || l.open) return false;
-  if (l.kind !== TWO_LANE_CLASS || l.surface !== 'paved' || l.oneWay) return false;
+  if (l.kind !== TWO_LANE_CLASS || l.surface !== 'paved') return false;
+  // counted in OpenStreetMap: that decides, whatever the class
+  if (l.lanes) return l.lanes[0] + l.lanes[1] >= 2;
+  if (l.oneWay) return false;
   return l.widthSource === undefined || l.width >= ONE_LANE;
 }
 
@@ -56,7 +60,7 @@ export function layTunnelLanes(lines: RoadLine[]): { widened: number; bores: num
       delete l.widthSource;
       out.widened++;
     }
-    if (l.markings === 'none') l.markings = 'centre-dashed';
+    if (l.markings === 'none') l.markings = l.lanes && !(l.lanes[0] && l.lanes[1]) ? 'lanes-edges' : 'centre-dashed';
   }
   return out;
 }
@@ -237,23 +241,25 @@ function widen(net: RoadNetwork, e: LineEnd, { by, over }: Flare): boolean {
 
 interface Flared {
   length: number;
+  widening?: Widening;
   flare?: [Flare | undefined, Flare | undefined];
 }
 
 const reachOf = (f: Flare | undefined, d: number): number => (f ? f.by * Math.max(0, 1 - d / f.over) : 0);
 
-/** How much further each side of a road reaches at arc length s than its own half width, m. */
-export const flareAt = (l: Flared, s: number): number => (l.flare ? Math.max(reachOf(l.flare[0], s), reachOf(l.flare[1], l.length - s)) : 0);
+/** How much further each side of a road reaches at arc length s than its own half width, m: towards a tunnel, and where its lanes change (lane-tapers.ts; there it can be less far, below 0). */
+export const flareAt = (l: Flared, s: number): number => (l.flare ? Math.max(reachOf(l.flare[0], s), reachOf(l.flare[1], l.length - s)) : 0) + wideningAt(l, s);
 
 /** The arc lengths inside the line at which a flare begins or ends, or the two cross. */
 export function flareStations(l: Flared): number[] {
-  if (!l.flare) return [];
+  const steps = (l.widening ?? []).map(([s]) => s).filter((s) => s > 0 && s < l.length);
+  if (!l.flare) return steps;
   const [a, b] = l.flare;
   const out = [...(a ? [a.over] : []), ...(b ? [l.length - b.over] : [])];
   // where a.by (1 − s / a.over) = b.by (1 − (length − s) / b.over)
   if (a && b) out.push((a.by - b.by * (1 - l.length / b.over)) / (a.by / a.over + b.by / b.over));
-  return out.filter((s) => s > 0 && s < l.length);
+  return [...steps, ...out.filter((s) => s > 0 && s < l.length)];
 }
 
 /** The most that a road reaches out by its flares, m. */
-export const mostFlare = (l: Flared): number => Math.max(0, ...(l.flare ?? []).map((f) => f?.by ?? 0));
+export const mostFlare = (l: Flared): number => Math.max(0, ...(l.flare ?? []).map((f) => f?.by ?? 0)) + Math.max(0, ...(l.widening ?? []).map(([, by]) => by));
