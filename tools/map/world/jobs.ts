@@ -1032,7 +1032,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
       const b = boundingRect(a.polygons);
       return b.minE < def.rect.minE || b.minN < def.rect.minN || b.maxE > def.rect.maxE || b.maxN > def.rect.maxN;
     });
-    const cars = placeParking({ rect: def.rect, origin: ctx.origin, areas, streets, lines: beyond ? (await loadShards(def.around)).lines : lines, solid: [...buildings, ...islands], trees: optional('tlm_bb_einzelbaum').flatMap((t) => (t.geom instanceof Uint8Array ? parseGpkg(t.geom).points : [])), stops });
+    const cars = placeParking({ rect: def.rect, origin: ctx.origin, areas, streets, lines: beyond ? (await loadShards(def.around)).lines : lines, solid: [...buildings, ...islands], trees: optional('tlm_bb_einzelbaum').flatMap((t) => (t.geom instanceof Uint8Array ? parseGpkg(t.geom).points.map(([e, n]) => [e, n] as const) : [])), stops });
     r.objects.push(...cars.objects);
     parking = cars.counts;
   }
