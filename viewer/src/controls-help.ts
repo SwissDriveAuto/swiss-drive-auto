@@ -61,8 +61,11 @@ export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<st
   return rows;
 }
 
+/** Placing the house by hand (house-placer.ts). */
+export const HOUSE_PLACE_ACTIONS: readonly ActionId[] = SPECS.filter((a) => a.group === 'place').map((a) => a.id as ActionId);
+
 /** What only a house has a use for: the help lists none of it without one. */
-export const HOUSE_ACTIONS: readonly ActionId[] = [...SPECS.filter((a) => a.helpRow === 'levels').map((a) => a.id as ActionId), 'stairs', 'roof', 'colours'];
+export const HOUSE_ACTIONS: readonly ActionId[] = [...SPECS.filter((a) => a.helpRow === 'levels').map((a) => a.id as ActionId), 'stairs', 'roof', 'colours', ...HOUSE_PLACE_ACTIONS];
 
 /** The actions the help leaves out: those of features the game runs without and, without a house, the house's. */
 export const helpHidden = (hidden: Iterable<ActionId>, house: boolean): ActionId[] => [...hidden, ...(house ? [] : HOUSE_ACTIONS)];
@@ -94,7 +97,8 @@ export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadR
   const rows = new Map<string, PadRow & { order: number }>();
   const bikeLean = t('bindings.help.bikeLean');
   for (const a of SPECS) {
-    if ((!canBind(a, 'pad') && !a.fixed) || hide.includes(a.id as ActionId)) continue;
+    // placing the house: its panel names the buttons
+    if (a.group === 'place' || (!canBind(a, 'pad') && !a.fixed) || hide.includes(a.id as ActionId)) continue;
     const modes = padModesOf(a);
     for (const s of b[a.id as ActionId].pad) {
       if (!parsePad(a.kind, s)) continue;
@@ -166,14 +170,15 @@ const appendChips = (parent: HTMLElement, chips: string[][]): void => parent.app
 /** `hide`: actions of features the game runs without (not listed). */
 export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>, hide: readonly ActionId[] = []): void {
   table.replaceChildren();
-  for (const group of ['foot', 'general', 'map', 'design'] as const) {
-    if (group === 'design' || group === 'map') {
+  for (const group of ['foot', 'general', 'map', 'design', 'place'] as const) {
+    const rows = keyHelpRows(b, group, layout, ['mouse-lock', ...hide]);
+    if (rows.length && group !== 'foot' && group !== 'general') {
       const tr = table.insertRow();
       const th = tr.appendChild(document.createElement('th'));
       th.colSpan = 2;
       th.textContent = t(group === 'map' ? 'bindings.help.whileOpen' : 'bindings.help.whileOn', { group: groupLabel(group) });
     }
-    for (const row of keyHelpRows(b, group, layout, ['mouse-lock', ...hide])) {
+    for (const row of rows) {
       const tr = table.insertRow();
       appendChips(tr.insertCell(), row.chips);
       const cell = tr.insertCell();

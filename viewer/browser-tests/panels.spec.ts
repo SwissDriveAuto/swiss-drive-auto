@@ -105,3 +105,30 @@ test.describe('the language of the browser', () => {
     await expect(game.page.locator('#settings-button')).toHaveAttribute('aria-label', text('game.settingsButton.label'));
   });
 });
+
+/** The boxes of the screen that are shown and lie over each other, as `a + b`. */
+const covered = (game: Game) =>
+  game.page.evaluate(() => {
+    const boxes = ['stats-box', 'location', 'message', 'help', 'help-pad', 'drive-keys', 'drive-dash', 'race-prompt', 'minimap', 'compass', 'settings-button', 'attribution']
+      .map((id) => document.getElementById(id)!)
+      .filter((e) => e && e.getClientRects().length > 0)
+      .map((e) => ({ id: e.id, r: e.getBoundingClientRect() }));
+    return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map((b) => `${a.id} + ${b.id}`));
+  });
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }])
+  test.describe(`${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+    test('boxes: none covers another one, on foot and in the car; the full help scrolls to its end', async ({ game }) => {
+      await game.open({ x: 420, y: 20 });
+      expect(await covered(game), 'on foot').toEqual([]);
+      await game.press('KeyV');
+      await game.until('V gets into the car', (vt) => vt.driving?.active);
+      await expect(game.page.locator('#drive-keys')).toBeVisible();
+      await expect.poll(() => covered(game), { message: 'in the car' }).toEqual([]);
+      const help = game.page.locator('#help');
+      await help.hover();
+      await game.page.mouse.wheel(0, 5000);
+      await expect.poll(() => help.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight)), { message: 'the wheel reaches the end of the help' }).toBeLessThanOrEqual(1);
+    });
+  });
