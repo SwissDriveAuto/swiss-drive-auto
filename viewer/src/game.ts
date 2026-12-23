@@ -1817,7 +1817,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
       closeOthers: () => objectEditor?.close(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
-      fit: (box, cover) => nav?.mapScreen?.fit(box, cover === undefined ? {} : { cover }),
+      fit: (box, cover, minMpp) => nav?.mapScreen?.fit(box, { ...(cover === undefined ? {} : { cover }), ...(minMpp === undefined ? {} : { minMpp }) }),
       confirm: askConfirm,
       keys: (id) => keys(id),
       tabs: () => plugins.slots.get('races.tabs'),

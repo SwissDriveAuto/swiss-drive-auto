@@ -3,7 +3,7 @@
  * opens the panel with the race list (search by name, pages, start, new,
  * rename, duplicate, delete, route to a start, edit), the start flags of the listed races while it shows (a
  * click on one shows the race with Start, Route there, Teleport there and
- * Edit) and the 2D race designer drawn
+ * Edit), the course of the race picked there (only to look at, race-course-map.ts) and the 2D race designer drawn
  * over the map. Editing: a click on the map adds the current tool's item
  * (checkpoint, start, finish, ramp) on the nearest road, facing along it
  * the way the race goes; with Shift it is placed freely and the drag sets
@@ -20,12 +20,13 @@ import type { MapOverlay, MapTool } from './map-screen.ts';
 import { numberInput } from './number-field.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
-import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
+import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races, RaceSummary } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
+import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
@@ -57,8 +58,8 @@ export interface RaceMapHost {
   closeMap(): void;
   /** Centres the map on a point. */
   centre?(x: number, z: number): void;
-  /** Shows a box of the map whole (the start flags of the list's page); `cover`: where the races panel ends on the left (viewport x). map-screen.ts `fit`. */
-  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number): void;
+  /** Shows a box of the map whole (the start flags of the list's page, a race's course); `cover`: where the races panel ends on the left (viewport x); `minMpp`: how far it may zoom in. map-screen.ts `fit`. */
+  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number, minMpp?: number): void;
   /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
   confirm(question: string, onYes: () => void): void;
   /** Closes the other tools' panels, which take the same place: the race list or a race's designer opens. */
@@ -663,19 +664,33 @@ export class RaceMap implements MapOverlay {
     if (open) queueMicrotask(() => this.search.focus());
   }
 
-  /** Shows a race on top of the panel and, when it has a start, its start on the map beside the panel. */
+  /** The race whose box shows, in this map's frame: its course is on the map. */
+  private pickedRace(): RaceDoc | undefined {
+    if (!this.picked || !this.listShown) return undefined;
+    const page = this.currentPage();
+    if (!page) return this.own().some((r) => r.id === this.picked) ? this.host.races.race(this.picked) : undefined;
+    const tab = this.tabRaces(page)?.find((r) => r.doc.id === this.picked);
+    return tab && this.host.races.toFrame(tab.doc);
+  }
+
+  /** Shows the picked race's whole course beside the panel. */
+  private fitPicked(): void {
+    const race = this.pickedRace();
+    const box = race && courseBox(race, (a, b) => this.route(a, b));
+    if (!box) return;
+    // without fit: centred
+    if (this.host.fit) this.host.fit(box, this.panelEdge(), 1);
+    else this.host.centre?.((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2);
+  }
+
+  /** Shows a race on top of the panel and its course on the map beside the panel. */
   private showRace(id: string): void {
     const r = this.entries().find((x) => x.id === id);
     if (!r) return;
     this.picked = id;
     this.confirmDelete = undefined;
     this.render();
-    if (r.start) {
-      // beside the races panel, which is wide while the table shows; without fit: centred
-      const { x, z } = r.start;
-      if (this.host.fit) this.host.fit({ minX: x, minZ: z, maxX: x, maxZ: z }, this.panelEdge());
-      else this.host.centre?.(x, z);
-    }
+    this.fitPicked();
     this.redraw?.();
   }
 
@@ -1004,6 +1019,7 @@ export class RaceMap implements MapOverlay {
     if (id === this.picked) return !!id;
     this.picked = id;
     this.render();
+    this.fitPicked();
     this.redraw?.();
     return !!id;
   }
@@ -1453,6 +1469,8 @@ export class RaceMap implements MapOverlay {
     this.lastMpp = mpp;
     const races = this.host.races;
     const e = this.editor;
+    const shown = this.pickedRace();
+    if (shown) drawCourse(c, { sx, sy, k, mpp }, shown, { route: (a, b) => this.route(a, b) });
     // starts of the other races while the list shows (those of the list's page: search and paging): a magenta flag, the name when close enough
     c.save();
     c.textAlign = 'left';
@@ -1501,87 +1519,8 @@ export class RaceMap implements MapOverlay {
       if (d && sameSelection(d.sel, s)) return d.kind === 'move' ? { x: d.x, z: d.z, yaw: p.yaw } : { x: p.x, z: p.z, yaw: d.yaw };
       return p;
     };
-    // the line along the roads from gate to gate
-    const items = e.items();
-    const seq: Selection[] = [...(r.start ? [{ kind: 'start' } as const] : []), ...r.checkpoints.map((_, index) => ({ kind: 'checkpoint', index }) as const), ...(r.kind === 'sprint' && r.finish ? [{ kind: 'finish' } as const] : []), ...(r.kind === 'circuit' && r.start && r.checkpoints.length ? [{ kind: 'start' } as const] : [])];
     c.save();
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-    for (let i = 1; i < seq.length; i++) {
-      const a = poseOf(seq[i - 1]!);
-      const b = poseOf(seq[i]!);
-      const route = this.route(a, b);
-      c.beginPath();
-      if (route) {
-        const pts = route.pts;
-        c.moveTo(sx(a.x), sy(a.z));
-        for (let j = 0; j < pts.length; j += 3) c.lineTo(sx(pts[j]!), sy(pts[j + 1]!));
-        c.lineTo(sx(b.x), sy(b.z));
-        c.setLineDash([]);
-      } else {
-        c.moveTo(sx(a.x), sy(a.z));
-        c.lineTo(sx(b.x), sy(b.z));
-        c.setLineDash([6 * k, 6 * k]);
-      }
-      c.strokeStyle = 'rgba(255, 210, 26, 0.55)';
-      c.lineWidth = 4 * k;
-      c.stroke();
-    }
-    c.setLineDash([]);
-    // ramps
-    r.ramps.forEach((ramp, index) => {
-      const s: Selection = { kind: 'ramp', index };
-      const p = poseOf(s);
-      const fx = -Math.sin(p.yaw);
-      const fz = -Math.cos(p.yaw);
-      const rx = Math.cos(p.yaw);
-      const rz = -Math.sin(p.yaw);
-      const hw = ramp.width / 2;
-      const corners = [
-        [p.x - rx * hw, p.z - rz * hw],
-        [p.x + rx * hw, p.z + rz * hw],
-        [p.x + rx * hw + fx * ramp.length, p.z + rz * hw + fz * ramp.length],
-        [p.x - rx * hw + fx * ramp.length, p.z - rz * hw + fz * ramp.length],
-      ];
-      c.beginPath();
-      corners.forEach(([x, z], i) => (i ? c.lineTo(sx(x!), sy(z!)) : c.moveTo(sx(x!), sy(z!))));
-      c.closePath();
-      const selected = sameSelection(s, e.selection);
-      c.fillStyle = selected ? 'rgba(79, 227, 255, 0.55)' : 'rgba(255, 196, 32, 0.55)';
-      c.strokeStyle = selected ? '#4fe3ff' : '#ffc420';
-      c.lineWidth = 2 * k;
-      c.fill();
-      c.stroke();
-      this.label(c, sx(p.x), sy(p.z), t('races.map.rampMark', { n: index + 1 }), k, selected ? '#4fe3ff' : '#ffc420', ramp.boost.mode !== 'off' ? '#ff6b6b' : '#1a1300');
-      this.arrow(c, sx(p.x), sy(p.z), p.yaw, Math.max(14, ramp.length / mpp) * k, selected ? '#4fe3ff' : '#ffc420', k);
-    });
-    // gates: a bar across, an arrow along, a number
-    for (const s of items) {
-      if (s.kind === 'ramp') continue;
-      const p = poseOf(s);
-      const w = s.kind === 'start' ? r.gateWidth : s.kind === 'finish' ? gateWidth(r, r.finish!) : gateWidth(r, r.checkpoints[s.index]!);
-      const selected = sameSelection(s, e.selection);
-      const tone = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.tone : undefined;
-      const colour = selected ? '#4fe3ff' : s.kind === 'start' ? '#5dff86' : s.kind === 'finish' ? '#ffffff' : tone ? toneCss(tone) : '#ffd21a';
-      const rx = Math.cos(p.yaw);
-      const rz = -Math.sin(p.yaw);
-      const half = Math.max(w / 2, 6 * mpp);
-      c.beginPath();
-      c.moveTo(sx(p.x - rx * half), sy(p.z - rz * half));
-      c.lineTo(sx(p.x + rx * half), sy(p.z + rz * half));
-      c.strokeStyle = '#0b1014';
-      c.lineWidth = 7 * k;
-      c.stroke();
-      c.strokeStyle = colour;
-      c.lineWidth = 4 * k;
-      if (s.kind === 'finish') c.setLineDash([4 * k, 4 * k]);
-      c.stroke();
-      c.setLineDash([]);
-      this.arrow(c, sx(p.x), sy(p.z), p.yaw, (selected ? 34 : 18) * k, colour, k);
-      const custom = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.width !== undefined : s.kind === 'finish' ? r.finish?.width !== undefined : false;
-      const text = s.kind === 'start' ? t('races.map.startMark') : s.kind === 'finish' ? t('races.map.finishMark') : String(s.index + 1);
-      this.label(c, sx(p.x + rx * (half + 8 * mpp)), sy(p.z + rz * (half + 8 * mpp)), selected ? `${text} · ${w} m${custom ? '*' : ''}` : text, k, colour, '#0b1014');
-    }
+    drawCourse(c, { sx, sy, k, mpp }, r, { route: (a, b) => this.route(a, b), poseOf, ...(e.selection ? { selection: e.selection } : {}) });
     // a translucent toxic-green ring round the selection, so it stands out among the gates
     if (e.selection) {
       const s = e.selection;
@@ -1612,35 +1551,6 @@ export class RaceMap implements MapOverlay {
       c.fill();
       c.stroke();
     }
-    c.restore();
-  }
-
-  private arrow(c: CanvasRenderingContext2D, x: number, y: number, yaw: number, len: number, colour: string, k: number): void {
-    c.save();
-    c.translate(x, y);
-    c.rotate(-yaw);
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.lineTo(0, -len);
-    c.moveTo(-5 * k, -len + 7 * k);
-    c.lineTo(0, -len);
-    c.lineTo(5 * k, -len + 7 * k);
-    c.strokeStyle = colour;
-    c.lineWidth = 2.5 * k;
-    c.stroke();
-    c.restore();
-  }
-
-  private label(c: CanvasRenderingContext2D, x: number, y: number, text: string, k: number, fill: string, edge: string): void {
-    c.save();
-    c.font = `700 ${12 * k}px system-ui, sans-serif`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.lineWidth = 3.5 * k;
-    c.strokeStyle = edge;
-    c.strokeText(text, x, y);
-    c.fillStyle = fill;
-    c.fillText(text, x, y);
     c.restore();
   }
 }
