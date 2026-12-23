@@ -132,6 +132,16 @@ function cmdValidate(args: string[], log: (l: string) => void): number {
 
 const fmt = (v: readonly number[]) => `[${v.map((x) => x.toFixed(2)).join(', ')}]`;
 
+/** Whether a furniture file has doors that open; one that cannot be read has none. */
+function hasDoors(file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    return (readGlbInfo(readFileSync(file)).json.nodes ?? []).some((n) => n.extras?.door);
+  } catch {
+    return false;
+  }
+}
+
 function cmdBuild(args: string[], log: (l: string) => void): number {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
   if (positionals.length !== 1) throw new Error('build needs one <dir|plan.json>');
@@ -144,9 +154,15 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     log('Not building: fix the errors first.');
     return 1;
   }
+  let source = plan as Plan;
+  const furniture = path.join(paths.dir, 'interior.glb');
+  if (source.fillOpenings === undefined && hasDoors(furniture)) {
+    source = { ...source, fillOpenings: false };
+    log('note    interior.glb has doors of its own, so all door and window openings stay empty, as before. Set "fillOpenings": true in plan.json to fill them, or false to hide this note.');
+  }
   const outDir = values.out ?? path.join(paths.dir, 'build');
   mkdirSync(outDir, { recursive: true });
-  const house = buildHouse(plan as Plan);
+  const house = buildHouse(source);
   const rel = (f: string) => path.relative(paths.dir, f).split(path.sep).join('/');
   const written: { file: string; glb: Uint8Array }[] = [];
   const floors: Manifest['floors'] = [];

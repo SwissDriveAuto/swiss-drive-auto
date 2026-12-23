@@ -11,8 +11,10 @@
  * its inner corner.
  */
 import { BufferAttribute, BufferGeometry } from 'three';
-import { bbox2, distToSegment, orient, signedArea, type Vec3 } from '../../tools/house/geometry.ts';
+import { bbox2, distToSegment, insetConvex, orient, signedArea, type Vec3 } from '../../tools/house/geometry.ts';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
+
+export { insetConvex };
 
 export interface Footprint {
   /** Convex outline of the lowest level, house-local `[x, z]`, positive signed area. */
@@ -97,27 +99,6 @@ export function insideConvex(p: Vec2, poly: readonly Vec2[]): boolean {
     if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) < 0) return false;
   }
   return true;
-}
-
-/** The convex ring `poly` moved inwards by `d` m on every edge. */
-export function insetConvex(poly: readonly Vec2[], d: number): Vec2[] {
-  const n = poly.length;
-  // each edge's line moved inwards: point and direction
-  const lines = poly.map((a, i) => {
-    const b = poly[(i + 1) % n]!;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const ux = (b[0] - a[0]) / l;
-    const uz = (b[1] - a[1]) / l;
-    // inward normal of a positive ring is the left normal (−uz, ux)
-    return { px: a[0] - uz * d, pz: a[1] + ux * d, ux, uz };
-  });
-  return lines.map((cur, i) => {
-    const prev = lines[(i - 1 + n) % n]!;
-    const den = prev.ux * cur.uz - prev.uz * cur.ux;
-    if (Math.abs(den) < 1e-9) return [cur.px, cur.pz];
-    const t = ((cur.px - prev.px) * cur.uz - (cur.pz - prev.pz) * cur.ux) / den;
-    return [prev.px + prev.ux * t, prev.pz + prev.uz * t];
-  });
 }
 
 /** Points on the outline every `spacing` m (corners included) and on a grid of that spacing inside it. */

@@ -7,10 +7,10 @@
  * parallel wall on their level whose centre line runs past them.
  */
 import { basename } from 'node:path';
-import { bbox2, distToSegment, round } from './geometry.ts';
-import { wallFrame } from './model.ts';
-import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dHome, type Sh3dWall } from './sh3d.ts';
-import type { Level, Manifest, Opening, Plan, Room, Slab, Vec2, Wall } from './types.ts';
+import { bbox2, distToSegment, pointInPolygon, round } from './geometry.ts';
+import { clearRange, wallFrame, type WallFrame } from './model.ts';
+import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
+import type { Level, Manifest, Opening, Plan, Roof, Room, Slab, SlopedRoof, Stair, Vec2, Wall } from './types.ts';
 
 /** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
 export const SH3D_DEFAULT_WALL_HEIGHT = 243.84;
@@ -43,7 +43,18 @@ export interface ImportResult {
 
 const cm = (v: number): number => round(v / 100);
 const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
-const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
+/** Words of windows and doors in names and catalogue ids; a word of a window wins (French window, porte-fenêtre). */
+const WINDOW_RE = /window|fenster|fen[êe]tre|finestr|ventan/i;
+const DOOR_RE = /(?<!in|out)door|t[üÜ]r|tuer|(?<![a-zà-ÿ])(porte|porta|porton|portone|puerta)s?(?![a-zà-ÿ])/i;
+/** Usual height of a step, metres: gives the number of steps of an imported staircase. */
+const RISER = 0.175;
+/** Furniture that is a roof: its name says so, and it is at least this wide and deep (cm). */
+/** … unless it only stands on a roof or in it. */
+const NOT_ROOF_RE = /window|terrace|furniture|garden|light|lamp|rack|fenster|terrasse|m[öo]bel|garten|fen[êe]tre|meuble|finestr|terrazz|mobil|ventan|terraza|mueble/i;
+const ROOF_RE = /(^|[^a-z])(roof|toit|toiture|tetto|tejado)([^a-z]|$)|dach([^a-z]|$)/i;
+const MIN_ROOF = 200;
+/** Its box does not tell the thickness, metres. */
+const ROOF_THICKNESS = 0.2;
 /** How far (metres) an opening's centre may lie outside the faces of the wall it is attached to. */
 const NEAR_WALL = 0.3;
 
@@ -157,12 +168,15 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
       const f = wallFrame(best.wall);
       const width = cm(d.width);
       let offset = (c[0] - f.start[0]) * f.dir[0] + (c[1] - f.start[1]) * f.dir[1];
-      const clamped = Math.min(Math.max(offset, width / 2), f.length - width / 2);
+      // free of the corners when it fits there, else inside the wall
+      const [from, to] = [clearRange({ walls }, best.wall), [0, f.length] as const].find(([a, b]) => width <= b - a) ?? [0, f.length];
+      const clamped = Math.min(Math.max(offset, from + width / 2), to - width / 2);
       if (width <= f.length && Math.abs(clamped - offset) > 0.0005) {
         warnings.push(`${label}: moved ${Math.abs(clamped - offset).toFixed(3)} m along wall ${best.wall.id} to fit inside it`);
         offset = clamped;
       }
-      const type = DOOR_RE.test(`${d.catalogId ?? ''} ${d.name ?? ''}`) ? 'door' : 'window';
+      const words = `${d.catalogId ?? ''} ${d.name ?? ''}`;
+      const type = !WINDOW_RE.test(words) && DOOR_RE.test(words) ? 'door' : 'window';
       const opening: Opening = {
         id: `${src.level.id}-o${++n}`,
         wall: best.wall.id,
@@ -171,7 +185,10 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
         width,
         height: cm(d.height),
         sill: cm(d.elevation),
+        ...leavesOf(d, type, f),
       };
+      const color = sh3dColor(d.color);
+      if (color) opening.finish = { color };
       if (d.id) opening.source = `${src.label}#${d.id}`;
       openings.push(opening);
     }
@@ -212,6 +229,92 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     });
   }
 
+  // ---- stairs: straight staircases, each with its hole in the floor above
+  const stairs: Stair[] = [];
+  for (const [i, src] of sources.entries()) {
+    const upper = sources[i + 1]?.level;
+    for (const p of src.home.pieces.filter((p) => belongs(src, p.level) && p.staircaseCutOutShape)) {
+      const label = `${src.label}: staircase ${p.name ?? ''} ${p.id ?? ''}`.trim();
+      if (!upper) {
+        warnings.push(`${label}: no level above it; skipped`);
+        continue;
+      }
+      if (/[acqst]/i.test(p.staircaseCutOutShape!)) {
+        warnings.push(`${label}: only straight staircases can be imported; add this one to plan.json as flights and landings`);
+        continue;
+      }
+      const storey = upper.elevation - src.level.elevation;
+      if (p.width <= 0 || p.depth <= 0 || Math.abs(p.elevation) > 30 || p.height / 100 < storey * 0.75 || p.height / 100 > storey * 1.3) {
+        warnings.push(`${label}: it does not go from this floor to the next (${cm(p.height)} m high from ${cm(p.elevation)} m, the storey is ${round(storey, 2)} m); skipped. Add stairs of several pieces to plan.json as flights and landings`);
+        continue;
+      }
+      const id = `${src.level.id}-stair${stairs.filter((s) => s.fromLevel === src.level.id).length + 1}`;
+      const at = pieceSpace(p);
+      const half = p.depth / 200;
+      const risers = Math.max(1, Math.round(storey / RISER));
+      stairs.push({
+        id,
+        fromLevel: src.level.id,
+        toLevel: upper.id,
+        riserHeight: round(storey / risers, 6),
+        width: cm(p.width),
+        // one goes up from the front of the piece to its back
+        parts: [{ type: 'flight', id: `${id}-flight`, from: at(0, half), to: at(0, -half), risers }],
+        notes: `Imported from ${src.label}; the number of steps is a guess from the height. Swap "from" and "to" when it climbs the other way.`,
+        assumed: ['riserHeight'],
+      });
+      const color = sh3dColor(p.color);
+      if (color) stairs.at(-1)!.finish = { color };
+      const slab = slabs.find((s) => s.level === upper.id);
+      const outline = pieceOutline(p);
+      if (slab && outline.every((c) => pointInPolygon(c, slab.outline))) slab.holes!.push({ id: `${id}-hole`, outline });
+      else warnings.push(`${label}: it does not lie inside the floor above; no hole was cut there`);
+    }
+  }
+
+  // ---- roof: furniture named as a roof covers the highest level with walls
+  const topLevel = sources.map((s) => s.level).findLast((l) => wallsByLevel.get(l.id)?.length);
+  const roofPieces = sources.flatMap((src) =>
+    src.home.pieces.filter((p) => belongs(src, p.level) && isRoof(p)).flatMap((p) => {
+      const y = src.level.elevation + cm(p.elevation);
+      const label = `${src.label}: ${p.name ?? 'roof'} ${p.id ?? ''}`.trim();
+      if (!topLevel || (src.level.elevation < topLevel.elevation && y < topLevel.elevation)) {
+        warnings.push(`${label}: a roof below the highest level (a porch?); skipped, add it to plan.json`);
+        return [];
+      }
+      warnings.push(`${label}: taken as a ${roofShapeOf(p).shape} roof from its box; check its heights`);
+      return [{ p, y, label: src.label }];
+    }),
+  );
+  let roof: Roof | undefined;
+  if (roofPieces.length && topLevel) {
+    const color = roofPieces.map((r) => sh3dColor(r.p.color)).find((c) => c);
+    roof = {
+      id: 'roof',
+      level: topLevel.id,
+      thickness: ROOF_THICKNESS,
+      ...(color ? { finish: { color } } : {}),
+      parts: roofPieces.map(({ p, y, label }, i): SlopedRoof => {
+        const low = round(y - topLevel.elevation);
+        const high = round(low + p.height / 100 - ROOF_THICKNESS);
+        const { shape, gables } = roofShapeOf(p);
+        return {
+          type: 'sloped',
+          id: `roof-${i + 1}`,
+          outline: pieceOutline(p),
+          ...(gables.length ? { gables } : {}),
+          eaveHeight: shape === 'flat' ? high : Math.min(low, high),
+          ridgeHeight: high,
+          notes: `Imported from the box of ${label}${p.id ? `#${p.id}` : ''} as a ${shape} roof.`,
+          assumed: true,
+        };
+      }),
+      assumed: ['thickness'],
+    };
+    // the walls under it close the gables
+    for (const w of wallsByLevel.get(topLevel.id)!) w.height ??= 'roof';
+  }
+
   // ---- north / rotation
   let north = opts.northDeg;
   if (north === undefined) {
@@ -234,6 +337,8 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     openings,
     ...(rooms.length ? { rooms } : {}),
     slabs,
+    ...(stairs.length ? { stairs } : {}),
+    ...(roof ? { roof } : {}),
   };
   const fp = allCorners.length ? bbox2(allCorners) : { min: [0, 0] as Vec2, max: [0, 0] as Vec2 };
   const manifest: Manifest = {
@@ -249,9 +354,64 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     rotation_deg: round(north, 4),
     plan: 'plan.json',
     floors: sources.map((s, i) => ({ level: s.level.id, ...(s.level.name ? { name: s.level.name } : {}), glb: `build/floor_${i}.glb` })),
-    roof: null,
+    roof: roof ? { glb: 'build/roof.glb' } : null,
   };
   return { plan, manifest, warnings };
+}
+
+/**
+ * Leaves of a door or window, and for a door with one leaf its hinge and side.
+ * A sash angle is counter-clockwise as drawn, from the piece's own x axis: at
+ * `startAngle` the leaf is closed, at `endAngle` open.
+ */
+function leavesOf(d: Sh3dDoorOrWindow, type: Opening['type'], f: WallFrame): Pick<Opening, 'leaves' | 'hinge' | 'opensTo'> {
+  const label = `${d.catalogId ?? ''} ${d.name ?? ''}`;
+  if (type === 'door' && /door ?frame/i.test(label)) return { leaves: 0 };
+  if (d.sashes.length === 0) return /double/i.test(label) ? { leaves: 2 } : {};
+  const leaves = Math.min(d.sashes.length, type === 'door' ? 2 : 4);
+  const s = d.sashes[0]!;
+  // direction of the open leaf in the plan (y down)
+  const x = Math.cos(s.endAngle) * (d.mirrored ? -1 : 1);
+  const y = -Math.sin(s.endAngle);
+  const cos = Math.cos(d.angle);
+  const sin = Math.sin(d.angle);
+  const open: Vec2 = [x * cos - y * sin, x * sin + y * cos];
+  const toLeft = open[0] * f.left[0] + open[1] * f.left[1];
+  // a sash that slides, or whose open position is not drawn, has no side
+  const swings = Math.abs(toLeft) > 0.3;
+  const hingeX = (s.xAxis - 0.5) * (d.mirrored ? -1 : 1);
+  const alongWall = hingeX * (cos * f.dir[0] + sin * f.dir[1]);
+  return { leaves, ...(leaves === 1 && swings ? { hinge: alongWall < 0 ? 'start' : 'end' } : {}), ...(swings ? { opensTo: toLeft > 0 ? 'left' : 'right' } : {}) };
+}
+
+/** Maps a piece's own x (to its right) and y (to its front), metres from its centre, to the plan. */
+function pieceSpace(p: Sh3dPiece): (x: number, y: number) => Vec2 {
+  const [cos, sin] = [Math.cos(p.angle), Math.sin(p.angle)];
+  return (x, y) => [round(p.x / 100 + x * cos - y * sin), round(p.y / 100 + x * sin + y * cos)];
+}
+
+/** The corners of a piece in the plan: back left, back right, front right, front left. */
+function pieceOutline(p: Sh3dPiece): Vec2[] {
+  const at = pieceSpace(p);
+  const [w, d] = [p.width / 200, p.depth / 200];
+  return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+}
+
+/** Whether a piece of furniture is a roof, by its name and size. */
+function isRoof(p: Sh3dPiece): boolean {
+  const words = `${p.catalogId ?? ''} ${p.name ?? ''}`;
+  return ROOF_RE.test(words) && !NOT_ROOF_RE.test(words) && Math.min(p.width, p.depth) >= MIN_ROOF;
+}
+
+/** The shape of a roof piece from its name, and the edges of its outline (see pieceOutline) that stay upright. */
+function roofShapeOf(p: Sh3dPiece): { shape: 'hipped' | 'flat' | 'lean-to' | 'gable'; gables: number[] } {
+  const label = `${p.catalogId ?? ''} ${p.name ?? ''}`;
+  if (/hip|walm|croupe|padiglione|cuatro aguas|pyramid/i.test(label)) return { shape: 'hipped', gables: [] };
+  if (/flat|flach|\bplat|\bpian[oa]|plan[oa]\b/i.test(label)) return { shape: 'flat', gables: [] };
+  // low at the front of the piece
+  if (/lean|shed|pult|appentis|falda|un agua/i.test(label)) return { shape: 'lean-to', gables: [0, 1, 3] };
+  // the ridge runs along the longer side
+  return { shape: 'gable', gables: p.width >= p.depth ? [1, 3] : [0, 2] };
 }
 
 function wallHeight(w: Sh3dWall, src: SourceLevel, warnings: string[]): number | undefined {
