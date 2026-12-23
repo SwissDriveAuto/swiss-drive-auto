@@ -336,7 +336,7 @@ describe('world build', () => {
     };
     const linesOf = async () => {
       const files = (await readdir(path.join(dir, 'roads', 'lines'))).map((f) => path.join(dir, 'roads', 'lines', f));
-      return (await Promise.all(files.map(async (f) => (JSON.parse(await readFile(f, 'utf8')) as { lines: { kind: string; width: number }[] }).lines))).flat();
+      return (await Promise.all(files.map(async (f) => (JSON.parse(await readFile(f, 'utf8')) as { lines: { kind: string; width: number; classWidth?: number }[] }).lines))).flat();
     };
     const plain = await buildWorld(o);
     const before = await contents();
@@ -344,7 +344,9 @@ describe('world build', () => {
 
     const wide = await buildWorld({ ...o, survey: { file, cut } });
     assert.deepEqual(wide.run.failed, []);
-    assert.ok((await linesOf()).some((l) => l.kind === '4m Strasse' && l.width === 6.4));
+    assert.ok((await linesOf()).some((l) => l.kind === '4m Strasse' && l.width === 6.4 && l.classWidth === 5));
+    const roadsId = (m: WorldManifest) => m.raceBuild![0]!.groups.roads;
+    assert.notEqual(roadsId(wide.manifest), roadsId(plain.manifest), 'a run on it is on another build');
     const after = await contents();
     const changed = [...after].filter(([f, sum]) => before.get(f) !== sum).map(([f]) => f.split('/')[0]!);
     for (const layer of ['roads', 'ground']) assert.ok(changed.includes(layer), `the ${layer} follow the width`);
@@ -357,6 +359,7 @@ describe('world build', () => {
 
     const again = await buildWorld(o);
     assert.deepEqual(await contents(), before);
+    assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);
     assert.equal(again.manifest.survey, undefined);
     assert.equal(again.manifest.attribution, plain.manifest.attribution);
 

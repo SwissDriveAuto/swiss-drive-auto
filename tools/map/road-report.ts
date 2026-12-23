@@ -20,8 +20,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RoadCentreline, RoadJunction } from './types.ts';
-import { MEASURED_CLASSES } from '../survey/format.ts';
-import { ROAD_WIDTHS } from './roads.ts';
+import { classWidthOf } from './roads.ts';
 import type { WidthStats } from './width-stats.ts';
 import { STATE_FILE, type BuildState } from './world/schedule.ts';
 
@@ -64,8 +63,6 @@ interface Line {
   out: [[number, number], [number, number]];
 }
 
-/** The width a road ranks by, as in the build: that of its class, also where the drawn one was measured. */
-const rankWidth = (c: RoadCentreline): number => (MEASURED_CLASSES.has(c.kind) ? ROAD_WIDTHS[c.kind]! : c.width);
 const key = (x: number, z: number): string => `${Math.round(x * 50)},${Math.round(z * 50)}`;
 
 /** Height and bank at s of a profile (linear between knots, held beyond its ends; robust to repeated stations). */
@@ -184,7 +181,7 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
         const da = a.l.out[a.atStart ? 0 : 1];
         const db = b.l.out[b.atStart ? 0 : 1];
         const turn = Math.acos(Math.max(-1, Math.min(1, -(da[0] * db[0] + da[1] * db[1]))));
-        if (turn <= Math.PI / 3) cands.push({ i, j, rank: Math.min(rankWidth(a.l.c), rankWidth(b.l.c)), turn });
+        if (turn <= Math.PI / 3) cands.push({ i, j, rank: Math.min(classWidthOf(a.l.c), classWidthOf(b.l.c)), turn });
       }
     cands.sort((x, y) => y.rank - x.rank || x.turn - y.turn);
     const used = new Set<number>();

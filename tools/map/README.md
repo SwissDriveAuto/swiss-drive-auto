@@ -195,7 +195,7 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 - **Short pieces:** a piece of one width shorter than 30 m is not narrower and not wider than both roads that it lies between (`between`).
 - **Bridges, tunnels, galleries and underpasses:** all lines of one structure get the width of the narrower road at its two ends (`structure`). Where a road of the same class goes on at an end, roads of another class do not count.
 - **All other lines** keep the width of their class.
-- **What stays with the class:** the markings, the surface, which road goes through at a junction, and the smoothing of the heights. So a measured width changes the heights of a road only near its junctions, whose level part grows with the width of the roads.
+- **What stays with the class:** the markings, the parked cars, kerbs, lamps and crossings beside the streets (the road lines have `classWidth` beside `width` for this), the surface, which road goes through at a junction, and the smoothing of the heights. So a measured width changes the heights of a road only near its junctions, whose level part grows with the width of the roads.
 - A width depends only on the roads and the areas near the line, not on the block. Two blocks with cuts from the same files give a shared line the same width. Cut and build neighbouring blocks together.
 - **Checks:** the build stops when the cut was measured on another swissTLM3D file, or made by another version of the program. The keys of the `roads` and the `ground` job hold the checksum of `road_width` only in a build with a cut, so all other builds keep their files. The national roads keep the class width.
 - The road report shows, for each class, how much was measured and how the widths changed.
