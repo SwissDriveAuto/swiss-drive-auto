@@ -39,7 +39,7 @@ import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Param
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
-import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -99,6 +99,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   groundLook: { note: true, choices: ['game', 'imageryLow', 'imageryHigh'] },
   buildingLook: { note: true, choices: ['facades', 'coloured', 'plain'] },
   xmasEdition: { note: true },
+  treeSeason: { note: () => ({ xmas: t('settings.option.xmasEdition.label') }), choices: TREE_SEASONS },
   showStats: { note: true },
   helpLevel: { note: true, choices: ['none', 'driving', 'full'] },
   notes: { note: true, choices: ['all', 'noKeyHints', 'none'] },
@@ -140,7 +141,7 @@ const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed'
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'parkedCars', 'guardrails'];
 /** On the "Removed objects" page, above the list. */
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];

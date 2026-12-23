@@ -22,7 +22,9 @@
  *   lighting.ts's shared uniforms);
  * - with the shared snow amount `vtSnow` (the setting "Xmas Edition") gives
  *   part of the grass, forest floor, wetland, gravel and scree to the snow
- *   share; steep faces, water and paving keep theirs.
+ *   share; steep faces, water and paving keep theirs;
+ * - with `GroundLook.bare` colours the broadleaf forest seen from afar
+ *   grey-brown, as its trees without leaves (the setting "Season of the trees").
  *
  * The tiles' own vertex normals are computed from their height grid when the
  * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
@@ -159,6 +161,7 @@ const PALETTE = {
   grassDry: [0.134, 0.144, 0.064],
   grassAlpine: [0.15, 0.14, 0.07],
   broadleaf: [0.03, 0.062, 0.016],
+  broadleafBare: [0.075, 0.064, 0.052],
   conifer: [0.018, 0.04, 0.02],
   forestFloor: [0.058, 0.068, 0.03],
   rock: [0.17, 0.16, 0.145],
@@ -233,6 +236,7 @@ uniform sampler2D vtLcB;
 uniform sampler2D vtDetA;
 uniform sampler2D vtDetB;
 uniform float vtLcTexel;
+uniform float vtBare;
 varying vec3 vtGP;
 varying vec3 vtGN;
 varying vec2 vtGUv;
@@ -294,7 +298,8 @@ vec3 vtGroundColour() {
   gd = mix(mix(gd, gf, 0.6), gd, smoothstep(15.0, 60.0, dist));
   gc *= 0.55 + 0.9 * gd;
   // forest seen from above: crowns, darker for conifers high up
-  vec3 fc = mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.conifer)}, smoothstep(900.0, 1500.0, h));
+  float conifers = smoothstep(900.0, 1500.0, h);
+  vec3 fc = mix(mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.broadleafBare)}, vtBare), ${vec3(PALETTE.conifer)}, conifers);
   fc *= (0.45 + 1.1 * dA2.g) * (0.85 + 0.3 * macro);
   // close by the crowns are trees of their own: between them the forest floor, leaf litter and shaded grass
   vec3 floorCol = ${FOREST_FLOOR_GLSL} * (0.45 + 1.1 * gd) * (0.8 + 0.4 * dB1.a);
@@ -365,6 +370,8 @@ const EMISSIVE_BODY = /* glsl */ `
 export class GroundLook {
   readonly detailA: DataTexture;
   readonly detailB: DataTexture;
+  /** 1 where the broadleaf forest stands without leaves, 0 with them; read by every tile's material. */
+  readonly bare = { value: 0 };
   /** Time spent making the detail textures, ms. */
   readonly ms: number;
 
@@ -386,6 +393,7 @@ export class GroundLook {
       shader.uniforms.vtDetA = { value: this.detailA };
       shader.uniforms.vtDetB = { value: this.detailB };
       shader.uniforms.vtLcTexel = { value: 1 / size };
+      shader.uniforms.vtBare = this.bare;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)

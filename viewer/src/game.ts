@@ -45,7 +45,7 @@ import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
-import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -501,6 +501,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.showTrees = o.trees;
       if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
+      worldPkg.treeSeason = treeSeason(o);
     }
     if (o.quality !== storedQuality) {
       storedQuality = o.quality;
@@ -880,6 +881,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.setObstacles(obstacleRules('free', wo));
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
+      w.treeSeason = treeSeason(wo);
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
       if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');

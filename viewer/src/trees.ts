@@ -46,6 +46,11 @@
  *   on from three sides: shade between them, normals turned by them, and a
  *   ragged outline where the crown turns away from the eye. Crowns sway a
  *   little in the wind.
+ * - **Winter** (`TreeLayer.setBare`): broadleaf trees without leaves, with the
+ *   same trunks and the same planting: limbs, and cards of bare twigs that
+ *   keep the direction of their branch (bare-trees.ts). They have materials
+ *   of their own, made when first needed; the cells keep their trees and only
+ *   change their shapes.
  * - **Instances** carry their position, size, turn and rank only (24 bytes);
  *   the shader turns, scales and tints them, so building a cell is no work
  *   per tree.
@@ -76,10 +81,12 @@ import {
   type DataTexture,
   type Material,
   type WebGLProgramParametersWithUniforms,
+  type WebGLRenderer,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clearanceAt, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
+import { BARE_ALPHA_GLSL, SPRAY_SIZE, bareCrown, bareTwigTexture, twigColour, type BranchPoint } from './bare-trees.ts';
 import type { CollisionWorld } from './collider.ts';
 import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 
@@ -418,6 +425,10 @@ vec3 vtTreeTint(float r) {
   float l = 0.75 + 0.45 * fract(r * 11.3);
   return l * vec3(0.82 + 0.36 * t, 0.92 + 0.14 * fract(t * 5.3), 0.75 + 0.5 * fract(t * 2.1));
 }
+// bare wood varies less in colour than leaves do
+vec3 vtBareTint(float r) {
+  return mix(vec3(0.75 + 0.45 * fract(r * 11.3)), vtTreeTint(r), 0.35);
+}
 vec3 vtTurn(vec3 v, float a) {
   float c = cos(a);
   float s = sin(a);
@@ -583,6 +594,66 @@ const FACING_LIGHT = /* glsl */ `
       // a little behind the card itself, so the cards do not draw straight edges of shadow on each other
       transformed -= vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * 1.6;`;
 
+/** A card of bare twigs keeps the direction of its branch (the shape's normal) and only rolls about it, towards `vtTo`. */
+const FACING_BARE = /* glsl */ `
+      vec3 vtAbove = vtTurn(normal * vtTreeAxes(vtR), vtTree2.x);
+      vec3 vtSide = normalize(cross(vtAbove, VT_TO) + vec3(1e-4, 0.0, 0.0));`;
+const FACING_BARE_EYE = FACING_BARE.replace('VT_TO', 'vtTreeEye - transformed');
+// (mirrored and moved back like the leaves')
+const FACING_BARE_LIGHT = `${FACING_BARE.replace('VT_TO', '-vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])')}
+      transformed -= vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * 1.6;`;
+
+/** What the bare trees' own fragment shaders share: the share of a pixel their twigs cover. */
+const BARE_FRAGMENT_HEAD = /* glsl */ `
+uniform sampler2D vtTwigTex;
+varying float vtSeed;
+${BARE_ALPHA_GLSL}
+// (close up, where a texel is larger than a pixel, the twigs keep crisp edges)
+float vtTwigCover(float a) {
+  float w = clamp(length(fwidth(vtTwigUv)) * ${(SPRAY_SIZE / Math.SQRT2).toFixed(1)}, 0.2, 1.0);
+  return clamp((a - 0.5) / w + 0.5, 0.0, 1.0);
+}`;
+
+// bark: upright furrows (not on low quality); a card: its twigs
+const BARE_COLOUR = /* glsl */ `
+  {
+    vec4 twig = texture2D(vtTwigTex, vtTwigUv);
+    if (vtTwigUv.x > -0.5) {
+      diffuseColor.rgb *= 2.0 * twig.r;
+      diffuseColor.a = vtBareAlpha(vtTwigCover(twig.a), vtSeed);
+      if (diffuseColor.a < 0.01) discard;
+    }
+    #ifndef VT_PLAIN_TREES
+    else diffuseColor.rgb *= 0.55 + 0.95 * texture2D(vtLeafTex, vec2((vtLeafP.x + vtLeafP.z) * ${(2.3 / LEAF_METRES).toFixed(3)}, vtLeafP.y * ${(0.35 / LEAF_METRES).toFixed(3)})).r;
+    #endif
+  }`;
+
+/** The materials of the bare trees: `colour` or, for the shadow pass, depth. */
+function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: boolean, leaf: { value: DataTexture | null }, twig: { value: DataTexture | null }): void {
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
+    Object.assign(shader.uniforms, uniforms, { vtTwigTex: twig, vtLeafTex: leaf });
+    const body = VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY)
+      .replace('VT_FACING', colour ? FACING_BARE_EYE : FACING_BARE_LIGHT)
+      // a card's length follows the tree's own stretch, as the limbs do
+      .replace('VT_LEAF', `vtSeed = fract(vtR * 61.0 + dot(normal, vec3(7.1, 3.3, 5.7)));${colour ? ' vtLeafP = position * vtTree.w + vec3(vtR * 37.0);' : ''}`);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>${VERTEX_HEAD}\nvarying float vtSeed;${colour ? '\nvarying vec3 vtLeafP;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${body}`);
+    let f = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}${BARE_FRAGMENT_HEAD}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${FRAGMENT_BODY}`);
+    if (colour) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = vtTurn(objectNormal, vtTree2.x);')
+        .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb *= vtBareTint(vtTree2.x / 6.28318530718);');
+      if (renderer.getContext().getContextAttributes()?.antialias) f = `#define VT_MSAA\n${f}`;
+      f = f.replace('#include <common>', '#include <common>\nuniform sampler2D vtLeafTex;\nvarying vec3 vtLeafP;').replace('#include <color_fragment>', `#include <color_fragment>${BARE_COLOUR}`);
+    } else f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vtTwigUv.x > -0.5 && vtBareAlpha(texture2D(vtTwigTex, vtTwigUv).a, vtSeed) < 0.5) discard;');
+    shader.fragmentShader = f;
+  };
+  material.customProgramCacheKey = () => `vt-trees-bare${colour ? '' : '-depth'}${'VT_PLAIN_TREES' in (material.defines ?? {}) ? '-plain' : ''}`;
+}
+
 function patchTrees(material: Material, uniforms: TreeUniforms, key: string, colour: boolean, leaf: { value: DataTexture | null }, twig: { value: DataTexture | null }): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
@@ -716,13 +787,24 @@ function leafLobe([x, y, z, r]: readonly [number, number, number, number], grow:
   return paint(g, (px, py, pz) => leafColour(py, shade * (0.85 + 0.3 * hash(Math.round(px * 10), Math.round(py * 10), Math.round(pz * 10) + 7))));
 }
 
+/** A straight piece of a limb between two points along it, a thin cone with three sides. */
+function limb([ax, ay, az, ra]: BranchPoint, [bx, by, bz, rb]: BranchPoint, colour: () => [number, number, number]): BufferGeometry {
+  const along = new Vector3(bx - ax, by - ay, bz - az);
+  const length = along.length();
+  const g = new CylinderGeometry(rb, ra, length, 3, 1, true).translate(0, length / 2, 0);
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), along.normalize())).translate(ax, ay, az);
+  return paint(g, colour, BARK);
+}
+
+/** The broadleaf's trunk, the same in every season. */
+const broadleafTrunk = (detail: TreeDetail): BufferGeometry => paint(new CylinderGeometry(0.2, 0.36, 6.5, detail === 2 ? 4 : 6, 1, true).translate(0, 2.25, 0), () => TRUNK, BARK);
+
 /** How detailed a shape is: 0 near (cards of twigs), 1 in between (solid masses of leaves), 2 far away. */
 export type TreeDetail = 0 | 1 | 2;
 
 /** A broadleaf tree about 14 m high: a trunk that forks into a crown of several masses of leaves. */
 export function broadleafGeometry(detail: TreeDetail = 0): BufferGeometry {
-  const bark = () => TRUNK;
-  const parts: BufferGeometry[] = [paint(new CylinderGeometry(0.2, 0.36, 6.5, detail === 2 ? 4 : 6, 1, true).translate(0, 2.25, 0), bark, BARK)];
+  const parts: BufferGeometry[] = [broadleafTrunk(detail)];
   if (detail === 2) {
     // one lumpy mass
     const crown = new IcosahedronGeometry(1, 0);
@@ -739,17 +821,43 @@ export function broadleafGeometry(detail: TreeDetail = 0): BufferGeometry {
     // the limbs, from the top of the trunk into the lower masses
     for (const l of detail === 0 ? [1, 2, 3, 4] : []) {
       const [x, y, z] = CROWN_LOBES[l]!;
-      const from = new Vector3(0, 3.6, 0);
-      const along = new Vector3(x, y, z).sub(from);
-      const limb = new CylinderGeometry(0.06, 0.17, along.length(), 3, 1, true).translate(0, along.length() / 2, 0);
-      limb.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), along.normalize())).translate(from.x, from.y, from.z);
-      parts.push(paint(limb, bark, BARK));
+      parts.push(limb([0, 3.6, 0, 0.17], [x, y, z, 0.06], () => TRUNK));
     }
     if (detail === 0) {
       // a dark heart behind the twigs, so the sky only shows through at the rim
       parts.push(leafLobe([0, 8.2, 0, 2.6], 1, 0.5), twigCards());
     } else for (const lobe of CROWN_LOBES) parts.push(leafLobe(lobe, 1.12, 1));
   }
+  return mergeGeometries(parts)!;
+}
+
+/** The same tree in winter: the trunk, limbs and cards of bare twigs. A card's `position` is the foot of its spray, its `normal` the way it grows, `twig` its corners across and along. */
+export function bareBroadleafGeometry(detail: TreeDetail = 0): BufferGeometry {
+  const crown = bareCrown(CROWN_LOBES, detail);
+  const parts: BufferGeometry[] = [broadleafTrunk(detail)];
+  const wood = () => twigColour(0.9);
+  // farther away a limb is one straight piece
+  for (const b of [crown.leader, ...crown.limbs]) {
+    const points = detail === 0 ? b : [b[0]!, b[b.length - 1]!];
+    for (let i = 1; i < points.length; i++) parts.push(limb(points[i - 1]!, points[i]!, wood));
+  }
+  const n = crown.sprays.length * 6;
+  const [position, normal, color] = [new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 3)];
+  const [uv, twig] = [new Float32Array(n * 2), new Float32Array(n * 2)];
+  crown.sprays.forEach(({ base, axis, length, width, shade }, s) =>
+    [0, 1, 2, 0, 2, 3].forEach((q, k) => {
+      const i = s * 6 + k;
+      const [u, v] = [q === 1 || q === 2 ? 1 : 0, q >= 2 ? 1 : 0];
+      base.toArray(position, i * 3);
+      axis.toArray(normal, i * 3);
+      color.set(twigColour(shade), i * 3);
+      uv.set([u, v], i * 2);
+      twig.set([(u - 0.5) * width, v * length], i * 2);
+    }),
+  );
+  const cards = new BufferGeometry();
+  for (const [name, data, size] of [['position', position, 3], ['normal', normal, 3], ['color', color, 3], ['uv', uv, 2], ['twig', twig, 2]] as const) cards.setAttribute(name, new BufferAttribute(data, size));
+  parts.push(cards);
   return mergeGeometries(parts)!;
 }
 
@@ -961,12 +1069,7 @@ export class CellSet {
         if (p) {
           const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
           if (cell) this.replace(cell, fresh, now);
-          fresh.meshes = this.build(fresh);
-          for (const m of fresh.meshes) {
-            const attr = new BufferAttribute(new Float32Array(m.geometry.getAttribute('position').count * 2), 2);
-            m.geometry.setAttribute('vtCell', attr);
-            fresh.fadeAttributes.push(attr);
-          }
+          this.equip(fresh);
           this.cells.set(c.id, fresh);
           this.setFade(fresh, now);
         }
@@ -994,6 +1097,28 @@ export class CellSet {
       this.draw(l.cell, need(d, farDist(l.cell.box, eye)) > 0 ? d : Infinity);
     }
     return spent;
+  }
+
+  /** Builds a cell's meshes and their fade attributes. */
+  private equip(cell: TreeCell): void {
+    cell.meshes = this.build(cell);
+    cell.fadeAttributes = cell.meshes.map((m) => {
+      const data = new Float32Array(m.geometry.getAttribute('position').count * 2);
+      for (let i = 0; i < data.length; i++) data[i] = cell.fade[i % 2]!;
+      const attr = new BufferAttribute(data, 2);
+      m.geometry.setAttribute('vtCell', attr);
+      return attr;
+    });
+  }
+
+  /** Builds the meshes of every cell again, at once (their shapes changed): the same trees, with their fades. */
+  rebuild(): void {
+    for (const cell of [...this.cells.values(), ...[...this.leaving.values()].map((l) => l.cell)]) {
+      this.dispose(cell);
+      this.equip(cell);
+    }
+    // sets what every cell draws at the next update
+    this.pending = true;
   }
 
   /** A cell planted again: with more ranks from the same inputs, the new one keeps the old one's fade and fades in only its new ranks; from other inputs it crossfades. */
@@ -1206,10 +1331,16 @@ export class TreeLayer implements TrunkSource {
   private readonly depth: MeshDepthMaterial;
   private readonly cells: CellSet;
   private budget: TreeBudget = TREE_BUDGETS.high;
+  private readonly fade: ((m: Material) => void) | undefined;
+  /** The broadleaf trees stand without leaves. */
+  private bare = false;
+  /** Their shapes and materials, made with the first cell that shows them. */
+  private winter: { geometry: readonly BufferGeometry[]; material: MeshLambertMaterial; depth: MeshDepthMaterial; twig: DataTexture } | undefined;
 
   /** `fade`: patches the leaf material like the rest of the world (the edge fade of lighting.ts). */
   constructor(fade?: (m: Material) => void) {
     this.root.name = 'trees';
+    this.fade = fade;
     this.geometry = { broadleaf: ([0, 1, 2] as const).map(broadleafGeometry), conifer: ([0, 1, 2] as const).map(coniferGeometry) };
     this.material = new MeshLambertMaterial({ vertexColors: true });
     this.material.name = 'trees';
@@ -1229,11 +1360,31 @@ export class TreeLayer implements TrunkSource {
   /** Low quality: smooth crowns without the leaf texture. */
   setPlain(plain: boolean): void {
     this.plain = plain;
-    const d = this.material.defines!;
-    if ('VT_PLAIN_TREES' in d === plain) return;
-    if (plain) d.VT_PLAIN_TREES = '';
-    else delete d.VT_PLAIN_TREES;
-    this.material.needsUpdate = true;
+    for (const m of [this.material, this.winter?.material]) {
+      if (!m || 'VT_PLAIN_TREES' in m.defines! === plain) continue;
+      if (plain) m.defines!.VT_PLAIN_TREES = '';
+      else delete m.defines!.VT_PLAIN_TREES;
+      m.needsUpdate = true;
+    }
+  }
+
+  /** Broadleaf trees without leaves (winter) or with them, at once; the trees themselves stay. */
+  setBare(bare: boolean): void {
+    if (bare === this.bare) return;
+    this.bare = bare;
+    this.cells.rebuild();
+  }
+
+  private makeWinter(): NonNullable<TreeLayer['winter']> {
+    const twig = bareTwigTexture();
+    const material = new MeshLambertMaterial({ vertexColors: true, alphaToCoverage: true });
+    material.name = 'trees-bare';
+    material.defines = this.plain ? { VT_PLAIN_TREES: '' } : {};
+    patchBareTrees(material, this.uniforms, true, this.leaf, { value: twig });
+    this.fade?.(material);
+    const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+    patchBareTrees(depth, this.uniforms, false, this.leaf, { value: twig });
+    return { geometry: ([0, 1, 2] as const).map(bareBroadleafGeometry), material, depth, twig };
   }
 
   get count(): number {
@@ -1342,16 +1493,17 @@ export class TreeLayer implements TrunkSource {
       const list = cell.planted[s];
       if (!list.length) continue;
       const instances = new InstancedInterleavedBuffer(list, STRIDE, 1);
-      this.geometry[s].forEach((base, lod) => {
+      const look = s === 'broadleaf' && this.bare ? (this.winter ??= this.makeWinter()) : { geometry: this.geometry[s], material: this.material, depth: this.depth };
+      look.geometry.forEach((base, lod) => {
         const geo = new InstancedBufferGeometry();
         // the shape's attributes are shared by every cell, the instances by all shapes (each uploaded once)
         for (const [name, attr] of Object.entries(base.attributes)) geo.setAttribute(name, attr);
         if (base.index) geo.setIndex(base.index);
         instanceAttributes(geo, instances);
         geo.boundingSphere = sphere;
-        const mesh = new Mesh(geo, this.material);
+        const mesh = new Mesh(geo, look.material);
         mesh.name = `trees/${cell.id}/${s}/${lod}`;
-        mesh.customDepthMaterial = this.depth;
+        mesh.customDepthMaterial = look.depth;
         mesh.receiveShadow = true;
         mesh.matrixAutoUpdate = false;
         mesh.visible = false;
@@ -1385,5 +1537,11 @@ export class TreeLayer implements TrunkSource {
     this.depth.dispose();
     this.leaf.value.dispose();
     this.twig.value.dispose();
+    if (this.winter) {
+      for (const g of this.winter.geometry) g.dispose();
+      this.winter.material.dispose();
+      this.winter.depth.dispose();
+      this.winter.twig.dispose();
+    }
   }
 }
