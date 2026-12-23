@@ -854,8 +854,8 @@ function bend(x: number): number {
 
 /**
  * Pins the profiles of the lines meeting at each node to one surface. At a
- * join or a bridge end: a common height and bank, as a correction fading out
- * along each line. At a junction: one plane through the node, which every arm
+ * join or a bridge end: a common height and bank (none at a tunnel), as a
+ * correction fading out along each line. At a junction: one plane through the node, which every arm
  * follows exactly up to where the junction patch trims it (so the patch is
  * that plane; with a measured width at most up to where the width of its class
  * would be trimmed, `holds`) and bends back from to its own profile, with its grade and bank
@@ -917,7 +917,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
       // bank in the travel frame (into the node along e1, out along e2)
       const b1 = endValue(dense[e1.line]!, e1.atStart, 'b') * (e1.atStart ? -1 : 1);
       const b2 = endValue(dense[e2.line]!, e2.atStart, 'b') * (e2.atStart ? 1 : -1);
-      const avg = (b1 + b2) / 2;
+      // the floor of a tunnel is level across (a tube has no cross-fall): the road comes to that before the mouth
+      const avg = net.lines[e1.line]!.tunnel || net.lines[e2.line]!.tunnel ? 0 : (b1 + b2) / 2;
       bank = (e) => (e === e1 ? (e1.atStart ? -avg : avg) : e2.atStart ? avg : -avg);
     }
     for (const e of node.ends) {
