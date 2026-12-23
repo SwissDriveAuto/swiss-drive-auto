@@ -152,3 +152,15 @@ test('a file that cannot be read has no objects, and unknown kinds are kept but 
   const roads = new RoadNetwork([street()]);
   assert.deepEqual(furnish(roads, 0, 0, 250, town, () => 10, mapped(...read)), furnish(roads, 0, 0, 250, town, () => 10));
 });
+
+test('a crossing, mapped or guessed, is yellow where its middle lies in Switzerland, else white, and nothing else changes', () => {
+  // the border runs from north to south at x = 40
+  const roads = new RoadNetwork([street()]);
+  const m = mapped(crossing(20), crossing(41), crossing(80));
+  const of = (yellowAt?: (x: number) => boolean) => furnish(roads, 0, 0, 250, town, () => 10, m, yellowAt);
+  const plain = of();
+  assert.ok(plain.bars.length && plain.bars.every((b) => !b.yellow));
+  const f = of((x) => x < 40);
+  for (const b of f.bars) assert.equal(!!b.yellow, b.x < 30, `${b.x}`);
+  assert.deepEqual({ ...f, bars: f.bars.map(({ yellow: _, ...b }) => b) }, plain);
+});

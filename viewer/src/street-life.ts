@@ -112,6 +112,8 @@ export interface Strip {
   dz: number;
   /** How much it rises per metre to its left (looking along it). Absent: level. */
   tilt?: number;
+  /** A bar of a yellow crossing (Switzerland, Liechtenstein); absent: white. */
+  yellow?: boolean;
 }
 
 /** Seeded by a place, to the decimetre. */
@@ -285,14 +287,19 @@ function zebra(roads: CrossingRoads, c: OnRoad): Strip[] {
   return out;
 }
 
-/** What stands and lies along the streets within `reach` of (x, z). */
-export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects): Furniture {
+/** What stands and lies along the streets within `reach` of (x, z). `yellowAt`: where crossings are yellow, asked once for each one. */
+export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false): Furniture {
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
   const out: Furniture = { cars: [], lamps: lampsNear({ roads, ground, terrain, mapped }, x, z, reach, near), kerbs: [], bars: [] };
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => {
     const g = ground(px, pz);
     return !!g && g.paved >= PAVED && g.clear >= room;
+  };
+  /** Paints one crossing with its middle in (cx, cz), in the colour of its place. */
+  const paint = (cx: number, cz: number, bars: Strip[]): void => {
+    const yellow = yellowAt(cx, cz);
+    for (const b of bars) out.bars.push(yellow ? { ...b, yellow } : b);
   };
   /** The kerbs on both sides of a segment, and the crossings before its junctions. */
   const edges = (s: Segment): void => {
@@ -330,20 +337,22 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
         if ([1, -1].some((side) => !free(...on(mid, side * (s.half + 0.9)), 0.25))) break;
         const bars = Math.floor((2 * s.half - 0.3) / ZEBRA.pitch);
         const h = (ZEBRA.length / 2) * step;
+        const strips: Strip[] = [];
         for (let k = 0; k < bars; k++) {
           const u = (k - (bars - 1) / 2) * ZEBRA.pitch;
           const a = on(mid - h, u);
           const b = on(mid + h, u);
           const ya = roads.groundAt(...a, roads.heightOn(s, t), roads.heightOn(s, t)) ?? roads.heightOn(s, t);
           const yb = roads.groundAt(...b, roads.heightOn(s, t), roads.heightOn(s, t)) ?? roads.heightOn(s, t);
-          out.bars.push({ x: (a[0] + b[0]) / 2, y: (ya + yb) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (yb - ya) / 2, dz: (b[1] - a[1]) / 2 });
+          strips.push({ x: (a[0] + b[0]) / 2, y: (ya + yb) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (yb - ya) / 2, dz: (b[1] - a[1]) / 2 });
         }
+        paint(mx, mz, strips);
         break;
       }
     }
   };
   const crossings = (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
-  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) out.bars.push(...zebra(roads, c));
+  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) paint(c.x, c.z, zebra(roads, c));
   /** A car in the middle of (px, pz), along the unit vector (ux, uz), would stand on a mapped lamp's post or a painted crossing. */
   const taken = (px: number, pz: number, ux: number, uz: number): boolean => {
     const over = (o: { x: number; z: number }, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;
@@ -469,6 +478,10 @@ export function kerbGeometry(): BufferGeometry {
   return coloured(g, [0.36, 0.355, 0.34]);
 }
 
+/** The paint of a crossing, times the worn white of a bar: Swiss road yellow, a little worn. */
+const WHITE = new Color(1, 1, 1);
+const YELLOW = new Color(1.1, 0.66, 0.06);
+
 /** A painted bar 2 m long along z, lying on the street. */
 export function barGeometry(): BufferGeometry {
   return coloured(new PlaneGeometry(ZEBRA.width, 2).rotateX(-Math.PI / 2).translate(0, 0.015, 0), [0.62, 0.62, 0.6]);
@@ -503,6 +516,8 @@ export interface StreetSource {
   terrain: (x: number, z: number) => number | undefined;
   /** The mapped objects loaded, with the roads of their tiles. */
   mapped?: StreetObjects | undefined;
+  /** Where pedestrian crossings are yellow (in-switzerland.ts); absent: nowhere. */
+  yellowAt?: (x: number, z: number) => boolean;
   /** Changes when roads, land cover or terrain are loaded. */
   version: () => number;
 }
@@ -569,7 +584,7 @@ export class StreetLife implements TrunkSource {
     this.lastVersion = version;
     this.lastReach = reach;
     this.lastTime = now;
-    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped);
+    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt);
     // kerbs and crossings are detail of medium and high: they do not collide
     if (quality === 'low' || quality === 'lowest') this.all = { ...this.all, kerbs: [], bars: [] };
     this.applyRules();
@@ -637,6 +652,7 @@ export class StreetLife implements TrunkSource {
       });
     lay(stones, kerbs);
     lay(stripes, bars);
+    bars.forEach((b, i) => stripes.setColorAt(i, b.yellow ? YELLOW : WHITE));
     const sphere = new Sphere(this.last.clone(), reach * 1.5);
     this.meshes.forEach((mesh, i) => {
       mesh.count = counts[i]!;

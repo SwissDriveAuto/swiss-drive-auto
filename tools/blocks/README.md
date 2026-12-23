@@ -12,7 +12,7 @@ npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file pe
 npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings and street lamps of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
-npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json
+npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
 ```
 
 Selection (combine freely):

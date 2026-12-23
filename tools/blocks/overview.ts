@@ -16,6 +16,7 @@ import { GRID_ANCHOR, GRID_EXTENT } from '../lib/blocks.ts';
 import { parseGpkg } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { CANTONS } from '../map/world/region.ts';
+import { borderLines, nationOutline } from '../map/world/national.ts';
 import { buildPlaces, readSettlements, readStops, ringArea, simplify, simplifyRing, type RawPlace } from '../map/world/navmap.ts';
 import type { PlacesFile } from '../map/world/nav-format.ts';
 import { OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN } from './place-overview.ts';
@@ -114,6 +115,29 @@ export function buildOverview(boundariesGpkg: string, tlmGpkg: string, sources: 
     motorways: enc(motorways),
     mainRoads: enc(mainRoads),
   };
+}
+
+/** Simplification and coordinate step of the border in the engine (`borderModule`), m: a crossing is rarely so near the border. */
+const BORDER_TOLERANCE = 20;
+const BORDER_UNIT = 5;
+
+/**
+ * The module `viewer/src/swiss-border.ts`: the border of Switzerland and Liechtenstein together (swissBOUNDARIES3D,
+ * `borderLines`), so the engine knows for any place, in any map, whether it is inside (`in-switzerland.ts`).
+ */
+export function borderModule(boundariesGpkg: string, source: string): string {
+  const b = (v: number, a: number): number => Math.round((v - a) / BORDER_UNIT);
+  const lines = borderLines(nationOutline(boundariesGpkg)).map((l) => encodeLine(simplify(l, 2, BORDER_TOLERANCE).map((v, i) => (i % 2 ? b(v, GRID_ANCHOR.n) : b(v, GRID_ANCHOR.e)))).join(' '));
+  return `/**
+ * The border of Switzerland and Liechtenstein together, enclaves included, simplified to ${BORDER_TOLERANCE} m. Made by
+ * \`npm run blocks -- overview\` (tools/blocks/overview.ts) from ${source}: do not edit.
+ * © swisstopo
+ */
+/** Coordinates count in \`unit\` metres east and north of \`anchor\` (LV95). */
+export const SWISS_BORDER_FRAME = { unit: ${BORDER_UNIT}, anchor: { e: ${GRID_ANCHOR.e}, n: ${GRID_ANCHOR.n} } } as const;
+/** The lines, delta-encoded (\`decodeLine\`), one per row; end to end they close. */
+export const SWISS_BORDER = \`${lines.join('\n')}\`;
+`;
 }
 
 /** Population to the place rank the block builder gives settlements (navmap.ts `SETTLEMENT_RANK`). */
