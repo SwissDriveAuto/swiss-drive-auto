@@ -59,7 +59,8 @@ export function cutRing(ring: readonly Point[], a: number, b: number, c: number)
   return out ?? ring;
 }
 
-function area2(ring: readonly Point[]): number {
+/** Twice the area of a ring, negative the other way round. */
+export function area2(ring: readonly Point[]): number {
   let sum = 0;
   let p = ring.at(-1)!;
   for (const q of ring) {

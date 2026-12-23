@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { MeshLambertMaterial, Vector3 } from 'three';
 import { LOCALES } from './i18n.ts';
 import { mapDocId } from './map-doc.ts';
-import { CATEGORIES, objectType, optionsOf, partsOf, searchObjects, type ObjectType } from './object-catalog.ts';
+import { CATEGORIES, isStrip, lineType, optionsOf, partsOf, plotType, searchObjects, type PlotType } from './object-catalog.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
 import { drape, drapeSteps, type GroundTile } from './object-drape.ts';
 import { ObjectLayer } from './object-layer.ts';
@@ -104,6 +104,7 @@ describe('the catalogue', () => {
     assert.equal(new Set(types.map((x) => x.id)).size, types.length);
     for (const type of types) {
       assert.match(type.id, /^[a-z0-9-]+$/);
+      if (isStrip(type)) continue;
       for (const [w, l] of type.presets) if (type.limits) assert.ok(w >= type.limits.width[0] && w <= type.limits.width[1] && l >= type.limits.length[0] && l <= type.limits.length[1]);
       for (const size of [...type.presets, ...(type.limits ? [[type.limits.width[0], type.limits.length[0]] as const] : [])]) {
         const parts = partsOf(type, size, undefined);
@@ -131,8 +132,32 @@ describe('the catalogue', () => {
     assert.deepEqual(optionsOf(FOOTBALL_PITCH, { goals: 'maybe' }), { goals: true });
   });
 
+  it('has a pitch that cannot be a line, and a fence that cannot stand alone', () => {
+    assert.ok(plotType('football-pitch') && !lineType('football-pitch'));
+    assert.ok(lineType('wooden-fence') && !plotType('wooden-fence'));
+    assert.ok(plotType('bench') && lineType('bench'));
+    assert.ok(!plotType('time-machine') && !lineType('time-machine'));
+  });
+
+  it('gives an object its colour, and the standard one for a colour that the type does not have', () => {
+    for (const type of CATEGORIES.flatMap((c) => c.types))
+      for (const option of type.options) {
+        if (option.sort !== 'colour') continue;
+        const ids = option.colours.map((c) => c.id);
+        assert.ok(ids.includes(option.standard) && new Set(ids).size === ids.length, type.id);
+        for (const id of ids) assert.equal(optionsOf(type, { [option.id]: id })[option.id], id);
+        for (const odd of ['octarine', 7, true]) assert.equal(optionsOf(type, { [option.id]: odd })[option.id], option.standard);
+      }
+    const bench = plotType('bench')!;
+    const shape = (colour?: string) => partsOf(bench, [1.8, 0.6], colour ? { colour } : undefined).standing![0]!.geometry;
+    // equal ones are one shape, which is drawn as instances
+    assert.equal(shape('wood'), shape());
+    assert.equal(shape('octarine'), shape());
+    assert.notEqual(shape('white'), shape());
+  });
+
   it('shows a box for a type whose file is not there', () => {
-    const type: ObjectType = { ...FOOTBALL_PITCH, id: 'slide', builder: { sort: 'file', file: 'slide', height: 2 } };
+    const type: PlotType = { ...FOOTBALL_PITCH, id: 'slide', builder: { sort: 'file', file: 'slide', height: 2 } };
     const [box] = partsOf(type, [1, 3], undefined).standing!;
     box!.geometry.computeBoundingBox();
     const { min, max } = box!.geometry.boundingBox!;
@@ -387,7 +412,7 @@ describe('drawing placed objects', () => {
     const eye = new Vector3(0, 500, 0);
     const turf = () => s.root.getObjectByName('football-pitch areas');
     draw(s, eye, g);
-    assert.deepEqual(s.count, { objects: 1, near: 1, laid: 1, lines: 1, standing: 4, waiting: 0 });
+    assert.deepEqual(s.count, { objects: 1, near: 1, laid: 1, lines: 1, strips: 0, standing: 4, waiting: 0 });
     const first = turf();
     g.drawnVersion++;
     draw(s, eye, g);
@@ -471,7 +496,7 @@ describe('drawing placed objects', () => {
   it('gives every material to the look of the world', () => {
     const seen = new Set<unknown>();
     new ObjectScene((m) => seen.add(m));
-    assert.equal(seen.size, 3);
+    assert.equal(seen.size, 4);
     assert.ok([...seen].every((m) => m instanceof MeshLambertMaterial));
   });
 });
@@ -479,7 +504,7 @@ describe('drawing placed objects', () => {
 describe('the football pitch', () => {
   it('has lines that stay on the turf, and corners with their arcs inside', () => {
     for (const size of FOOTBALL_PITCH.presets) {
-      const { ground } = partsOf(objectType('football-pitch')!, size, {});
+      const { ground } = partsOf(plotType('football-pitch')!, size, {});
       for (const a of ground!.filter((x) => x.line)) for (const [x, z] of a.ring) assert.ok(Math.abs(x) <= size[0] / 2 + 1e-6 && Math.abs(z) <= size[1] / 2 + 1e-6, `${x} ${z}`);
     }
   });

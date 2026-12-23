@@ -655,11 +655,12 @@
   gap: 8px;
 }
 #map-screen .object-editor[hidden] { display: none; }
-#map-screen .object-editor label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-#map-screen .object-editor label input:not([type='checkbox']),
-#map-screen .object-editor label select { width: 150px; box-sizing: border-box; }
+#map-screen .object-editor :is(label, .object-field) { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#map-screen .object-editor label input:not([type='checkbox']) { width: 150px; box-sizing: border-box; }
+#map-screen .object-editor label select { min-width: 150px; max-width: 68%; box-sizing: border-box; }
 #map-screen .object-picker input { width: 100%; box-sizing: border-box; }
 #map-screen .object-group { margin: 2px 0 4px; color: #b7c4cc; }
+#map-screen .object-types + .object-group { margin-top: 10px; }
 #map-screen .object-types { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
 #map-screen .object-types button { display: flex; align-items: center; gap: 8px; text-align: left; }
 #map-screen .object-types button[aria-pressed='true'] { outline: 2px solid #00e6ff; }
@@ -667,6 +668,11 @@
 #map-screen .object-row > svg { width: 22px; height: 22px; flex: none; }
 #map-screen .object-row { display: flex; align-items: center; gap: 6px; }
 #map-screen .object-row strong { flex: 1; min-width: 0; }
+#map-screen .object-limit { color: #ffd23f; }
+/* the colours of a type: the chosen one has a ring */
+#map-screen .object-colours { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+#map-screen .object-colours button { width: 26px; height: 26px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; background: var(--colour); }
+#map-screen .object-colours button[aria-pressed='true'] { outline: 2px solid #00e6ff; outline-offset: 1px; }
 #map-screen .road-editor .panel-title { margin-bottom: 0; }
 #map-screen .road-editor .road-section { border-top: 1px solid #3b4a54; padding-top: 6px; }
 /* the clicked road: what the map knows about it (road-facts.ts) */

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Vector3 } from 'three';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
-import { placeOfPitch } from './mapped-pitches.ts';
+import { MappedPitches, placeOfPitch, type PitchWorld } from './mapped-pitches.ts';
 import type { PlacedObject } from './object-doc.ts';
 import { drape } from './object-drape.ts';
 import { toWorld } from './object-plot.ts';
-import { ObjectScene, type ObjectGround } from './object-scene.ts';
+import { ObjectScene } from './object-scene.ts';
 import { HeightField } from './world-package.ts';
 
 // an invented village: x east, z south
@@ -54,49 +54,49 @@ describe('the stripes of a mower', () => {
 
 describe('mapped pitches among the placed objects', () => {
   const field = new HeightField(0, 0, 2, 2, 32, new Float32Array(33 * 33));
-  const ground: ObjectGround = { drawnGround: () => [{ id: 'a', heights: field }], drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) };
+  const world = (pitches: MapObject[], pitchesVersion: number): PitchWorld => ({ pitches, pitchesVersion, drawnGround: () => [{ id: 'a', heights: field }], drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) });
   const eye = new Vector3(16, 10, 16);
-  const draw = (s: ObjectScene): void => {
-    do s.update(eye, ground);
-    while (s.count.waiting);
+  const draw = (m: MappedPitches, w: PitchWorld, placed?: ObjectScene): number[] => {
+    do m.update(eye, w, placed);
+    while (m.scene.count.waiting);
+    const { objects, laid, standing } = m.scene.count;
+    return [objects, laid, standing];
   };
-  const seen = (s: ObjectScene): string[] => s.root.children.filter((m) => m.visible && m.name.endsWith('areas')).map((m) => m.name);
-  const placed = (e: number): PlacedObject => ({ id: 'o-1', kind: 'object', type: 'football-pitch', at: [e, -16], heading: 0, size: [12, 20] });
-
-  it('stay in a race, which hides those of the player, and keep the grass off', () => {
+  const pitchAt = (e: number): PlacedObject => ({ id: 'o-1', kind: 'object', type: 'football-pitch', at: [e, -16], heading: 0, size: [12, 20] });
+  const placedScene = (...items: PlacedObject[]): ObjectScene => {
     const s = new ObjectScene(() => {});
-    s.setMapped([pitch()]);
-    s.set([placed(48)], { e0: 0, n0: 0 });
-    draw(s);
-    assert.deepEqual(seen(s).sort(), ['football-pitch areas', 'pitch areas']);
-    assert.ok(s.bare(16, 16) && s.bare(48, 16));
-    s.shown = false;
-    draw(s);
-    assert.deepEqual([seen(s), s.root.visible, s.count.standing], [['pitch areas'], true, 4]);
-    assert.ok(s.bare(16, 16) && !s.bare(48, 16));
-    s.shown = true;
-    draw(s);
-    assert.equal(seen(s).length, 2);
-    s.setMapped([]);
-    draw(s);
-    assert.deepEqual(seen(s), ['football-pitch areas']);
-    s.dispose();
-    assert.equal(s.root.children.length, 0);
+    s.set(items, { e0: 0, n0: 0 });
+    return s;
+  };
+
+  it('come and go with the tiles, keep what is drawn, and keep the grass off', () => {
+    const m = new MappedPitches(() => {});
+    const [one, two] = [pitch(), pitch({ x: 40 })];
+    assert.deepEqual(draw(m, world([one], 1)), [1, 1, 4]);
+    assert.ok(m.scene.bare(16, 16) && !m.scene.bare(40, 16));
+    const mesh = m.scene.root.children.find((c) => c.name === 'pitch areas');
+    assert.deepEqual(draw(m, world([one, two, pitch({ sports: ['tennis'] })], 2)), [2, 2, 8]);
+    assert.ok(m.scene.root.children.includes(mesh!));
+    const { version } = m.scene;
+    draw(m, world([one, two], 2));
+    assert.equal(m.scene.version, version);
+    assert.deepEqual(draw(m, world([], 3)), [0, 0, 0]);
+    m.scene.dispose();
+    assert.equal(m.scene.root.children.length, 0);
   });
 
-  it('are not drawn under a placed one, but come back when it is gone or hidden', () => {
-    const s = new ObjectScene(() => {});
-    const mapped = [pitch()];
-    s.setMapped(mapped);
-    s.set([placed(18)], { e0: 0, n0: 0 });
-    draw(s);
-    assert.deepEqual([seen(s), s.count.standing], [['football-pitch areas'], 4]);
-    s.shown = false;
-    draw(s);
-    assert.deepEqual(seen(s), ['pitch areas']);
-    s.shown = true;
-    s.set([], { e0: 0, n0: 0 });
-    draw(s);
-    assert.deepEqual(seen(s), ['pitch areas']);
+  it('are not drawn under a placed pitch, but come back when that is gone or hidden in a race', () => {
+    const m = new MappedPitches(() => {});
+    const w = world([pitch()], 1);
+    const placed = placedScene(pitchAt(18));
+    assert.deepEqual(draw(m, w, placed), [0, 0, 0]);
+    placed.shown = false;
+    assert.deepEqual(draw(m, w, placed), [1, 1, 4]);
+    placed.shown = true;
+    assert.equal(draw(m, w, placed)[0], 0);
+    placed.set([], { e0: 0, n0: 0 });
+    assert.equal(draw(m, w, placed)[0], 1);
+    // a pitch beside it, and a bench on it, leave it there
+    assert.equal(draw(m, w, placedScene(pitchAt(30), { ...pitchAt(16), id: 'o-2', type: 'bench', size: [1.8, 0.6] }))[0], 1);
   });
 });

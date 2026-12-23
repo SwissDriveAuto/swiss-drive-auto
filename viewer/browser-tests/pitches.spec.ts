@@ -22,9 +22,9 @@ test('a football pitch of the map is drawn on the ground, in a race too', async 
   });
   game.addRace({ id: 'pitch', name: 'Past the pitch', start: gate(400), checkpoints: [gate(500)], finish: gate(600) });
   await game.open({ x: 395, y: 20 });
-  const drawn = '(vt) => vt.objects.count.objects === 1 && vt.objects.count.laid === 1 && vt.objects.count.standing === 4 && vt.objects.count.waiting === 0';
+  const drawn = '(vt) => vt.pitches.count.objects === 1 && vt.pitches.count.laid === 1 && vt.pitches.count.standing === 4 && vt.pitches.count.waiting === 0';
   await game.until('the pitch is drawn', drawn);
-  expect(await game.vt((vt) => [vt.objects.bare(420, 200), vt.objects.bare(520, 200)]), 'no blades of grass on it').toEqual([true, false]);
+  expect(await game.vt((vt) => [vt.pitches.bare(420, 200), vt.pitches.bare(520, 200)]), 'no blades of grass on it').toEqual([true, false]);
   await expect(game.page.locator('#race-prompt')).toContainText('Past the pitch');
   await game.press('Enter');
   await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
