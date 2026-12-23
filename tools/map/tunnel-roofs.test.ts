@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Rect } from '../lib/geometry.ts';
-import { buildRoadNetwork, pointAt, profileAt, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, buildRoadNetwork, pointAt, profileAt, type RoadNetwork } from './road-network.ts';
 import type { RoadLine } from './roads.ts';
 import { fixtureRoad, tunnelHill, tunnelLines } from './tunnel-fixture.ts';
 import { tunnelPortals } from './tunnel-portals.ts';
@@ -45,6 +45,54 @@ describe('low tunnels', () => {
       assert.ok(top < road && top > road - 0.5, `the slab lies ${(road - top).toFixed(2)} m under the road`);
       assert.ok(tunnel!.roof! >= LEAST_ROOM);
     });
+
+  it('fits the roof also under a footbridge that crosses in front of the portal, over the collar', () => {
+    const heightAt = bank(3.2);
+    const path = DECK + 3.1;
+    // 1.5 m in front of the western portal
+    const net = buildRoadNetwork([...lines(3.2), fixtureRoad([[-HALF - 1.5, -40, path], [-HALF - 1.5, 40, path]], { width: 1.2, kind: '1m Weg', carried: true })], area, { heightAt });
+    fitRoofs(net, heightAt);
+    const [tunnel] = tunnelsOf(net);
+    const crossing = net.lines.find((l) => l.width === 1.2)!;
+    const surface = profileAt(crossing.profile, crossing.length / 2).h - DECK - BRIDGE_DECK;
+    assert.ok(surface > 2.1 && surface < 2.8, `the footbridge's underside is ${surface.toFixed(2)} m over the deck`);
+    assert.ok(tunnel!.roof! + BOX_SLAB < surface, `the slab at ${(tunnel!.roof! + BOX_SLAB).toFixed(2)} m under the path at ${surface.toFixed(2)} m`);
+    assert.ok(tunnel!.roof! >= LEAST_ROOM);
+  });
+
+  it('keeps the arch of a tunnel that another road network goes on with', () => {
+    const heightAt = bank(3.2);
+    const net = buildRoadNetwork(lines(3.2), area, { heightAt });
+    // the detail ends in the middle of the tunnel
+    assert.deepEqual(fitRoofs(net, heightAt, (p) => p[0] < E), { low: 0, tight: 0 });
+    assert.equal(tunnelsOf(net)[0]!.roof, undefined);
+    assert.equal(fitRoofs(net, heightAt, (p) => p[0] < E + 100).low, 1, 'a low one that ends before it is a box');
+  });
+
+  it('opens the outside of a sharp bend too, and stays in the concrete', () => {
+    // 45° at the middle, in one line and in two
+    const [far, side] = [HALF * Math.SQRT1_2, HALF * Math.SQRT1_2];
+    const ground = () => DECK + 1.5;
+    for (const parts of [[[[-HALF, 0], [0, 0], [far, side]]], [[[-HALF, 0], [0, 0]], [[0, 0], [far, side]]]]) {
+      const net = buildRoadNetwork([fixtureRoad([[-200, 0], [-HALF, 0]]), ...parts.map((points) => fixtureRoad(points, { tunnel: true })), fixtureRoad([[far, side], [far + 100, side + 100]])], area, { heightAt: ground });
+      fitRoofs(net, ground);
+      const file = tunnelPortals(net, { heightAt: ground, origin });
+      const [l] = tunnelsOf(net);
+      assert.ok(l!.roof !== undefined);
+      const hw = tubeSection(l!.width, l!.ext - l!.hw, l!.roof).halfWidth;
+      const boxes = file.portals.flatMap((p) => p.openings);
+      const open = (e: number, n: number) => boxes.some((b) => insideOpening(b, e, DECK + 1, -n));
+      // the distance to the mitred centre line, measured across each leg
+      const across = (e: number, n: number) => (e * Math.cos(Math.PI / 8) + n * Math.sin(Math.PI / 8) > 0 ? Math.abs((n - e) * Math.SQRT1_2) : Math.abs(n));
+      for (let e = -8; e <= 6; e += 0.25)
+        for (let n = -7; n <= 7; n += 0.25) {
+          if (Math.hypot(e, n) > 7) continue;
+          const u = across(e, n);
+          if (u < hw - 0.05) assert.ok(open(e, n), `open at ${e}, ${n} (${parts.length} lines)`);
+          if (u > hw + BOX_WALL) assert.ok(!open(e, n), `closed at ${e}, ${n} (${parts.length} lines)`);
+        }
+    }
+  });
 
   it('keeps the least room under a road that is too low, and counts it', () => {
     const { net, roofs } = build(1.9);

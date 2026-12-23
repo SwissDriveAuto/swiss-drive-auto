@@ -424,9 +424,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   };
   coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
-  const roofs = fitRoofs(net, heightAt);
+  const ownCells = inRects(def.cells.map((c) => c.rect));
+  // past the region's road tiles the national network draws the rest of a tunnel, with arches
+  const roofs = fitRoofs(net, heightAt, ctx.national ? ownCells : undefined);
   // the tunnel portals of the region's road tiles, and the terrain to open at them
-  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: ownCells });
   cells.clear();
   for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
