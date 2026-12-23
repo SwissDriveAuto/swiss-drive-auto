@@ -1,0 +1,93 @@
+import { expect, test, text } from './game.ts';
+
+test.describe('driving', () => {
+  test('V finds the nearest road, on its right side, and gets out beside the car', async ({ game }) => {
+    await game.open({ x: 450, y: 60, heading: 90 });
+    await game.press('KeyV');
+    await game.until('the car is there', (vt) => vt.driving?.active);
+    const car = await game.vt((vt) => ({ north: -vt.driving.z, yaw: vt.driving.yaw, grounded: vt.driving.grounded }));
+    expect(Math.abs(car.north - 20), 'on the street').toBeLessThan(4);
+    // to the east: the right side is south of the middle
+    const east = -Math.sin(car.yaw);
+    expect(Math.abs(east), 'along the street').toBeGreaterThan(0.95);
+    expect((car.north - 20) * east, 'on the right side').toBeLessThan(0);
+    await game.press('KeyV');
+    await game.until('out of the car', (vt) => !vt.driving.active);
+    const away = await game.vt((vt) => Math.hypot(vt.walker.position.x - vt.driving.x, vt.walker.position.z - vt.driving.z));
+    expect(away).toBeGreaterThan(0.8);
+    expect(away).toBeLessThan(6);
+  });
+
+  for (const [where, from, to] of [
+    ['over the bridge', { x: -160, y: -600, heading: 90 }, 260],
+    ['through the tunnel', { x: -260, y: 600, heading: 90 }, 260],
+  ] as const)
+    test(`the car drives ${where} without a jump or a stop`, async ({ game }) => {
+      await game.open(from);
+      await game.drive(from);
+      const jump = await game.driveUntil(`the car drives ${where} to the other end`, 110, `(vt) => vt.driving.x > ${to}`);
+      expect(jump, 'the largest jump of the height, m').toBeLessThan(0.2);
+    });
+
+  test('the road below the bridge stays below it', async ({ game }) => {
+    await game.open({ x: 50, y: -680 });
+    await game.drive({ x: 50, y: -680, heading: 0 });
+    const jump = await game.driveUntil('the car drives below the bridge', 60, (vt) => -vt.driving.z > -540);
+    expect(jump, 'the largest jump of the height, m').toBeLessThan(0.2);
+    expect(await game.vt((vt) => vt.driving.y - vt.village.terrainHeightAt(vt.driving.x, vt.driving.z)), 'on the ground, not on the bridge').toBeLessThan(1);
+  });
+
+  test('U puts the car back on the road', async ({ game }) => {
+    await game.open({ x: 420, y: 20 });
+    await game.drive({ x: 420, y: 60, heading: 0 });
+    await game.press('KeyU');
+    await game.note(text('game.drive.reset'));
+    await game.until('the car stands on the street', (vt) => Math.abs(-vt.driving.z - 20) < 5);
+  });
+
+  test('a house stops the car', async ({ game }) => {
+    await game.open({ x: 16, y: -10 });
+    // straight north to the house at (10, 10) to (22, 20)
+    await game.drive({ x: 16, y: -15, heading: 0 });
+    await game.page.keyboard.down('KeyW');
+    await game.until('the car hits the house', (vt) => vt.driving.hit || -vt.driving.z > 7);
+    await game.vt(async () => {
+      for (let i = 0; i < 60; i++) await new Promise(requestAnimationFrame);
+    });
+    await game.page.keyboard.up('KeyW');
+    expect(await game.vt((vt) => -vt.driving.z), 'the wall is at 10').toBeLessThan(10);
+  });
+
+  test('the top speed of the settings counts in a free drive', async ({ game }) => {
+    await game.open({ x: -600, y: -500 });
+    const page = await game.settings(text('settings.tab.driving'));
+    await page.locator('#opt-carTopSpeed').fill('50');
+    await game.press('Escape');
+    await game.drive({ x: -600, y: -560, heading: 0 });
+    const fastest = await game.vt(async (vt) => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+      let max = 0;
+      while (-vt.driving.z < -420) {
+        max = Math.max(max, vt.driving.speedKmh);
+        await new Promise(requestAnimationFrame);
+      }
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+      return max;
+    });
+    expect(fastest).toBeGreaterThan(40);
+    expect(fastest).toBeLessThan(56);
+  });
+
+  test('the motorbike: Q lifts the front wheel, and F3 is remembered', async ({ game }) => {
+    await game.open({ x: -600, y: -500 });
+    await game.press('F3');
+    await game.drive({ x: -600, y: -550, heading: 0 });
+    expect(await game.vt((vt) => vt.driving.kind)).toBe('bike');
+    await game.page.keyboard.down('KeyW');
+    await game.until('the bike is fast', (vt) => vt.driving.speedKmh > 50);
+    await game.hold('KeyQ', 'the front wheel lifts', (vt) => vt.driving.wheelie || vt.driving.pitch > 0.15);
+    await game.page.keyboard.up('KeyW');
+    await game.reload();
+    expect(await game.option('vehicle'), 'still the motorbike').toBe(1);
+  });
+});
