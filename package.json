@@ -15,6 +15,7 @@
     "./user-data": "./viewer/src/user-data.ts",
     "./i18n": "./viewer/src/i18n.ts",
     "./tools/storage": "./tools/storage/index.ts",
+    "./tools/object-check": "./tools/object/check.ts",
     "./package.json": "./package.json"
   },
   "engines": {
@@ -34,6 +35,7 @@
     "house:build": "node tools/house/main.ts build",
     "map": "node tools/map/main.ts",
     "map:world": "node tools/map/main.ts world",
+    "object": "node tools/object/main.ts",
     "osm:import": "node tools/osm-import/main.ts",
     "play": "node tools/play/main.ts",
     "benchmark": "node tools/benchmark/main.ts",

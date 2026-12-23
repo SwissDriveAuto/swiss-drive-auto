@@ -14,8 +14,8 @@ import type { BikeBuild, BikeDesign, RiderLimbs } from './bike-model.ts';
 import { at, shell, steeringHead, v3, type Parts } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
+import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
 
-const PAINT = 0x1f5fd8;
 const WHITE = 0xf1f2f4;
 const ALLOY = 0xb9bec6;
 const DARK = 0x1c1e22;
@@ -58,7 +58,8 @@ export const MOTOCROSS: BikeDesign = {
 };
 
 function buildBike({ parts: p, phong, lambert, tail, sprung: S, steer, slide, swingarm, front, rear }: BikeBuild): void {
-  const paint = phong(PAINT, 80, 0x999999);
+  const paint = phong(MODEL_PAINT.motocross, 80, 0x999999);
+  paint.name = PAINT;
   const white = phong(WHITE, 50, 0x666666);
   const alloy = phong(ALLOY, 70, 0xbbbbbb);
   const dark = lambert(DARK);
@@ -205,7 +206,7 @@ function buildRider({ parts: p, phong: gloss, geo, torso }: BikeBuild): RiderLim
   const jersey = phong(JERSEY, 20);
   const pants = phong(PANTS, 20);
   const helmet = phong(WHITE, 90);
-  const trim = phong(PAINT, 60);
+  const trim = phong(MODEL_PAINT.motocross, 60);
   const boot = phong(BOOT, 40);
   const black = phong(0x16171a, 30);
   const lens = phong(0x2a3b52, 120);
