@@ -18,7 +18,7 @@ import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './
 import type { Route } from './route.ts';
 import { creditElements, type MapCredits } from './credits.ts';
 import { t } from './locale.ts';
-import { iconButton } from './ui-buttons.ts';
+import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 import type { Arrival } from './teleport.ts';
 
 /** The map at a point: in the world now, in a block it can still open (`far`), or none. */
@@ -207,10 +207,9 @@ export class MapScreen {
     this.teleportButton.classList.add('map-teleport');
     this.teleportButton.hidden = !host.teleport;
     const centre = iconButton('centre', t('map.button.centre.title'), () => this.centreOnPlayer());
-    // the map's ×, at the top right of its side panel (UI rule: no "Close" text buttons)
-    const close = el('button', { type: 'button', textContent: '×', title: t('map.button.close.title'), className: 'panel-close map-close' });
-    close.setAttribute('aria-label', t('map.button.close.title'));
-    close.addEventListener('click', () => this.close());
+    // the side panel's title row: the map's × on its right
+    const close = closeButton(t('map.button.close.title'), () => this.close());
+    close.className += ' map-close';
     this.scale = el('div', { className: 'map-scale' });
     this.setCredits(host.credits);
     const copyButton = (title: string, text: () => string | undefined) => {
@@ -239,7 +238,7 @@ export class MapScreen {
       { id: 'map-screen', hidden: true },
       this.canvas,
       el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
-      el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
+      el('div', { className: 'map-panel map-side' }, titleRow(t('map.title'), close), this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it
       el('div', { className: 'map-corner' }, this.scale, this.credits),

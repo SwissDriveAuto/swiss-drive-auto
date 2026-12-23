@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Broj frejmova',
   'game.stats.close.title': 'Sakrij prozor sa brojem frejmova (ostaje skriven; ponovo ga uključi u podešavanjima)',
   'game.stats.close.label': 'Sakrij prozor sa brojem frejmova',
   'game.dataWait.retry': 'Pokušaj ponovo',

@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Işınlan: {place} ({keys})',
   'map.button.teleport.choose': 'Önce bir nokta seç: haritaya tıkla veya ara',
   'map.button.centre.title': 'Konumuna ortala (C; kumanda Y)',
+  'map.title': 'Harita',
   'map.button.close.title': 'Haritayı kapat (M veya Esc; kumanda B)',
   'map.button.edit': 'Haritayı düzenle',
   'map.button.edit.title': 'Haritayı değiştiren araçlar',

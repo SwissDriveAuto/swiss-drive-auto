@@ -229,8 +229,7 @@ export class SettingsPage {
   private readonly title: HTMLElement;
   private readonly bottom: HTMLElement;
   private readonly menuHint: HTMLElement;
-  private readonly closeSettings: HTMLButtonElement;
-  private readonly closePage: HTMLButtonElement;
+  private readonly closeX: HTMLButtonElement;
   /** The host's menu page shown instead of the settings. */
   private page: PluginPage | undefined;
   private readonly head: HTMLElement;
@@ -260,8 +259,9 @@ export class SettingsPage {
     this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
     this.title = el('h2', {}, t('settings.title'));
-    this.closeSettings = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
-    this.closePage = closeButton(t('settings.page.close.title'), () => this.close());
+    // one × for the settings and a host's menu pages: `frame` says what it closes
+    this.closeX = closeButton('', () => this.close());
+    this.closeX.className += ' settings-close';
     this.menuHint = el('span', { hidden: true }, t('settings.foot.menu'));
     this.bottom = el(
       'div',
@@ -280,7 +280,7 @@ export class SettingsPage {
         ),
       ),
     );
-    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings);
+    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeX);
     this.edges = [el('span', { tabIndex: 0, hidden: true }), el('span', { tabIndex: 0, hidden: true })];
     this.panel = el('div', { className: 'settings-panel' }, this.edges[0], this.head, this.body, this.bottom, this.edges[1]);
     this.edges.forEach((edge, i) =>
@@ -401,11 +401,10 @@ export class SettingsPage {
     this.panel.classList.toggle('menu-page', !!page);
     this.tabBar.hidden = this.bottom.hidden = !!page;
     for (const edge of this.edges) edge.hidden = !page;
-    const [now, before] = page ? [this.closePage, this.closeSettings] : [this.closeSettings, this.closePage];
-    before.replaceWith(now);
     const menu = !!this.host.menu?.hasPages;
     this.menuHint.hidden = !menu;
-    this.closeSettings.title = t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
+    this.closeX.title = page ? t('settings.page.close.title', { name: title }) : t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
+    this.closeX.setAttribute('aria-label', this.closeX.title);
   }
 
   close(): void {
@@ -1061,9 +1060,9 @@ export class SettingsPage {
     const panel = this.panel;
     const active = panel.contains(document.activeElement) ? document.activeElement! : panel;
     const which = step > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
-    const ahead = this.focusable().filter((x) => x !== this.closePage && active.compareDocumentPosition(x) & which);
+    const ahead = this.focusable().filter((x) => x !== this.closeX && active.compareDocumentPosition(x) & which);
     // the × is the last stop upwards
-    if (step < 0) ahead.reverse().push(this.closePage);
+    if (step < 0) ahead.reverse().push(this.closeX);
     // what shows of the content: below the title row, which stays
     const top = this.head.getBoundingClientRect().bottom;
     const bottom = panel.getBoundingClientRect().bottom;
