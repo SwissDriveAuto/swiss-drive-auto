@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { filterRaces, pageOf, placedItem, toolState, usableTool } from './race-map.ts';
+import { filterRaces, pageOf, placedItem, racesIn, toolState, usableTool } from './race-map.ts';
 
 const races = ['Riverside sprint', 'Night run', 'riverside hills', 'Hills of Riverside', 'Mountain pass'].map((name) => ({ name }));
 const names = (q: string) => filterRaces(races, q).map((r) => r.name);
@@ -22,6 +22,20 @@ describe('the race list search', () => {
 
   it('matches part of a word', () => {
     assert.deepEqual(names('pas'), ['Mountain pass']);
+  });
+});
+
+describe('the race list by area', () => {
+  const area = { minX: -100, minZ: -50, maxX: 100, maxZ: 50 };
+  const at = (name: string, x: number, z: number): { name: string; start?: { x: number; z: number } } => ({ name, start: { x, z } });
+  const list = [at('inside', 0, 0), at('east', 101, 0), at('corner', 100, -50), at('south', 0, 51), { name: 'no start' }, at('west', -101, 0), at('north', 0, -51)];
+
+  it('lists the races that start in the area or on its edge, in their order, and those without a start', () => {
+    assert.deepEqual(racesIn(list, area).map((r) => r.name), ['inside', 'corner', 'no start']);
+  });
+
+  it('lists every race while there is no area', () => {
+    assert.deepEqual(racesIn(list, undefined), list);
   });
 });
 

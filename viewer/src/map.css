@@ -597,7 +597,7 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-/* the tabs and the filters (time, kind) on one line, the filters on the right */
+/* the tabs and the filters (this area, time, kind) on one line, the filters on the right */
 #map-screen .map-races .race-tab-line {
   display: flex;
   flex-wrap: wrap;
@@ -608,8 +608,19 @@
 }
 #map-screen .map-races .race-filters {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   margin-left: auto;
+}
+#map-screen .map-races .race-area {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 /* "Really delete?" and the × that keeps the race */
 #map-screen .race-confirm {
