@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
   'map.button.teleport.choose': 'Tscherna l’emprim in punct: clicca sin la charta u tschertga',
   'map.button.centre.title': 'Centrar sin tia posiziun (C; gamepad Y)',
+  'map.title': 'Charta',
   'map.button.close.title': 'Serrar la charta (M u Esc; gamepad B)',
   'map.button.edit': 'Modifitgar la charta',
   'map.button.edit.title': 'Utensils che midan la charta',

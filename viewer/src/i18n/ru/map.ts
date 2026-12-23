@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Телепортироваться: {place} ({keys})',
   'map.button.teleport.choose': 'Сначала выбери точку: нажми на карту или воспользуйся поиском',
   'map.button.centre.title': 'Центрировать на твоей позиции (C; геймпад Y)',
+  'map.title': 'Карта',
   'map.button.close.title': 'Закрыть карту (M или Esc; геймпад B)',
   'map.button.edit': 'Правка карты',
   'map.button.edit.title': 'Инструменты, которые меняют карту',

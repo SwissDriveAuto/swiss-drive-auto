@@ -1,6 +1,7 @@
 /** English texts of the `game` namespace (see viewer/src/i18n/README.md). */
 export const game = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Frame rate',
   'game.stats.close.title': 'Hide the frame-rate box (it stays hidden; turn it back on in the settings)',
   'game.stats.close.label': 'Hide the frame-rate box',
   'game.dataWait.retry': 'Retry',
@@ -60,7 +61,7 @@ export const game = {
   'game.vehicle.chosenKeys.bike': 'Vehicle: motorbike ({keys} gets on)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Buildings and trees can be removed in the race designers of a world package; none is loaded.',
+  'game.removed.none': 'Trees can be removed in the race designers of a world package; none is loaded.',
   'game.removed.loadFailed': 'Removed objects could not be loaded: {message}',
 
   // teleports and races

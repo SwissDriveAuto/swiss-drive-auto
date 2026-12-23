@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'rotește la stânga',
   'bindings.action.designTurnRight.label': 'Rotește selecția 5° la dreapta',
   'bindings.action.designTurnRight.short': 'rotește la dreapta',
-  'bindings.action.designDelete.label': 'Șterge selecția: o poartă, o rampă, un copac sau o clădire pe care ai dat clic, altfel cea din mijlocul imaginii (întreabă; apasă din nou pentru a confirma; un copac dispare doar în curse; gamepad: ține apăsat)',
+  'bindings.action.designDelete.label': 'Șterge selecția: o poartă, o rampă sau un copac pe care ai dat clic, altfel cea din mijlocul imaginii (întreabă; apasă din nou pentru a confirma; un copac dispare doar în curse; gamepad: ține apăsat)',
   'bindings.action.designDelete.short': 'șterge (întreabă)',
   'bindings.action.designRemoveMap.label': 'La întrebarea despre un copac: elimină-l peste tot (de pe hartă, și la plimbări) în loc de doar în curse (gamepad: ține apăsat)',
   'bindings.action.designRemoveMap.short': 'copac: peste tot',

@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Taxa de fotogramas',
   'game.stats.close.title': 'Ocultar a caixa da taxa de fotogramas (fica oculta; volta a ativá-la nas definições)',
   'game.stats.close.label': 'Ocultar a caixa da taxa de fotogramas',
   'game.dataWait.retry': 'Tentar de novo',
@@ -62,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Veículo: mota ({keys} para montar)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Os edifícios e as árvores podem ser removidos nos editores de corridas de um pacote de mundo; não há nenhum carregado.',
+  'game.removed.none': 'As árvores podem ser removidas nos editores de corridas de um pacote de mundo; não há nenhum carregado.',
   'game.removed.loadFailed': 'Não foi possível carregar os objetos removidos: {message}',
 
   // teleports and races

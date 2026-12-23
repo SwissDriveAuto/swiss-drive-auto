@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Fotogramas por segundo',
   'game.stats.close.title': 'Ocultar el recuadro de fotogramas por segundo (sigue oculto; vuelve a activarlo en los ajustes)',
   'game.stats.close.label': 'Ocultar el recuadro de fotogramas por segundo',
   'game.dataWait.retry': 'Reintentar',
@@ -62,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vehículo: moto ({keys} para subir)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Los edificios y los árboles se pueden quitar en los editores de carreras de un paquete de mundo; no hay ninguno cargado.',
+  'game.removed.none': 'Los árboles se pueden quitar en los editores de carreras de un paquete de mundo; no hay ninguno cargado.',
   'game.removed.loadFailed': 'No se pudieron cargar los objetos quitados: {message}',
 
   // teleports and races

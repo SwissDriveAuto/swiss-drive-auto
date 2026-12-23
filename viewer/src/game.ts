@@ -94,7 +94,7 @@ import { stackOverlays, type MapAt } from './map-screen.ts';
 import { BorderLine } from './border-line.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
+import { AddressTiles, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
@@ -410,7 +410,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
   let designer: Designer3d | undefined;
-  /** Removing buildings and trees in the race designers (removal-tool.ts); world packages only. */
+  /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
   /** The settings page's "Removed objects" tab (filled once a world package is loaded). */
   const removedTab = Object.assign(document.createElement('div'), { textContent: t('game.removed.none') });
@@ -642,9 +642,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
   const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const))]);
+  /** The works by others on the "Credits" tab: the host's, and before them the engine's once they are read. */
+  const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
-    credits: [...worksCredits(), ...(options.credits ?? [])],
+    credits: works,
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
@@ -686,6 +688,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
   });
   engineSound.onPacks = () => settingsPage.refresh();
+  void worksCredits()
+    .then((own) => {
+      works.unshift(...own);
+      settingsPage.refreshTabs();
+    })
+    .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
   void engineSound.loadPacks();
   container.appendChild(settingsPage.root);
   /** The button at the top right: the gear, or the menu with the plugins' pages. */
@@ -1540,7 +1548,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       scene,
       note: (text) => hud.setNote(text),
       keys: (id) => keys(id),
-      async label(kind, x, z) {
+      async label(x, z) {
         // the address lookup of the world as it is now (it grows when a block joins)
         const address = addressTiles;
         if (!address) return '';
@@ -1550,8 +1558,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           await new Promise((res) => setTimeout(res, 100));
           tiles = address.near(x, z, 100);
         }
-        const where = describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text;
-        return kind === 'building' ? (addressText(tiles, x, z, 40) ?? where) : where;
+        return describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text;
       },
       mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
       showRemoved: () => effectiveOptions(settings, urlSettings).showRemoved,

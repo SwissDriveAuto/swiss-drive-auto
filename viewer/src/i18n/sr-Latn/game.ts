@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Broj frejmova',
   'game.stats.close.title': 'Sakrij prozor sa brojem frejmova (ostaje skriven; ponovo ga uključi u podešavanjima)',
   'game.stats.close.label': 'Sakrij prozor sa brojem frejmova',
   'game.dataWait.retry': 'Pokušaj ponovo',
@@ -63,7 +64,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vozilo: motor ({keys} da sedneš)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Zgrade i drveće mogu da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',
+  'game.removed.none': 'Drveće može da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',
   'game.removed.loadFailed': 'Uklonjeni objekti nisu mogli da se učitaju: {message}',
 
   // teleports and races

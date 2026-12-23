@@ -31,23 +31,28 @@ body {
   align-items: flex-start;
   gap: 6px;
   pointer-events: none;
+  z-index: 1;
+}
+/* the help stays over the top left panels where they meet */
+#help,
+#help-pad {
+  z-index: 2;
 }
 #hud-tl .panel {
   position: static;
 }
 #stats {
   margin: 0;
-  padding-right: 18px;
   font: 13px/1.35 ui-monospace, monospace;
+  white-space: pre-wrap;
 }
+/* long lines wrap: the box ends before the compass where there is room, else it lies over it, so its × is in view */
 #stats-box {
-  position: relative;
+  max-width: min(calc(100vw - 80px), max(300px, calc(50vw - 180px)));
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
-  position: absolute;
-  top: 2px;
-  right: 2px;
+  flex: none;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -470,7 +475,7 @@ kbd {
 .settings-bottom[hidden] {
   display: none;
 }
-/* a narrow screen: the tabs wrap onto rows of their own, under the title and Close */
+/* a narrow screen: the tabs wrap onto rows of their own, under the title and the × */
 @media (max-width: 700px) {
   .settings-panel:not(.menu-page) .settings-head {
     flex-wrap: wrap;
@@ -497,7 +502,7 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.settings-panel.menu-page .panel-close {
+.settings-panel .panel-close {
   padding: 0 7px;
   font-size: 18px;
   line-height: 24px;
@@ -591,14 +596,18 @@ kbd {
 }
 .settings-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   color: #a9b3c4;
 }
+/* the hint keeps a readable width: where the buttons leave less, they go to a line of their own */
+.settings-foot > span:first-child {
+  flex: 1 1 18em;
+}
 .settings-foot .settings-actions {
-  margin: 0;
-  flex-wrap: nowrap;
+  margin: 0 0 0 auto;
 }
 .settings-foot button {
   white-space: nowrap;
@@ -628,9 +637,77 @@ kbd {
 }
 .option-value {
   display: inline-block;
-  width: 5ch;
+  min-width: 9ch;
   margin-left: 6px;
   font: 13px ui-monospace, monospace;
+}
+/*
+ * A narrow screen: each control stands under its label and both use the full width. Also for what hosts put into the
+ * settings page's slots: nothing reaches past its edge.
+ */
+@media (max-width: 700px) {
+  .settings-panel .settings-body {
+    overflow-wrap: anywhere;
+  }
+  .settings-panel .settings-body :is(select, textarea, input:not([type='checkbox'], [type='radio']), img, video, canvas, iframe, table) {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .settings-panel .settings-table,
+  .settings-panel .settings-table :is(thead, tbody) {
+    display: block;
+  }
+  .settings-panel .settings-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid #2a313d;
+  }
+  .settings-panel .settings-table td {
+    display: block;
+    flex: 1 1 40%;
+    min-width: 0;
+    padding: 2px 0;
+    border: 0;
+  }
+  .settings-panel .settings-table:not(.saved-maps-table) td:first-child,
+  .settings-panel .settings-table.options td,
+  .settings-panel .settings-table td.pad-cell {
+    flex-basis: 100%;
+    width: auto;
+  }
+  .settings-panel .settings-table.options td:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .settings-panel .settings-table.options :is(select, input[type='range']) {
+    flex: 1 1 10em;
+    width: auto;
+    min-width: 0;
+  }
+  .settings-panel .settings-table.options input[type='checkbox'] {
+    margin-left: 0;
+  }
+  /* the saved maps (saved-maps-page.ts): a block's facts in a line, its status and buttons under them */
+  .settings-panel .saved-maps-table thead {
+    display: none;
+  }
+  .settings-panel .saved-maps-table td {
+    flex: 0 1 auto;
+    white-space: normal;
+  }
+  .settings-panel .saved-maps-table td:is(.saved-maps-status, .saved-maps-actions) {
+    flex-basis: 100%;
+    text-align: left;
+    white-space: normal;
+  }
+  .settings-panel .saved-maps-actions button {
+    margin: 0 6px 0 0;
+  }
 }
 .settings-dialog {
   position: fixed;

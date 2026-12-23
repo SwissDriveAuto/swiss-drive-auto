@@ -36,6 +36,10 @@ describe('credits of works by others', () => {
     for (const p of packs) for (const l of p.loops) assert.ok(credited(`viewer/public/sounds/${l.file}`), `no row in CREDITS.md for the pack "${p.name}" (${l.file})`);
   });
 
+  it('lets plain node import the engine, as the tests of a host do', async () => {
+    assert.equal(typeof (await import('./engine.ts')).worksCredits, 'function');
+  });
+
   it('keeps only links, names and changes of a row', () => {
     const rows = parseCredits('## Sounds\n\n| Title | Author | Files | Licence | Changes |\n|---|---|---|---|---|\n| [A](https://example.org/a) | [B](https://example.org/b) | `x/`, `y.wav` | CC0 | |\n\n## Software\n\n| a |\n|---|\n| b |\n');
     assert.deepEqual(rows, [{ title: 'A', author: 'B', licence: 'CC0', files: ['x/', 'y.wav'], url: 'https://example.org/a' }]);

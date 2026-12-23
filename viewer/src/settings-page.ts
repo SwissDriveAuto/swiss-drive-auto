@@ -36,6 +36,7 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { decimal } from './route.ts';
 import { closeButton } from './ui-buttons.ts';
 import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
@@ -97,11 +98,11 @@ const SCROLL_STEP = 80;
 const AXIS_CAPTURE = 0.6;
 
 /**
- * How each option is shown: a percentage, a note under its label, named choices. The texts are in the `settings`
+ * How each option is shown: a percentage or the unit of its number, a note under its label, named choices. The texts are in the `settings`
  * catalog: `settings.option.<key>.label`, `.note` (`note` true, or the note's placeholder values) and
  * `.choice.<name>` (an empty list: choices the host gives at run time).
  */
-const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() => Params); choices?: readonly string[] }> = {
+const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm'; note?: true | (() => Params); choices?: readonly string[] }> = {
   mouseLook: { percent: true },
   invertMouseY: {},
   padLook: { percent: true, note: true },
@@ -132,16 +133,16 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   realisticRaces: { note: true },
   ghostCar: { note: true },
   raceStarts: { note: true, choices: ['near', 'everywhere'] },
-  raceStartsRange: { note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
-  carTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
-  bikeTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  raceStartsRange: { unit: 'm', note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
+  carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike'] },
   bikeLook: { note: true, choices: BIKE_LOOKS },
   sound: { note: true },
   soundVolume: { percent: true },
   carSound: { choices: [] },
   bikeSound: { choices: [], note: () => ({ path: 'viewer/public/sounds/README.md' }) },
-  flySpeed: { note: true },
+  flySpeed: { unit: 'km/h', note: true },
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
   trees: { note: true },
@@ -155,6 +156,18 @@ function optionNote(key: keyof Options): string | undefined {
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
 const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+/**
+ * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
+ * the language's way, and its unit.
+ */
+export function formatOption(key: keyof Options, v: number): string {
+  const { percent, unit } = OPTION_META[key];
+  if (percent) return `${Math.round(v * 100)} %`;
+  const range = OPTION_RANGES[key];
+  const digits = range === 'boolean' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
+  const text = decimal(v, digits);
+  return unit ? `${text} ${unit}` : text;
+}
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
@@ -229,8 +242,7 @@ export class SettingsPage {
   private readonly title: HTMLElement;
   private readonly bottom: HTMLElement;
   private readonly menuHint: HTMLElement;
-  private readonly closeSettings: HTMLButtonElement;
-  private readonly closePage: HTMLButtonElement;
+  private readonly closeX: HTMLButtonElement;
   /** The host's menu page shown instead of the settings. */
   private page: PluginPage | undefined;
   private readonly head: HTMLElement;
@@ -260,8 +272,9 @@ export class SettingsPage {
     this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
     this.title = el('h2', {}, t('settings.title'));
-    this.closeSettings = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
-    this.closePage = closeButton(t('settings.page.close.title'), () => this.close());
+    // one × for the settings and a host's menu pages: `frame` says what it closes
+    this.closeX = closeButton('', () => this.close());
+    this.closeX.className += ' settings-close';
     this.menuHint = el('span', { hidden: true }, t('settings.foot.menu'));
     this.bottom = el(
       'div',
@@ -280,7 +293,7 @@ export class SettingsPage {
         ),
       ),
     );
-    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings);
+    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeX);
     this.edges = [el('span', { tabIndex: 0, hidden: true }), el('span', { tabIndex: 0, hidden: true })];
     this.panel = el('div', { className: 'settings-panel' }, this.edges[0], this.head, this.body, this.bottom, this.edges[1]);
     this.edges.forEach((edge, i) =>
@@ -401,11 +414,10 @@ export class SettingsPage {
     this.panel.classList.toggle('menu-page', !!page);
     this.tabBar.hidden = this.bottom.hidden = !!page;
     for (const edge of this.edges) edge.hidden = !page;
-    const [now, before] = page ? [this.closePage, this.closeSettings] : [this.closeSettings, this.closePage];
-    before.replaceWith(now);
     const menu = !!this.host.menu?.hasPages;
     this.menuHint.hidden = !menu;
-    this.closeSettings.title = t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
+    this.closeX.title = page ? t('settings.page.close.title', { name: title }) : t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
+    this.closeX.setAttribute('aria-label', this.closeX.title);
   }
 
   close(): void {
@@ -736,7 +748,6 @@ export class SettingsPage {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
       if (this.host.hidden?.has(key)) continue;
-      const meta = OPTION_META[key];
       const label = optionLabel(key);
       const note = optionNote(key);
       const choices = this.host.choices?.(key) ?? optionChoices(key);
@@ -758,7 +769,7 @@ export class SettingsPage {
         this.host.apply(next);
         this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
+      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
       if (choices) {
         const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
@@ -1061,9 +1072,9 @@ export class SettingsPage {
     const panel = this.panel;
     const active = panel.contains(document.activeElement) ? document.activeElement! : panel;
     const which = step > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
-    const ahead = this.focusable().filter((x) => x !== this.closePage && active.compareDocumentPosition(x) & which);
+    const ahead = this.focusable().filter((x) => x !== this.closeX && active.compareDocumentPosition(x) & which);
     // the × is the last stop upwards
-    if (step < 0) ahead.reverse().push(this.closePage);
+    if (step < 0) ahead.reverse().push(this.closeX);
     // what shows of the content: below the title row, which stays
     const top = this.head.getBoundingClientRect().bottom;
     const bottom = panel.getBoundingClientRect().bottom;

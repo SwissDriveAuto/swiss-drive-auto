@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Kadrų dažnis',
   'game.stats.close.title': 'Slėpti kadrų dažnio langelį (jis liks paslėptas; vėl įjungti galėsi nustatymuose)',
   'game.stats.close.label': 'Slėpti kadrų dažnio langelį',
   'game.dataWait.retry': 'Bandyti dar kartą',
@@ -64,7 +65,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Transporto priemonė: motociklas ({keys} – užsėsti)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Pastatus ir medžius galima pašalinti pasaulio paketo lenktynių kūrimo įrankiuose; nė vienas pasaulio paketas neįkeltas.',
+  'game.removed.none': 'Medžius galima pašalinti pasaulio paketo lenktynių kūrimo įrankiuose; nė vienas pasaulio paketas neįkeltas.',
   'game.removed.loadFailed': 'Nepavyko įkelti pašalintų objektų: {message}',
 
   // teleports and races

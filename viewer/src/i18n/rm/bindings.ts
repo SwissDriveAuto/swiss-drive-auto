@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'girar a sanestra',
   'bindings.action.designTurnRight.label': 'Girar la selecziun 5° a dretga',
   'bindings.action.designTurnRight.short': 'girar a dretga',
-  'bindings.action.designDelete.label': 'Stizzar la selecziun: ina porta, rampa, planta u in edifizi cliccà, uschiglio quel en il center da la vista (dumonda; smatga anc ina giada per confermar; ina planta svanescha en las cursas; gamepad: tegnair smatgà)',
+  'bindings.action.designDelete.label': 'Stizzar la selecziun: ina porta, rampa u planta cliccada, uschiglio quel en il center da la vista (dumonda; smatga anc ina giada per confermar; ina planta svanescha en las cursas; gamepad: tegnair smatgà)',
   'bindings.action.designDelete.short': 'stizzar (dumonda)',
   'bindings.action.designRemoveMap.label': 'Dumandà davart ina planta: l’allontanar dapertut (da la charta, er cun ir a pe) empè da mo en las cursas (gamepad: tegnair smatgà)',
   'bindings.action.designRemoveMap.short': 'planta: dapertut',

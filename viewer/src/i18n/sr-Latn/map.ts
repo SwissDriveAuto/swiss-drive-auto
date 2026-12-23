@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
   'map.button.teleport.choose': 'Prvo izaberi tačku: klikni na mapu ili pretraži',
   'map.button.centre.title': 'Centriraj na svoj položaj (C; gejmped Y)',
+  'map.title': 'Mapa',
   'map.button.close.title': 'Zatvori mapu (M ili Esc; gejmped B)',
   'map.button.edit': 'Uredi mapu',
   'map.button.edit.title': 'Alatke koje menjaju mapu',

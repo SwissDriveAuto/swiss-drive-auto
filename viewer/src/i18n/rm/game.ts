@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Maletgs per secunda',
   'game.stats.close.title': 'Zuppar l\'indicatur dals maletgs per secunda (el resta zuppà; reactivescha el en ils parameters)',
   'game.stats.close.label': 'Zuppar l\'indicatur dals maletgs per secunda',
   'game.dataWait.retry': 'Empruvar anc ina giada',
@@ -62,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vehichel: moto ({keys} per muntar)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Edifizis e plantas pon vegnir allontanads en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',
+  'game.removed.none': 'Plantas pon vegnir allontanadas en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',
   'game.removed.loadFailed': 'Ils objects allontanads n\'han betg pudì vegnir chargiads: {message}',
 
   // teleports and races

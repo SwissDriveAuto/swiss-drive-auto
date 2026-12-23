@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Bildrate',
   'game.stats.close.title': 'Bildraten-Anzeige ausblenden (sie bleibt ausgeblendet; in den Einstellungen wieder einschalten)',
   'game.stats.close.label': 'Bildraten-Anzeige ausblenden',
   'game.dataWait.retry': 'Erneut versuchen',
@@ -62,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Fahrzeug: Motorrad ({keys} zum Aufsteigen)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Gebäude und Bäume lassen sich in den Renn-Editoren eines Weltpakets entfernen; es ist keines geladen.',
+  'game.removed.none': 'Bäume lassen sich in den Renn-Editoren eines Weltpakets entfernen; es ist keines geladen.',
   'game.removed.loadFailed': 'Entfernte Objekte konnten nicht geladen werden: {message}',
 
   // teleports and races

@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Частота кадров',
   'game.stats.close.title': 'Скрыть окно частоты кадров (оно останется скрытым; снова включить можно в настройках)',
   'game.stats.close.label': 'Скрыть окно частоты кадров',
   'game.dataWait.retry': 'Повторить',
@@ -64,7 +65,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Транспорт: мотоцикл ({keys} — сесть)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Здания и деревья можно убрать в редакторах гонок пакета мира; ни один пакет мира не загружен.',
+  'game.removed.none': 'Деревья можно убрать в редакторах гонок пакета мира; ни один пакет мира не загружен.',
   'game.removed.loadFailed': 'Не удалось загрузить убранные объекты: {message}',
 
   // teleports and races

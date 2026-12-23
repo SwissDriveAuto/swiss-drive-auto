@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Kuadro për sekondë',
   'game.stats.close.title': 'Fshih kutinë e kuadrove për sekondë (mbetet e fshehur; e aktivizon sërish te cilësimet)',
   'game.stats.close.label': 'Fshih kutinë e kuadrove për sekondë',
   'game.dataWait.retry': 'Provo sërish',
@@ -62,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Mjeti: motor ({keys} për të hipur)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Ndërtesat dhe pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',
+  'game.removed.none': 'Pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',
   'game.removed.loadFailed': 'Objektet e hequra nuk u ngarkuan: {message}',
 
   // teleports and races
