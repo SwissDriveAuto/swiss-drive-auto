@@ -417,13 +417,16 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     };
     if (src.pavements) {
       const { built, decided } = src.pavements;
-      for (const row of rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], q)) {
-        const a = row as unknown as RoadAttributes & StreetAttributes;
+      const streets = rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], q).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
+      // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
+      const oneSided = (a: RoadAttributes): boolean => a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
+      const key = (e: number, n: number): string => `${Math.round(e * 10)},${Math.round(n * 10)}`;
+      const oneSidedEnds = new Set(streets.flatMap(({ row, a }) => (oneSided(a) && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines.flatMap((l) => [key(l[0]!, l[1]!), key(l[l.length - 3]!, l[l.length - 2]!)]) : [])));
+      for (const { row, a } of streets) {
         const c = row.geom instanceof Uint8Array && isStreet(a) ? classifyRoad(a, src.widths ? { widths: src.widths } : {}) : 'other';
         if (typeof c === 'string') continue;
-        // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
-        const rightOnly = a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
-        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, rightOnly)) raster.fillPolygon(flatRings(p), 'asphalt', undefined, decided);
+        const how = oneSided(a) ? { rightOnly: true } : { stops: (e: number, n: number) => oneSidedEnds.has(key(e, n)) };
+        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, how)) raster.fillPolygon(flatRings(p), 'asphalt', undefined, decided);
       }
     }
     paintAreas(AREAS);

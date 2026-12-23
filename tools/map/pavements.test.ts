@@ -32,5 +32,13 @@ test('a pavement starts at the edge of the street, on both sides or on the right
   const across = (areas: Polygon[]): number[] => [Math.min, Math.max].map((f) => Math.round(f(...areas.flatMap((p) => p[0]!.map(([, n]) => n - N))) * 1000) / 1000);
   assert.equal(pavementAreas(line, 7, builtShare(town)).length, 1, 'the second stretch lies in open country');
   assert.deepEqual(across(pavementAreas(line, 7, builtShare(town))), [-3.5 - PAVEMENT, 3.5 + PAVEMENT]);
-  assert.deepEqual(across(pavementAreas(line, 7, builtShare(town), true)), [-3.5 - PAVEMENT, 0]);
+  assert.deepEqual(across(pavementAreas(line, 7, builtShare(town), { rightOnly: true })), [-3.5 - PAVEMENT, 0]);
+});
+
+test('the areas reach beyond the ends of a line, but not into the island of a roundabout', () => {
+  const along = (points: number[], stops?: (e: number, n: number) => boolean): number[] => [Math.min, Math.max].map((f) => Math.round(f(...pavementAreas(points.flatMap((e) => [E + e, N, 0]), 7, () => 1, stops ? { stops } : {}).flatMap((p) => p[0]!.map(([e]) => e - E))) * 1000) / 1000);
+  assert.deepEqual(along([0, 50]), [-5.7, 55.7]);
+  assert.deepEqual(along([0, 50], (e) => e === E + 50), [-5.7, 50]);
+  assert.deepEqual(along([0, 45, 48, 50], (e) => e === E + 50), [-5.7, 50], 'over short segments too');
+  assert.deepEqual(along([0, 50], (e) => e === E), [0, 55.7]);
 });

@@ -179,6 +179,11 @@ describe('ground tile from swissTLM3D', () => {
       assert.deepEqual([13.6, 26.1, 27.1].map((n) => wide(50, n)), [1, 1, 0], 'beside the measured width');
       const other = at(rect, { pavements: { built, decided: (e) => e < E + 50 } });
       assert.deepEqual([[40, 15.1], [40, 20], [60, 15.1]].map(([e, n]) => other(e!, n!)), [0, 1, 1], 'another source decides in the west: only the street');
+      const ring = path.join(dir, 'ring.gpkg');
+      const circle = Array.from({ length: 25 }, (_, i): [number, number, number] => [E + 50 + 12 * Math.cos((i * Math.PI) / 12), N + 50 + 12 * Math.sin((i * Math.PI) / 12), 500]);
+      writeRoadsGpkg(ring, [{ objektart: '4m Strasse', kreisel: 'Wahr', points: circle }, { objektart: '8m Strasse', points: [circle[0]!, [E + 150, N + 50, 500]] }]);
+      const island = at(rect, { gpkg: ring, pavements: { built } });
+      assert.deepEqual([[50, 50], [58, 50], [58, 53], [50, 34.5], [70, 55.5]].map(([e, n]) => island(e!, n!)), [0, 0, 0, 1, 1], 'nothing is paved on the island of a roundabout');
       // one tile of 200 m and the 100 m tile in its south-west corner, with pixels of 1 m and half a metre
       const big = at({ minE: E, minN: N, maxE: E + 200, maxN: N + 200 }, { pavements: { built } });
       for (let n = 0; n < 99; n++) assert.ok(Math.abs(big(99, n) - (town(99, n) + town(99, n + 0.5) + town(99.5, n) + town(99.5, n + 0.5)) / 4) <= 0.26, `${n}`);

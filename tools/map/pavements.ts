@@ -80,13 +80,27 @@ export function builtShareFrom(read: (rect: Rect) => Iterable<Polygon>): BuiltSh
  * The pavements along a street (flat E, N, H), drawn `width` wide: per
  * segment in built-over land one area that reaches under the street, so it
  * starts at the street's edge. `rightOnly`: none to the left of the line.
+ * The areas are half their width longer than the line at its ends; not at an
+ * end where `stops` says so, as the island of a roundabout lies behind it.
  */
-export function pavementAreas(line: readonly number[], width: number, built: BuiltShare, rightOnly = false): Polygon[] {
+export function pavementAreas(line: readonly number[], width: number, built: BuiltShare, { rightOnly = false, stops = () => false }: { rightOnly?: boolean; stops?: (e: number, n: number) => boolean } = {}): Polygon[] {
   const out: Polygon[] = [];
+  const full = width + 2 * PAVEMENT;
+  const length = (i: number): number => Math.hypot(line[i + 3]! - line[i]!, line[i + 4]! - line[i + 1]!);
+  let total = 0;
+  for (let i = 0; i + 5 < line.length; i += 3) total += length(i);
+  const from = stops(line[0]!, line[1]!) ? full / 2 : -Infinity;
+  const to = stops(line[line.length - 3]!, line[line.length - 2]!) ? total - full / 2 : Infinity;
+  let at = 0;
   for (let i = 0; i + 5 < line.length; i += 3) {
-    const [a, b]: [number, number][] = [[line[i]!, line[i + 1]!], [line[i + 3]!, line[i + 4]!]];
-    if (built((a![0] + b![0]) / 2, (a![1] + b![1]) / 2) < TOWN) continue;
-    out.push(...strips([a!, b!], width + 2 * PAVEMENT, rightOnly));
+    const l = length(i);
+    const [lo, hi] = [Math.max(0, from - at), Math.min(l, to - at)];
+    at += l;
+    const [ae, an, be, bn] = [line[i]!, line[i + 1]!, line[i + 3]!, line[i + 4]!];
+    // the whole segment decides, so its answer does not depend on the ends
+    if (lo >= hi || built((ae + be) / 2, (an + bn) / 2) < TOWN) continue;
+    const point = (d: number): [number, number] => (d === 0 ? [ae, an] : d === l ? [be, bn] : [ae + ((be - ae) * d) / l, an + ((bn - an) * d) / l]);
+    out.push(...strips([point(lo), point(hi)], full, rightOnly));
   }
   return out;
 }
