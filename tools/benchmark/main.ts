@@ -15,6 +15,8 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { QUALITIES } from '../../viewer/src/graphics.ts';
+import { SETTINGS_KEY } from '../../viewer/src/storage-keys.ts';
 import { checkBenchmark, compareText, publicReport, reportText, sweepRows, type BenchmarkReport, type PartReport } from '../../viewer/src/benchmark-report.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -40,6 +42,8 @@ Options of run:
   --url <url>        Use a viewer server that already runs instead of starting one.
   --port <n>         Port of the server it starts (default 5190).
   --size <w>x<h>     Window size (default 1280x720).
+  --quality <name>   Graphics quality: lowest, low, medium or high (default: the game's, high).
+  --resolution <r>   Render resolution, 0.25 to 1 × the screen's (default 1).
   --browser <path>   Chromium to use (default: BENCHMARK_BROWSER, else Playwright's newest in ~/.cache/ms-playwright).
   --angle <name>     ANGLE backend (default vulkan; gl-egl also uses the graphics card).
   --capped           Keep the frame rate limited to the screen (default: unlimited, so faster frames show).
@@ -156,6 +160,10 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
   if (seconds.seconds !== undefined && !(seconds.seconds >= 1)) throw new Error('--seconds takes a number of seconds, at least 1');
   const [width, height] = (str('size') ?? '1280x720').split('x').map(Number) as [number, number];
   if (!(width > 0 && height > 0)) throw new Error('--size takes <width>x<height>');
+  const quality = str('quality');
+  if (quality !== undefined && !(QUALITIES as readonly string[]).includes(quality)) throw new Error(`--quality takes ${QUALITIES.join(', ')}`);
+  const resolution = str('resolution') === undefined ? undefined : Number(str('resolution'));
+  if (resolution !== undefined && !(resolution >= 0.25 && resolution <= 1)) throw new Error('--resolution takes a number from 0.25 to 1');
   const angle = str('angle') ?? 'vulkan';
   const capped = !!values.capped;
   const headed = !!values.headed;
@@ -199,13 +207,15 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
     /** Opens the game with `query` and runs `opts` in it; resolves with the report. */
     const play = async (query: string, opts: Record<string, unknown>): Promise<BenchmarkReport> => {
       const context = await browser!.newContext({ ignoreHTTPSErrors: true, viewport: { width, height } });
+      // the resolution has no URL option: a saved setting in the fresh browser profile
+      if (resolution !== undefined) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify({ version: 1, options: { resolution } })] as const);
       const page = await context.newPage();
       page.on('pageerror', (err) => log(`[page error] ${err.message}`));
       page.on('console', (m) => {
         if (m.type() === 'error' || /\[viewer\] benchmark/.test(m.text())) log(`[page] ${m.text()}`);
       });
       const at = str('at');
-      await page.goto(new URL(`?${[query, at ? `at=${at}` : ''].filter(Boolean).join('&')}`, url).href);
+      await page.goto(new URL(`?${[query, quality ? `quality=${quality}` : '', at ? `at=${at}` : ''].filter(Boolean).join('&')}`, url).href);
       await page.waitForFunction(() => !!(globalThis as PageGame).vt?.ready, undefined, { timeout: 180_000 });
       await page.evaluate(() => (globalThis as PageGame).vt!.ready);
       const gpu = await page.evaluate(() => {
@@ -256,6 +266,8 @@ export async function run(argv: string[], log: Log = (...lines: string[]) => lin
       url: { type: 'string' },
       port: { type: 'string' },
       size: { type: 'string' },
+      quality: { type: 'string' },
+      resolution: { type: 'string' },
       browser: { type: 'string' },
       angle: { type: 'string' },
       capped: { type: 'boolean' },
