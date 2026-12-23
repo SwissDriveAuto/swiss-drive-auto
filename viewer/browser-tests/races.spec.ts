@@ -127,6 +127,47 @@ test.describe('races', () => {
     await expect(rows(game).first()).toBeVisible();
   });
 
+  for (const others of [0, 20])
+    test(`a picked race shows its whole course on the map, only to look at (${others} other races in the list)`, async ({ game }) => {
+      game.addRace({ id: 'long', name: 'Long race', start: gate(150), checkpoints: [gate(400)], finish: gate(660) });
+      game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, start: gate(420), checkpoints: [gate(500)], finish: undefined });
+      for (let i = 0; i < others; i++) game.addRace({ id: `z-${i}`, name: `Z ${i}` });
+      await game.open({ x: 420, y: 15 });
+      await openRaces(game, -700, -700, 0.5);
+      /** Yellow of the course's checkpoints and line within a few pixels of a place. */
+      const yellow = async (x: number, y: number) => {
+        const p = await game.mapPoint(x, y);
+        return game.page.evaluate(([px, py]) => {
+          const canvas = document.elementFromPoint(px, py) as HTMLCanvasElement;
+          if (!(canvas instanceof HTMLCanvasElement)) return -1;
+          const box = canvas.getBoundingClientRect();
+          const k = canvas.width / box.width;
+          const d = canvas.getContext('2d')!.getImageData((px - box.left - 12) * k, (py - box.top - 12) * k, 24 * k, 24 * k).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i]! > 200 && d[i + 1]! > 160 && d[i + 2]! < 90) n++;
+          return n;
+        }, [p.x, p.y] as const);
+      };
+      const inView = async (x: number) => {
+        const p = await game.mapPoint(x, 20);
+        const panel = (await list(game).boundingBox())!;
+        return (p.x > panel.x + panel.width || p.y > panel.y + panel.height) && p.x > 0 && p.x < 1280 && p.y > 0 && p.y < 720;
+      };
+      await rows(game).filter({ hasText: 'Long race' }).locator('.race-title').click();
+      for (const x of [150, 400, 660]) expect(await inView(x), `${x} is in view, not behind the panel`).toBe(true);
+      await expect.poll(() => yellow(400, 20), { message: 'the checkpoint is on the map' }).toBeGreaterThan(20);
+      // a drag on the checkpoint moves the map, not the race
+      const before = await game.mapPoint(400, 20);
+      await drag(game, [400, 20], [400, -40]);
+      expect((await game.mapPoint(400, 20)).y, 'the map moved').toBeGreaterThan(before.y + 10);
+      expect(await game.vt((vt) => [vt.races.editor, vt.races.race('long').checkpoints[0].z])).toEqual([undefined, -20]);
+      await rows(game).filter({ hasText: 'Round race' }).locator('.race-title').click();
+      await expect.poll(() => yellow(500, 20), { message: 'the course of the other race' }).toBeGreaterThan(20);
+      await game.press('Escape');
+      await expect(list(game).locator('.race-picked')).toBeHidden();
+      await expect.poll(() => yellow(500, 20), { message: 'the course goes with the box' }).toBe(0);
+    });
+
   test('a race that cannot start says why at its start, and the remedy is one click away', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', checkpoints: [], finish: undefined });
     await game.open({ x: 420, y: 15 });

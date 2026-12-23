@@ -134,6 +134,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R8 | Settings, "Driving and sound": switch on "Realistic races". Race through a town. | Parked cars and lamps stand in the way, but there is always room to pass. |
 | R9 | Drive the same race with the motorbike. | It is fun and fair. The ghost is a motorbike too. |
 | R10 | Open "All times" of a race that you drove some times. | You understand the table without help. |
+| R11 | Open the race list on the map. Click a point-to-point race, then a circuit. | You see at once where each race goes and in which direction. |
 
 ## E: Race editor
 
