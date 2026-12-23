@@ -85,6 +85,7 @@ import { PlayersDialog } from './players-dialog.ts';
 import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { Pose } from './race-model.ts';
+import type { Level } from './roadnet.ts';
 import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
@@ -1334,23 +1335,25 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Races over the scenery: saved in the user store, the 2D and 3D designers. */
   function setupRaces(v: Scenery, store: UserStore): void {
+    // on foot before the first drive the roads of the map are there already
+    const roadsNow = () => driving?.world.roads ?? worldPkg?.network;
     const groundAt = (x: number, z: number, on?: RoadLevel): number | undefined => {
       const t = v.terrainHeightAt(x, z);
-      if (t === undefined) return undefined;
-      const d = driving;
-      if (on && d) return groundOnLevel(d.world.roads, x, z, on, (y, level) => d.groundAt(x, z, y, level));
+      const roads = roadsNow();
+      if (t === undefined || !roads) return t;
+      const at = (y: number, level?: Level) => (driving ? driving.groundAt(x, z, y, level) : roads.groundAt(x, z, y, t, undefined, level));
+      if (on) return groundOnLevel(roads, x, z, on, at);
       // a junction on a bridge is meant, not the road under it
-      const near = Math.max(t, driving?.world.roads.junctionAt(x, z) ?? t);
+      const near = Math.max(t, roads.junctionAt(x, z) ?? t);
       // over a low tunnel without a road on top, the road in the tunnel
-      const tube = driving?.world.roads.tubeAt(x, z, near);
-      const level = tube && !driving!.world.roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near;
-      return driving?.groundAt(x, z, level) ?? t;
+      const tube = roads.tubeAt(x, z, near);
+      return at(tube && !roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near) ?? t;
     };
     // the road of a gate; the route's answers are kept, the gates near the camera ask every second
     let routed: { graph?: NavGraph; levels: Map<string, RoadLevel | undefined> } = { levels: new Map() };
-    const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined =>
-      driving &&
-      roadLevel(driving.world.roads, pose, (levels) => {
+    const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined => {
+      const roads = roadsNow();
+      return roads && roadLevel(roads, pose, (levels) => {
         const graph = nav?.roads;
         if (!graph || !leg) return undefined;
         if (routed.graph !== graph || routed.levels.size > 600) routed = { graph, levels: new Map() };
@@ -1358,6 +1361,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (!routed.levels.has(key)) routed.levels.set(key, levelByRoute(graph, levels, pose, leg));
         return routed.levels.get(key);
       });
+    };
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
       store,
