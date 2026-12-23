@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { after, before, describe, it } from 'node:test';
-import { newRace } from './src/race-model.ts';
+import { after, before, describe, it, mock } from 'node:test';
+import { newRace, type RaceDoc } from './src/race-model.ts';
+import { raceDigest } from './src/race-summary.ts';
 import { emptyDoc, newRemoval, restoreRemoval, type RemovalsDoc } from './src/removals.ts';
-import { MemoryUserStore } from './src/user-store.ts';
-import { FileStore, parseApiPath, userDir, userStorage } from './user-storage.ts';
+import { HttpUserStore, MemoryUserStore } from './src/user-store.ts';
+import { checkRaceIndex, FileStore, parseApiPath, userDir, userStorage } from './user-storage.ts';
 
 const STAMP = { format: 'yourmap-world', version: 2, data: 'invented' };
 const race = (name = 'Invented loop') => newRace(name, STAMP, new Date('2026-01-01T00:00:00Z'), () => 0.25);
@@ -70,6 +71,83 @@ describe('user storage', () => {
     assert.ok(!s.remove('races', r.id), 'gone');
   });
 
+  describe('the index of the races', () => {
+    const at = (id: string, x = 100, more: Partial<RaceDoc> = {}): RaceDoc => ({ ...race(id), id, package: { ...STAMP, origin: { e0: 2600000, n0: 1200000 } }, start: { x, z: -50, yaw: 0 }, finish: { x, z: -90, yaw: 0 }, ...more });
+    const setUp = (name: string) => {
+      const folder = path.join(dir, name);
+      const s = new FileStore(folder);
+      const file = path.join(folder, 'race-index.json');
+      const ids = () => s.raceSummaries().map((d) => d.id);
+      /** The races that the index file has. */
+      const indexed = () => [...checkRaceIndex(JSON.parse(readFileSync(file, 'utf8'))).keys()];
+      return { folder, s, file, ids, indexed };
+    };
+    /** Runs `fn` and gives the number of warnings that it wrote. */
+    const warnings = (fn: () => void): number => {
+      const warn = mock.method(console, 'warn', () => undefined);
+      fn();
+      warn.mock.restore();
+      return warn.mock.callCount();
+    };
+
+    it('is written when there are races, and only again when one changed', () => {
+      const { s, file, ids, indexed } = setUp('index-1');
+      assert.deepEqual(ids(), []);
+      assert.ok(!existsSync(file));
+      s.write('races', 'a', at('a'));
+      s.write('races', 'b', at('b', 300));
+      assert.deepEqual(s.raceSummaries(), [raceDigest(at('a')), raceDigest(at('b', 300))]);
+      assert.deepEqual(indexed(), ['a', 'b']);
+      const written = statSync(file).ino;
+      assert.deepEqual(s.raceSummaries({ box: { minE: 2600050, minN: 1200000, maxE: 2600100, maxN: 1200050 } }).map((d) => d.id), ['a']);
+      assert.equal(statSync(file).ino, written, 'not written again');
+      assert.ok(!readdirSync(path.dirname(file)).some((f) => f.includes('.tmp-') || f.endsWith('.bak')));
+    });
+
+    it('follows a save, a rename, a copy, a delete and files changed by hand', () => {
+      const { folder, s, ids, indexed } = setUp('index-2');
+      s.write('races', 'a', at('a'));
+      ids();
+      s.write('races', 'a', at('a', 100, { name: 'Renamed' }));
+      s.write('races', 'b', at('b'));
+      assert.deepEqual(s.raceSummaries().map((d) => d.name), ['Renamed', 'b']);
+      s.remove('races', 'b');
+      assert.deepEqual([ids(), indexed()], [['a'], ['a']]);
+      copyFileSync(path.join(folder, 'races', 'a.json'), path.join(folder, 'races', 'by-hand.json'));
+      assert.deepEqual([ids(), indexed()], [['a', 'by-hand'], ['a', 'by-hand']]);
+    });
+
+    it('is made again when it is missing, broken or of another version', () => {
+      const { s, file, ids, indexed } = setUp('index-3');
+      s.write('races', 'a', at('a'));
+      ids();
+      const good = readFileSync(file, 'utf8');
+      rmSync(file);
+      assert.deepEqual([ids(), indexed()], [['a'], ['a']]);
+      for (const bad of ['{', '[]', good.replace('"version":1', '"version":99'), good.replace('"gates":0', '"gates":"none"')]) {
+        writeFileSync(file, bad);
+        assert.equal(warnings(() => assert.deepEqual(ids(), ['a'])), 1);
+        assert.equal(readFileSync(file, 'utf8'), good);
+      }
+    });
+
+    it('leaves out a race that cannot be read, and answers when the index cannot be written', () => {
+      const { folder, s, file, ids } = setUp('index-4');
+      s.write('races', 'a', at('a'));
+      writeFileSync(path.join(folder, 'races', 'broken.json'), '{');
+      mkdirSync(file);
+      assert.equal(warnings(() => assert.deepEqual(ids(), ['a'])), 3, 'the race, the index read, the index written');
+    });
+
+    it('has races saved by older versions', () => {
+      const { folder, ids } = setUp('index-5');
+      mkdirSync(path.join(folder, 'races'), { recursive: true });
+      const old = at('old');
+      writeFileSync(path.join(folder, 'races', 'old.json'), JSON.stringify({ ...old, format: 'village-twin-race', package: { ...old.package, format: 'village-twin-world' } }));
+      assert.deepEqual(ids(), ['old']);
+    });
+  });
+
   describe('over HTTP', () => {
     let server: Server;
     let base = '';
@@ -90,6 +168,20 @@ describe('user storage', () => {
       assert.equal(((await (await fetch(`${base}races/${r.id}`)).json()) as { name: string }).name, 'Over http');
       assert.equal((await fetch(`${base}races/${r.id}`, { method: 'DELETE' })).status, 200);
       assert.equal((await fetch(`${base}races/${r.id}`)).status, 404);
+    });
+
+    it('gives the summaries of the races, by box', async () => {
+      const r: RaceDoc = { ...race('Summed up'), package: { ...STAMP, origin: { e0: 2600000, n0: 1200000 } }, start: { x: 10, z: -10, yaw: 0 } };
+      const store = new HttpUserStore(base);
+      await store.put('races', r.id, r);
+      assert.deepEqual(await store.raceSummaries(), [raceDigest(r)]);
+      assert.equal((await store.raceSummaries({ box: { minE: 2600010, minN: 1200010, maxE: 2600011, maxN: 1200011 } }))!.length, 1);
+      assert.equal((await store.raceSummaries({ box: { minE: 2600011, minN: 1200010, maxE: 2600012, maxN: 1200011 } }))!.length, 0);
+      assert.equal((await store.list('races')).length, 1);
+      assert.equal((await fetch(`${base}races?summaries=1&box=1,2,3`)).status, 400);
+      assert.equal('summaries' in ((await (await fetch(`${base}drafts?summaries=1`)).json()) as object), false);
+      assert.equal((await fetch(`${base}race-index`)).status, 404, 'the index is not a document');
+      await store.remove('races', r.id);
     });
 
     it('refuses bad requests', async () => {
