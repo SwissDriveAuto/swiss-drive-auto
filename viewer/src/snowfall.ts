@@ -29,7 +29,7 @@ const AHEAD = 13;
 export const SNOW_REACH = Math.ceil(Math.hypot(WIDTH, WIDTH) / 2);
 
 /** How many flakes fall, by quality. */
-export const FLAKES: Readonly<Record<Quality, number>> = { lowest: 500, low: 900, medium: 4000, high: 7000 };
+export const FLAKES: Readonly<Record<Quality, number>> = { lowest: 500, low: 900, medium: 6000, high: 10000 };
 
 /** How the flakes move, m/s: they sink, and drift with the wind that moves the clouds (lighting.ts). */
 const FALL = new Vector3(1.6, -1.5, 0.7);
@@ -85,7 +85,7 @@ void main() {
   d = len > 0.01 ? d / len : vec2(0.0, 1.0);
   // the same light spread over a longer streak
   alpha *= sqrt(shown / (shown + 0.5 * len));
-  vec2 at = mix(sa, sb, position.y) + (d * (position.y * 2.0 - 1.0) + vec2(-d.y, d.x) * position.x) * shown;
+  vec2 at = mix(sa, sb, position.y) + (d * (position.y * 2.0 - 1.0) + vec2(d.y, -d.x) * position.x) * shown;
   vec4 c = position.y > 0.5 ? cb : ca;
   gl_Position = vec4(at / vtScreen, c.z / c.w, 1.0);
   vtAt = vec3(position.x, position.y * (len / shown + 2.0) - 1.0, len / shown);
@@ -184,7 +184,7 @@ export class Snowfall {
     u.vtOffset.value.set(wrap(this.drift.x - at.x, WIDTH), wrap(this.drift.y - at.y, HEIGHT), wrap(this.drift.z - at.z, WIDTH));
     u.vtSway.value = (u.vtSway.value + dt * 0.9) % (2 * Math.PI);
     u.vtStreak.value.subVectors(FALL, this.velocity).multiplyScalar(EXPOSURE).clampLength(0, MAX_STREAK);
-    u.vtOpacity.value = this.opacity * MathUtils.lerp(1, 0.6, Math.min(1, this.velocity.length() / FAST));
+    u.vtOpacity.value = this.opacity * MathUtils.lerp(1, 0.5, Math.min(1, this.velocity.length() / FAST));
     setOpenings(this.openings, shelters(at.x, at.z, SNOW_REACH).slice(0, MAX_BOXES));
   }
 }
