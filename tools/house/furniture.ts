@@ -24,7 +24,7 @@ export const FURNITURE_GENERATOR = 'your-map-your-rules furniture import';
 
 const MB = 1024 * 1024;
 /** Together they stay below the 64 MB that the viewer accepts for a file from somewhere else. */
-export const FURNITURE_LIMITS = { pieces: 2000, triangles: 500_000, meshBytes: 40 * MB, imageBytes: 12 * MB, materialBytes: 4 * MB } as const;
+export const FURNITURE_LIMITS = { pieces: 2000, triangles: 1_000_000, meshBytes: 40 * MB, imageBytes: 12 * MB, materialBytes: 4 * MB } as const;
 
 /** A piece stops the player when it is higher than a step, and lower than the player's head (m above its floor); see viewer/src/walker.ts. */
 const STEP = 0.35;
@@ -413,7 +413,7 @@ export function buildFurniture(placed: readonly PlacedPiece[], plan: Pick<Plan, 
     const { piece } = p;
     const skip = (reason: string) => leftOut.push({ name: nameOf(piece), reason });
     if (triangles + size > FURNITURE_LIMITS.triangles) {
-      skip(`its model has ${size} triangles, and all furniture together may have ${FURNITURE_LIMITS.triangles}`);
+      skip(`all furniture together may have ${FURNITURE_LIMITS.triangles} triangles, and the models with the most are left out first`);
       continue;
     }
     // an image lies on a piece in its real size, so there the size of the piece makes a different model
