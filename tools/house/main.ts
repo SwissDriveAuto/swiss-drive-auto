@@ -8,13 +8,15 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildHouse } from './build.ts';
 import { bytesText } from '../object/report.ts';
-import { INTERIOR, packageChecksums } from './checksums.ts';
-import { buildFurniture, FURNITURE_FILE, FURNITURE_GENERATOR, someOf } from './furniture.ts';
+import { packageChecksums } from './checksums.ts';
+import { buildFurniture, FURNITURE_GENERATOR, someOf } from './furniture.ts';
 import { readGlbInfo, writeGlb } from './gltf.ts';
 import { importSh3d, readInputs, type ImportResult } from './import-sh3d.ts';
 import { readHouseSite } from './site.ts';
-import type { Manifest, Plan } from './types.ts';
+import { INTERIOR_FILES, type Manifest, type Plan } from './types.ts';
 import { formatReport, validatePlan } from './validate.ts';
+
+const [INTERIOR, FURNITURE_FILE] = INTERIOR_FILES;
 
 const USAGE = `Usage: house <command> [options]
 
@@ -207,7 +209,7 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     return 1;
   }
   let source = plan as Plan;
-  const furniture = path.join(paths.dir, 'interior.glb');
+  const furniture = path.join(paths.dir, INTERIOR);
   if (source.fillOpenings === undefined && hasDoors(furniture)) {
     source = { ...source, fillOpenings: false };
     log('note    interior.glb has doors of its own, so all door and window openings stay empty, as before. Set "fillOpenings": true in plan.json to fill them, or false to hide this note.');

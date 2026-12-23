@@ -19,8 +19,6 @@ import { DEFAULT_MATERIAL, OBJ_LIMITS, parseMtl, parseObj, type MtlMaterial, typ
 import { nameOf, sh3dColor, type Sh3dFurniture, type Sh3dTexture } from './sh3d.ts';
 import type { Plan, Vec2 } from './types.ts';
 
-/** The file in the house package. Another one than the `interior.glb` that a person makes, so none is ever overwritten. */
-export const FURNITURE_FILE = 'furniture.glb';
 /** In the file: this tool made it, so it may replace it. */
 export const FURNITURE_GENERATOR = 'your-map-your-rules furniture import';
 
