@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Local page of `npm run object -- show` (tools/object/show.ts); not part of the built viewer. The model can be a stranger's: no connection leaves this computer. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <title>3D object</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { margin: 0; overflow: hidden; background: #a9c4dc; font: 16px/1.4 system-ui, sans-serif; color: #fff; }
+      canvas { display: block; }
+      #text { position: fixed; left: 12px; top: 12px; max-width: 80vw; margin: 0; padding: 8px 12px; border-radius: 8px; background: #000a; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <p id="text" role="status"></p>
+    <script type="module" src="./src/object-page.ts"></script>
+  </body>
+</html>
