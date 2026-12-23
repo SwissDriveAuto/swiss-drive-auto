@@ -132,6 +132,16 @@ function cmdValidate(args: string[], log: (l: string) => void): number {
 
 const fmt = (v: readonly number[]) => `[${v.map((x) => x.toFixed(2)).join(', ')}]`;
 
+/** Whether a furniture file has doors that open; one that cannot be read has none. */
+function hasDoors(file: string): boolean {
+  if (!existsSync(file)) return false;
+  try {
+    return (readGlbInfo(readFileSync(file)).json.nodes ?? []).some((n) => n.extras?.door);
+  } catch {
+    return false;
+  }
+}
+
 function cmdBuild(args: string[], log: (l: string) => void): number {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
   if (positionals.length !== 1) throw new Error('build needs one <dir|plan.json>');
@@ -146,7 +156,7 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
   }
   let source = plan as Plan;
   const furniture = path.join(paths.dir, 'interior.glb');
-  if (source.fillOpenings === undefined && existsSync(furniture) && (readGlbInfo(readFileSync(furniture)).json.nodes ?? []).some((n) => n.extras?.door)) {
+  if (source.fillOpenings === undefined && hasDoors(furniture)) {
     source = { ...source, fillOpenings: false };
     log('note    interior.glb has doors of its own, so all door and window openings stay empty, as before. Set "fillOpenings": true in plan.json to fill them, or false to hide this note.');
   }

@@ -54,7 +54,7 @@ describe('house CLI', () => {
     writeFileSync(path.join(dir, 'interior.glb'), 'furniture');
     assert.equal(cli(['checksums', dir]).code, 0);
     const { files } = read();
-    assert.deepEqual(Object.keys(files), ['plan.json', 'build/floor_0.glb', 'build/floor_1.glb', 'interior.glb']);
+    assert.deepEqual(Object.keys(files), ['plan.json', 'build/floor_0.glb', 'build/floor_1.glb', 'build/roof.glb', 'interior.glb']);
     const plan = readFileSync(path.join(dir, 'plan.json'));
     assert.deepEqual(files['plan.json'], { size: plan.byteLength, sha256: createHash('sha256').update(plan).digest('hex') });
     assert.equal(cli(['validate', dir]).code, 0);
