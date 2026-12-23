@@ -24,7 +24,7 @@ import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
-import { dropJobs, hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { dropJobs, hashOf, needsBuild, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type OsmRecord, type WorldTerrainTile, type WorldTunnels } from './types.ts';
@@ -38,7 +38,7 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 2, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 3, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects'];
@@ -306,10 +306,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
   const roadsKey = tlm ? `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
+  const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
-  if (layers.has('objects') && !buildsRoads) {
-    const roads = state.jobs.roads;
-    if (roads?.hash !== hashOf(roadsKey) || plan.cells.filter((c) => existsSync(shardFile({ cache }, c.id))).length < (roads.result.shards as number)) throw new Error('the objects need the current roads of this package, which are missing or of another build: build them too (with the layers terrain,roads,objects, or without --layers)');
+  if (layers.has('objects') && !layers.has('roads')) {
+    const network = hashOf(roadsKey);
+    const cached = buildsRoads || (state.jobs.roads?.hash === network && plan.cells.filter((c) => existsSync(shardFile({ cache }, c.id))).length >= (state.jobs.roads.result.shards as number));
+    // the network can be newer than the drawn roads: a build of the terrain alone makes it again
+    const drawn = plan.cells.every((c) => !selected(c.rect) || !needsBuild(state, `roads:${c.id}`, hashOf(roadTileKey(c.id), network), out));
+    if (!cached || !drawn) throw new Error('the objects need the current roads of this package, which are missing or of another build: build them too (with the layers terrain,roads,objects, or without --layers)');
   }
   if (tlm && buildsRoads) {
     // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
@@ -448,7 +452,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',
-        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}`,
+        key: roadTileKey(c.id),
         deps: ['roads'],
         priority: c.priority + 0.6,
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
@@ -461,7 +465,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',
-        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}:national`,
+        key: `${roadTileKey(c.id)}:national`,
         deps: ['roads-national'],
         priority: c.priority + 0.6,
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: nationalShardFile(ctx, c.id) }),

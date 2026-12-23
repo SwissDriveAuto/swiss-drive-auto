@@ -15,6 +15,7 @@ import { FIXTURE_CENTRE, fixtureHeight, gpkgLine, writeFixture } from '../map/te
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
+import { STATE_FILE } from '../map/world/schedule.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
@@ -137,6 +138,20 @@ test('a crossing under a bridge stays on its own road, whichever is drawn first'
   assert.deepEqual(place(corner, [at('crossing', 1, 0, 0.5, { uuid: 'north', direction: 0 })]).objects.map((o) => o.heading), [0]);
 });
 
+test('a crossing whose road is not drawn does not go up to the bridge over it, and two roads above each other keep one each', () => {
+  const ground = row('ground', [[0, -150], [0, 150]]);
+  const bridge = row('bridge', [[0.5, -150], [0.5, 150]], { kunstbaute: 'Bruecke' }, 508);
+  const one = at('crossing', 1, 0, 0, { uuid: 'ground', direction: 0 });
+  const zs = [500, 500];
+  const sources = new Map([['ground', [{ pts: [[E, N - 150], [E, N + 150]] as const, zs }]]]);
+  assert.deepEqual(place([bridge], [one], { sources }).counts.crossing!.left, { 'no-road': 1 });
+  assert.deepEqual(place([row('level', [[0.5, -150], [0.5, 150]])], [one], { sources: new Map([['ground', [{ pts: [[E - 2, N - 150], [E - 2, N + 150]], zs }]]]) }).objects.length, 1);
+  const r = place([ground, bridge], [one, at('crossing', 2, 0.5, 1, { uuid: 'bridge', direction: 0 })]);
+  assert.deepEqual([r.objects.map((o) => o.osm), r.counts.crossing!.left], [['n1', 'n2'], {}]);
+  // a road that is cut in two between them is still one
+  assert.deepEqual(place([row('a', [[0, -150], [0, 0]]), row('b', [[0, 0], [0, 150]], { objektart: '4m Strasse' })], [at('crossing', 1, 0, -1, { uuid: 'a', direction: 0 }), at('crossing', 2, 0, 1, { uuid: 'b', direction: 0 })]).counts.crossing!.left, { double: 1 });
+});
+
 test('two roads that meet keep a crossing each, and one that is left out takes no other with it', () => {
   const r = place([row('west', [[-150, 0], [0, 0]]), row('east', [[0, 0], [150, 0]]), row('north', [[0, 0], [0, 150]])], [at('crossing', 1, 2, 0, { uuid: 'east', direction: 90 }), at('crossing', 2, 0, 2, { uuid: 'north', direction: 0 })]);
   assert.deepEqual([r.objects.map((o) => o.osm), r.counts.crossing!.left], [['n1', 'n2'], {}]);
@@ -229,6 +244,14 @@ test('cut, build, build again without it', async (t) => {
   await assert.rejects(buildWorld(alone), /the objects need the current roads/);
   await rename(path.join(base.out, '.cache', 'roads-away'), path.join(base.out, '.cache', 'roads'));
   await assert.rejects(buildWorld({ ...alone, out: path.join(fx.dataDir, 'no-roads') }), /the objects need the current roads/);
+  // the network was made again for the terrain, the drawn roads are older
+  const stateFile = path.join(base.out, STATE_FILE);
+  const stateNow = await readFile(stateFile, 'utf8');
+  const older = JSON.parse(stateNow) as { jobs: Record<string, { hash: string }> };
+  for (const [id, j] of Object.entries(older.jobs)) if (id.startsWith('roads:')) j.hash = 'older';
+  await writeFile(stateFile, JSON.stringify(older));
+  await assert.rejects(buildWorld(alone), /the objects need the current roads/);
+  await writeFile(stateFile, stateNow);
   // a build of other layers keeps it, with its credit
   const kept = (await buildWorld({ ...base, files, layers: ['buildings'] })).manifest;
   assert.deepEqual([kept.objects, kept.osm, kept.attribution], [m.objects, m.osm, m.attribution]);

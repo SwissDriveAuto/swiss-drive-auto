@@ -60,6 +60,8 @@ interface Placed {
   o: MappedObject;
   at: P;
   heading?: number;
+  /** The drawn road a crossing is on. */
+  line?: NetLine;
 }
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
@@ -70,6 +72,9 @@ const bearing = ([e, n]: P): number => (Math.atan2(e, n) + 2 * HALF_TURN) % (2 *
 /** The angle between two roads (their bearings), whichever way they run, 0 to π/2. */
 const angleBetween = (a: number, b: number): number => Math.asin(Math.min(1, Math.abs(Math.sin(a - b))));
 const PARALLEL = (MATCH_ANGLE * Math.PI) / 180;
+
+/** Whether two drawn lines are one road: the same line, or two that meet (so at one height). */
+const sameRoad = (a: NetLine, b: NetLine): boolean => a === b || a.nodes.some((n) => n >= 0 && b.nodes.includes(n));
 
 /** The height `s` metres along a line. */
 function heightOn(pts: readonly P[], zs: readonly number[], s: number): number {
@@ -93,12 +98,15 @@ function crossing(o: MappedObject, open: readonly NetLine[], sources: Placing['s
   });
   let on: (typeof near)[number] | undefined;
   let best = Infinity;
+  /** The height of its road, where its line of swissTLM3D is known. */
+  let level: { d: number; height: number } | undefined;
   for (const { pts, zs } of o.uuid === null ? [] : (sources.get(o.uuid) ?? [])) {
     // the drawn line that runs where the line of swissTLM3D does: also in its direction (the other roads of a junction
     // start there too) and at its height (a bridge over it does not)
-    const { s: along, at } = footOf(pts, p);
+    const { s: along, at, d: away } = footOf(pts, p);
     const turn = bearing(placeOn(pts, along).dir);
     const height = heightOn(pts, zs, along);
+    if (!level || away < level.d) level = { d: away, height };
     for (const c of near) {
       const { s, d } = projectOnLine(c.line, [...at]);
       if (d >= SAME_LINE || Math.abs(heightOn(c.line.pts, c.line.zs, s) - height) > SAME_HEIGHT) continue;
@@ -112,7 +120,7 @@ function crossing(o: MappedObject, open: readonly NetLine[], sources: Placing['s
   if (!on) {
     // the road has no match: the one drawn road that runs the same way here
     const turn = o.direction === null ? undefined : (o.direction * Math.PI) / 180;
-    const same = near.filter(({ line, s }) => line.surface === 'paved' && (turn === undefined || angleBetween(bearing(directionAt(line, s)), turn) <= PARALLEL));
+    const same = near.filter(({ line, s }) => line.surface === 'paved' && !(level && Math.abs(heightOn(line.pts, line.zs, s) - level.height) > SAME_HEIGHT) && (turn === undefined || angleBetween(bearing(directionAt(line, s)), turn) <= PARALLEL));
     // (where that road is cut in two, the end of the one piece lies beside the other)
     const beside = same.filter(({ line, s }) => s > 0 && s < line.length);
     if (beside.length > 1 || !same.length) return 'no-road';
@@ -120,7 +128,7 @@ function crossing(o: MappedObject, open: readonly NetLine[], sources: Placing['s
   }
   if (on.line.surface !== 'paved') return 'unpaved';
   // (rounded first: a road that runs north has 0, not π)
-  return { o, at: pointAt(on.line, on.s), heading: cm(bearing(directionAt(on.line, on.s)) % HALF_TURN) % cm(HALF_TURN) };
+  return { o, at: pointAt(on.line, on.s), heading: cm(bearing(directionAt(on.line, on.s)) % HALF_TURN) % cm(HALF_TURN), line: on.line };
 }
 
 /** Where a post beside the road stands, clear of the drawn roads and the buildings. */
@@ -174,7 +182,7 @@ export function placeObjects({ rect, origin, objects, lines, sources, buildings 
   for (const p of placed) {
     if (p.o.kind === 'crossing') {
       // (two roads that meet have one each, close together)
-      if (crossings.some((q) => distance(p.at, q.at) < ONE_CROSSING && angleBetween(p.heading!, q.heading!) <= PARALLEL)) {
+      if (crossings.some((q) => distance(p.at, q.at) < ONE_CROSSING && angleBetween(p.heading!, q.heading!) <= PARALLEL && sameRoad(p.line!, q.line!))) {
         leave(p.o, 'double');
         continue;
       }
