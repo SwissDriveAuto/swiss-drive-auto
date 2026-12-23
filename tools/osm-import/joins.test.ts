@@ -203,6 +203,7 @@ test('a bridge that ends at the far shore without a road there keeps its height'
 test('what the joins read of a road row', () => {
   const line = flat([0, 0, 0], [1, 0, 0]);
   assert.deepEqual(joinRoadOf({ objektart: 'Autobahn', belagsart: 'Hart', kunstbaute: 'Bruecke', richtungsgetrennt: 'Wahr' }, line), { line, width: 11, oneWay: true, own: true });
+  assert.deepEqual(joinRoadOf({ objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Tunnel' }, line), { line, width: 7, oneWay: false, own: true, tunnel: true });
   assert.equal(joinRoadOf({ objektart: 'Verbindung', belagsart: 'k_W' }, line), undefined);
   assert.equal(joinRoadOf({ objektart: 'Autofaehre' }, line), undefined);
 });
@@ -250,4 +251,21 @@ test('a bridge does not join a road under it further inside the country', () => 
   assert.equal(join(slip(114), [flyover(116)]).joined, 1);
   // the height of an open bridge is an estimate, some metres off where it runs over other roads
   assert.equal(join(slip(110, true), [flyover(116)]).joined, 1);
+});
+
+test('a bridge does not join a tunnel further inside the country, and beside it goes on as a bridge', () => {
+  const one = { oneWay: true, own: true };
+  const tube = { ...one, tunnel: true };
+  const flyover = road(flat([90, 2, 104], [0, 2, 104]), one);
+  const inside = (h: number, kind: Partial<JoinRoad>) => road(flat([-24, 0, h], [-120, 0, h]), kind);
+  assert.equal(join([inside(97, tube)], [flyover]).joined, 0);
+  assert.equal(join([inside(103, tube)], [flyover]).joined, 0);
+  assert.equal(join([inside(97, one)], [flyover]).joined, 1);
+  // a tunnel goes on in a tunnel, whose height is an estimate as well
+  assert.equal(join([inside(97, tube)], [{ ...flyover, tunnel: true }]).joined, 1);
+  // at the border each finds its own kind, not the nearer one of the other
+  const [bridge, tunnel] = [road(flat([0, 5, 104], [-120, 5, 104]), one), road(flat([0, 1, 97], [-120, 1, 97]), tube)];
+  assert.deepEqual(end(join([tunnel, bridge], [flyover]).open[0]), [0, 5, 104]);
+  // a bridge right behind the mouth of a tunnel is the same road
+  assert.equal(join([road(flat([0, 1, 103], [-120, 1, 103]), tube)], [flyover]).joined, 1);
 });

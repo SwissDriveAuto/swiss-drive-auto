@@ -110,7 +110,7 @@ export function edgeHeights(osm: OsmExtract, crs: Converter, cells: readonly Rec
     const held = boxOf(edge, GROUND);
     const known: Ground = (e, n) => ground(Math.max(held.minE, Math.min(held.maxE, e)), Math.max(held.minN, Math.min(held.maxN, n)));
     const roads = limitGrades(roadTables(local, known, () => undefined).tables.tlm_strassen_strasse!, landTables(local).tlm_oev_eisenbahn!, known);
-    for (const r of roads) if (r.line && r.values.kunstbaute !== 'Tunnel') for (const { p, h } of crossings(r.line, edge)) out.push({ way: wayOf(r), edge, p, h });
+    for (const r of roads) if (r.line) for (const { p, h } of crossings(r.line, edge)) out.push({ way: wayOf(r), edge, p, h });
   }
   return out;
 }
@@ -125,7 +125,7 @@ export function holdEdges(rows: readonly Row[], heights: readonly EdgeHeight[]):
   for (const h of heights) byWay.set(h.way, [...(byWay.get(h.way) ?? []), h]);
   const nodes = new Map<string, number>();
   const inside = new Map<Row, Set<string>>();
-  const drawn = (row: Row): row is Row & { line: number[] } => !!row.line && row.values.kunstbaute !== 'Tunnel';
+  const drawn = (row: Row): row is Row & { line: number[] } => !!row.line;
   const endsOf = (line: readonly number[]): [string, string] => [keyOf(line[0]!, line[1]!), keyOf(line.at(-3)!, line.at(-2)!)];
   const out = rows.map((row): Row => {
     const list = byWay.get(wayOf(row));
