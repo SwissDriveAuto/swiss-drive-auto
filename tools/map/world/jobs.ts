@@ -21,6 +21,7 @@
  * - `border`: the national border of the whole area, for the minimap.
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  * - `address`: the address tiles of the whole area (address.ts).
+ * - `rails`: the railway tracks of the whole area as paths, with the stations on them (../rails.ts).
  * - National base (spec v0.22, national.ts): `dhm25` converts the national
  *   height model once; `fill` then also writes the correction field that
  *   bends it onto the detailed heights; `roads-national` is the network of
@@ -42,6 +43,8 @@ import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
+import { railsOf } from '../rails.ts';
+import { RAILS_FILE } from './rails-format.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
@@ -120,6 +123,7 @@ export type JobDef =
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
   | { kind: 'border' }
+  | { kind: 'rails' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
@@ -238,6 +242,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return addressJob(def, ctx);
     case 'border':
       return borderJob(ctx);
+    case 'rails':
+      return railsJob(ctx);
     case 'map':
       return mapJob(def, ctx);
   }
@@ -1299,6 +1305,17 @@ async function borderJob(ctx: JobContext): Promise<JobResult> {
   const json = JSON.stringify(tile);
   await put(path.join(ctx.out, BORDER_FILE), json);
   return { files: [BORDER_FILE], bytes: json.length };
+}
+
+/** The rail paths of the area, where the region has its 1 km cells; no file where no railway is. */
+async function railsJob(ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile) return { files: [], bytes: 0 };
+  const inRegion = regionTest(ctx.region);
+  const rails = railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }));
+  if (!rails) return { files: [], bytes: 0 };
+  const json = JSON.stringify(rails.file);
+  await put(path.join(ctx.out, RAILS_FILE), json);
+  return { files: [RAILS_FILE], bytes: json.length, ...rails.counts };
 }
 
 /** The map tiles of one block (a square of whole tiles of every map level). */
