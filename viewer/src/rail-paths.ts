@@ -110,6 +110,19 @@ export function spanAt(spans: RailPath['spans'], d: number): RailSpanKind | unde
   return undefined;
 }
 
+/** The top of the rail over the path (the ground at the track), m; on a street it lies flush. */
+export const RAIL_TOP = 0.36;
+const STREET_TOP = 0.04;
+/** The track comes down to a street over this length, m. */
+export const STREET_RAMP = 10;
+
+/** How far the track lies lower than elsewhere at `d`, m: at a level crossing and in a street. */
+export function sinkAt(spans: RailPath['spans'], d: number): number {
+  let near = STREET_RAMP;
+  for (const [from, to, kind] of spans) if (kind === 'street') near = Math.min(near, Math.max(from - d, 0, d - to));
+  return (RAIL_TOP - STREET_TOP) * (1 - near / STREET_RAMP);
+}
+
 export class RailNet {
   readonly tracks: Track[] = [];
   readonly stations: Station[] = [];

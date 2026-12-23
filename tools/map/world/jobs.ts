@@ -1311,7 +1311,8 @@ async function borderJob(ctx: JobContext): Promise<JobResult> {
 async function railsJob(ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0 };
   const inRegion = regionTest(ctx.region);
-  const rails = railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }));
+  const widths = widthsOf(ctx);
+  const rails = railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }), widths ? { widths } : {});
   if (!rails) return { files: [], bytes: 0 };
   const json = JSON.stringify(rails.file);
   await put(path.join(ctx.out, RAILS_FILE), json);

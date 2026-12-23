@@ -10,7 +10,7 @@ const area = { minE: E, minN: N, maxE: E + 4000, maxN: N + 4000 };
 const origin = { e0: E + 2000, n0: N + 2000 };
 /** A line through points [e, n, h] beside the corner of the area. */
 const line = (points: [number, number, number][], more: Partial<RailLine> = {}): RailLine => ({ points: points.flatMap(([e, n, h]) => [E + e, N + n, h]), siding: false, narrow: false, ...more });
-const source = (lines: RailLine[], more: Partial<RailSource> = {}): RailSource => ({ lines, stops: [], platforms: [], ...more });
+const source = (lines: RailLine[], more: Partial<RailSource> = {}): RailSource => ({ lines, stops: [], platforms: [], roads: [], ...more });
 const pts = (p: RailPath): [number, number, number][] => Array.from({ length: p.points.length / 3 }, (_, i) => [p.points[3 * i]! / 100, p.points[3 * i + 1]! / 100, p.points[3 * i + 2]! / 100]);
 const lengthOf = (p: RailPath): number => pts(p).reduce((s, q, i, a) => (i ? s + Math.hypot(q[0] - a[i - 1]![0], q[2] - a[i - 1]![2]) : 0), 0);
 const heightAt = (f: RailsFile, k: number, x: number): number => {
@@ -81,6 +81,18 @@ describe('rail paths', () => {
     const platforms = [[[[E + 900, N + 495], [E + 1100, N + 495], [E + 1100, N + 498.3], [E + 900, N + 498.3], [E + 900, N + 495]] as [number, number][]]];
     const { file } = buildRails(source(lines, { stops: [{ name: 'Musterwil', number: 1, e: E + 1010, n: N + 501 }, { name: 'Nowhere', e: E + 1000, n: N + 2000 }], platforms }), area, origin)!;
     assert.deepEqual(file.stations, [{ name: 'Musterwil', number: 1, stops: [{ path: 0, at: 1010, platform: [900, 1100] }, { path: 1, at: 1010 }] }]);
+  });
+
+  it('leaves the ballast out where a road crosses on the level, not over or under it', () => {
+    const road = (e: number, h: number, more: Partial<RailSource['roads'][number]> = {}): RailSource['roads'][number] => ({ points: [E + e, N + 400, h, E + e, N + 600, h], width: 6, carried: false, ...more });
+    const slanted = { points: [E + 2900, N + 400, 5, E + 3100, N + 600, 5], width: 6, carried: false };
+    const lines = [line([[0, 500, 5], [2000, 500, 5]]), line([[2000, 500, 5], [2200, 500, 5]], { on: 'bridge' }), line([[2200, 500, 5], [4000, 500, 5]])];
+    const { file } = buildRails(source(lines, { roads: [road(500, 5.3), road(505, 5.3), road(1000, 11), road(1500, 5, { carried: true }), road(1600, 5, { tunnel: true }), road(2100, 5), slanted] }), area, origin)!;
+    const streets = file.paths[0]!.spans.filter((s) => s[2] === 'street');
+    // (the direction of the path is free)
+    const at = streets.map(([a, b]) => [Math.round(pts(file.paths[0]!)[0]![0] ? 4000 - b : a), Math.round((b - a) * 10) / 10]).sort((p, q) => p[0]! - q[0]!);
+    assert.deepEqual(at, [[497, 11.8], [2993, 13]]);
+    assert.deepEqual(file.paths[0]!.spans.map((s) => s[0]), file.paths[0]!.spans.map((s) => s[0]).sort((a, b) => a - b));
   });
 
   it('gives no file without a railway', () => assert.equal(buildRails(source([]), area, origin), undefined));
