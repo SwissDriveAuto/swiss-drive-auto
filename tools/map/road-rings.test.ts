@@ -118,6 +118,33 @@ describe('roundabouts', () => {
     assert.ok(sharpest(lines.get('{a}')!) < 45 && sharpest(lines.get('{b}')!) < 45);
   });
 
+  it('keep a street whose two ends are junctions on the outer half of their road, or one of them', () => {
+    const shorts = [road('{s1}', [[10, 0], [15, 0]]), road('{s2}', [[0, 10], [0, 15]])];
+    const street = road('{street}', [[15, 0], [100, 20], [100, 100], [20, 100], [0, 15]]);
+    const lines = linesOf(write([...ring([0, 90, 180, 270]), ...shorts, road('{a1}', [[15, 0], [150, 0]]), road('{a2}', [[0, 15], [0, 150]]), street]));
+    assert.ok(!lines.has('{s1}') && !lines.has('{s2}'));
+    const kept = lines.get('{street}')!;
+    assert.ok(near(kept[0]!, lines.get('{ring0}')![0]!) && near(kept.at(-1)!, lines.get('{ring1}')![0]!));
+    assert.ok(kept.some((p) => near(p, [100, 100])));
+    const loop = linesOf(write([...ring([0, 180]), shorts[0]!, road('{loop}', [[15, 0], [60, 20], [60, 60], [20, 60], [15, 0]])]));
+    const round = loop.get('{loop}')!;
+    assert.ok(near(round[0]!, loop.get('{ring0}')![0]!) && near(round.at(-1)!, round[0]!) && round.some((p) => near(p, [60, 60])));
+  });
+
+  it('move only the piece at the ring of a line that is cut into rows with one id', () => {
+    // as in a package joined at the border
+    const file = write([...ring([0, 180]), road('{arm}', [[10, 0], [60, 0]]), road('{arm}', [[60, 0], [110, 30], [150, 30]])]);
+    const pieces = roadRowsInRect(file, ['uuid'], area).filter((r) => r.uuid === '{arm}').map((r) => [...parseGpkgLines(r.geom as Uint8Array)[0]!]);
+    const height3 = (e: number, n: number): number[] => [E + e, N + n, height(e, n)];
+    assert.equal(pieces.length, 2);
+    assert.deepEqual(pieces[1], [...height3(60, 0), ...height3(110, 30), ...height3(150, 30)]);
+    assert.ok(near([pieces[0]![0]! - E, pieces[0]![1]! - N], [13.5, 0], 0.05));
+    assert.deepEqual(pieces[0]!.slice(-3), height3(60, 0));
+    // also where a rectangle holds one piece, and the other one moves into it
+    const beside: Rect = { minE: E + 13, minN: N - 1, maxE: E + 14, maxN: N + 1 };
+    assert.equal(roadRowsInRect(file, ['uuid'], beside).filter((r) => r.uuid === '{arm}').length, 1);
+  });
+
   it('keep a road between two of them, and lengthen a path on the island', () => {
     const two = linesOf(write([...ring([0, 180], 'a'), ...ring([0, 180], 'b', [25, 0]), road('{between}', [[10, 0], [15, 0]]), road('{path}', [[-10, 0], [10, 0]], { objektart: '2m Weg' })]));
     const [from, to] = [two.get('{between}')![0]!, two.get('{between}')!.at(-1)!];

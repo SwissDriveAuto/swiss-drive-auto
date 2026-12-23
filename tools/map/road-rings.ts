@@ -28,6 +28,7 @@ type P3 = [number, number, number];
 
 /** What the move needs of a line. */
 export interface RingLine {
+  /** One id per line: a line that is cut into pieces has one for each. */
   id: string;
   points: Polyline3;
   /** The drawn width, m. */
@@ -56,7 +57,7 @@ const NODE_GRID = 0.05;
 const CORNER = 0.4;
 
 export const nodeKey = (e: number, n: number): string => `${Math.round(e / NODE_GRID)},${Math.round(n / NODE_GRID)}`;
-const endKeys = (p: Polyline3): [string, string] => [nodeKey(p[0]!, p[1]!), nodeKey(p[p.length - 3]!, p[p.length - 2]!)];
+export const endKeys = (p: Polyline3): [string, string] => [nodeKey(p[0]!, p[1]!), nodeKey(p[p.length - 3]!, p[p.length - 2]!)];
 const reversed = (p: Polyline3): Polyline3 => Array.from({ length: p.length }, (_, i) => p[p.length - 3 - 3 * Math.floor(i / 3) + (i % 3)]!);
 const pointsOf = (p: Polyline3): P3[] => {
   const out: P3[] = [];
@@ -222,6 +223,13 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   const nodes = firsts.map((i) => ({ key: nodeKey(vertices[i]![0], vertices[i]![1]), s: s0 + ((at0(i) - s0 + loop.length) % loop.length) }));
   if (nodes.some((x, i) => i > 0 && x.s < nodes[i - 1]!.s)) return out;
 
+  /** Whether all of a line lies within the ring road: from the island to its outer edge. */
+  const withinRoad = (pts: readonly P3[]): boolean =>
+    pts.every((p, i) => {
+      const n = i ? Math.ceil(far(pts[i - 1]!, p)) : 1;
+      return Array.from({ length: n }, (_, k) => (i ? between(pts[i - 1]!, p, (k + 1) / n) : p)).every(([e, m]) => footOf(road, [e, m]).d <= width / 2 || (pointInPolygon([e, m], road) && !pointInPolygon([e, m], island)));
+    });
+
   // ---- the lines that end at the ring, and those behind the ones that are within the ring road
   const own = new Set(ring.map((p) => p.line.id));
   const atNode = new Map<string, { line: RingLine; end: 0 | 1 }[]>();
@@ -262,25 +270,22 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
         cut += l;
       }
       const other = endKeys(line.points)[end ? 0 : 1];
-      // (behind a node on the outer half of the ring road, a line is outside the moved ring from its start)
-      if (!exit && outerNodes.has(key) && !group.has(other)) exit = { cut: Math.min(NODE_GAP, cut / 2), s: footOf(road, [pts[0]![0], pts[0]![1]]).s };
-      if (exit) {
-        found.push({ line, end, exit });
-        // a node on the outer half is within the ring road too: what meets there meets the ring
-        const last = pts[pts.length - 1]!;
-        if (foreign.has(other) || (group.has(other) && !outerNodes.has(other)) || lengthOf(pts) - exit.cut > width || footOf(road, [last[0], last[1]]).d > width / 2) continue;
+      if (!foreign.has(other) && withinRoad(pts)) {
+        // what meets at its other end meets the ring
+        if (exit) found.push({ line, end, exit });
         gone.add(line.id);
-        outerNodes.add(other);
-        if (!group.has(other)) group.set(other, group.get(key)!);
+        if (!group.has(other)) {
+          group.set(other, group.get(key)!);
+          const last = pts[pts.length - 1]!;
+          if (!pointInPolygon([last[0], last[1]], road)) outerNodes.add(other);
+        }
         continue;
       }
-      if (foreign.has(other)) {
-        // a short road to the ring beside this one
-        found.push({ line, end, exit: { cut: 0, s: nodes[group.get(key)!]!.s } });
-        continue;
-      }
-      gone.add(line.id);
-      if (!group.has(other)) group.set(other, group.get(key)!);
+      // behind a node on the outer half of the ring road, a line is outside the moved ring from its start
+      if (!exit && outerNodes.has(key)) exit = { cut: Math.min(NODE_GAP, cut / 2), s: footOf(road, [pts[0]![0], pts[0]![1]]).s };
+      // a short road to the ring beside this one
+      if (!exit && foreign.has(other)) exit = { cut: 0, s: nodes[group.get(key)!]!.s };
+      found.push({ line, end, ...(exit ? { exit } : {}) });
     }
   }
 
