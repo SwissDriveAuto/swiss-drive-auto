@@ -626,7 +626,7 @@ kbd {
 }
 .option-value {
   display: inline-block;
-  width: 5ch;
+  min-width: 9ch;
   margin-left: 6px;
   font: 13px ui-monospace, monospace;
 }
