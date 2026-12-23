@@ -17,6 +17,8 @@ export const LANES_VERSION = 1;
 export const LANE_WIDTH = 3.5;
 /** No narrower lane is painted, m. */
 export const NARROWEST_LANE = 2.5;
+/** A motorway paints its lanes this wide, beside this much for its left edge, m (vtPaint, viewer/src/road-material.ts). */
+const MOTORWAY_PAINT = { lane: 3.75, edge: 0.6 } as const;
 /** No more lanes are painted: the style code has three bits for each direction. */
 const MOST_LANES = 7;
 /** The lanes that the width of a class is made for; what is left of it are its shoulders. Streets have none. */
@@ -40,10 +42,10 @@ export function laneWidth(kind: string, classWidth: number, a: OsmAttributes, ca
   return Math.abs(fits - classWidth) < 0.05 ? undefined : { width: fits, source: 'lanes' };
 }
 
-/** The lanes that fit into a width, or undefined where their number or their directions are not known (an odd lane of a two-way road is left out). */
-export function lanesThatFit(a: OsmAttributes, width: number): Lanes | undefined {
+/** The lanes that fit into a width, or undefined where their number or their directions are not known (an odd lane of a two-way road is left out). `usual`: the markings of its class. */
+export function lanesThatFit(a: OsmAttributes, width: number, usual?: MarkingStyle): Lanes | undefined {
   if (!a.lanes) return undefined;
-  const room = Math.max(1, Math.min(MOST_LANES, Math.floor(width / NARROWEST_LANE + 1e-6)));
+  const room = Math.max(1, Math.min(MOST_LANES, Math.floor((usual === 'motorway' ? (width - MOTORWAY_PAINT.edge) / MOTORWAY_PAINT.lane : width / NARROWEST_LANE) + 1e-6)));
   if (a.oneWay) {
     const n = Math.min(a.lanes, room);
     return a.oneWay > 0 ? [n, 0] : [0, n];

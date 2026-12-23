@@ -231,7 +231,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
     if (wide) Object.assign(line, { width: wide.width, classWidth: width, widthSource: wide.source });
     // the inner edge stays where it is
     if (carriageway) line.axisOffset = line.width / 2 - 0.5;
-    const lanes = lanesThatFit(mapped, line.width);
+    const lanes = lanesThatFit(mapped, line.width, line.markings);
     if (lanes) line.lanes = lanes;
     line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
   }

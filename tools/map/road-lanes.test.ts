@@ -67,6 +67,15 @@ describe('the lanes painted', () => {
     assert.deepEqual(lanesThatFit(mapped({ lanes: 2 }), 4.2), [1, 0]);
   });
 
+  it('a motorway paints 3.75 m lanes: no lane lies beside the road where there is no room to widen it', () => {
+    for (const lanes of [1, 2, 3, 4, 5]) for (const room of [null, 11, 13.6]) {
+      const l = classed(MOTORWAY, one(lanes, { room }));
+      const painted = l.lanes![0] + l.lanes![1];
+      assert.ok(painted * 3.75 + 0.6 <= l.width, `${lanes} lanes, room ${room}: ${painted} painted on ${l.width} m`);
+      if (!room) assert.equal(painted, lanes);
+    }
+  });
+
   it('the markings follow them', () => {
     const of = (a: Partial<RoadAttributes>, o: Partial<OsmAttributes>): string => classed(a, o).markings;
     assert.equal(of({}, { lanes: 2 }), 'centre-dashed-edges');
