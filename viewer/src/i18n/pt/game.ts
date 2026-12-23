@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Taxa de fotogramas',
   'game.stats.close.title': 'Ocultar a caixa da taxa de fotogramas (fica oculta; volta a ativá-la nas definições)',
   'game.stats.close.label': 'Ocultar a caixa da taxa de fotogramas',
   'game.dataWait.retry': 'Tentar de novo',

@@ -245,7 +245,7 @@ const remove = ctx.slot('menu.pages', { id: 'profile', title: 'Profile', content
 link.addEventListener('click', () => ctx.openMenuPage?.('profile'));
 ```
 
-- A page opens in the settings page's panel: `title` and a × in the title row, `content` below. Escape, the × or a click beside the panel closes it. The host brings `content` in the player's language (`ctx.locale`); buttons, selects and links in it look like those of the settings.
+- A page opens in the settings page's panel: `title` and a × in the title row (its tooltip and accessible name say "Close {title}"), `content` below. Escape, the × or a click beside the panel closes it. The host brings `content` in the player's language (`ctx.locale`); buttons, selects and links in it look like those of the settings.
 - The panel has the focus when a page opens. A page that wants it in a field sets it in `onShow`, which runs after that.
 - The vehicle and the walker get no input while the menu or a page is open; the game itself goes on.
 - Keyboard: Enter, Space or the down arrow on the button opens the menu; the arrows, Home and End move, Enter chooses, Escape closes, and the focus goes back to the button. After a click or on the gamepad nothing keeps the focus, so that Space stays the handbrake. The comma key still opens the settings directly, also from the menu and from a page (in a text field it types a comma).

@@ -14,7 +14,7 @@ export const gameMarkup = (): string => `
   <div id="app"></div>
   <div id="hud-tl">
     <div id="stats-box" class="panel">
-      <button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button>
+      <div class="panel-title"><strong>${t('game.stats.title')}</strong><button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button></div>
       <pre id="stats"></pre>
     </div>
     <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>

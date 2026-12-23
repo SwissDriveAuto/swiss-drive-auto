@@ -37,17 +37,11 @@ body {
 }
 #stats {
   margin: 0;
-  padding-right: 18px;
   font: 13px/1.35 ui-monospace, monospace;
-}
-#stats-box {
-  position: relative;
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
-  position: absolute;
-  top: 2px;
-  right: 2px;
+  flex: none;
   width: 22px;
   height: 22px;
   padding: 0;

@@ -7,6 +7,7 @@ export const map = {
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
   'map.button.teleport.choose': 'Choose a point first: click the map or search',
   'map.button.centre.title': 'Centre on your position (C; pad Y)',
+  'map.title': 'Map',
   'map.button.close.title': 'Close the map (M or Esc; pad B)',
   'map.button.edit': 'Edit map',
   'map.button.edit.title': 'Tools that change the map',

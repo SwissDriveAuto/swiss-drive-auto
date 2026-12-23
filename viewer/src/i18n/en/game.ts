@@ -1,6 +1,7 @@
 /** English texts of the `game` namespace (see viewer/src/i18n/README.md). */
 export const game = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Frame rate',
   'game.stats.close.title': 'Hide the frame-rate box (it stays hidden; turn it back on in the settings)',
   'game.stats.close.label': 'Hide the frame-rate box',
   'game.dataWait.retry': 'Retry',

@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Images par seconde',
   'game.stats.close.title': 'Masquer le cadre des images par seconde (il reste masqué ; réactive-le dans les réglages)',
   'game.stats.close.label': 'Masquer le cadre des images par seconde',
   'game.dataWait.retry': 'Réessayer',
