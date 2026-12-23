@@ -283,7 +283,7 @@ function openWith(...nodes: FakeNode[]) {
   g.slots.add('menu.pages', a);
   g.settings.openPage(a);
   const [first, last] = g.panel.all().filter((n) => n.tag === 'span' && n.tabIndex === 0 && !n.className && !n.textContent) as [FakeNode, FakeNode];
-  const close = g.panel.all().find((n) => n.className === 'panel-close')!;
+  const close = g.panel.all().find((n) => n.className.includes('panel-close'))!;
   const box = g.panel.children[0]!;
   return { ...g, a, first, last, close, box };
 }

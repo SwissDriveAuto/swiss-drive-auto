@@ -261,7 +261,7 @@ export class SettingsPage {
     this.title = el('h2', {}, t('settings.title'));
     // one × for the settings and a host's menu pages: `frame` says what it closes
     this.closeX = closeButton('', () => this.close());
-    this.closeX.classList.add('settings-close');
+    this.closeX.className += ' settings-close';
     this.menuHint = el('span', { hidden: true }, t('settings.foot.menu'));
     this.bottom = el(
       'div',
