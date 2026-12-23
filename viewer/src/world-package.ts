@@ -934,6 +934,13 @@ export class WorldStreamer implements Scenery {
     return covered(x - margin, z - margin) && covered(x + margin, z - margin) && covered(x - margin, z + margin) && covered(x + margin, z + margin);
   }
 
+  /** The squares of the world as they are now, also those whose ground is still loading; the answer stays the same when the world grows. */
+  coverage(): (x: number, z: number) => boolean {
+    const boxes = this.tree.roots.filter((r) => r.level === 0).map((r) => r.box);
+    const e = { ...this.extent };
+    return (x, z) => x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ && boxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
+  }
+
   /** The point lies on the root tile of a joined block whose terrain is still loading. */
   loadingAt(x: number, z: number): boolean {
     return this.tree.roots.some((r) => this.pendingRoots.has(r.id) && x >= r.box.minX && x <= r.box.maxX && z >= r.box.minZ && z <= r.box.maxZ);
