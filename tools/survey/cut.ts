@@ -22,7 +22,7 @@ import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, replaceEntries, type ManifestEntry, type SurveyCut } from '../swisstopo-download/manifest.ts';
 import { STAC_ROOT } from '../swisstopo-download/stac.ts';
 import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, type Coverage, type RoadWidth } from './format.ts';
-import { openExtract, ROAD_CLASSES, SURVEY_GEOMETRY, SURVEY_TABLES, surveyEntries, VALID, WALL_CLASS, type SurveyEntry } from './source.ts';
+import { openExtract, ROAD_CLASSES, surveyEntries, surveyRows, VALID, WALL_CLASS, type SURVEY_TABLES, type SurveyEntry } from './source.ts';
 import { RoadMask, RoadMeasure, WIDTH_COLUMNS } from './widths.ts';
 
 export const cutItem = (block: string): string => `av-cut_${block}`;
@@ -119,7 +119,7 @@ export function readCut(rect: Rect, extracts: readonly { canton: string; gpkg: s
   const cantons: string[] = [];
   for (const { canton, gpkg } of extracts) {
     let used = false;
-    const read = (table: keyof typeof SURVEY_TABLES) => featuresInRect(gpkg, table, SURVEY_TABLES[table], rect, SURVEY_GEOMETRY) as { Art: string; Gueltigkeit?: string; geom: Uint8Array }[];
+    const read = (table: keyof typeof SURVEY_TABLES) => surveyRows(gpkg, table, rect);
     const addAreas = (table: FeatureTable, polygons: MultiPolygon, ...before: string[]) => {
       for (const p of polygons) if (polygonIntersectsRect([p], rect)) features[table].push({ values: [...before, canton], ...geometryBlob({ values: {}, polygons: [p] }, LV95_SRS)! });
     };
@@ -190,13 +190,13 @@ function measureOnce(rect: Rect, gpkg: string, extractsIn: (tile: Rect) => reado
     for (const x of extractsIn(tile)) {
       if (!cantons.includes(x.canton)) cantons.push(x.canton);
       const i = cantons.indexOf(x.canton);
-      for (const r of featuresInRect(x.gpkg, 'lcsf', ['rowid', ...SURVEY_TABLES.lcsf], tile, SURVEY_GEOMETRY)) {
-        const kind = Object.hasOwn(ROAD_CLASSES, r.Art as string) ? ROAD_CLASSES[r.Art as keyof typeof ROAD_CLASSES] : undefined;
+      for (const r of surveyRows(x.gpkg, 'lcsf', tile)) {
+        const kind = Object.hasOwn(ROAD_CLASSES, r.Art) ? ROAD_CLASSES[r.Art as keyof typeof ROAD_CLASSES] : undefined;
         const id = `${i}:${r.rowid}`;
         // (an area may reach over several squares)
         if (!kind || areas.has(id)) continue;
         areas.add(id);
-        for (const p of parseGpkg(r.geom as Uint8Array).polygons) mask.add(p, kind, i);
+        for (const p of parseGpkg(r.geom).polygons) mask.add(p, kind, i);
       }
     }
   };

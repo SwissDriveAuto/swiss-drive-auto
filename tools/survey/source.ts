@@ -6,6 +6,8 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import type { Rect } from '../lib/geometry.ts';
+import { featuresInRect } from '../map/geopackage.ts';
 import { extractEntry } from '../map/zip.ts';
 import type { ManifestEntry, SurveyExtract } from '../swisstopo-download/manifest.ts';
 import { SURVEY_COLLECTION } from '../lib/source-terms.ts';
@@ -19,6 +21,38 @@ export const WALL_CLASS = 'Mauer';
 export const ROAD_CLASSES = { Strasse_Weg: 'road', Verkehrsinsel: 'island' } as const;
 /** `Gueltigkeit` of an object that stands (`projektiert`: planned). */
 export const VALID = 'gueltig';
+
+/** The platform gives some files with French names: these are the ones that the cut reads. */
+const FRENCH_COLUMNS = { Art: 'Genre', Gueltigkeit: 'Validite' } as const;
+const FRENCH_VALUES: Readonly<Record<string, string>> = { route_chemin: 'Strasse_Weg', trottoir: 'Trottoir', ilot: 'Verkehrsinsel', autre_revetement_dur: 'uebrige_befestigte', vigne: 'Reben', mur: WALL_CLASS, valable: VALID };
+
+/** A shape of a canton file, with the German names whatever the language of the file. */
+export interface SurveyRow {
+  rowid: number;
+  Art: string;
+  Gueltigkeit?: string;
+  geom: Uint8Array;
+}
+
+/** Whether a canton file has French names. */
+function isFrench(db: DatabaseSync): boolean {
+  return !!db.prepare(`SELECT 1 FROM pragma_table_info('lcsf') WHERE name = ?`).get(FRENCH_COLUMNS.Art);
+}
+
+/** The shapes of a table whose boxes meet a rectangle. */
+export function surveyRows(gpkg: string, table: keyof typeof SURVEY_TABLES, rect: Rect): SurveyRow[] {
+  const db = new DatabaseSync(gpkg, { readOnly: true });
+  let french: boolean;
+  try {
+    french = isFrench(db);
+  } finally {
+    db.close();
+  }
+  const columns = SURVEY_TABLES[table];
+  const rows = featuresInRect(gpkg, table, ['rowid', ...columns.map((c) => (french ? FRENCH_COLUMNS[c] : c))], rect, SURVEY_GEOMETRY);
+  if (french) for (const r of rows) for (const c of columns) r[c] = FRENCH_VALUES[r[FRENCH_COLUMNS[c]] as string] ?? r[FRENCH_COLUMNS[c]];
+  return rows as unknown as SurveyRow[];
+}
 
 /** A canton's file in the manifest. */
 export type SurveyEntry = ManifestEntry & { survey: SurveyExtract };
@@ -42,14 +76,18 @@ export function checkExtract(gpkg: string): void {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   const problems: string[] = [];
   try {
+    const french = isFrench(db);
     for (const [table, columns] of Object.entries(SURVEY_TABLES)) {
       const have = new Set((db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((c) => c.name));
-      const missing = [SURVEY_GEOMETRY, ...columns].filter((c) => !have.has(c));
+      const missing = [SURVEY_GEOMETRY, ...columns.map((c) => (french ? FRENCH_COLUMNS[c] : c))].filter((c) => !have.has(c));
       if (!have.size) problems.push(`no table ${table}`);
       else if (missing.length) problems.push(`${table} has no column ${missing.join(', ')}`);
       if (!db.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(`rtree_${table}_${SURVEY_GEOMETRY}`)) problems.push(`${table} has no R-tree index`);
     }
-    if (!problems.length && !db.prepare(`SELECT 1 FROM lcsf WHERE Art = 'Strasse_Weg' LIMIT 1`).get()) problems.push('lcsf has no roads (class Strasse_Weg)');
+    if (!problems.length) {
+      const [column, road] = french ? [FRENCH_COLUMNS.Art, 'route_chemin'] : ['Art', 'Strasse_Weg'];
+      if (!db.prepare(`SELECT 1 FROM lcsf WHERE ${column} = ? LIMIT 1`).get(road)) problems.push(`lcsf has no roads (class ${road})`);
+    }
   } finally {
     db.close();
   }
