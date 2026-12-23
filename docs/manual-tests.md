@@ -1,0 +1,365 @@
+# Manual tests
+
+This guide leads you through every feature of the game that needs a person: your eyes, your ears, your hands or your judgement. Tests that a script can do are not here.
+
+- Each test has a number that never changes, for example D3. A letter is a group. The number of a deleted test is not used again.
+- Do the groups in any order. You do not have to do all of them. A pull request names the numbers to test.
+- Do the steps on the left. Compare the game with the text on the right. When they differ, the test fails.
+
+## Start
+
+1. Install the game and build a map: [README](../README.md#run-it-locally), steps 1 to 4. The best map has a town, a lake, a forest, a motorway junction and a road tunnel. Group H needs no map.
+2. Start the game with an empty user folder and on a port of its own, so your races and settings stay safe. Use a folder name that does not exist yet:
+
+   ```sh
+   USER_DIR=data/user-test-guide MAP_DIR=data/<your map> npm run viewer:dev -- --port 5180
+   ```
+
+   For a folder of map blocks, add the block to start in: `MAP_DIR=data/ch MAP_START=<block>`. To test with your own races, copy your user folder first: [AGENTS.md](../AGENTS.md#test-in-the-viewer).
+3. Open `https://localhost:5180/`. The browser warns about the certificate. Accept it: this is your own computer.
+
+You need only a few keys: **H** shows all keys, **M** opens the map, the **comma** key opens the settings, **V** gets into the car and out, **F** flies and lands. To go to a place, press M, click the place and press T.
+
+A test starts with the default settings if it says nothing else. After a test, set back what you changed.
+
+## Report
+
+- Write the results into an issue, not into this guide. For a failed test, write the number, what you saw, and add a picture.
+- Name the map, the browser and the graphics quality.
+- Issues are public. Do not show your home, and do not write where it is.
+
+## Groups
+
+| Group | Topic | Time | You need |
+|---|---|---|---|
+| [W](#w-walk-and-fly) | Walk and fly | 10 min | A map |
+| [D](#d-drive-the-car) | Drive the car | 15 min | A map |
+| [B](#b-motorbike) | Motorbike | 10 min | A map |
+| [M](#m-map-and-routes) | Map and routes | 15 min | A map of a place that you know |
+| [R](#r-races) | Races | 15 min | A race (make one with group E) |
+| [E](#e-race-editor) | Race editor | 15 min | A map |
+| [S](#s-road-styles) | Road styles | 10 min | A map |
+| [L](#l-landscape-and-buildings) | Landscape and buildings | 15 min | A map |
+| [N](#n-snow-and-night) | Snow and night | 15 min | A map with a tunnel |
+| [A](#a-sound) | Sound | 10 min | Headphones or loudspeakers |
+| [J](#j-roads-and-junctions) | Roads and junctions | 15 min | A map with a motorway and a tunnel |
+| [K](#k-streets-with-survey-data) | Streets with survey data | 10 min | A map built with `--survey` |
+| [O](#o-streets-with-openstreetmap-data) | Streets with OpenStreetMap data | 15 min | A map built with `--osm` |
+| [T](#t-trains) | Trains | 15 min | A map with the layer `rails` |
+| [X](#x-across-the-swiss-border) | Across the Swiss border | 10 min | A map with a border strip |
+| [I](#i-screens-and-languages) | Screens and languages | 15 min | A phone; a second language |
+| [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
+| [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
+| [P](#p-two-players) | Two players | 10 min | A second person, a race |
+| [H](#h-house) | House | 10 min | No map; for H6 to H8 your own house |
+| [U](#u-installation-and-map-build) | Installation and map build | 15 min and waiting | A second computer or a new folder |
+
+## W: Walk and fly
+
+| No. | Do | You must see |
+|---|---|---|
+| W1 | Load the page again. Watch the start. | The start screen looks clean and the bar moves. The first picture has no holes. |
+| W2 | Fly over the town with W. Hold a mouse button and look around. Hold Shift. | The view moves softly. It does not jump or shake. |
+| W3 | Fly up with Space until you see far. Look at the horizon. | Far hills fade into a light haze. The map has no hard edge. |
+| W4 | Press = some times. Fly fast and low over houses and forest. | Houses and trees are there before you arrive. They do not pop up in front of you. |
+| W5 | Land in a street with F. Stand beside a door, a car and a tree. | Their size is right for a person. |
+| W6 | Walk, run with Shift, jump with Space, crouch with C. | Each movement feels natural, also on a slope. |
+| W7 | Press L. Look around with the mouse for one minute. | It is comfortable. The speed of the view is right. |
+| W8 | Fly in a circle. Look at the compass and at the minimap. | Both are easy to read and turn the right way. |
+
+## D: Drive the car
+
+| No. | Do | You must see |
+|---|---|---|
+| D1 | Drive at about 80 km/h on a road with bends. | The car goes where you steer. It is easy to keep on the road. |
+| D2 | Drive at 120 km/h. Brake hard. | The car slows down in a believable way. |
+| D3 | Drive at 60 km/h. Steer and hold Space. | The back of the car slides. You can catch it. |
+| D4 | Drive on a motorway at 300 km/h. | You can still read the road. The world is there before you arrive. |
+| D5 | Drive over hills and a sharp crest. | The car tilts with the road. The wheels touch the road. It lands softly after the crest. |
+| D6 | Leave the road onto grass, a gravel road and a path. | You feel the difference: less grip, less speed. |
+| D7 | Drive into a wall, first slowly, then fast. | The car stops or slides along. The camera does not go into the wall. |
+| D8 | Press X. Drive some bends. Press X again. | Both views are good to drive with. |
+| D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
+| D10 | Look at the car from all sides, in the sun and in the shade. | The car looks good. Its paint mirrors the sky. |
+| D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
+
+## B: Motorbike
+
+| No. | Do | You must see |
+|---|---|---|
+| B1 | Press F3, then V. Ride a road with bends. | The bike and the rider lean into the bend. It feels lighter than the car. |
+| B2 | Ride at more than 70 km/h. Hold W and Q. | The front wheel rises. You can hold the wheelie and end it softly. |
+| B3 | Ride at 60 km/h. Hold S and E. | The back wheel rises a little, then comes down. |
+| B4 | Jump over a ramp of a race. Do not lean. | The flight looks right. The bike lands on both wheels. |
+| B5 | Ride fast into a wall. | The crash looks believable. After about 2 seconds the bike stands again. |
+| B6 | Settings, "Driving and sound", "Motorbike": choose the other bike. Look at it from all sides. | Both bikes and riders look good. Hands, feet and seat fit. |
+| B7 | Press X and ride. | The view over the bars is good to ride with. |
+
+## M: Map and routes
+
+| No. | Do | You must see |
+|---|---|---|
+| M1 | Press M. Zoom from the whole country to one street. | At each step you can read the map. Names do not cover each other. |
+| M2 | Drag the map and zoom with the wheel, quickly. | The map follows your hand. It has no empty squares for long. |
+| M3 | Search for a street, a station and a village that you know. Type only a part of the name. | The place that you mean is near the top. The point is at the right place. |
+| M4 | Make a route by car between two places that you know. | It is a way that a driver would take. The time is believable. |
+| M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
+| M6 | On the route, look at the line on the road. | It lies on the road. It does not float or hide in the ground. |
+| M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
+| M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
+| M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
+
+## R: Races
+
+| No. | Do | You must see |
+|---|---|---|
+| R1 | Drive to the start of a race. | The arch, the light and the sign on the road look good. You see at once how to start. |
+| R2 | Press Enter. Drive the race as fast as you can. | You always know where the next checkpoint is. The arrow helps when it is behind you. |
+| R3 | Finish the race. | Time and result are easy to read. It feels like a finish. |
+| R4 | Compare your time with the estimated time in the races list. | The estimate is believable for a good driver. |
+| R5 | Drive the race again. Watch the ghost car. | It drives as you did, smoothly. It does not block your view. |
+| R6 | Drive a race with a ramp and one with a flat boost pad (steepness 0). | The jump and the push feel good. The landing is fair. |
+| R7 | Drive a race with a checkpoint on a bridge and one in a tunnel or below a bridge. | Each arch stands on your road, not above or below it. |
+| R8 | Settings, "Driving and sound": switch on "Realistic races". Race through a town. | Parked cars and lamps stand in the way, but there is always room to pass. |
+| R9 | Drive the same race with the motorbike. | It is fun and fair. The ghost is a motorbike too. |
+| R10 | Open "All times" of a race that you drove some times. | You understand the table without help. |
+
+## E: Race editor
+
+| No. | Do | You must see |
+|---|---|---|
+| E1 | Press M, then Races, then New. Make a race with five checkpoints without reading a help. | You can do it in about three minutes. Each point goes onto the road that you mean. |
+| E2 | Drag a checkpoint. Turn it with the round handle. | It is easy with a mouse. The direction is clear. |
+| E3 | Look at the map while you edit. | The panel does not hide what you need. Numbers and arrows show the order. |
+| E4 | Press "Edit in 3D". Drive the course and press Insert at some places. | The new checkpoints stand where you were and face the right way. |
+| E5 | Add a ramp in 3D. Change its length, steepness and boost. | The ramp changes at once. The numbers fit what you see. |
+| E6 | Select a checkpoint. Press "Test from here". | You start a little before it, on the road, in the right direction. |
+| E7 | In 3D, click a tree near the road. Press Delete two times. | The tree that you clicked gets the red outline, and only this tree goes. |
+
+## S: Road styles
+
+| No. | Do | You must see |
+|---|---|---|
+| S1 | Press M, "Edit map", "Road styles". Click two points on a road. | The marked line follows the road that you mean. |
+| S2 | Try each surface, from asphalt to slabs. Close the map each time and look at the road. | Each surface looks real from near and from far. It does not flicker. |
+| S3 | Try each layout. Drive over the road. | The lines have the right place and width, also in bends. |
+| S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
+
+## L: Landscape and buildings
+
+Use the quality "High", if the test says nothing else.
+
+| No. | Do | You must see |
+|---|---|---|
+| L1 | Look at a meadow, a field, rock and a forest floor, from your feet and from 300 m. | They look natural. You see no pattern of equal squares. |
+| L2 | Stand in a forest. Look at the trees from near. | Leaves and trunks look natural and move a little in the wind. |
+| L3 | Drive a road through a forest at 100 km/h. | Trees do not pop up or change their shape in front of you. |
+| L4 | Stand at a lake and at a river. | The water moves softly and mirrors the sky. The shore looks right. |
+| L5 | Walk through a town. Look at the fronts of the houses. | Windows, doors and walls look believable. Nothing is cut in the middle. |
+| L6 | Fly over the town. Look at the roofs, near and far. | Colours and tiles look real. Far houses fit the near ones. |
+| L7 | Press B two times. Look at each look of the houses. | Each look is tidy and pleasant. |
+| L8 | Look at the shadows of houses and trees while you walk. | They are soft at the edge. They do not jump or shake. |
+| L9 | Look at the sky and at the shadows of the clouds for one minute. | The clouds move slowly. It looks like a fine day. |
+| L10 | Walk through a town. Look at parked cars, lamps, kerbs and crossings. | They stand at sensible places, not in the road or in a wall. |
+| L11 | Press O until you saw all four qualities. Drive a little with each. | Each step looks good for its speed. "Lowest" is still nice to play. |
+| L12 | Settings, "World and display": set the render resolution to 50 %. | The picture is softer, but you can still play with it. |
+| L13 | Set the season of the trees to winter. Look at trees from near, and at a far forest. | Trees without leaves look natural. The far forest has a fitting colour. |
+| L14 | With a map that has aerial images: press Y two times. | Roads and houses fit the picture on the ground. |
+| L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
+
+## N: Snow and night
+
+All switches are in the settings, "World and display".
+
+| No. | Do | You must see |
+|---|---|---|
+| N1 | Switch on "Xmas Edition". Fly over land, forest and town. | It looks like a winter day. Grass and rock show at some places. Walls and water have no snow. |
+| N2 | Drive into a town. Watch the roofs while they load. | Snow lies on the roofs from the start. Its edge looks natural. |
+| N3 | Fly towards a forest with snow. | Near and far trees have the same white. You see no line between them. |
+| N4 | Switch on "Snowing". Walk, then drive at full speed. | The snow falls softly. At speed you can still read the road. |
+| N5 | Drive through a tunnel while it snows. | No snow falls in the tunnel. |
+| N6 | Switch on "Night". Walk through a town and over open land. | It is dark, but you can find your way. |
+| N7 | Look at the sky at night. | Moon and stars look good. |
+| N8 | Drive at night on a country road, up to 300 km/h. | The headlights reach far enough. They follow the hills. |
+| N9 | Look at a town at night from far, then drive into it. | The windows look warm and different from house to house. No light jumps when you come near. |
+| N10 | Drive at night past street lamps, if your map has them. | They light the road and the car. The light does not go through the ground. |
+| N11 | Drive a race at night. | Checkpoints and ghost are easy to see. They do not blind you. |
+| N12 | Switch on "Night", "Snowing" and "Xmas Edition". Drive through a town. | The three fit together. You see the snow in the headlights. |
+
+## A: Sound
+
+| No. | Do | You must hear |
+|---|---|---|
+| A1 | Drive the car from 0 to top speed, then brake. | The engine follows the speed. The gear changes sound right. |
+| A2 | Hold one speed for one minute. | No click and no gap in the engine sound. |
+| A3 | Settings, "Driving and sound": try each car engine. | Each one sounds good and is about as loud as the others. |
+| A4 | Ride the motorbike. Do a jump. | It sounds like a motorbike. The engine and the landing fit what you see. |
+| A5 | Slide with the handbrake. Drive over gravel. Drive fast. | Tyres and wind fit what you do. They are not too loud. |
+| A6 | Drive. Open the map, then the settings. Get out of the car. | The sound does not go on in a disturbing way. |
+
+## J: Roads and junctions
+
+Choose places that you know. Compare with the real road or with an official map.
+
+| No. | Do | You must see |
+|---|---|---|
+| J1 | Drive all entries and exits of a motorway junction, at 80 and 120 km/h. | The ramps join the motorway without a step, a gap or a wall. |
+| J2 | Fly over the same junction. Count lanes and ramps. | They are as in reality. Note each difference. |
+| J3 | Drive where a motorway becomes a normal road. | The road bends softly. The two directions lie beside each other. |
+| J4 | Look at a roundabout from above. Then drive through it. | Its size and its island are right. The entries fit. |
+| J5 | Drive over a long bridge, on and off. Look at it from the side. | You feel no step. Sides and pillars reach the ground. |
+| J6 | Drive through a low underpass, and on the road above it. | You fit through. Above, the road is closed and flat. |
+| J7 | Drive into a road tunnel and out again, in both directions. | The entrance is open and free of plants. The change of light is pleasant. |
+| J8 | Drive through a tunnel with two directions and through a motorway tunnel. | The first has two lanes and a centre line. The second has its own tube for each direction. |
+| J9 | Drive a place where tunnels meet. | No wall stands in the way, and nothing pushes you aside. |
+| J10 | Drive a mountain road with sharp bends. | The road is smooth. The ground does not come through it. |
+| J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
+| J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
+
+A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
+
+## K: Streets with survey data
+
+You need a map block that was built with `--survey`: [Cadastral survey](../tools/blocks/README.md#cadastral-survey). For most tests, the same block without the option is a good comparison.
+
+| No. | Do | You must see |
+|---|---|---|
+| K1 | Drive streets that you know in a village. | Narrow and wide places are as in reality. The width changes softly. |
+| K2 | Look at a town from 50 m above. | Pavements, islands and squares have their real shape. |
+| K3 | Walk through the same town. | Pavements and yards join the road well. No car is parked on an island. |
+
+## O: Streets with OpenStreetMap data
+
+You need a map block that was built with `--osm`: [Street objects from OpenStreetMap](../tools/blocks/README.md#street-objects-from-openstreetmap). Use a town that you know.
+
+| No. | Do | You must see |
+|---|---|---|
+| O1 | Drive through the town. Look at the crossings. | They are where they really are. In Switzerland they are yellow. |
+| O2 | Look at street lamps by day. Then switch on "Night". | They stand beside the road and light it, as in reality. |
+| O3 | Stop at a junction with traffic lights for one minute. | The lights look at the drivers. They change slowly, and crossing roads are not green together. |
+| O4 | Look at bus stops, also on a slope. | Sign, shelter and bench stand well. The shelter reaches the ground and is open to the street. |
+| O5 | Look at benches and fountains in a park and on a square. | They look good and stand at sensible places. |
+| O6 | Drive streets with parked cars. | The cars stand in the parking areas, in the right direction. You have room to pass. |
+| O7 | Look at a paved square. | The paving has its real shape, with lawns and trees in it. |
+| O8 | Drive a motorway junction with exits of one and of two lanes. | Each exit has its real number of lanes. |
+| O9 | Drive where a road gets one lane more or less. | It gets wider or narrower evenly. The lines follow. |
+| O10 | Drive a main road with two lanes in one direction and one in the other. | The solid line lies between the two directions. |
+
+## T: Trains
+
+You need a map with a railway station and the layer `rails`. A map block that you build now has it. To add it to an older block, run `npm run blocks -- build --blocks <id> --layers rails --yes`, with `--map-dir` for a copy: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
+
+| No. | Do | You must see |
+|---|---|---|
+| T1 | Fly to a station. Walk along the tracks. | Rails, sleepers and stones look right. The tracks of a switch join well. |
+| T2 | Drive over a level crossing. | The rails lie in the road. You feel no step. |
+| T3 | Look at a railway bridge from the side. | The track lies on the bridge. It does not float. |
+| T4 | Walk around a waiting train. | The train looks good from near. It stands on the rails, at the platform. |
+| T5 | Stand at one end of the train. Press V. Ride to the next station. | The train starts and brakes softly. The cars follow the bends. |
+| T6 | While you ride, look around with the mouse. Ride through a tunnel. | The view is pleasant. In the tunnel you do not get lost. |
+| T7 | Press Space, press it again, then get off with V. | You understand each message. You stand at a sensible place. |
+| T8 | Ride to the end of the line. Go back with Space. | The way back is clear without help. |
+
+## X: Across the Swiss border
+
+You need a map with a strip of open data beyond the border: [Blocks across the Swiss border](../tools/osm-import/README.md#blocks-across-the-swiss-border-strip).
+
+| No. | Do | You must see |
+|---|---|---|
+| X1 | Fly along the border. | The ground has no step. Forest and fields go on. |
+| X2 | Drive over the border on a small road, a bridge and a motorway, both ways. | The road goes on without a step or a sharp bend. |
+| X3 | Drive through the customs buildings. | The way is free. The buildings do not look cut. |
+| X4 | Compare the houses of both sides from above. | They look like one region. |
+| X5 | Press M. Zoom from far to near at the border. Then look at the minimap. | The border is easy to see. You do not take it for a road or a route. |
+| X6 | Look at a crossing on each side. | It is yellow in Switzerland and white on the other side. |
+
+## I: Screens and languages
+
+| No. | Do | You must see |
+|---|---|---|
+| I1 | Settings, "World and display", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
+| I2 | In this language, use the map, the race editor and drive a race. | The same. Also the short messages are clear. |
+| I3 | Press H three times, on foot and in the car. | You find a key quickly. The boxes do not hide what you need. |
+| I4 | Read the messages at the top right while you play. | You have time to read them. They do not disturb you. |
+| I5 | Open each panel in a small window (1280 × 720). | Nothing is cut or lies over other texts. |
+| I6 | Open the game on a phone (use the `Network` address). Open the settings with the button. | You can read all and use it with a finger. |
+| I7 | With a keyboard that is not English: look at the keys in the help. | The names are the letters on your keyboard. |
+| I8 | Give the game to a person who does not know it. Say nothing. | After five minutes the person can drive and use the map. |
+
+## G: Gamepad
+
+| No. | Do | You must see or feel |
+|---|---|---|
+| G1 | Connect the pad. Press a button. Press Menu. | A message says that the pad is active. The layout on the screen fits your pad. |
+| G2 | Walk and look around with the sticks. Then release them. | The control is fine and even. The view does not drift. |
+| G3 | Drive with the triggers. Press them only a little. | You can control throttle and brake finely. |
+| G4 | Steer at low and at high speed. | It is precise and not nervous. |
+| G5 | Ride the motorbike. Lean with the right stick. | You can hold a wheelie. |
+| G6 | Drive into a wall. Drive through a checkpoint and a finish. | The pad shakes: strong, short, and a little longer. |
+| G7 | Hold the throttle. Pull out the pad or switch it off. | The car rolls to a stop. A message tells you. |
+| G8 | Use the map with the pad only: move, zoom, set a point, teleport. | You need no mouse. |
+| G9 | Hold Menu to open the settings. Change some settings with the pad only. | You always see where you are. |
+| G10 | Edit a race in 3D with the pad only. | You can add, choose, change and save checkpoints. |
+| G11 | Settings, "Gamepad": change the look speed, the steering and the dead zone. | You feel each change. |
+
+## V: VR headset
+
+Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, and write that down.
+
+| No. | Do | You must see or feel |
+|---|---|---|
+| V1 | Open the `Network` address on the headset. Press "Enter VR". | The world appears around you. |
+| V2 | Stand still. Look at the floor, a door and your height. | The sizes are right. The floor is at your feet. |
+| V3 | Walk with the left stick for two minutes. Turn with the right stick. | It is comfortable. The picture does not shake. |
+| V4 | Press A on the right controller. Walk for 30 seconds. Note the numbers. | The picture is smooth. The goal on a Quest 2 is 72 pictures per second. |
+| V5 | In a house: press X, then Y on the left controller. | The roof goes and comes back. You go to the next floor. |
+| V6 | Press B on the right controller. | You can read the panel. |
+| V7 | Switch on "Night", then "Snowing". Enter VR again. | Both look right in both eyes. They are comfortable. |
+| V8 | Leave VR. | The normal game goes on with the quality from before. |
+
+## P: Two players
+
+| No. | Do | You must see |
+|---|---|---|
+| P1 | At a race start, click the name of the driver. Add the second person. | Both of you understand the box without help. |
+| P2 | Drive the race in turns. Press P before each start. | You always see whose turn it is. |
+| P3 | After some runs each, open "All times". | You see at once who is faster. |
+
+## H: House
+
+For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. For your own house: [house schema and tools](house-schema.md).
+
+| No. | Do | You must see |
+|---|---|---|
+| H1 | Walk through all rooms and doors. | The rooms have the right size. You do not get stuck. |
+| H2 | Walk up and down the stairs. Then press G. | Both ways feel smooth. |
+| H3 | Press R. Fly over the house. | You can look into the rooms from above. |
+| H4 | Look at the light in the rooms and on the floor. | It looks like sunlight through the windows. No light comes through a wall. |
+| H5 | Look at walls, corners and ceilings from near. | No gaps and no flicker. |
+| H6 | With a map and your own house: look at the house from all sides. | It stands well on the ground, at its real place, in the right direction. |
+| H7 | Walk through your own house. Compare it with the real one. | Rooms, doors, windows and stairs are at their place. |
+| H8 | Stand in the house at night. Look out of a window. | The room is light, the land outside is dark. |
+
+If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
+
+## U: Installation and map build
+
+Do this group before a release. The downloads and builds take from minutes to hours.
+
+| No. | Do | You must see |
+|---|---|---|
+| U1 | On a second computer or in a new folder: follow the [README](../README.md#run-it-locally), step 1 to 3. Do only what it says. | The sample house opens. No step is missing or unclear. |
+| U2 | Go on with step 4, "Fast path, a small square". | You always know what happens and how long it takes. At the end you can drive. |
+| U3 | Open `/blocks.html`. Choose a block, download it and build it. | You understand colours, sizes and progress. The block is in the game after a reload. |
+| U4 | Build a place outside Switzerland that you know: [osm-import](../tools/osm-import/README.md). Drive there. | You recognise the place. |
+| U5 | Run `npm run play` without a name. | You can choose a map, and the browser opens. |
+| U6 | Open the game in another browser, for example Firefox. Drive for five minutes. | It looks and feels the same. |
+| U7 | Run `MAP_DIR=data/<your map> npm run example:dev`. Open `http://localhost:5190/` and the menu at the top right. | The pages of the example fit the look of the game. |
+
+## Change this guide
+
+- A change that a person must see adds a test here, or changes one. The pull request names the numbers to do.
+- First ask: can a script test it? Then write a script test, not a manual one. "The setting is saved" is for a script. "The snow looks natural at 100 km/h" is for a person.
+- A new test gets the next free number of its group. Never give a number a new meaning: when a test changes completely, delete it and add a new one.
+- One line for each test, at most three short steps, in simple English. No place names and no private data: write "a motorway junction", not which one.
+- A new group has 10 to 15 minutes of tests and says what you need.

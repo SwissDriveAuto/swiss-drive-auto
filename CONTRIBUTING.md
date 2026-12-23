@@ -72,6 +72,7 @@ All map-data improvements you contribute are licensed under the **ODbL** (with c
   - Not fine: a half-done change that breaks a test, a build, an existing map package or a saved race.
 - Link the task in the description: `Closes #12` for the pull request that finishes the task, `Part of #12` for an earlier part.
 - Say in the description what changed, how you tested it (commands, and for visible changes a screenshot or a short clip) and what is left for a later pull request.
+- A change that a person must see, hear or judge adds a test to the [guide for manual tests](docs/manual-tests.md), or changes one. The description names the numbers of the tests to do, for example "Manual tests: D3, N8", or says "no manual test". Test results go into the issue or the pull request, not into the guide.
 - Only the owner merges into `main`. Pull requests are merged with a merge commit, so your commits stay in the history.
 
 ## Workflow
