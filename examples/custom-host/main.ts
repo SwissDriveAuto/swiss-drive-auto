@@ -2,11 +2,12 @@
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
  * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
- * the start panel, a box after a finish, a corner line, a log of every finish, and made-up race stats and leaderboards
+ * the start panel, a box after a finish, a corner line, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`.
  */
 import {
+  controlText,
   FIRST_PLAYER,
   memoryLeaderboard,
   MemoryUserStore,
@@ -15,9 +16,11 @@ import {
   RACE_CLASSES,
   raceRow,
   raceTable,
+  readKeyboardLayout,
   startGame,
   type GameHandle,
   type GamePlugin,
+  type LoadingScreen,
   type RaceDoc,
   type RaceFinishedEvent,
   type RaceStats,
@@ -145,6 +148,29 @@ function madeUpStats(id: string): RaceStats {
   return { plays: 3 + (seed % 240), typical: { time: 70 + (seed % 12000) / 100, class: RACE_CLASSES[seed % 4]! }, last: new Date(Date.UTC(2026, 11, 1 + (seed % 19))).toISOString() };
 }
 
+/**
+ * The example's own loading screen. Its hint names the player's key, read when it is shown: give `controlText` what
+ * `startGame` gets as `settingsStorage` (this example has none, so it is the default key), and leave the hint out when
+ * the action has no key.
+ */
+function loadingScreen(): LoadingScreen {
+  const el = document.getElementById('loading')!;
+  const status = el.querySelector('#loading-status')!;
+  const hint = el.querySelector('#loading-hint')!;
+  const showHint = (layout?: ReadonlyMap<string, string>) => {
+    const key = controlText('help', { layout });
+    hint.textContent = key ? `${key} shows and hides the help.` : '';
+  };
+  showHint();
+  // the keyboard layout's key names arrive a moment later
+  void readKeyboardLayout().then(showHint);
+  return {
+    step: (label) => (status.textContent = label),
+    done: () => el.remove(),
+    fail: (message) => (status.textContent = message),
+  };
+}
+
 const store = new MemoryUserStore();
 const handle = await startGame({
   container: document.getElementById('game')!,
@@ -154,6 +180,7 @@ const handle = await startGame({
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
   plugins: [examplePlugin],
+  loading: loadingScreen(),
 });
 // for the console and test scripts
 Object.assign(window, { example: { handle, store, finishes } });

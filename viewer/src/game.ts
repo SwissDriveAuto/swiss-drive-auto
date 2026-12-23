@@ -40,7 +40,7 @@ import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
-import { actionSpec, keyText, padText, type ActionId, type Bindings } from './bindings.ts';
+import { keyText, padText, type ActionId, type Bindings } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
@@ -52,7 +52,8 @@ import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
-import { helpHidden, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { helpHidden, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { readKeyboardLayout } from './control-text.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
@@ -707,10 +708,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
   useSettings(settings);
   buildingStyle = startBuildingStyle(visit.buildings ?? null, effectiveOptions(settings, urlSettings).buildingLook);
-  void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
-    ?.getLayoutMap?.()
+  void readKeyboardLayout()
     .then((m) => {
-      if (disposed) return;
+      if (disposed || !m) return;
       keyLayout = m;
       useSettings(settings);
     })
@@ -882,7 +882,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
   function showCredits(w: WorldStreamer): MapCredits {
-    const credits = mapCredits(w.manifest, options.source?.credits);
+    const credits = mapCredits(w.manifest, options.source?.credits, features);
     attributionEl.replaceChildren(...creditElements(credits));
     // with a map the credits are on the map (M), not over the 3D view
     attributionEl.hidden = !!w.manifest.map;
@@ -1168,7 +1168,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      credits: mapCredits(v.manifest, options.source?.credits),
+      credits: mapCredits(v.manifest, options.source?.credits, features),
       extent: v.extent,
       scene,
       player: () => {
@@ -1386,7 +1386,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       hint(id) {
         const b = settings.bindings;
         // at a start the pad's get-in button (Y) starts the race
-        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? (actionSpec(id).longPress && padText(b, id) ? t('game.hint.hold', { keys: padText(b, id) }) : padText(b, id)) : '';
+        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padHintText(b, id) : '';
         return [pad, boundKeys(id).split(' / ')[0]].filter((x) => x).join(' / ');
       },
       rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),

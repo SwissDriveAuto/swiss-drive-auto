@@ -38,7 +38,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `gameName` | The game's name at the top of the help panel (H), shown as text, never as HTML. Default: "Your Map, Your Rules". It changes the help only: the page's title and loading screen are the host's own. |
 | `outline` | The URL of an overview map file (`yourmap-overview`, e.g. the package export `your-map-your-rules/engine/ch-overview.json`): the full-screen map shows its canton outlines, lakes, motorways and main roads outside the loaded area (the source's `loadedAreas()`, else the world's extent) and may be panned over all of it. Undefined: the map shows the loaded area only. |
 | `countryPlaces` | The URL of a places file with an LV95 `origin` (e.g. the package export `your-map-your-rules/engine/ch-places.json`, Switzerland's towns, localities, stations, piers and cable cars): the map's search and labels cover the whole country. A place the world can reach (the source's `reaches`, or inside its extent) teleports there when chosen; elsewhere it is shown on the map's outline as "no map yet". Undefined: the search covers what the world has. |
-| `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads a package folder over HTTP; `PublishedSource` streams a published block (below). A source with `credits` (`{ attribution, terms? }`) has them shown with the credits of the package, one per line, with a link to each terms page (named by its site). They are read again each time the world grows (`watch`), so a source whose world grows returns the credits of everything loaded now. With a map the credits are on the map screen (M), at its bottom right; without one they stay over the 3D view. Undefined: no map. |
+| `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads a package folder over HTTP; `PublishedSource` streams a published block (below). A source with `credits` (`{ attribution, terms? }`) has them shown with the credits of the package, one per line, with a link to each terms page (named by its site). The line of datasets (`Geodata: …`, from the manifest's `sources`) leaves out the aerial imagery when the map has no imagery layer or `features.imagery` is off, and the building addresses when it has no address layer or `features.addresses` is off (a version 1 package keeps the imagery, which is inside its terrain tiles). Every other dataset is named, also an unknown one. The credits the terms ask for (the manifest's `attribution`, the source's `credits`) are always all shown, also the provider of a layer left out, and `sources` itself and the race stamps do not change. They are read again each time the world grows (`watch`), so a source whose world grows returns the credits of everything loaded now. With a map the credits are on the map screen (M), at its bottom right; without one they stay over the 3D view. Undefined: no map. |
 | `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
 | `roadStyles` | Optional `{ mapId, storage }` for map-specific visual road edits. Use a stable map ID and per-user storage with synchronous `getItem(key)` returning a string or null. Supply `setItem(key, text)` to enable editing. With only a getter the viewer displays saved styles read-only. Omit the option to disable the layer. Independent of `userStore` and settings. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
@@ -200,6 +200,25 @@ From `./engine`:
 
 The same pure functions (no DOM) are the package export `./i18n`, for a server: e.g. mails in the language of a request (`acceptLanguages(header)` and `matchLocale`). How the engine's catalogs are organised and how a language is added: `viewer/src/i18n/README.md`.
 
+## The player's keys as text
+
+For a host's own hints ("M opens the map"), so that they stay right after the player changed a key:
+
+```ts
+import { controlText, readKeyboardLayout } from 'your-map-your-rules/engine';
+
+const layout = await readKeyboardLayout();
+const key = controlText('map', { storage: localStorage, layout }); // "M"
+const button = controlText('map', { storage: localStorage, gamepad: true }); // "View"
+if (key) hint.textContent = `${key} opens the map`;
+```
+
+- `controlText(action, { storage?, gamepad?, layout? })` gives the keys ("M", "W S / ↑ ↓" for an axis) or with `gamepad` the buttons ("RT − LT", "Menu (hold)" for one that is held). It gives `''` when the action has none, and for a name that is no action: leave the hint out.
+- It needs no running game, so a loading screen can call it before `startGame`. It reads the settings at each call from `storage`: give it what `startGame` gets as `settingsStorage`. Without it, or when the storage throws or holds something unreadable, it gives the default bindings. It does not know which `features` the game runs with.
+- `CONTROL_ACTIONS` lists the names (type `ControlAction`): for example `map`, `help`, `settings`, `drive` (get in and out), `fly`, `jump`, `forward`, `throttle`, `steer`, `handbrake`. A removed or renamed one is a breaking change.
+- **Keyboard layout.** The browser tells the layout's key names only asynchronously, and not every browser does (Chromium does). `readKeyboardLayout()` resolves with them, or undefined. Before it has resolved, or without `layout`, keys have their names on a US layout: a key that types Z on a Swiss or German keyboard is named "Y". Show the text first and write it again when the layout is there, as the example host does.
+- **Language.** The words ("Space", "Cross") are in the active language, which is English until `startGame` has loaded another one (the `loading` screen's calls come after that). For the player's language before `startGame`, `await useLocale(gameLocale(settingsStorage))` first, or `useLocale` of the `locale` you give to `startGame`.
+
 ## Slots
 
 | Slot | Spec | Where |
@@ -283,7 +302,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 

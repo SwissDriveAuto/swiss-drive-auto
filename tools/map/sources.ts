@@ -6,16 +6,15 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readManifest, type ManifestEntry, type OpenDataInfo } from '../swisstopo-download/manifest.ts';
-import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION } from '../swisstopo-download/profiles.ts';
 
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
-export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
 export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
 /** The OpenStreetMap additions (tools/osm-additions). */
 export const ADDITIONS_COLLECTION = 'org.openstreetmap.additions';
-export { ADDRESSES_COLLECTION, DHM25_COLLECTION };
+export { ADDRESSES_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
 export interface RasterTile {
