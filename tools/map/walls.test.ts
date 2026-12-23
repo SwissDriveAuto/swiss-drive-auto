@@ -106,6 +106,25 @@ describe('the walls beside the roads', () => {
     assert.ok(b.counts.onRoad > 0 && b.counts.moved > 0);
   });
 
+  it('stands beside the carriageway of a divided street, where it is drawn: half its width to the right of its line', () => {
+    const roads = [road([[-50, 100], [250, 100]], { leftEdge: true })];
+    // the survey's wall is beside the drawn edge: it stays; one that the road is drawn over a little moves off it
+    const near = (n: number): [number, number] => span(corners(build({ lines: [line([[20, n], [60, n]])], roads }).meshes[0]!.mesh).map((c) => +c.n.toFixed(2)));
+    assert.deepEqual(near(92), [91.85, 92.15]);
+    const [, top] = near(94);
+    assert.ok(top < 94 && top > 93, `${top}`);
+    // and the strip at the left of the line is free
+    assert.deepEqual(near(101.5), [101.35, 101.65]);
+  });
+
+  it('keeps out of the mouth of a tunnel, also where the ground falls down to it beside the wall', () => {
+    const height = (e: number) => (e < 100 ? 500 : 487);
+    const roads = [road([[-50, 100, 487], [101, 100, 487]], { tunnel: true }), road([[101, 100, 487], [250, 100, 487]]), road([[90, 20, 500], [90, 180, 500]])];
+    const all = sides(build({ lines: [line([[99, 80], [99, 120]])], roads, height }));
+    assert.ok(all.length > 0);
+    for (const [a, b] of all) assert.ok(Math.min(a!.h, b!.h) > 492.5 || Math.max(a!.n, b!.n) < 97 || Math.min(a!.n, b!.n) > 103, `${a!.n} ${a!.h}`);
+  });
+
   it('has a free wall stand on the ground with a smooth top along a slope', () => {
     const slope = (e: number) => 500 + e * 0.12;
     const b = build({ lines: [line([[20, 108], [80, 108]])], height: slope });

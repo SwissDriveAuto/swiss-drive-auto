@@ -47,6 +47,8 @@ const SMOOTH = 3.5;
 const TOP_TOLERANCE = 0.08;
 /** A tunnel whose road is less deep than this under a place has its mouth there, m. */
 const TUNNEL_COVER = 9;
+/** The room that a tunnel needs over its road, m: no foot of a wall reaches into it. */
+const TUNNEL_ROOM = 6;
 
 /** What the walls of a tile are made from. */
 export interface WallSite {
@@ -370,7 +372,10 @@ export function buildWalls(tile: Rect, origin: Origin, site: WallSite): WallsBui
     const height = site.ground.heightAt(...s.at);
     for (const r of near) {
       if (r.line.tunnel) {
-        if (r.gap < s.half + 1.5 && height - surfaceAt(r.line, r.s, r.u) < TUNNEL_COVER) return 'structure';
+        if (r.gap >= s.half + 1.5) continue;
+        // (above a mouth the ground beside the wall can fall down to the road)
+        const road = surfaceAt(r.line, r.s, r.u);
+        if (height - road < TUNNEL_COVER || lowestGround(s, site.fitted) - SUNK - road < TUNNEL_ROOM) return 'structure';
       } else if (r.line.carried) {
         // the sides of a bridge are the viewer's rails; what stands under it is no wall of its own
         if (r.gap < s.half + 0.6) return 'structure';
