@@ -19,9 +19,11 @@ import { STATE_FILE } from '../map/world/schedule.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
+import { busStops } from './bus-stops.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
 import { readObjects, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
+import { trafficLights } from './signals.ts';
 
 type XY = readonly [number, number];
 const { e: E, n: N } = FIXTURE_CENTRE;
@@ -83,12 +85,81 @@ test('a crossing near a junction belongs to the road whose node it is; what is o
   );
   const cut = additionsOf(map, [row('main', [[-100, 0], [100, 0]]), row('side', [[0, 0], [0, 100]])], RECT);
   assert.deepEqual(cut.objects.map((o) => [o.kind, o.osm, o.uuid, o.direction, o.marked]), [['crossing', 'n4', 'side', 0, true], ['crossing', 'n6', 'main', 90, false], ['street-lamp', 'n15', null, 135, null]]);
-  assert.deepEqual(cut.stats, { crossing: { kept: 2, matched: 2, dropped: { 'no-road': 2, tunnel: 1 } }, 'street-lamp': { kept: 1, matched: 0, dropped: { tunnel: 1 } } });
+  const none = { kept: 0, matched: 0, dropped: {} };
+  assert.deepEqual(cut.stats, { 'traffic-light': none, bench: none, fountain: none, 'bus-stop': none, crossing: { kept: 2, matched: 2, dropped: { 'no-road': 2, tunnel: 1 } }, 'street-lamp': { kept: 1, matched: 0, dropped: { tunnel: 1 } } });
 });
 
 test('paint and compass directions from the tags', () => {
   assert.deepEqual([{}, { crossing: 'traffic_signals' }, { crossing: 'unmarked' }, { crossing: 'unmarked', 'crossing:markings': 'zebra' }, { crossing: 'uncontrolled', 'crossing:markings': 'no' }].map((t) => isMarked(t as Tags)), [true, true, false, true, false]);
   assert.deepEqual(['N', 'ssw', '90', '360', '370', 'forward', undefined].map(compassOf), [0, 202.5, 90, 0, null, null, null]);
+});
+
+// ------------------------------------------------------------------ traffic lights, bus stops, benches, fountains
+
+const LIGHT: Tags = { highway: 'traffic_signals' };
+/** The lights of a map: node and direction of the traffic, whole degrees. */
+const lightsOf = (map: LocalMap) => {
+  const r = trafficLights(map, osmRoads(map));
+  return { ...r, approaches: r.approaches.map((a) => [a.node, Math.round(a.direction)]) };
+};
+/** Four streets that meet in node 1; 2 west, 3 east, 4 south, 5 north of it, 100 m away. */
+const CROSS = { 2: [-100, 0], 3: [100, 0], 4: [0, -100], 5: [0, 100] } as const;
+
+test('a light before a junction is for the traffic its tag names, one in the middle for every arm that leads there', () => {
+  // the west arm is drawn away from the junction, so its traffic to it runs backward; the north arm is one-way out
+  const map = osm({ 1: [0, 0, LIGHT], ...CROSS, 6: [-15, 0, { ...LIGHT, 'traffic_signals:direction': 'backward' }] }, [street(10, [1, 6, 2]), street(11, [3, 1]), street(12, [4, 1]), street(13, [1, 5], { oneway: 'yes' })]);
+  assert.deepEqual(lightsOf(map), { approaches: [[1, 270], [1, 0], [6, 90]], dropped: [], merged: [] });
+});
+
+test('a light without a direction: with the traffic of a one-way street, else to the nearest junction, else both ways', () => {
+  const ways = [street(10, [2, 6, 7, 1]), street(11, [1, 3]), street(12, [4, 8, 1], { oneway: '-1' }), street(13, [1, 5])];
+  assert.deepEqual(lightsOf(osm({ 1: [0, 0], ...CROSS, 6: [-90, 0], 7: [-20, 0, LIGHT], 8: [0, -30, LIGHT] }, ways)).approaches, [[7, 90], [8, 180]]);
+  // for people who cross, far from a junction; a driveway makes none
+  assert.deepEqual(lightsOf(osm({ 1: [0, 0], ...CROSS, 6: [-90, 0, LIGHT], 7: [-85, 0], 8: [0, -30], 9: [-85, 50] }, [...ways, street(14, [7, 9], { highway: 'service' })])).approaches, [[6, 90], [6, 270]]);
+});
+
+test('the lanes of one approach have one light, at the right and where the traffic stops first; a large junction has none inside', () => {
+  const oneway = { oneway: 'yes' };
+  const lanes = osm({ 1: [-50, 0], 2: [0, 0, LIGHT], 3: [50, 0], 4: [-50, -4], 5: [2, -4, LIGHT], 6: [50, -4], 7: [-6, -4, LIGHT], 8: [0, 9, LIGHT], 9: [50, 9], 10: [-50, 9] }, [street(10, [1, 2, 3], oneway), street(11, [4, 7, 5, 6], oneway), street(12, [9, 8, 10], oneway)]);
+  assert.deepEqual(lightsOf(lanes), { approaches: [[7, 90], [8, 270]], dropped: [], merged: [2, 5] });
+  // a street that crosses a divided road: two nodes with a light, each for the arms outside only
+  const divided = osm({ 1: [-100, 0], 2: [0, 0, LIGHT], 3: [100, 0], 4: [100, 15], 5: [0, 15, LIGHT], 6: [-100, 15], 7: [0, -100], 8: [0, 100] }, [street(10, [1, 2, 3], oneway), street(11, [4, 5, 6], oneway), street(12, [7, 2, 5, 8])]);
+  assert.deepEqual(lightsOf(divided).approaches, [[2, 90], [2, 0], [5, 270], [5, 180]]);
+});
+
+test('no light for trams, cycles or in a tunnel; a crossing with one only when it says for which cars', () => {
+  const map = osm(
+    { 1: [-50, 0], 2: [0, 0, LIGHT], 3: [50, 0], 4: [-50, 20], 5: [0, 20, LIGHT], 6: [50, 20], 7: [-50, 40], 8: [0, 40, { ...CROSSING, crossing: 'traffic_signals' }], 9: [20, 40, { ...CROSSING, 'traffic_signals:direction': 'forward' }], 10: [50, 40] },
+    [street(20, [1, 2, 3], { highway: 'cycleway' }), street(21, [4, 5, 6], { tunnel: 'yes' }), street(22, [7, 8, 9, 10])],
+  );
+  assert.deepEqual(lightsOf(map), { approaches: [[9, 90]], dropped: [{ node: 2, why: 'no-road' }, { node: 5, why: 'tunnel' }], merged: [] });
+});
+
+const STOP: Tags = { highway: 'bus_stop', name: 'Musterplatz' };
+const PLATFORM: Tags = { public_transport: 'platform', name: 'Musterplatz' };
+
+test('a bus stop on the road stands at its platform, one per side; one that is mapped beside the road too is there once', () => {
+  const map = osm(
+    {
+      1: [-100, 0], 2: [-60, 0, { ...STOP, bench: 'yes' }], 3: [0, 0, STOP], 4: [60, 0, STOP], 5: [90, 0, STOP], 6: [100, 0],
+      10: [-65, -4], 11: [-50, -4], 12: [-5, 4], 13: [5, 4], 14: [0, -5, PLATFORM], 15: [61, 5, { ...STOP, ...PLATFORM, shelter: 'yes' }], 16: [90, 30, STOP], 17: [88, 5], 18: [95, 5],
+    },
+    [street(20, [1, 2, 3, 4, 5, 6]), { id: 30, refs: [10, 11], tags: { ...PLATFORM, shelter: 'yes' } }, { id: 31, refs: [12, 13], tags: PLATFORM }, { id: 32, refs: [17, 18], tags: { ...PLATFORM, name: 'Beispielweg' } }],
+  );
+  const r = busStops(map, osmRoads(map));
+  assert.deepEqual(r.stops.map((s) => [s.node, s.at[0] - E, s.at[1] - N, s.shelter, s.bench]), [[2, -60, -4, true, true], [3, 0, -5, false, false], [3, 0, 4, false, false], [5, 90, 0, false, false], [15, 61, 5, true, false], [16, 90, 30, false, false]]);
+  assert.deepEqual(r.merged, [4]);
+});
+
+test('benches and fountains: points and small ways, not indoors, on another floor or private', () => {
+  const bench: Tags = { amenity: 'bench' };
+  const map = osm(
+    { 1: [0, 0, { ...bench, direction: 'north' }], 2: [5, 0, { ...bench, level: '1' }], 3: [10, 0, { ...bench, access: 'private' }], 4: [20, 0, { amenity: 'drinking_water' }], 5: [30, 0], 6: [34, 0], 7: [34, 4], 8: [30, 4], 9: [0, 50], 10: [100, 50], 11: [50, 52, bench], 12: [50, 48, STOP] },
+    [{ id: 40, refs: [5, 6, 7, 8, 5], tags: { amenity: 'fountain' } }, street(41, [9, 10], { tunnel: 'yes' })],
+  );
+  const cut = additionsOf(map, [], RECT);
+  assert.deepEqual(cut.objects.map((o) => [o.kind, o.osm, o.e - E, o.n - N, o.direction]), [['bench', 'n1', 0, 0, 0], ['bench', 'n11', 50, 52, null], ['fountain', 'n4', 20, 0, null], ['fountain', 'w40', 32, 2, null]]);
+  assert.deepEqual([cut.stats.bench.dropped, cut.stats['bus-stop'].dropped], [{ inside: 1, private: 1 }, { tunnel: 1 }]);
 });
 
 // ------------------------------------------------------------------ placing
@@ -173,14 +244,54 @@ test('a lamp stands beside the drawn road and looks at it, or where OpenStreetMa
   assert.deepEqual(r.counts, { 'street-lamp': { placed: 4, moved: 1, left: { 'in-building': 1 } } });
 });
 
+test('a traffic light stands at the right edge of its road and faces the traffic, whichever way the line runs', () => {
+  const north = row('north', [[0, 0], [0, 150]]);
+  const r = place([EAST, north], [at('traffic-light', 1, -40, 0.5, { uuid: 'east', direction: 88 }), at('traffic-light', 1, -40, 0.5, { uuid: 'east', direction: 268 }), at('traffic-light', 2, 0.5, 40, { uuid: 'north', direction: 180 })]);
+  assert.deepEqual(r.objects.map((o) => [o.osm, o.x, o.z, o.heading]), [['n1', -40, 4, 4.71], ['n1', -40, -4, 1.57], ['n2', -4, -40, 0]]);
+  // a wider road, the same light: beside its edge
+  assert.deepEqual(place([row('east', [[-150, 0], [150, 0]], { objektart: '10m Strasse' })], [at('traffic-light', 1, -40, 0, { uuid: 'east', direction: 90 })]).objects.map((o) => o.z), [6]);
+});
+
+test('a traffic light in the middle of a junction goes back until it is clear of the other road', () => {
+  const rows = [row('west', [[-150, 0], [0, 0]]), row('east', [[0, 0], [150, 0]]), row('south', [[0, -150], [0, 0]]), row('north', [[0, 0], [0, 150]])];
+  const arms = [['west', 90], ['east', 270], ['south', 0], ['north', 180]] as const;
+  const r = place(rows, arms.map(([uuid, direction]) => at('traffic-light', 1, 0, 0, { uuid, direction })));
+  const where = Object.fromEntries(r.objects.map((o) => [o.heading, [Math.sign(o.x), Math.sign(o.z), Math.max(Math.abs(o.x), Math.abs(o.z))]]));
+  // from the west: beside the west arm, on its south side
+  for (const [heading, x, z] of [[4.71, -1, 1], [1.57, 1, -1], [3.14, 1, 1], [0, -1, -1]] as const) {
+    assert.deepEqual(where[heading]!.slice(0, 2), [x, z], `heading ${heading}`);
+    assert.ok(where[heading]![2]! >= 4 && where[heading]![2]! < 12);
+  }
+});
+
+test('a light of a lane beside the drawn road belongs to that road, never to a path; past a lane of its own it moves on', () => {
+  const wide = row('east', [[-150, 0], [150, 0]], { objektart: '10m Strasse' });
+  assert.deepEqual(place([wide], [at('traffic-light', 1, 0, -9.5, { direction: 90 })]).objects.map((o) => [o.x, o.z]), [[0, 6]]);
+  // its traffic would drive on the left; a footpath is no road for it
+  assert.deepEqual(place([wide], [at('traffic-light', 1, 0, -9.5, { direction: 270 })]).counts['traffic-light']!.left, { 'no-road': 1 });
+  assert.deepEqual(place([row('path', [[-150, 0], [150, 0]], { objektart: '2m Weg' })], [at('traffic-light', 1, 0, 0, { direction: 90 })]).counts['traffic-light']!.left, { 'no-road': 1 });
+  assert.deepEqual(place([EAST, row('lane', [[-150, -5], [150, -5]])], [at('traffic-light', 1, 0, 0, { uuid: 'east', direction: 90 })]).objects.map((o) => [o.x, o.z]), [[0, 9]]);
+});
+
+test('benches, fountains and bus stops stand clear of the drawn width; benches and stops look at the road', () => {
+  const path = row('path', [[-150, -12], [150, -12]], { objektart: '2m Weg' });
+  const r = place([EAST, path], [at('bench', 1, 0, 3.2), at('bench', 2, 10, -10), at('bench', 3, 20, 60), at('bench', 4, 30, 3.2, { direction: 0 }), at('fountain', 5, 0, 1), at('bus-stop', 6, 50, -9.5, { shelter: true, bench: true })]);
+  assert.deepEqual(r.objects.map((o) => [o.osm, o.x, o.z, o.heading]), [['n1', 0, -4, 3.14], ['n2', 10, 10, 3.14], ['n3', 20, -60, undefined], ['n4', 30, -4, 0], ['n5', 0, -4.5, undefined], ['n6', 50, 9.5, 0]]);
+  assert.deepEqual(r.objects.map((o) => [o.shelter, o.bench]).at(-1), [true, true]);
+  assert.ok(!('shelter' in r.objects[0]!));
+  // off one road and onto the next one beside it: moved past that too
+  const two = place([EAST, row('side', [[-150, 5], [150, 5]], { objektart: '4m Strasse' })], [at('bench', 1, 0, 2)]);
+  assert.deepEqual(two.objects.map((o) => o.z), [-8]);
+});
+
 test('an object at the edge of two tiles is in one of them, whichever way it moves', () => {
   const rows = [row('edge', [[0, -150], [0, 150]])];
   const west = { ...RECT, maxE: E };
   const east = { ...RECT, minE: E };
-  const objects = [at('crossing', 1, -2, 10, { uuid: 'edge', direction: 0 }), at('crossing', 2, 2, 50, { uuid: 'edge', direction: 0 }), at('street-lamp', 3, -0.001, -40)];
+  const objects = [at('crossing', 1, -2, 10, { uuid: 'edge', direction: 0 }), at('crossing', 2, 2, 50, { uuid: 'edge', direction: 0 }), at('street-lamp', 3, -0.001, -40), at('traffic-light', 4, 0, 80, { uuid: 'edge', direction: 0 }), at('traffic-light', 4, 0, 80, { uuid: 'edge', direction: 180 })];
   const [a, b] = [west, east].map((rect) => place(rows, objects, { rect }));
   const ids = [a!, b!].map((r) => r.objects.map((o) => o.osm));
-  assert.deepEqual(ids.flat().sort(), ['n1', 'n2', 'n3']);
+  assert.deepEqual(ids.flat().sort(), ['n1', 'n2', 'n3', 'n4', 'n4']);
   assert.ok(ids[1]!.includes('n1') && ids[1]!.includes('n2'), 'the west edge belongs to the tile');
 });
 
@@ -193,7 +304,7 @@ test('cut, build, build again without it', async (t) => {
   const pads = { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 };
   const read = () => readSwisstopoFiles(fx.swisstopoDir, pads);
   // the paved road of the fixture runs from (-300, -5) over (-100, -5) to (100, 20)
-  const map = osm({ 1: [-300, -4], 2: [-200, -4, CROSSING], 3: [-110, -4], 4: [-150, -12, LAMP] }, [street(20, [1, 2, 3])]);
+  const map = osm({ 1: [-300, -4], 2: [-200, -4, CROSSING], 3: [-110, -4], 4: [-150, -12, LAMP], 5: [-160, -4, LIGHT], 6: [-140, -4, { ...STOP, shelter: 'yes' }] }, [street(20, [1, 2, 5, 6, 3], { oneway: 'yes' })]);
   const cut = async () => (await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} }))[0]!;
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
@@ -205,7 +316,7 @@ test('cut, build, build again without it', async (t) => {
   const again = await cut();
   assert.equal(again.sha256, first.sha256, 'the same input gives the same bytes');
   assert.equal((await readManifest(fx.swisstopoDir))!.entries.filter((e) => e.dataset === 'osm-additions').length, 1);
-  assert.deepEqual(readObjects(path.join(fx.swisstopoDir, first.path), area).map((o) => [o.osm, o.uuid]), [['n2', '{ROAD 1}'], ['n4', null]]);
+  assert.deepEqual(readObjects(path.join(fx.swisstopoDir, first.path), area).map((o) => [o.osm, o.uuid]), [['n2', '{ROAD 1}'], ['n4', null], ['n5', '{ROAD 1}'], ['n6', null]]);
 
   // additions alone change nothing: they need --osm
   const files = await read();
@@ -219,12 +330,13 @@ test('cut, build, build again without it', async (t) => {
   assert.deepEqual(m.sources, plain.sources);
   assert.ok(plain.raceBuild?.[0]?.groups.roads);
   assert.deepEqual(m.raceBuild, plain.raceBuild, 'the objects do not change how a race drives');
-  assert.equal(m.objects!.tiles.reduce((s, x) => s + x[4]!, 0), 2);
+  assert.equal(m.objects!.tiles.reduce((s, x) => s + x[4]!, 0), 4);
   const [x, y] = m.objects!.tiles[0]!;
   const file = path.join(base.out, `objects/${x}_${y}.json`);
   const text = await readFile(file, 'utf8');
   const made = JSON.parse(text) as ObjectsFile;
   assert.deepEqual([made.format, made.version, made.objects[0]], ['yourmap-objects', 1, { kind: 'crossing', osm: 'n2', x: -200, z: 5, heading: 1.57 }]);
+  assert.deepEqual(made.objects.map((o) => [o.kind, o.heading, o.shelter]), [['crossing', 1.57, undefined], ['street-lamp', 0, undefined], ['traffic-light', 4.71, undefined], ['bus-stop', made.objects[3]!.heading, true]]);
   assert.ok(lines.some((l) => /objects: 1 of kind crossing, 1 of them moved/.test(l)), lines.join('\n'));
   // nothing else differs from a package without the layer
   for (const f of m.roads!.tiles.map((r) => m.roads!.files.replace('{x}', String(r[0])).replace('{y}', String(r[1])))) assert.deepEqual(await readFile(path.join(base.out, f)), await readFile(path.join(fx.dataDir, 'plain', f)));

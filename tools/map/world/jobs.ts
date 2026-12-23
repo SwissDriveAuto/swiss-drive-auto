@@ -949,7 +949,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const file = OBJECTS_FILES.replace('{x}_{y}', def.id);
   const around = pad(def.rect, ADDITIONS_MARGIN);
   // (areas overlap by their margins)
-  const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm}`, o]));
+  const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm} ${o.direction} ${o.e} ${o.n}`, o]));
   const objects = [...mapped.values()];
   const dates = [...new Set(def.additions.map((a) => a.date))].sort();
   const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
