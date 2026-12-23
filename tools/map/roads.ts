@@ -125,6 +125,8 @@ export interface RoadLine {
   motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
   connector?: boolean;
+  /** A road of the OpenStreetMap import, which gives the roads near a bridge a grade of their own (road-heights.ts). */
+  open?: boolean;
   /**
    * How far the drawn road's centre lies to the right of the line, m. The
    * swissTLM3D line of a motorway's or an expressway's carriageway runs along
@@ -266,8 +268,8 @@ export interface RoadsRead {
 
 /** The columns `roadsOf` reads. */
 export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'] as const;
-/** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel). */
-export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name'] as const;
+/** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel), and the id, which tells an imported road. */
+export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name', 'uuid'] as const;
 
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
 export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
@@ -307,7 +309,9 @@ export function roadsOf(rows: readonly Record<string, unknown>[], opts: Classify
     }
     if (!(row.geom instanceof Uint8Array)) continue;
     if (c.tunnel) out.tunnels++;
-    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, points });
+    // (the import names its roads by their OpenStreetMap way)
+    const open = typeof row.uuid === 'string' && /^w\d/.test(row.uuid);
+    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), points });
   }
   return out;
 }

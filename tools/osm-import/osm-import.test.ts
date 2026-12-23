@@ -5,7 +5,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { fromArrayBuffer } from 'geotiff';
+import { unzipSync } from 'fflate';
+import { fromArrayBuffer, writeArrayBuffer } from 'geotiff';
 import { LV95, tmercConverter } from '../lib/crs.ts';
 import { parseBlockId } from '../lib/blocks.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
@@ -17,13 +18,14 @@ import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
 import { builtCover, checkOutput, namedScene, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
+import { MAX_GRADE } from './grades.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -200,6 +202,30 @@ test('on a slope the ground floor stands above most of the ground and the walls 
       const foot = a![2] + (b![2] - a![2]) * t;
       assert.ok(foot < ground(a![0] + (b![0] - a![0]) * t), 'no gap under the wall');
     }
+});
+
+test('a wall reaches down to the ground of a road beside it, where the map build digs the slope away', () => {
+  // the hillside climbs by a third from a road along n = 0; the house stands 10 to 18 m from it
+  const slope = (_: number, n: number): number => 100 + n / 3;
+  const m = buildingModel('w1', { building: 'house' }, [square(12, 8).map(([e, n]) => [e, n + 10] as [number, number])], slope)!;
+  const flat = buildingModel('w1', { building: 'house' }, [square(12, 8)], () => 100)!;
+  for (const [a, b] of m.walls.filter((w) => w.length === 4 && w[0]![2] < 104)) for (const p of [a!, b!]) assert.ok(p[2] < 100 + Math.max(0, p[1] - 15) / 3, `${p[2]} at ${p[1]}`);
+  assert.ok(flat.walls.every((w) => w[0]![2] >= 100 - 0.36), 'no deeper on flat ground');
+  assert.ok(m.floor! > 104, 'the ground floor stays where it was');
+});
+
+test('a wall reaches down to a hollow in front of its middle, and to a road lowered later', () => {
+  const hollow = (e: number, n: number): number => 100 - (Math.abs(e - 40) < 12 && n < -3 ? 3 : 0);
+  const m = buildingModel('w1', { building: 'warehouse' }, [square(80, 30)], hollow)!;
+  const south = m.walls.find((w) => w[0]![1] === 0 && w[1]![1] === 0)!;
+  assert.ok((south[0]![2] + south[1]![2]) / 2 < 97, `${south[0]![2]} and ${south[1]![2]}`);
+
+  const house = buildingModel('w2', { building: 'house' }, [square(12, 8)], () => 100)!;
+  const before = house.walls.map((w) => w.map((p) => p[2]));
+  extendWalls([house], (e) => (e < 1 ? 97 : 100));
+  const low = house.walls.map((w, i) => w.some((p, k) => p[2] < before[i]![k]! - 2));
+  assert.equal(low.filter(Boolean).length, 3, 'the wall beside the road and those that start there');
+  assert.ok(low.slice(4).every((v) => !v), 'nothing on the roof');
 });
 
 test('a roof round a courtyard leaves the yard open', () => {
@@ -761,6 +787,72 @@ test('the source files keep the cuts in their manifest, and a zip of the same co
     assert.deepEqual((await readManifest(dir))!.entries.map((e) => e.item), ['osm_2592-1200', 'a']);
     // the date and time in the zip's header: 1 January 1980, 0:00, whenever it is written
     assert.equal(Buffer.from(zipOne('a', Uint8Array.of(1, 2))).readUInt32LE(10), 0x00210000);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+// ---- the whole import, with made-up rasters in the place of the network
+
+test('an import limits the grade of its bridges, and the walls go down to the roads this lowers', async (t) => {
+  const [lat, lon] = [40.2, -27];
+  const { crs } = squareArea(lat, lon, 2);
+  const at = (e: number, n: number): { lon: number; lat: number } => crs.toWgs84({ e: middle.e + e, n: middle.n + n });
+  const middle = crs.fromWgs84({ lon, lat });
+  // a bank of 15 m under a bridge of 40 m, and a house beside the road on its high side
+  const places: [number, number][] = [[-600, 0], [-20, 0], [20, 0], [600, 0], [40, 7], [52, 7], [52, 16], [40, 16]];
+  const strings = ['', 'highway', 'primary', 'bridge', 'yes', 'layer', '1', 'building', 'house'];
+  const degrees = places.map(([e, n]) => at(e, n));
+  const nodes = [...bytes(1, deltas(places.map((_, i) => i + 1))), ...bytes(8, deltas(degrees.map((g) => Math.round(g.lat * 1e7)))), ...bytes(9, deltas(degrees.map((g) => Math.round(g.lon * 1e7))))];
+  const way = (id: number, refs: number[], tags: [number, number][]): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, tags.map((x) => x[0])), ...bytes(3, tags.map((x) => x[1])), ...bytes(8, deltas(refs))]);
+  const ways = [way(1, [1, 2], [[1, 2]]), way(2, [2, 3], [[1, 2], [3, 4], [5, 6]]), way(3, [3, 4], [[1, 2]]), way(4, [5, 6, 7, 8, 5], [[7, 8]])];
+  const block = [...bytes(1, strings.flatMap((s) => bytes(1, text(s)))), ...bytes(2, bytes(2, nodes)), ...bytes(2, ways.flat())];
+
+  const pixels = <T extends Float32Array | Uint8Array>(data: T, value: (x: number, y: number) => number, x0: number, y0: number, step: number, size: number): T => {
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data[r * size + c] = value(x0 + (c + 0.5) * step, y0 - (r + 0.5) * step);
+    return data;
+  };
+  const degree = (step: number, half: number, value: (x: number, y: number) => number, float: boolean): ArrayBuffer => {
+    const size = Math.round((2 * half) / step);
+    const place = { width: size, height: size, ModelPixelScale: [step, step, 0], ModelTiepoint: [0, 0, 0, lon - half, lat + half, 0], GeographicTypeGeoKey: 4326, GTModelTypeGeoKey: 2, GTRasterTypeGeoKey: 1 };
+    return writeArrayBuffer(pixels(float ? new Float32Array(size * size) : new Uint8Array(size * size), value, lon - half, lat + half, step, size), { ...place, ...(float ? { SampleFormat: [3], BitsPerSample: [32] } : { BitsPerSample: [8] }) }) as ArrayBuffer;
+  };
+  const scale = 111320 * Math.cos((lat * Math.PI) / 180);
+  const heights = degree(0.0001, 0.03, (x) => 100 + 15 * Math.max(0, Math.min(1, ((x - lon) * scale + 20) / 40)), true);
+  const cover = degree(0.001, 0.05, () => 30, false);
+  const utm = wgs84ToLocal(utmNorth(26), { lon, lat });
+  const image = writeArrayBuffer(new Uint8Array(400 * 400 * 3).fill(90), { width: 400, height: 400, SamplesPerPixel: 3, PhotometricInterpretation: 2, BitsPerSample: [8, 8, 8], ModelPixelScale: [20, 20, 0], ModelTiepoint: [0, 0, 0, utm.e - 4000, utm.n + 4000, 0], ProjectedCSTypeGeoKey: 32626, GTModelTypeGeoKey: 1, GTRasterTypeGeoKey: 1 }) as ArrayBuffer;
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const file = new Uint8Array(url.includes('copernicus') ? heights : url.includes('worldcover') ? cover : image);
+    if (init?.method === 'HEAD') return new Response(null);
+    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('range') ?? '')!;
+    const part = file.slice(Number(from), Number(to) + 1);
+    return new Response(part, { status: 206, headers: { 'content-range': `bytes ${from}-${Number(from) + part.length - 1}/${file.length}`, 'content-length': String(part.length) } });
+  });
+
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-run-'));
+  try {
+    const osm = path.join(dir, 'made-up.osm.pbf');
+    await writeFile(osm, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
+    const out = path.join(dir, 'out');
+    assert.equal(await run(['--osm', osm, '--center', `${lat},${lon}`, '--size', '2', '--imagery', 'https://example.test/S2A_26TMK_20260701_0_L2A/TCI.tif', '--out', out], () => {}), 0);
+    const { entries } = (await readManifest(path.join(out, 'swisstopo')))!;
+    const unzipped = async (dataset: string): Promise<Uint8Array> => Object.values(unzipSync(new Uint8Array(await readFile(path.join(out, 'swisstopo', entries.find((e) => e.dataset === dataset)!.path)))))[0]!;
+    const gpkg = path.join(dir, 'roads.gpkg');
+    await writeFile(gpkg, await unzipped('roads'));
+    const everywhere = { minE: middle.e - 2000, minN: middle.n - 2000, maxE: middle.e + 2000, maxN: middle.n + 2000 };
+    const roads = featuresInRect(gpkg, 'tlm_strassen_strasse', ['kunstbaute'], everywhere).map((r) => ({ bridge: r.kunstbaute === 'Bruecke', line: parseGpkg(r.geom as Uint8Array).lines[0]! }));
+    const { line } = roads.find((r) => r.bridge)!;
+    assert.ok(Math.abs(line.at(-1)! - line[2]!) / 40 <= MAX_GRADE.main + 0.001, `${line[2]} to ${line.at(-1)}`);
+    // the road goes down at the high side, by the house
+    const east = roads.find((r) => !r.bridge && r.line.some((v, i) => i % 3 === 0 && v > middle.e + 100))!.line;
+    let road = Infinity;
+    for (let i = 0; i < east.length; i += 3) if (east[i]! > middle.e + 38 && east[i]! < middle.e + 54) road = Math.min(road, east[i + 2]!);
+    assert.ok(road < 113, `${road}`);
+    const gml = new TextDecoder().decode(await unzipped('buildings'));
+    const walls = [...gml.matchAll(/<bldg:WallSurface>.*?<\/bldg:WallSurface>/gs)].flatMap((w) => [...w[0].matchAll(/<gml:posList[^>]*>([^<]*)</g)].map((p) => p[1]!.split(' ').map(Number)));
+    assert.ok(Math.min(...walls.map((w) => w[2]!)) < road, 'no gap between the wall and the cutting');
   } finally {
     await rm(dir, { recursive: true });
   }
