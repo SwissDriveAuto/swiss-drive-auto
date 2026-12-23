@@ -162,7 +162,10 @@ class Net {
         const w = v + this.most[link]!;
         if (w >= out[to]! - 1e-9) {
           // of two ways as good the one over the point that comes first by its place, so the order of the rows does not matter
-          if (w <= out[to]! + 1e-9 && by[to]! >= 0 && by[to] !== link && this.before(p, link, this.other(to, by[to]!), by[to]!)) by[to] = link;
+          // (from a lower point only: over stretches that must be level two points could lead to each other)
+          if (w > out[to]! + 1e-9 || by[to]! < 0 || by[to] === link || v >= out[to]! - 1e-9) continue;
+          const last = this.other(to, by[to]!);
+          if (out[last]! >= out[to]! - 1e-9 || this.before(p, link, last, by[to]!)) by[to] = link;
           continue;
         }
         out[to] = w;
