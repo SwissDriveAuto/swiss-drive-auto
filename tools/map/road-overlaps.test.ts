@@ -237,4 +237,79 @@ describe('softReach', () => {
     for (let s = 0; s < r; s++) assert.ok(Math.abs(curveAt(s / r, r, 0, 0, hump(r), grade(r)) - hump(s)) <= 0.51, `at ${s} of ${r}`);
     assert.ok(r > 16 && r < 100, `${r}`);
   });
+
+  /** An exit in three pieces that lies `low` m under its carriageway from `drop` m on, and stays beside it for 200 m. */
+  const exitY = (e: number): number => (e <= 200 ? -12 : -12 - (e - 200) * 0.12);
+  const piecesOf = (kind: string, y: (e: number) => number, cuts: number[]): RoadFeature[] =>
+    cuts.slice(1).map((to, i) => feature(kind, [...Array.from({ length: Math.ceil((to - cuts[i]!) / 15) }, (_, k) => cuts[i]! + k * 15), to].map((e): P => [e, y(e), 500])));
+  const under = (low: number, drop: number) => (e: number, n: number): number => (n > N - 10.6 ? 500 : 500 - low * Math.min(1, Math.max(0, (e - E - 5) / drop)));
+  const wide: Rect = { minE: E - 400, minN: N - 500, maxE: E + 700, maxN: N + 300 };
+  const long = [carriageway[0]!, feature('Autobahn', [[0, 0, 500], [700, 0, 500]], { richtungsgetrennt: 'Wahr' })];
+
+  it('stays on the carriageway where only the ramp bends', () => {
+    for (const low of [1.7, 2, 2.4]) {
+      const { worst, places } = steps(net([...long, ...piecesOf('Ausfahrt', exitY, [0, 30, 160, 460]), connector([0, 0, 500], [0, -12, 500])], under(low, 10), wide), 'Ausfahrt', 'Autobahn');
+      assert.ok(places > 50 && worst < 0.1, `${low}: ${worst}`);
+    }
+  });
+
+  it('lays a ramp on another ramp after that one has come to its carriageway, in any order of the data', () => {
+    const entryY = (e: number): number => exitY(e) - 6 - (e - 160) * 0.1;
+    const [first, second] = [[...piecesOf('Ausfahrt', exitY, [0, 30, 160, 460]), connector([0, 0, 500], [0, -12, 500])], [...piecesOf('Einfahrt', entryY, [160, 460]), connector([160, exitY(160), 500], [160, entryY(160), 500])]];
+    for (const ramps of [[...first, ...second], [...second, ...first], [...second, ...first].reverse()]) {
+      const { worst, places } = steps(net([...long, ...ramps], under(1, 10), wide), 'Einfahrt', 'Ausfahrt');
+      assert.ok(places > 10 && worst < 0.1, `${worst}`);
+    }
+  });
+
+  it('keeps two ramps on one surface at a junction when the one also comes from a carriageway', () => {
+    const [length, bend] = [160, 60];
+    const y = (e: number): number => (e <= bend ? -12 : -12 - (e - bend) * 0.15);
+    const beside = (e: number): number => (e > length - 90 ? y(e) - 3 * Math.min(1, (length - e) / 10) : y(length - 90) - 3 - (length - 90 - e) * 0.5);
+    const street = [feature('6m Strasse', [[length, y(length), 500], [length, y(length) - 200, 500]]), feature('6m Strasse', [[length, y(length), 500], [length + 10, y(length) + 20, 500]])];
+    const n = net([...long, connector([0, 0, 500], [0, -12, 500]), ...piecesOf('Ausfahrt', y, [0, length]), ...piecesOf('Einfahrt', beside, [length - 200, length]), ...street], under(1.6, 40), wide);
+    const [ramps, road] = [steps(n, 'Einfahrt', 'Ausfahrt'), steps(n, 'Ausfahrt', 'Autobahn')];
+    assert.ok(ramps.places > 10 && ramps.worst < 0.25, `${ramps.worst}`);
+    assert.ok(road.places > 10 && road.worst < 0.05, `${road.worst}`);
+  });
+
+  /** Roads that leave a street side by side on a slope across them, each `off` m beside the first. */
+  const fan = (arms: [kind: string, off: number][]): RoadNetwork =>
+    net(
+      [feature('6m Strasse', [[0, -200, 500], [0, 0, 500]]), feature('6m Strasse', [[0, 0, 500], [0, 200, 500]]), ...arms.map(([k, o]) => feature(k, [[0, 0, 500], [60, o, 500], [140, o * 1.2, 500], [300, o * 14, 500]]))],
+      (e, n) => 500 + 0.15 * (n - N) * Math.min(1, Math.max(0, (e - E) / 40)),
+    );
+
+  it('gives three roads that leave a junction side by side one surface, in any order of the data', () => {
+    const arms: [string, number][] = [['6m Strasse', 3], ['Ausfahrt', 0], ['4m Strasse', -3]];
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const { worst, places } = steps(fan(order.map((i) => arms[i]!)), '4m Strasse', 'Ausfahrt');
+      assert.ok(places > 10 && worst < 0.2, `${order}: ${worst}`);
+    }
+  });
+
+  it('lets a wider street follow a carriageway at a junction, not the other way round', () => {
+    const n = fan([['Autostrasse', 3], ['10m Strasse', -3]]);
+    const { worst, places } = steps(n, '10m Strasse', 'Autostrasse');
+    assert.ok(places > 10 && worst < 0.25, `${worst}`);
+    const alone = fan([['Autostrasse', 3]]);
+    for (let e = 60; e < 280; e += 10) assert.ok(Math.abs(at(n, 'Autostrasse', e)!.h - at(alone, 'Autostrasse', e)!.h) < 0.05, `at ${e}`);
+  });
+
+  it('leaves two short ramps alone when the way back would pull them apart', () => {
+    // side by side all the way from one street to another, 0.1 m apart in height at most
+    const length = 110;
+    const slope = (e: number, n: number): number => {
+      const x = Math.max(0, (e - E) / length);
+      return 500 + 0.05 * (n - N) * Math.sin(Math.PI * Math.min(1, x)) + 0.05 * (n - N) * x + 0.08 * (e - E);
+    };
+    const street = (e: number, ...ns: number[]): RoadFeature[] => ns.slice(1).map((n, i) => feature('6m Strasse', [[e, ns[i]!, 500], [e, n, 500]]));
+    const ramps = [1, -1].map((side) => feature('Ausfahrt', [[0, 0, 500], [15, side, 500], [length, side * 1.8, 500]]));
+    const n = net([...street(0, -200, 0, 200), ...street(length, -200, -1.8, 1.8, 200), ...ramps], slope);
+    const [a, b] = ofKind(n, 'Ausfahrt') as [NetLine, NetLine];
+    for (let s = 1; s < a.length; s += 2) {
+      const pr = projectOnLine(b, pointAt(a, s));
+      if (pr.s > 0 && pr.s < b.length) assert.ok(Math.abs(surfaceAt(a, s, 0) - surfaceAt(b, pr.s, pr.u)) < 0.15, `at ${s}: ${surfaceAt(a, s, 0) - surfaceAt(b, pr.s, pr.u)}`);
+    }
+  });
 });

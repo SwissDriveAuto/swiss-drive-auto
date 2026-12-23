@@ -7,7 +7,14 @@ import { SHIFT_REACH } from './road-shift.ts';
 
 /** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
 export const SHARD_MARGIN = 40;
-/** The network reaches this far beyond the area of a package, so the profiles near its edge see the roads and the structures beyond, m. */
+/**
+ * The network reaches this far beyond the area of a package, so the profiles
+ * near its edge see the roads and the structures beyond, m. The larger of two
+ * reaches, not their sum: a road that is followed over its full length from
+ * the edge of a tile, and whose height at the far end hangs on a structure as
+ * far again, would need both. That is taken to be too rare to read every block
+ * so much further; measured over 32 blocks, neighbours agree within 1 cm.
+ */
 export const NETWORK_MARGIN = Math.max(60 + STRUCTURE_REACH + OFF_TERRAIN_REACH, SHARD_MARGIN + OVERLAP_REACH);
 /** And by so much more with roads of the OpenStreetMap import (within what `networkHeightsRect` adds, world/jobs.ts), m. */
 export const OPEN_MARGIN = OPEN_REACH - OWN_REACH;
