@@ -80,7 +80,7 @@ test('without a menu page the button is the gear, as before', () => {
   assert.equal(g.menu.isOpen, false);
   assert.equal(g.settings.isOpen, true);
   assert.equal(g.title(), 'Settings');
-  assert.match(g.panel.all().find((n) => n.className === 'settings-close')!.title, /B or Menu/);
+  assert.match(g.panel.all().find((n) => n.className.includes('settings-close'))!.title, /B or Menu/);
   pad = hold(9);
   g.settings.update(1);
   assert.equal(g.settings.isOpen, false, 'the pad’s Menu closes them');
@@ -283,7 +283,7 @@ function openWith(...nodes: FakeNode[]) {
   g.slots.add('menu.pages', a);
   g.settings.openPage(a);
   const [first, last] = g.panel.all().filter((n) => n.tag === 'span' && n.tabIndex === 0 && !n.className && !n.textContent) as [FakeNode, FakeNode];
-  const close = g.panel.all().find((n) => n.className === 'panel-close')!;
+  const close = g.panel.all().find((n) => n.className.includes('panel-close'))!;
   const box = g.panel.children[0]!;
   return { ...g, a, first, last, close, box };
 }

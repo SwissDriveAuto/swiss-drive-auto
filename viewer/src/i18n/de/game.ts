@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Bildrate',
   'game.stats.close.title': 'Bildraten-Anzeige ausblenden (sie bleibt ausgeblendet; in den Einstellungen wieder einschalten)',
   'game.stats.close.label': 'Bildraten-Anzeige ausblenden',
   'game.dataWait.retry': 'Erneut versuchen',

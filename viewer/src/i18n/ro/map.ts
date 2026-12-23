@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Teleportează-te la {place} ({keys})',
   'map.button.teleport.choose': 'Alege mai întâi un punct: dă clic pe hartă sau caută',
   'map.button.centre.title': 'Centrează pe poziția ta (C; gamepad Y)',
+  'map.title': 'Hartă',
   'map.button.close.title': 'Închide harta (M sau Esc; gamepad B)',
   'map.button.edit': 'Editează harta',
   'map.button.edit.title': 'Instrumente care modifică harta',

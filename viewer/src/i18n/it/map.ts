@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Teletrasportati a {place} ({keys})',
   'map.button.teleport.choose': 'Prima scegli un punto: clicca sulla mappa o cerca',
   'map.button.centre.title': 'Centra sulla tua posizione (C; gamepad Y)',
+  'map.title': 'Mappa',
   'map.button.close.title': 'Chiudi la mappa (M o Esc; gamepad B)',
   'map.button.edit': 'Modifica mappa',
   'map.button.edit.title': 'Strumenti che modificano la mappa',

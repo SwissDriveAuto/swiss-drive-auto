@@ -8,6 +8,7 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
   'map.button.teleport.choose': 'Pirmiausia pasirink tašką: spustelėk žemėlapį arba ieškok',
   'map.button.centre.title': 'Centruoti į tavo padėtį (C; pultas Y)',
+  'map.title': 'Žemėlapis',
   'map.button.close.title': 'Uždaryti žemėlapį (M arba Esc; pultas B)',
   'map.button.edit': 'Redaguoti žemėlapį',
   'map.button.edit.title': 'Įrankiai, kurie keičia žemėlapį',

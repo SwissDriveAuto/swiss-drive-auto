@@ -3,6 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
+  'game.stats.title': 'Fotogramas por segundo',
   'game.stats.close.title': 'Ocultar el recuadro de fotogramas por segundo (sigue oculto; vuelve a activarlo en los ajustes)',
   'game.stats.close.label': 'Ocultar el recuadro de fotogramas por segundo',
   'game.dataWait.retry': 'Reintentar',

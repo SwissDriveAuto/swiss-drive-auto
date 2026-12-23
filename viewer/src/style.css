@@ -31,23 +31,28 @@ body {
   align-items: flex-start;
   gap: 6px;
   pointer-events: none;
+  z-index: 1;
+}
+/* the help stays over the top left panels where they meet */
+#help,
+#help-pad {
+  z-index: 2;
 }
 #hud-tl .panel {
   position: static;
 }
 #stats {
   margin: 0;
-  padding-right: 18px;
   font: 13px/1.35 ui-monospace, monospace;
+  white-space: pre-wrap;
 }
+/* long lines wrap: the box ends before the compass where there is room, else it lies over it, so its × is in view */
 #stats-box {
-  position: relative;
+  max-width: min(calc(100vw - 80px), max(300px, calc(50vw - 180px)));
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
-  position: absolute;
-  top: 2px;
-  right: 2px;
+  flex: none;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -470,7 +475,7 @@ kbd {
 .settings-bottom[hidden] {
   display: none;
 }
-/* a narrow screen: the tabs wrap onto rows of their own, under the title and Close */
+/* a narrow screen: the tabs wrap onto rows of their own, under the title and the × */
 @media (max-width: 700px) {
   .settings-panel:not(.menu-page) .settings-head {
     flex-wrap: wrap;
@@ -497,7 +502,7 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.settings-panel.menu-page .panel-close {
+.settings-panel .panel-close {
   padding: 0 7px;
   font-size: 18px;
   line-height: 24px;
@@ -591,14 +596,18 @@ kbd {
 }
 .settings-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   color: #a9b3c4;
 }
+/* the hint keeps a readable width: where the buttons leave less, they go to a line of their own */
+.settings-foot > span:first-child {
+  flex: 1 1 18em;
+}
 .settings-foot .settings-actions {
-  margin: 0;
-  flex-wrap: nowrap;
+  margin: 0 0 0 auto;
 }
 .settings-foot button {
   white-space: nowrap;
