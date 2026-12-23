@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Erneut versuchen',
   'game.settingsButton.title': 'Einstellungen: Tasten, Gamepad, Blickgeschwindigkeit (Komma-Taste)',
   'game.settingsButton.label': 'Einstellungen',
+  'game.menu.label': 'Menü',
   'game.help.loading': 'Wird geladen…',
   'game.help.look': 'Halte eine Maustaste gedrückt und ziehe, um dich umzusehen.',
   'game.help.vr': 'VR: Linker Stick bewegt, rechter Stick dreht in Schritten. Links <kbd>X</kbd> Dach, <kbd>Y</kbd> nächstes Stockwerk; rechts <kbd>A</kbd> 30-s-Messung, <kbd>B</kbd> Overlay.',

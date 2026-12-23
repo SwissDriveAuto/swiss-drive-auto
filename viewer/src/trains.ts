@@ -8,7 +8,7 @@ import type { CollisionWorld } from './collider.ts';
 import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
 import { inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
 import { brakeAt, motionAt, runOver, type MotionRules, type Run } from './train-motion.ts';
-import { trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
+import { disposeTrainModels, trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
 
 /** Mean speeding up and braking, m/s², top speed, m/s, and the wait at a stop, s. */
 const RULES: Record<TrainKind, Omit<MotionRules, 'limit'> & { top: number }> = {
@@ -415,6 +415,7 @@ export class Trains implements CollisionWorld {
     for (const m of this.meshes.values()) m.removeFromParent().dispose();
     this.meshes.clear();
     this.material.dispose();
+    disposeTrainModels();
     this.list.length = 0;
   }
 }

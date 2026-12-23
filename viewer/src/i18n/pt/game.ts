@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Tentar de novo',
   'game.settingsButton.title': 'Definições: teclas, comando, velocidade da câmara (tecla vírgula)',
   'game.settingsButton.label': 'Definições',
+  'game.menu.label': 'Menu',
   'game.help.loading': 'A carregar…',
   'game.help.look': 'Mantém premido um botão do rato e arrasta para olhar à volta.',
   'game.help.vr': 'VR: o stick esquerdo move, o stick direito roda por passos. À esquerda <kbd>X</kbd> telhado, <kbd>Y</kbd> piso seguinte; à direita <kbd>A</kbd> medição de 30 s, <kbd>B</kbd> sobreposição.',

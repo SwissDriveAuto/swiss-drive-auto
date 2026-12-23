@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Повторить',
   'game.settingsButton.title': 'Настройки: клавиши, геймпад, скорость обзора (клавиша «запятая»)',
   'game.settingsButton.label': 'Настройки',
+  'game.menu.label': 'Меню',
   'game.help.loading': 'Загрузка…',
   'game.help.look': 'Чтобы осмотреться, удерживай кнопку мыши и веди мышью.',
   'game.help.vr': 'VR: левый стик — движение, правый — поворот рывками. Слева <kbd>X</kbd> — крыша, <kbd>Y</kbd> — следующий этаж; справа <kbd>A</kbd> — замер на 30 s, <kbd>B</kbd> — оверлей.',

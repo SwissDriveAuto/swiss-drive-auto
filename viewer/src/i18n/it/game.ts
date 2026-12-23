@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Riprova',
   'game.settingsButton.title': 'Impostazioni: tasti, gamepad, velocità dello sguardo (tasto virgola)',
   'game.settingsButton.label': 'Impostazioni',
+  'game.menu.label': 'Menu',
   'game.help.loading': 'Caricamento…',
   'game.help.look': 'Tieni premuto un tasto del mouse e trascina per guardarti intorno.',
   'game.help.vr': 'VR: lo stick sinistro muove, quello destro ruota a scatti. Sinistro <kbd>X</kbd> tetto, <kbd>Y</kbd> piano successivo; destro <kbd>A</kbd> misurazione di 30 s, <kbd>B</kbd> sovrimpressione.',

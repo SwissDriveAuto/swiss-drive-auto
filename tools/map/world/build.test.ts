@@ -8,13 +8,14 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { writeCut } from '../../survey/cut.ts';
 import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { readWidthStats } from '../road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
-import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
+import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, JOB_VERSIONS, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import type { RailsFile } from './rails-format.ts';
@@ -485,6 +486,30 @@ describe('world build', () => {
     assert.equal((await buildWorld({ ...o, layers: ['rails'] })).run.built, 0);
     // the fixture has no railway: no file, and no key
     assert.equal(manifest.rails, undefined);
+  });
+
+  it('gives imported railway lines the heights of the terrain of now, not those kept from an earlier build', async () => {
+    const gpkg = path.join(fx.dataDir, 'open-rails.gpkg');
+    writeRoadsGpkg(gpkg, fixtureRoads());
+    writeRailway(gpkg, [[[c.e - 400, c.n + 300, 0], [c.e + 400, c.n + 300, 0]]], []);
+    const db = new DatabaseSync(gpkg);
+    db.exec('UPDATE tlm_oev_eisenbahn SET objektart = NULL');
+    db.close();
+    const zip = path.join(fx.dataDir, 'open-rails.gpkg.zip');
+    await writeFile(zip, zipSync({ 'open-rails.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const dir = path.join(fx.dataDir, 'world-open-rails');
+    const files = { ...opts.files, roads: [{ entry: { ...opts.files.roads[0]!.entry, asset: 'open-rails.gpkg.zip' }, file: zip }] };
+    const height = async (): Promise<number> => (JSON.parse(await readFile(path.join(dir, 'rails', 'rails.json'), 'utf8')) as RailsFile).paths[0]!.points[1]! / 100;
+    await buildWorld({ ...opts, out: dir, files, layers: ['roads', 'rails'] });
+    const before = await height();
+    const terrain = await Promise.all(files.terrain.map(async (t, i) => {
+      const file = path.join(fx.dataDir, `higher-${i}.tif`);
+      await writeFile(file, new Uint8Array(heightTiff(t.rect.minE, t.rect.maxN, 50, 20, (e, n) => fixtureHeight(e, n) + 23)));
+      return { ...t, file, entry: { ...t.entry, sha256: `higher-${i}` } };
+    }));
+    const { run } = await buildWorld({ ...opts, out: dir, files: { ...files, terrain }, layers: ['rails'] });
+    assert.deepEqual([run.failed, run.built], [[], 1]);
+    assert.ok(Math.abs((await height()) - before - 23) < 0.05, `${before} ${await height()}`);
   });
 
   it('builds only a sub-area and only some levels when asked', async () => {

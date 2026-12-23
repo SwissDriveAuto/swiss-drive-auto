@@ -15,8 +15,8 @@ import { TrainMesh, type Point } from './train-mesh.ts';
 
 export type TrainKind = 'regional' | 'long-distance';
 
-/** The colour sets: today's and the earlier look of the regional train, and the long-distance train with a second look for trains to Italy. */
-export const TRAIN_COLORS = { regional: ['standard', 'classic'], 'long-distance': ['standard', 'italy'] } as const satisfies Record<TrainKind, readonly string[]>;
+/** The colour sets: today's and the earlier look of the regional train; the long-distance train has one so far. */
+export const TRAIN_COLORS = { regional: ['standard', 'classic'], 'long-distance': ['standard'] } as const satisfies Record<TrainKind, readonly string[]>;
 export type TrainColors = (typeof TRAIN_COLORS)[TrainKind][number];
 
 export interface TrainCar {
@@ -28,16 +28,19 @@ export interface TrainCar {
   reversed: boolean;
 }
 
+/** Shared by every train that uses it: read it, never move, scale, change or dispose it. A caller that needs a changed one clones it. */
+export type SharedGeometry = Readonly<BufferGeometry>;
+
 export interface TrainShape {
-  near: BufferGeometry;
+  readonly near: SharedGeometry;
   /** Under 100 triangles, of the same size. */
-  far: BufferGeometry;
+  readonly far: SharedGeometry;
 }
 
 export interface TrainModel {
   /** From front to back. */
   cars: TrainCar[];
-  /** The end car, the middle car and the car with the raised pantograph. Shared by all trains of a kind and colour set: do not dispose. */
+  /** The end car, the middle car and the car with the raised pantograph. Shared by all trains of a kind and colour set, see `SharedGeometry`; `disposeTrainModels` releases them. */
   shapes: readonly TrainShape[];
   /** The whole train, in metres. */
   length: number;
@@ -49,6 +52,16 @@ export interface TrainOptions {
   /** A set of the other kind counts as 'standard'. */
   colors?: TrainColors;
 }
+
+/**
+ * The largest angle between two cars that the bellows close, in radians. Cars
+ * that end on a curve of radius R meet at about their mean length / R: 5.7
+ * degrees for the longest pair (22.25 m and 17.5 m) at R = 200 m, the
+ * tightest on a main line. With reserve.
+ */
+export const TIGHTEST_JOINT = (8 * Math.PI) / 180;
+/** Each car's bellows go this far over the joint: half the angle at half the width, and a little more. */
+const LAP = 1.45 * Math.tan(TIGHTEST_JOINT / 2) + 0.02;
 
 const END = 0;
 const MIDDLE = 1;
@@ -74,15 +87,23 @@ function shapesOf(kind: TrainKind, colors: TrainColors): readonly TrainShape[] {
   let shapes = built.get(key);
   if (!shapes) {
     const design = DESIGNS[kind];
-    const paint = PAINTS[set === 'standard' ? kind : (set as 'classic' | 'italy')];
+    const paint = PAINTS[set === 'standard' ? kind : (set as 'classic')];
     shapes = [
       { near: endCar(design, paint), far: farCar(design, paint, true, false) },
       { near: middleCar(design, paint, false), far: farCar(design, paint, false, false) },
       { near: middleCar(design, paint, true), far: farCar(design, paint, false, true) },
     ];
-    built.set(key, shapes);
+    // three.js writes to the geometries themselves (bounds, listeners), so only what they hold is frozen
+    for (const s of shapes) for (const g of [Object.freeze(s).near, s.far]) Object.freeze(g.attributes);
+    built.set(key, Object.freeze(shapes));
   }
   return shapes;
+}
+
+/** Releases the shapes of all trains, when the game ends. A later `trainModel` builds new ones. */
+export function disposeTrainModels(): void {
+  for (const shapes of built.values()) for (const { near, far } of shapes) for (const g of [near, far]) (g as BufferGeometry).dispose();
+  built.clear();
 }
 
 // Colours
@@ -110,11 +131,10 @@ interface Paint {
   arcs?: { near: number; far: number };
 }
 
-const PAINTS: Record<TrainKind | 'classic' | 'italy', Paint> = {
+const PAINTS: Record<TrainKind | 'classic', Paint> = {
   regional: { body: 0xeceded, skirt: 0x43484d, roof: 0x4d5359, gear: 0x6a7076, door: 0xc3161c, edge: 0xeceded, face: 0xdc1f26, arcs: { near: 0x1b5ea9, far: 0x43a832 } },
   classic: { body: 0xf3f3f0, skirt: 0x43484d, roof: 0x4d5359, gear: 0x6a7076, door: 0xc3161c, edge: 0xdc1f26, face: 0xdc1f26 },
   'long-distance': { body: 0xf3f3f0, skirt: 0x2b2f34, roof: 0x353c47, gear: 0x656c74, door: 0xc8161d, edge: 0xdc1f26, face: 0xe0231f },
-  italy: { body: 0xbfc5ca, skirt: 0x2b2f34, roof: 0x1c2f55, gear: 0x5b6573, door: 0xb3141b, edge: 0x1f8a4c, face: 0xb3141b },
 };
 
 // The two designs. Places along a car are metres back from its front end (`d`).
@@ -301,8 +321,7 @@ function skirt(m: TrainMesh, g: Design, d0: number, d1: number, p: Paint): void 
 /** Half of the bellows and of the shared bogie at the end `d` of a car; `into` points into the car. */
 function joint(m: TrainMesh, g: Design, d: number, into: 1 | -1): void {
   const inner = d + into * g.joint;
-  // a little over the end, so a curve does not open the bellows
-  const outer = d - into * 0.05;
+  const outer = d - into * LAP;
   const small = g.section.map(([y, z]): Point => [y === FLOOR ? 0.8 : y - 0.07, z * 0.94]);
   const [a, b] = into > 0 ? [outer, inner] : [inner, outer];
   small.slice(1).forEach((q, i) => {
@@ -500,7 +519,7 @@ function regionalFace(m: TrainMesh, p: Paint): void {
     // green from the roof down behind the side window of the cab and round under it, a white line, blue around the window
     m.band('side', [[7.7, 3.43], [6, 3.2], [4.9, 2.85], [4.1, 2.4], [3.5, 1.95], [2.8, 1.62], [1.1, 1.52]], [[6.2, 3.43], [5, 3.2], [4.15, 2.85], [3.55, 2.45], [3.02, 2.05], [2.4, 1.77], [1.1, 1.54]], p.arcs.far);
     m.panel(7.7, 11.5, 3.32, 3.43, 0, p.arcs.far);
-    m.paint('side', [[3.05, 2.35], [3.6, 2.85], [4.3, 3.2], [5.2, 3.43], [3.05, 3.43]], p.arcs.near);
+    m.band('side', [[3.05, 2.35], [3.6, 2.85], [4.3, 3.2], [5.2, 3.43]], [[3.05, 3.43], [3.6, 3.43], [4.3, 3.43], [5.2, 3.43]], p.arcs.near);
     m.paint('side', [[3.05, 3.2], [3.9, 3.43], [3.05, 3.43]], p.face);
     above(m, [[3.05, 2.35], [2.5, 1.95], [1.8, 1.72], [1.15, 1.6], [0.6, 1.52], [0.1, 1.5]], p.arcs.near, 1.5);
     m.paint('front', [[0, 1.4], [1.05, 1.4], [1.05, 2], [0, 2]], p.body, cab);
@@ -559,10 +578,12 @@ function farCar(g: Design, p: Paint, end: boolean, pantograph: boolean): BufferG
   const L = end ? g.endLength : g.middleLength;
   const m = new TrainMesh();
   const [low, high] = [g.band.low - 0.1, g.band.high];
-  const gear = Math.max(...g.gear[end ? 'end' : pantograph ? 'pantograph' : 'middle'].map((b) => b[3]));
+  // one height for all cars, between the lowest and the highest roof: a step would show the open end of a car
+  const tops = Object.values(g.gear).map((list) => Math.max(...list.map((b) => b[3])));
+  const gear = (Math.min(...tops) + Math.max(...tops)) / 2;
   const wide = Math.max(...g.section.map((s) => s[1]));
   // height, half width, colour of the band above it
-  const rows: [number, number, number][] = [
+  const rows: FarRow[] = [
     [0.25, 1.3, p.skirt],
     [0.8, 1.42, p.body],
     [low, wide, BLACK],
@@ -571,43 +592,65 @@ function farCar(g: Design, p: Paint, end: boolean, pantograph: boolean): BufferG
     [g.edge[1], at(g.section, g.edge[1]), p.roof],
     [gear, 0.6, p.roof],
   ];
-  const tip = (y: number) => (end ? Math.min(at(g.nose.front, Math.max(y, 1.2)), g.nose.seam) : 0);
   const { seam } = g.nose;
-  for (let i = 1; i < rows.length; i++) {
-    const [y0, z0, color] = rows[i - 1]!;
-    const [y1, z1] = rows[i]!;
-    const out = [0, z0 - z1, y1 - y0] as const;
-    const back = end ? seam : 0;
-    m.add([[back, y0, z0], [L, y0, z0], [L, y1, z1], [back, y1, z1]], color, out, !end);
-    if (!end) continue;
-    // the cab: its side, then its face
-    const [c0, c1] = [tip(y0), tip(y1)];
-    const [e0, e1] = [c0 + (seam - c0) * 0.22, c1 + (seam - c1) * 0.22];
-    if (i === 1) {
-      m.add([[seam, y0, z0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [seam, y1, z1]], color, [-0.1, 0, 1]);
-      m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], color, [-1, 0.2, 0]);
-      continue;
-    }
-    const side = i === 3 ? (p.arcs?.near ?? p.body) : color;
-    m.add([[seam, y0, z0], [e0, y0, z0 * 0.9], [e1, y1, z1 * 0.9]], side, [-0.1, 0.1, 1]);
-    m.add([[seam, y0, z0], [e1, y1, z1 * 0.9], [seam, y1, z1]], side, [-0.1, 0.1, 1]);
-    const front = y0 >= 1.9 ? p.roof : i === 3 ? BLACK : p.face;
-    if (i === rows.length - 1) {
-      m.add([[seam, y0, z0], [e0, y0, z0 * 0.9], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [seam, y1, z1]], color, [0, 1, 0.5]);
-      m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], front, [-1, 0.2, 0]);
-      continue;
-    }
-    m.add([[e0, y0, z0 * 0.9], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62]], front, [-1, 0.1, 0.6]);
-    m.add([[e0, y0, z0 * 0.9], [c1, y1, z1 * 0.62], [e1, y1, z1 * 0.9]], front, [-1, 0.1, 0.6]);
-    m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], front, [-1, 0.2, 0]);
-  }
+  const back = end ? seam : 0;
+  rows.slice(1).forEach(([y1, z1], i) => {
+    const [y0, z0, color] = rows[i]!;
+    m.add([[back, y0, z0], [L, y0, z0], [L, y1, z1], [back, y1, z1]], color, [0, z0 - z1, y1 - y0], !end);
+  });
+  if (end) farCab(m, g, p, rows);
   // the doors, where there are triangles left for them
   if (!end) for (const [d0, d1] of g.doors.middle) m.panel(d0, d1, 0.8, high, 0, p.door);
-  const top = rows[rows.length - 1]!;
-  m.add([[end ? tip(top[0]) : 0, top[0], 0], [L, top[0], 0], [L, top[0], top[1]], [end ? tip(top[0]) : 0, top[0], top[1]]], p.roof, [0, 1, 0]);
+  const [top, half] = rows[rows.length - 1]!;
+  m.add([[back, top, -half], [L, top, -half], [L, top, half], [back, top, half]], p.roof, [0, 1, 0], false, true);
+  for (const d of end ? [L] : [0, L]) farJoint(m, g, d);
   if (pantograph) {
-    m.box(1.2, 1.5, WIRE - 0.06, WIRE, 0, 0.8, RUBBER, false);
-    m.add([[2.7, gear, 0], [2.9, gear, 0], [1.45, WIRE, 0], [1.3, WIRE, 0]], STEEL, [0, 0, 1]);
+    // the strip is one leaning piece with two sides, the arm a triangle
+    for (const out of [-1, 1]) m.add([[1.2, WIRE - 0.1, -0.8], [1.4, WIRE, -0.8], [1.4, WIRE, 0.8], [1.2, WIRE - 0.1, 0.8]], RUBBER, [-out, out, 0], false, true);
+    m.add([[2.65, gear, 0], [2.9, gear, 0], [1.35, WIRE - 0.05, 0]], STEEL, [0, 0, 1]);
   }
   return m.geometry(L);
+}
+
+/** A height of the far level: height, half width, colour of the band above it. */
+type FarRow = readonly [y: number, z: number, color: number];
+
+/** The cab in the far level. Each height has one outline (seam, corner, front, middle) that the band below and the band above share. */
+function farCab(m: TrainMesh, g: Design, p: Paint, rows: readonly FarRow[]): void {
+  const { seam, front } = g.nose;
+  const lines = rows.map(([y, z]) => {
+    const tip = at(front, Math.max(y, 1.2));
+    return { side: [seam, y, z], corner: [tip + (seam - tip) * 0.22, y, z * 0.9], tip: [tip, y, z * 0.62], middle: [tip, y, 0] } as const;
+  });
+  type Line = (typeof lines)[number];
+  // the bands under the roof: skirt, face, windscreen, and the two of the dark top as one
+  const [skirt, face, screen, dark, edge, eaves] = lines as [Line, Line, Line, Line, Line, Line];
+  const sides = [p.skirt, p.body, p.arcs?.near ?? p.body, p.body, p.edge];
+  [skirt, face, screen, dark, edge].forEach((a, i) => {
+    const b = lines[i + 1]!;
+    m.add([a.side, a.corner, b.corner], sides[i]!, [-0.1, 0.1, 1]);
+    m.add([a.side, b.corner, b.side], sides[i]!, [-0.1, 0.1, 1]);
+  });
+  for (const [a, b, color] of [[skirt, face, p.skirt], [face, screen, p.face], [screen, dark, BLACK]] as const) {
+    m.add([a.corner, a.tip, b.tip], color, [-1, 0.1, 0.6]);
+    m.add([a.corner, b.tip, b.corner], color, [-1, 0.1, 0.6]);
+    m.add([a.middle, a.tip, b.tip, b.middle], color, [-1, 0.2, 0]);
+  }
+  for (const t of [[dark.corner, dark.tip, edge.corner], [edge.corner, dark.tip, eaves.tip], [edge.corner, eaves.tip, eaves.corner]] as const) m.add(t, p.roof, [-1, 0.1, 0.6]);
+  m.add([dark.middle, dark.tip, eaves.tip, eaves.middle], p.roof, [-1, 0.2, 0]);
+  // the roof rises from the eaves to the roof of the body at the seam
+  const [y, z] = rows[rows.length - 1]!;
+  const [ridge, end] = [[seam, y, 0], [seam, y, z]] as const;
+  for (const t of [[eaves.side, eaves.corner, end], [eaves.corner, eaves.tip, end], [eaves.tip, eaves.middle, ridge], [eaves.tip, ridge, end]] as const) m.add(t, p.roof, [-0.3, 1, 0.3]);
+}
+
+/** The bellows in the far level: inside the next car on a straight line, seen only where a curve opens the joint. */
+function farJoint(m: TrainMesh, g: Design, d: number): void {
+  const into = d === 0 ? 1 : -1;
+  const [a, b] = [d - into * LAP, d + into * 0.02];
+  const side = at(g.section, g.edge[1]) * 0.94;
+  const wide = Math.max(...g.section.map((s) => s[1])) * 0.94;
+  const eaves = g.edge[1] - 0.07;
+  m.add([[a, 0.5, wide], [b, 0.5, wide], [b, eaves, side], [a, eaves, side]], RUBBER, [0, 0, 1]);
+  m.add([[a, eaves, side], [b, eaves, side], [b, g.section[g.section.length - 1]![0] - 0.07, 0], [a, g.section[g.section.length - 1]![0] - 0.07, 0]], RUBBER, [0, 1, 0.3]);
 }

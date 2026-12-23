@@ -137,6 +137,8 @@ export class PadMapper {
   private readonly held = new Map<string, number>();
   /** Inputs that do nothing until released: down when the pad activated, or while the mapper was silent, or done with their long press. */
   private readonly spent = new Set<string>();
+  /** Inputs pressed while the mapper was silent (A on a page's button): no held action either until released. */
+  private readonly quiet = new Set<string>();
   private sprint = false;
   /** Inputs whose short press sprints once they are released (see `fire`). */
   private readonly sprintOnRelease = new Set<string>();
@@ -160,6 +162,7 @@ export class PadMapper {
       this.active = false;
       this.held.clear();
       this.spent.clear();
+      this.quiet.clear();
       this.sprintOnRelease.clear();
       this.sprint = false;
       return { intent: NO_PAD_INTENT, actions: [], activated: false, lost };
@@ -194,6 +197,7 @@ export class PadMapper {
       if (this.held.has(input)) continue;
       this.held.set(input, now);
       // a button already held when the pad activates does nothing until it is pressed again
+      if (silent) this.quiet.add(input);
       if (activated || silent) this.spent.add(input);
       else fire(input, false);
     }
@@ -202,6 +206,7 @@ export class PadMapper {
         if (this.sprintOnRelease.delete(input) && !this.spent.has(input) && !silent) sprint();
         this.held.delete(input);
         this.spent.delete(input);
+        this.quiet.delete(input);
       } else if (!silent && !this.spent.has(input) && now - since >= LONG_PRESS_MS) {
         this.spent.add(input);
         fire(input, true);
@@ -264,6 +269,7 @@ export class PadMapper {
     const spec = ACTIONS.find((a) => a.id === id)!;
     if (!padModesOf(spec).includes(mode)) return false;
     return this.bindings[id].pad.some((s) => {
+      if (this.quiet.has(s)) return false;
       const r = parsePad('held', s);
       if (!r) return false;
       if (r.type === 'button') return this.buttonValue(pad, r.index) > 0.5;

@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Pokušaj ponovo',
   'game.settingsButton.title': 'Podešavanja: tasteri, gejmped, brzina pogleda (taster zarez)',
   'game.settingsButton.label': 'Podešavanja',
+  'game.menu.label': 'Meni',
   'game.help.loading': 'Učitavanje…',
   'game.help.look': 'Drži dugme miša i povlači da gledaš okolo.',
   'game.help.vr': 'VR: levi džojstik pomera, desni okreće u koracima. Levo <kbd>X</kbd> krov, <kbd>Y</kbd> sledeći sprat; desno <kbd>A</kbd> merenje od 30 s, <kbd>B</kbd> overlej.',

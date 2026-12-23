@@ -41,6 +41,9 @@ export interface GrassGround {
   y: number;
 }
 
+/** Ground without any grass, as on the ballast of a track: with its height, which `Grass` asks for under the camera. */
+export const bareGround = (y: number): GrassGround => ({ grass: 0, forest: 0, clear: 0, y });
+
 /** The tufts of patch (i, j): x, y, z and a seed each (0 … 1, one more on a forest's floor); `complete` is false when some of its ground was not loaded. */
 export function plantPatch(i: number, j: number, density: number, ground: (x: number, z: number) => GrassGround | undefined): { tufts: Float32Array; complete: boolean } {
   const side = Math.round(PATCH * Math.sqrt(density));

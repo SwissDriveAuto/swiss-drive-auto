@@ -49,6 +49,7 @@ import { findRoute, pointAlong } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -266,6 +267,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const locale = await useLocale(options.locale ?? gameLocale(settingsStorage));
   container.classList.add('yourmap-game');
   container.innerHTML = gameMarkup();
+  /** The game's own screen behind a plugin's menu page: it takes no focus while the page shows (the notes are still read out). */
+  const behindPage = ([...container.children] as HTMLElement[]).filter((e) => e.id !== 'message');
   /** An element of the game's markup, by id. */
   const $ = <T extends HTMLElement = HTMLElement>(id: string): T => container.querySelector<T>(`#${id}`)!;
   const app = $('app');
@@ -562,6 +565,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return saved;
   }
 
+  /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
+  function updatePause(): void {
+    desktop.setPaused(boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+  }
+
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
@@ -569,8 +577,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const boardDialog = new LeaderboardDialog();
   boardDialog.onToggle = (open) => {
     if (open && document.pointerLockElement) document.exitPointerLock();
-    // nothing stays held under the dialog (the throttle of a car behind it); on close the map or the settings may still pause
-    desktop.setPaused(open || !!nav?.mapOpen || settingsPage.isOpen);
+    updatePause();
   };
   container.appendChild(boardDialog.root);
   /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the player's own results; the entries' tabs. */
@@ -606,7 +613,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   if (players && playersDialog) {
     playersDialog.onToggle = (open) => {
       if (open && document.pointerLockElement) document.exitPointerLock();
-      desktop.setPaused(open || !!nav?.mapOpen || settingsPage.isOpen);
+      updatePause();
     };
     container.appendChild(playersDialog.root);
     players.subscribe(() => races?.driverChanged());
@@ -646,13 +653,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     pages: () => plugins.slots.get('settings.sections'),
     onOpen() {
       if (document.pointerLockElement) document.exitPointerLock();
-      desktop.setPaused(true);
+      updatePause();
       container.classList.add('settings-open');
     },
     onClose() {
-      desktop.setPaused(false);
+      updatePause();
       container.classList.remove('settings-open');
+      menu.returnFocus();
     },
+    onPage(shown) {
+      for (const e of behindPage) e.inert = shown;
+    },
+    menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
@@ -660,8 +672,32 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   engineSound.onPacks = () => settingsPage.refresh();
   void engineSound.loadPacks();
   container.appendChild(settingsPage.root);
-  const gear = $('settings-button');
-  gear.addEventListener('click', () => settingsPage.toggle());
+  /** The button at the top right: the gear, or the menu with the plugins' pages. */
+  const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
+    pages: () => plugins.slots.get('menu.pages'),
+    openPage: (page) => settingsPage.openPage(page),
+    openSettings: () => settingsPage.open(),
+    panelOpen: () => settingsPage.isOpen,
+    view: app,
+    toggleSettings: () => settingsPage.toggle(),
+    onToggle(open) {
+      if (open && document.pointerLockElement) document.exitPointerLock();
+      updatePause();
+    },
+  });
+  container.appendChild(menu.root);
+
+  /** Opens a plugin's menu page over the game (`PluginContext.openMenuPage`): what would cover it closes first. */
+  function openMenuPage(id: string): boolean {
+    const page = plugins.slots.get('menu.pages').find((p) => p.id === id);
+    if (disposed || !page) return false;
+    menu.close(false);
+    boardDialog.close();
+    playersDialog?.close();
+    if (nav?.mapOpen) nav.toggleMap();
+    settingsPage.openPage(page);
+    return true;
+  }
   useSettings(settings);
   buildingStyle = startBuildingStyle(visit.buildings ?? null, effectiveOptions(settings, urlSettings).buildingLook);
   void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
@@ -1143,7 +1179,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       onMapOpen(open) {
         if (open && document.pointerLockElement) document.exitPointerLock();
         if (open && roadEditor?.open) roadEditor.render();
-        desktop.setPaused(open);
+        updatePause();
         if (!open) removals?.closePicked();
       },
       onGraph: (graph) => roadEditor?.setGraph(graph),
@@ -2132,7 +2168,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.design = !!designer?.on;
-    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.design);
+    const change = gamepad.poll(mode, menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.design);
     hideIdleCursor();
     if (change.activated) {
       container.classList.add('gamepad');
@@ -2422,7 +2458,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.1);
     const t0 = performance.now();
     if (walker && !renderer.xr.isPresenting) pollGamepad();
-    settingsPage.update(performance.now());
+    /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
+    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+    settingsPage.update(performance.now(), dialogOpen);
+    menu.update(dialogOpen);
     confirmDialog.update();
     if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
     nav?.update(performance.now());
@@ -2505,6 +2544,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
+    else if (slot === 'menu.pages') {
+      menu.refresh();
+      settingsPage.refreshPage(plugins.slots.get(slot));
+    }
     else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
     else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
@@ -2561,6 +2604,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
+      openMenuPage,
       locale,
       signal,
     });
@@ -2610,6 +2654,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     confirmDialog.dispose();
     boardDialog.dispose();
     playersDialog?.dispose();
+    menu.dispose();
     settingsPage.dispose();
     nav?.dispose();
     designer?.dispose();

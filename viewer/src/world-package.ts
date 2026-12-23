@@ -85,7 +85,7 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { Grass, type GrassGround, type GrassSource } from './grass.ts';
+import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
@@ -777,7 +777,12 @@ export class WorldStreamer implements Scenery {
       this.rails ??= new RailNet([]);
       for (const f of fresh) {
         const file = this.railFiles.get(f);
-        if (file) this.rails.add(file);
+        try {
+          if (file) this.rails.add(file);
+        } catch (err) {
+          // the other blocks keep their tracks
+          console.warn(`[world] ${f}:`, err);
+        }
       }
       this.tracks.grow(this.rails);
       this.trains.setNet(this.rails);
@@ -1345,13 +1350,14 @@ export class WorldStreamer implements Scenery {
 
   /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
   private grassGround(x: number, z: number): GrassGround | undefined {
-    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return { grass: 0, forest: 0, clear: 0, y: 0 };
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);
     const g = n && this.readyGround(n.id);
     const y = this.terrainHeightAt(x, z);
     if (!n || !g || y === undefined) return undefined;
+    // (with its height: the grass asks it under the camera too)
+    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
     const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;

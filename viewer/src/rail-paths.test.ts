@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Vector3 } from 'three';
 import { RAILS_FORMAT, type RailPath, type RailsFile } from '../../tools/map/world/rails-format.ts';
 import { checkRails, lineOf, placeOn, RailNet, sinkAt, spanAt } from './rail-paths.ts';
-import { bedGeometry, railGeometry, trackTiles } from './rail-tracks.ts';
+import { bedGeometry, railGeometry, RailTracks, trackTiles } from './rail-tracks.ts';
 
 /** A path through [x, z] points in metres at 100 m height. */
 const path = (points: [number, number][], more: Partial<RailPath> = {}): RailPath => ({ points: points.flatMap(([x, z]) => [x * 100, 10000, z * 100]), kind: 'main', spans: [], switches: [], ...more });
@@ -42,13 +43,37 @@ describe('rail paths in the viewer', () => {
     assert.equal(tiles.get('0,0')!.stale, undefined);
   });
 
+  it('adds nothing of a broken file', () => {
+    const net = new RailNet([file([path([[0, 0], [100, 0]])])]);
+    const broken = [{ ...path([[0, 0], [9, 0]]), points: null }, { ...path([[0, 0], [9, 0]]), points: [1, 2, 3] }] as unknown as RailPath[];
+    for (const b of broken) assert.throws(() => net.add(file([path([[0, 50], [100, 50]]), b])));
+    assert.throws(() => net.add(file([path([[0, 50], [100, 50]])], { stations: [{ name: 'Musterwil', stops: [{ path: 3, at: 0 }] }] })));
+    assert.deepEqual([net.tracks.length, net.stations.length], [1, 0]);
+  });
+
+  it('has ballast on both sides of a street on one long piece', () => {
+    const net = new RailNet([file([path([[0, 0], [100, 0]], { spans: [[45, 55, 'street']] })])]);
+    assert.deepEqual([25, 50, 75].map((x) => net.onBallast(x, 1, 2.4)), [true, false, true]);
+  });
+
+  it('draws the texture of the beds in parts, and the tiles after it', () => {
+    const tracks = new RailTracks(() => undefined);
+    tracks.grow(new RailNet([file([path([[0, 0], [100, 0]])])]));
+    const eye = new Vector3(50, 2, 0);
+    tracks.update(eye, 'high');
+    assert.equal(tracks.count.shown, 0);
+    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update(eye, 'high');
+    assert.equal(tracks.count.shown, 1);
+    tracks.dispose();
+  });
+
   it('says where the ballast lies, for the grass', () => {
     const net = new RailNet([file([path([[0, 0], [100, 0], [200, 0], [300, 0]], { spans: [[100, 200, 'bridge']] })])]);
     assert.deepEqual([[50, 2], [50, 3], [150, 0], [299, -2], [303, 0], [4000, 0]].map(([x, z]) => net.onBallast(x!, z!, 2.4)), [true, false, false, true, false, false]);
   });
 
   it('comes down to a street, and is level with it over its whole width', () => {
-    const at = [80, 90, 95, 100, 108, 114].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
+    const at = [80, 96, 98, 100, 108, 110].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
     assert.deepEqual([at[0], at[1]], [0, 0]);
     assert.ok(at[2]! > 0.1 && at[2]! < at[3]!);
     assert.equal(at[3], at[4]);

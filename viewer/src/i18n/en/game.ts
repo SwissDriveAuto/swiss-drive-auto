@@ -6,6 +6,7 @@ export const game = {
   'game.dataWait.retry': 'Retry',
   'game.settingsButton.title': 'Settings: keys, gamepad, look speed (comma key)',
   'game.settingsButton.label': 'Settings',
+  'game.menu.label': 'Menu',
   'game.help.loading': 'Loading…',
   'game.help.look': 'Hold a mouse button and drag to look around.',
   'game.help.vr': 'VR: left stick moves, right stick snap-turns. Left <kbd>X</kbd> roof, <kbd>Y</kbd> next level; right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.',
