@@ -1305,7 +1305,7 @@ async function navJob(def: Extract<JobDef, { kind: 'nav' }>, ctx: JobContext): P
   if (def.national && ctx.national) {
     // the national roads (those not read already) and the country's settlements and localities
     const seen = new Set(lines.map((l) => l.id));
-    for (const l of graphLinesOf(selectNationalRoads(gpkg, widths).rows)) if (!l.id || !seen.has(l.id)) lines.push(l);
+    for (const l of graphLinesOf(selectNationalRoads(gpkg, { graph: true, ...(widths ? { widths } : {}) }).rows)) if (!l.id || !seen.has(l.id)) lines.push(l);
     read.places.push(...readSettlements(gpkg, ctx.national.extent));
     placeArea = ctx.national.extent;
   }
