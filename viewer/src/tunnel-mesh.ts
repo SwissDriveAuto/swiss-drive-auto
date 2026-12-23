@@ -20,16 +20,12 @@
  * what one sees from outside darkens with the night and shows in the headlights.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
-import { BOX_SLAB, BOX_WALL, collarOf, portalSection, roofAt, sectionOutline, tubeSection, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
-import type { RoadCentreline } from '../../tools/map/types.ts';
+import { ARCH, coversIn, drawnRoof, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;
-/** Segments of the arch. */
-const ARCH = 10;
-/** The floor lies this far under the deck (the road is drawn on it), m. */
-const FLOOR = 0.05;
 /** The skirt beyond each wall: how far out and down, m. */
 const SKIRT_OUT = 1.6;
 const SKIRT_DOWN = 0.6;
@@ -100,212 +96,211 @@ class Builder {
   }
 }
 
-/** Left unit normal of the direction (dx, dz) in the world frame (x east, z south). */
-const leftOf = (dx: number, dz: number): [number, number] => {
-  const l = Math.hypot(dx, dz) || 1;
-  return [dz / l, -dx / l];
-};
-
-type Station = { x: number; y: number; z: number; nx: number; nz: number; s: number };
-
 const lerpStation = (a: Station, c: Station, t: number): Station => ({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t, nx: a.nx + (c.nx - a.nx) * t, nz: a.nz + (c.nz - a.nz) * t, s: a.s + (c.s - a.s) * t });
 
-/** Halvings of a station interval where the walls are partly inside another tube (down to about a thirty-second of it). */
-const REFINE_DEPTH = 5;
+/** Where another bore opens a wall, the wall is looked at in cells of about this size, m (along, across). */
+const CELL_S = 2;
+const CELL_U = 1.2;
+/** ... halved at most this often along the other bore's edge. */
+const CUT_DEPTH = 5;
 
-/**
- * Adds stations where a wall is only partly inside another tube between two
- * stations, so the part that stays is cut along the other tube's edge, not a
- * whole long quad kept or dropped: halves the interval until every wall point
- * is hidden at both ends and in the middle, or at none of them.
- */
-function refineStations(ring: readonly (readonly [number, number])[], stations: Station[], hidden: (x: number, y: number, z: number) => boolean): Station[] {
-  const hide = (st: Station): boolean[] => ring.map(([u, h]) => h >= 0 && hidden(st.x + st.nx * u, st.y + h, st.z + st.nz * u));
-  const out: Station[] = stations.length ? [stations[0]!] : [];
-  const between = (a: Station, ha: boolean[], c: Station, hc: boolean[], depth: number): void => {
-    if (depth < REFINE_DEPTH) {
-      const m = lerpStation(a, c, 0.5);
-      const hm = hide(m);
-      if (ring.some((_, k) => ha[k] !== hc[k] || ha[k] !== hm[k])) {
-        between(a, ha, m, hm, depth + 1);
-        between(m, hm, c, hc, depth + 1);
-        return;
-      }
-    }
-    out.push(c);
-  };
-  for (let i = 0; i + 1 < stations.length; i++) between(stations[i]!, hide(stations[i]!), stations[i + 1]!, hide(stations[i + 1]!), 0);
-  return out;
-}
+/** Work that is done in small steps, so it can be spread over frames. */
+type Steps<T = void> = Generator<undefined, T>;
+const finish = <T>(steps: Steps<T>): T => {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+};
+
+type P3 = readonly [number, number, number];
 
 /**
  * Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them.
- * `hidden`: a wall or vault point that is not drawn (inside another tube); a quad with all four corners hidden is left out.
+ * What of its walls and vault lies in `others`, the bores beside it, is not drawn: they are cut along the other bore's edge.
  */
-function sweep(b: Builder, sec: TubeSection, stationsIn: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
+function* sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, others: readonly Cover[] = []): Steps {
   const ring = tubeRing(sec);
-  sweepRing(b, ring, ringEdges(ring.length), stationsIn, kind, hidden);
+  yield* sweepRing(b, ring, ringEdges(ring.length), stations, kind, others);
   if (sec.rise > 0) return;
   const shell = shellRing(sec);
-  sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stationsIn, TUBE_KIND.shell, hidden);
+  yield* sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stations, TUBE_KIND.shell, others);
 }
 
-function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stationsIn: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
-  const stations = hidden ? refineStations(ring, stationsIn, hidden) : stationsIn;
-  let prev: { ids: number[]; hide: boolean[]; at: (readonly [number, number, number])[] } | undefined;
+function* sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, others: readonly Cover[] = []): Steps {
+  let prev: { st: Station; ids: number[] } | undefined;
+  const [u0, u1] = [Math.min(...ring.map(([u]) => u)) - 0.1, Math.max(...ring.map(([u]) => u)) + 0.1];
   for (const st of stations) {
-    const at = ring.map(([u, h]) => [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as const);
-    const ids = ring.map(([u, h], k) => b.vertex(at[k]![0], at[k]![1], at[k]![2], u, h, st.s, kind));
-    // the floor and the skirts stay (under the road, level with the other tube's)
-    const hide = ring.map(([, h], k) => h >= 0 && !!hidden?.(at[k]![0], at[k]![1], at[k]![2]));
+    const ids = ring.map(([u, h]) => b.vertex(st.x + st.nx * u, st.y + h, st.z + st.nz * u, u, h, st.s, kind));
     if (prev) {
+      const a = prev.st;
+      const boundsAt = (t0: number, t1: number) => boundsOf([lerpStation(a, st, t0), lerpStation(a, st, t1)].flatMap((q) => [u0, u1].map((u) => ({ x: q.x + q.nx * u, z: q.z + q.nz * u }))));
+      const near = others.length ? coversIn(others, boundsAt(0, 1)) : others;
+      // what can be in the wall piece by piece along it: on a long wall most of it is clear of the other bores
+      const n = near.length ? Math.max(1, Math.ceil((st.s - a.s) / CELL_S)) : 0;
+      const along = Array.from({ length: n }, (_, i) => coversIn(near, boundsAt(i / n, (i + 1) / n)));
+      const hidden = (t: number, x: number, y: number, z: number) => {
+        const covers = along[Math.min(n - 1, Math.floor(t * n))]!;
+        return covers.length > 0 && insideCover(covers, x, y, z);
+      };
       for (const [i, j] of edges) {
-        // a quad is left out only where it lies inside the other tube all along: its corners and its middle (a long quad between two stations that each end inside a neighbour's tube is open in between)
-        const corners = prev.hide[i] && hide[i] && hide[j] && prev.hide[j];
-        const p0 = prev.at[i]!;
-        const p1 = at[i]!;
-        const p2 = at[j]!;
-        const p3 = prev.at[j]!;
-        const mid = hidden?.((p0[0] + p1[0] + p2[0] + p3[0]) / 4, (p0[1] + p1[1] + p2[1] + p3[1]) / 4, (p0[2] + p1[2] + p2[2] + p3[2]) / 4);
-        if (!(corners && mid)) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
-      }
-    }
-    prev = { ids, hide, at };
-  }
-}
-
-/** Whether (x, y, z) lies inside the tube of `sec` along `stations` (by a margin), between its ends. */
-function insideTube(sec: TubeSection, stations: readonly Station[], x: number, y: number, z: number): boolean {
-  const m = 0.05;
-  for (let i = 0; i + 1 < stations.length; i++) {
-    const a = stations[i]!;
-    const c = stations[i + 1]!;
-    const dx = c.x - a.x;
-    const dz = c.z - a.z;
-    const l2 = dx * dx + dz * dz;
-    if (l2 === 0) continue;
-    const t = ((x - a.x) * dx + (z - a.z) * dz) / l2;
-    if (t < 0 || t > 1) continue;
-    const l = Math.sqrt(l2);
-    const u = ((x - a.x) * dz - (z - a.z) * dx) / l;
-    if (Math.abs(u) > sec.halfWidth - m) continue;
-    const h = y - (a.y + (c.y - a.y) * t);
-    if (h > -m && h < roofAt(sec, u) - m) return true;
-  }
-  return false;
-}
-
-/** The stations of a centreline: its points (y is the deck with a profile), left offsets mitred at bends (at most twice), the files' end offsets where given. */
-function stationsOf(line: RoadCentreline): Station[] {
-  const p = line.points;
-  const n = p.length / 3;
-  if (n < 2) return [];
-  const normals = Array.from({ length: n - 1 }, (_, i) => leftOf(p[i * 3 + 3]! - p[i * 3]!, p[i * 3 + 5]! - p[i * 3 + 2]!));
-  let s = 0;
-  return Array.from({ length: n }, (_, i) => {
-    if (i > 0) s += Math.hypot(p[i * 3]! - p[i * 3 - 3]!, p[i * 3 + 2]! - p[i * 3 - 1]!);
-    let o: [number, number];
-    const given = i === 0 ? line.endOffsets?.[0] : i === n - 1 ? line.endOffsets?.[1] : undefined;
-    if (given) o = [given[0], given[1]];
-    else if (i === 0) o = normals[0]!;
-    else if (i === n - 1) o = normals[n - 2]!;
-    else {
-      const a = normals[i - 1]!;
-      const c = normals[i]!;
-      const mx = a[0] + c[0];
-      const mz = a[1] + c[1];
-      const l = Math.hypot(mx, mz);
-      const k = l < 1e-9 ? 1 : 1 / Math.max((mx * c[0] + mz * c[1]) / l, 0.5);
-      o = l < 1e-9 ? c : [(mx / l) * k, (mz / l) * k];
-    }
-    return { x: p[i * 3]!, y: p[i * 3 + 1]!, z: p[i * 3 + 2]!, nx: o[0], nz: o[1], s };
-  });
-}
-
-/** Tube ends closer than this, in plan and in height, are one place (a node of the road network), m. */
-const JOINT_PLAN = 0.3;
-const JOINT_HEIGHT = 0.5;
-
-/**
- * Where a wider tube ends against a narrower one (tunnel lines of different
- * width meet at a node: two carriageway stubs and the line they lead into),
- * the step between the two is closed: a ring of quads from the wide tube's
- * wall and vault to the narrow one's, facing into the wide tube, so the rock
- * behind the step does not show.
- */
-function closeJoints(b: Builder, tubes: readonly { sec: TubeSection; stations: Station[] }[]): void {
-  const edges: [number, number][] = [];
-  const outline = tubeRing({ halfWidth: 1, wallHeight: 1, rise: 1, height: 2 }).length - 4; // the wall and vault points, between the skirts and the floor
-  for (let k = 0; k + 1 < outline; k++) edges.push([k + 2, k + 3]);
-  for (const t of tubes) {
-    const n = t.stations.length;
-    // each end with the station next to it: the wide tube's body lies that way
-    for (const [end, next] of [[t.stations[0], t.stations[1]], [t.stations[n - 1], t.stations[n - 2]]] as const) {
-      if (!end || !next) continue;
-      for (const o of tubes) {
-        if (o === t || o.sec.halfWidth >= t.sec.halfWidth - 0.05) continue;
-        for (const oend of [o.stations[0], o.stations[o.stations.length - 1]]) {
-          if (!oend || Math.hypot(oend.x - end.x, oend.z - end.z) > JOINT_PLAN || Math.abs(oend.y - end.y) > JOINT_HEIGHT) continue;
-          const wide = tubeRing(t.sec);
-          const narrow = tubeRing(o.sec);
-          const w = wide.map(([u, h]) => b.vertex(end.x + end.nx * u, end.y + h, end.z + end.nz * u, u, h, end.s, TUBE_KIND.tube));
-          const nr = narrow.map(([u, h]) => b.vertex(oend.x + oend.nx * u, oend.y + h, oend.z + oend.nz * u, u, h, oend.s, TUBE_KIND.tube));
-          // the front face looks into the wide tube: a point 5 m along it from the end, mid height
-          const dx = next.x - end.x;
-          const dz = next.z - end.z;
-          const dl = Math.hypot(dx, dz) || 1;
-          for (const [i, j] of edges) b.quadToward(w[i]!, w[j]!, nr[j]!, nr[i]!, end.x + (dx / dl) * 5, end.y + t.sec.wallHeight / 2, end.z + (dz / dl) * 5);
+        const whole = () => b.quad(prev!.ids[i]!, ids[i]!, ids[j]!, prev!.ids[j]!);
+        // the floor and the skirts stay (under the road, level with the other tube's)
+        if (!near.length || ring[i]![1] < 0 || ring[j]![1] < 0) whole();
+        else {
+          cutQuad(b, a, st, ring[i]!, ring[j]!, kind, n, hidden, whole);
+          yield;
         }
       }
     }
+    prev = { st, ids };
+  }
+}
+
+const boundsOf = (ps: readonly { x: number; z: number }[]) => ({ minX: Math.min(...ps.map((p) => p.x)), maxX: Math.max(...ps.map((p) => p.x)), minZ: Math.min(...ps.map((p) => p.z)), maxZ: Math.max(...ps.map((p) => p.z)) });
+
+/** Draws the part of a wall's quad (between two stations, in `n` pieces, and two points of the ring) that is not `hidden` (asked with how far along it a point is, 0 … 1); `whole` draws all of it. */
+function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number], q: readonly [number, number], kind: number, n: number, hidden: (t: number, x: number, y: number, z: number) => boolean, whole: () => void): void {
+  const m = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / CELL_U));
+  /** The point at (t along, r across), each 0 … 1. */
+  const at = (t: number, r: number) => {
+    const st = lerpStation(a, c, t);
+    const u = p[0] + (q[0] - p[0]) * r;
+    const h = p[1] + (q[1] - p[1]) * r;
+    return { pos: [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as P3, u, h, s: st.s };
+  };
+  const hide = (t: number, r: number) => hidden(t, ...at(t, r).pos);
+  const grid = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, k) => hide(i / n, k / m)));
+  const flat = grid.flat();
+  if (!flat.includes(true)) return whole();
+  if (!flat.includes(false)) return;
+  const vertex = ([t, r]: readonly [number, number]) => {
+    const v = at(t, r);
+    return b.vertex(...v.pos, v.u, v.h, v.s, kind);
+  };
+  /** The other bore's edge between a drawn point and a hidden one. */
+  const edge = (drawn: readonly [number, number], hiddenAt: readonly [number, number]): [number, number] => {
+    let [lo, hi] = [0, 1];
+    const between = (k: number): [number, number] => [drawn[0] + (hiddenAt[0] - drawn[0]) * k, drawn[1] + (hiddenAt[1] - drawn[1]) * k];
+    for (let i = 0; i < 8; i++) {
+      const k = (lo + hi) / 2;
+      if (hide(...between(k))) hi = k;
+      else lo = k;
+    }
+    return between(lo);
+  };
+  /** The drawn part of a cell from its corners; halved where that is not true inside it. */
+  const cell = (t: number, r: number, dt: number, dr: number, hid: readonly boolean[], depth: number): void => {
+    // in the order of quad()
+    const corners: [number, number][] = [[t, r], [t + dt, r], [t + dt, r + dr], [t, r + dr]];
+    const mid = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5], [0.5, 0.5]].map(([x, y]) => hide(t + dt * x!, r + dr * y!));
+    const all = [...hid, ...mid];
+    if (!all.includes(false)) return;
+    const out: [number, number][] = [];
+    corners.forEach((P, v) => {
+      const w = (v + 1) % 4;
+      if (!hid[v]) out.push(P);
+      if (hid[v] !== hid[w]) out.push(hid[v] ? edge(corners[w]!, P) : edge(P, corners[w]!));
+    });
+    if (depth > 0 && all.includes(true)) {
+      const inside = (x: number, y: number) => out.length > 2 && out.every((P, v) => {
+        const Q = out[(v + 1) % out.length]!;
+        return ((Q[0] - P[0]) / dt) * ((y - P[1]) / dr) - ((Q[1] - P[1]) / dr) * ((x - P[0]) / dt) >= -0.02;
+      });
+      const wrong = [0.25, 0.75].some((x) => [0.25, 0.75].some((y) => hide(t + dt * x, r + dr * y) === inside(t + dt * x, r + dr * y)));
+      if (wrong) {
+        const [h, k] = [dt / 2, dr / 2];
+        cell(t, r, h, k, [hid[0]!, mid[0]!, mid[4]!, mid[3]!], depth - 1);
+        cell(t + h, r, h, k, [mid[0]!, hid[1]!, mid[1]!, mid[4]!], depth - 1);
+        cell(t + h, r + k, h, k, [mid[4]!, mid[1]!, hid[2]!, mid[2]!], depth - 1);
+        cell(t, r + k, h, k, [mid[3]!, mid[4]!, mid[2]!, hid[3]!], depth - 1);
+        return;
+      }
+    }
+    const ids = out.map(vertex);
+    for (let v = 1; v + 1 < ids.length; v++) b.index.push(ids[0]!, ids[v + 1]!, ids[v]!);
+  };
+  for (let i = 0; i < n; ) {
+    const drawnAll = (k: number) => !grid[k]!.includes(true);
+    let e = i;
+    while (e < n && drawnAll(e) && drawnAll(e + 1)) e++;
+    if (e > i) {
+      b.quad(vertex([i / n, 0]), vertex([e / n, 0]), vertex([e / n, 1]), vertex([i / n, 1]));
+      i = e;
+      continue;
+    }
+    for (let k = 0; k < m; k++) cell(i / n, k / m, 1 / n, 1 / m, [grid[i]![k]!, grid[i + 1]![k]!, grid[i + 1]![k + 1]!, grid[i]![k + 1]!], CUT_DEPTH);
+    i++;
+  }
+}
+
+/** Draws pieces of wall across a bore, facing into it. `at`: what they stand on, for the look (the deck's height there, and where u is 0). */
+function drawWalls(b: Builder, walls: readonly WallPiece[], at: { x: number; y: number; z: number; nx: number; nz: number; s: number }, kind: number): void {
+  const l2 = at.nx * at.nx + at.nz * at.nz;
+  for (const w of walls) {
+    const v = (x: number, y: number, z: number) => b.vertex(x, y, z, ((x - at.x) * at.nx + (z - at.z) * at.nz) / l2, y - at.y, at.s, kind);
+    b.quadToward(
+      v(w.x0, w.low[0], w.z0), v(w.x1, w.low[1], w.z1), v(w.x1, w.high[1], w.z1), v(w.x0, w.high[0], w.z0),
+      (w.x0 + w.x1) / 2 + w.nx * 5, (w.low[0] + w.high[0]) / 2, (w.z0 + w.z1) / 2 + w.nz * 5,
+    );
   }
 }
 
 /**
  * The tubes of a road tile's tunnel lines as one geometry, or undefined
- * without any. `covered`: points that another structure encloses (the collar
- * of a merged mouth), where the walls are not drawn either.
+ * without any. Where tubes meet, or a mouth's collar (`collars`) encloses
+ * them, they are one space (tunnel-joints.ts): what of a tube's walls lies
+ * inside another is not drawn, and a tube's end is closed only where nothing
+ * goes on behind it.
  */
-export function tubeGeometry(lines: readonly RoadCentreline[], covered?: (x: number, y: number, z: number) => boolean): BufferGeometry | undefined {
+export const tubeGeometry = (tubes: readonly Tube[], collars: readonly Cover[] = []): BufferGeometry | undefined => finish(tubeSteps(tubes, collars));
+
+/** The same in steps. */
+export function* tubeSteps(tubes: readonly Tube[], collars: readonly Cover[] = []): Steps<BufferGeometry | undefined> {
   const b = new Builder();
-  const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel!.roof), stations: stationsOf(l) }));
-  // two tunnel lines in one bore (a carriageway each): the walls of one inside the other are not drawn, so the two read as one wide tunnel
-  for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => !!covered?.(x, y, z) || tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
-  closeJoints(b, tubes);
+  for (const t of tubes) {
+    const others = [...tubes.filter((o) => o !== t && meet(o.box, t.box)).map((o) => o.cover), ...collars];
+    yield* sweep(b, t.sec, t.stations, TUBE_KIND.tube, others);
+    for (const k of [0, 1] as const) if (goesOn(t, k, collars)) drawWalls(b, endWall(t, k, others), t.stations[k ? t.stations.length - 1 : 0]!, TUBE_KIND.tube);
+  }
   return b.geometry();
 }
 
-/** A portal's collar (the tube from the head wall to the portal) and its head wall around the mouth. */
-export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry | undefined {
+/**
+ * A portal's collar (the tube from the head wall to the portal) and its head
+ * wall around the mouth, without what lies inside another bore (`others`: the
+ * tubes and the other mouths' collars there), and without the part of its head
+ * wall that stands in the way into another mouth (`lanes`).
+ */
+export const portalGeometry = (portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[] = () => [], lanes: (p: TunnelPortal) => readonly Cover[] = () => []): BufferGeometry | undefined => finish(portalSteps(portals, others, lanes));
+
+/** The same in steps. */
+export function* portalSteps(portals: readonly TunnelPortal[], others: (p: TunnelPortal) => readonly Cover[], lanes: (p: TunnelPortal) => readonly Cover[]): Steps<BufferGeometry | undefined> {
   const b = new Builder();
   for (const p of portals) {
     if (p.closed) continue;
-    const sec = portalSection(p);
+    const covers = others(p);
+    const { sec, at, inner } = mouthOf(p, covers);
     const collar = collarOf(p);
     const wing = wingOf(p);
-    const [nx, nz] = leftOf(p.dx, p.dz);
-    const at = (a: number) => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
-    sweep(b, sec, [at(-collar), at(0.3 + (p.reach ?? 0))], TUBE_KIND.collar);
+    const end = at(COLLAR_IN + (p.reach ?? 0));
+    yield* sweep(b, sec, [at(-collar), end], TUBE_KIND.collar, covers);
+    drawWalls(b, inner, end, TUBE_KIND.tube);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
     const w = at(-collar);
-    const top = sec.height + wallTopOf(p);
-    const v = (u: number, h: number) => b.vertex(w.x + nx * u, w.y + h, w.z + nz * u, u, h, 0, TUBE_KIND.headWall);
+    const top = w.y + sec.height + wallTopOf(p);
     const hw = sec.halfWidth;
-    const rect = (u0: number, u1: number, h0: number, h1: number) => b.quad(v(u0, h0), v(u1, h0), v(u1, h1), v(u0, h1));
-    rect(-hw - wing, -hw, -1.5, top);
-    rect(hw, hw + wing, -1.5, top);
-    // a sill under the floor's edge, where the ground in front lies a little lower (the sky would show there)
-    rect(-hw, hw, -1.5, -FLOOR);
-    const arch = sectionOutline(sec, ARCH).slice(1, -1);
-    for (let k = 0; k + 1 < arch.length; k++) {
-      const [u0, h0] = arch[k]!;
-      const [u1, h1] = arch[k + 1]!;
-      b.quad(v(u0, h0), v(u1, h1), v(u1, top), v(u0, top));
-    }
+    const roof = drawnRoof(sec);
+    const own: Cover = (x, z) => {
+      const u = (x - w.x) * w.nx + (z - w.z) * w.nz;
+      return Math.abs(u) > hw ? undefined : [w.y - FLOOR, w.y + roof(u)];
+    };
+    const wall = wallPieces(w, [p.dx, p.dz], -hw - wing, hw + wing, () => w.y - 1.5, () => top, [own, ...covers, ...lanes(p)], sec);
+    drawWalls(b, wall, w, TUBE_KIND.headWall);
     // its coping: a slab on top, 0.6 m deep into the hill
     const back = at(-collar + 0.6);
-    const c = (u: number, q: typeof w) => b.vertex(q.x + nx * u, q.y + top, q.z + nz * u, u, top, 0, TUBE_KIND.headWall);
+    const c = (u: number, q: typeof w) => b.vertex(q.x + q.nx * u, top, q.z + q.nz * u, u, top - w.y, 0, TUBE_KIND.headWall);
     b.quad(c(-hw - wing, w), c(hw + wing, w), c(hw + wing, back), c(-hw - wing, back));
+    yield;
   }
   return b.geometry();
 }
