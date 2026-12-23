@@ -101,8 +101,9 @@ export interface RoadCentreline {
   caps?: [boolean, boolean];
   /**
    * Per end: the lateral unit offset of the drawn road's end station in the
-   * world frame (x, z; towards the line's left, mitred), where two lines join;
-   * null where it is the end segment's own left normal. Absent in older
+   * world frame (x, z; towards the line's left, mitred), where two lines join
+   * or a tile's edge cuts the line (the same in both tiles); null where it is
+   * the end segment's own left normal. Absent in older
    * files, where the viewer mitres joins itself.
    */
   endOffsets?: [[number, number] | null, [number, number] | null];

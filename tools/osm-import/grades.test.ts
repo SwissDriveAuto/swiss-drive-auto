@@ -267,11 +267,29 @@ test('a short ramp without a road at its end goes down as steeply as its class a
   assert.ok(long.every((h, i) => i % 3 !== 2 || h >= 100));
 });
 
+test('a ramp that comes down keeps the grade of its class where the ground drops under it', () => {
+  // the ground reaches 105 m at 50 m, and drops to 100 m within the next 10 m
+  const ground: Ground = (e) => (e <= 50 ? 100 + e / 10 : e <= 60 ? 105 - (e - 50) / 2 : 100);
+  const deck = row([-40, 0, 106, 0, 0, 106], BRIDGE);
+  const level = Array.from({ length: 13 }, (_, i) => [i * 10, 0, 106]).flat();
+  for (const line of [level, [0, 0, 106, 120, 0, 106]]) {
+    const [, ramp] = landEnds([deck, row(line, BRIDGE, { ramp: true })], ground, (k) => k === keyOf(-40, 0)) as [Row, Row];
+    assert.equal(ramp.values.kunstbaute, 'Keine');
+    assert.ok(steepest(ramp.line!) <= MAX_GRADE.main + 1e-9, `${steepest(ramp.line!)}`);
+    // from the height of the bridge down to the ground, and not under it
+    assert.deepEqual([ramp.line![2], ramp.line!.at(-1)], [106, 100]);
+    assert.ok(ramp.line!.every((h, i) => i % 3 !== 2 || h >= ground(ramp.line![i - 2]!, 0) - 1e-9));
+    const lines = [deck, ramp].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), open: true, points: r.line! }));
+    const l = buildRoadNetwork(lines, { minE: -100, minN: -100, maxE: 200, maxN: 100 }, { heightAt: ground }).lines.find((x) => !x.carried)!;
+    for (let s = 0; s + 5 <= l.length; s++) assert.ok(Math.abs(profileAt(l.profile, s + 5).h - profileAt(l.profile, s).h) / 5 < MAX_GRADE.main + 0.02, `${Math.abs(profileAt(l.profile, s + 5).h - profileAt(l.profile, s).h) / 5} at ${s}`);
+  }
+});
+
 test('what goes on at the end of a bridge or a ramp', () => {
   const ground: Ground = () => 100;
   const ramp = { ramp: true };
   const west = keyOf(-50, 0);
-  const kinds = (rows: Row[], goesOn = (k: string) => k === west, keep?: (r: Row) => boolean): string[] => {
+  const kinds = (rows: Row[], goesOn: (k: string) => boolean | 'bridge' = (k) => k === west && 'bridge', keep?: (r: Row) => boolean): string[] => {
     const out = landEnds(rows, ground, goesOn, keep);
     return rows.map((r) => out.find((o) => o.values === r.values || o.values.uuid === r.values.uuid)?.values.kunstbaute ?? 'gone');
   };
@@ -288,6 +306,10 @@ test('what goes on at the end of a bridge or a ramp', () => {
   // a bridge that goes on from a Swiss one stays, one that starts at a Swiss road on the ground does not
   assert.deepEqual(kinds([deck]), ['Bruecke']);
   assert.deepEqual(kinds([named('low', [-50, 0, 100, 0, 0, 104], {})]), ['gone']);
+  // nor one that starts at a road a little over the ground, which is no bridge
+  const hanging = [named('hanging', [-50, 0, 100.6, 0, 0, 105], {})];
+  assert.deepEqual(kinds(hanging, (k) => k === west), ['gone']);
+  assert.deepEqual(kinds(hanging, (k) => k === west && 'bridge'), ['Bruecke']);
   // what another import has as well stays as it is
   assert.deepEqual(kinds([deck], () => false), ['gone']);
   assert.deepEqual(kinds([deck], () => false, (r) => r.values.uuid === 'deck'), ['Bruecke']);
@@ -361,4 +383,43 @@ test('ways as good as each other do not depend on the order of the roads', () =>
   const first = heights(rows);
   const orders = (list: Row[]): Row[][] => (list.length < 2 ? [list] : list.flatMap((r, i) => orders(list.toSpliced(i, 1)).map((o) => [r, ...o])));
   for (const o of orders(rows)) for (const [k, h] of heights(o)) assert.ok(Math.abs(h - first.get(k)!) < 1e-6, `${h} and ${first.get(k)} at ${k}`);
+});
+
+/** A road into a hillside, a tunnel of two lines and the road behind it; the hill rises by 30 m within 60 m. */
+const TUNNEL = { kunstbaute: 'Tunnel' };
+const hillside: Ground = (e) => 100 + Math.max(0, Math.min(30, e / 2)) - Math.max(0, Math.min(30, (e - 340) / 2));
+
+test('a tunnel and the road into its mouth get the grade of their class', () => {
+  const depth = 7.8;
+  // the terrain has the far mouth 20 m higher than the near one, 60 m away, and nothing may move by more than 8 m
+  const ground: Ground = (e) => 100 + Math.max(0, Math.min(20, (e - 10) / 2.5));
+  const rows = [
+    row(onGround([-300, 0], [-130, 0], ground)), row([-130, 0, 100, 0, 0, 100 - depth]),
+    row([0, 0, 100 - depth, 30, 0, 108 - depth], TUNNEL), row([30, 0, 108 - depth, 60, 0, 120 - depth], TUNNEL),
+    row([60, 0, 120 - depth, 190, 0, 120]), row(onGround([190, 0], [500, 0], ground)),
+  ];
+  const out = lines(limitGrades(rows, [], ground));
+  for (const i of [1, 2, 3, 4]) assert.ok(steepest(out[i]!) < 0.21, `${steepest(out[i]!)} on line ${i}`);
+  for (let i = 1; i < out.length; i++) assert.equal(out[i]![2], out[i - 1]!.at(-1), 'the roads still meet');
+  // no road comes out of the ground at a mouth
+  assert.ok(out[2]![2]! <= 100 && out[3]!.at(-1)! <= 120);
+});
+
+test('a tunnel that is not too steep stays as it is, and so does one under flat ground', () => {
+  const rows = [row([-130, 0, 100, 0, 0, 92.2]), row([0, 0, 92.2, 40, 0, 92.2], TUNNEL), row([40, 0, 92.2, 170, 0, 100])];
+  limitGrades(rows, [], () => 100).forEach((r, i) => assert.equal(r, rows[i]));
+  // a road that is too steep before it does not lift it out of the ground
+  const steep = [row([-20, 0, 100, 0, 0, 92.2]), ...rows.slice(1), row(onGround([-300, 0], [-20, 0], () => 100))];
+  const out = lines(limitGrades(steep, [], () => 100));
+  assert.ok(out[1]![2]! <= 92.2 + 1e-6 && out[1]!.at(-1)! <= 92.2 + 1e-6, `${out[1]}`);
+});
+
+test('a mouth in a hillside rises towards the road in front of it', () => {
+  // the road in front has only 40 m to come down
+  const rows = [row(onGround([-300, 0], [-40, 0], hillside)), row([-40, 0, 100, 0, 0, 92.2]), row([0, 0, 92.2, 200, 0, 92.2], TUNNEL), row([200, 0, 92.2, 400, 0, 92.2], TUNNEL), row([400, 0, 92.2, 560, 0, 100])];
+  const out = lines(limitGrades(rows, [], hillside));
+  assert.ok(steepest(out[1]!) <= MAX_GRADE.main + 1e-6, `${steepest(out[1]!)}`);
+  assert.ok(out[2]![2]! > 92.3 && out[2]![2]! <= 100, `${out[2]![2]}`);
+  // a mouth that is joined to a Swiss tunnel keeps its height
+  assert.equal(lines(limitGrades(rows, [], hillside, (k) => k === keyOf(0, 0)))[2]![2], 92.2);
 });

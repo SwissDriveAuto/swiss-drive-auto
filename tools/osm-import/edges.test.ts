@@ -38,7 +38,7 @@ function imported(block: string, ways: { tags: OsmWay['tags']; line: [number, nu
   const map = new LocalMap(osm, crs);
   const held = holdEdges(roadTables(map, known, () => undefined).tables.tlm_strassen_strasse!, edgeHeights(osm, crs, cells, known));
   const rows = limitGrades(held.rows, landTables(map).tlm_oev_eisenbahn!, known, held.fixed);
-  const lines = rows.map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), open: true, points: r.line! }));
+  const lines = rows.map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes, { tunnels: true }) as Omit<RoadLine, 'points'>), open: true, points: r.line! }));
   const net = buildRoadNetwork(lines, { minE: rect.minE - 500, minN: N0 - 1000, maxE: rect.maxE + 500, maxN: N0 + 1000 }, { heightAt: known });
   /** The built heights of the roads on the edge. */
   const built = net.lines.flatMap((l) => {
@@ -137,4 +137,24 @@ test('two imports leave a dead-end bridge over their common edge alike', () => {
   assert.deepEqual(kinds(west, at + 300), kinds(east, Infinity));
   assert.equal(kinds(east, Infinity).length, 2);
   assert.ok(!crossesEdge(east)(rows[0]!));
+});
+
+test('a tunnel of several lines under a block edge has one height there in both imports', () => {
+  // only the block in the east knows the far mouth, which lies 25 m higher
+  const ground: Ground = (e) => 100 + 25 * Math.max(0, Math.min(1, (e - 450) / 200)) + 60 * Math.max(0, 1 - Math.abs(e - 100) / 550);
+  const tunnel = { highway: 'secondary', tunnel: 'yes', layer: '-1' };
+  const ways = [
+    { tags: { highway: 'secondary' }, line: [[-900, 0], [-500, 0]] as [number, number][] },
+    { tags: tunnel, line: [[-500, 0], [200, 0]] as [number, number][] },
+    { tags: tunnel, line: [[200, 0], [400, 0]] as [number, number][] },
+    { tags: tunnel, line: [[400, 0], [700, 0]] as [number, number][] },
+    { tags: { highway: 'secondary' }, line: [[700, 0], [1100, 0]] as [number, number][] },
+  ];
+  const [west, east] = [imported(WEST, ways, ground), imported(EAST, ways, ground)];
+  const at = (x: typeof west): number => {
+    const l = x.rows.find((r) => r.values.uuid!.startsWith('w2-'))!.line!;
+    const i = Array.from({ length: l.length / 3 }, (_, k) => k).find((k) => Math.abs(l[k * 3]! - E0) < 0.5)!;
+    return l[i * 3 + 2]!;
+  };
+  assert.ok(Math.abs(at(west) - at(east)) < 0.05, `${at(west)} and ${at(east)}`);
 });

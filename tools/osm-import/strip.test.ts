@@ -7,7 +7,9 @@ import { fromArrayBuffer } from 'geotiff';
 import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { Tables } from './features.ts';
+import { crossesEdge } from './edges.ts';
 import { MAX_GRADE } from './grades.ts';
+import { lv95Area } from './area.ts';
 import { hasOldImportLines } from '../map/roads.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells, swissRoads } from './strip.ts';
@@ -173,6 +175,54 @@ test('a steep bridge at the border starts at the height of the Swiss road and ge
     assert.ok(Math.abs(lines.get('road')![2]! - bridge.at(-1)!) < 0.01);
     assert.deepEqual(roads.map((r) => r.values.uuid), ['bridge', 'road']);
     assert.ok(Math.abs(roads[0]!.line!.at(-1)! - bridge.at(-1)!) < 0.01, 'the roads it gives back have the final heights');
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('a strip leaves a dead-end bridge over the edge of a block as its neighbour has it', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const values = { objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Bruecke' };
+    const tlm = path.join(dir, 'tlm.gpkg');
+    writeGeoPackage(tlm, { tlm_strassen_strasse: [{ values: { uuid: 'in', ...values, kunstbaute: 'Keine' }, line: flat([2606000, 1207900, 100], [2609400, 1207900, 100]) }] });
+    // over the edge between two blocks (N 1200000 is one, 1216000 the next) beyond the border; it ends in the air 500 m further
+    const [e, n] = [2612000, 1216000];
+    const open: Tables = { tlm_strassen_strasse: [
+      { values: { uuid: 'w1-0', ...values }, line: flat([e, n - 700, 100], [e, n - 200, 105]), layer: 1, ramp: true },
+      { values: { uuid: 'w2-1', ...values }, line: flat([e, n - 200, 105], [e, n + 500, 105]), layer: 1 },
+    ] };
+    const kinds = (cells: string[], name: string): string[] => {
+      const area = lv95Area(cells).cells;
+      const isRead = (x: number, y: number): boolean => area.some((c) => x >= c.minE - 300 && x <= c.maxE + 300 && y >= c.minN - 300 && y <= c.maxN + 300);
+      const rect = { minE: 2600000, minN: 1200000, maxE: 2616000, maxN: 1220000 };
+      return joinGeoPackage(path.join(dir, name), tlm, [rect], open, border, () => 100, isRead, crossesEdge(area)).roads.map((r) => `${r.values.uuid} ${r.values.kunstbaute}`);
+    };
+    const [south, north] = [kinds(['2611,1215', '2612,1215'], 'south.gpkg'), kinds(['2611,1216', '2612,1216'], 'north.gpkg')];
+    assert.deepEqual(south, ['w1-0 Bruecke', 'w2-1 Bruecke']);
+    assert.deepEqual(north, south);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('a bridge to nowhere stays only where it goes on from a Swiss bridge that would end there', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const values = { objektart: '6m Strasse', belagsart: 'Hart' };
+    const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
+    const kept = (name: string, ...swiss: [string, number[]][]): boolean => {
+      const tlm = path.join(dir, `tlm-${name}.gpkg`);
+      writeGeoPackage(tlm, { tlm_strassen_strasse: swiss.map(([kunstbaute, line], i) => ({ values: { uuid: `in${i}`, ...values, kunstbaute }, line })) });
+      const open: Tables = { tlm_strassen_strasse: [{ values: { uuid: 'w1-0', ...values, kunstbaute: 'Bruecke' }, line: flat([2609500, 1202000, 100.6], [2609600, 1202000, 105]), layer: 1 }] };
+      return joinGeoPackage(path.join(dir, `${name}.gpkg`), tlm, [rect], open, border, () => 100).roads.length > 0;
+    };
+    const line = flat([2609300, 1202000, 100.6], [2609500, 1202000, 100.6]);
+    // (surveyed roads often lie some decimetres over the terrain)
+    assert.equal(kept('road', ['Keine', line]), false);
+    assert.equal(kept('bridge', ['Bruecke', line]), true);
+    // a Swiss bridge that runs on past the join does not need it
+    assert.equal(kept('past', ['Bruecke', flat([2609499.9, 1201800, 100.6], [2609499.9, 1202200, 100.6])]), false);
   } finally {
     await rm(dir, { recursive: true });
   }
