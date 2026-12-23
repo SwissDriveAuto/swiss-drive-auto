@@ -205,3 +205,25 @@ test('a strip leaves a dead-end bridge over the edge of a block as its neighbour
     await rm(dir, { recursive: true });
   }
 });
+
+test('a bridge to nowhere stays only where it goes on from a Swiss bridge that would end there', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const values = { objektart: '6m Strasse', belagsart: 'Hart' };
+    const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
+    const kept = (name: string, ...swiss: [string, number[]][]): boolean => {
+      const tlm = path.join(dir, `tlm-${name}.gpkg`);
+      writeGeoPackage(tlm, { tlm_strassen_strasse: swiss.map(([kunstbaute, line], i) => ({ values: { uuid: `in${i}`, ...values, kunstbaute }, line })) });
+      const open: Tables = { tlm_strassen_strasse: [{ values: { uuid: 'w1-0', ...values, kunstbaute: 'Bruecke' }, line: flat([2609500, 1202000, 100.6], [2609600, 1202000, 105]), layer: 1 }] };
+      return joinGeoPackage(path.join(dir, `${name}.gpkg`), tlm, [rect], open, border, () => 100).roads.length > 0;
+    };
+    const line = flat([2609300, 1202000, 100.6], [2609500, 1202000, 100.6]);
+    // (surveyed roads often lie some decimetres over the terrain)
+    assert.equal(kept('road', ['Keine', line]), false);
+    assert.equal(kept('bridge', ['Bruecke', line]), true);
+    // a Swiss bridge that runs on past the join does not need it
+    assert.equal(kept('past', ['Bruecke', flat([2609499.9, 1201800, 100.6], [2609499.9, 1202200, 100.6])]), false);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});

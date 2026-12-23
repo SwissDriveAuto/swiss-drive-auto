@@ -234,7 +234,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (!strip) {
     // blocks imported on their own meet at one height
     const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
-    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n), lv95 ? crossesEdge(area.cells) : undefined);
+    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n) && 'bridge', lv95 ? crossesEdge(area.cells) : undefined);
   }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);

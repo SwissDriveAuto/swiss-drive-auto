@@ -623,10 +623,11 @@ function grounded(row: Row, ground: Ground, down?: 'start' | 'end'): Row {
  * meets a road (but not one for walkers, which often ends at a building, nor
  * one that goes on from a bridge outside the rows: that would then end in the
  * air). `goesOn`: whether a road that is not among the rows can go on at a
- * node: one of the country, or one outside the area whose roads were read.
+ * node: one of the country, or one outside the area whose roads were read;
+ * 'bridge' where that is or may be a bridge that would end there.
  * `keep`: whether a row stays as it is, as another import has it too.
  */
-export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: string, e: number, n: number) => boolean = () => false, keep: (row: Row) => boolean = () => false): Row[] {
+export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: string, e: number, n: number) => boolean | 'bridge' = () => false, keep: (row: Row) => boolean = () => false): Row[] {
   const out: (Row | undefined)[] = [...rows];
   const at = new Map<string, number[]>();
   const nodes = ({ line }: Row): [string, string] => [keyOf(line![0]!, line![1]!), keyOf(line!.at(-3)!, line!.at(-2)!)];
@@ -648,7 +649,7 @@ export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: st
     if (goesOn(k, line[from]!, line[from + 1]!) || !inTheAir(line, from) || keep(row)) continue;
     const alone = list.length === 1;
     if (row.ramp) out[i] = grounded(row, ground, alone && first !== last ? (from ? 'end' : 'start') : undefined);
-    else if (alone && !forWalkers(row) && !(goesOn(from ? first : last, line[other]!, line[other + 1]!) && inTheAir(line, other))) {
+    else if (alone && !forWalkers(row) && !(goesOn(from ? first : last, line[other]!, line[other + 1]!) === 'bridge' && inTheAir(line, other))) {
       out[i] = undefined;
       for (const n of [first, last]) {
         at.set(n, at.get(n)!.filter((x) => x !== i));

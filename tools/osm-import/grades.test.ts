@@ -289,7 +289,7 @@ test('what goes on at the end of a bridge or a ramp', () => {
   const ground: Ground = () => 100;
   const ramp = { ramp: true };
   const west = keyOf(-50, 0);
-  const kinds = (rows: Row[], goesOn = (k: string) => k === west, keep?: (r: Row) => boolean): string[] => {
+  const kinds = (rows: Row[], goesOn: (k: string) => boolean | 'bridge' = (k) => k === west && 'bridge', keep?: (r: Row) => boolean): string[] => {
     const out = landEnds(rows, ground, goesOn, keep);
     return rows.map((r) => out.find((o) => o.values === r.values || o.values.uuid === r.values.uuid)?.values.kunstbaute ?? 'gone');
   };
@@ -306,6 +306,10 @@ test('what goes on at the end of a bridge or a ramp', () => {
   // a bridge that goes on from a Swiss one stays, one that starts at a Swiss road on the ground does not
   assert.deepEqual(kinds([deck]), ['Bruecke']);
   assert.deepEqual(kinds([named('low', [-50, 0, 100, 0, 0, 104], {})]), ['gone']);
+  // nor one that starts at a road a little over the ground, which is no bridge
+  const hanging = [named('hanging', [-50, 0, 100.6, 0, 0, 105], {})];
+  assert.deepEqual(kinds(hanging, (k) => k === west), ['gone']);
+  assert.deepEqual(kinds(hanging, (k) => k === west && 'bridge'), ['Bruecke']);
   // what another import has as well stays as it is
   assert.deepEqual(kinds([deck], () => false), ['gone']);
   assert.deepEqual(kinds([deck], () => false, (r) => r.values.uuid === 'deck'), ['Bruecke']);
