@@ -794,18 +794,18 @@ test('the source files keep the cuts in their manifest, and a zip of the same co
 
 // ---- the whole import, with made-up rasters in the place of the network
 
-test('an import limits the grade of its bridges, and the walls go down to the roads this lowers', async (t) => {
+test('an import limits the grade of its bridges, the walls go down to the roads this lowers, and a road runs through a building over it', async (t) => {
   const [lat, lon] = [40.2, -27];
   const { crs } = squareArea(lat, lon, 2);
   const at = (e: number, n: number): { lon: number; lat: number } => crs.toWgs84({ e: middle.e + e, n: middle.n + n });
   const middle = crs.fromWgs84({ lon, lat });
-  // a bank of 15 m under a bridge of 40 m, and a house beside the road on its high side
-  const places: [number, number][] = [[-600, 0], [-20, 0], [20, 0], [600, 0], [40, 7], [52, 7], [52, 16], [40, 16]];
+  // a bank of 15 m under a bridge of 40 m, a house beside the road on its high side, and one over the road
+  const places: [number, number][] = [[-600, 0], [-20, 0], [20, 0], [600, 0], [40, 7], [52, 7], [52, 16], [40, 16], [200, -9], [212, -9], [212, 9], [200, 9]];
   const strings = ['', 'highway', 'primary', 'bridge', 'yes', 'layer', '1', 'building', 'house'];
   const degrees = places.map(([e, n]) => at(e, n));
   const nodes = [...bytes(1, deltas(places.map((_, i) => i + 1))), ...bytes(8, deltas(degrees.map((g) => Math.round(g.lat * 1e7)))), ...bytes(9, deltas(degrees.map((g) => Math.round(g.lon * 1e7))))];
   const way = (id: number, refs: number[], tags: [number, number][]): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, tags.map((x) => x[0])), ...bytes(3, tags.map((x) => x[1])), ...bytes(8, deltas(refs))]);
-  const ways = [way(1, [1, 2], [[1, 2]]), way(2, [2, 3], [[1, 2], [3, 4], [5, 6]]), way(3, [3, 4], [[1, 2]]), way(4, [5, 6, 7, 8, 5], [[7, 8]])];
+  const ways = [way(1, [1, 2], [[1, 2]]), way(2, [2, 3], [[1, 2], [3, 4], [5, 6]]), way(3, [3, 4], [[1, 2]]), way(4, [5, 6, 7, 8, 5], [[7, 8]]), way(5, [9, 10, 11, 12, 9], [[7, 8]])];
   const block = [...bytes(1, strings.flatMap((s) => bytes(1, text(s)))), ...bytes(2, bytes(2, nodes)), ...bytes(2, ways.flat())];
 
   const pixels = <T extends Float32Array | Uint8Array>(data: T, value: (x: number, y: number) => number, x0: number, y0: number, step: number, size: number): T => {
@@ -853,6 +853,10 @@ test('an import limits the grade of its bridges, and the walls go down to the ro
     const gml = new TextDecoder().decode(await unzipped('buildings'));
     const walls = [...gml.matchAll(/<bldg:WallSurface>.*?<\/bldg:WallSurface>/gs)].flatMap((w) => [...w[0].matchAll(/<gml:posList[^>]*>([^<]*)</g)].map((p) => p[1]!.split(' ').map(Number)));
     assert.ok(Math.min(...walls.map((w) => w[2]!)) < road, 'no gap between the wall and the cutting');
+    const over = walls.filter((w) => w.every((v, i) => i % 3 !== 0 || v > middle.e + 190));
+    const free = over.filter((w) => { const n = w.filter((_, i) => i % 3 === 1); return Math.min(...n) < middle.n + 1 && Math.max(...n) > middle.n - 1; });
+    assert.ok(over.length > free.length && free.length > 0);
+    assert.ok(free.every((w) => Math.min(...w.filter((_, i) => i % 3 === 2)) > 119), 'the road is free');
   } finally {
     await rm(dir, { recursive: true });
   }

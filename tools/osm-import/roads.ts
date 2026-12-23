@@ -33,6 +33,9 @@ export interface RoadClass {
 const isRoundabout = (t: Tags): boolean => t.junction === 'roundabout' || t.junction === 'circular';
 export const isOneWay = (t: Tags): boolean => t.oneway === 'yes' || t.oneway === '-1' || t.oneway === 'true' || isRoundabout(t) || (t.highway === 'motorway' && t.oneway !== 'no');
 
+/** Whether a road is mapped as a passage through a building or as under a roof. */
+const isCovered = (t: Tags): boolean => t.tunnel === 'building_passage' || (!!t.covered && t.covered !== 'no');
+
 /** The swissTLM3D class of a highway, or undefined when it is not drawn. */
 export function roadClass(t: Tags): RoadClass | undefined {
   const lanes = Number.parseInt(t.lanes ?? '', 10) || 0;
@@ -358,6 +361,7 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
       },
       line,
       layer: s.layer,
+      ...(s.cls.foot ? {} : { pass: t.tunnel === 'building_passage' ? 'passage' as const : isCovered(t) ? 'covered' as const : !closed && !MINOR.has(t.highway!) ? 'public' as const : 'service' as const }),
       ...(raised ? { ramp: true } : {}),
     });
     if (t.name) {

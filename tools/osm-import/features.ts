@@ -26,6 +26,8 @@ export interface Row {
   ramp?: boolean;
   /** What runs over what: a bridge crosses over the lines of a lower layer. */
   layer?: number;
+  /** How cars use a road of the open data: `passage` when it is mapped as a passage through a building, `covered` when under a roof, `public` on a street open to all, else `service`. None on ways for walkers. */
+  pass?: 'passage' | 'covered' | 'public' | 'service';
 }
 
 /** Table name to rows. */
