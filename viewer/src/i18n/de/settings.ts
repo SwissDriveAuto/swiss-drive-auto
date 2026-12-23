@@ -163,7 +163,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Keine',
   'settings.option.guardrails.label': 'Leitplanken: Brücken halten das Fahrzeug auf der Strasse',
   'settings.option.guardrails.note': 'freies Fahren; aus: das Fahrzeug fährt hindurch; in Rennen halten sie immer',
-  'settings.option.realisticRaces.label': 'Realistische Rennen: parkierte Autos und Strassenlampen stehen im Weg',
+  'settings.option.realisticRaces.label': 'Realistische Rennen: parkierte Autos, Strassenlampen und andere Objekte an der Strasse stehen im Weg',
   'settings.option.realisticRaces.note': 'aus (Arcade): sie sind während des Rennens weg; beide Arten behalten ihre eigenen Bestzeiten und Geisterautos; eine Änderung gilt ab der nächsten Fahrt',
   'settings.option.ghostCar.label': 'Geisterauto: die beste Fahrt eines Rennens nachfahren',
   'settings.option.ghostCar.note': 'ein durchscheinendes Auto, ohne Kollision',
