@@ -1,7 +1,7 @@
 /**
  * Races on the full-screen map: a "Races" button beside the map's search that
  * opens the panel with the race list (search by name, pages, start, new,
- * rename, duplicate, delete, route to a start, edit), the start flags of the listed races while it shows (a
+ * rename, duplicate, delete, route to a start, edit; "This area" lists only the races on screen, race-area.ts), the start flags of the listed races while it shows (a
  * click on one shows the race with Start, Route there, Teleport there and
  * Edit), the course of the race picked there (only to look at, race-course-map.ts) and the 2D race designer drawn
  * over the map. Editing: a click on the map adds the current tool's item
@@ -26,6 +26,7 @@ import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.
 import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
+import { RaceArea, type Area } from './race-area.ts';
 import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
@@ -155,6 +156,12 @@ export function filterRaces<T extends { name: string }>(list: readonly T[], quer
     const name = r.name.toLocaleLowerCase();
     return words.every((w) => name.includes(w));
   });
+}
+
+/** The races that start in the area (its edge counts), and those without a start, which have no place; all of them without an area. */
+export function racesIn<T extends { start?: { x: number; z: number } }>(list: readonly T[], area: Area | undefined): T[] {
+  if (!area) return [...list];
+  return list.filter(({ start: s }) => !s || (s.x >= area.minX && s.x <= area.maxX && s.z >= area.minZ && s.z <= area.maxZ));
 }
 
 /** Page `page` (from 0, kept within the pages there are) of `total` items: the page, the pages and the first and end index. */
@@ -448,6 +455,8 @@ interface Entry {
   tab?: TabRace;
 }
 
+const idsOf = (list: readonly Entry[]): string => list.map((r) => r.id).join('\n');
+
 /** The texts of the filters' choices, the first being "no filter" (the filter's name). */
 const TIME_BAND_KEYS: Record<TimeBand, EngineKey> = { '': 'races.filter.time', lt2: 'races.filter.lt2', '2-4': 'races.filter.2to4', '4-6': 'races.filter.4to6', '6-8': 'races.filter.6to8', '8-10': 'races.filter.8to10', gt10: 'races.filter.gt10' };
 const LAP_BAND_KEYS: Record<LapBand, EngineKey> = { '': 'races.filter.kind', one: 'races.filter.one', '2': 'races.filter.laps2', '3': 'races.filter.laps3', gt3: 'races.filter.gt3' };
@@ -474,6 +483,11 @@ export class RaceMap implements MapOverlay {
   private readonly search: HTMLInputElement;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
+  /** "This area" on "My races": only the races that start on the map on screen (on again in each session). */
+  private readonly areaBox: HTMLInputElement;
+  private readonly area = new RaceArea();
+  /** The ids of the races that the last render listed, on all pages. */
+  private listed = '';
   private page = 0;
   /** The edited race's name is being changed in its heading (the field, kept so it keeps its text and focus while the panel is drawn again). */
   private nameField: HTMLInputElement | undefined;
@@ -535,6 +549,12 @@ export class RaceMap implements MapOverlay {
     };
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
+    this.areaBox = el('input', { type: 'checkbox', checked: true });
+    this.areaBox.addEventListener('change', () => {
+      this.area.take();
+      refilter();
+    });
+    this.areaBox.addEventListener('keydown', (ev) => ev.stopPropagation());
     host.races.subscribe(() => {
       if (host.races.racing || host.races.editor) {
         host.roadEditor?.close();
@@ -612,11 +632,21 @@ export class RaceMap implements MapOverlay {
     return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
   }
 
-  /** The races the search and the filters let through (all of them without either). */
+  /** Whether "This area" chooses the races: the map leads, and the list follows. Not in a plugin's tab, which chooses its races itself. */
+  private get byArea(): boolean {
+    return this.areaBox.checked && !this.currentPage();
+  }
+
+  /** The races the area, the search and the filters let through (all of them without any). */
   private shown(): Entry[] {
+    return this.matching(this.byArea ? racesIn(this.entries(), this.area.box) : this.entries());
+  }
+
+  /** The races of `list` the search and the filters let through. */
+  private matching(list: readonly Entry[]): Entry[] {
     const time = this.timeFilter.value as TimeBand;
     const laps = this.lapFilter.value as LapBand;
-    return filterRaces(this.entries(), this.search.value).filter((e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps));
+    return filterRaces(list, this.search.value).filter((e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps));
   }
 
   /** The races of the list's current page (their start flags show while the list does). */
@@ -626,9 +656,16 @@ export class RaceMap implements MapOverlay {
     return shown.slice(span.from, span.to);
   }
 
-  /** Shows the start flags of the list's page on the map: all of them in view, one centred. */
+  /** Lists the races of the new area, from the first page; nothing while they are the same. */
+  private followArea(): void {
+    if (!this.listShown || !this.byArea || idsOf(this.shown()) === this.listed) return;
+    this.page = 0;
+    this.render();
+  }
+
+  /** Shows the start flags of the list's page on the map: all of them in view, one centred. Not with "This area". */
   private fitPage(): void {
-    if (!this.listShown || !this.host.fit) return;
+    if (!this.listShown || !this.host.fit || this.byArea) return;
     const starts = this.pageRaces().flatMap((r) => (r.start ? [r.start] : []));
     if (!starts.length) return;
     const xs = starts.map((p) => p.x);
@@ -660,6 +697,7 @@ export class RaceMap implements MapOverlay {
       const first = this.tabs()[0]!;
       this.tab = this.own().length ? MY_RACES : first.id;
       this.page = 0;
+      this.area.take();
       // the stats are loaded again each time the list opens
       this.stats?.reset();
     }
@@ -686,6 +724,8 @@ export class RaceMap implements MapOverlay {
     this.fitWhenHere = race ? undefined : this.picked;
     const box = race && courseBox(race, (a, b) => this.route(a, b));
     if (!box) return;
+    // the list stays as it is
+    this.area.keep();
     // without fit: centred
     if (this.host.fit) this.host.fit(box, { minMpp: 1, ...this.panelEdge() });
     else this.host.centre?.((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2);
@@ -720,6 +760,7 @@ export class RaceMap implements MapOverlay {
     const tabRaces = page && this.tabRaces(page);
     const all = this.listShown ? this.entries() : [];
     const shown = this.listShown ? this.shown() : [];
+    this.listed = idsOf(shown);
     const span = pageOf(shown.length, this.page);
     this.page = span.page;
     const picked = !e && this.listOpen && this.picked ? all.find((r) => r.id === this.picked) : undefined;
@@ -754,7 +795,10 @@ export class RaceMap implements MapOverlay {
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
         const filtered = !!this.timeFilter.value || !!this.lapFilter.value;
-        parts.push(el('p', { className: 'small', textContent: filtered || !query ? t('races.list.noFilterMatch') : t('races.list.noMatch', { query }) }));
+        // races elsewhere would do: the area is the reason
+        const elsewhere = this.byArea && this.matching(all).length > 0;
+        const none = elsewhere ? t(filtered || query ? 'races.list.noAreaMatch' : 'races.list.noneInArea') : filtered || !query ? t('races.list.noFilterMatch') : t('races.list.noMatch', { query });
+        parts.push(el('p', { className: 'small', textContent: none }));
       }
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
@@ -764,7 +808,7 @@ export class RaceMap implements MapOverlay {
     this.panel.hidden = parts.every((p) => p.hidden);
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
     this.panel.classList.toggle('with-table', table && rows.length > 0);
-    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter ? active : undefined;
+    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.areaBox ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
     syncChildren(this.panel, parts);
     if (focused?.isConnected) (focused as HTMLElement).focus();
@@ -851,7 +895,7 @@ export class RaceMap implements MapOverlay {
     }
   }
 
-  /** The tabs, with New directly after "My races", and, with the table, the filters by time and by kind, on one line. */
+  /** The tabs, with New directly after "My races", and, with the table, "This area" (on "My races") and the filters by time and by kind, on one line. */
   private tabBar(tabs: readonly { id: string; title: string }[], filters: boolean): HTMLElement {
     const line = el('div', { className: 'race-tab-line' });
     const bar = el('div', { className: 'race-tabs' });
@@ -861,6 +905,8 @@ export class RaceMap implements MapOverlay {
         if (id !== this.tab) {
           this.page = 0;
           this.picked = undefined;
+          // the plugin's tab moved the map to its races
+          this.area.take();
         }
         this.tab = id;
         // a click on the open page shows it again (its onShow refreshes it)
@@ -876,7 +922,10 @@ export class RaceMap implements MapOverlay {
       if (id === MY_RACES) bar.append(button(t('races.button.new'), t('races.button.newTip'), () => this.create()));
     }
     line.append(bar);
-    if (filters) line.append(el('div', { className: 'race-filters' }, this.timeFilter, this.lapFilter));
+    if (filters) {
+      const area = this.currentPage() ? [] : [el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }))];
+      line.append(el('div', { className: 'race-filters' }, ...area, this.timeFilter, this.lapFilter));
+    }
     return line;
   }
 
@@ -885,6 +934,8 @@ export class RaceMap implements MapOverlay {
     this.tab = MY_RACES;
     this.page = 0;
     this.picked = undefined;
+    // the new race is listed where the map is now
+    this.area.take();
     void this.host.races.create();
   }
 
@@ -1351,6 +1402,10 @@ export class RaceMap implements MapOverlay {
 
   // ---------------------------------------------------------------- MapOverlay
 
+  opened(): void {
+    this.area.reset();
+  }
+
   /** The road editor's entry of the "Edit map" menu: its panel takes the race list's place; off while a race is edited or driven. */
   mapTools(): MapTool[] {
     const disabled = !!this.editor || this.host.races.racing;
@@ -1480,6 +1535,9 @@ export class RaceMap implements MapOverlay {
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void {
     this.host.roadEditor?.draw(c, sx, sy, k, mpp);
     this.lastMpp = mpp;
+    const [width, height] = [c.canvas.width / k, c.canvas.height / k];
+    // the map is drawn several times a second while it is open, so the area needs no timer
+    if (this.area.seen({ x: (width / 2 - sx(0) / k) * mpp, z: (height / 2 - sy(0) / k) * mpp, mpp, width, height }, performance.now())) this.followArea();
     const races = this.host.races;
     const e = this.editor;
     const shown = this.pickedRace();
