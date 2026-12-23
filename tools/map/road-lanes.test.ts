@@ -5,7 +5,7 @@ import type { Rect } from '../lib/geometry.ts';
 import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
 import { taperLanes, wideningAt } from './lane-tapers.ts';
 import { lanesCode, lanesThatFit } from './road-lanes.ts';
-import { roadMesh } from './road-mesh.ts';
+import { roadCentrelines, roadMesh } from './road-mesh.ts';
 import { buildRoadNetwork, stationAt, type NetLine } from './road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from './roads.ts';
 import { layTunnelLanes, TWO_LANES } from './tunnel-lanes.ts';
@@ -140,6 +140,43 @@ describe('where the lanes change', () => {
     assert.ok(Math.abs(wideningAt(after, after.length)) < 1e-9);
   });
 
+  describe('a deck that is wider than the road after it', () => {
+    const piece = (width: number, from: number, to: number, over: Partial<RoadLine> = {}): RoadLine => ({ ...line({ ...classed({}), width }, from, to), carried: true, ...over });
+    const deckOf = (net: { lines: NetLine[] }): NetLine => net.lines.find((l) => l.carried && l.hw === 5.5)!;
+
+    it('gets narrower over the 40 m before its end, 20 m for each metre of an edge', () => {
+      for (const carried of [true, false]) {
+        const net = build([piece(11, 0, 100), piece(7, 100, 200, { carried })]);
+        const by = [0, 59, 80, 100].map((s) => wideningAt(deckOf(net), s));
+        assert.ok([0, 0, -1, -2].every((want, i) => Math.abs(by[i]! - want) < 0.02), `${by}`);
+        assert.equal(of(net, 100).widening, undefined, 'the narrower one keeps its width');
+      }
+    });
+
+    it('in whichever direction its line runs, and across the pieces of the deck', () => {
+      const back = (l: RoadLine): RoadLine => ({ ...l, points: [...l.points.slice(3), ...l.points.slice(0, 3)] });
+      const net = build([piece(11, 0, 80), back(piece(11, 80, 100)), piece(7, 100, 200)]);
+      const last = net.lines.find((l) => l.carried && l.length < 21)!;
+      assert.ok(Math.abs(wideningAt(last, 0) + 2) < 0.01 && Math.abs(wideningAt(last, 20) + 1) < 0.01);
+      assert.ok(Math.abs(wideningAt(of(net, 0), 80) + 1) < 0.01);
+    });
+
+    it('keeps its width for 5 m beside a tunnel or a junction', () => {
+      const tunnel = build([piece(11, -100, 0, { carried: false, tunnel: true }), piece(11, 0, 25), piece(7, 25, 100)]);
+      const crossing = build([piece(11, -100, 0), { ...piece(11, 0, 0), points: [E, N, 500, E, N + 80, 500] }, piece(11, 0, 25), piece(7, 25, 100)]);
+      for (const [net, from] of [[tunnel, 0], [crossing, 0]] as const) {
+        const deck = net.lines.find((l) => l.carried && l.hw === 5.5 && Math.abs(l.length - 25) < 0.01)!;
+        const free = deck.trim[from] + 5;
+        assert.ok(Math.abs(wideningAt(deck, deck.trim[from])) < 1e-9 && Math.abs(wideningAt(deck, free - 0.5)) < 0.05, `${wideningAt(deck, free - 0.5)}`);
+        assert.ok(Math.abs(wideningAt(deck, 25) + 2) < 0.01);
+      }
+    });
+
+    it('but not for a path', () => {
+      assert.equal(deckOf(build([piece(11, 0, 100), piece(2, 100, 200)])).widening, undefined);
+    });
+  });
+
   it('a change right before a bridge after a long road (its node can lie a rounding error past the end of the taper)', () => {
     for (let k = 0; k < 60; k++) {
       const lengths = [650 + k * 1.313, 727.7 + k * 1.313, 805.4 + k * 1.313];
@@ -175,5 +212,18 @@ describe('where the lanes change', () => {
       return [...new Set(mesh.uvs2.filter((_, i) => i % 2 === 1))].map((c) => Math.floor(c / ROAD_LANES_CODE));
     };
     assert.deepEqual([codes(2).every((c) => c === 0), codes(3).includes(3)], [true, true]);
+  });
+
+  it('the road lines say how many lanes are painted, and where the width and the road come from', () => {
+    const said = (l: Omit<RoadLine, 'points'>) => {
+      const { file } = roadCentrelines(build([line(l, -300, 300)]), area, { e0: E, n0: N });
+      const { lanes, widthSource, source, width } = file.lines[0]!;
+      return { file: file.source, lanes, widthSource, source, width };
+    };
+    const plain = { file: 'swisstopo', lanes: undefined, widthSource: undefined, source: undefined };
+    assert.deepEqual(said(classed({})), { ...plain, width: 7 });
+    assert.deepEqual(said(classed(MOTORWAY, one(3))), { ...plain, lanes: [3, 0], widthSource: 'osm', width: 14.5 });
+    assert.deepEqual(said(classed({}, { lanes: 2 }, 7.4)), { ...plain, lanes: [1, 1], widthSource: 'survey', width: 7.4 });
+    assert.deepEqual(said({ ...classed({}), osm: true }), { ...plain, source: 'osm', width: 7 });
   });
 });

@@ -61,7 +61,7 @@ function levelsAt(roads: RoadNetwork, x: number, z: number, yaw: number, side = 
       t = hit.t;
     } else {
       const at = RoadNetwork.station(s, x, z);
-      if (!at || (at.past && (s.carried || s.tunnel)) || at.d > roads.drawnHalf(s)) return;
+      if (!at || (at.past && (s.carried || s.tunnel)) || at.d > roads.drawnHalf(s, at.t)) return;
       t = at.t;
     }
     all.push({ y: roads.heightOn(s, t), kind: s.tunnel ? 'tunnel' : s.carried ? 'deck' : 'road', off: offHeading(yawOf(s.bx - s.ax, s.bz - s.az), yaw), drivable: isDrivable(s) });

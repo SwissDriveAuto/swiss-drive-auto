@@ -234,7 +234,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (!strip) {
     // blocks imported on their own meet at one height
     const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
-    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n), lv95 ? crossesEdge(area.cells) : undefined);
+    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n) && 'bridge', lv95 ? crossesEdge(area.cells) : undefined);
   }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
@@ -309,8 +309,10 @@ export async function run(argv: string[], log: (line: string) => void = console.
   /** The Swiss roads near the border: a building on it can stand over one, with the open copy of the road cut off. */
   let swiss: readonly Row[] = [];
   if (strip) {
+    // (whole blocks: the outer limit of a strip inside one has no neighbour)
+    const onBlockEdge = crossesEdge(lv95Area(blocksOfCells(strip.build).flatMap((b) => blockCells(parseBlockId(b.id)))).cells);
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead);
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead, onBlockEdge);
       graded = n.roads;
       swiss = swissRoads(file, strip.rects, strip.border);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);

@@ -42,7 +42,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Se citesc pachetele…',
   'game.loading.tiles': 'Se încarcă dalele împrejurimilor…',
   'game.loading.tilesCount': 'Se încarcă dalele împrejurimilor… {done}/{total}',
-  'game.loading.ground': 'Se modelează terenul de sub casă…',
   'game.loading.house': 'Se construiește casa…',
   'game.loading.view': 'Se pregătește vederea…',
   'game.status.loaded': 'Încărcat: {info}.',

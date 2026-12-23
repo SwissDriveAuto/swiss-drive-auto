@@ -41,7 +41,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Paketler okunuyor…',
   'game.loading.tiles': 'Çevre karoları yükleniyor…',
   'game.loading.tilesCount': 'Çevre karoları yükleniyor… {done}/{total}',
-  'game.loading.ground': 'Evin altındaki zemin şekillendiriliyor…',
   'game.loading.house': 'Ev inşa ediliyor…',
   'game.loading.view': 'Görünüm hazırlanıyor…',
   'game.status.loaded': 'Yüklendi: {info}.',

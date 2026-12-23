@@ -83,6 +83,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
 | D10 | Look at the car from all sides, in the sun and in the shade. | The car looks good. Its paint mirrors the sky. |
 | D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
+| D12 | Drive as fast as you can straight over the middle of three roundabouts. Fly over them after that. | The car stays on the ground, or nearly. The islands are flat and tidy, without a step at the road. No tree stands in them. |
+| D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
 
 ## B: Motorbike
 
@@ -105,10 +107,12 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M3 | Search for a street, a station and a village that you know. Type only a part of the name. | The place that you mean is near the top. The point is at the right place. |
 | M4 | Make a route by car between two places that you know. | It is a way that a driver would take. The time is believable. |
 | M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
-| M6 | On the route, look at the line on the road. | It lies on the road. It does not float or hide in the ground. |
+| M6 | On the route, look at the line on the road, also on a motorway, its ramps and a street with separated carriageways. | It lies in the middle of your carriageway. It does not float or hide in the ground. |
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
+| M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
+| M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
 
 ## R: Races
 
@@ -145,6 +149,13 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S2 | Try each surface, from asphalt to slabs. Close the map each time and look at the road. | Each surface looks real from near and from far. It does not flicker. |
 | S3 | Try each layout. Drive over the road. | The lines have the right place and width, also in bends. |
 | S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
+| S5 | In "Road styles", click roads that you know: a main road, a small street, a bridge, a tunnel. | The box says what they are in reality. It leaves out what the map does not know. |
+| S6 | Make two changes. Find one of them again without help and give it another surface. Do it on a phone too. | It is always clear what a click does. The panel leaves enough of the map free. |
+| S7 | Choose the quality "Medium". In "Road styles", zoom in to a town street and click the road. Add a zebra crossing. Look at it in the street, from near and from the car. | It lies flat on the road, from edge to edge and at a right angle. It has the same colour and look as the other crossings. |
+| S8 | Drag your crossing into a bend, near a junction and onto a divided street. Look at each place. | You can place it where you want without help. It never lies beside the road or in the middle of the junction. |
+| S9 | Look at the crossings of the map near you in "Road styles". Hide one in a wrong place. | You see at once which crossings are yours, which are of the game and which one is hidden. The hidden one is gone from the street. |
+| S10 | Add a crossing in a town street where a parked car stands. Look at it, then drive a realistic race over it, to the finish. | In the free drive no car stands on the crossing. In the race the car is there from the start line on. No car appears in front of you while you drive. |
+| S11 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
 
 ## L: Landscape and buildings
 
@@ -216,6 +227,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J10 | Drive a mountain road with sharp bends. | The road is smooth. The ground does not come through it. |
 | J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
+| J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
+| J14 | Find a wide bridge that goes on in a narrower road. Drive over its end in both directions, close to the guardrail. | The bridge gets narrower evenly, and the guardrail follows its edge. No wheel falls, and nothing stops you. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
@@ -228,6 +241,9 @@ You need a map block that was built with `--survey`: [Cadastral survey](../tools
 | K1 | Drive streets that you know in a village. | Narrow and wide places are as in reality. The width changes softly. |
 | K2 | Look at a town from 50 m above. | Pavements, islands and squares have their real shape. |
 | K3 | Walk through the same town. | Pavements and yards join the road well. No car is parked on an island. |
+| K4 | Drive a road with walls on a slope, by day and at night. | The walls look like stone or concrete. Their tops run evenly, they stand in the ground, and none is on the road. |
+| K5 | Drive into a wall in a bend, slowly and at 100 km/h. Then do it with the motorbike. | You slide along the wall and lose speed. You do not stop dead, and you do not go through. |
+| K6 | Drive a saved race on a road with walls. | The walls help or disturb as on a real road. No wall blocks the way. |
 
 ## O: Streets with OpenStreetMap data
 
@@ -245,6 +261,7 @@ You need a map block that was built with `--osm`: [Street objects from OpenStree
 | O8 | Drive a motorway junction with exits of one and of two lanes. | Each exit has its real number of lanes. |
 | O9 | Drive where a road gets one lane more or less. | It gets wider or narrower evenly. The lines follow. |
 | O10 | Drive a main road with two lanes in one direction and one in the other. | The solid line lies between the two directions. |
+| O11 | Drive through a junction or a roundabout that was rebuilt in the last three years, on all of its roads. | The roads are the new ones. Old and new roads meet without a step or a gap, and no piece of the old junction is left. |
 
 ## T: Trains
 
@@ -280,7 +297,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 |---|---|---|
 | I1 | Settings, "World and display", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
 | I2 | In this language, use the map, the race editor and drive a race. | The same. Also the short messages are clear. |
-| I3 | Press H three times, on foot and in the car. | You find a key quickly. The boxes do not hide what you need. |
+| I3 | Press H three times, on foot and in the car. Scroll the full help with the wheel. | You find a key quickly. The boxes do not hide what you need. |
 | I4 | Read the messages at the top right while you play. | You have time to read them. They do not disturb you. |
 | I5 | Open each panel in a small window (1280 × 720). | Nothing is cut or lies over other texts. |
 | I6 | Open the game on a phone (use the `Network` address). Open the settings with the button. | You can read all and use it with a finger. |
@@ -328,7 +345,9 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 
 ## H: House
 
-For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. For your own house: [house schema and tools](house-schema.md).
+For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For your own house: [house schema and tools](house-schema.md).
+
+For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
 
 | No. | Do | You must see |
 |---|---|---|
@@ -341,6 +360,12 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 | H7 | Walk through your own house. Compare it with the real one. | Rooms, doors, windows and stairs are at their place. |
 | H8 | Stand in the house at night. Look out of a window. | The room is light, the land outside is dark. |
 | H9 | Walk slowly through some doors. Read the line at the top left. | It names the room that you are in. It does not jump between two names in a doorway. |
+| H10 | Walk through the front door and the inner doors, from both sides. | Each door opens before you reach it and closes behind you. It turns free of the wall. |
+| H11 | Look at the windows from inside and from outside. | Frames and glass look real. You can see through the glass. |
+| H12 | Look at the railings of the stairs, from below and from the upper floor. | They look real, stand on the steps and leave the way free. |
+| H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
+| H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
+| H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 
@@ -361,7 +386,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 ## Change this guide
 
 - A change that a person must see adds a test here, or changes one. The pull request names the numbers to do.
-- First ask: can a script test it? Then write a script test, not a manual one. "The setting is saved" is for a script. "The snow looks natural at 100 km/h" is for a person.
+- First ask: can a script test it? Then write a [browser test](../viewer/README.md#browser-tests), not a manual one. "The setting is saved" is for a script. "The snow looks natural at 100 km/h" is for a person.
 - A new test gets the next free number of its group. Never give a number a new meaning: when a test changes completely, delete it and add a new one.
 - One line for each test, at most three short steps, in simple English. No place names and no private data: write "a motorway junction", not which one.
 - A new group has 10 to 15 minutes of tests and says what you need.

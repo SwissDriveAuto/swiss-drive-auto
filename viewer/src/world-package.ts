@@ -82,32 +82,38 @@ import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, te
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
-import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
+import { GroundLook, gridNormals, groundTextures, setPostHeights } from './ground-material.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.ts';
+import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
-import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
+import { crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
-import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
+import { createWallMaterial, type WallMaterial } from './wall-material.ts';
+import { WallBarriers, wallExtras } from './walls.ts';
+import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import type { Graphics } from './lighting.ts';
-import { LOWEST_VIEW, type Quality } from './graphics.ts';
+import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
 import { bridgeMesh } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
+import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
 import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { Trains } from './trains.ts';
+import type { TerrainCut } from './terrain-cut.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
@@ -248,6 +254,8 @@ export const STREAM_BUDGETS: Record<Quality, StreamBudget> = {
 
 /** Road centrelines (for driving and the nearest road) within this distance of the player, m. */
 const LINES_RADIUS = 1500;
+/** Files of road lines kept for the road tool (`roadLinesAt`). */
+const LINE_FILES_KEPT = 12;
 const HYSTERESIS = 1.2;
 /** Fitted terrain levels start here (posts of 8 m and finer): roads are drawn only over them. */
 const ROADS_FITTED_LEVEL_DEFAULT = 3;
@@ -267,13 +275,13 @@ export function checkWorld(manifest: unknown): WorldManifest {
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
   if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('world: no root terrain tile is built yet');
-  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files, m.objects?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
+  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files, m.objects?.files, m.walls?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
   return m;
 }
 
 // ------------------------------------------------------------------ loaded items
 
-type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'lines' | 'objects' | 'ground';
+type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'walls' | 'lines' | 'objects' | 'ground';
 
 export type { GroundLookId };
 
@@ -292,6 +300,10 @@ const TROUBLE_MS = 60000;
 const TUNNEL_BUILD_MS = 3;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
+/** So must the tiles of the walls this near: every racer meets the same ones, m. */
+const DRIVE_WALLS_REACH = 60;
+/** The walls are drawn as far as the roads, but no farther than this, m: beyond, they are a pixel high. */
+const WALLS_RADIUS = 800;
 /**
  * In a realistic race, so must the mapped street objects there, but a vehicle waits for them no longer than this, ms:
  * then it drives on without them, and the run is not one on the map's build (`objectsKnownAt`).
@@ -349,8 +361,12 @@ interface Item {
   abort?: AbortController;
   /** Terrain: the height field (positions of the posts). */
   heights?: HeightField;
+  /** Terrain: the posts on the islands of roundabouts. */
+  islands?: Map<Ring, IslandPosts>;
   /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
   thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
+  /** Walls: the meshes that this version knows. */
+  barriers?: { extras: WallExtras; mesh: Mesh }[];
   /** Buildings: count shown. */
   count?: number;
   /** Buildings: whether the walls carry facade attributes (absent in older tiles). */
@@ -386,7 +402,7 @@ interface Item {
   rims?: boolean;
   /** Buildings: each building's box (`BOX_STRIDE` values), measured on the untouched triangles. */
   boxes?: Float32Array;
-  /** Buildings and far boxes: the triangles as loaded (and after the house's cut), kept once something was hidden in the tile, so a restored object comes back. */
+  /** Buildings and far boxes: the triangles as loaded, kept once something was hidden in the tile, so a restored object comes back. */
   base?: (ArrayLike<number> & { slice(): ArrayLike<number> })[];
   /** Buildings: the buildings hidden as removed (indices into `extras.buildings`). */
   removed?: Set<number>;
@@ -520,8 +536,8 @@ export class HeightField {
   }
 }
 
-/** Whether (x, z) is inside the convex ring `ring` (positive signed area in x, z). */
-function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
+/** Whether (x, z) is inside the convex outline `ring` (positive signed area in x, z). */
+function insideOutline(ring: readonly Vec2[], x: number, z: number): boolean {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
@@ -543,8 +559,8 @@ export interface WorldOptions {
   quality: () => Quality;
   /** Overrides the quality's budget (tests, measurements). */
   budget?: Partial<StreamBudget>;
-  /** Draws the cut-out of the house into a terrain material (terrain-cut.ts). */
-  cutMaterial: (material: Material, outline: readonly Vec2[]) => void;
+  /** Draws the cut-out of the house into the terrain's materials (terrain-cut.ts); undefined: no house. */
+  terrainCut?: Pick<TerrainCut, 'set' | 'patch'>;
 }
 
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
@@ -587,6 +603,10 @@ export class WorldStreamer implements Scenery {
   private roadTiles: LayerTile[];
   private lineTiles: LayerTile[];
   private objectTiles: LayerTile[] = [];
+  private wallTiles: LayerTile[] = [];
+  /** The walls beside the roads: where they stop somebody, and their material (made with the first tile). */
+  private readonly barriers = new WallBarriers();
+  private wallMaterial: WallMaterial | undefined;
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
@@ -609,6 +629,19 @@ export class WorldStreamer implements Scenery {
       });
     }
   }
+  /** Paints the player's crossings, and leaves out those that the player hid. */
+  setCrossings(crossings: readonly PlacedCrossing[]): void {
+    this.streetSource.crossings = crossings;
+    this.crossingsVersion++;
+  }
+
+  /** The crossings on the loaded roads around a point; asked again while nothing changed, the same list. */
+  crossingsAt(x: number, z: number, reach: number): readonly Crossing[] {
+    const key = [x, z, reach, this.streetSource.version()].join();
+    if (this.crossingsFound?.key !== key) this.crossingsFound = { key, list: crossingsNear(this.streetSource, x, z, reach) };
+    return this.crossingsFound.list;
+  }
+  private crossingsFound?: { key: string; list: readonly Crossing[] };
   /** Where the package's files come from. */
   readonly source: TileSource;
   private readonly fittedLevel: number;
@@ -622,6 +655,10 @@ export class WorldStreamer implements Scenery {
   private hideEgidSet = new Set<number>();
   private cut: Vec2[] | undefined;
   private cutBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
+  /** `cutBox` when the trees around it were last planted (`settleCut`). */
+  private settledCutBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
+  /** The outline of the building that the house replaces, at the place of the house package. */
+  private replaced: Vec2[] | undefined;
   private readonly frustum = new Frustum();
   private readonly projView = new Matrix4();
   private readonly camPos = new Vector3();
@@ -655,21 +692,34 @@ export class WorldStreamer implements Scenery {
   private readonly lights: StreetLights;
   private spills: TileSpill[] = [];
   private readonly grass: Grass;
-  private grassOn = true;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
+  /** The roundabouts whose road lines have been loaded, and whether their trees and mounds stand (obstacles.ts `roundabouts`). */
+  private readonly islands = new Islands();
+  private islandsStand = true;
+  /** Rings with a tree that is left out: only their cells are planted again when the trees come back. */
+  private readonly clearedOfTrees = new Set<Ring>();
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
+  /** Counts the player's changes of crossings. */
+  private crossingsVersion = 0;
   /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
   private obstaclesAwaited = false;
+  /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
+  drawnVersion = 0;
+  /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
+  grassMask: { bare(x: number, z: number): boolean; readonly version: number } | undefined;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
   /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
   private treesOn = true;
   /** Whether the distant buildings (far boxes) are loaded. */
   farBuildings = true;
+  /** The detail levels of the trees and the grass: the settings' choices (graphics.ts `DETAIL_CHOICES`, 0 as the quality level). */
+  treeDetail = 0;
+  grassDetail = 0;
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
   /** Called when a removed building without an id was found by its position (the record can take the id). */
@@ -705,6 +755,7 @@ export class WorldStreamer implements Scenery {
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
     this.lineTiles = layerTiles(m, m.roadLines);
+    this.wallTiles = layerTiles(m, m.walls);
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
@@ -721,7 +772,7 @@ export class WorldStreamer implements Scenery {
       heights: (box) => this.heightsOver(box),
       levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
-      blocked: (x, z) => (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z),
+      blocked: (x, z) => this.closedAt(x, z) || this.islandCleared(x, z),
       edits: () => this.treeEdits,
     };
     // the trunks of the trees drawn near the player: a collision part over the whole area
@@ -731,10 +782,11 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
-    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
+    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
+    opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
@@ -747,7 +799,7 @@ export class WorldStreamer implements Scenery {
       box: { min: { x: -1e9, y: -big, z: -1e9 }, max: { x: 1e9, y: big, z: 1e9 } },
       make: () => ({
         groundAt: (x, z, fromY, depth) => {
-          if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideRing(this.cut, x, z)) return undefined;
+          if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideOutline(this.cut, x, z)) return undefined;
           const h = this.terrainHeightAt(x, z) ?? this.edgeHeight(x, z);
           // not where a tunnel portal opens the hill
           if (h !== undefined && this.tunnels?.hidesTerrain(x, h, z)) return undefined;
@@ -840,8 +892,51 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  /** Plants the cells again whose trees stand in a tunnel that has come since: the same trees whatever was loaded first. */
-  private clearGrowth(places: readonly { box: Box2; blocked: (x: number, z: number) => boolean }[]): void {
+  /** Nothing grows or stands at (x, z): the house, or a tunnel's mouth. */
+  private closedAt(x: number, z: number): boolean {
+    return (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z);
+  }
+
+  /** A tree at (x, z) is left out: it stands in a roundabout, and those are clear. */
+  private islandCleared(x: number, z: number): boolean {
+    const ring = this.islandsStand ? undefined : this.islands.at(x, z);
+    if (ring) this.clearedOfTrees.add(ring);
+    return !!ring;
+  }
+
+  /** Clears the roundabouts of their trees and mounds, or puts them back, in all that is loaded. */
+  private setIslands(stand: boolean): void {
+    if (stand === this.islandsStand) return;
+    this.islandsStand = stand;
+    for (const it of this.items.values()) for (const p of it.islands?.values() ?? []) this.setIslandHeights(it, p);
+    if (stand) {
+      this.clearGrowth([...this.clearedOfTrees].map(({ box }) => ({ box })));
+      this.clearedOfTrees.clear();
+    } else this.clearGrowth(this.islands.rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
+    this.loadVersion++;
+  }
+
+  /** Finds the posts of a terrain tile on the islands of `rings`, and levels them where the islands are clear. */
+  private addIslands(it: Item, rings: readonly Ring[]): void {
+    if (!it.heights) return;
+    for (const r of rings) {
+      const posts = boxesMeet(it.box, { ...it.box, ...r.box }, 0) ? islandPosts(r, it.heights) : undefined;
+      if (!posts) continue;
+      (it.islands ??= new Map()).set(r, posts);
+      if (!this.islandsStand) this.setIslandHeights(it, posts);
+    }
+  }
+
+  private setIslandHeights(it: Item, p: IslandPosts): void {
+    const heights = this.islandsStand ? p.own : p.level;
+    p.posts.forEach((k, i) => (it.heights!.heights[k] = heights[i]!));
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh) setPostHeights((o as Mesh).geometry, it.heights!.n, p.posts, heights);
+    });
+  }
+
+  /** Plants the cells again whose trees stand where `blocked` is true (a tunnel that has come since: the same trees whatever was loaded first), or all over `box`. */
+  private clearGrowth(places: readonly { box: Box2; blocked?: (x: number, z: number) => boolean }[]): void {
     for (const { box, blocked } of places) {
       this.trees.replant(box, blocked);
       this.cards.replant(box, blocked);
@@ -870,6 +965,7 @@ export class WorldStreamer implements Scenery {
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
     this.lineTiles = layerTiles(m, m.roadLines);
+    this.wallTiles = layerTiles(m, m.walls);
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
@@ -919,6 +1015,21 @@ export class WorldStreamer implements Scenery {
   }
 
 
+  /** The heights of the terrain tiles that are drawn now and meet the box (coarser ones far away), with their ids. */
+  drawnGround(box: { minX: number; maxX: number; minZ: number; maxZ: number }): { id: string; heights: HeightField }[] {
+    const out: { id: string; heights: HeightField }[] = [];
+    const visit = (list: readonly TileNode[]): void => {
+      for (const n of list) {
+        if (n.box.maxX <= box.minX || n.box.minX >= box.maxX || n.box.maxZ <= box.minZ || n.box.minZ >= box.maxZ) continue;
+        const heights = this.display.has(n.id) ? this.items.get(`terrain:${n.id}`)?.heights : undefined;
+        if (heights) out.push({ id: n.id, heights });
+        else visit(n.children);
+      }
+    };
+    visit(this.tree.roots);
+    return out;
+  }
+
   terrainHeightAt = (x: number, z: number): number | undefined => this.readyTileAt(x, z)?.heights?.at(x, z);
 
   /** Beyond the package's area (also in a gap between blocks): the height at the nearest point of its edge (an invisible floor, so nobody falls). */
@@ -940,6 +1051,25 @@ export class WorldStreamer implements Scenery {
     const boxes = this.tree.roots.filter((r) => r.level === 0).map((r) => r.box);
     const e = { ...this.extent };
     return (x, z) => x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ && boxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
+  }
+
+  private readonly lineFiles = new Map<string, Promise<RoadLinesFile>>();
+
+  /** The files of road lines within 10 m of a point (a carriageway may be drawn in the next tile), read when they are not kept from the last times; rejects when one cannot be read. */
+  roadLinesAt(x: number, z: number): Promise<RoadLinesFile[]> {
+    const near = this.lineTiles.filter((lt) => boxDistanceXz(lt.box, x, z) <= 10);
+    return Promise.all(
+      near.map(({ file }) => {
+        const known = this.lineFiles.get(file);
+        if (known) return known;
+        const read = readJson(this.source, file).then(checkRoadLines);
+        this.lineFiles.set(file, read);
+        // not kept when it failed: the next click asks again
+        read.catch(() => this.lineFiles.delete(file));
+        for (const old of [...this.lineFiles.keys()].slice(0, -LINE_FILES_KEPT)) this.lineFiles.delete(old);
+        return read;
+      }),
+    );
   }
 
   /** The point lies on the root tile of a joined block whose terrain is still loading. */
@@ -984,8 +1114,9 @@ export class WorldStreamer implements Scenery {
 
   // ---------------------------------------------------------------- the house
 
-  hideEgids(egids: readonly number[]): void {
+  hideEgids(egids: readonly number[], outline?: readonly Vec2[]): void {
     for (const e of egids) this.hideEgidSet.add(e);
+    this.replaced = outline && [...outline];
   }
 
   cutTerrain(outline: readonly Vec2[]): void {
@@ -993,27 +1124,28 @@ export class WorldStreamer implements Scenery {
     const xs = this.cut.map((p) => p[0]);
     const zs = this.cut.map((p) => p[1]);
     this.cutBox = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-    // tiles already loaded under the house are loaded again with the cut (their materials are set up once)
-    for (const it of [...this.items.values()]) if (it.kind === 'terrain' && it.object && this.overlapsCut(it.box)) this.unloadItem(it.key);
-    // the far box of the building the house replaces
-    for (const it of this.items.values())
-      if (it.kind === 'far' && it.object && this.overlapsCut(it.box))
-        it.object.traverse((o) => {
-          if ((o as Mesh).isMesh) hideBoxesInside((o as Mesh).geometry, this.cut!);
-        });
+    this.opts.terrainCut?.set(this.cut);
   }
 
-  private overlapsCut(b: Box3Like): boolean {
-    const c = this.cutBox;
-    return !!c && !(c.maxX < b.minX - 1 || c.minX > b.maxX + 1 || c.maxZ < b.minZ - 1 || c.minZ > b.maxZ + 1);
+  /** After `cutTerrain`, once the house stands still: what grows and stands around it now and where it was before, and the far boxes. */
+  settleCut(): void {
+    const now = this.cutBox;
+    if (!now) return;
+    // the trees keep 2 m off the house
+    const boxes = [now, ...(this.settledCutBox ? [this.settledCutBox] : [])].map((b) => ({ minX: b.minX - 2, maxX: b.maxX + 2, minZ: b.minZ - 2, maxZ: b.maxZ + 2 }));
+    this.settledCutBox = now;
+    for (const box of boxes) {
+      this.trees.replant(box);
+      this.cards.replant(box);
+    }
+    // the grass, the lamps and the parked cars look at the ground again
+    this.loadVersion++;
+    for (const it of this.items.values()) if (it.kind === 'far' && it.object) this.hideFarBoxes(it);
   }
 
-  private applyCut(it: Item): void {
-    if (!this.cut || !it.object || !this.overlapsCut(it.box)) return;
-    it.object.traverse((o) => {
-      const m = o as Mesh;
-      if (m.isMesh) this.opts.cutMaterial(m.material as Material, this.cut!);
-    });
+  /** The outlines whose far boxes are hidden and that meet `b`: the house's, and the one of the building it replaces. */
+  private houseRings(b: Box3Like): (readonly Vec2[])[] {
+    return [this.cut, this.replaced].filter((r): r is Vec2[] => !!r && r.some(([x, z]) => x > b.minX - 10 && x < b.maxX + 10 && z > b.minZ - 10 && z < b.maxZ + 10));
   }
 
   setBuildingStyle(style: BuildingStyle): BuildingStyle {
@@ -1120,6 +1252,22 @@ export class WorldStreamer implements Scenery {
     this.street.setRules(rules);
     this.lights.setShare(rules.streetLamps.share);
     this.network.railsSolid = rules.bridgeRails.solid;
+    this.setIslands(rules.roundabouts.solid);
+    this.barriers.setRule('wall', rules.walls);
+    this.barriers.setRule('island', rules.islandWalls);
+    for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
+  }
+
+  private showWalls(it: Item): void {
+    for (const { extras, mesh } of it.barriers ?? []) mesh.visible = this.barriers.isShown(extras.walls);
+  }
+
+  private makeWallMaterial(): WallMaterial {
+    const made = createWallMaterial(this.opts.renderer.capabilities.getMaxAnisotropy());
+    // (before the light of the world, as for the roofs)
+    snowOn(made.material);
+    this.opts.graphics.fadeAtEdge(made.material);
+    return made;
   }
 
   /** Places the street's objects around (x, z) now, from all that is loaded: before the camera is there, or before a vehicle that waited drives on. */
@@ -1146,14 +1294,15 @@ export class WorldStreamer implements Scenery {
     return this.plantsTrees;
   }
 
-  private get plantsTrees(): boolean {
-    return this.look === 'game' && this.treesOn;
+  /** The trees' budget at their detail level (they have no level off: `showTrees` switches them off). */
+  private treeBudget(): TreeBudget {
+    const q = this.opts.quality();
+    const level = detailLevel(this.treeDetail, q, this.opts.graphics.inXr);
+    return TREE_BUDGETS[level === 'off' ? q : level];
   }
 
-  /** The blades of grass around the camera (the benchmark's sweep switches them off for a step). */
-  set grassShown(on: boolean) {
-    this.grassOn = on;
-    if (!on) this.grass.clear();
+  private get plantsTrees(): boolean {
+    return this.look === 'game' && this.treesOn;
   }
 
   /** Switches the trees on or off (off clears the planted ones). */
@@ -1306,7 +1455,7 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  /** Hides the far boxes of the removed buildings (the box whose top's centre is nearest the building's, within half its size, at least 3 m). */
+  /** Hides the far boxes under the house and those of the removed buildings (the box whose top's centre is nearest the building's, within half its size, at least 3 m). */
   private hideFarBoxes(it: Item): void {
     const geometries: BufferGeometry[] = [];
     it.object?.traverse((o) => {
@@ -1315,9 +1464,10 @@ export class WorldStreamer implements Scenery {
     const g = geometries[0];
     if (!g) return;
     const wanted = this.removalsNear(it.box);
-    if (!wanted.length && !it.base) return;
-    this.resetIndices(it, [g], wanted.length > 0);
-    if (this.cut) hideBoxesInside(g, this.cut);
+    const rings = this.houseRings(it.box);
+    if (!wanted.length && !rings.length && !it.base) return;
+    this.resetIndices(it, [g], wanted.length > 0 || rings.length > 0);
+    for (const ring of rings) hideBoxesInside(g, ring);
     it.farCentres ??= farBoxCentres(g.getAttribute('position').array);
     for (const h of wanted) {
       const k = nearestFarBox(it.farCentres, h.x, h.z, Math.min(10, Math.max(3, Math.min(h.w, h.d) / 2)));
@@ -1396,7 +1546,7 @@ export class WorldStreamer implements Scenery {
 
   /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
   private streetGround(x: number, z: number): StreetGround | undefined {
-    if (this.treeSource.blocked?.(x, z)) return undefined;
+    if (this.closedAt(x, z)) return undefined;
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);
@@ -1419,7 +1569,7 @@ export class WorldStreamer implements Scenery {
     const y = this.terrainHeightAt(x, z);
     if (!n || !g || y === undefined) return undefined;
     // (with its height: the grass asks it under the camera too)
-    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return bareGround(y);
+    if (this.closedAt(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
     const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
@@ -1557,7 +1707,9 @@ export class WorldStreamer implements Scenery {
     const view = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z, focal, inView };
     const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes, horizon: b.horizon }, ready, this.refined);
     this.refined = sel.refined;
+    const before = this.display;
     this.display = new Set(sel.display.map((t) => t.id));
+    if (before.size !== this.display.size || [...this.display].some((id) => !before.has(id))) this.drawnVersion++;
     this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
 
     // what to have loaded, with priorities (smaller first)
@@ -1573,6 +1725,7 @@ export class WorldStreamer implements Scenery {
       ['buildings', this.buildingTiles, b.buildingRadius, 500],
       ['far', this.farTiles, this.farBuildings ? b.farRadius : -1, 1500],
       ['roads', this.roadTiles, b.roadRadius, 300],
+      ['walls', this.wallTiles, Math.min(b.roadRadius, WALLS_RADIUS), 350],
     ] as const)
       for (const t of selectLayer(tiles, p, radius, HYSTERESIS, (id) => loaded(`${kind}:${id}`))) {
         const d = boxDistance(t.box, p.x, p.y, p.z);
@@ -1586,6 +1739,9 @@ export class WorldStreamer implements Scenery {
     // and those a vehicle there waits for (drivableAt), whatever their height
     for (const t of this.lineTiles)
       if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+    // the walls that stop it there
+    for (const t of this.wallTiles)
+      if (boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
     // what is mapped beside all of them, and a little beyond
     for (const t of selectLayer(this.objectTiles, { x: focus.x, y: focus.y, z: focus.z }, LINES_RADIUS + OBJECTS_MARGIN, HYSTERESIS, (id) => loaded(`objects:${id}`)))
       wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: boxDistanceXz(t.box, focus.x, focus.z) * 0.5, bytes: 0 });
@@ -1620,7 +1776,7 @@ export class WorldStreamer implements Scenery {
         }
       if (this.plantsTrees) {
         // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
-        const tb = TREE_BUDGETS[this.opts.quality()];
+        const tb = this.treeBudget();
         const ahead = this.treeView.ahead;
         for (const [at, r] of [
           [p, tb.radius + PLANT_MARGIN],
@@ -1683,7 +1839,7 @@ export class WorldStreamer implements Scenery {
     this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
     this.tracks?.update(this.camPos, this.opts.quality());
     if (this.plantsTrees) {
-      const tb = TREE_BUDGETS[this.opts.quality()];
+      const tb = this.treeBudget();
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
@@ -1694,7 +1850,7 @@ export class WorldStreamer implements Scenery {
       this.lights.setSpills(this.spillsNear());
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
-    if (this.look === 'game' && this.grassOn) this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
+    if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
@@ -1886,8 +2042,8 @@ export class WorldStreamer implements Scenery {
         else it.bytes += (m.geometry.index ? m.geometry.index.array.byteLength : 0) + pos.array.byteLength * 2;
         it.heights = HeightField.fromPositions(pos.array, this.manifest.posts);
         this.tunnels?.patch(mat);
+        this.opts.terrainCut?.patch(mat);
       });
-      this.applyCut(it);
       this.opts.graphics.adoptTerrain(obj);
     } else if (it.kind === 'buildings') {
       const extras = findExtras(obj);
@@ -1929,7 +2085,6 @@ export class WorldStreamer implements Scenery {
         if (tone) m.geometry.deleteAttribute('_tone');
         m.material = farMaterial(hide, this.farLook);
         m.castShadow = false;
-        if (this.cut) hideBoxesInside(m.geometry, this.cut);
         it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
       });
       this.hideFarBoxes(it);
@@ -1944,6 +2099,24 @@ export class WorldStreamer implements Scenery {
       });
       this.opts.graphics.adoptTerrain(obj);
     }
+    if (it.kind === 'walls') {
+      const mats = (this.wallMaterial ??= this.makeWallMaterial());
+      const known: { extras: WallExtras; mesh: Mesh }[] = [];
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        (m.material as Material).dispose();
+        m.material = mats.material;
+        const extras = wallExtras(m);
+        // (a kind of a later version is neither drawn nor solid)
+        if (extras) known.push({ extras, mesh: m });
+        else m.visible = false;
+        it.bytes += m.geometry.getAttribute('position').count * 36 + (m.geometry.index?.array.byteLength ?? 0);
+      });
+      it.barriers = known;
+      this.showWalls(it);
+      this.opts.graphics.adoptBuildings(obj);
+    }
     obj.traverse((o) => (o.matrixAutoUpdate = false));
   }
 
@@ -1955,6 +2128,12 @@ export class WorldStreamer implements Scenery {
         this.tunnels?.addTile(it.id, it.lines);
         // trees planted before the tile came
         this.clearGrowth(this.tunnels?.growth(it.id) ?? []);
+        const rings = this.islands.addTile(it.id, it.lines.lines);
+        for (const t of rings.length ? this.items.values() : []) if (t.kind === 'terrain' && t.state === 'ready') this.addIslands(t, rings);
+        if (rings.length && !this.islandsStand) {
+          this.clearGrowth(rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
+          this.loadVersion++;
+        }
       }
       if (it.objects) this.streetObjects.addTile(it.id, it.box, it.objects);
       this.linesVersion++;
@@ -1965,6 +2144,7 @@ export class WorldStreamer implements Scenery {
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'terrain') {
+      this.addIslands(it, this.islands.rings);
       this.pendingRoots.delete(it.id);
       // which walls stand on the ground: the houses' walls can reach over the edge of their tile
       for (const b of this.items.values()) if (b.spill && boxesMeet(b.box, it.box, 100)) b.spillStale = true;
@@ -1980,6 +2160,7 @@ export class WorldStreamer implements Scenery {
     obj.visible = false;
     if (it.kind === 'roads') this.roads.add(obj);
     else this.root.add(obj);
+    if (it.barriers) this.barriers.addTile(it.id, it.barriers);
     it.state = 'ready';
     this.loadedBytes += it.bytes;
     this.counters.loaded++;
@@ -2001,7 +2182,7 @@ export class WorldStreamer implements Scenery {
     disposeObject(old.object);
     for (const m of old.materials ?? []) m.dispose();
     this.loadedBytes += up.bytes - old.bytes;
-    Object.assign(old, { object: up.object, textures: up.textures, bytes: up.bytes, heights: up.heights, materials: up.materials, hasImage: true });
+    Object.assign(old, { object: up.object, textures: up.textures, bytes: up.bytes, heights: up.heights, islands: up.islands, materials: up.materials, hasImage: true });
     old.object!.visible = visible;
     this.root.add(old.object!);
   }
@@ -2012,7 +2193,7 @@ export class WorldStreamer implements Scenery {
     if (ground && !it.game) {
       const [a, b] = ground.textures as [Texture, Texture];
       const mat = this.groundLook!.material(a, b, ground.ground!.size);
-      if (this.cut && this.overlapsCut(it.box)) this.opts.cutMaterial(mat, this.cut);
+      this.opts.terrainCut?.patch(mat);
       this.tunnels?.patch(mat);
       it.game = mat;
     } else if (!ground && it.game) {
@@ -2150,9 +2331,9 @@ export class WorldStreamer implements Scenery {
         }
       it.object.visible = !all && wanted.has(it.key);
     }
-    // roads: only over terrain fitted to them
+    // roads and the walls beside them: only over terrain fitted to the roads
     for (const it of this.items.values()) {
-      if (it.kind !== 'roads' || it.state !== 'ready' || !it.object) continue;
+      if ((it.kind !== 'roads' && it.kind !== 'walls') || it.state !== 'ready' || !it.object) continue;
       let ok = wanted.has(it.key);
       if (ok)
         for (const t of shownTerrain) {
@@ -2164,7 +2345,7 @@ export class WorldStreamer implements Scenery {
           }
         }
       it.object.visible = ok;
-      if (!ok) continue;
+      if (!ok || it.kind === 'walls') continue;
       const data = this.network.bridgeTile(it.id);
       const detail = boxDistanceXz(it.box, p.x, p.z) < 300;
       if (it.bridge && (it.bridge.data !== data || it.bridge.detail !== detail)) {
@@ -2211,6 +2392,7 @@ export class WorldStreamer implements Scenery {
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
+      this.islands.removeTile(it.id);
       this.tunnels?.removeTile(it.id);
     } else if (it.kind === 'objects') this.streetObjects.removeTile(it.id);
     else if (it.kind === 'ground') {
@@ -2227,13 +2409,14 @@ export class WorldStreamer implements Scenery {
     } else if (it.object) {
       it.object.removeFromParent();
       this.opts.graphics.release(it.object);
+      if (it.kind === 'walls') this.barriers.removeTile(it.id);
       if (it.kind === 'buildings') {
         let k = 0;
         while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
       }
       if (it.game) this.setGame(it, undefined);
       it.shown?.dispose();
-      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : []);
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : it.kind === 'walls' && this.wallMaterial ? [this.wallMaterial.material] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;
@@ -2261,6 +2444,7 @@ export class WorldStreamer implements Scenery {
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();
+    this.wallMaterial?.dispose();
     this.facadeMats.dispose();
     this.wallMat.dispose();
     this.roofMat.dispose();
@@ -2273,6 +2457,7 @@ export class WorldStreamer implements Scenery {
     if (!this.lineTiles.length) return t('world.drive.noRoads');
     return {
       roads: this.network,
+      barriers: this.barriers,
       around: (x, z) => this.linesAround(x, z),
       collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
     };
@@ -2320,7 +2505,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels), in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
    * is not waited for. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
@@ -2354,6 +2539,11 @@ export class WorldStreamer implements Scenery {
     for (const lt of this.lineTiles) {
       if (boxDistanceXz(lt.box, x, z) > DRIVE_LINES_REACH) continue;
       const key = `lines:${lt.id}`;
+      if (has(key) && this.isLost(key)) data.lost.push(key);
+    }
+    for (const wt of this.wallTiles) {
+      if (boxDistanceXz(wt.box, x, z) > DRIVE_WALLS_REACH) continue;
+      const key = `walls:${wt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
     if (this.obstaclesAwaited && this.obstaclesStand) {
@@ -2503,7 +2693,7 @@ function hideBoxesInside(g: BufferGeometry, ring: readonly Vec2[]): void {
     }
     if (x < x0 || x > x1 || z < z0 || z > z1) continue;
     // inside the ring, or its centre within the footprint's box (a box is larger than the footprint it replaces)
-    if (!insideRing(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
+    if (!insideOutline(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
     degenerate(g, [(k * BOX_INDICES) / 3, BOX_INDICES / 3]);
     changed = true;
   }

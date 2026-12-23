@@ -43,6 +43,7 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   buildings: { layer: 'buildings', files: (m) => tileFiles(m.buildings), parts: glbShape },
   // where the guessed parked cars and street lamps stand
   ground: { layer: 'ground', files: (m) => (m.ground ? m.terrain.tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })) : []) },
+  walls: { layer: 'walls', files: (m) => tileFiles(m.walls), parts: glbShape },
   // where the mapped objects stand, and where they and the painted crossings keep the guessed lamps and the parked cars away
   objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },
 };
@@ -61,8 +62,8 @@ function standingObjects(file: Uint8Array): Uint8Array[] | undefined {
   return standing.length ? [new TextEncoder().encode(standing.sort().join(''))] : undefined;
 }
 
-/** Keys of a road line or a portal that only name it: nothing drives by them. */
-const NAMES = new Set(['name', 'kind']);
+/** Keys of a road line or a portal that only say what it is and where that comes from: nothing drives by them. */
+const NAMES = new Set(['name', 'kind', 'lanes', 'widthSource', 'source']);
 
 /** The given lists of a JSON file, without names, the same however the file is written (spaces, the order of the keys). */
 function jsonParts(...keys: string[]): (file: Uint8Array) => Uint8Array[] {

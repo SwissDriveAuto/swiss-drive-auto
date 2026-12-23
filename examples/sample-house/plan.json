@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "units": "m",
-  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the stair, the stair hole and the roof were added by hand. All dimensions are invented.",
+  "notes": "Fictional sample house: imported from sweet-home/Home.xml with import-sh3d, then the straight stair was replaced by one with a landing, and the roof was given exact heights. All dimensions are invented.",
   "defaults": {
     "wall": {
       "color": "#f4f1ea",
@@ -212,6 +212,12 @@
       "width": 1,
       "height": 2.1,
       "sill": 0,
+      "leaves": 1,
+      "hinge": "end",
+      "opensTo": "right",
+      "finish": {
+        "color": "#4f6b5a"
+      },
       "source": "Home.xml#g-front-door"
     },
     {
@@ -222,6 +228,9 @@
       "width": 0.9,
       "height": 2.05,
       "sill": 0,
+      "leaves": 1,
+      "hinge": "start",
+      "opensTo": "right",
       "source": "Home.xml#g-inner-door"
     },
     {
@@ -232,6 +241,8 @@
       "width": 1.5,
       "height": 1.3,
       "sill": 0.9,
+      "leaves": 2,
+      "opensTo": "right",
       "source": "Home.xml#g-window-south"
     },
     {
@@ -242,6 +253,7 @@
       "width": 1.5,
       "height": 1.3,
       "sill": 0.9,
+      "leaves": 2,
       "source": "Home.xml#g-window-north"
     },
     {

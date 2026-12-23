@@ -14,10 +14,10 @@ import { gpkgPolygon, writeRoadsGpkg } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { run } from '../blocks/main.ts';
-import { cutRect, cutSurvey, lineMeetsRect, replacedExtracts, surveyCutOf } from './cut.ts';
+import { cutRect, cutSurvey, lineMeetsRect, readCut, replacedExtracts, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
 import { isCovered, readCoverage, readRoadWidths } from './format.ts';
-import { surveyEntries } from './source.ts';
+import { checkExtract, surveyEntries, surveyRows } from './source.ts';
 
 /** A fictional canton XX in the block 2592-1200 (its south-west corner is E, N), and another one, YY, east of it. */
 const BLOCK = parseBlockId('2592-1200');
@@ -67,6 +67,20 @@ function writeExtract(file: string, shapes: readonly Shape[]): void {
   db.close();
 }
 
+/** The names in the French file of a canton. */
+const FRENCH: Readonly<Record<string, string>> = { Strasse_Weg: 'route_chemin', Trottoir: 'trottoir', Verkehrsinsel: 'ilot', uebrige_befestigte: 'autre_revetement_dur', Reben: 'vigne', Acker_Wiese_Weide: 'champ_pre_paturage', Mauer: 'mur', gueltig: 'valable', projektiert: 'projete' };
+
+/** Gives a canton file French names. */
+function toFrench(file: string): void {
+  const db = new DatabaseSync(file);
+  for (const t of ['lcsf', 'sosf', 'soli'])
+    for (const [from, to] of t === 'lcsf' ? [['Art', 'Genre']] : [['Art', 'Genre'], ['Gueltigkeit', 'Validite']]) {
+      for (const [de, fr] of Object.entries(FRENCH)) db.prepare(`UPDATE ${t} SET ${from} = ? WHERE ${from} = ?`).run(fr, de);
+      db.exec(`ALTER TABLE ${t} RENAME COLUMN ${from} TO ${to}`);
+    }
+  db.close();
+}
+
 async function scratch(t: TestContext): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), 'survey-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -95,10 +109,12 @@ function platform(zip: Buffer, updated = '2026-12-02T21:00:00Z') {
     ranges: true,
     gets: [] as (string | undefined)[],
     urls: [] as string[],
+    languages: new Set<string | undefined>(),
     fetch: undefined as unknown as FetchFn,
   };
   p.fetch = async (url, init) => {
     p.urls.push(url);
+    p.languages.add((init?.headers as Record<string, string> | undefined)?.['Accept-Language']);
     if (url.startsWith(`${ROOT}/info/services.json`)) return Response.json({ services: [{ canton: 'XX', publication_data: 'Frei erhältlich', terms_of_use_data: 'https://xx.test/terms' }, { canton: 'YY', publication_data: 'Frei erhältlich' }, { canton: 'ZZ', publication_data: 'Freigabe erforderlich' }] });
     if (/\/stac\/collections\/av\/items\/av-(XX|YY)$/.test(url))
       return Response.json({ id: 'av-XX', assets: { interlis: { href: `${ROOT}/other` }, geopackage_zip: { href: FILE_URL, 'file:size': p.zip.length, md5: p.md5 ?? createHash('md5').update(p.zip).digest('hex'), updated: p.updated } } });
@@ -132,6 +148,7 @@ test('download: one canton with its date, checksums and terms page; nothing agai
   assert.equal(surveyEntries((await readManifest(d.dir))?.entries).length, 0);
 
   assert.deepEqual(await d.run('2026-12-03T08:00:00Z'), []);
+  assert.deepEqual([...p.languages], ['de'], 'always the German file');
   const [entry] = surveyEntries((await readManifest(d.dir))?.entries);
   assert.equal(entry!.itemDate, '2026-12-02T21:00:00Z');
   assert.equal(entry!.sha256, createHash('sha256').update(p.zip).digest('hex'));
@@ -489,4 +506,24 @@ test('the command refuses a value after --survey: "off" would turn it on', async
   const lines: string[] = [];
   assert.equal(await run(['build', '--blocks', BLOCK.id, '--survey', 'off', '--data-dir', await scratch(t)], (l) => lines.push(l)), 2);
   assert.match(lines.join('\n'), /unexpected "off".*without --survey/);
+});
+
+test('a canton file with French names gives the same shapes', async (t) => {
+  const dir = await scratch(t);
+  const [de, fr, other] = ['de', 'fr', 'other'].map((n) => path.join(dir, `${n}.gpkg`)) as [string, string, string];
+  writeExtract(de, SHAPES);
+  writeExtract(fr, SHAPES);
+  toFrench(fr);
+  assert.doesNotThrow(() => checkExtract(fr));
+  const rect = { minE: E, minN: N, maxE: E + 3000, maxN: N + 3000 };
+  const cut = readCut(rect, [{ canton: 'XX', gpkg: de }]);
+  assert.ok(Object.values(cut.features).every((rows) => rows.length), 'roads and walls');
+  assert.deepEqual(readCut(rect, [{ canton: 'XX', gpkg: fr }]), cut);
+  const ids = surveyRows(fr, 'lcsf', rect).map((r) => r.rowid);
+  assert.equal(new Set(ids).size, ids.length, 'each area has its own number');
+  assert.equal(ids.length, surveyRows(de, 'lcsf', rect).length);
+
+  writeExtract(other, SHAPES.map((s) => ({ ...s, art: 'Neue_Klasse' })));
+  toFrench(other);
+  assert.throws(() => checkExtract(other), /no roads/);
 });

@@ -23,6 +23,7 @@
   "scripts": {
     "typecheck": "tsc && tsc -p viewer && tsc -p examples/custom-host",
     "test": "node --test \"tools/**/*.test.ts\" \"viewer/**/*.test.ts\"",
+    "test:browser": "playwright test --config viewer/browser-tests/playwright.config.ts",
     "check": "npm run typecheck && npm test && npm run example:build",
     "setup": "node tools/setup/main.ts",
     "blocks": "node tools/blocks/main.ts",
@@ -55,10 +56,10 @@
     "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
+    "@playwright/test": "~1.65.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
-    "playwright-core": "1.66.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

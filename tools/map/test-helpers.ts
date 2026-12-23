@@ -215,8 +215,8 @@ export function writePlacesGpkg(file: string, offset: FixtureOffset = NO_OFFSET)
   db.close();
 }
 
-/** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees. */
-export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET): void {
+/** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees (and `trees`, metres east and north of the centre). */
+export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET, trees: readonly (readonly [number, number])[] = []): void {
   const c = fixtureCentre(offset);
   const height = shiftedHeight(offset);
   const sq = (e0: number, n0: number, e1: number, n1: number): [number, number][] => [
@@ -237,6 +237,7 @@ export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET):
     [
       [c.e - 50, c.n + 60],
       [c.e + 30, c.n - 40],
+      ...trees.map(([e, n]) => [c.e + e, c.n + n]),
     ].map(([e, n]) => ({ geom: gpkgPoint(e!, n!, height(e!, n!)), objektart: 'Einzelbaum', box: [e!, e!, n!, n!] as [number, number, number, number] })),
   );
   db.close();
@@ -250,6 +251,8 @@ export interface RoadFeature {
   kreisel?: string;
   verkehrsbedeutung?: string;
   verkehrsbeschraenkung?: string;
+  /** The year of its survey (`herkunft_jahr`). */
+  year?: number;
   /** The `name` column (default: a fictional street name). */
   name?: string;
   /** Default `{ROAD <number of the row>}`. */
@@ -260,12 +263,12 @@ export interface RoadFeature {
 /** A minimal swissTLM3D-like GeoPackage: the road table with its R-tree index (no gpkg_* metadata tables, which the reader does not need). */
 export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): void {
   const db = new DatabaseSync(file);
-  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, verkehrsbeschraenkung TEXT, name TEXT, uuid TEXT);
+  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, richtungsgetrennt TEXT, kreisel TEXT, verkehrsbedeutung TEXT, verkehrsbeschraenkung TEXT, name TEXT, uuid TEXT, herkunft_jahr INTEGER);
     CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy);`);
-  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, verkehrsbeschraenkung, name, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, verkehrsbeschraenkung, name, uuid, herkunft_jahr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
   for (const [i, f] of features.entries()) {
-    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.verkehrsbeschraenkung ?? 'Keine', f.name ?? 'Fictional Street', f.uuid ?? `{ROAD ${i + 1}}`);
+    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.verkehrsbeschraenkung ?? 'Keine', f.name ?? 'Fictional Street', f.uuid ?? `{ROAD ${i + 1}}`, f.year ?? null);
     const es = f.points.map((p) => p[0]);
     const ns = f.points.map((p) => p[1]);
     index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
@@ -295,6 +298,21 @@ export interface Fixture {
   centre: { e: number; n: number };
 }
 
+export interface FixtureOptions {
+  offset?: FixtureOffset;
+  places?: boolean;
+  /** Beside those of `fixtureRoads`. */
+  roads?: readonly RoadFeature[];
+  /** Beside A, B and C: `boxBuilding`s. */
+  buildings?: readonly string[];
+  /** Height on top of the tilted plane, m (LV95): a hill. */
+  relief?: (e: number, n: number) => number;
+  /** Distance between the heights, m (default `TERRAIN_GSD`): finer for a small relief. */
+  terrainGsd?: number;
+  /** Single trees beside the two of `writeLandCover`, metres east and north of the centre. */
+  trees?: readonly (readonly [number, number])[];
+}
+
 /**
  * Writes `<dataDir>/swisstopo/` with a manifest, 2 × 2 terrain and imagery
  * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
@@ -303,10 +321,12 @@ export interface Fixture {
  * `fixtureRoads` (and with `places` those of `writePlacesGpkg`). With `offset` (whole kilometres) everything, heights
  * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean; /** Beside those of `fixtureRoads`. */ roads?: readonly RoadFeature[] } = {}): Promise<Fixture> {
+export async function writeFixture(opts: FixtureOptions = {}): Promise<Fixture> {
   const offset = opts.offset ?? NO_OFFSET;
-  const height = shiftedHeight(offset);
+  const plane = shiftedHeight(offset);
+  const height = opts.relief ? (e: number, n: number) => plane(e, n) + opts.relief!(e, n) : plane;
   const c = fixtureCentre(offset);
+  const gsd = opts.terrainGsd ?? TERRAIN_GSD;
   const dataDir = await mkdtemp(path.join(tmpdir(), 'yourmap-test-'));
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   const entries: ManifestEntry[] = [];
@@ -319,7 +339,7 @@ export async function writeFixture(opts: { offset?: FixtureOffset; places?: bool
     for (const nk of [1200 + offset.n / 1000, 1201 + offset.n / 1000]) {
       const minE = ek * 1000;
       const maxN = (nk + 1) * 1000;
-      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${TERRAIN_GSD}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, TERRAIN_GSD, 1000 / TERRAIN_GSD, height)));
+      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${gsd}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, gsd, 1000 / gsd, height)));
       await add('ch.swisstopo.swissimage-dop10', 'imagery', `swissimage-dop10_2021_${ek}-${nk}_${IMAGERY_GSD}_2056.tif`, new Uint8Array(rgbTiff(minE, maxN, IMAGERY_GSD, 1000 / IMAGERY_GSD)), '2021');
     }
   const h = height;
@@ -328,13 +348,14 @@ export async function writeFixture(opts: { offset?: FixtureOffset; places?: bool
       boxBuilding('A', c.e + 10, c.n + 10, c.e + 22, c.n + 20, h(c.e + 10, c.n + 10) - 1, h(c.e + 10, c.n + 10) + 8, 9000001),
       boxBuilding('B', c.e - 200, c.n - 150, c.e - 190, c.n - 140, h(c.e - 200, c.n - 150) - 1, h(c.e - 200, c.n - 150) + 6),
       boxBuilding('C', c.e + 900, c.n, c.e + 910, c.n + 10, 600, 606, 9000002),
+      ...(opts.buildings ?? []),
     ],
-    { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
+    opts.buildings ? { minE: c.e - 1000, minN: c.n - 1000, maxE: c.e + 1000, maxN: c.n + 1000 } : { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
   writeRoadsGpkg(gpkg, [...fixtureRoads(offset), ...(opts.roads ?? [])]);
-  writeLandCover(gpkg, offset);
+  writeLandCover(gpkg, offset, opts.trees);
   if (opts.places) writePlacesGpkg(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
   await rm(gpkg);

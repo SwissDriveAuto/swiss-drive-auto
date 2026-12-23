@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Texture, Vector3 } from 'three';
-import { bareGround, Grass, GRASS, PATCH, plantPatch, tuftGeometry, type GrassGround } from './grass.ts';
+import { detailLevel } from './graphics.ts';
+import { bareGround, Grass, GRASS, GRASS_BY_QUALITY, PATCH, plantPatch, tuftGeometry, type GrassGround } from './grass.ts';
 
 const lawn: GrassGround = { grass: 1, forest: 0, clear: 5, y: 12 };
 
@@ -29,9 +30,13 @@ test('no grass on paving and at walls, shaded grass under trees, and a patch wit
   assert.ok(!half.complete && half.tufts.length > 0);
 });
 
-test('low quality has none, and a tuft is one unit high', () => {
-  assert.equal(GRASS.low.reach, 0);
-  assert.equal(GRASS.lowest.reach, 0);
+test('as the quality level, low and lowest have none; the levels grow, and a tuft is one unit high', () => {
+  assert.equal(detailLevel(0, 'low', false, GRASS_BY_QUALITY), 'off');
+  assert.equal(detailLevel(0, 'lowest', false, GRASS_BY_QUALITY), 'off');
+  assert.equal(detailLevel(0, 'medium', false, GRASS_BY_QUALITY), 'medium');
+  for (const [a, b] of [['lowest', 'low'], ['low', 'medium'], ['medium', 'high']] as const) {
+    assert.ok(GRASS[a].reach > 0 && GRASS[a].reach < GRASS[b].reach && GRASS[a].density <= GRASS[b].density, `${a} < ${b}`);
+  }
   const p = tuftGeometry().getAttribute('position');
   let top = 0;
   for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
@@ -43,4 +48,15 @@ test('the grass beside a track stays while the camera is over its ballast, high 
   const src = { detail: () => new Texture(), version: () => 1, ground: (x: number) => (Math.abs(x) < 2.4 ? bareGround(500) : { ...lawn, y: 500 }) };
   for (let i = 0; i < 100; i++) grass.update(new Vector3(0, 502, 0), 'high', src);
   assert.ok(grass.count > 1000, `${grass.count} tufts`);
+});
+
+test('a lower level plants fewer tufts, and off none', () => {
+  const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
+  const counts = (['lowest', 'low', 'medium', 'high', 'off'] as const).map((level) => {
+    const grass = new Grass();
+    for (let i = 0; i < 300; i++) grass.update(new Vector3(0, 13, 0), level, src);
+    return grass.count;
+  });
+  assert.equal(counts[4], 0);
+  for (let k = 0; k < 3; k++) assert.ok(counts[k]! > 0 && counts[k]! < counts[k + 1]!, `${counts}`);
 });

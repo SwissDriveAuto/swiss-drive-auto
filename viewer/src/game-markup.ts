@@ -12,15 +12,31 @@ const attr = (key: EngineKey): string => t(key).replace(/&/g, '&amp;').replace(/
 /** The markup in the active language (the texts come from the engine's own catalogs, never from players). */
 export const gameMarkup = (): string => `
   <div id="app"></div>
-  <div id="hud-tl">
-    <div id="stats-box" class="panel">
-      <div class="panel-title"><strong>${t('game.stats.title')}</strong><button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button></div>
-      <pre id="stats"></pre>
+  <!-- the left column: its boxes share the height of the screen, so none lies over another (style.css) -->
+  <div id="hud-left">
+    <div id="hud-tl">
+      <div id="stats-box" class="panel">
+        <div class="panel-title"><strong>${t('game.stats.title')}</strong><button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button></div>
+        <pre id="stats"></pre>
+      </div>
+      <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
+      <div id="hud-plugins"></div>
     </div>
-    <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
-    <div id="hud-plugins"></div>
+    <div id="message" class="panel" hidden></div>
+    <div id="help" class="panel">
+      <strong id="help-title">Your Map, Your Rules</strong>
+      <p id="status">${t('game.help.loading')}</p>
+      <p>${t('game.help.look')} <span id="help-lock"></span></p>
+      <table id="help-keys"></table>
+      <p id="help-drive" class="small"></p>
+      <p id="help-vr" class="small"></p>
+    </div>
+    <div id="help-pad" class="panel pad-only">
+      <p>${t('game.help.pad')}</p>
+      <table id="help-pad-keys"></table>
+    </div>
+    <div id="drive-keys" class="panel small"></div>
   </div>
-  <div id="message" class="panel" hidden></div>
   <div id="attribution" class="panel" hidden></div>
   <div id="data-wait" class="panel" role="status" hidden><span id="data-wait-text"></span><button id="data-wait-retry" type="button" hidden>${t('game.dataWait.retry')}</button></div>
   <button id="settings-button" type="button" title="${attr('game.settingsButton.title')}" aria-label="${attr('game.settingsButton.label')}">⚙</button>
@@ -35,18 +51,5 @@ export const gameMarkup = (): string => `
       </div>
     </div>
     <div id="drive-dash" class="panel"><span id="drive-kmh">0</span> <small>km/h</small><pre id="drive-run"></pre></div>
-    <div id="drive-keys" class="panel small"></div>
-  </div>
-  <div id="help" class="panel">
-    <strong id="help-title">Your Map, Your Rules</strong>
-    <p id="status">${t('game.help.loading')}</p>
-    <p>${t('game.help.look')} <span id="help-lock"></span></p>
-    <table id="help-keys"></table>
-    <p id="help-drive" class="small"></p>
-    <p id="help-vr" class="small"></p>
-  </div>
-  <div id="help-pad" class="panel pad-only">
-    <p>${t('game.help.pad')}</p>
-    <table id="help-pad-keys"></table>
   </div>
 `;

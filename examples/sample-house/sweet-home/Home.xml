@@ -13,12 +13,21 @@
   <wall id='g-inner' level='level-ground' xStart='500.0' yStart='15.0' xEnd='500.0' yEnd='585.0' thickness='12.0' rightSideColor='FFB7C9A8'/>
   <wall id='g-stub' level='level-ground' xStart='300.0' yStart='300.0' xEnd='300.0' yEnd='300.0' thickness='12.0'/>
 
-  <doorOrWindow id='g-front-door' level='level-ground' catalogId='eTeks#frontDoor' name='Front door' x='575.0' y='600.0' angle='0.0' width='100.0' depth='30.0' height='210.0'/>
-  <doorOrWindow id='g-inner-door' level='level-ground' catalogId='eTeks#door' name='Door' x='500.0' y='450.0' angle='1.5707964' width='90.0' depth='12.0' height='205.0'/>
-  <doorOrWindow id='g-window-south' level='level-ground' catalogId='eTeks#doubleWindow' name='Double window' x='250.0' y='602.0' elevation='90.0' angle='0.0' width='150.0' depth='30.0' height='130.0'/>
+  <doorOrWindow id='g-front-door' level='level-ground' catalogId='eTeks#frontDoor' name='Front door' x='575.0' y='600.0' angle='0.0' width='100.0' depth='30.0' height='210.0' color='FF4F6B5A'>
+    <sash xAxis='0.05' yAxis='0.1' width='0.9' startAngle='0.0' endAngle='1.5707964'/>
+  </doorOrWindow>
+  <doorOrWindow id='g-inner-door' level='level-ground' catalogId='eTeks#door' name='Door' x='500.0' y='450.0' angle='1.5707964' width='90.0' depth='12.0' height='205.0'>
+    <sash xAxis='0.05' yAxis='0.9' width='0.9' startAngle='0.0' endAngle='-1.5707964'/>
+  </doorOrWindow>
+  <doorOrWindow id='g-window-south' level='level-ground' catalogId='eTeks#doubleWindow' name='Double window' x='250.0' y='602.0' elevation='90.0' angle='0.0' width='150.0' depth='30.0' height='130.0'>
+    <sash xAxis='0.03' yAxis='0.5' width='0.47' startAngle='0.0' endAngle='1.5707964'/>
+    <sash xAxis='0.97' yAxis='0.5' width='0.47' startAngle='3.1415927' endAngle='1.5707964'/>
+  </doorOrWindow>
   <doorOrWindow id='g-window-north' level='level-ground' catalogId='eTeks#doubleWindow' name='Double window' x='250.0' y='-2.0' elevation='90.0' angle='3.1415927' width='150.0' depth='30.0' height='130.0'/>
   <doorOrWindow id='g-window-west' level='level-ground' catalogId='eTeks#window' name='Window' x='0.0' y='300.0' elevation='90.0' angle='1.5707964' width='120.0' depth='30.0' height='130.0'/>
   <doorOrWindow id='g-window-east' level='level-ground' catalogId='eTeks#window' name='Window' x='800.0' y='100.0' elevation='100.0' angle='4.712389' width='80.0' depth='30.0' height='110.0'/>
+
+  <pieceOfFurniture id='g-stairs' level='level-ground' catalogId='eTeks#staircase' name='Staircase' x='738.0' y='270.0' width='90.0' depth='400.0' height='280.0' staircaseCutOutShape='M0,0 v1 h1 v-1 z'/>
 
   <room id='g-living' level='level-ground' name='Living room'>
     <point x='15.0' y='15.0'/>
@@ -45,6 +54,7 @@
   <doorOrWindow id='u-door-2' level='level-upper' catalogId='eTeks#door' name='Door' x='500.0' y='450.0' angle='1.5707964' width='80.0' depth='12.0' height='205.0'/>
   <doorOrWindow id='u-window-north' level='level-upper' catalogId='eTeks#window' name='Window' x='250.0' y='0.0' elevation='90.0' angle='3.1415927' width='120.0' depth='30.0' height='120.0'/>
   <doorOrWindow id='u-window-south' level='level-upper' catalogId='eTeks#window' name='Window' x='250.0' y='600.0' elevation='90.0' angle='0.0' width='120.0' depth='30.0' height='120.0'/>
+  <pieceOfFurniture id='u-roof' level='level-upper' name='Gable roof' x='400.0' y='300.0' elevation='215.0' width='890.0' depth='730.0' height='240.0' color='FF7A3B2E'/>
   <furnitureGroup id='u-group' level='level-upper' name='Gable windows'>
     <doorOrWindow id='u-window-east' catalogId='eTeks#window' name='Window' x='800.0' y='450.0' elevation='90.0' angle='1.5707964' width='100.0' depth='30.0' height='120.0'/>
     <pieceOfFurniture id='u-bed' name='Bed' x='250.0' y='150.0' width='140.0' depth='200.0' height='50.0'/>

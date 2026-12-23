@@ -173,7 +173,7 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
   let server: ChildProcess | undefined;
   const serverLog: string[] = [];
   let url = str('url');
-  const { chromium } = await import('playwright-core');
+  const { chromium } = await import('@playwright/test');
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const stop = () => server?.exitCode === null && server.kill('SIGTERM');
   // Ctrl+C, a kill or a closed terminal: stop the server it started (Playwright closes the browser)

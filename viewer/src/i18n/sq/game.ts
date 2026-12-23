@@ -41,7 +41,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Po lexohen paketat…',
   'game.loading.tiles': 'Po ngarkohen pllakat e mjedisit…',
   'game.loading.tilesCount': 'Po ngarkohen pllakat e mjedisit… {done}/{total}',
-  'game.loading.ground': 'Po formohet terreni nën shtëpi…',
   'game.loading.house': 'Po ndërtohet shtëpia…',
   'game.loading.view': 'Po përgatitet pamja…',
   'game.status.loaded': 'U ngarkua: {info}.',

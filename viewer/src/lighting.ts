@@ -99,13 +99,16 @@ const CLOUD_SHADE = 0.4;
 /**
  * The cloud cover (0 clear … 1 thick) at a point of the cloud plane, metres.
  * Shared by the sky and by everything the sun lights, so a cloud and its shadow belong together.
+ * `vtClouds` 0 (the setting "Clouds and haze" off) clears the sky everywhere at once.
  */
 const CLOUD_GLSL = /* glsl */ `
 #define VT_CLOUDS
 uniform sampler2D vtCloudTex;
 uniform float vtTime;
 uniform vec3 vtSunDir;
+uniform float vtClouds;
 float vtCloudCover(vec2 p) {
+  if (vtClouds == 0.0) return 0.0;
   vec2 q = (p + vtTime * vec2(9.0, 4.0)) / 14000.0;
   float big = texture2D(vtCloudTex, q).r;
   float small = texture2D(vtCloudTex, mat2(0.8, 0.6, -0.6, 0.8) * q * 4.3 + 0.31).g;
@@ -135,6 +138,8 @@ interface WorldUniforms extends NightUniforms {
   /** Width of the edge fade, m; 0 turns it off. */
   vtEdgeWidth: { value: number };
   vtCloudTex: { value: Texture };
+  /** 1 with clouds, 0 a clear sky (`Graphics.setSky`); the water keeps its waves either way. */
+  vtClouds: { value: number };
   /** Seconds since the start (clouds, water). */
   vtTime: { value: number };
   vtSunDir: { value: Vector3 };
@@ -270,6 +275,7 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
       sunDir: shared.vtSunDir,
       stars: { value: 0 },
       vtCloudTex: shared.vtCloudTex,
+      vtClouds: shared.vtClouds,
       vtTime: shared.vtTime,
       vtSunDir: shared.vtSunDir,
     },
@@ -389,8 +395,8 @@ export class Graphics {
   private xr = false;
   /** Sun shadows allowed (the settings' switch); off drops them at every level. */
   private shadowsOn = true;
-  /** The clouds and the haze (the benchmark's sweep switches them off for a step). */
-  private hazeOn = true;
+  /** The clouds and the haze of the levels with the atmosphere (the settings' switch); off: a clear sky. */
+  private skyOn = true;
   private settings: QualitySettings;
   /** The light look shown (light-looks.ts); `apply` sets its values. */
   private look: LightLook = lightLook('sunny', false);
@@ -411,6 +417,7 @@ export class Graphics {
     vtEdge: { value: new Vector4(0, 0, 0, 0) },
     vtEdgeWidth: { value: 0 },
     vtCloudTex: { value: cloudTexture() },
+    vtClouds: { value: 1 },
     vtTime: { value: 0 },
     vtSunDir: { value: new Vector3(0, 1, 0) },
     vtCloudShade: { value: 0 },
@@ -480,11 +487,15 @@ export class Graphics {
     this.apply();
   }
 
-  /** Shows or hides the sky's clouds and the haze (at medium and high; the sky's colour stays). */
-  setHaze(on: boolean): void {
-    if (on === this.hazeOn) return;
-    this.hazeOn = on;
-    this.apply();
+  /** Allows or forbids the clouds (with their shadows) and the haze of medium and high; the weather's own fog stays. */
+  setSky(on: boolean): void {
+    this.skyOn = on;
+    this.uniforms.vtClouds.value = on ? 1 : 0;
+  }
+
+  /** Whether a WebXR session shows the picture now (its quality caps the detail levels, graphics.ts `detailLevel`). */
+  get inXr(): boolean {
+    return this.xr;
   }
 
   /** How much snow lies on the land, 0 … 1. The aerial imagery stays as photographed: snow shows in the game look only. */
@@ -693,7 +704,8 @@ export class Graphics {
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
       const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;
-      this.atmosFog.density = Math.max(this.look.atmosphere.minFogDensity, this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity));
+      const haze = this.skyOn ? this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity) : 0;
+      this.atmosFog.density = Math.max(this.look.atmosphere.minFogDensity, haze);
       camera.getWorldPosition(this.sky.position);
       this.sky.scale.setScalar(camera.far * 0.5);
       this.sky.updateMatrixWorld();
@@ -734,13 +746,12 @@ export class Graphics {
     const atmos = s.atmosphere;
     this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;
-    this.hemi.visible = this.sun.visible = atmos;
-    this.sky.visible = atmos && this.hazeOn;
+    this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
     this.showLook(atmos, q);
     const sq = this.square;
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
-    this.uniforms.vtCloudShade.value = atmos && this.hazeOn ? CLOUD_SHADE : 0;
+    this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
@@ -782,7 +793,7 @@ export class Graphics {
       this.oldFog.near = Math.min(range.near, flat.fogNear);
       this.oldFog.far = Math.min(range.far, flat.fogFar);
     }
-    this.scene.fog = atmos ? (this.hazeOn ? this.atmosFog : null) : range ? this.oldFog : null;
+    this.scene.fog = atmos ? this.atmosFog : range ? this.oldFog : null;
 
     const sky = this.sky.material.uniforms;
     const sun = srgb(a.sunColour);

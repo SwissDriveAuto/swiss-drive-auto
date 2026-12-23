@@ -6,11 +6,13 @@ import { DEFAULT_OPTIONS } from './settings.ts';
 const kinds = Object.keys(OBSTACLES) as ObstacleKind[];
 const stands = { share: 1, solid: true };
 /** Free drive settings with nothing in the way. */
-const clear = { parkedCars: 2, guardrails: false, night: false };
+const clear = { parkedCars: 2, guardrails: false, roadHumps: false, night: false };
 
-test('by default every kind stands in a free drive', () => {
+test('by default every kind stands in a free drive, but the roundabouts and islands are clear', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
-  for (const k of kinds) assert.deepEqual(r[k], stands, k);
+  const special: Partial<Record<ObstacleKind, object>> = { parkedCars: { ...stands, offCrossings: true }, roundabouts: { share: 0, solid: false }, islandWalls: { share: 0, solid: false } };
+  for (const k of kinds) assert.deepEqual(r[k], special[k] ?? stands, k);
+  assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).roundabouts, stands);
 });
 
 test('the free drive follows its settings', () => {
@@ -19,13 +21,16 @@ test('the free drive follows its settings', () => {
   assert.ok(few.share > 0 && few.share < 1 && few.solid);
   const r = obstacleRules('free', clear);
   assert.deepEqual(r.bridgeRails, { share: 1, solid: false }, 'drawn, but not solid');
+  assert.deepEqual(r.walls, { share: 1, solid: false }, 'as the rails');
+  assert.equal(r.islandWalls.share, 0, 'with the roundabouts');
+  assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).islandWalls, { share: 1, solid: false });
   assert.deepEqual(r.streetLamps, stands);
 });
 
-test('races do not follow the settings of the free drive; the rails of a bridge hold in every race', () => {
+test('races do not follow the settings of the free drive; the rails of a bridge and the walls beside the road hold in every race', () => {
   for (const mode of ['arcade', 'realistic'] as const) {
     assert.deepEqual(obstacleRules(mode, clear), obstacleRules(mode, DEFAULT_OPTIONS));
-    assert.deepEqual(obstacleRules(mode, clear).bridgeRails, stands);
+    for (const k of ['bridgeRails', 'walls'] as const) assert.deepEqual(obstacleRules(mode, clear)[k], stands);
   }
   for (const k of kinds) assert.deepEqual(obstacleRules('realistic', clear)[k], stands, k);
   // the night changes what is drawn in an arcade race, never what is solid; elsewhere nothing
@@ -36,5 +41,6 @@ test('races do not follow the settings of the free drive; the rails of a bridge 
       if (mode === 'arcade' && k === 'streetLamps') assert.equal(night.solid, day.solid);
       else assert.deepEqual(night, day, `${mode} ${k}`);
     }
-  for (const k of kinds) if (k !== 'bridgeRails') assert.deepEqual(obstacleRules('arcade', DEFAULT_OPTIONS)[k], { share: 0, solid: false }, k);
+  // (no wall on an island or in a roundabout)
+  for (const k of kinds) if (k !== 'bridgeRails' && k !== 'walls') assert.deepEqual(obstacleRules('arcade', DEFAULT_OPTIONS)[k], { share: 0, solid: false }, k);
 });

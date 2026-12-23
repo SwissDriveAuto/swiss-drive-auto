@@ -61,6 +61,12 @@ export interface RoadCentreline {
   width: number;
   /** The width of its class, m, where the drawn one was measured in the cadastral survey, comes from OpenStreetMap or is that of a tunnel with two lanes: it says what kind of street it is (its rank, its parked cars and crossings). */
   classWidth?: number;
+  /** Where the drawn width comes from, when not from its class: the cadastral survey, or OpenStreetMap (a tagged width, or its lanes). Absent also in older packages. */
+  widthSource?: 'survey' | 'osm';
+  /** The lanes painted, in the direction of the line and against it, where OpenStreetMap counts them. */
+  lanes?: readonly [forward: number, backward: number];
+  /** The road itself comes from OpenStreetMap; absent: from the `source` of the file. */
+  source?: 'osm';
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
   /**
@@ -86,6 +92,14 @@ export interface RoadCentreline {
   /** Width of the soft shoulder drawn beyond each side of the road, m. */
   shoulder?: number;
   /**
+   * Where the drawn road is wider or narrower than its `width` (before a
+   * tunnel, and where its width changes): knots as flat `[s, by, s, by, …]`,
+   * s as in `profile` and by how much further each side reaches than
+   * `width / 2`, m (below 0: less far); linear in between. Absent where the
+   * road has one width, and in older packages.
+   */
+  taper?: number[];
+  /**
    * Per end (first point, last point): whether the road stops dead there with
    * a round cap (no other line meets it). Absent in older files, where the
    * viewer counts the line ends meeting there; a file cut out of a larger
@@ -95,8 +109,9 @@ export interface RoadCentreline {
   caps?: [boolean, boolean];
   /**
    * Per end: the lateral unit offset of the drawn road's end station in the
-   * world frame (x, z; towards the line's left, mitred), where two lines join;
-   * null where it is the end segment's own left normal. Absent in older
+   * world frame (x, z; towards the line's left, mitred), where two lines join
+   * or a tile's edge cuts the line (the same in both tiles); null where it is
+   * the end segment's own left normal. Absent in older
    * files, where the viewer mitres joins itself.
    */
   endOffsets?: [[number, number] | null, [number, number] | null];
@@ -112,6 +127,8 @@ export interface RoadJunction {
 export interface RoadLinesFile {
   format: typeof ROAD_LINES_FORMAT;
   version: 1;
+  /** Where its lines come from that do not say it themselves (absent in older packages: not known from the file). */
+  source?: 'swisstopo';
   lines: RoadCentreline[];
   /** The junction patches with their node in the square: there the car drives on the patch. */
   junctions?: RoadJunction[];

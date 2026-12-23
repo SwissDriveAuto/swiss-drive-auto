@@ -5,7 +5,7 @@
  * the roads (lanes, width, one-way) need it for every station of a line.
  */
 import { distance, footOn, placeOn, type P } from '../lib/polyline.ts';
-import { classifyRoad, ROAD_COLUMNS, type RoadAttributes } from '../map/roads.ts';
+import { classifyRoad, isMotorwayAccess, ROAD_COLUMNS, sourceOf, type RoadAttributes } from '../map/roads.ts';
 import { parseGpkgLines } from '../map/geopackage.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import { isOneWay } from '../osm-import/roads.ts';
@@ -32,12 +32,16 @@ export interface TlmLine {
   length: number;
   /** The drawn road lies this far to the right of the line, m (`axisOffset`). */
   offset: number;
+  /** One carriageway of a divided street, or a ramp: the line is its left edge (`leftEdge`), however wide it is drawn. */
+  leftEdge: boolean;
   /** The width of its class, m. */
   width: number;
   accepts: ReadonlySet<Group>;
   level: Level;
   /** One carriageway of a divided road: its traffic runs in the direction of the line. */
   divided: boolean;
+  /** An access road of a motorway (roads.ts, `isMotorwayAccess`): OpenStreetMap has it as a link, or as the trunk road that it is. */
+  access?: true;
   /** It only ties two lines together (roads.ts, `isConnector`). */
   connector: boolean;
   /** The OpenStreetMap way that tools/osm-import made the line of: nothing to look for. */
@@ -67,7 +71,8 @@ export interface RoadMatch {
 
 const RAMPS = new Set(['Ausfahrt', 'Einfahrt', 'Verbindung', 'Zufahrt', 'Dienstzufahrt', 'Raststaette']);
 
-function acceptedBy(kind: string): ReadonlySet<Group> {
+function acceptedBy(kind: string, access: boolean): ReadonlySet<Group> {
+  if (access) return new Set(['ramp', 'link', 'road', 'trunk']);
   if (kind === 'Autobahn' || kind === 'Autostrasse') return new Set(['motorway', 'trunk']);
   if (RAMPS.has(kind)) return new Set(['ramp', 'link', 'road']);
   if (/^[12]m Weg/.test(kind) || kind === 'Markierte Spur') return new Set(['path', 'track']);
@@ -83,6 +88,7 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
   return rows.flatMap((row) => {
     const c = classifyRoad(row as unknown as RoadAttributes, { tunnels: true });
     if (typeof c === 'string' || !(row.geom instanceof Uint8Array) || typeof row.uuid !== 'string') return [];
+    const access = isMotorwayAccess(row as unknown as RoadAttributes);
     const way = /^w(\d+)-\d+$/.exec(row.uuid)?.[1];
     return parseGpkgLines(row.geom).flatMap((flat): TlmLine[] => {
       const pts: P[] = [];
@@ -101,14 +107,27 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
         zs,
         length: pts.reduce((s, p, i) => (i ? s + distance(p, pts[i - 1]!) : 0), 0),
         offset: c.axisOffset,
+        leftEdge: !!c.leftEdge && !sourceOf(row.uuid).osm,
         width: c.width,
-        accepts: acceptedBy(c.kind),
+        accepts: acceptedBy(c.kind, access),
         level: c.tunnel ? 'tunnel' : c.covered ? 'covered' : c.carried ? 'bridge' : 'open',
         divided: (row as unknown as RoadAttributes).richtungsgetrennt === 'Wahr',
         connector: !!c.connector,
+        ...(access ? { access } : {}),
         ...(way ? { way: Number(way) } : {}),
       }];
     });
+  });
+}
+
+/** Where the road of a line is drawn, point by point: a carriageway beside its line, also that of a divided street and a ramp (tools/map/street-shift.ts). */
+export function drawnPoints(l: TlmLine): readonly P[] {
+  const offset = l.offset || (l.leftEdge ? l.width / 2 : 0);
+  if (!offset) return l.pts;
+  return l.pts.map((p, k) => {
+    const [a, b] = [l.pts[Math.max(0, k - 1)]!, l.pts[Math.min(l.pts.length - 1, k + 1)]!];
+    const d = distance(a, b) || 1;
+    return [p[0] + ((b[1] - a[1]) / d) * offset, p[1] - ((b[0] - a[0]) / d) * offset];
   });
 }
 

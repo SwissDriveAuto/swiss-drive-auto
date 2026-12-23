@@ -30,19 +30,39 @@ const tolerance = 1.12;
 const INNER_EDGE = 0.5;
 /** The drawn width of an expressway's carriageway (`ROAD_WIDTHS` in tools/map/roads.ts), m. */
 const EXPRESSWAY_WIDTH = 9;
+/** So many triangles more of one kind say how a tile was built. */
+const ENOUGH = 60;
+
+/** A stretch of a graph edge under a ribbon. */
+interface Hit {
+  edge: number;
+  a: number;
+  b: number;
+}
+/**
+ * What a ribbon may lie on: `middle`, a line under its middle, or `edge`, the line of a divided street or a ramp at its
+ * left edge. Only one of them, except where two such roads run side by side half a width apart: what the build did with
+ * the others of the tile says which (`isMoved`).
+ */
+interface Match {
+  middle?: Hit | undefined;
+  edge?: Hit | undefined;
+}
 
 /**
  * The graph edge under a ribbon between two stations. A motorway's or an
- * expressway's carriageway lies to the right of its line; where it comes back
- * to the line before another road, and in packages built before expressways
- * were moved, less far or not at all. `along`: the ribbon's sense from a to b
- * (1 in the line's direction).
+ * expressway's carriageway lies to the right of its line, and that of a
+ * divided street or a ramp too, with its left edge on the line
+ * (tools/map/street-shift.ts); where it comes back to the line before another
+ * road, and in packages built before they were moved, less far or not at all.
+ * `along`: the ribbon's sense from a to b (1 in the line's direction).
  */
-function match(g: NavGraph, a: Station, b: Station, tunnel: boolean, style: number, along: number) {
+function match(g: NavGraph, a: Station, b: Station, tunnel: boolean, style: number, along: number): Match {
   const motorway = isMotorway(style);
   const carriageway = (edge: number, name: 'motorway' | 'expressway'): boolean => NAV_CLASSES[g.cls[edge]!] === name && !!(g.flags[edge]! & NAV_FLAG.oneway);
   const inner = a.half - INNER_EDGE;
-  const find = (u: number, radius: number, fits: (edge: number, delta: number) => boolean, beside = false) => {
+  let several = false;
+  const find = (u: number, radius: number, fits: (edge: number, delta: number) => boolean, beside = false): Hit | undefined => {
     const [pa, pb] = [a.at(u), b.at(u)];
     const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
     if (!len) return;
@@ -60,21 +80,38 @@ function match(g: NavGraph, a: Station, b: Station, tunnel: boolean, style: numb
       if (!fits(p.edge, delta) || Math.abs(delta) < 0.8 * len || Math.abs(delta) > 1.2 * len) continue;
       if (beside) {
         const [ua, ub] = [left(a, p), left(b, q)];
-        if (Math.min(ua, ub) < -tolerance || Math.max(ua, ub) > inner + tolerance || Math.abs(ua - ub) > tolerance) continue;
+        if (Math.min(ua, ub) < -tolerance || Math.max(ua, ub) > radius || Math.abs(ua - ub) > tolerance) continue;
       } else {
         const [x, z] = g.pointAt(p.edge, (p.along + q.along) / 2);
         if (Math.hypot(x - (pa.x + pb.x) / 2, z - (pa.z + pb.z) / 2) > tolerance) continue;
       }
       candidates.push({ edge: p.edge, a: p.along, b: q.along });
     }
+    // (several: none is taken, nor another place tried)
+    if (candidates.length > 1) several = true;
     return candidates.length === 1 ? candidates[0] : undefined;
   };
   const own = (edge: number, delta: number): boolean => carriageway(edge, motorway ? 'motorway' : 'expressway') && delta * along > 0;
   const middle = (ramps: boolean) => find(0, tolerance, (edge) => !carriageway(edge, 'motorway') && (ramps || NAV_CLASSES[g.cls[edge]!] !== 'ramp'));
-  if (!isDivided(style, a.half)) return middle(true);
+  if (motorway) return { middle: find(inner, tolerance, own) ?? find(0, inner + tolerance, own, true) };
+  const wide = isDivided(style, a.half);
+  const street = (edge: number, delta: number): boolean => isStreetCarriageway(g, edge) && delta * along > 0;
   // the line in the ribbon's middle first: a wide one-way road looks like a carriageway, and its neighbour may be one (ramps are narrower: one there only crosses)
-  return (motorway ? undefined : middle(false)) ?? find(inner, tolerance, own) ?? find(0, inner + tolerance, own, true);
+  const under = middle(!wide);
+  if (several && !wide) return {};
+  if (under && !street(under.edge, under.b - under.a)) return { middle: under };
+  const beside = under || !wide ? undefined : find(inner, tolerance, own);
+  if (beside) return { middle: beside };
+  const edge = find(a.half, tolerance, street);
+  if (under || edge) return { middle: under, edge };
+  return { middle: (wide ? find(0, inner + tolerance, own, true) : undefined) ?? find(0, a.half + tolerance, street, true) };
 }
+
+/** Whether an edge is one carriageway of a divided street or a ramp, whose line is its left edge: not a motorway's or an expressway's, and no roundabout. */
+const isStreetCarriageway = (g: NavGraph, edge: number): boolean => {
+  const cls = NAV_CLASSES[g.cls[edge]!];
+  return (g.flags[edge]! & (NAV_FLAG.oneway | NAV_FLAG.roundabout)) === NAV_FLAG.oneway && cls !== 'motorway' && cls !== 'expressway';
+};
 
 // Clip at graph distances in the original triangles, interpolating position,
 // normal and both road coordinates. No re-triangulation across a banked quad.
@@ -165,24 +202,43 @@ export class RibbonDesign {
       stations.set(i, station);
       stations.set(i + 1, station);
     }
-    const changed = new Map<number, { poly: Vertex[]; spans: Span[] }>();
-    for (let j = 0; j < index.count; j += 3) {
+    // the two stations of a triangle; `only`: when they are near an edit
+    const ribbonAt = (j: number, only: boolean) => {
       const ids = [index.getX(j), index.getX(j + 1), index.getX(j + 2)];
       const a = stations.get(ids[0]!);
-      if (!a || !near(a)) continue;
+      if (!a || (only && !near(a))) return undefined;
       const other = ids.find((i) => stations.get(i) !== a) ?? -1;
       const b = stations.get(other);
-      if (!b || !near(b) || ids.some((i) => stations.get(i) !== a && stations.get(i) !== b)) continue;
+      if (!b || (only && !near(b)) || ids.some((i) => stations.get(i) !== a && stations.get(i) !== b)) return undefined;
       const code = style.getY(ids[0]!);
-      const hit = match(this.graph, a, b, code % ROAD_LANES_CODE >= ROAD_TUNNEL_CODE, styleOf(code), Math.sign(uv.getY(other) - uv.getY(ids[0]!)));
+      return { ids, a, b, code, found: match(this.graph, a, b, code % ROAD_LANES_CODE >= ROAD_TUNNEL_CODE, styleOf(code), Math.sign(uv.getY(other) - uv.getY(ids[0]!))) };
+    };
+    let moved: boolean | undefined;
+    /** Whether the build of this tile drew divided streets and ramps beside their lines: what most of the ribbons say that have a line at one of the two places only. */
+    const isMoved = (): boolean => {
+      let more = 0;
+      for (let j = 0; j < index.count && Math.abs(more) < ENOUGH; j += 3) {
+        const { middle, edge } = ribbonAt(j, false)?.found ?? {};
+        if (edge && !middle) more++;
+        else if (middle && !edge && isStreetCarriageway(this.graph, middle.edge)) more--;
+      }
+      return more > 0;
+    };
+    const changed = new Map<number, { poly: Vertex[]; spans: Span[] }>();
+    for (let j = 0; j < index.count; j += 3) {
+      const piece = ribbonAt(j, true);
+      if (!piece) continue;
+      const { ids, a, b, code, found } = piece;
+      const hit = found.middle && found.edge ? ((moved ??= isMoved()) ? found.edge : found.middle) : (found.middle ?? found.edge);
       if (!hit) {
         // A bounding box may contain unrelated roads or a sub-millimetre
         // terminal sliver. Only report uncertainty near an actual edit.
         const divided = isDivided(styleOf(code), a.half) ? [a.half - INNER_EDGE] : [];
-        const nearby = (isMotorway(styleOf(code)) ? divided : [0, ...divided]).flatMap((u) => {
+        const near = (u: number) => {
           const [p, q] = [a.at(u), b.at(u)];
           return this.graph.projections((p.x + q.x) / 2, (p.z + q.z) / 2, tolerance);
-        });
+        };
+        const nearby = isMotorway(styleOf(code)) ? divided.flatMap(near) : [...[0, ...divided].flatMap(near), ...near(a.half).filter((p) => isStreetCarriageway(this.graph, p.edge))];
         if (nearby.some((p) => this.groups.get(p.edge)?.spans.some((s) => s.lo <= p.along && p.along <= s.hi))) this.skipped = true;
         continue;
       }

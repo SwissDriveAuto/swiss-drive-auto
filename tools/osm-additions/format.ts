@@ -12,7 +12,7 @@ import type { PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 4;
+export const ADDITIONS_VERSION = 6;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -83,6 +83,22 @@ export interface UnmatchedRoad {
   length: number;
 }
 
+/** A place where OpenStreetMap has other roads than swissTLM3D (changed.ts): a row of the table `road_group`. */
+export interface RoadGroup {
+  /** Its middle and its size, m. */
+  e: number;
+  n: number;
+  size: number;
+  /** New roads and old ones that are gone, m. */
+  added: number;
+  gone: number;
+  /** When each source saw it last: `YYYY-MM`. */
+  tlm: string;
+  osm: string;
+  /** Why swissTLM3D stays there; null where the roads of OpenStreetMap are taken. */
+  kept: string | null;
+}
+
 const readTable = <T>(file: string, sql: string): T[] => {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -91,6 +107,9 @@ const readTable = <T>(file: string, sql: string): T[] => {
     db.close();
   }
 };
+
+/** The places of an additions file where the two sources have other roads. */
+export const readRoadGroups = (file: string): RoadGroup[] => readTable<RoadGroup>(file, 'SELECT e, n, size, added, gone, tlm, osm, kept FROM road_group ORDER BY e, n');
 
 /** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. */
 export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
