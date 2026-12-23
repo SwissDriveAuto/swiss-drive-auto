@@ -78,7 +78,7 @@ test.describe('settings', () => {
     expect(await keys()).toEqual({ map: ['KeyM'], help: ['KeyH'] });
     await change.click();
     await game.press('Tab');
-    await expect(page.locator('.capture-text')).toContainText('Tab');
+    await expect(page.locator('.settings-status'), 'why Tab is refused').toContainText('Tab');
     await game.press('KeyJ');
     await expect.poll(keys).toEqual({ map: ['KeyJ'], help: ['KeyH'] });
     // H belongs to the help: swap them
