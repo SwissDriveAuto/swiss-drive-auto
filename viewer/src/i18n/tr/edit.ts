@@ -145,6 +145,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Yaya yolu',
   'edit.road.class.trail': 'Patika',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Yaya geçidi',
+  'edit.crossing.add': 'Buraya yaya geçidi ekle',
+  'edit.crossing.player': 'Senin. Taşımak için haritada sürükle.',
+  'edit.crossing.guessed': 'Oyunun tahmini.',
+  'edit.crossing.mapped': "OpenStreetMap'ten.",
+  'edit.crossing.hidden': 'Senin gizlediğin.',
+  'edit.crossing.remove': 'Bu yaya geçidini kaldır',
+  'edit.crossing.hide': 'Bu yaya geçidini gizle',
+  'edit.crossing.show': 'Bu yaya geçidini yeniden göster',
+  'edit.crossing.close': 'Bu yaya geçidini kapat',
+  'edit.crossing.hint': 'Yaya geçitlerini görmek için haritayı yakınlaştır ve değiştirmek için birine tıkla. Oyunun geçitleri yalnızca yakınında görünür.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Senin evin',
   'edit.house.close': 'Evi yerleştirmeyi bitir',

@@ -145,6 +145,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Caminho pedonal',
   'edit.road.class.trail': 'Trilho',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Passadeira',
+  'edit.crossing.add': 'Adicionar uma passadeira aqui',
+  'edit.crossing.player': 'Tua. Arrasta-a no mapa para a mover.',
+  'edit.crossing.guessed': 'Suposta pelo jogo.',
+  'edit.crossing.mapped': 'Do OpenStreetMap.',
+  'edit.crossing.hidden': 'Ocultada por ti.',
+  'edit.crossing.remove': 'Remover esta passadeira',
+  'edit.crossing.hide': 'Ocultar esta passadeira',
+  'edit.crossing.show': 'Mostrar de novo esta passadeira',
+  'edit.crossing.close': 'Fechar esta passadeira',
+  'edit.crossing.hint': 'Aproxima o mapa para ver as passadeiras e clica numa para a alterar. As do jogo só se veem perto de ti.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'A tua casa',
   'edit.house.close': 'Parar de colocar a casa',

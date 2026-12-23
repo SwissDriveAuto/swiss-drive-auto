@@ -145,6 +145,19 @@ export const edit: Messages<typeof en> = {
   'edit.road.class.path': 'Пешеходная дорожка',
   'edit.road.class.trail': 'Тропа',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Пешеходный переход',
+  'edit.crossing.add': 'Добавить здесь пешеходный переход',
+  'edit.crossing.player': 'Твой. Перетащи его на карте, чтобы передвинуть.',
+  'edit.crossing.guessed': 'Предположен игрой.',
+  'edit.crossing.mapped': 'Из OpenStreetMap.',
+  'edit.crossing.hidden': 'Скрыт тобой.',
+  'edit.crossing.remove': 'Убрать этот пешеходный переход',
+  'edit.crossing.hide': 'Скрыть этот пешеходный переход',
+  'edit.crossing.show': 'Снова показать этот пешеходный переход',
+  'edit.crossing.close': 'Закрыть этот пешеходный переход',
+  'edit.crossing.hint': 'Приблизь карту, чтобы увидеть пешеходные переходы, и нажми на один из них, чтобы изменить его. Переходы, созданные игрой, видны только рядом с тобой.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Твой дом',
   'edit.house.close': 'Закончить размещение дома',

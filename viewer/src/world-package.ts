@@ -89,7 +89,7 @@ import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.t
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
-import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
+import { crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
@@ -102,6 +102,7 @@ import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
 import { bridgeMesh } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
+import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
@@ -612,6 +613,19 @@ export class WorldStreamer implements Scenery {
       });
     }
   }
+  /** Paints the player's crossings, and leaves out those that the player hid. */
+  setCrossings(crossings: readonly PlacedCrossing[]): void {
+    this.streetSource.crossings = crossings;
+    this.crossingsVersion++;
+  }
+
+  /** The crossings on the loaded roads around a point; asked again while nothing changed, the same list. */
+  crossingsAt(x: number, z: number, reach: number): readonly Crossing[] {
+    const key = [x, z, reach, this.streetSource.version()].join();
+    if (this.crossingsFound?.key !== key) this.crossingsFound = { key, list: crossingsNear(this.streetSource, x, z, reach) };
+    return this.crossingsFound.list;
+  }
+  private crossingsFound?: { key: string; list: readonly Crossing[] };
   /** Where the package's files come from. */
   readonly source: TileSource;
   private readonly fittedLevel: number;
@@ -668,6 +682,8 @@ export class WorldStreamer implements Scenery {
   private loadVersion = 0;
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
+  /** Counts the player's changes of crossings. */
+  private crossingsVersion = 0;
   /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
   private obstaclesAwaited = false;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
@@ -737,7 +753,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };

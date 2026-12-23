@@ -145,6 +145,19 @@ export const edit = {
   'edit.road.class.path': 'Footpath',
   'edit.road.class.trail': 'Trail',
 
+  // zebra crossings (road-editor.ts, road-crossings.ts)
+  'edit.crossing.title': 'Zebra crossing',
+  'edit.crossing.add': 'Add a zebra crossing here',
+  'edit.crossing.player': 'Yours. Drag it on the map to move it.',
+  'edit.crossing.guessed': 'Guessed by the game.',
+  'edit.crossing.mapped': 'From OpenStreetMap.',
+  'edit.crossing.hidden': 'Hidden by you.',
+  'edit.crossing.remove': 'Remove this zebra crossing',
+  'edit.crossing.hide': 'Hide this zebra crossing',
+  'edit.crossing.show': 'Show this zebra crossing again',
+  'edit.crossing.close': 'Close this zebra crossing',
+  'edit.crossing.hint': 'Zoom in to see the zebra crossings, and click one to change it. Those that the game made are shown only near you.',
+
   // placing the house by hand (house-placer.ts)
   'edit.house.open': 'Your house',
   'edit.house.close': 'Stop placing the house',
