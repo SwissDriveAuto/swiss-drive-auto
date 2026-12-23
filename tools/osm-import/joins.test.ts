@@ -247,5 +247,7 @@ test('a bridge does not join a road under it further inside the country', () => 
   const slip = (h: number, own = false) => [road(flat([-24, 0, h], [-120, 0, h]), { ...one, own })];
   assert.equal(join(slip(100), [flyover(116)]).joined, 0);
   assert.equal(join(slip(100, true), [flyover(116)]).joined, 0);
-  assert.equal(join(slip(114, true), [flyover(116)]).joined, 1);
+  assert.equal(join(slip(114), [flyover(116)]).joined, 1);
+  // the height of an open bridge is an estimate, some metres off where it runs over other roads
+  assert.equal(join(slip(110, true), [flyover(116)]).joined, 1);
 });

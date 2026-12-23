@@ -69,8 +69,9 @@ const SIDE = 6;
 /** A one-way lane without a partner joins a carriageway beside it that runs in the same direction, up to this far away, m (a motorway line is the inner edge of its lanes); lanes that join within `MERGE_NODE` m along it share a node. */
 const MERGE = 12;
 const MERGE_NODE = 5;
-/** Beside a bridge or a tunnel, or further than `SIDE` away, it joins only what lies at most this far over or under it, m (the open heights are estimates). So does a bridge with an end further inside the country. */
+/** Beside a bridge or a tunnel, or further than `SIDE` away, it joins only what lies at most this far over or under it, m (the open heights are estimates). So does a bridge with a road on the ground that ends further inside the country; two bridges may be as far off there as the estimate of a deck over other roads, m. */
 const SIDE_HEIGHT = 3;
+const DECK_HEIGHT = 8;
 /** The direction of a road at its end is taken over this length, m, also across nodes. */
 const CHORD = 12;
 /** A double runs at most this far beside the Swiss line, m, in the same direction, for at least this share of its length. */
@@ -421,11 +422,12 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
               const across = Math.abs(gap[0] * out[1] - gap[1] * out[0]);
               if (across > ACROSS || Math.abs(along) > (inland.has(to) ? SLIP_GAP : ALONG)) continue;
               // an end further inside may belong to a road under or over this one
-              const apart = Math.abs(q[2] - p[2]) > SIDE_HEIGHT;
-              if (inland.has(to) && apart && (a.road.own || o.own)) continue;
+              const off = Math.abs(q[2] - p[2]);
+              const mixed = a.road.own !== o.own;
+              if (inland.has(to) && off > (mixed ? SIDE_HEIGHT : DECK_HEIGHT)) continue;
               const same = alike(a.road.width, o.width);
               // a bridge beside a road on the ground: rather each with its own kind
-              const level = a.road.own !== o.own && apart ? ACROSS : 0;
+              const level = mixed && off > SIDE_HEIGHT ? ACROSS : 0;
               const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width) + level;
               if (!best || (same === best.same ? cost < best.cost : same)) best = { out, same, cost };
             }
