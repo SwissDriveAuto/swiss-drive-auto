@@ -48,6 +48,15 @@ describe('user storage', () => {
     assert.throws(() => s.write('races', r.id, { ...r, checkpoints: Array.from({ length: 300 }, () => ({ x: 0, z: 0, yaw: 0 })) }), /checkpoints/);
   });
 
+  it('refuses placed objects that were made from another revision than the stored one', () => {
+    const s = new FileStore(dir);
+    const objects = (revision: string, replaces?: string) => ({ format: 'yourmap-objects', version: 1, id: 'lv95', revision, ...(replaces ? { replaces } : {}), items: [] });
+    s.write('objects', 'lv95', objects('r-1'));
+    s.write('objects', 'lv95', objects('r-2', 'r-1'));
+    for (const late of [objects('r-3', 'r-1'), objects('r-3')]) assert.throws(() => s.write('objects', 'lv95', late), (e: Error & { status?: number }) => e.status === 409 && /changed meanwhile/.test(e.message));
+    assert.equal(JSON.parse(s.read('objects', 'lv95')!).revision, 'r-2');
+  });
+
   it('moves deleted documents into the trash instead of deleting them', () => {
     const s = new FileStore(dir, () => new Date('2026-02-03T04:05:06Z'));
     const r = race('To delete');

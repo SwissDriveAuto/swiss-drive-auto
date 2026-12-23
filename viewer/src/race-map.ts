@@ -56,6 +56,8 @@ export interface RaceMapHost {
   fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number): void;
   /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
   confirm(question: string, onYes: () => void): void;
+  /** Closes the other tools' panels, which take the same place: the race list or a race's designer opens. */
+  closeOthers?(): void;
   /** The keys (and pad button) of an action, for the panel's hints. */
   keys(id: ActionId): string;
   /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
@@ -530,7 +532,10 @@ export class RaceMap implements MapOverlay {
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
     host.races.subscribe(() => {
-      if (host.races.racing || host.races.editor) host.roadEditor?.close();
+      if (host.races.racing || host.races.editor) {
+        host.roadEditor?.close();
+        host.closeOthers?.();
+      }
       this.render();
       this.redraw?.();
     });
@@ -638,7 +643,10 @@ export class RaceMap implements MapOverlay {
 
   /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
   toggleList(open = !this.listOpen): void {
-    if (open) this.host.roadEditor?.close();
+    if (open) {
+      this.host.roadEditor?.close();
+      this.host.closeOthers?.();
+    }
     if (open && !this.listOpen) {
       const first = this.tabs()[0]!;
       this.tab = this.own().length ? MY_RACES : first.id;

@@ -637,6 +637,25 @@
 #map-screen .road-swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
 #map-screen .road-swatches button { text-align: left; border-left: 20px solid var(--surface); }
 #map-screen .road-swatches button[aria-pressed=true] { outline: 2px solid #00e6ff; }
+/* the tool for placed objects (object-editor.ts), in the place of the races panel */
+#map-screen .object-editor,
+#map-screen .object-picker {
+  display: grid;
+  gap: 8px;
+}
+#map-screen .object-editor[hidden] { display: none; }
+#map-screen .object-editor label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#map-screen .object-editor label input:not([type='checkbox']),
+#map-screen .object-editor label select { width: 150px; box-sizing: border-box; }
+#map-screen .object-picker input { width: 100%; box-sizing: border-box; }
+#map-screen .object-group { margin: 2px 0 4px; color: #b7c4cc; }
+#map-screen .object-types { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+#map-screen .object-types button { display: flex; align-items: center; gap: 8px; text-align: left; }
+#map-screen .object-types button[aria-pressed='true'] { outline: 2px solid #00e6ff; }
+#map-screen .object-types svg,
+#map-screen .object-row > svg { width: 22px; height: 22px; flex: none; }
+#map-screen .object-row { display: flex; align-items: center; gap: 6px; }
+#map-screen .object-row strong { flex: 1; min-width: 0; }
 /* icon buttons keep their size inside the map's panels (ui-buttons.ts) */
 #map-screen .icon-button {
   flex: none;

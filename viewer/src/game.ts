@@ -76,6 +76,9 @@ import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } f
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
+import { ObjectEditor } from './object-editor.ts';
+import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
+import { ObjectScene } from './object-scene.ts';
 import { DesignLayer, type RoadStorage } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
@@ -91,7 +94,7 @@ import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
-import { stackOverlays, type MapAt } from './map-screen.ts';
+import { stackOverlays, type MapAt, type MapOverlay } from './map-screen.ts';
 import { BorderLine } from './border-line.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
@@ -209,6 +212,8 @@ export interface GameOptions {
   userStore?: UserStore;
   /** Optional map-specific visual overrides. Omit setItem for read-only access. */
   roadStyles?: RoadStorage;
+  /** Where the objects that the player places on the map are kept (`{ store }`, collection `objects`; a store without `put` only shows them). Undefined: none. */
+  placedObjects?: PlacedObjectsStore;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -416,6 +421,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
+  /** The objects placed on the map: their tool there, and what is drawn of them. */
+  let objectEditor: ObjectEditor | undefined;
+  let objectScene: ObjectScene | undefined;
   let designer: Designer3d | undefined;
   /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
@@ -776,6 +784,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // a race is the same for everyone: no trains
       worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!worldPkg.trains.enabled) ride = undefined;
+      // nor the objects that this player placed
+      if (objectScene) objectScene.shown = mode === 'free';
     }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -1037,6 +1047,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       });
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
+    if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) {
       nav = makeNavigation(worldPkg);
@@ -1227,7 +1238,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (!open) removals?.closePicked();
       },
       onGraph: (graph) => roadEditor?.setGraph(graph),
-      ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
+      ...mapOverlay(),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: teleportTo,
@@ -1239,6 +1250,43 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${boundKeys('map-teleport')} | ${padText(settings.bindings, 'map-teleport')}` };
       },
     });
+  }
+
+  /** The tools over the map, those whose clicks come first in front. */
+  function mapOverlay(): { overlay?: MapOverlay } {
+    const list = [objectEditor, ...(raceMap ? [removals, raceMap] : [roadEditor])].filter((o) => o !== undefined);
+    return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
+  }
+
+  /** The objects placed on the map: read, drawn and changed with the tool "Objects". */
+  async function setupObjects(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
+    const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
+    alive();
+    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m));
+    objectScene = drawn;
+    scene.add(drawn.root);
+    w.grassMask = drawn;
+    objectEditor = new ObjectEditor({
+      layer,
+      origin: w.origin,
+      busy: () => !!races?.editor || !!races?.racing,
+      opening() {
+        raceMap?.toggleList(false);
+        roadEditor?.close();
+      },
+      confirm: askConfirm,
+    });
+    let shown: typeof layer.items | undefined;
+    const show = () => {
+      if (disposed || shown === layer.items) return;
+      shown = layer.items;
+      drawn.set(layer.objects, w.origin);
+    };
+    show();
+    layer.changed = () => {
+      show();
+      objectEditor?.layerChanged();
+    };
   }
 
   // ---------------------------------------------------------------- teleport (teleport.ts)
@@ -1532,6 +1580,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // without the removals feature the designer has no Remove object tool
       ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
+      closeOthers: () => objectEditor?.close(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
       fit: (box, cover) => nav?.mapScreen?.fit(box, cover === undefined ? {} : { cover }),
       confirm: askConfirm,
@@ -2551,6 +2600,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
+    if (objectScene && worldPkg) objectScene.update(camera.getWorldPosition(camPos), worldPkg);
     if (races && walker) {
       camera.getWorldPosition(camPos);
       races.update(time / 1000, camPos.x, camPos.z, camPos.y);
@@ -2713,6 +2763,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     designer?.dispose();
     engineSound.dispose();
     worldPkg?.dispose();
+    objectScene?.dispose();
     scene.traverse((o) => (o as Light).isLight && (o as Light).dispose());
     disposeObject(scene);
     renderer.dispose();
@@ -2860,6 +2911,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** Removed buildings and trees (tests). */
       get removals() {
         return removals;
+      },
+      /** What is drawn of the placed objects (tests). */
+      get objects() {
+        return objectScene;
       },
       /** The world package's streamer (tests). */
       get worldStreamer() {

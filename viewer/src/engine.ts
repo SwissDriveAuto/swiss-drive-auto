@@ -72,6 +72,7 @@ export type { ContentCache, IndexRecords, IndexRecord } from './content-cache.ts
 
 export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';
+export type { PlacedObjectsStore } from './object-layer.ts';
 
 export { DEFAULT_OPTIONS, RACE_TOP_SPEED_KMH, urlOptions } from './settings.ts';
 export type { Options, Settings } from './settings.ts';

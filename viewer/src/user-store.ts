@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts, removed objects, local players) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects, placed objects, local players) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
@@ -9,6 +9,7 @@
  * collection has a validator (shared with the server) and a size limit.
  */
 import { checkGhost } from './ghost.ts';
+import { checkObjects } from './object-doc.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
 import { checkRemovals } from './removals.ts';
@@ -24,6 +25,8 @@ export const COLLECTIONS = {
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
   /** Objects removed from the world, one document per kind (id: buildings, trees; removals.ts). */
   removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
+  /** Objects placed on the map, one document per map (id: lv95 for the Swiss maps, object-doc.ts `objectsId`). Its saves name the revision they replace (`checkRevision`). */
+  objects: { check: checkObjects, maxBytes: 8 * 1024 * 1024 },
   /** The local players and the current driver, one document (id: local; players.ts). Stays on this computer. */
   players: { check: checkPlayers, maxBytes: 64 * 1024 },
 } as const;
@@ -64,6 +67,15 @@ export function validateDoc(collection: Collection, id: string, doc: unknown): s
   return text;
 }
 
+/**
+ * Refuses a document made from another revision than the stored one, which it would overwrite unseen. Only documents
+ * with revisions are compared (placed objects). A backend calls it right before it writes, in the same step.
+ */
+export function checkRevision(stored: unknown, next: unknown): void {
+  const { revision } = (stored ?? {}) as { revision?: unknown };
+  if (revision !== undefined && (next as { replaces?: unknown }).replaces !== revision) throw new Error('changed meanwhile: made from another revision than the stored one');
+}
+
 /** In memory, for tests (and a page without the server's storage). */
 export class MemoryUserStore implements UserStore {
   private readonly data = new Map<string, { text: string; modified: number }>();
@@ -83,7 +95,10 @@ export class MemoryUserStore implements UserStore {
   }
 
   async put(collection: Collection, id: string, doc: unknown): Promise<void> {
-    this.data.set(`${collection}/${id}`, { text: validateDoc(collection, id, doc), modified: Date.now() });
+    const text = validateDoc(collection, id, doc);
+    const old = this.data.get(`${collection}/${id}`);
+    if (old) checkRevision(JSON.parse(old.text), doc);
+    this.data.set(`${collection}/${id}`, { text, modified: Date.now() });
   }
 
   async remove(collection: Collection, id: string): Promise<void> {
