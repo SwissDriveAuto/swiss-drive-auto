@@ -410,9 +410,9 @@ export class Tunnels {
         take(this.network.tubeAt(x, z, fromY, depth)?.deck);
         this.near(x, z, 100, (p) => {
           take(collarDeck(p, x, z));
-          take(collarSlab(p, x, z));
+          take(collarSlab(p, x, z, fromY));
         });
-        take(this.network.slabAt(x, z, fromY));
+        take(this.network.slabAt(x, z, fromY, true));
         take(this.roadOver(x, fromY, z));
         return best;
       },

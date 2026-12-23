@@ -539,15 +539,17 @@ export class RoadNetwork {
     return slab !== undefined && (ground === undefined || ground < slab) ? slab : ground;
   }
 
-  /** The roof slab of a low tunnel's box under (x, z), at most at height y: it carries who is on it where it stands out of the ground. */
-  slabAt(x: number, z: number, y: number): number | undefined {
+  /** The roof slab of a low tunnel's box under (x, z), at most at height y: it carries who is on it where it stands out of the ground. With `floor` also its floor, up to the outside of its walls: the ground is opened there. */
+  slabAt(x: number, z: number, y: number, floor = false): number | undefined {
     let best: number | undefined;
     if (this.boxes)
       this.forEachNear(x, z, 0, (s) => {
         if (s.tunnel?.section.rise !== 0) return;
         const at = RoadNetwork.station(s, x, z);
         if (!at || at.past || Math.abs(at.u) > s.tunnel.section.halfWidth + BOX_WALL) return;
-        const top = this.heightOn(s, at.t) + s.tunnel.section.height + BOX_SLAB;
+        const deck = this.heightOn(s, at.t);
+        const slab = deck + s.tunnel.section.height + BOX_SLAB;
+        const top = floor && slab > y ? deck : slab;
         if (top <= y && (best === undefined || top > best)) best = top;
       });
     return best;
@@ -772,7 +774,8 @@ export class RoadNetwork {
       const sec = s.tunnel.section;
       const deck = this.heightOn(s, at.t);
       // the capsule's height range must meet the tube's
-      if (hi < deck - TUBE_BELOW || lo > deck + sec.height) return;
+      // (a flat roof may be lower than the middle of a vehicle's collision ball)
+      if (hi < deck - TUBE_BELOW || (sec.rise === 0 ? lo - radius : lo) > deck + sec.height) return;
       const h = Math.max(0, Math.min(sec.height, hi - deck));
       const room = Math.max(0, halfWidthAt(sec, h) - radius);
       const au = Math.abs(at.u);

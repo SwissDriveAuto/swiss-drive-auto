@@ -90,7 +90,7 @@ describe('low tunnels', () => {
     const [p] = file.portals;
     assert.equal(p!.roof, LEAST_ROOM);
     // the car's collision ball in front of the mouth, and on the wall beside it
-    const push = (u: number) => portalPush(p!, p!.x - p!.dx * 2.2 - p!.dz * u, p!.z - p!.dz * 2.2 + p!.dx * u, p!.y + 0.3, p!.y + 2.1, 0.9);
+    const push = (u: number) => portalPush(p!, p!.x - p!.dx * 2.2 - p!.dz * u, p!.z - p!.dz * 2.2 + p!.dx * u, p!.y + 1.89, p!.y + 1.9, 0.9);
     assert.equal(push(0), undefined);
     assert.ok(push(4.5));
   });

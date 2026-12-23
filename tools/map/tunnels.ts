@@ -289,12 +289,13 @@ export function collarDeck(p: TunnelPortal, x: number, z: number): number | unde
   return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
 }
 
-/** The top of the roof slab of a low tunnel's collar over (x, z), or undefined outside it. */
-export function collarSlab(p: TunnelPortal, x: number, z: number): number | undefined {
+/** The top of the roof slab of a low tunnel's collar over (x, z), or its floor for who is under that top (`y`); undefined outside its walls. */
+export function collarSlab(p: TunnelPortal, x: number, z: number, y: number): number | undefined {
   if (p.closed || p.roof === undefined) return undefined;
   const { a, u, deck } = portalLocal(p, x, z);
   if (a < -collarOf(p) || a > 0.5 + (p.reach ?? 0) || Math.abs(u) > portalSection(p).halfWidth + BOX_WALL) return undefined;
-  return deck + p.roof + BOX_SLAB;
+  const slab = deck + p.roof + BOX_SLAB;
+  return y < slab ? deck : slab;
 }
 
 /**
@@ -326,8 +327,8 @@ export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi
   // in front of the head wall: stopped by its face where it is not the mouth
   const front = -collar - radius;
   if (a < front || a > -collar + HEAD_WALL_DEPTH) return undefined;
-  // (a vehicle's collision balls are higher than the vehicle: at a flat roof, which may be low, their middle counts)
-  if (au <= room && hi - (p.roof === undefined ? 0 : radius) < deck + sec.height) return undefined;
+  // (a flat roof may be hardly higher than a vehicle: one that comes over a bump goes in too, and the roof brings it down)
+  if (au <= room && (p.roof === undefined ? hi : lo - radius) < deck + sec.height) return undefined;
   if (au > sec.halfWidth + wing + radius) return undefined;
   const push = front - a;
   return { x: p.dx * push, z: p.dz * push };
