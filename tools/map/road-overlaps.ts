@@ -159,15 +159,21 @@ export function softReach(reach: number, room: number, h0: number, g0: number, t
 
 /** The lines that come near each line (their ribbons may overlap). */
 export function neighbours(net: RoadNetwork): (line: number) => number[] {
-  const boxes = net.lines.map((l) => {
-    const [e, n] = [l.pts.map((p) => p[0]), l.pts.map((p) => p[1])];
-    const min = (v: number[]): number => v.reduce((a, b) => Math.min(a, b), Infinity);
-    const max = (v: number[]): number => v.reduce((a, b) => Math.max(a, b), -Infinity);
-    return [min(e) - l.hw, min(n) - l.hw, max(e) + l.hw, max(n) + l.hw] as const;
+  // flat arrays, as the national network looks 75 000 lines through some thousand times
+  const [minE, minN, maxE, maxN] = [Infinity, Infinity, -Infinity, -Infinity].map((v) => new Float64Array(net.lines.length).fill(v)) as [Float64Array, Float64Array, Float64Array, Float64Array];
+  net.lines.forEach((l, i) => {
+    for (const [e, n] of l.pts) {
+      minE[i] = Math.min(minE[i]!, e - l.hw);
+      minN[i] = Math.min(minN[i]!, n - l.hw);
+      maxE[i] = Math.max(maxE[i]!, e + l.hw);
+      maxN[i] = Math.max(maxN[i]!, n + l.hw);
+    }
   });
   return (line) => {
-    const a = boxes[line]!;
-    return boxes.flatMap((b, i) => (i !== line && b[0] <= a[2] && b[2] >= a[0] && b[1] <= a[3] && b[3] >= a[1] ? [i] : []));
+    const [w, s, e, n] = [minE[line]!, minN[line]!, maxE[line]!, maxN[line]!];
+    const out: number[] = [];
+    for (let i = 0; i < minE.length; i++) if (minE[i]! <= e && maxE[i]! >= w && minN[i]! <= n && maxN[i]! >= s && i !== line) out.push(i);
+    return out;
   };
 }
 
@@ -255,16 +261,19 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
   let hold = first;
   let bend = Infinity;
   let step = 0;
+  let rise = 0;
   for (; hold < Math.min(length, FOLLOW_MAX); hold += STEP) {
     const on = hostAt(hold);
     if (on.over <= 0) break;
     if (Math.abs(hostAt(hold, base).h - own('h', hold, base)) > TWO_LEVELS) return false;
     if (bend < hold) continue;
     if (hold >= first + 4 && hold + 4 <= length && Math.abs(hostAt(hold + 4).h - 2 * on.h + hostAt(hold - 4).h) / 4 > BEND) bend = hold;
-    else step = Math.max(step, stepAt(hold, on));
+    else [step, rise] = [Math.max(step, stepAt(hold, on)), Math.max(rise, Math.abs(on.h - own('h', hold)))];
   }
   hold = Math.min(hold, bend);
   if (step < SEEN) return false;
+  // where only the cross-fall differs the road keeps its heights: others may lie on them already
+  const tilts = rise < SEEN;
   const at = hostAt(first);
   const apart = Math.abs(at.h - own('h', first));
   // smoothstep's tightest curve has a radius of length² / (6 × rise); it turns the cross-fall by 1.5 × change / length
@@ -285,22 +294,22 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
     const [s0, s1] = [Math.max(0, s - 2), Math.min(length, s + 2)];
     return (own('h', s1) - own('h', s0)) / (s1 - s0);
   };
-  /** Whether the way back from `s` is long enough with `r` metres. */
+  /** Whether the way back from `s` is long enough with `r` metres, for its grade and the turn of the cross-fall. */
   const enough = (s: number, r: number): boolean => {
     const on = hostAt(s);
-    const [h1, g1] = [own('h', s + r), ownGrade(s + r)];
-    return Math.abs(h1 - on.h - g1 * r) <= RETURN_GRADE * r && curvatureOf(r, on.h, on.h - hostAt(s - 1).h, h1, g1) <= 1 / RETURN_RADIUS && 1.5 * Math.abs(on.b - own('b', s)) <= RETURN_BANK_RATE * r;
+    return (tilts || Math.abs(own('h', s + r) - on.h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS))) && 1.5 * Math.abs(on.b - own('b', s)) <= RETURN_BANK_RATE * r;
   };
-  // a road that ends before the way back is over starts it earlier
+  // a road that ends before the way back is over starts it earlier; not for the grade it starts with, as that would open a step beside the other road
   while (hold > first && end - hold < RETURN_NEED && !enough(hold, end - hold)) hold -= STEP;
   if (hold <= first) return false;
   const back = hostAt(hold);
   const grade = back.h - hostAt(hold - 1).h;
   const most = Math.min(RETURN_NEED, end - hold);
   let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!)));
-  while (reach < most && !enough(hold, reach)) reach = Math.min(most, reach + STEP);
+  const isGentle = (r: number): boolean => enough(hold, r) && (tilts || curvatureOf(r, back.h, grade, own('h', hold + r), ownGrade(hold + r)) <= 1 / RETURN_RADIUS);
+  while (reach < most && !isGentle(reach)) reach = Math.min(most, reach + STEP);
   // softer where there is room for it
-  if (start.others) {
+  if (start.others && !tilts) {
     const room = clearOf(net, base, chain, start.others(chain.map((c) => c.line)), hold, Math.min(end, hold + RETURN_MAX)) - hold;
     reach = softReach(reach, room, back.h, grade, back.b - own('b', hold), (s) => own('h', hold + s), (s) => ownGrade(hold + s));
   }
@@ -327,11 +336,10 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
     if (s <= hold) {
       const on = onHost(s);
       const w = start.on ? 1 : 1 - fade((s - first) / ease);
-      return [(on.h - own('h', s)) * w, (on.b - own('b', s)) * w];
+      return [tilts ? 0 : (on.h - own('h', s)) * w, (on.b - own('b', s)) * w];
     }
     const x = (s - hold) / reach;
-    const h = curveAt(x, reach, back.h, grade, h1, g1);
-    return [h - own('h', s), (back.b - own('b', s)) * fade(x)];
+    return [tilts ? 0 : curveAt(x, reach, back.h, grade, h1, g1) - own('h', s), (back.b - own('b', s)) * fade(x)];
   };
   const changes = chain.map(({ line, forward }, i) => {
     const d = dense[line]!;
