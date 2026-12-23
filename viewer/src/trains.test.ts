@@ -105,6 +105,17 @@ describe('the trains', () => {
     assert.ok(Math.abs(placeOn(regional.route, regional.s).x - 600) < 1);
   });
 
+  it('use a platform that the border of two blocks cuts', () => {
+    // 260 m of platform, 100 m of it in the west
+    const half = (x0: number, points: number[][], at: number, platform: [number, number]) => file(x0, [path(points)], [{ name: 'Border Halt', number: 9, stops: [{ path: 0, at, platform }] }]);
+    const net = new RailNet([half(0, [[0, 0, 0], [4000, 0, 0]], 4000, [3900, 4000]), half(4000, [[0, 0, 0], [3000, 0, 0]], 30, [0, 160])]);
+    assert.equal(routeThrough(net, 0, 3950).stops.length, 1);
+    const w = new Trains(() => undefined);
+    w.setNet(net);
+    w.update(0, new Vector3(4000, 5, 0), { x: 4000, z: 0 });
+    assert.ok(w.list.some((t) => t.kind === 'long-distance'), w.list.map((t) => t.kind).join());
+  });
+
   it('start at one of their ends in its direction, and stop', () => {
     const w = world();
     const long = w.list.find((t) => t.kind === 'long-distance')!;

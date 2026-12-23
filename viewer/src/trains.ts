@@ -272,13 +272,15 @@ export class Trains implements CollisionWorld {
       const { length } = trainModel(kind);
       const found = (() => {
         for (const { station } of near) {
-          const stops = station.stops.filter((s) => net.tracks[s.track]!.kind === 'main' && !net.tracks[s.track]!.narrow && (kind === 'regional' || (s.platform && s.platform[1] - s.platform[0] >= length)));
+          const stops = station.stops.filter((s) => net.tracks[s.track]!.kind === 'main' && !net.tracks[s.track]!.narrow);
           // the regional train takes the shortest platform, and leaves the long ones
           stops.sort((p, q) => (p.platform ? p.platform[1] - p.platform[0] : 1e4) - (q.platform ? q.platform[1] - q.platform[0] : 1e4));
           for (const s of stops) {
             // (first only the way around the station)
             const route = routeThrough(net, s.track, s.at, 1000);
             const stop = route.stops.find((q) => q.name === station.name && Math.abs(q.at - route.start) < 500);
+            // (measured on the way: at the border of two blocks each has a part of the platform)
+            if (kind === 'long-distance' && !(stop?.platform && stop.platform[1] - stop.platform[0] >= length)) continue;
             const at = stop && standAt(route, stop, length);
             if (at === undefined || inTunnel(route, at - length / 2) || inTunnel(route, at + length / 2)) continue;
             // it would close the road at a level crossing
