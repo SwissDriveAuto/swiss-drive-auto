@@ -29,19 +29,25 @@ import { t, type EngineKey } from './locale.ts';
  * not a way of moving but a layer over walking, flying and driving: while
  * the 3D race designer is on, its actions win over the others on the same
  * key or pad button (pad buttons are scarce), and the rest act as before.
+ * `place` is such a layer too: the tool that places the house (house-placer.ts).
+ * All its keys and buttons, the held ones and the axes included, do nothing
+ * else while it is on.
  * `map` is the full-screen map (map-screen.ts), which pauses the rest: its
  * actions share no keys or buttons with the other modes.
  */
-export type Mode = 'walk' | 'fly' | 'drive' | 'design' | 'map';
+export type Mode = 'walk' | 'fly' | 'drive' | 'design' | 'place' | 'map';
+/** A tool that is on over walking, flying and driving, with keys of its own. */
+export type Layer = 'design' | 'place';
 /** The ways of moving (one of them is always the mode). */
 export const MODES: readonly Mode[] = ['walk', 'fly', 'drive'];
 export const ALL_MODES: readonly Mode[] = [...MODES, 'design'];
 
-export type GroupId = 'foot' | 'drive' | 'design' | 'map' | 'general';
+export type GroupId = 'foot' | 'drive' | 'design' | 'place' | 'map' | 'general';
 export const GROUPS: Readonly<Record<GroupId, { modes: readonly Mode[] }>> = {
   foot: { modes: ['walk', 'fly'] },
   drive: { modes: ['drive'] },
   design: { modes: ['design'] },
+  place: { modes: ['place'] },
   map: { modes: ['map'] },
   general: { modes: ALL_MODES },
 };
@@ -141,6 +147,16 @@ export const ACTIONS = [
   { id: 'design-remove-map', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'], pad: ['b11'], longPress: true },
   { id: 'design-save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
   { id: 'design-test', group: 'design', kind: 'button', keys: ['F9'] },
+  // placing the house (over walking and flying)
+  { id: 'place-forward', group: 'place', kind: 'axis', keys: ['ArrowUp', 'Numpad8'], negKeys: ['ArrowDown', 'Numpad2'], pad: ['b12', '-b13'] },
+  { id: 'place-side', group: 'place', kind: 'axis', leftFirst: true, keys: ['ArrowRight', 'Numpad6'], negKeys: ['ArrowLeft', 'Numpad4'], pad: ['b15', '-b14'] },
+  { id: 'place-turn', group: 'place', kind: 'axis', leftFirst: true, keys: ['BracketRight', 'Numpad9'], negKeys: ['BracketLeft', 'Numpad7'], pad: ['b5', '-b4'] },
+  { id: 'place-raise', group: 'place', kind: 'axis', keys: ['PageUp'], negKeys: ['PageDown'], pad: ['b3', '-b0'] },
+  { id: 'place-fine', group: 'place', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b1'] },
+  { id: 'place-ground', group: 'place', kind: 'button', keys: ['Home'], pad: ['b11'] },
+  { id: 'place-here', group: 'place', kind: 'button', keys: ['Insert'], pad: ['b11'], longPress: true },
+  { id: 'place-undo', group: 'place', kind: 'button', pad: ['b2'], only: 'pad' },
+  { id: 'place-save', group: 'place', kind: 'button', keys: ['End'], pad: ['b8'] },
   // the map
   { id: 'map-teleport', group: 'map', kind: 'button', keys: ['KeyT'], pad: ['b5'] },
   // general
@@ -243,13 +259,23 @@ export const keyHeld = (b: Bindings, id: ActionId, down: ReadonlySet<string>): b
  * that act in this mode, or else all bound to it, so that a key of a mode one
  * is not in still says why it does nothing (F while driving: "leave the car first").
  */
-export function keyActions(b: Bindings, code: string, mode: Mode, design = false): ActionId[] {
+export function keyActions(b: Bindings, code: string, mode: Mode, layer?: Layer): ActionId[] {
   const bound = SPECS.filter((a) => a.kind === 'button' && a.only !== 'pad' && b[a.id as ActionId].keys.includes(code));
-  // the designer's keys win while it is on; outside it they do nothing
-  const designing = design ? bound.filter((a) => modesOf(a).includes('design')) : [];
-  const here = designing.length ? designing : bound.filter((a) => modesOf(a).includes(mode));
-  return (here.length ? here : bound.filter((a) => design || a.group !== 'design')).map((a) => a.id as ActionId);
+  // the tool's keys win while it is on; outside it they do nothing
+  const own = layer ? bound.filter((a) => modesOf(a).includes(layer)) : [];
+  if (layer === 'place' && placeTakesKey(b, code)) return own.map((a) => a.id as ActionId);
+  const here = own.length ? own : bound.filter((a) => modesOf(a).includes(mode));
+  return (here.length ? here : bound.filter((a) => a.group === layer || (a.group !== 'design' && a.group !== 'place'))).map((a) => a.id as ActionId);
 }
+
+const PLACE_SPECS = SPECS.filter((a) => a.group === 'place');
+/** Whether the tool that places the house uses a key: nothing else does while it is on. */
+export const placeTakesKey = (b: Bindings, code: string): boolean => PLACE_SPECS.some((a) => b[a.id as ActionId].keys.includes(code) || b[a.id as ActionId].neg.includes(code));
+/** The same for a pad input or an axis source. */
+export const placeTakesPad = (b: Bindings, input: PadRef): boolean => PLACE_SPECS.some((a) => b[a.id as ActionId].pad.some((s) => {
+  const own = parsePad(a.kind, s);
+  return !!own && padOverlap(own, input);
+}));
 
 /** Keys that cannot be bound, with the reason (a key of `bindings.refuse.*`). */
 export const RESERVED_KEYS: Readonly<Record<string, string>> = {
@@ -461,6 +487,16 @@ export function padText(b: Bindings, id: ActionId, both = false): string {
       return i === 0 ? `${minus ? '−' : ''}${name}` : `${minus ? '−' : '+'} ${name}`;
     })
     .join(' ');
+}
+
+/** The pad inputs of an action side by side: "RB LB", "D-pad ↑ ↓" (a name's words said once). */
+export function padChips(b: Bindings, id: ActionId): string {
+  const names = b[id].pad.flatMap((s) => {
+    const r = parsePad(actionSpec(id).kind, s);
+    return r ? [padName(r)] : [];
+  });
+  const lead = /^.* /.exec(names[0] ?? '')?.[0];
+  return lead && names.length > 1 && names.every((n) => n.startsWith(lead)) ? lead + names.map((n) => n.slice(lead.length)).join(' ') : names.join(' ');
 }
 
 // ---------------------------------------------------------------- editing
