@@ -7,6 +7,7 @@ import { placeOn, RailNet } from './rail-paths.ts';
 import { routeThrough, speedLimit, standAt } from './rail-routes.ts';
 import { brakeAt, motionAt, runOver } from './train-motion.ts';
 import { TrainRide } from './train-ride.ts';
+import { disposeTrainModels } from './train-models.ts';
 import { Trains } from './trains.ts';
 
 const path = (points: number[][], o: Partial<RailPath> = {}): RailPath => ({ points: points.flat().map((v) => Math.round(v * 100)), kind: 'main', spans: [], switches: [], ...o });
@@ -151,10 +152,90 @@ describe('the trains', () => {
     const w = world();
     const long = w.list.find((t) => t.kind === 'long-distance')!;
     const regional = w.list.find((t) => t.kind === 'regional')!;
+    // (one that somebody left there: a waiting one goes out of the way)
+    regional.used = true;
     w.start(long, -1);
     for (let t = 0; t < 200; t += 0.25) w.update(t, eye, player);
     assert.ok(!long.moving);
     assert.ok(long.end(-1).x > regional.end(1).x, 'before the other train');
+  });
+
+  it('find no waiting train in their way, wherever the player goes with them', () => {
+    const w = world();
+    const long = w.list.find((t) => t.kind === 'long-distance')!;
+    assert.ok(w.start(long, -1));
+    assert.ok(!w.list.some((t) => t.kind === 'regional'), 'the one ahead is gone');
+    for (let t = 0; t < 400 && long.moving; t += 0.25) {
+      const p = long.end(-1);
+      w.update(t, new Vector3(p.x, 30, p.z), p);
+    }
+    assert.ok(!long.moving && long.end(-1).x < 10, `at the end of the line: ${long.end(-1).x}`);
+  });
+
+  it('go back from the end of the line, and let one get off in a tunnel there', () => {
+    // the line ends in a tunnel
+    const w = world([file(0, [path([[0, 0, 0], [4000, 0, 0]], { spans: [[3000, 4000, 'tunnel']] })], [{ name: 'Upper Mill', stops: [{ path: 0, at: 2000, platform: [1880, 2120] }] }])]);
+    const long = w.list.find((t) => t.kind === 'long-distance')!;
+    w.start(long, 1);
+    const ride = new TrainRide(long, () => undefined);
+    w.update(70, eye, player);
+    assert.ok(long.moving && long.end(1).x > 3100);
+    assert.equal(ride.door(), undefined, 'not while it goes');
+    w.update(900, eye, player);
+    assert.ok(!long.moving && long.end(1).x > 3990);
+    const door = ride.door()!;
+    assert.ok(door.x > 2950 && door.x < 3000, `${door.x}`);
+    assert.ok(!w.start(long, 1) && w.goOn(long) && long.dir === -1);
+  });
+
+  it('brake once, evenly, and stand also when a block joins meanwhile', () => {
+    const w = world([west]);
+    const long = w.list.find((t) => t.kind === 'long-distance')!;
+    w.start(long, 1);
+    w.update(50, eye, player);
+    const v = long.v;
+    assert.ok(v > 20);
+    let hardest = 0;
+    let t = 50;
+    for (let last = v; long.moving && t < 200; last = long.v) {
+      w.stop(long);
+      if (t > 53 && t < 53.2) w.setNet(new RailNet([west, east]));
+      w.update((t += 0.1), eye, player);
+      hardest = Math.max(hardest, (last - long.v) / 0.1);
+    }
+    assert.ok(t < 50 + (2.2 * v) / 1.2, `${t}`);
+    assert.ok(hardest < 1.6, `${hardest}`);
+    w.update(400, eye, player);
+    assert.equal(long.moving, false);
+  });
+
+  it('keep all cars where they are when a block joins while they are on a switch', () => {
+    const w = world([west]);
+    const t = w.list.find((q) => q.kind === 'regional')!;
+    // its rear still on the track that joins at 1000 m, its middle on the other
+    const route = routeThrough(new RailNet([west]), 1, 100);
+    Object.assign(t, { route, s: 812, placed: NaN });
+    t.place();
+    const before = t.cars.map((c) => [c.x, c.z]);
+    assert.ok(Math.abs(before.at(-1)![1]!) > 0.5 && Math.abs(before[0]![1]!) < 0.01);
+    w.setNet(new RailNet([west, east]));
+    t.place();
+    t.cars.forEach((c, i) => assert.ok(Math.hypot(c.x - before[i]![0]!, c.z - before[i]![1]!) < 0.01, `car ${i}`));
+    assert.ok(t.route.length > route.length + 2900);
+  });
+
+  it('get their shapes one a frame, and none without a station near', () => {
+    disposeTrainModels();
+    const w = new Trains(() => undefined);
+    w.setNet(new RailNet([west]));
+    const drawn = (x: number, n: number) => {
+      for (let i = 0; i < n; i++) w.update(i / 60, new Vector3(x, 20, 5), { x, z: 5 });
+      return w.root.children.length;
+    };
+    assert.equal(drawn(90_000, 20), 0);
+    assert.equal(w.list.length, 0);
+    assert.equal(drawn(1900, 5), 0);
+    assert.ok(w.list.length && drawn(1900, 20) > 0);
   });
 
   it('stop a car at the side and at the end, and let it pass when they are off', () => {
