@@ -18,6 +18,8 @@ import { formatId } from '../lib/format-id.ts';
 export const TUBE_WALKWAY = 0.9;
 /** The collar: the tube reaches this far out of the hill beyond the portal, m. */
 export const TUBE_COLLAR = 3;
+/** ... and this far into the tube, m (a merged mouth's further, `reach`). */
+export const COLLAR_IN = 0.3;
 /** The terrain is opened at most this far into a tunnel, m. */
 export const MAX_OPEN = 80;
 /** ... and at least this far (a mouth is always open). */
@@ -147,6 +149,8 @@ export const wallTopOf = (p: Pick<TunnelPortal, 'roof' | 'wallTop'>): number => 
 export const MOUTH_JOIN = 15;
 /** ... if their directions differ by no more than this (cosine of 30°). */
 const MOUTH_COS = 0.866;
+/** ... and their decks, each followed to the other, by no more than this, m. */
+const MOUTH_STEP = 1;
 
 type Mouth = Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'closed'>;
 
@@ -167,6 +171,8 @@ export function mouthGroups(portals: readonly Mouth[]): number[][] {
       if (p.dx * q.dx + p.dz * q.dz < MOUTH_COS) continue;
       const { a, u } = portalLocal(p, q.x, q.z);
       if (Math.abs(a) > MOUTH_JOIN || Math.abs(u) > hw[i]! + hw[j]!) continue;
+      // one collar has one floor: bores at different heights stay apart
+      if (Math.abs(q.y - p.y - (a * (p.grade + q.grade)) / 2) > MOUTH_STEP) continue;
       parent[find(j)] = find(i);
     }
   }
@@ -258,21 +264,6 @@ export function portalLocal(p: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' 
   const qz = z - p.z;
   const a = qx * p.dx + qz * p.dz;
   return { a, u: -qx * p.dz + qz * p.dx, deck: p.y + p.grade * a };
-}
-
-/**
- * Whether (x, y, z) lies inside the collar of a merged mouth where it reaches
- * in past the outermost portal (`reach`): the walls of the lines that lead in
- * are not drawn there, the collar is the wall over the union of their tubes.
- */
-export function insideMouth(p: TunnelPortal, x: number, y: number, z: number): boolean {
-  if (!p.reach || p.closed) return false;
-  const { a, u, deck } = portalLocal(p, x, z);
-  if (a < 0 || a > p.reach + 0.3) return false;
-  const sec = portalSection(p);
-  if (Math.abs(u) > sec.halfWidth - 0.05) return false;
-  const h = y - deck;
-  return h > -0.05 && h < roofAt(sec, u) - 0.05;
 }
 
 /** The head wall reaches this far beside the tube, and this far above its crown, m. */

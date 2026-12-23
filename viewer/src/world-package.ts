@@ -267,6 +267,8 @@ const NO_IMAGE_COLOUR = 0x7d8466;
 /** A load that failed before its bytes arrived (network, storage) is tried again after this, doubling up to `RETRY_MAX_MS`, ms. */
 const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 30000;
+/** The tunnels' meshes are built for about this long per frame, ms. */
+const TUNNEL_BUILD_MS = 3;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
 /**
@@ -724,7 +726,22 @@ export class WorldStreamer implements Scenery {
             console.warn(`[world] ${f}:`, err);
           }),
       ),
-    ).then(() => !this.closed && tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f)));
+    ).then(() => {
+      if (this.closed) return;
+      tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f));
+      for (const f of fresh) {
+        const file = this.tunnelFiles.get(f);
+        if (file) this.clearGrowth(tunnels.growthAt(file));
+      }
+    });
+  }
+
+  /** Plants the cells again whose trees stand in a tunnel that has come since: the same trees whatever was loaded first. */
+  private clearGrowth(places: readonly { box: Box2; blocked: (x: number, z: number) => boolean }[]): void {
+    for (const { box, blocked } of places) {
+      this.trees.replant(box, blocked);
+      this.cards.replant(box, blocked);
+    }
   }
 
   /**
@@ -1544,7 +1561,7 @@ export class WorldStreamer implements Scenery {
     }
 
     this.applyVisibility(wanted, p, focal);
-    this.tunnels?.update(this.camPos.x, this.camPos.z);
+    this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
     if (this.plantsTrees) {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
@@ -1783,6 +1800,8 @@ export class WorldStreamer implements Scenery {
       if (it.lines) {
         this.network.addTile(it.id, it.lines);
         this.tunnels?.addTile(it.id, it.lines);
+        // trees planted before the tile came
+        this.clearGrowth(this.tunnels?.growth(it.id) ?? []);
       }
       if (it.objects) this.streetObjects.addTile(it.id, it.box, it.objects);
       this.linesVersion++;

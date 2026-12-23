@@ -1041,6 +1041,18 @@ export const FADE_MS = 700;
 /** The fade of a cell at time `now`: 0 → 1 over FADE_MS from its birth. */
 export const fadeAt = (born: number, now: number): number => Math.min(1, Math.max(0, (now - born) / FADE_MS));
 
+/** Whether a planted tree in `box` stands where `where` is true. */
+function treeWhere(planted: Planted, box: Box2 | undefined, where: (x: number, z: number) => boolean): boolean {
+  for (const s of SPECIES) {
+    const list = planted[s];
+    for (let i = 0; i < list.length; i += STRIDE) {
+      const [x, z] = [list[i]!, list[i + 2]!];
+      if ((!box || (x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ)) && where(x, z)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The cells of one step around the camera: plants them nearest first (by the
  * nearer of the camera and the point ahead of it) within a time budget per
@@ -1201,10 +1213,14 @@ export class CellSet {
     return n;
   }
 
-  /** Plants the cells over `box` (all without) again at the next update. */
-  replant(box?: Box2): void {
-    for (const c of this.cells.values()) if (!box || !(c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) c.stale = true;
-    this.pending = true;
+  /** Plants the cells over `box` (all without) again at the next update; with `where`, only those with a tree in the box where it is true. */
+  replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
+    for (const c of this.cells.values()) {
+      if (box && (c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) continue;
+      if (where && !c.stale && !treeWhere(c.planted, box, where)) continue;
+      c.stale = true;
+      this.pending = true;
+    }
   }
 
   drop(id: string): void {
@@ -1525,9 +1541,9 @@ export class TreeLayer implements TrunkSource {
     return this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
   }
 
-  /** Plants the cells over `box` (all without) again (the tree edits changed). */
-  replant(box?: Box2): void {
-    this.cells.replant(box);
+  /** Plants the cells over `box` (all without) again (the tree edits changed); see `CellSet.replant`. */
+  replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
+    this.cells.replant(box, where);
   }
 
   private buildCell(cell: TreeCell): Mesh[] {

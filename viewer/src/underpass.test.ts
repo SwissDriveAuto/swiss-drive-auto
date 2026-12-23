@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BOX_SLAB, BOX_WALL, OPENING_ABOVE, OPENING_BELOW, tubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
-import type { RoadCentreline } from '../../tools/map/types.ts';
+import { ROAD_LINES_FORMAT, type RoadCentreline } from '../../tools/map/types.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { Tunnels } from './tunnels.ts';
@@ -22,12 +22,13 @@ function setup(cover: number, carried = false, sink = 0, roof?: number) {
   const sec = tubeSection(5, 0.4, roof);
   const top = DECK + cover;
   const terrain = (x: number, z: number) => DECK + cover * Math.max(0, Math.min(1, (HALF - Math.abs(z)) / 3)) - (Math.abs(x) < sec.halfWidth + 0.3 ? sink : 0);
-  const roads = new RoadNetwork([
+  const lines = [
     line(7, [-120, top, 0, 120, top, 0], { carried }),
     line(5, [0, DECK, 120, 0, DECK, HALF]),
     line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: { name: 'Fictional Underpass', ...(roof === undefined ? {} : { roof }) } }),
     line(5, [0, DECK, -HALF, 0, DECK, -120]),
-  ]);
+  ];
+  const roads = new RoadNetwork(lines);
   const portal = (s: 1 | -1): TunnelPortal => ({
     x: 0, y: DECK, z: HALF * s, dx: 0, dz: -s, grade: 0, width: 5, shoulder: 0.4, ...(roof === undefined ? { wallTop: 0 } : { roof, wallTop: BOX_SLAB }), open: HALF,
     openings: [[0, (HALF * s) / 2, 0, -s, HALF / 2, sec.halfWidth + 0.3, DECK, 0, OPENING_BELOW, sec.height + (roof === undefined ? OPENING_ABOVE : BOX_SLAB - 0.05)]],
@@ -35,6 +36,7 @@ function setup(cover: number, carried = false, sink = 0, roof?: number) {
   const tunnels = new Tunnels(roads, terrain);
   const portals = [portal(1), portal(-1)];
   tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
+  tunnels.addTile('t', { format: ROAD_LINES_FORMAT, version: 1, lines });
   tunnels.update(0, 0);
   const walls = tunnels.collision();
   const drive = (kind: VehicleKind) => {

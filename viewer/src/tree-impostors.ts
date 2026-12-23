@@ -576,9 +576,9 @@ export class ImpostorLayer {
     }
   }
 
-  /** Plants the cells over `box` (all without) again (the tree edits changed). */
-  replant(box?: Box2): void {
-    this.cells.replant(box);
+  /** Plants the cells over `box` (all without) again (the tree edits changed); see `CellSet.replant`. */
+  replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
+    this.cells.replant(box, where);
   }
 
   clear(): void {
