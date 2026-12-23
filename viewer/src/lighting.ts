@@ -23,6 +23,9 @@
  *   on a plane `CLOUD_HEIGHT` above the sea, drifting with the wind; the same
  *   clouds dim the sun on the ground, the trees and the buildings under them.
  *   The haze takes the sun's glow on the sunny side.
+ * - **Light looks:** the colours and strengths of all this come as one set of
+ *   values per weather (light-looks.ts): the sunny day, and the closed grey sky
+ *   of "Snowing" with its falling snow (snowfall.ts). `setLook` changes it.
  * - **Indoors:** the hemisphere fill rises while the camera is inside the
  *   house, like eyes adapting, so rooms the sun does not reach stay readable.
  *
@@ -62,6 +65,9 @@ import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
 import { snowOn } from './snow-cover.ts';
+import { LIGHT_LOOKS, type LightLook, type LightLookName } from './light-looks.ts';
+import { SKY_MIRROR_UNIFORMS } from './sky-mirror.ts';
+import { Snowfall, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /**
@@ -73,22 +79,8 @@ import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quali
 export const SUN_AZIMUTH_DEG = 130;
 export const SUN_ELEVATION_DEG = 48;
 
-/** The old look (quality low), unchanged: a flat sky colour, a bright hemisphere and a weak directional light. */
-const OLD = { sky: 0xbfd6ea, hemiSky: 0xffffff, hemiGround: 0xc9c1b2, hemi: 2.4, sun: 1.0 } as const;
-
-/** The atmospheric look (medium, high). Sky colours are sRGB display values. */
+/** The atmospheric look (medium, high), what is the same in every light look (light-looks.ts has the rest). */
 const ATMOS = {
-  zenith: 0x4d86d2,
-  horizon: 0xcbdae7,
-  sunColour: 0xfff1df,
-  sun: 3.5,
-  hemiSky: 0xc6d6e8,
-  hemiGround: 0xb9ad96,
-  hemi: 1.6,
-  /** Inside the house the hemisphere becomes the old look's bright one (rooms the sun does not reach stay as readable as before). */
-  indoorSky: OLD.hemiSky,
-  indoorGround: OLD.hemiGround,
-  indoor: 2.6,
   /** Haze: fog density per metre over the map, and over the house's own ground plane. */
   fogDensity: 3.6e-4,
   fogDensityHouse: 5e-3,
@@ -136,13 +128,6 @@ function cloudTexture(): ReturnType<typeof tilingTexture> {
   return tilingTexture(data, n);
 }
 
-const HEMI = {
-  sky: new Color(ATMOS.hemiSky),
-  ground: new Color(ATMOS.hemiGround),
-  indoorSky: new Color(ATMOS.indoorSky),
-  indoorGround: new Color(ATMOS.indoorGround),
-};
-
 /** Uniforms shared by every patched material (one update reaches all of them). */
 interface WorldUniforms {
   vtShadowTint: { value: Vector3 };
@@ -161,6 +146,16 @@ interface WorldUniforms {
   vtGlow: { value: Vector3 };
   /** The snow on the land, 0 (none) … 1 (the setting "Xmas Edition"). */
   vtSnow: { value: number };
+  /** Whether the sun shines directly (1) or not (0): the shadows the walls' shader draws itself. */
+  vtDirectSun: { value: number };
+  /** The sky water mirrors, low and overhead, and the sun's glints on it (linear). */
+  vtWaterLow: { value: Vector3 };
+  vtWaterHigh: { value: Vector3 };
+  vtWaterSun: { value: Vector3 };
+  /** The sky panes and paint mirror (sky-mirror.ts). */
+  vtMirrorLow: { value: Vector3 };
+  vtMirrorHigh: { value: Vector3 };
+  vtMirrorCloud: { value: Vector3 };
 }
 
 /**
@@ -179,7 +174,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
       // (an instance's own place counts too: the parked cars and lamps are instances)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 vtLocal = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nvtLocal = instanceMatrix * vtLocal;\n#endif\nvtWorldPos = (modelMatrix * vtLocal).xyz;');
     let fragment = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;\nuniform float vtSnow;${CLOUD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;\nuniform float vtSnow;\nuniform float vtDirectSun;\nuniform vec3 vtWaterLow;\nuniform vec3 vtWaterHigh;\nuniform vec3 vtWaterSun;${CLOUD_GLSL}`)
       .replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
@@ -257,13 +252,17 @@ const srgb = (hex: number): Vector3 => {
   return new Vector3(v.r, v.g, v.b);
 };
 
-/** A sky dome around the camera: a gradient from the horizon haze to the zenith, a glow and a disc around the sun (display colours, no tone mapping). */
-function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
+/** A sky dome around the camera: a gradient from the horizon haze to the zenith, a glow and a disc around the sun (display colours, no tone mapping). The light look sets its colours (`showLook`). */
+function makeSky(sun: Vector3, shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     uniforms: {
-      zenith: { value: srgb(ATMOS.zenith) },
-      horizon: { value: srgb(ATMOS.horizon) },
-      sunColour: { value: srgb(ATMOS.sunColour) },
+      zenith: { value: new Vector3() },
+      horizon: { value: new Vector3() },
+      sunColour: { value: new Vector3() },
+      sunGlow: { value: 1 },
+      sunDisc: { value: 1 },
+      cloudLit: { value: new Vector3() },
+      cloudThick: { value: new Vector3() },
       sunDir: { value: sun.clone() },
       vtCloudTex: shared.vtCloudTex,
       vtTime: shared.vtTime,
@@ -285,6 +284,10 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
       uniform vec3 zenith;
       uniform vec3 horizon;
       uniform vec3 sunColour;
+      uniform float sunGlow;
+      uniform float sunDisc;
+      uniform vec3 cloudLit;
+      uniform vec3 cloudThick;
       uniform vec3 sunDir;
       varying vec3 vDir;
       ${CLOUD_GLSL}
@@ -293,16 +296,16 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
         // below the horizon the haze colour, which is also the fog and edge colour
         vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
         float s = max(dot(d, sunDir), 0.0);
-        c += sunColour * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
-        float disc = smoothstep(0.99996, 0.99999, s);
+        c += sunColour * sunGlow * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
+        float disc = smoothstep(0.99996, 0.99999, s) * sunDisc;
         // clouds on a plane above: bright where the sun comes through, grey in the thick middle and on the side away from it
         float above = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
         if (d.y > 0.015 && above > 0.0) {
           vec2 p = cameraPosition.xz + d.xz / d.y * above;
           float cover = vtCloudCover(p);
           float behind = vtCloudCover(p + sunDir.xz * 420.0);
-          vec3 cloud = mix(vec3(1.0, 0.995, 0.98), vec3(0.74, 0.79, 0.86), clamp(0.35 * cover + 1.1 * (behind - 0.5 * cover), 0.0, 1.0));
-          cloud += sunColour * 0.12 * pow(s, 12.0) * (1.0 - cover);
+          vec3 cloud = mix(cloudLit, cloudThick, clamp(0.35 * cover + 1.1 * (behind - 0.5 * cover), 0.0, 1.0));
+          cloud += sunColour * sunGlow * 0.12 * pow(s, 12.0) * (1.0 - cover);
           // they dissolve into the haze towards the horizon
           float a = (1.0 - exp(-3.2 * cover)) * smoothstep(0.015, 0.2, d.y);
           c = mix(c, cloud, a);
@@ -336,6 +339,8 @@ export interface FrameState {
   indoor: boolean;
   /** Whether the ground shows the game look (not the aerial imagery). */
   gameGround: boolean;
+  /** The covered places within r of (x, z), the nearest first: no snow falls there. */
+  shelters: Shelters;
 }
 
 export class Graphics {
@@ -347,11 +352,17 @@ export class Graphics {
   /** Sun shadows allowed (the settings' switch); off drops them at every level. */
   private shadowsOn = true;
   private settings: QualitySettings;
-  readonly sun = new SunLight(ATMOS.sunColour, ATMOS.sun);
-  private readonly hemi = new HemisphereLight(ATMOS.hemiSky, ATMOS.hemiGround, ATMOS.hemi);
-  private readonly oldHemi = new HemisphereLight(OLD.hemiSky, OLD.hemiGround, OLD.hemi);
-  private readonly oldSun = new DirectionalLight(0xffffff, OLD.sun);
-  private readonly sky: Mesh;
+  /** The light look shown (light-looks.ts); `apply` sets its values. */
+  private look: LightLook = LIGHT_LOOKS.sunny;
+  readonly sun = new SunLight();
+  private readonly hemi = new HemisphereLight();
+  /** The fill light of the look, outdoors and inside the house. */
+  private readonly fill = { sky: new Color(), ground: new Color(), indoorSky: new Color(), indoorGround: new Color() };
+  private readonly oldHemi = new HemisphereLight();
+  private readonly oldSun = new DirectionalLight(0xffffff);
+  private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
+  /** The falling snow, made when it first snows. */
+  private snowfall: Snowfall | undefined;
   private readonly uniforms: WorldUniforms = {
     vtShadowTint: { value: new Vector3(...ATMOS.shadowTint) },
     vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
@@ -361,15 +372,20 @@ export class Graphics {
     vtTime: { value: 0 },
     vtSunDir: { value: new Vector3(0, 1, 0) },
     vtCloudShade: { value: 0 },
-    vtGlow: { value: srgb(ATMOS.sunColour).multiplyScalar(0.18) },
+    vtGlow: { value: new Vector3() },
     vtSnow: { value: 0 },
+    vtDirectSun: { value: 1 },
+    vtWaterLow: { value: new Vector3() },
+    vtWaterHigh: { value: new Vector3() },
+    vtWaterSun: { value: new Vector3() },
+    ...SKY_MIRROR_UNIFORMS,
   };
   /** The map area: centre and half-sizes, once known. */
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
-  private oldFog: Fog | undefined;
-  /** The lowest level's fog: it hides the edge of the terrain it loads (LOWEST_VIEW). */
-  private readonly lowestFog = new Fog(OLD.sky, LOWEST_VIEW * 0.3, LOWEST_VIEW * 0.92);
-  private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
+  /** The low level's fog, and where it lies on this map (none without a map). */
+  private readonly oldFog = new Fog(0);
+  private oldFogRange: { near: number; far: number } | undefined;
+  private readonly atmosFog = new FogExp2(0, ATMOS.fogDensityHouse);
   private baseDensity = this.atmosFog.density;
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
   private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material; other?: Material }>();
@@ -427,6 +443,13 @@ export class Graphics {
     return this.uniforms.vtSnow.value > 0;
   }
 
+  /** Shows another light look (the weather), at once. */
+  setLook(name: LightLookName): void {
+    if (this.look === LIGHT_LOOKS[name]) return;
+    this.look = LIGHT_LOOKS[name];
+    this.apply();
+  }
+
   /** Entering or leaving a WebXR session: the session always gets the cheap path. */
   setXr(presenting: boolean): void {
     this.xr = presenting;
@@ -441,7 +464,7 @@ export class Graphics {
     this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, hx: (bounds.maxX - bounds.minX) / 2, hz: (bounds.maxZ - bounds.minZ) / 2 };
     this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
     // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
-    this.oldFog = new Fog(OLD.sky, Math.min(size * 0.8, 12000), Math.min(size * 2.5, 30000));
+    this.oldFogRange = { near: Math.min(size * 0.8, 12000), far: Math.min(size * 2.5, 30000) };
     this.baseDensity = atmosphere.fogDensity ?? ATMOS.fogDensity;
     this.atmosFog.density = this.baseDensity;
     this.apply();
@@ -574,7 +597,7 @@ export class Graphics {
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
       const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;
-      this.atmosFog.density = this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity);
+      this.atmosFog.density = Math.max(this.look.atmosphere.minFogDensity, this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity));
       camera.getWorldPosition(this.sky.position);
       this.sky.scale.setScalar(camera.far * 0.5);
       this.sky.updateMatrixWorld();
@@ -590,22 +613,23 @@ export class Graphics {
     // eyes adapt in about half a second
     this.indoor += ((state.indoor ? 1 : 0) - this.indoor) * Math.min(1, dt * 4);
     const k = this.indoor;
-    this.hemi.intensity = ATMOS.hemi + (ATMOS.indoor - ATMOS.hemi) * k;
-    this.hemi.color.lerpColors(HEMI.sky, HEMI.indoorSky, k);
-    this.hemi.groundColor.lerpColors(HEMI.ground, HEMI.indoorGround, k);
+    const { hemi, indoor } = this.look.atmosphere;
+    this.hemi.intensity = hemi + (indoor - hemi) * k;
+    this.hemi.color.lerpColors(this.fill.sky, this.fill.indoorSky, k);
+    this.hemi.groundColor.lerpColors(this.fill.ground, this.fill.indoorGround, k);
+    if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
   }
 
   private apply(): void {
     const q: Quality = this.xr && this.chosen !== 'lowest' ? 'low' : this.chosen;
     this.quality = q;
     const base = QUALITY_SETTINGS[q];
-    const s = (this.settings = this.shadowsOn || !base.shadows ? base : { ...base, shadows: false });
+    const s = (this.settings = (this.shadowsOn && this.look.atmosphere.shadows) || !base.shadows ? base : { ...base, shadows: false });
     const atmos = s.atmosphere;
     this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;
     this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
-    this.scene.background = atmos ? new Color(ATMOS.horizon) : new Color(OLD.sky);
-    this.scene.fog = atmos ? this.atmosFog : q === 'lowest' && this.oldFog ? this.lowestFog : (this.oldFog ?? null);
+    this.showLook(atmos, q);
     const sq = this.square;
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
@@ -623,5 +647,54 @@ export class Graphics {
       shadow.camera.far = s.shadowNear;
       shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
     }
+  }
+
+  /** Sets every light, colour and distance of the light look. */
+  private showLook(atmos: boolean, q: Quality): void {
+    const { flat, atmosphere: a, mirror, water, flakes } = this.look;
+    this.oldHemi.color.set(flat.hemiSky);
+    this.oldHemi.groundColor.set(flat.hemiGround);
+    this.oldHemi.intensity = flat.hemi;
+    this.oldSun.intensity = flat.sun;
+    this.sun.color.set(a.sunColour);
+    this.sun.intensity = a.sun;
+    this.fill.sky.set(a.hemiSky);
+    this.fill.ground.set(a.hemiGround);
+    this.fill.indoorSky.set(a.indoorSky);
+    this.fill.indoorGround.set(a.indoorGround);
+
+    this.scene.background = new Color(atmos ? a.horizon : flat.sky);
+    this.atmosFog.color.set(a.horizon);
+    this.oldFog.color.set(flat.sky);
+    // the lowest level's fog hides the edge of the terrain it loads (LOWEST_VIEW)
+    const range = q === 'lowest' && this.oldFogRange ? { near: LOWEST_VIEW * 0.3, far: LOWEST_VIEW * 0.92 } : this.oldFogRange;
+    if (range) {
+      this.oldFog.near = Math.min(range.near, flat.fogNear);
+      this.oldFog.far = Math.min(range.far, flat.fogFar);
+    }
+    this.scene.fog = atmos ? this.atmosFog : range ? this.oldFog : null;
+
+    const sky = this.sky.material.uniforms;
+    const sun = srgb(a.sunColour);
+    sky.zenith!.value.copy(srgb(a.zenith));
+    sky.horizon!.value.copy(srgb(a.horizon));
+    sky.sunColour!.value.copy(sun);
+    sky.sunGlow!.value = a.sunGlow;
+    sky.sunDisc!.value = a.sunDisc;
+    sky.cloudLit!.value.set(...a.cloudLit);
+    sky.cloudThick!.value.set(...a.cloudThick);
+
+    const u = this.uniforms;
+    u.vtGlow.value.copy(sun).multiplyScalar(0.18 * a.sunGlow);
+    u.vtDirectSun.value = a.shadows ? 1 : 0;
+    u.vtMirrorLow.value.set(...mirror.low);
+    u.vtMirrorHigh.value.set(...mirror.high);
+    u.vtMirrorCloud.value.set(...mirror.cloud);
+    u.vtWaterLow.value.set(...water.low);
+    u.vtWaterHigh.value.set(...water.high);
+    u.vtWaterSun.value.set(...water.sun);
+
+    if (flakes && !this.snowfall) this.scene.add((this.snowfall = new Snowfall()).mesh);
+    this.snowfall?.show(flakes, q);
   }
 }

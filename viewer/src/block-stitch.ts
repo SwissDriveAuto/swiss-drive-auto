@@ -296,7 +296,8 @@ export class Stitch {
       counts.edges += p.manifest.map!.counts.edges;
       for (const [k, n] of Object.entries(p.manifest.map!.counts.places)) counts.places[k as keyof typeof counts.places] = (counts.places[k as keyof typeof counts.places] ?? 0) + (n ?? 0);
     }
-    return { ...o, levels, graph: GRAPH_FILE, places: PLACES_FILE, counts };
+    const border = P.flatMap((p) => (p.manifest.map!.border ?? []).map((f) => `blocks/${p.id}/${f}`));
+    return { ...o, levels, graph: GRAPH_FILE, places: PLACES_FILE, ...(border.length ? { border } : {}), counts };
   }
 
   /** The block file behind a path of the stitched package, or undefined. */
@@ -308,7 +309,9 @@ export class Stitch {
     if (direct) {
       const p = this.placed.find((q) => q.id === direct[1]);
       if (!p) return undefined;
-      return { kind: 'file', block: p.id, file: direct[2]!, ...(direct[2]!.endsWith('tunnels.json') ? { shift: 'tunnels' as const } : {}), dx: p.dx, dz: p.dz };
+      const file = direct[2]!;
+      const shift: Shift | undefined = file.endsWith('tunnels.json') ? 'tunnels' : p.manifest.map?.border?.includes(file) ? 'corner' : undefined;
+      return { kind: 'file', block: p.id, file, ...(shift ? { shift } : {}), dx: p.dx, dz: p.dz };
     }
     // terrain, land cover, imagery: placed by the grid, used as they are
     for (const pattern of [m.terrain.files, m.ground?.files, m.imagery?.files]) {

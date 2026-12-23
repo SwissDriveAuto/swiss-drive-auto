@@ -17,6 +17,7 @@ import type { ManifestEntry } from '../../swisstopo-download/manifest.ts';
 import { readSwisstopoFiles, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgPolygon, writeFixture, writeLandCover, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import { buildWorld, type WorldBuildOptions, type WorldBuildResult } from './build.ts';
+import type { MapTileFile } from './nav-format.ts';
 import { readState, type BuildState } from './schedule.ts';
 import { tileFile, tileRect } from './quadtree.ts';
 import { decodeTerrain } from './terrain-format.ts';
@@ -83,7 +84,9 @@ describe('world build with the national base', () => {
     first = await buildWorld(opts);
     assert.deepEqual(first.run.failed, []);
     stateBefore = await readState(out);
-    second = await buildWorld({ ...opts, national });
+    // the first build had no boundaries
+    files = { ...files, boundaries: [national.boundaries] };
+    second = await buildWorld({ ...opts, files, national });
     assert.deepEqual(second.run.failed, []);
     manifest = second.manifest;
     stateAfter = await readState(out);
@@ -140,6 +143,22 @@ describe('world build with the national base', () => {
     assert.ok(roads.some((r) => r.minE >= area.maxE + 1000), 'a road tile 1 km beyond the area');
     assert.ok(manifest.roadLines!.tiles.length >= manifest.roads!.tiles.length);
     assert.ok(manifest.terrain.tiles.some((t) => t[5] & TILE_FLAG_ROADS_FITTED));
+  });
+
+  it('draws the national border on the map and in a file for the minimap, only with the boundaries', async () => {
+    const lines = async (level: number) => {
+      const l = manifest.map!.levels[level]!;
+      const tiles = await Promise.all(l.tiles.map(async ([x, y]) => JSON.parse(await readFile(path.join(out, l.files.replace('{x}', String(x)).replace('{y}', String(y))), 'utf8')) as MapTileFile));
+      return tiles.flatMap((t) => t.lines.border ?? []);
+    };
+    assert.ok((await lines(0)).length > 0, 'on the country overview');
+    assert.deepEqual(manifest.map!.border, ['nav/border.json']);
+    const tile = JSON.parse(await readFile(path.join(out, 'nav/border.json'), 'utf8')) as MapTileFile;
+    assert.deepEqual(Object.keys(tile.lines), ['border']);
+    assert.ok(manifest.sources.some((s) => s.dataset === 'swissBOUNDARIES3D'));
+    // the first build had none
+    assert.equal(first.manifest.map!.border, undefined);
+    assert.ok(!first.manifest.sources.some((s) => s.dataset === 'swissBOUNDARIES3D'));
   });
 
   it('skips everything on a third run', async () => {

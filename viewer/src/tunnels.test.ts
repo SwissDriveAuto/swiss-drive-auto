@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import { roadCentrelines } from '../../tools/map/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/map/road-network.ts';
 import { tunnelHill as hill, tunnelLines } from '../../tools/map/tunnel-fixture.ts';
-import { tubeSection } from '../../tools/map/tunnels.ts';
+import { insideOpening, TUBE_COLLAR, tubeSection } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { tunnelPortals } from '../../tools/map/tunnel-portals.ts';
 import { Driving } from './drive.ts';
@@ -251,5 +251,59 @@ describe('road tunnels in the viewer', () => {
     const plain = RoadNetwork.fromFile({ ...setup().file, lines: setup().file.lines.map(({ tunnel: _t, ...l }) => l) });
     assert.equal(plain.tubeAt(0, 0, 503), undefined, 'an older package: no tube');
     assert.equal(plain.tunnelPush(0, -3.6, 502.5, 503.5, 0.9), undefined);
+  });
+
+  it('gives the inside of the tube and its collars as boxes, where no snow falls', () => {
+    const { roads, tunnels, portals } = setup();
+    const covered = (x: number, y: number, z: number) => tunnels.insides(x, z, 26).some((b) => insideOpening(b, x, y, z));
+    for (const p of portals.portals) {
+      const at = (a: number, up: number): [number, number, number] => [p.x + p.dx * a, p.y + p.grade * a + up, p.z + p.dz * a];
+      assert.ok(covered(...at(-TUBE_COLLAR + 0.2, 2)), 'in the collar');
+      for (const a of [0.5, 5, 20]) {
+        const [x, , z] = at(a, 0);
+        const tube = roads.tubeAt(x, z, p.y + p.grade * a + 1);
+        assert.ok(tube, `a tube ${a} m in`);
+        assert.ok(covered(x, tube.deck + 1.5, z), `${a} m in`);
+        assert.ok(!covered(x, tube.roof + 3, z), `above the roof ${a} m in`);
+      }
+      assert.ok(!covered(...at(-TUBE_COLLAR - 0.5, 2)), 'in front of the mouth');
+    }
+    assert.deepEqual(tunnels.insides(portals.portals[0]!.x + 5000, 0, 26), [], 'none far away');
+  });
+
+  /** A network of tunnel lines only, level at 0 m, 8 m wide roads. */
+  const bores = (...lines: [number, number][][]) => {
+    const file = {
+      ...setup().file,
+      lines: lines.map((points) => ({ points: points.flatMap(([x, z]) => [x, 0, z]), width: 8, shoulder: 0, surface: 'paved', carried: true, tunnel: {} })),
+    } as unknown as ReturnType<typeof setup>['file'];
+    const roads = RoadNetwork.fromFile(file);
+    return { roads, tunnels: new Tunnels(roads) };
+  };
+  /** Points inside the tubes (by the network) that no box covers. */
+  const gaps = ({ roads, tunnels }: ReturnType<typeof bores>, x0: number, x1: number, z0: number, z1: number) => {
+    const boxes = tunnels.insides((x0 + x1) / 2, (z0 + z1) / 2, 60);
+    const open: string[] = [];
+    for (let x = x0; x <= x1; x += 0.3) for (let z = z0; z <= z1; z += 0.3) if (roads.tubeAt(x, z, 2) && !boxes.some((b) => insideOpening(b, x, 2, z))) open.push(`${x.toFixed(1)},${z.toFixed(1)}`);
+    return open;
+  };
+
+  it('covers the outside of a sharp bend in a tube', () => {
+    const bend = bores([[-20, 0], [0, 0], [-10, 20]]);
+    assert.ok(bend.roads.tubeAt(3.9, -0.5, 2), 'the point is in the tube');
+    assert.ok(bend.tunnels.insides(0, 0, 26).some((b) => insideOpening(b, 3.9, 2, -0.5)));
+    assert.deepEqual(gaps(bend, -19, 9, -9, 19), []);
+  });
+
+  it('needs few boxes for twin bores of short segments, straight or in a curve, and leaves no gap', () => {
+    const line = (at: (s: number) => [number, number]) => Array.from({ length: 121 }, (_, i) => at(i - 60));
+    const straight = bores(line((s) => [s, 0]), line((s) => [s, 14]));
+    assert.equal(straight.tunnels.insides(0, 7, 26).length, 2);
+    assert.deepEqual(gaps(straight, -20, 20, -8, 22), []);
+    const arc = (r: number) => line((s) => [r * Math.sin(s / r), 300 - r * Math.cos(s / r)]);
+    const curve = bores(arc(300), arc(286));
+    const n = curve.tunnels.insides(0, 7, 26).length;
+    assert.ok(n <= 10, `${n} boxes`);
+    assert.deepEqual(gaps(curve, -20, 20, -8, 22), []);
   });
 });

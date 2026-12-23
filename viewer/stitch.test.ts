@@ -26,6 +26,7 @@ function blockManifest(e: number, n: number): WorldManifest {
     buildings: { level: 1, files: 'buildings/{x}_{y}.glb', tiles: [[1, 1, 0, 1, 1, 10]] },
     roadLines: { level: 1, files: 'roads/lines/{x}_{y}.json', tiles: [[0, 1, 0, 1, 1, 1]] },
     address: { files: 'nav/address/{x}_{y}.json', size: 8000, originX: -8000, originZ: -8000, tiles: [[0, 0], [1, 1]], counts: { addresses: 1, roads: 0, exits: 0, localities: 0 } },
+    map: { originX: -8000, originZ: -8000, levels: [], graph: 'nav/graph.json', places: 'nav/places.json', ...(n === 1184000 ? { border: ['nav/border.json'] } : {}), counts: { nodes: 0, edges: 0, places: {} } },
     tunnels: { files: ['roads/tunnels.json'], portals: 1, lines: 1, length: 100 },
     totals: { terrainTiles: 2, terrainTriangles: 1, buildings: 1, buildingTriangles: 10, roadTriangles: 0, textureBytes: 0, bytes: 100 },
     progress: [{ level: 0, planned: 1, built: 1 }],
@@ -50,6 +51,7 @@ async function fixture(): Promise<string> {
     await writeFile(path.join(d, 'buildings', '1_1.glb'), writeGlb([{ name: 'b', mesh: mb, extras: { groups: [{ min: [1, 2, 3], max: [7, 8, 9] }] } }]));
     await writeFile(path.join(d, 'roads', 'lines', '0_1.json'), JSON.stringify({ format: 'yourmap-road-lines', version: 1, lines: [{ points: [10, 500, 20] }], junctions: [] }));
     await writeFile(path.join(d, 'nav', 'address', '1_1.json'), JSON.stringify({ x0: 0, z0: 0 }));
+    await writeFile(path.join(d, 'nav', 'border.json'), JSON.stringify({ x0: -8000, z0: -8000 }));
     await writeFile(path.join(d, 'roads', 'tunnels.json'), JSON.stringify({ portals: [{ x: 1, z: 2, openings: [[1, 2, 0, 1]] }] }));
   }
   await mkdir(path.join(dir, 'notes'));
@@ -90,6 +92,9 @@ test('two blocks become one world in the start block frame, and files are routed
     assert.deepEqual(JSON.parse(read('roads/lines/0_3.json')!.toString()).lines[0].points, [10, 500, 16020]);
     assert.deepEqual(JSON.parse(read('nav/address/1_3.json')!.toString()), { x0: 0, z0: 16000 });
     assert.deepEqual(JSON.parse(read('blocks/2592-1184/roads/tunnels.json')!.toString()).portals[0], { x: 1, z: 16002, openings: [[1, 16002, 0, 1]] });
+    // the border comes from the block that has it
+    assert.deepEqual(m.map!.border, ['blocks/2592-1184/nav/border.json']);
+    assert.deepEqual(JSON.parse(read(m.map!.border![0]!)!.toString()), { x0: -8000, z0: 8000 });
     const glb = read('buildings/1_3.glb')!;
     const info = readGlbInfo(glb);
     assert.deepEqual([info.min, info.max], [[1, 2, 16003], [7, 8, 16009]]);
