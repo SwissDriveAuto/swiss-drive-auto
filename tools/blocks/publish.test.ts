@@ -145,7 +145,7 @@ test('sanitized manifest: current format id, no excluded layers, flags cleared, 
 
 test('every top-level field of a world manifest is classified', () => {
   // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
-  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'survey').sort();
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'raceBuild', 'survey').sort();
   assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
 });
 

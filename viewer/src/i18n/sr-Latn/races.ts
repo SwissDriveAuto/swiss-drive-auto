@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Procenjeno vreme: {time} za {length} (do tvoje prve vožnje)',
   'races.time.typicalTip': { one: 'Tvoje uobičajeno vreme ({category}): {time}, medijana tvoje poslednje {count} vožnje (čuva se poslednjih {kept})', few: 'Tvoje uobičajeno vreme ({category}): {time}, medijana tvoje poslednje {count} vožnje (čuva se poslednjih {kept})', other: 'Tvoje uobičajeno vreme ({category}): {time}, medijana tvojih poslednjih {count} vožnji (čuva se poslednjih {kept})' },
   'races.time.bestTip': 'Tvoje najbolje vreme ({category}): {time}',
+  'races.time.otherBuildTip': 'Odvoženo na drugoj verziji mape: putevi su možda bili drugačiji',
+  'races.time.buildBestTip': 'Tvoje najbolje vreme na sadašnjoj mapi: {time}',
   'races.dest.start': 'Start trke „{name}“',
   'races.dest.teleport': 'start trke „{name}“',
 

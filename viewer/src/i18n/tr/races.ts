@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Tahmini süre: {length} için {time} (ilk sürüşüne kadar)',
   'races.time.typicalTip': { one: 'Olağan süren ({category}): {time}, şimdiye kadarki tek sürüşünden (son {kept} sürüş saklanır)', other: 'Olağan süren ({category}): {time}, son {count} sürüşünün medyanı (son {kept} sürüş saklanır)' },
   'races.time.bestTip': 'En iyi süren ({category}): {time}',
+  'races.time.otherBuildTip': 'Haritanın başka bir sürümünde sürüldü: yollar farklı olabilir',
+  'races.time.buildBestTip': 'Haritanın şimdiki hâlindeki en iyi süren: {time}',
   'races.dest.start': '{name} başlangıcı',
   'races.dest.teleport': '{name} yarışının başlangıcı',
 
