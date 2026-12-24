@@ -288,11 +288,11 @@ With `--osm`, the same files also get the barriers beside the roads (`tools/map/
 - **Meshes:** a file has a mesh `barrier`, and `island-barrier` for what is on a traffic island or in a roundabout. They are built like the walls, upright sides first. The extras have `pieces`: for each one its first side, its kind and its OpenStreetMap id (`osm`). **A piece without `osm` is guessed by the rule: it must never go to OpenStreetMap.** An older viewer does not draw these meshes.
 - **The rule for motorways:** both edges of each carriageway of a motorway or a divided expressway get a guardrail, or the kind that is mapped within 3 m of the edge, with its id. It stands at the drawn edge, outside the hard shoulder, and follows the edge where the width changes. The rails of a bridge and the walls of a tunnel stand on the same line, so it goes on in them; the bridge itself keeps the rails that the viewer draws.
 - **Openings:** the rule leaves an edge open where another road on the same level is within 1 m of it: at exits, entries, junctions and service roads. A piece under 12 m between two openings is left out, and so is one where a wall stands already.
-- **Between the two directions** there is one barrier in the middle when the drawn edges are less than 0.6 m apart, else one on each side. Where the drawn roads lie on each other by more than 0.8 m there is none.
+- **Between the two directions** there is one barrier in the middle when the drawn edges are less than 0.6 m apart, else one on each side. Where the soft verges of the two lie on each other, it stands on them, never on a carriageway. Where the drawn roads lie on each other by more than 0.8 m there is none.
 - **What is mapped beside other roads** stands where it is mapped: guardrails and concrete barriers up to 6 m from the edge of a drawn road, noise barriers up to 10 m. Where the road is drawn wider than it is, the barrier moves to the edge, by at most 4 m (`beside-roads.ts`, also for the fences of airports). It is open where a road goes through, and left out on a bridge, at a tunnel, in a building and where a wall of the survey stands.
 - **Wrong data:** a barrier that lies on a drawn road for more than half of its length is named in the log of the build, with the metres left out for each reason.
 - **Not here:** `barrier=wall` (the walls come from the survey) and all fences beside other roads: most of them are the edge of a private garden.
-- **Size:** @SIZE@
+- **Size:** a block of 16 km with 30 km of motorway carriageway on the ground gets 54 km of barriers: 13,000 triangles and 0.7 MB. One with 77 km of it gets 127 km: 45,000 triangles and 2.2 MB.
 
 ## OpenStreetMap additions
 
