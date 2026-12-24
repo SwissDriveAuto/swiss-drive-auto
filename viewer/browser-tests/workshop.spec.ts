@@ -69,6 +69,11 @@ test('a list of two objects: both stand in the map, also without the workshop; a
 
   // the game asked for this area before: it is loaded again
   await says(game, text('world.workshop.reload'));
+  // not while the draft of a race cannot be saved
+  await game.vt((vt) => void (vt.races.flushDraft = async () => false));
+  await button(game, 'world.workshop.reload.button').click();
+  await says(game, text('world.workshop.draftFailed'));
+  await game.vt((vt) => void delete vt.races.flushDraft);
   await Promise.all([game.page.waitForEvent('load'), button(game, 'world.workshop.reload.button').click()]);
   await game.ready();
   await expect.poll(workshop.shown, { timeout }).toEqual(['fountain', 'second-fountain']);
