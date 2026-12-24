@@ -1741,10 +1741,11 @@ export class WorldStreamer implements Scenery {
     if (this.closedAt(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
-    const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
+    const at = Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size));
+    const o = at * 4;
     let other = 0;
     for (let k = 0; k < 4; k++) other += g.a[o + k]! + g.b[o + k]!;
-    return { grass: 1 - other / 255, forest: g.a[o]! / 255, clear: Math.min(clearanceAt(g, u, v, 0) ?? 9, clearanceAt(g, u, v, 1) ?? 9), y };
+    return { grass: 1 - other / 255, forest: g.a[o]! / 255, clear: Math.min(clearanceAt(g, u, v, 0) ?? 9, clearanceAt(g, u, v, 1) ?? 9), y, ...(g.lawn && g.lawn[at]! > 127 ? { lawn: true } : {}) };
   }
 
   /** The ground item of tile `id` once decoded. */
@@ -2091,7 +2092,7 @@ export class WorldStreamer implements Scenery {
         if (it.kind === 'ground') {
           it.ground = decodeGround(await gunzip(buf));
           it.textures = groundTextures(it.ground, this.opts.renderer.capabilities.getMaxAnisotropy());
-          it.bytes = 2 * textureBytes(it.ground.size) + it.ground.trees.byteLength;
+          it.bytes = (it.ground.lawn ? 2.25 : 2) * textureBytes(it.ground.size) + it.ground.trees.byteLength;
           it.state = 'parsed';
           return;
         }
@@ -2376,8 +2377,8 @@ export class WorldStreamer implements Scenery {
   private setGame(it: Item, ground: Item | undefined): void {
     if (!it.object) return;
     if (ground && !it.game) {
-      const [a, b] = ground.textures as [Texture, Texture];
-      const mat = this.groundLook!.material(a, b, ground.ground!.size);
+      const [a, b, lawn] = ground.textures as [Texture, Texture, Texture?];
+      const mat = this.groundLook!.material(a, b, ground.ground!.size, lawn);
       this.opts.terrainCut?.patch(mat);
       this.tunnels?.patch(mat);
       it.game = mat;

@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { run } from '../../blocks/main.ts';
 import { writeGlb } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
+import { encodeGround } from './ground-format.ts';
 import { OBJECT_KINDS } from './objects-format.ts';
 import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, withPackage, writeRaceBuild } from './race-build.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
@@ -132,6 +133,18 @@ describe('race build', () => {
       const is = await ids();
       assert.deepEqual(Object.keys(is).filter((g) => is[g] !== was[g]), [group], file);
     }
+  });
+
+  it('is the same with and without the lawns of the parks, and another one when the ground changes', async () => {
+    const tile = { size: 2, a: new Uint8Array(16).fill(7), b: new Uint8Array(16), trees: new Uint16Array(0) };
+    const idOf = async (t: Parameters<typeof encodeGround>[0]): Promise<string | undefined> => {
+      await put('ground/1/0_0.bin', gzipSync(encodeGround(t)));
+      return (await ids()).ground;
+    };
+    const plain = await idOf(tile);
+    assert.equal(await idOf({ ...tile, lawn: Uint8Array.from([255, 0, 9, 1]) }), plain);
+    assert.notEqual(await idOf({ ...tile, a: new Uint8Array(16).fill(8), lawn: new Uint8Array(4).fill(1) }), plain);
+    await put('ground/1/0_0.bin', 'ground/1/0_0.bin');
   });
 
   it('is written into the manifest of a block built before it, by the command', async () => {

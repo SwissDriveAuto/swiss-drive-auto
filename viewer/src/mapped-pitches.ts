@@ -4,11 +4,14 @@
  * size, the direction and the surface of the data, and courts have the lines and the equipment of all their sports
  * (object-courts.ts). A place without a sport or with one that nobody draws, or without room for lines, is only its
  * surface, and a skatepark has a few ramps on it (object-skatepark.ts). A running track (object-track.ts) lies under the others.
+ * The parks and playgrounds (mapped-parks.ts) are in the same scene.
  */
 import { ShapeUtils, Vector2, type Material, type Vector3 } from 'three';
 import { groundOf, isSkatepark } from '../../tools/map/world/courts.ts';
-import { FOOTBALL_FIELD, PITCH_FENCE_KIND, PITCH_KIND, PITCH_SURFACES, TRACK_KIND, type MapObject, type PitchSurface } from '../../tools/map/world/objects-format.ts';
+import { FOOTBALL_FIELD, isPark, PITCH_FENCE_KIND, PITCH_KIND, PITCH_SURFACES, TRACK_KIND, type MapObject, type PitchSurface } from '../../tools/map/world/objects-format.ts';
 import { fenceParts } from './fence-panels.ts';
+import type { Quality } from './graphics.ts';
+import { PARK_DETAIL, placeOfPark } from './mapped-parks.ts';
 import type { GroundArea, ObjectParts } from './object-catalog.ts';
 import { courtParts } from './object-courts.ts';
 import type { Plot } from './object-plot.ts';
@@ -33,7 +36,8 @@ const FENCE_REACH = 250;
 /** What is larger and for another sport is a piece of land (a shooting range), not a floor, m. */
 const LARGEST = FOOTBALL_FIELD.length[1];
 
-export const isPitch = ({ kind }: MapObject): boolean => kind === PITCH_KIND || kind === PITCH_FENCE_KIND || kind === TRACK_KIND;
+/** What this scene draws: the sports places, the parks and the playgrounds. */
+export const isPitch = ({ kind }: MapObject): boolean => kind === PITCH_KIND || kind === PITCH_FENCE_KIND || kind === TRACK_KIND || isPark(kind);
 
 /** The floors for skateboards that have ramps on them. */
 const PAVED: ReadonlySet<PitchSurface> = new Set(['asphalt', 'concrete', 'tartan'] as const);
@@ -99,13 +103,15 @@ export class MappedPitches {
     this.scene.root.name = 'mapped-pitches';
   }
 
-  update(eye: Vector3, world: PitchWorld, placed?: ObjectScene): void {
+  /** `quality`: how far the small things of the parks are drawn. */
+  update(eye: Vector3, world: PitchWorld, placed?: ObjectScene, quality: Quality = 'medium'): void {
+    this.scene.detail = PARK_DETAIL[quality];
     const now = `${world.pitchesVersion} ${placed?.version}`;
     if (now !== this.drawn) {
       this.drawn = now;
       const places = world.pitches.flatMap((o) => {
         let place = this.places.get(o);
-        if (place === undefined) this.places.set(o, (place = placeOfPitch(o) ?? null));
+        if (place === undefined) this.places.set(o, (place = (isPark(o.kind) ? placeOfPark(o) : placeOfPitch(o)) ?? null));
         return place && !placed?.covers(place) ? [place] : [];
       });
       if (places.length || this.scene.count.objects) this.scene.setPlaces(places);

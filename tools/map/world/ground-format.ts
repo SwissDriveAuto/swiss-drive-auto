@@ -21,6 +21,10 @@
  * `CLEARANCE_STEP` from `CLEARANCE_MIN`. The viewer keeps generated trees
  * clear of them by their crown (roads) or trunk (paths). Readers before it
  * ignore the extra bytes.
+ *
+ * After that may come the lawn plane (header flag `GROUND_FLAG_LAWN`), one byte per pixel: the share of it that is
+ * the mown grass of a public park, always a part of the grass. Only a look: nothing else asks for it, and it is no part
+ * of the race build (race-build.ts). Only tiles with a park have it, with pixels of `LAWN_MAX_PIXEL` or less.
  */
 
 export const GROUND_MAGIC = 0x31475456; // "VTG1", little-endian
@@ -29,6 +33,10 @@ export const GROUND_HEADER_BYTES = 16;
 export const GROUND_SIZE = 256;
 /** Header flag (uint32 at byte 12): the clearance plane follows the trees. */
 export const GROUND_FLAG_CLEARANCE = 1;
+/** Header flag: the lawn plane follows, after the clearance plane if there is one. */
+export const GROUND_FLAG_LAWN = 2;
+/** The lawn of parks is stored for tiles whose pixels are at most this large, m: beyond, a park is a few pixels. */
+export const LAWN_MAX_PIXEL = 16;
 /** Clearance value 0 means this distance, m; 255 means CLEARANCE_MIN + 255 × CLEARANCE_STEP (23.875 m) or more. */
 export const CLEARANCE_MIN = -8;
 export const CLEARANCE_STEP = 0.125;
@@ -80,6 +88,8 @@ export interface GroundTile {
   trees: Uint16Array;
   /** Optional clearance plane, `size`² × 2 bytes: distance to roads and buildings, distance to narrow paths (see the file comment). */
   clearance?: Uint8Array;
+  /** Optional: the share of mown grass, `size`² bytes. */
+  lawn?: Uint8Array;
 }
 
 /** A clearance distance (m) as its byte. */
@@ -113,18 +123,21 @@ export function encodeGround(tile: GroundTile): Uint8Array {
   if (tile.a.length !== n || tile.b.length !== n) throw new Error('ground: plane size does not match');
   const c = tile.clearance;
   if (c && c.length !== tile.size * tile.size * 2) throw new Error('ground: clearance size does not match');
-  const out = new Uint8Array(GROUND_HEADER_BYTES + 2 * n + tile.trees.byteLength + (c?.length ?? 0));
+  const { lawn } = tile;
+  if (lawn && lawn.length !== tile.size * tile.size) throw new Error('ground: lawn size does not match');
+  const out = new Uint8Array(GROUND_HEADER_BYTES + 2 * n + tile.trees.byteLength + (c?.length ?? 0) + (lawn?.length ?? 0));
   const dv = new DataView(out.buffer);
   dv.setUint32(0, GROUND_MAGIC, true);
   dv.setUint16(4, tile.size, true);
   dv.setUint16(6, GROUND_CHANNELS.length, true);
   dv.setUint32(8, tile.trees.length / 2, true);
-  dv.setUint32(12, c ? GROUND_FLAG_CLEARANCE : 0, true);
+  dv.setUint32(12, (c ? GROUND_FLAG_CLEARANCE : 0) | (lawn ? GROUND_FLAG_LAWN : 0), true);
   out.set(tile.a, GROUND_HEADER_BYTES);
   out.set(tile.b, GROUND_HEADER_BYTES + n);
   const trees = new DataView(out.buffer, GROUND_HEADER_BYTES + 2 * n);
   for (let i = 0; i < tile.trees.length; i++) trees.setUint16(i * 2, tile.trees[i]!, true);
   if (c) out.set(c, GROUND_HEADER_BYTES + 2 * n + tile.trees.byteLength);
+  if (lawn) out.set(lawn, out.length - lawn.length);
   return out;
 }
 
@@ -138,16 +151,27 @@ export function decodeGround(bytes: Uint8Array): GroundTile {
   const flags = dv.getUint32(12, true);
   const n = size * size * 4;
   const cn = flags & GROUND_FLAG_CLEARANCE ? size * size * 2 : 0;
-  if (bytes.byteLength < GROUND_HEADER_BYTES + 2 * n + count * 4 + cn) throw new Error('ground: file is truncated');
+  const ln = flags & GROUND_FLAG_LAWN ? size * size : 0;
+  if (bytes.byteLength < GROUND_HEADER_BYTES + 2 * n + count * 4 + cn + ln) throw new Error('ground: file is truncated');
   const o = bytes.byteOffset + GROUND_HEADER_BYTES;
   const a = bytes.slice(GROUND_HEADER_BYTES, GROUND_HEADER_BYTES + n);
   const b = bytes.slice(GROUND_HEADER_BYTES + n, GROUND_HEADER_BYTES + 2 * n);
   const trees = new Uint16Array(count * 2);
   const tv = new DataView(bytes.buffer, o + 2 * n, count * 4);
   for (let i = 0; i < trees.length; i++) trees[i] = tv.getUint16(i * 2, true);
-  if (!cn) return { size, a, b, trees };
   const c0 = GROUND_HEADER_BYTES + 2 * n + count * 4;
-  return { size, a, b, trees, clearance: bytes.slice(c0, c0 + cn) };
+  return { size, a, b, trees, ...(cn ? { clearance: bytes.slice(c0, c0 + cn) } : {}), ...(ln ? { lawn: bytes.slice(c0 + cn, c0 + cn + ln) } : {}) };
+}
+
+/** The bytes of a ground file without its lawn: those that the same tile has where nobody knows the park. */
+export function withoutLawn(bytes: Uint8Array): Uint8Array {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < GROUND_HEADER_BYTES || dv.getUint32(0, true) !== GROUND_MAGIC) return bytes;
+  const flags = dv.getUint32(12, true);
+  if (!(flags & GROUND_FLAG_LAWN)) return bytes;
+  const out = bytes.slice(0, bytes.byteLength - dv.getUint16(4, true) ** 2);
+  new DataView(out.buffer).setUint32(12, flags & ~GROUND_FLAG_LAWN, true);
+  return out;
 }
 
 /** The share (0–1) of a channel at pixel (px, py) of a decoded tile. */

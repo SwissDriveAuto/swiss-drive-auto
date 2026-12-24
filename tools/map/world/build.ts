@@ -9,7 +9,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { boundingRect, pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { createHash } from 'node:crypto';
+import { boundingRect, pad, polygonIntersectsRect, rectsOverlap, type Rect } from '../../lib/geometry.ts';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { readEnvelope } from '../citygml.ts';
@@ -37,7 +38,7 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 import { OPEN_DATA_COLLECTION, withOsmCredit, withSurveyCredits } from '../../lib/source-terms.ts';
 import { readMeta } from '../../lib/geopackage-write.ts';
-import { ADDITIONS_MARGIN, ADDITIONS_VERSION, readAirports, readMatching } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, ADDITIONS_VERSION, PLAYGROUND_POINTS, readAirports, readMatching, readParks } from '../../osm-additions/format.ts';
 import { LANES_VERSION } from '../road-lanes.ts';
 import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
@@ -48,6 +49,8 @@ import { carParksLine, type CarParkCounts } from './car-parks.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
 import { buildingParts, BUILDINGS_REACH } from './airport-buildings.ts';
 import { airportsLine, type AirportCounts } from './airports.ts';
+import { parksLine, type ParkCounts } from './park-objects.ts';
+import { LAWN_MAX_PIXEL } from './ground-format.ts';
 import { pitchesLine, type PitchCounts } from './pitches.ts';
 import { tracksLine, type TrackCounts } from './tracks.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
@@ -71,8 +74,12 @@ const COVER_VERSION = 5;
 const AREAS_VERSION = 1;
 /** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
 const TARMAC_VERSION = 1;
+/** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. */
+const LAWN_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
 const AIRPORT_BUILDINGS_VERSION = 1;
+/** What the objects of parks and playgrounds are made of (tools/osm-additions/cut.ts). */
+const PARK_TABLES = ['park_path', 'flower_bed', 'playground', PLAYGROUND_POINTS, 'play_item'] as const;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -660,6 +667,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // ---- ground (land cover) per terrain tile: from swissTLM3D and the buildings' plan rectangles (the far boxes' cache)
   // (a root tile reaches over the edge of the package)
   const tarmac = layers.has('ground') && tlm ? Object.values(pavedGround(featuresInRect(await extractFirstEntry(tlm.file, log), TLM_PAVED, ['objektart'], pad(plan.extent, 16_000), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })))).flat().map((p) => boundingRect([p])) : [];
+  const parks = layers.has('ground') ? [...new Map(additions.flatMap((a) => readParks(a.file, plan.extent)).map((p) => [p.source, p])).values()].map((p) => ({ ...p, box: boundingRect(p.polygons), id: createHash('sha256').update(JSON.stringify(p.polygons)).digest('hex') })) : [];
   if (layers.has('ground') && tlm)
     for (const t of plan.terrain.values()) {
       if (opts.levels && !opts.levels.includes(t.t.level)) continue;
@@ -671,14 +679,15 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       const pavements = (!files.open || !!files.open.mixed) && t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE;
       // squares and parking of OpenStreetMap, as the pavements not on the widest tiles
       const areas = t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE ? additions.filter((a) => rectsOverlap(a.rect, t.rect)) : [];
+      const lawns = (t.rect.maxE - t.rect.minE) / shape.ground <= LAWN_MAX_PIXEL ? parks.filter((p) => rectsOverlap(p.box, t.rect) && polygonIntersectsRect(p.polygons, t.rect)) : [];
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}) }),
+        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}), ...(lawns.length ? { parks: lawns.flatMap((p) => p.polygons) } : {}) }),
         ...(areas.length ? { notes: { dates: [...new Set(areas.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }
@@ -691,7 +700,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.pitch_fence}+${a.tables.track}+${a.tables.airport}+${a.tables.car_park}+${a.tables.car_park_lane}+${a.tables.barrier}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}:walls=${opts.survey.cut.tables.wall_area},${opts.survey.cut.tables.wall_line}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.pitch_fence}+${a.tables.track}+${a.tables.airport}+${PARK_TABLES.map((t) => a.tables[t]).join('+')}+${a.tables.car_park}+${a.tables.car_park_lane}+${a.tables.barrier}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}:walls=${opts.survey.cut.tables.wall_area},${opts.survey.cut.tables.wall_line}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
@@ -912,6 +921,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (tracks) log(tracks);
   const flown = layers.has('objects') ? airportsLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.airports as AirportCounts | undefined) ?? [])) : undefined;
   if (flown) log(flown);
+  const green = layers.has('objects') ? parksLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.parks as ParkCounts | undefined) ?? [])) : undefined;
+  if (green) log(green);
   if (layers.has('walls')) {
     const tiles = plan.cells.flatMap((c) => state.jobs[`walls:${c.id}`]?.result ?? []);
     const total = (k: string, of = (r: JobResult) => r) => tiles.reduce((s, r) => s + ((of(r)?.[k] as number | undefined) ?? 0), 0);

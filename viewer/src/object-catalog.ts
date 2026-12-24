@@ -25,6 +25,7 @@ import type { OptionValue, PlacedLine, PlacedObject, Size } from './object-doc.t
 import { OUTDOOR } from './object-outdoor.ts';
 import type { Row } from './object-line.ts';
 import type { SizeLimits } from './object-plot.ts';
+import { PLAYGROUND } from './object-playground-types.ts';
 import { SPORTS } from './object-sports-types.ts';
 import { coloured } from './street-furniture.ts';
 import { foldName } from '../../tools/map/world/nav-format.ts';
@@ -174,7 +175,7 @@ export interface ObjectCategory {
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, OUTDOOR];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, OUTDOOR];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 

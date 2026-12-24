@@ -39,11 +39,31 @@ export const PITCH_KIND = 'pitch';
 export const PITCH_FENCE_KIND = 'pitch-fence';
 /** A running track (tracks.ts): only a picture. */
 export const TRACK_KIND = 'running-track';
+/**
+ * What the parks and playgrounds have (park-objects.ts), after the running tracks: only a picture. `park-ground`: the soft
+ * ground of the playgrounds and the paths of the parks in a square of the map, each piece once. `flower-bed`: a mapped one.
+ * `play-item`: a piece of playground equipment.
+ */
+export const PARK_KINDS = ['park-ground', 'flower-bed', 'play-item'] as const;
+export type ParkKind = (typeof PARK_KINDS)[number];
+export const isPark = (kind: string): kind is ParkKind => (PARK_KINDS as readonly string[]).includes(kind);
+/** The playground equipment that is drawn. The ids are those of the object catalogue. */
+export const PLAY_ITEMS = ['swing', 'basket-swing', 'slide', 'play-tower', 'climbing-pyramid', 'sandpit', 'seesaw', 'spring-rider', 'roundabout', 'playhouse', 'balance-beam', 'trampoline'] as const;
+export type PlayItem = (typeof PLAY_ITEMS)[number];
+/** The usual size of each, m: across it and along it (the way that it swings, slides or is walked on). */
+export const PLAY_SIZES: Readonly<Record<PlayItem, readonly [width: number, length: number]>> = {
+  swing: [3.4, 1.8], 'basket-swing': [2.8, 1.8], slide: [0.7, 3.8], 'play-tower': [1.9, 2.6], 'climbing-pyramid': [4, 4], sandpit: [3, 3], seesaw: [0.6, 3.2], 'spring-rider': [0.5, 0.9], roundabout: [1.8, 1.8], playhouse: [1.6, 1.6], 'balance-beam': [0.3, 3], trampoline: [1.6, 1.6],
+};
+/** How wide a swing with so many seats is, m. */
+export const swingWidth = (seats: number): number => 1 + 1.2 * seats;
+/** What the ground of a playground or a path is made of. `chips`: bark and chips of wood; `rubber`: any soft plastic floor; `slabs`: stones and slabs. */
+export const PARK_SURFACES = ['chips', 'rubber', 'sand', 'gravel', 'asphalt', 'slabs'] as const;
+export type ParkSurface = (typeof PARK_SURFACES)[number];
 /** What an airport has (airports.ts), after the others: only a picture, but for the `paving`, where a car drives as on a road, and the `airport-fence`, which stops it. */
 export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'paving', 'holding-line', 'aircraft', 'boarding-bridge', 'airport-lights', 'windsock', 'airport-fence'] as const;
 export type AirportKind = (typeof AIRPORT_KINDS)[number];
 export const isAirport = (kind: string): kind is AirportKind => (AIRPORT_KINDS as readonly string[]).includes(kind);
-export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND | typeof PITCH_FENCE_KIND | typeof TRACK_KIND | AirportKind;
+export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND | typeof PITCH_FENCE_KIND | typeof TRACK_KIND | ParkKind | AirportKind;
 
 /** The lights of an airport. */
 export const LIGHT_COLOURS = ['white', 'green', 'red', 'blue', 'yellow'] as const;
@@ -82,6 +102,7 @@ export interface MapObject {
    * street is near. A traffic light: where its lights point, against the traffic it is for. A bus stop: to its street.
    * A bench: where the people on it look, to the nearest road or path. A fountain has none. A parking space: where the
    * nose of its car points. A piece of a street with mapped parking, a speed table and the like: along it, 0 to π.
+   * Playground equipment: along its length, a slide the way down.
    * A pitch and a running track: along its longer side, 0 to π. A runway: from its first end to the second. A holding line: towards the
    * runway. An aircraft: where its nose points. A boarding bridge, whose place is at the door of the aircraft: from there to the terminal. Lights of an airport: where their beam goes; absent when they shine all round.
    */
@@ -128,6 +149,13 @@ export interface MapObject {
   raised?: true;
   /** An aircraft, or the one at a boarding bridge. */
   size?: AircraftSize;
+  /** Flat ground in convex pieces, each `[x, z, x, z, …]`, m from its place along the axes of the world: a flower bed. */
+  pieces?: number[][];
+  /** The ground of parks: the pieces of each surface. None lies on another. `guessed`: nobody has mapped that surface. */
+  grounds?: { surface: ParkSurface; pieces: number[][]; guessed?: true }[];
+  /** A piece of playground equipment: what it is, and the seats of a swing. Its `length` and `width` are there when its size is mapped. One without `osm` was made up by the build. */
+  item?: PlayItem;
+  seats?: number;
   /** The parts of a mapped object that the data do not have and the build made up. `place`: a parking space that a rule laid into its car park (`osm`, when that is mapped there); it must never go to OpenStreetMap. */
   guessed?: ('length' | 'width' | 'height' | 'surface' | 'place')[];
 }

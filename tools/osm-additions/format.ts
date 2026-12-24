@@ -8,7 +8,7 @@ import { formatId } from '../lib/format-id.ts';
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import type { LightColour, PointKind } from '../map/world/objects-format.ts';
+import type { LightColour, PlayItem, PointKind } from '../map/world/objects-format.ts';
 import type { BarrierKind } from '../map/world/walls-format.ts';
 import { readPaved, type PavedReach } from '../survey/format.ts';
 
@@ -306,6 +306,101 @@ export function readAirports(file: string, rect: Rect): MappedAirport[] {
       ...(r.height === null ? {} : { height: r.height }),
     })),
   );
+}
+
+/** The columns of the table `park`, besides `id` and `geom` (a multipolygon). */
+export const PARK_COLUMNS = ['source TEXT NOT NULL'] as const;
+
+/** The ground of a public park. swissTLM3D and OpenStreetMap can both have the same one: they are painted over each other. */
+export interface MappedPark {
+  /** The OpenStreetMap id, or the `uuid` of swissTLM3D. */
+  source: string;
+  polygons: Polygon[];
+}
+
+/** The parks of an additions file whose box meets a rectangle. */
+export function readParks(file: string, rect: Rect): MappedPark[] {
+  return (featuresInRect(file, 'park', ['source'], rect) as { source: string; geom: Uint8Array }[]).map(({ source, geom }) => ({ source, polygons: parseGpkg(geom).polygons }));
+}
+
+/** The columns of the table `park_path`, besides `id` and `geom` (a line). */
+export const PARK_PATH_COLUMNS = ['osm TEXT NOT NULL', 'surface TEXT', 'width REAL NOT NULL'] as const;
+
+/** A piece of a path in a park that swissTLM3D does not have. */
+export interface MappedParkPath {
+  osm: string;
+  /** As tagged; null where OpenStreetMap does not say it. */
+  surface: string | null;
+  /** As tagged, else as usual for its class, m. */
+  width: number;
+  line: P[];
+}
+
+/** The paths in parks of an additions file whose box meets a rectangle. */
+export function readParkPaths(file: string, rect: Rect): MappedParkPath[] {
+  return (featuresInRect(file, 'park_path', ['osm', 'surface', 'width'], rect) as { osm: string; surface: string | null; width: number; geom: Uint8Array }[]).flatMap(({ geom, ...r }) => parseGpkg(geom).lines.map((l) => ({ ...r, line: pointsOf(l) })));
+}
+
+/** The columns of the table `flower_bed`, besides `id` and `geom` (a multipolygon). */
+export const FLOWER_BED_COLUMNS = ['osm TEXT NOT NULL'] as const;
+
+export interface MappedFlowerBed {
+  osm: string;
+  polygons: Polygon[];
+}
+
+/** The flower beds of an additions file whose box meets a rectangle. */
+export function readFlowerBeds(file: string, rect: Rect): MappedFlowerBed[] {
+  return (featuresInRect(file, 'flower_bed', ['osm'], rect) as { osm: string; geom: Uint8Array }[]).map(({ osm, geom }) => ({ osm, polygons: parseGpkg(geom).polygons }));
+}
+
+/** The columns of the table `playground`, besides `id` and `geom` (a multipolygon, or a point). */
+export const PLAYGROUND_COLUMNS = ['osm TEXT NOT NULL', 'surface TEXT', 'items INTEGER NOT NULL'] as const;
+/** Those that are mapped as a point have a table of their own: a table has one sort of geometry. */
+export const PLAYGROUND_POINTS = 'playground_point';
+
+export interface MappedPlayground {
+  osm: string;
+  /** As tagged; null where OpenStreetMap does not say it. */
+  surface: string | null;
+  /** How many of its items are mapped, of any kind, also of those that nobody draws. */
+  items: number;
+  /** Its ground; empty for one that is mapped as a point. */
+  polygons: Polygon[];
+  /** Of a point. */
+  at?: P;
+}
+
+/** The playgrounds of an additions file whose box meets a rectangle. */
+export function readPlaygrounds(file: string, rect: Rect): MappedPlayground[] {
+  const read = (table: string): (Omit<MappedPlayground, 'polygons' | 'at'> & { geom: Uint8Array })[] => featuresInRect(file, table, ['osm', 'surface', 'items'], rect) as ReturnType<typeof read>;
+  return [...read('playground').map(({ geom, ...r }) => ({ ...r, polygons: parseGpkg(geom).polygons })), ...read(PLAYGROUND_POINTS).map(({ geom, ...r }): MappedPlayground => ({ ...r, polygons: [], at: parseGpkg(geom).points[0]! as unknown as P }))];
+}
+
+/** The columns of the table `play_item`, besides `id` and `geom` (a point, its middle). */
+export const PLAY_ITEM_COLUMNS = ['osm TEXT NOT NULL', 'item TEXT NOT NULL', 'direction REAL', 'length REAL', 'width REAL', 'seats INTEGER'] as const;
+
+/** A piece of playground equipment. */
+export interface MappedPlayItem {
+  osm: string;
+  item: PlayItem;
+  e: number;
+  n: number;
+  /** Compass direction along its length, degrees; a slide: the way down. Null where neither a tag nor its shape says it. */
+  direction: number | null;
+  /** As its shape says, m. */
+  length: number | null;
+  width: number | null;
+  /** The seats of a swing. */
+  seats: number | null;
+}
+
+/** The playground equipment of an additions file in a rectangle. */
+export function readPlayItems(file: string, rect: Rect): MappedPlayItem[] {
+  return (featuresInRect(file, 'play_item', ['osm', 'item', 'direction', 'length', 'width', 'seats'], rect) as (Omit<MappedPlayItem, 'e' | 'n'> & { geom: Uint8Array })[]).map(({ geom, ...r }) => {
+    const [e, n] = parseGpkg(geom).points[0]!;
+    return { ...r, e: e!, n: n! };
+  });
 }
 
 /** The columns of the table `barrier`, besides `id` and `geom` (a line). */

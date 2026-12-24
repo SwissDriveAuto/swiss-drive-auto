@@ -187,6 +187,19 @@ export class ClassRaster {
     }
   }
 
+  /** Per pixel of `size / factor`, the share of its samples that are grass in one of these polygons; undefined for none. */
+  lawn(polygons: readonly Polygon[], factor: number): Uint8Array | undefined {
+    const mown = new ClassRaster(this.rect, this.size);
+    for (const p of polygons) mown.fillPolygon(flatRings(p), 'asphalt');
+    const out = this.size / factor;
+    const lawn = new Uint8Array(out * out);
+    const grass = CLASS_INDEX.get('grass')!;
+    const count = new Uint16Array(out * out);
+    for (let k = 0; k < this.data.length; k++) if (mown.data[k] && this.data[k] === grass) count[Math.floor(Math.floor(k / this.size) / factor) * out + Math.floor((k % this.size) / factor)]!++;
+    for (let i = 0; i < lawn.length; i++) lawn[i] = Math.round((count[i]! / factor ** 2) * 255);
+    return lawn.some(Boolean) ? lawn : undefined;
+  }
+
   /** The image: per pixel of `size / factor`, the share of each channel among its samples, as planes A and B. */
   shares(factor: number): { a: Uint8Array; b: Uint8Array } {
     const out = this.size / factor;
@@ -319,6 +332,8 @@ export interface GroundSources {
   survey?: SurveyCover;
   /** The areas of OpenStreetMap: they count where the survey does not decide, before the rule for pavements. */
   areas?: readonly MappedArea[];
+  /** The ground of the public parks: its grass is a lawn. */
+  parks?: readonly Polygon[];
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -693,6 +708,11 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   stats.trees = trees.length / 2;
   const { a, b } = raster.shares(SUPERSAMPLE);
   const tile: GroundTile = { size, a, b, trees: Uint16Array.from(trees) };
+  const lawn = src.parks?.length ? raster.lawn(src.parks, SUPERSAMPLE) : undefined;
+  if (lawn) {
+    tile.lawn = lawn;
+    stats.osm = (stats.osm ?? 0) + 1;
+  }
   if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings, clearAreas);
   return { tile, stats };
 }
