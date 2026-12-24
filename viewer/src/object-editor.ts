@@ -91,6 +91,8 @@ export class ObjectEditor implements MapOverlay {
   private heading = 0;
   /** What the panel was built for (`render`), and what writes the values of now into it. */
   private built = '';
+  /** The thing that the panel shows. */
+  private top: string | undefined;
   private fresh: (() => unknown)[] = [];
 
   constructor(host: ObjectEditorHost) {
@@ -491,6 +493,9 @@ export class ObjectEditor implements MapOverlay {
     }
     const focused = this.panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
     this.panel.replaceChildren(...parts);
+    // another thing begins at its title, also when the list before was scrolled
+    if (item?.id !== this.top) this.panel.scrollTop = 0;
+    this.top = item?.id;
     this.fresh.forEach((write) => write());
     // (the search field moved with the panel)
     if (focused && this.panel.contains(focused)) focused.focus();
