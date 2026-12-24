@@ -10,7 +10,7 @@ You need this project on your computer ([README](../README.md#run-it-locally), s
 2. **Copy the example:** the folder [`examples/objects/wooden-fountain/`](../examples/objects/wooden-fountain/). Give the copy the name of your object.
 3. **Make the model** and write `object.json`.
 4. **Check it:** `npm run object -- check <your folder>`. Correct what it says, and check again.
-5. **Look at it:** `npm run object -- show <your folder>`. It stands beside a car and a person. Is the size right? The yellow arrow must point away from the front of your object. After a change, reload the page.
+5. **Look at it:** `npm run object -- show <your folder>`. It stands beside a car and a person. Is the size right? The yellow arrow must point away from the front of your object. After a change, reload the page. To see it in the map, drop the `model.glb` or the zip on the game: you can move and turn it, it stays in your browser, and nobody else sees it.
 
 ## The files
 

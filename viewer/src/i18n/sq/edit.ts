@@ -279,7 +279,7 @@ export const edit: Messages<typeof en> = {
   'edit.own.noMap': 'Kjo hartë nuk mund të shfaqë objektet e tua.',
   'edit.own.full': 'Maksimumi është {count} objekte. Hiq një më parë.',
   'edit.own.storeFailed': '{name} nuk u ruajt dot në këtë shfletues, ndaj zhduket pas ringarkimit: {error}',
-  'edit.own.racing': 'Objektet e tua janë të fshehura gjatë një gare: ndërpriteni më parë ({keys})',
+  'edit.own.racing': 'Objektet e tua janë të fshehura gjatë një gare: ndërprite më parë garën ({keys})',
   'edit.own.close': 'Përfundo vendosjen e objektit',
   'edit.own.hereTip': 'Vendose objektin në tokë para teje ({key})',
   'edit.own.mouse': 'Miu: tërhiqe objektin për ta lëvizur. Rrotullo rrotën për ta rrotulluar.',

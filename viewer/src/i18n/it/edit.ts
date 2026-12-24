@@ -279,7 +279,7 @@ export const edit: Messages<typeof en> = {
   'edit.own.noMap': 'Questa mappa non può mostrare oggetti tuoi.',
   'edit.own.full': 'Il massimo è {count} oggetti. Prima rimuovine uno.',
   'edit.own.storeFailed': 'Non è stato possibile salvare {name} in questo browser, quindi sparirà quando ricarichi la pagina: {error}',
-  'edit.own.racing': 'I tuoi oggetti sono nascosti durante una gara: prima annullala ({keys})',
+  'edit.own.racing': 'I tuoi oggetti sono nascosti durante una gara: prima interrompila ({keys})',
   'edit.own.close': 'Smetti di posizionare l’oggetto',
   'edit.own.hereTip': 'Appoggia l’oggetto a terra davanti a te ({key})',
   'edit.own.mouse': 'Mouse: trascina l’oggetto per spostarlo. Gira la rotellina per ruotarlo.',

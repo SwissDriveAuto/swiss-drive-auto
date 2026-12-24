@@ -279,7 +279,7 @@ export const edit: Messages<typeof en> = {
   'edit.own.noMap': 'Bu harita kendi nesnelerini gösteremez.',
   'edit.own.full': 'En fazla {count} nesne olabilir. Önce birini kaldır.',
   'edit.own.storeFailed': '{name} bu tarayıcıya kaydedilemedi, bu yüzden yeniden yükleyince kaybolur: {error}',
-  'edit.own.racing': 'Kendi nesnelerin yarış sırasında gizlenir: önce yarışı bırak ({keys})',
+  'edit.own.racing': 'Kendi nesnelerin yarış sırasında gizlenir: önce yarışı iptal et ({keys})',
   'edit.own.close': 'Nesneyi yerleştirmeyi bitir',
   'edit.own.hereTip': 'Nesneyi önünde zemine koy ({key})',
   'edit.own.mouse': 'Fare: nesneyi taşımak için sürükle. Döndürmek için tekerleği çevir.',

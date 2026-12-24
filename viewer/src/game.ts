@@ -3547,6 +3547,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       get housePlacer() {
         return housePlacer;
       },
+      /** Placing an object of a plugin's own (tests). */
+      get objectPlacer() {
+        return objectPlacer;
+      },
       get buildingStyle() {
         return scenery?.buildingStyle;
       },

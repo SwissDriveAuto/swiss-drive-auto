@@ -133,7 +133,7 @@ function source(o: { json?: object; glb?: () => Promise<Response>; list?: unknow
   };
 }
 
-function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; extraObjects?: ExtraObjects; egid?: Record<string, number>; more?: object; ground?: number } = {}) {
+function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; extraObjects?: ExtraObjects; ownObjects?: boolean; egid?: Record<string, number>; more?: object; ground?: number } = {}) {
   const tiles = o.tiles ?? [[TOWER, HALL, NEIGHBOUR]];
   const warn = t.mock.method(console, 'warn', () => undefined);
   const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
@@ -157,6 +157,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
     quality: () => 'low',
     ...(o.landmarks ? { landmarks: o.landmarks } : {}),
     ...(o.extraObjects ? { extraObjects: o.extraObjects } : {}),
+    ownObjects: !!o.ownObjects,
   });
   if (o.egid) w.hideEgids(Object.values(o.egid));
   const at = new Vector3(500, 10, 500);
@@ -658,4 +659,29 @@ test('the object of the example host is good, and its hash is that of its file',
   const { sha256 } = JSON.parse(readFileSync(new URL('custom-host/fountain-hash.json', examples), 'utf8')) as { sha256: string };
   assert.equal(hash(readFileSync(new URL('objects/wooden-fountain/model.glb', examples))), sha256);
   assert.equal(typeof checkExtraObject({ ...object, place: placed(0, 0), model: 'model.glb', sha256 }), 'object');
+});
+
+// ---------------------------------------------------------------- objects of the player's own
+
+test('own objects: always previews, moved without loading again, gone when they are taken away', async (t) => {
+  const asked = web(t);
+  const { w, frames, until, push } = world(t, { ownObjects: true, ground: 20 });
+  const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id);
+  const own = (more: Partial<ExtraObject> = {}) => extra({ id: 'own-1', state: 'normal', ...more });
+  w.landmarks!.setOwn([own()]);
+  await until(() => all().length === 1);
+  assert.deepEqual([names(w), !!push(598.7, 600, 21), w.landmarks!.extrasShown(500, 500, true)[0]!.state], [[], false, 'preview'], 'not in the list of the host');
+  const root = w.landmarks!.ownRoot('own-1')!;
+  assert.ok(w.landmarks!.moveOwn('own-1', { ...placed(640, 620), heading: 90 }));
+  assert.deepEqual([root.position.x, root.position.z], [640, 620]);
+  w.landmarks!.setOwn([own({ place: placed(650, 620) }), own({ id: 'own-2', place: placed(700, 600) })]);
+  await until(() => all().length === 2);
+  assert.deepEqual([w.landmarks!.ownRoot('own-1') === root, root.position.x, asked.length], [true, 650, 2], 'the first model was kept');
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual(all(), []);
+  w.landmarks!.previews = true;
+  w.landmarks!.setOwn([own({ id: 'own-2', place: placed(700, 600) })]);
+  await frames(1);
+  assert.deepEqual([all(), w.landmarks!.ownRoot('own-1'), w.landmarks!.moveOwn('own-1', placed(1, 1))], [['own-2'], undefined, false]);
 });

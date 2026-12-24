@@ -132,6 +132,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M25 | Run `npm run example:dev` with a map, as in U7. Add `MAP_START=<block>` for a block with open grass in its middle, because the start is there. Look at the two fountains in front of the start, from near and from 100 m. | They look alike, stand well on the ground and fit the place. |
 | M26 | Read the text "Preview" at the top left. Walk into both fountains. | You understand that one fountain is not final. It lets you through, the other one stops you where you see it. |
 | M27 | Open the settings, "Credits". Go to the end of the list. | You understand who made the fountains and what the licence is. |
+| M28 | Drag `examples/objects/wooden-fountain/model.glb` from a folder of your computer onto the ground in the game. Move it with the mouse, turn it with the wheel, and press Enter. | It lands where you let it go. Moving and turning feel easy, and you always know what to do next. |
+| M29 | Open the settings, "Try an object". Read the page and the row of the fountain. Then drop a photo, and a 3D model from the internet, on the game. | You understand what the page is for. When a file is refused, you understand why and what to change. |
+| M30 | Drop a large model, for example `viewer/public/models/landmarks/<name>/model.glb`, on the ground right in front of you. Walk around it, by day and at night. | You do not stand inside it. It fits the place, its light and its shadow look right. |
 
 ## R: Races
 
