@@ -223,6 +223,26 @@ describe('PluginHost', () => {
     assert.equal(held, 0);
   });
 
+  it('takes the objects of a plugin away when it fails or the game is disposed, and keeps those of others', async () => {
+    const { log } = logs();
+    const host = new PluginHost<string>(log);
+    const shown = new Map<object, number>();
+    const objects = { available: true, ground: () => undefined, move: async () => true, show: (list: readonly unknown[], owner: object) => void shown.set(owner, list.length) };
+    const one = [{}] as never;
+    let late: (() => void) | undefined;
+    await host.setup(
+      [
+        { name: 'broken', setup(ctx) { ctx.objects!.show(one); late = () => ctx.objects!.show(one); throw new Error('boom'); } },
+        { name: 'good', setup: (ctx) => void ctx.objects!.show(one) },
+      ],
+      { ...base(), objects },
+    );
+    late!();
+    assert.deepEqual([...shown.values()], [0, 1]);
+    host.dispose();
+    assert.deepEqual([...shown.values()], [0, 0]);
+  });
+
   it('a plugin left out or disposed cannot register later (a late callback)', async () => {
     const { out, log } = logs();
     const host = new PluginHost<string>(log);

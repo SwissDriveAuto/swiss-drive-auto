@@ -585,6 +585,8 @@ export interface WorldOptions {
   landmarks?: readonly LandmarkSource[];
   /** Models of the host that are not in the map (extra-objects.ts), also only for a map in Swiss coordinates. */
   extraObjects?: ExtraObjects;
+  /** Objects of the player's own can come later (`landmarks.setOwn`). */
+  ownObjects?: boolean;
 }
 
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
@@ -838,7 +840,7 @@ export class WorldStreamer implements Scenery {
     opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
-    if ((opts.landmarks?.length || opts.extraObjects) && !projectionOf(m)) {
+    if ((opts.landmarks?.length || opts.extraObjects || opts.ownObjects) && !projectionOf(m)) {
       this.landmarks = new LandmarkLayer({
         sources: opts.landmarks ?? [],
         ...(opts.extraObjects ? { extras: opts.extraObjects } : {}),
