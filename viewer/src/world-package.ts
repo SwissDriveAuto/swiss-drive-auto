@@ -99,7 +99,8 @@ import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
-import { WallBarriers, wallExtras } from './walls.ts';
+import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
+import { createBarrierMaterial, type BarrierMaterial } from './barrier-material.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
 import { highest } from './teleport.ts';
@@ -623,6 +624,7 @@ export class WorldStreamer implements Scenery {
   /** The walls beside the roads: where they stop somebody, and their material (made with the first tile). */
   private readonly barriers = new WallBarriers();
   private wallMaterial: WallMaterial | undefined;
+  private barrierMaterial: BarrierMaterial | undefined;
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
@@ -1318,7 +1320,8 @@ export class WorldStreamer implements Scenery {
     }
     this.barriers.setRule('wall', rules.walls);
     this.fences.solid = rules.walls.solid;
-    this.barriers.setRule('island', rules.islandWalls);
+    this.barriers.setRule('barrier', rules.barriers);
+    for (const kind of ['island', 'island-barrier'] as const) this.barriers.setRule(kind, rules.islandWalls);
     for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
   }
 
@@ -1327,7 +1330,11 @@ export class WorldStreamer implements Scenery {
   }
 
   private makeWallMaterial(): WallMaterial {
-    const made = createWallMaterial(this.opts.renderer.capabilities.getMaxAnisotropy());
+    return this.inWorld(createWallMaterial(this.opts.renderer.capabilities.getMaxAnisotropy()));
+  }
+
+  /** The snow and the light of the world on a material of the walls. */
+  private inWorld<T extends { material: Material }>(made: T): T {
     // (before the light of the world, as for the roofs)
     snowOn(made.material);
     this.opts.graphics.fadeAtEdge(made.material);
@@ -2248,14 +2255,17 @@ export class WorldStreamer implements Scenery {
       this.opts.graphics.adoptTerrain(obj);
     }
     if (it.kind === 'walls') {
-      const mats = (this.wallMaterial ??= this.makeWallMaterial());
       const known: { extras: WallExtras; mesh: Mesh }[] = [];
       obj.traverse((o) => {
         const m = o as Mesh;
         if (!m.isMesh) return;
         (m.material as Material).dispose();
-        m.material = mats.material;
         const extras = wallExtras(m);
+        if (extras && isBarrier(extras.walls)) {
+          const mats = (this.barrierMaterial ??= this.inWorld(createBarrierMaterial()));
+          m.material = mats.material;
+          m.customDepthMaterial = mats.depth;
+        } else m.material = (this.wallMaterial ??= this.makeWallMaterial()).material;
         // (a kind of a later version is neither drawn nor solid)
         if (extras) known.push({ extras, mesh: m });
         else m.visible = false;
@@ -2585,7 +2595,7 @@ export class WorldStreamer implements Scenery {
       }
       if (it.game) this.setGame(it, undefined);
       it.shown?.dispose();
-      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : it.kind === 'walls' && this.wallMaterial ? [this.wallMaterial.material] : []);
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : it.kind === 'walls' ? [this.wallMaterial, this.barrierMaterial].flatMap((m) => (m ? [m.material] : [])) : []);
       for (const m of it.materials ?? []) m.dispose();
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;
@@ -2616,6 +2626,7 @@ export class WorldStreamer implements Scenery {
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();
     this.wallMaterial?.dispose();
+    this.barrierMaterial?.dispose();
     this.facadeMats.dispose();
     this.wallMat.dispose();
     this.roofMat.dispose();

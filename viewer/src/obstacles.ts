@@ -55,7 +55,9 @@ const SPECS = {
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
   /** The walls beside the roads keep the vehicle on the road too (walls.ts), and so does the fence of an airport (airport-fences.ts). The default for races: with `arcade: GONE` an arcade race has none. */
   walls: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
-  /** Those on a traffic island or in a roundabout: a part of the island, which is gone in an arcade race and where the vehicle drives straight over it. */
+  /** The guardrails, concrete and noise barriers, and the fences of a motorway (tools/map/road-barriers.ts), as the walls. */
+  barriers: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
+  /** Walls and barriers on a traffic island or in a roundabout: a part of the island, which is gone in an arcade race and where the vehicle drives straight over it. */
   islandWalls: { free: (o) => (o.roadHumps ? { share: 1, solid: o.guardrails } : GONE) },
 } satisfies Record<string, ObstacleKindSpec>;
 
