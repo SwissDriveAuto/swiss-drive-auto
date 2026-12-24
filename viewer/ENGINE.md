@@ -26,6 +26,7 @@ A server that stores user data for players (races, drafts, results, ghosts) impo
 Only what `src/engine.ts` and `src/user-data.ts` export is the API; other modules may change at any time. The page also needs:
 
 - the engine's sounds at `./sounds/` relative to the page (`viewer/public/sounds/`, for Vite as the `publicDir`: see the example's `vite.config.ts`); without them the game is silent;
+- the parked aircraft of the airports at `./models/aircraft.glb` relative to the page (`viewer/public/models/`), when a map has some; without the file the stands are empty;
 - one game per page: the engine's markup uses fixed ids, and its HUD is fixed to the window.
 
 ## Options
