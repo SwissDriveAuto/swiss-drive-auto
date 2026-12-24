@@ -255,6 +255,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
 | J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
 | J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
+| J25 | Drive through a town on wide streets with a strip or an island in the middle, in both directions. | Each half of the street is as wide as the asphalt that you see around it. No lane lies on the strip or on the pavement. |
+| J26 | Drive past a short traffic island, slowly and then at 60 km/h. | The two halves go around the island and do not lie on each other. The road has no step, and the way around the island feels soft. |
+| J27 | Look from above at a place where a street splits into two halves, and at one where a half gets one lane more. | The edges run on in smooth curves. You see no sharp corner and no paving stones on the lanes. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
