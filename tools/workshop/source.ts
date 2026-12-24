@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { defaultSleep, RetryableHttpError, withRetry, type FetchFn, type RetryOptions } from '../lib/http.ts';
 import { bytesText, cleanText } from '../object/report.ts';
 import { throwIfStopped, WorkshopError } from './errors.ts';
-import { isSha256, parseIndex, parsePlaces, parseReleases, placesKey, releaseKey, RELEASE_LIMITS, RELEASES_KEY, type PlaceRecord, type ReleasedObject, type ReleaseFile, type ReleaseList } from './release-format.ts';
+import { isSha256, parseIndex, parsePlaces, parseReleases, parseWithdrawn, placesKey, releaseKey, RELEASE_LIMITS, RELEASES_KEY, WITHDRAWN_KEY, type PlaceRecord, type ReleasedObject, type ReleaseFile, type ReleaseList, type WithdrawnFile } from './release-format.ts';
 
 export interface ReadOptions {
   signal?: AbortSignal | undefined;
@@ -104,6 +104,26 @@ export async function verified(source: Source, key: string, { sha256: hash, size
   return bytes;
 }
 
+/** For what a release cannot do without: a wrong file is an error `release`. */
+async function needed<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof WorkshopError && err.code === 'file') throw new WorkshopError('release', err.message, { cause: err });
+    throw err;
+  }
+}
+
+/**
+ * The models that the workshop has withdrawn; none only when the source has no such list. Read it before every release,
+ * also before one with a fixed id. When it throws, nobody knows what is withdrawn: take nothing new.
+ */
+export const listWithdrawn = (source: Source, options?: ReadOptions): Promise<WithdrawnFile[]> =>
+  needed(async () => {
+    const bytes = await source.read(WITHDRAWN_KEY, RELEASE_LIMITS.bytes, options);
+    return bytes ? parseWithdrawn(bytes) : [];
+  });
+
 /** The releases of a source, oldest first; none when it has no list. */
 export async function listReleases(source: Source, options?: ReadOptions): Promise<ReleaseList['releases']> {
   const bytes = await source.read(RELEASES_KEY, RELEASE_LIMITS.bytes, options);
@@ -132,9 +152,12 @@ export interface OpenRelease {
   places: readonly PlaceRecord[];
 }
 
-/** A release without the files of its objects: the newest one, or the one with this id. Anything wrong in it is an error `release`. */
-export async function openRelease(source: Source, wanted?: string, options?: ReadOptions): Promise<OpenRelease> {
-  try {
+/**
+ * A release without the files of its objects: the newest one, or the one with this id. Anything wrong in it is an error
+ * `release`. It can name models that are withdrawn: see `listWithdrawn`.
+ */
+export const openRelease = (source: Source, wanted?: string, options?: ReadOptions): Promise<OpenRelease> =>
+  needed(async () => {
     const id = await findRelease(source, wanted, options);
     const bytes = await source.read(releaseKey(id), RELEASE_LIMITS.bytes, options);
     if (!bytes) throw new WorkshopError('release', `there is no index of the release ${id}`);
@@ -142,8 +165,4 @@ export async function openRelease(source: Source, wanted?: string, options?: Rea
     const { objects, places: file } = parseIndex(bytes);
     const places = file ? parsePlaces(await verified(source, placesKey(file.sha256), file, 'the file of the places', options), new Set(objects.map((o) => o.id))) : [];
     return { id, objects, places };
-  } catch (err) {
-    if (err instanceof WorkshopError && err.code === 'file') throw new WorkshopError('release', err.message, { cause: err });
-    throw err;
-  }
-}
+  });

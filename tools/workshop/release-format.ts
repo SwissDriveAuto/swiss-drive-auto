@@ -3,7 +3,8 @@
  * release is trusted. The fields of an object itself are checked by the object standard, together with its model; here is
  * what the release adds. Browser-safe.
  *
- *   releases.json                      the releases, oldest first; the only file that changes
+ *   releases.json                      the releases, oldest first; it changes
+ *   withdrawn.json                     the models that were taken out of all releases; it changes too, and only gets longer
  *   releases/<sha256>.json             the index of a release, named by its own hash
  *   files/<aa>/<sha256>.<ext>          models, licence texts, places and credits, by their hash
  */
@@ -17,9 +18,13 @@ const MB = 1024 * 1024;
 export const RELEASE_LIMITS = {
   objects: 10_000,
   releases: 1000,
-  /** Of releases.json, of an index, of the places and of the credits. */
+  /** Of releases.json, of withdrawn.json, of an index, of the places and of the credits. */
   bytes: 32 * MB,
   licenceText: 64 * 1024,
+  /** Entries of withdrawn.json. */
+  withdrawn: 10_000,
+  /** Signs of the reason of an entry. */
+  reason: 200,
 } as const;
 
 export type ReleaseFile = Pick<IndexedFile, 'sha256' | 'size'>;
@@ -76,6 +81,19 @@ export interface ReleaseList {
   version: 1;
   /** Oldest first: the last one is the newest. `id`: the SHA-256 of its index. `changes`: since the one before. */
   releases: { id: string; changes: Changes }[];
+}
+
+export const WITHDRAWN_FORMAT = 'ymyr-object-withdrawn';
+export const WITHDRAWN_KEY = 'withdrawn.json';
+/** A `model.glb` that nobody may use any more, whatever release names it. */
+export interface WithdrawnFile {
+  sha256: string;
+  /** Ids of the objects that had it. */
+  objects: string[];
+  /** YYYY-MM-DD */
+  date: string;
+  /** One line. The workshop has a few fixed texts, and a newer one can have more. */
+  reason: string;
 }
 
 export const releaseKey = (id: string): string => `releases/${id}.json`;
@@ -172,6 +190,29 @@ export function parseReleases(bytes: Uint8Array): ReleaseList {
       return { id: entry.id, changes: { new: ids('new'), changed: ids('changed'), removed: ids('removed') } };
     }),
   }));
+}
+
+const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+const isReason = (value: unknown): value is string => typeof value === 'string' && !/[\p{Cc}\u2028\u2029]/u.test(value) && [...value].length <= RELEASE_LIMITS.reason;
+
+/** A reason that is not known is no error: an old game must still read a newer list. */
+export function parseWithdrawn(bytes: Uint8Array): WithdrawnFile[] {
+  return parse(bytes, WITHDRAWN_FORMAT, WITHDRAWN_KEY, (json, fail) => {
+    const seen = new Set<string>();
+    return list(json.files, RELEASE_LIMITS.withdrawn, 'files', fail).map((value, i) => {
+      const where = `file ${i + 1}`;
+      const { sha256, objects, date, reason } = fields(value, where, fail);
+      if (!isSha256(sha256)) return fail(`${where}: "sha256" is not a SHA-256`);
+      if (seen.has(sha256)) fail(`${sha256} is in it twice`);
+      seen.add(sha256);
+      const own = new Set<string>();
+      const ids = list(objects, RELEASE_LIMITS.objects, 'objects', fail).map((id) => newId(id, own, where, fail));
+      if (!ids.length) fail(`${where}: "objects" is empty`);
+      if (!isDate(date)) return fail(`${where}: "date" is not a date like 2026-01-31`);
+      if (!isReason(reason)) return fail(`${where}: "reason" is not one line of at most ${RELEASE_LIMITS.reason} signs`);
+      return { sha256, objects: ids, date, reason };
+    });
+  });
 }
 
 /** Words of a stranger, still as text. Without the signs that turn the direction of writing: they could turn the words around them too. */

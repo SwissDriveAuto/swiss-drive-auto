@@ -87,6 +87,10 @@ export class Site {
     this.files.set('releases.json', enc.encode(JSON.stringify({ format: 'ymyr-object-releases', version: 1, releases: this.releases })));
     return id;
   }
+  /** The list of the withdrawn models, whole. */
+  withdraw(...hashes: string[]): void {
+    this.files.set('withdrawn.json', enc.encode(JSON.stringify({ format: 'ymyr-object-withdrawn', version: 1, files: hashes.map((sha256) => ({ sha256, objects: ['an-object'], date: '2026-01-31', reason: 'removed on request' })) })));
+  }
   get models(): number {
     return this.asked.filter((key) => key.endsWith('.glb')).length;
   }

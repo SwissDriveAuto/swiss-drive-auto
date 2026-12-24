@@ -7,10 +7,10 @@ import { checkObjectJson } from '../object/object-json.ts';
 import { bytesText, Findings } from '../object/report.ts';
 import { KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace } from '../object/standard.ts';
 import { throwIfStopped, WorkshopError } from './errors.ts';
-import { filesOf, locked, objectsOf, readFileOf, readState, removeOwn, removeUnfinished, writeOwn, writeState, type Note, type State, type StoredObject, type WorkshopObjects } from './folder.ts';
+import { filesOf, fileNames, locked, notWithdrawn, objectsOf, readFileOf, readState, removeOwn, removeUnfinished, writeOwn, writeState, type Note, type State, type StoredObject, type WorkshopObjects } from './folder.ts';
 import { ALL, chooser, type Choice } from './list.ts';
 import { foreign, INDEX_FIELDS, type Changes, type ObjectFiles, type ReleasedObject, type ReleaseFile } from './release-format.ts';
-import { openRelease, verified, type Source } from './source.ts';
+import { listWithdrawn, openRelease, verified, type Source } from './source.ts';
 
 /** What one choice may have, when the caller says nothing else. */
 export const UPDATE_LIMITS = { objects: 10_000, bytes: 1024 ** 3 } as const;
@@ -113,6 +113,29 @@ async function check(dir: string, candidate: Candidate): Promise<StoredObject | 
   return { object: clean(object), ...(country === undefined ? {} : { country }), files };
 }
 
+const withdrawnNote = (id: string): Note => leftOut(id, 'withdrawn', 'the workshop has withdrawn it');
+
+/**
+ * Takes over what the workshop has withdrawn, and deletes the own copies of these models. First the state, then the
+ * files: a reader never sees an object without its file, and a stop in between leaves the names in the record.
+ */
+async function withdraw(dir: string, before: State, hashes: readonly string[]): Promise<State> {
+  // (it only gets longer: a list that lost an entry brings nothing back)
+  const withdrawn = [...new Set([...before.withdrawn, ...hashes])].sort();
+  const names = new Set(withdrawn.map((sha256) => fileNames[MODEL_GLB]({ sha256 })));
+  const copies = before.written.filter((name) => names.has(name));
+  if (withdrawn.length === before.withdrawn.length && !copies.length) return before;
+  const objects = notWithdrawn(before.objects, withdrawn);
+  const gone = before.objects.filter((o) => !objects.includes(o)).map((o) => o.object.id);
+  const state: State = { ...before, objects, notes: [...before.notes.filter(({ id }) => id === undefined || !gone.includes(id)), ...gone.map(withdrawnNote)], withdrawn };
+  await writeState(dir, state);
+  if (!copies.length) return state;
+  const left = await removeOwn(dir, copies, new Set());
+  const after: State = { ...state, written: [...before.written.filter((name) => !names.has(name)), ...left] };
+  await writeState(dir, after);
+  return after;
+}
+
 function changesBetween(before: readonly StoredObject[], after: readonly StoredObject[]): Changes {
   const texts = (objects: readonly StoredObject[]): Map<string, string> => new Map(objects.map((o) => [o.object.id, JSON.stringify(o)]));
   const [old, now] = [texts(before), texts(after)];
@@ -126,33 +149,40 @@ function changesBetween(before: readonly StoredObject[], after: readonly StoredO
 /**
  * Downloads what is new or changed in a release, and removes what is no longer in it or no longer chosen. A bad object is
  * left out with a note; when its earlier version is there, that one stays. Every other error is thrown (`WorkshopError`
- * says which kind), and then the objects from before are still there.
+ * says which kind), and then the objects from before are still there, but for those that the workshop has withdrawn: they
+ * go first, whatever happens to the rest.
  */
 export async function updateObjects({ dir: folder, source, choice = ALL, release: wantedRelease, limits, signal, onProgress }: UpdateOptions): Promise<Updated> {
   throwIfStopped(signal);
   await mkdir(folder, { recursive: true });
   return locked(folder, async (dir) => {
     const before = await readState(dir);
+    // also for a release with a fixed id: it still names what was withdrawn later
+    const listed = await listWithdrawn(source, { signal });
+    await removeUnfinished(dir, before);
+    const base = await withdraw(dir, before, listed.map((file) => file.sha256));
     const release = await openRelease(source, wantedRelease, { signal });
     const notes: Note[] = [];
 
     // ---- the choice ----
     const records = new Map(release.places.map((record) => [record.id, record]));
     const takes = chooser(choice);
-    const candidates = release.objects.filter(({ id, kind }) => takes({ id, kind, country: records.get(id)?.country })).map((o) => candidateOf(o, records.get(o.id)));
+    const chosen = release.objects.filter(({ id, kind }) => takes({ id, kind, country: records.get(id)?.country }));
+    const hashes = new Set(base.withdrawn);
+    const isWithdrawn = ({ files }: { files: ObjectFiles }): boolean => hashes.has(files[MODEL_GLB].sha256);
+    const candidates = chosen.filter((o) => !isWithdrawn(o)).map((o) => candidateOf(o, records.get(o.id)));
     if (choice.objects !== 'all') {
       const has = new Set(release.objects.map(({ id }) => id));
       for (const id of new Set(choice.objects)) if (!has.has(id)) notes.push(leftOut(id, 'unknown', 'the release does not have it'));
     }
-    if (!candidates.length) notes.push({ kind: 'nothing', text: 'the release has no object of the list' });
+    if (!chosen.length) notes.push({ kind: 'nothing', text: 'the release has no object of the list' });
     const max = { ...UPDATE_LIMITS, ...limits };
     const files = new Map(candidates.filter((c) => !c.note).flatMap(wantedOf).map((file) => [file.name, file]));
     const size = [...files.values()].reduce((sum, file) => sum + file.size, 0);
     if (candidates.length > max.objects || size > max.bytes) throw new WorkshopError('limit', `the list takes ${candidates.length} object(s) with ${bytesText(size)}. At most ${max.objects} with ${bytesText(max.bytes)} are allowed: choose fewer.`);
 
     // ---- the files that are missing ----
-    await removeUnfinished(dir, before);
-    let written = new Set(before.written);
+    let written = new Set(base.written);
     const missing: Wanted[] = [];
     const failed = new Map<string, Omit<Note, 'id'>>();
     for (const file of files.values()) {
@@ -165,7 +195,7 @@ export async function updateObjects({ dir: folder, source, choice = ALL, release
     if (missing.length) {
       // in the record before they are written: also when this process is killed, the next one knows whose they are
       written = new Set([...written, ...missing.map(({ name }) => name)]);
-      await writeState(dir, { ...before, written: [...written] });
+      await writeState(dir, { ...base, written: [...written] });
       await fetchAll(missing);
     }
 
@@ -208,7 +238,7 @@ export async function updateObjects({ dir: folder, source, choice = ALL, release
     }
 
     // ---- the check, also of what was there: a newer version of the standard can say something else ----
-    const old = new Map(before.objects.map((o) => [o.object.id, o]));
+    const old = new Map(base.objects.map((o) => [o.object.id, o]));
     const objects: StoredObject[] = [];
     for (const candidate of candidates) {
       throwIfStopped(signal);
@@ -224,10 +254,15 @@ export async function updateObjects({ dir: folder, source, choice = ALL, release
       notes.push(stays ? { ...result, kept: true } : result);
     }
 
+    // one note for each: that it is withdrawn says more than that the release does not have it, or that its new file is bad
+    const there = new Set(objects.map((o) => o.object.id));
+    const withdrawn = new Set([...chosen.filter(isWithdrawn).map(({ id }) => id), ...before.objects.filter(isWithdrawn).map((o) => o.object.id)].filter((id) => !there.has(id)));
+    const said = [...notes.filter(({ id }) => id === undefined || !withdrawn.has(id)), ...[...withdrawn].map(withdrawnNote)];
+
     // ---- from here on it is not stopped any more ----
     throwIfStopped(signal);
-    const state: State & { release: string } = { release: release.id, objects, notes, written: [...written] };
-    if (JSON.stringify(state) !== JSON.stringify({ release: before.release, objects: before.objects, notes: before.notes, written: before.written })) await writeState(dir, state);
+    const state: State & { release: string } = { release: release.id, objects, notes: said, written: [...written], withdrawn: base.withdrawn };
+    if (JSON.stringify(state) !== JSON.stringify({ release: base.release, objects: base.objects, notes: base.notes, written: base.written, withdrawn: base.withdrawn })) await writeState(dir, state);
     // a file that is right stays when its object did not pass: it is not downloaded again each time
     const left = await removeOwn(dir, state.written, new Set([...files.keys(), ...objects.flatMap((o) => filesOf(o).map(({ name }) => name))]));
     if (left.length !== written.size) await writeState(dir, { ...state, written: left });

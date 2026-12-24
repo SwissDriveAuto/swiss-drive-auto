@@ -34,6 +34,8 @@ export interface Note {
     | 'standard'
     /** A file that this code did not write is in its place: left out. */
     | 'blocked'
+    /** The workshop has withdrawn its model: left out, and deleted when it was there. */
+    | 'withdrawn'
     /** Its files are gone from the folder. */
     | 'gone';
   /** The object. */
@@ -56,12 +58,14 @@ export interface State {
   notes: readonly Note[];
   /** The record: the files that this code wrote, or was about to write. */
   written: readonly string[];
+  /** The SHA-256 of every model that the workshop was ever seen to withdraw, sorted. Only hashes: no words of the list. */
+  withdrawn: readonly string[];
 }
-const EMPTY: State = { objects: [], notes: [], written: [] };
+const EMPTY: State = { objects: [], notes: [], written: [], withdrawn: [] };
 
 export const fileNames = {
-  [MODEL_GLB]: ({ sha256 }: ReleaseFile): string => `${sha256}.glb`,
-  [LICENCE_TXT]: ({ sha256 }: ReleaseFile): string => `${sha256}.txt`,
+  [MODEL_GLB]: ({ sha256 }: Pick<ReleaseFile, 'sha256'>): string => `${sha256}.glb`,
+  [LICENCE_TXT]: ({ sha256 }: Pick<ReleaseFile, 'sha256'>): string => `${sha256}.txt`,
 } as const;
 const OWN_NAME = /^[0-9a-f]{64}\.(glb|txt)$/;
 /** What `writeAtomic` leaves when its process was killed. */
@@ -92,6 +96,13 @@ export async function readFileOf(dir: string, { name, size, sha256: hash }: Rele
   return sha256(bytes) === hash ? bytes : 'wrong';
 }
 
+/** The objects without those whose model is withdrawn. */
+export const notWithdrawn = (objects: readonly StoredObject[], withdrawn: readonly string[]): StoredObject[] => {
+  const hashes = new Set(withdrawn);
+  return objects.filter(({ files }) => !hashes.has(files[MODEL_GLB].sha256));
+};
+
+/** What the folder has. An object with a withdrawn model is never in it, so nobody who reads the folder can show one. */
 export async function readState(dir: string): Promise<State> {
   const wrong = (): never => {
     throw new WorkshopError('folder', `${path.join(dir, STATE_FILE)} is not a file of the workshop objects that this version can read. Use another folder, or move this file away.`);
@@ -107,16 +118,17 @@ export async function readState(dir: string): Promise<State> {
     throw err;
   }
   if (!isObj(json) || json.format !== STATE_FORMAT || json.version !== STATE_VERSION) return wrong();
-  const { release, objects, notes, written } = json;
+  const { release, objects, notes, written, withdrawn = [] } = json;
   const isFile = (f: unknown): boolean => isObj(f) && isSha256(f.sha256) && Number.isInteger(f.size);
   const isStored = (o: unknown): boolean => isObj(o) && isObj(o.object) && isId(o.object.id) && isObj(o.files) && isFile(o.files[MODEL_GLB]) && (o.files[LICENCE_TXT] === undefined || isFile(o.files[LICENCE_TXT]));
   if ((release !== undefined && !isSha256(release)) || !Array.isArray(objects) || !objects.every(isStored) || !Array.isArray(notes) || !notes.every(isObj)) return wrong();
   if (!Array.isArray(written) || !written.every((name) => typeof name === 'string' && OWN_NAME.test(name))) return wrong();
-  return { ...(release === undefined ? {} : { release: release as string }), objects: objects as StoredObject[], notes: notes as unknown as Note[], written: written as string[] };
+  if (!Array.isArray(withdrawn) || !withdrawn.every(isSha256)) return wrong();
+  return { ...(release === undefined ? {} : { release: release as string }), objects: notWithdrawn(objects as StoredObject[], withdrawn), notes: notes as unknown as Note[], written: written as string[], withdrawn };
 }
 
-export const writeState = (dir: string, { release, objects, notes, written }: State): Promise<void> =>
-  writeAtomic(path.join(dir, STATE_FILE), `${JSON.stringify({ format: STATE_FORMAT, version: STATE_VERSION, release, objects, notes, written })}\n`);
+export const writeState = (dir: string, { release, objects, notes, written, withdrawn }: State): Promise<void> =>
+  writeAtomic(path.join(dir, STATE_FILE), `${JSON.stringify({ format: STATE_FORMAT, version: STATE_VERSION, release, objects, notes, written, ...(withdrawn.length ? { withdrawn } : {}) })}\n`);
 
 export const writeOwn = (dir: string, name: string, bytes: Uint8Array): Promise<void> => writeAtomic(path.join(dir, name), bytes);
 
@@ -222,7 +234,7 @@ export async function readObjects(folder: string): Promise<WorkshopObjects | und
   return objectsOf(dir, { ...state, release: state.release, objects: there, notes: [...state.notes, ...gone] });
 }
 
-/** Removes all objects: the files of the record and `objects.json`. Everything else in the folder stays. */
+/** Removes all objects: the files of the record and `objects.json`, also what it remembers as withdrawn (the next update reads that list first). Everything else in the folder stays. */
 export async function removeObjects(folder: string): Promise<void> {
   const dir = await realpath(folder).catch((err: unknown) => {
     if (isMissing(err)) return undefined;
