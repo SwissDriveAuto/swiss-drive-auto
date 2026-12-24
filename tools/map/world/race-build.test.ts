@@ -132,7 +132,7 @@ describe('race build', () => {
     }
   });
 
-  it('is the same with and without the lawns of the parks, and another one when the ground changes', async () => {
+  it('is the same with and without the lawns of the parks and the vineyards, and another one when the ground changes', async () => {
     const tile = { size: 2, a: new Uint8Array(16).fill(7), b: new Uint8Array(16), trees: new Uint16Array(0) };
     const idOf = async (t: Parameters<typeof encodeGround>[0]): Promise<string | undefined> => {
       await put('ground/1/0_0.bin', gzipSync(encodeGround(t)));
@@ -140,6 +140,8 @@ describe('race build', () => {
     };
     const plain = await idOf(tile);
     assert.equal(await idOf({ ...tile, lawn: Uint8Array.from([255, 0, 9, 1]) }), plain);
+    assert.equal(await idOf({ ...tile, vines: Uint8Array.from([255, 0, 9, 1, 40, 0, 41, 42]) }), plain);
+    assert.equal(await idOf({ ...tile, lawn: new Uint8Array(4).fill(9), vines: new Uint8Array(8).fill(3) }), plain);
     assert.notEqual(await idOf({ ...tile, a: new Uint8Array(16).fill(8), lawn: new Uint8Array(4).fill(1) }), plain);
     await put('ground/1/0_0.bin', 'ground/1/0_0.bin');
   });

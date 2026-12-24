@@ -30,9 +30,10 @@ export interface GpkgGeometry {
 /**
  * The parts of a GeoPackage geometry blob: Points, LineStrings and Polygons
  * and their Multi- forms, 2D or with Z and/or M (ISO codes 1000/2000/3000 and
- * the EWKB flag bits). Other geometry types throw.
+ * the EWKB flag bits). Other geometry types throw. `outlines` collects the
+ * rings of the polygons with their heights, one after the other.
  */
-export function parseGpkg(blob: Uint8Array): GpkgGeometry {
+export function parseGpkg(blob: Uint8Array, outlines?: Polyline3[]): GpkgGeometry {
   if (blob.length < 8 || blob[0] !== 0x47 || blob[1] !== 0x50) throw new Error('not a GeoPackage geometry');
   const flags = blob[3]!;
   const out: GpkgGeometry = { points: [], lines: [], polygons: [] };
@@ -84,6 +85,7 @@ export function parseGpkg(blob: Uint8Array): GpkgGeometry {
         const ring: Ring = [];
         for (let i = 0; i < pts.length; i += 3) ring.push([pts[i]!, pts[i + 1]!]);
         poly.push(ring);
+        outlines?.push(pts);
       }
       out.polygons.push(poly);
     } else if (type === WKB_MULTIPOINT || type === WKB_MULTILINESTRING || type === WKB_MULTIPOLYGON) {

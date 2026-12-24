@@ -14,7 +14,7 @@ import { gunzipSync } from 'node:zlib';
 import { withLock } from '../../lib/lock.ts';
 import { packageFile } from '../../lib/package-path.ts';
 import { CALMING, type CalmingKind, type ObjectKind, type ObjectsFile } from './objects-format.ts';
-import { withoutLawn } from './ground-format.ts';
+import { withoutLooks } from './ground-format.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, type RaceBuild, type RaceGroup, type WorldLayer, type WorldManifest } from './types.ts';
 
 interface RaceGroupSpec {
@@ -42,8 +42,8 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
     files: (m) => m.terrain.tiles.filter(([level, , , , , flags]) => m.levels[level]?.roadsFitted || flags & TILE_FLAG_ROADS_FITTED || !(flags & TILE_FLAG_REFINABLE)).map(([level, x, y]) => fill(m.terrain.files, { level, x, y })),
   },
   buildings: { layer: 'buildings', files: (m) => tileFiles(m.buildings), parts: glbShape },
-  // where the guessed parked cars and street lamps stand (the lawn of parks is only a look)
-  ground: { layer: 'ground', parts: (file) => [withoutLawn(file)], files: (m) => (m.ground ? m.terrain.tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })) : []) },
+  // where the guessed parked cars and street lamps stand (the lawns of parks and the vineyards are only a look)
+  ground: { layer: 'ground', parts: (file) => [withoutLooks(file)], files: (m) => (m.ground ? m.terrain.tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })) : []) },
   walls: { layer: 'walls', files: (m) => tileFiles(m.walls), parts: glbShape },
   // where the mapped objects stand, and where they and the painted crossings keep the guessed lamps and the parked cars away
   objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },

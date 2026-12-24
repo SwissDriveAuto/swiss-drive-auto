@@ -242,7 +242,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Dettaglio degli alberi',
   'settings.option.treeDetail.note': 'quanti alberi 3D e sagome piatte si vedono, e fino a che distanza; i tronchi vicino a te sono uguali a ogni livello',
   'settings.option.grassDetail.label': 'Erba',
-  'settings.option.grassDetail.note': 'i fili d’erba intorno a te nell’aspetto di gioco; un livello più basso arriva meno lontano ed è più rado; come la qualità grafica, solo media e alta hanno l’erba',
+  'settings.option.grassDetail.note': 'i fili d’erba intorno a te nell’aspetto di gioco; un livello più basso arriva meno lontano ed è più rado; come la qualità grafica, solo media e alta hanno l’erba; anche le viti dei vigneti vicino a te seguono questa impostazione',
   'settings.option.sky.label': 'Nuvole e foschia',
   'settings.option.sky.note': 'solo media e alta; spento: un cielo sereno, senza ombre delle nuvole e senza foschia in lontananza',
 };

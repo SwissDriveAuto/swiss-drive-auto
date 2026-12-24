@@ -247,7 +247,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Medžių detalumas',
   'settings.option.treeDetail.note': 'kiek 3D medžių ir medžių kortelių piešiama ir kaip toli; kamienai šalia tavęs visuose lygiuose tie patys',
   'settings.option.grassDetail.label': 'Žolė',
-  'settings.option.grassDetail.note': 'žolės stiebeliai aplink tave žaidimo išvaizdoje; žemesnis lygis siekia mažiau toli ir yra retesnis; kaip grafikos kokybė, žolė yra tik vidutinėje ir aukštoje',
+  'settings.option.grassDetail.note': 'žolės stiebeliai aplink tave žaidimo išvaizdoje; žemesnis lygis siekia mažiau toli ir yra retesnis; kaip grafikos kokybė, žolė yra tik vidutinėje ir aukštoje; šalia tavęs esančių vynuogynų vynmedžiai taip pat priklauso nuo šio nustatymo',
   'settings.option.sky.label': 'Debesys ir migla',
   'settings.option.sky.note': 'tik vidutinė ir aukšta; išjungta: giedras dangus be debesų šešėlių ir be miglos tolumoje',
 };

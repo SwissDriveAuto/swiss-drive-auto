@@ -298,6 +298,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J73 | Look at a noise barrier and a guardrail beside a normal road that you know. | They have the right place and a believable height, and leave every side road open. |
 | J80 | Drive towards a place where a motorway parts into two, at 120 km/h. Take the left way, then do it again and take the right one. | You see early which lane goes where. Your lane runs straight on past the barred area, and you feel no step. |
 | J81 | Drive where two motorways become one, once from each side. | The barred area ends softly between the two. No lane ends without a sign of it, and nothing pulls the car aside. |
+| J90 | On a map built with this version: drive along a vineyard on a slope, then walk into it. | The rows are straight, stand on the ground and leave roads, paths and houses free. They look like vines. |
+| J91 | Fly away from a vineyard, up to 1 km, and slowly around it. | You see no line where the vines end and the bands of the ground begin. Nothing flickers, and the plots look natural. |
+| J92 | Look at the same vineyard in winter, with "Xmas Edition" and at night. | Each picture fits: bare vines on their wires, snow between the rows, dark at night. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
