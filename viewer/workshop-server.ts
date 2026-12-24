@@ -148,7 +148,9 @@ export class WorkshopServer {
   }
 
   async state(): Promise<WorkshopState> {
-    let problem = this.problem;
+    // both from before the files are read: an update that ends meanwhile still counts as running, and the next answer has all of its end
+    const { job } = this;
+    let { problem } = this;
     const failed = (err: unknown): undefined => void (problem ??= this.problemOf(err));
     const { objects, hidden, notes, version } = (await this.shown().catch(failed)) ?? shownOf(undefined, new Set());
     const choice = await this.list().catch((err: unknown) => (failed(err), 'broken' as const));
@@ -158,8 +160,8 @@ export class WorkshopServer {
       hidden,
       notes,
       version,
-      ...(this.job ? { running: this.job.progress ? { progress: this.job.progress } : {} } : {}),
-      ...(problem && !this.job ? { problem } : {}),
+      ...(job ? { running: job.progress ? { progress: job.progress } : {} } : {}),
+      ...(problem && !job ? { problem } : {}),
     };
   }
 
