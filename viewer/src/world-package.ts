@@ -843,7 +843,7 @@ export class WorldStreamer implements Scenery {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
             if (material.map) material.map.anisotropy = opts.renderer.capabilities.getMaxAnisotropy();
-            opts.graphics.snowOn(material);
+            if (!material.userData.sheltered) opts.graphics.snowOn(material);
             opts.graphics.glowAtNight(material);
           }
           opts.graphics.adoptBuildings(root);

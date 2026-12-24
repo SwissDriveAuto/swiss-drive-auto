@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
-import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshLambertMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { agrees, LANDMARK_AHEAD, landmarkFolder, LIST_TIMES, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
@@ -104,12 +104,12 @@ const record = (more: object = {}, place: object = {}) => ({
   ...more,
 });
 /** 4 m wide, 6 m high, 2 m long. */
-function model(): Uint8Array {
+function model(look: Partial<MakeMaterial> = {}): Uint8Array {
   const node = new MakeNode('mill', new Vector3());
   const g = new BoxGeometry(4, 6, 2).translate(0, 3, 0);
   g.deleteAttribute('uv');
   node.surface('stone', g);
-  return writeGlb([node], { stone: { colour: 0x888888 } }, 'test');
+  return writeGlb([node], { stone: { colour: 0x888888, ...look } }, 'test');
 }
 const enc = new TextEncoder();
 const answer = (body: Uint8Array | object): Response => new Response(body instanceof Uint8Array ? body.slice() : enc.encode(JSON.stringify(body)));
@@ -254,6 +254,24 @@ test('new numbers in the data: the buildings are found by their place; a changed
   await changed.until(() => changed.plain()[0] === WHOLE && changed.w.landmarks!.ready.length > 0);
   await changed.frames();
   assert.deepEqual([changed.shown(), changed.plain()], [[], PLAIN]);
+});
+
+test('what shines does so by night only, and no snow lies on what is under a roof', async (t) => {
+  for (const [look, night, snow] of [[{ shines: 0xffffff }, 1, true], [{ sheltered: true }, 1, false]] as const) {
+    const { w, until, shown } = world(t, { landmarks: [source({ glb: async () => answer(model(look)) })] });
+    const { graphics } = w['opts'];
+    const snowed = t.mock.method(graphics, 'snowOn');
+    await until(() => shown().length > 0);
+    const { material } = w.landmarks!.ready[0]!.root.children[0] as Mesh<BufferGeometry, MeshLambertMaterial>;
+    const shines = 'shines' in look;
+    assert.equal(material.emissive.getHex(), shines ? 0xffffff : 0);
+    if (shines) assert.equal(material.emissiveIntensity, 0, 'by day');
+    graphics.setLook('sunny', true);
+    assert.equal(material.emissiveIntensity, night);
+    graphics.setLook('sunny', false);
+    if (shines) assert.equal(material.emissiveIntensity, 0);
+    assert.equal(snowed.mock.calls.some((c) => c.arguments[0] === material), snow);
+  }
 });
 
 test('a removed building takes the landmark away, and brings it back when it is restored', async (t) => {

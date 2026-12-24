@@ -260,7 +260,8 @@ export class Landmark {
   /**
    * Writes the two files. `ground`: the height (LN02) that is 0 in the model; what lies deeper is its foot. The origin is
    * the middle of what stands there, as the standard asks. A landmark that replaces nothing says where its front looks
-   * (`heading`; north here is its back) and what is solid (`collision`). `clears`: what is gone from the map. `materials`:
+   * (`heading`; north here is its back) and what is solid (`collision`, or a
+   * function that makes it from the origin of the model). `clears`: what is gone from the map. `materials`:
    * its own kinds of surface, as in KINDS, with more of a `MakeMaterial`.
    */
   write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced', clears, materials: own = {} }, folder = path.join(MODELS, id)) {
@@ -338,7 +339,7 @@ export class Landmark {
         }) } : {}),
         ...(clears ? { clears } : {}),
       },
-      collision,
+      collision: typeof collision === 'function' ? collision(middle) : collision,
     };
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, 'model.glb'), writeGlb([node], materials, `${id}.mjs`));

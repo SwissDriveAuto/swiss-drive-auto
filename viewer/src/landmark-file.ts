@@ -36,6 +36,7 @@ async function readModel(glb: Uint8Array): Promise<Group> {
     // (what shines does so by night: Graphics.glowAtNight)
     // walls and roofs are dull: the cheapest material that takes light, as the plain buildings have
     const material = new MeshLambertMaterial({ name: m.name, color: m.color, map: m.map, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap });
+    material.userData.sheltered = m.userData.sheltered === true;
     root.add(new Mesh(geometry, material));
   }
   return root;

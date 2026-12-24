@@ -13,6 +13,8 @@ export interface MakeMaterial {
   image?: Uint8Array;
   /** What it gives off, as a colour (with its image, when it has one). A landmark shines by night only. */
   shines?: number;
+  /** Of a landmark: it lies under a roof, so no snow lies on it. */
+  sheltered?: true;
   /** Glass: how much of it is seen, below 1. */
   opacity?: number;
 }
@@ -104,10 +106,10 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
     nodes: jsonNodes,
     meshes,
     materials: names.map((name) => {
-      const { colour, rough = 0.9, shines, opacity = 1 } = materials[name]!;
+      const { colour, rough = 0.9, shines, sheltered, opacity = 1 } = materials[name]!;
       const light = (c: number): number[] => [16, 8, 0].map((s) => linear(((c >> s) & 255) / 255));
       const texture = images.includes(name) ? { index: images.indexOf(name) } : undefined;
-      return { name, pbrMetallicRoughness: { baseColorFactor: [...light(colour), opacity], ...(texture ? { baseColorTexture: texture } : {}), metallicFactor: 0, roughnessFactor: rough }, ...(shines === undefined ? {} : { emissiveFactor: light(shines), ...(texture ? { emissiveTexture: texture } : {}) }), ...(opacity < 1 ? { alphaMode: 'BLEND' } : {}) };
+      return { name, pbrMetallicRoughness: { baseColorFactor: [...light(colour), opacity], ...(texture ? { baseColorTexture: texture } : {}), metallicFactor: 0, roughnessFactor: rough }, ...(shines === undefined ? {} : { emissiveFactor: light(shines), ...(texture ? { emissiveTexture: texture } : {}) }), ...(opacity < 1 ? { alphaMode: 'BLEND' } : {}), ...(sheltered ? { extras: { sheltered } } : {}) };
     }),
     // (repeated in both directions, smooth near and far)
     ...(images.length ? { textures: images.map((_, i) => ({ source: i, sampler: 0 })), samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], images: images.map((name, i) => ({ name, bufferView: imageViews[i], mimeType: 'image/png' })) } : {}),

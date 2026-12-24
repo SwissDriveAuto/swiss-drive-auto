@@ -79,10 +79,10 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `licence` | Your own work: `CC0-1.0` (everybody may do everything) or `CC-BY-4.0` (they must name you). A changed model: its own licence |
 | `sources` | What you used; `[]` for nothing. See below |
 | `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it |
-| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height` |
-| `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 16 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
+| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
+| `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 24 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
 
-The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }` and `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }`.
+The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }` `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }` and `{ "shape": "ramp", "at": [x, z], "width": 2, "length": 4, "low": 0, "height": 1, "up": "-z" }`. A ramp is a box with a sloping top, to walk up stairs, stands and slopes: `height` is its high side, which `up` names (`-x`, `+x`, `-z` or `+z`), and `low` the height of the side across from it (down to -5).
 
 A model and its place are two things: the same bench can stand at many places. Without `place`, each player decides where it stands.
 
@@ -142,7 +142,31 @@ A monument that the map does not have as a building replaces nothing. Leave `rep
 - `collision` is a list of shapes, or `"none"`. `"box"` is not allowed here: the game must know what is solid before the model is there. Make the shapes a little smaller than the model, never larger, and leave open what is open.
 - Write `heading`, `height` (when there is one) and `collision` with the same values in the line of `index.json` too: `{ "id", "at", "heading", "collision" }`. The game takes what is solid from this list only, so it is the same for everybody in a race, whether the model is there, still loads or is missing. `npm test` compares the two files.
 - As long as the model is not there, and when it cannot be loaded, the game draws the shapes in plain grey. So nothing solid is ever invisible.
-- The game does not clear the place: trees, parked cars and roads of the map stay. Do not put a landmark on a road; routes do not go around it.
+- The game does not clear the place: trees, parked cars and roads of the map stay (buildings and pitches can go, see [below](#what-is-gone)). Do not put a landmark on a road; routes do not go around it.
+
+## What is gone
+
+The map can be older than the landmark: a building was pulled down for it, or the map has it as a building site. Name what is gone in `clears`:
+
+```json
+"place": {
+  "map": "lv95", "at": [2600000, 1200000], "heading": 90,
+  "clears": {
+    "buildings": [{ "id": "ID_…", "at": [2600010, 1200000], "size": [20, 12] }],
+    "pitches": [{ "at": [2600050, 1200000], "size": [40, 40] }]
+  }
+}
+```
+
+- `buildings` are written as in `replaces`, but they are neither drawn nor solid any more: for everybody, near and far, also while the model loads or when it cannot be loaded. Name only what is really gone, and say in the script how you know it.
+- `pitches`: the sports pitches and running tracks of the map whose middle lies in such a box are not drawn.
+- Each list has 1 to 32 entries. Write the same `clears` in the line of `index.json`.
+
+`replaces` is for a model with the walls that the map has; `clears` with shapes of its own is for one that has other walls. An example is [`lugano-stadium.mjs`](../tools/object/landmarks/lugano-stadium.mjs).
+
+## Light by night
+
+A material of a landmark with an emissive colour (`shines` in `building.mjs`, with its picture when it has one) shines by night and not by day: lamps, lit windows, and what floodlights light. It gives no light to what stands around it. A material with `"extras": { "sheltered": true }` (`sheltered` in `building.mjs`) lies under a roof: no snow lies on it.
 
 ## Measure from open data
 
