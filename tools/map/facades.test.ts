@@ -85,6 +85,47 @@ describe('facades', () => {
     assert.equal(json.accessors[attrs._FACADE_SHAPE!]!.type, 'VEC4');
   });
 
+  /** A fictional church: a nave of 20 × 10 m with eaves at 8 m and gables, and at its west end a tower of 4 × 4 m, 20 m high, that starts on the nave's roof at one side. */
+  function church(): { walls: Mesh; tower: [number, number][] } {
+    const walls = new Mesh();
+    const box = (x0: number, x1: number, z0: number, z1: number, top: number, bottom: (side: string) => number) => {
+      const wall = (side: string, a: [number, number], b: [number, number]) => addPolygon(walls, [[[a[0], bottom(side), a[1]], [b[0], bottom(side), b[1]], [b[0], top, b[1]], [a[0], top, a[1]]]]);
+      wall('south', [x0, z1], [x1, z1]);
+      wall('east', [x1, z1], [x1, z0]);
+      wall('north', [x1, z0], [x0, z0]);
+      wall('west', [x0, z0], [x0, z1]);
+    };
+    box(0, 20, -10, 0, 508, () => 500);
+    box(-4, 0, -4, 0, 520, (side) => (side === 'east' ? 512 : 500));
+    return { walls, tower: [[-4, -4], [0, -4], [0, 0], [-4, 0], [-4, -4]] };
+  }
+  /** What the walls of a mesh are: per wall (two triangles) its length and its storey code. */
+  const wallsOf = (m: Mesh) => {
+    const [a, s] = [m.attributes._FACADE!.values, m.attributes._FACADE_SHAPE!.values];
+    return Array.from({ length: m.positions.length / 18 }, (_, i) => ({ length: a[i * 24 + 3]! * FACADE_UNIT, kind: unpackStyle(s[i * 24 + 3]!).storey }));
+  };
+
+  it('marks the walls of a church, and gives its tower a clock on the sides that are free', () => {
+    const { walls, tower } = church();
+    const out = addFacades('fictional-church', walls, undefined, [230, 225, 214], undefined, undefined, undefined, { towers: [tower], clock: true });
+    assert.ok(['plaster', 'stone'].includes(out.material));
+    const all = wallsOf(walls);
+    assert.ok(all.every((w) => w.length < -1), 'a negative length says that it is a church');
+    // the tower's south side lies in the plane of the nave's: nobody knows where the tower stands on it
+    assert.deepEqual(all.map((w) => w.kind), [0, 0, 0, 0, 0, 2, 2, 2]);
+    assert.equal(out.clocks, 3);
+    const chapel = church();
+    assert.equal(addFacades('fictional-church', chapel.walls, undefined, [230, 225, 214], undefined, undefined, undefined, { towers: [chapel.tower], clock: false }).clocks, 0);
+    assert.deepEqual(wallsOf(chapel.walls).map((w) => w.kind), [0, 0, 0, 0, 0, 1, 1, 1]);
+  });
+
+  it('puts no clock where a roof hides a part of it', () => {
+    const { walls, tower } = church();
+    // the nave's roof reaches to 1.5 m below the top of the tower's east side
+    for (let i = 1; i < walls.positions.length; i += 3) if (walls.positions[i] === 512) walls.positions[i] = 518.5;
+    assert.equal(addFacades('fictional-church', walls, undefined, [230, 225, 214], undefined, undefined, undefined, { towers: [tower], clock: true }).clocks, 2);
+  });
+
   it('chooses materials from simple cues', () => {
     const house = { area: 90, eave: 6, flatRoof: 0, altitude: 400 };
     assert.equal(chooseMaterial({ ...house, area: 12 }, 0.5), 'shed');
