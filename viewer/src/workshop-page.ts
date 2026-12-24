@@ -82,7 +82,7 @@ export function workshopPlugin(workshop: WorkshopObjects): GamePlugin<GameHandle
       let timer: ReturnType<typeof setTimeout> | undefined;
       /** The newest question: an answer that comes after a later one says nothing. */
       let asked = 0;
-      let creditsOf: string | undefined;
+      let creditsShown = false;
 
       const say = (text: string, warn = true): void => {
         if (message.textContent !== text) message.textContent = text;
@@ -112,9 +112,14 @@ export function workshopPlugin(workshop: WorkshopObjects): GamePlugin<GameHandle
         facts.replaceChildren(...lines.map((l) => el('li', '', l)));
         facts.hidden = !lines.length;
         credits.hidden = !!running || !objects;
+        if (running) creditsShown = false;
         void showCredits();
+        if (running) askAgain(POLL);
+      };
+      /** Only while the page can be seen: the server goes on without it. */
+      const askAgain = (ms: number): void => {
         clearTimeout(timer);
-        if (running && !ctx.signal.aborted && content.isConnected && content.checkVisibility()) timer = setTimeout(() => act(workshop.state), POLL);
+        if (!ctx.signal.aborted && content.isConnected && content.checkVisibility()) timer = setTimeout(() => act(workshop.state), ms);
       };
 
       const act = (question: () => Promise<WorkshopState>): void => {
@@ -128,14 +133,16 @@ export function workshopPlugin(workshop: WorkshopObjects): GamePlugin<GameHandle
             if (mine !== asked || ctx.signal.aborted) return;
             console.warn('[workshop objects]', err);
             say(t(err instanceof WorkshopRefused ? `world.workshop.problem.${err.problem}` : 'world.workshop.noServer'));
+            // a running update (perhaps of another tab) is followed again, once this could be read
+            if (last?.running || (err instanceof WorkshopRefused && err.problem === 'busy')) askAgain(5000);
           },
         );
       };
 
       /** The list of the authors, made when it is opened: there can be thousands. */
       const showCredits = async (): Promise<void> => {
-        if (!credits.open || !last || credits.hidden || creditsOf === last.version + last.objects) return;
-        creditsOf = last.version + last.objects;
+        if (!credits.open || !last || credits.hidden || creditsShown) return;
+        creditsShown = true;
         try {
           const list = (await workshop.credits()).map((c) => {
             const item = el('div', '', creditsList(objectCredits([c as unknown as ExtraObject])));
@@ -144,7 +151,7 @@ export function workshopPlugin(workshop: WorkshopObjects): GamePlugin<GameHandle
           });
           credits.replaceChildren(credits.firstElementChild!, ...list);
         } catch (err) {
-          creditsOf = undefined;
+          creditsShown = false;
           console.warn('[workshop objects]', err);
         }
       };

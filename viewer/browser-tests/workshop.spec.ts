@@ -12,8 +12,8 @@ const TITLE = text('world.workshop.title');
 
 const standing = (e: number, n: number, name: string): Made => ({ fields: { real: true, name }, place: { map: 'lv95', at: [2601000 + e, 1201000 + n], heading: 180 } });
 const OBJECTS: Record<string, Made> = {
-  fountain: standing(436, 33, 'Fountain <b>one</b>'),
-  'second-fountain': { ...standing(441, 33, 'Second fountain'), licence: LICENCE },
+  fountain: standing(437, 26, 'Fountain <b>one</b>'),
+  'second-fountain': { ...standing(441, 26, 'Second fountain'), licence: LICENCE },
   'no-place': {},
 };
 const LIST = { format: 'ymyr-object-list', version: 1, objects: ['fountain', 'second-fountain'] };
