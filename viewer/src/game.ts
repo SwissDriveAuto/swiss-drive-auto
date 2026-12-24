@@ -3216,8 +3216,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     walker!.fly = false;
     walker!.teleport(x, last.y, z);
-    // the floor there moved: the tunnel or the bridge at about that height, else the ground
-    if (!walker!.onGround) walker!.teleport(x, (w.network.tunnelAt(x, z, last.y, ground, 3)?.deck ?? w.network.deckAt(x, z, last.y, 3) ?? ground) + 0.05, z);
+    // the floor there moved: the tunnel at about that height, else the ground (nobody stands on a bridge on foot: its deck carries vehicles only)
+    if (!walker!.onGround) walker!.teleport(x, (w.network.tunnelAt(x, z, last.y, ground, 3)?.deck ?? ground) + 0.05, z);
     rig.position.copy(walker!.position);
     showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
   }

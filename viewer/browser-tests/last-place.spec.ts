@@ -44,11 +44,11 @@ test.describe('the last place', () => {
       await comesBack(game);
     });
 
-  for (const [where, at] of [['on the bridge', { x: 60, y: -600 }], ['in the tunnel', { x: 0, y: 600 }], ['in a meadow', { x: 300, y: 200 }]] as const)
+  for (const [where, at] of [['in the tunnel', { x: 0, y: 600 }], ['in a meadow', { x: 300, y: 200 }]] as const)
     test(`somebody on foot is ${where} again`, async ({ game }) => {
       await game.open({ ...at, heading: 90 }, LAST);
-      // onto the road there: its bridge or its tunnel, not the ground over or under it
-      if (where !== 'in a meadow')
+      // onto the road of the tunnel, not the ground over it
+      if (where === 'in the tunnel')
         await game.vt((vt, p) => {
           const { network } = vt.worldStreamer;
           const road = network.nearest(p.x, -p.y, 10);
@@ -58,6 +58,7 @@ test.describe('the last place', () => {
       await game.page.keyboard.down('KeyW');
       await game.until('some steps on', `(vt) => vt.walker.position.x > ${at.x + 2}`);
       await game.page.keyboard.up('KeyW');
+      if (where === 'in the tunnel') expect(await game.vt((vt) => vt.village.terrainHeightAt(vt.walker.position.x, vt.walker.position.z) - vt.walker.position.y), 'under the hill').toBeGreaterThan(5);
       await comesBack(game);
     });
 
