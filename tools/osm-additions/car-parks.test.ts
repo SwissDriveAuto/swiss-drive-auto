@@ -16,11 +16,14 @@ const polygon = (points: readonly XY[]): Polygon => [points.map(([x, y]): [numbe
 
 /** An extract whose degrees are LV95 metres already. A way is closed when its first point is its last one. */
 function osm(ways: readonly { points: readonly XY[]; tags: Tags }[]): LocalMap {
-  const same = (p: readonly XY[]): boolean => p[0]!.join() === p.at(-1)!.join();
+  // (ways that meet in a point share its node)
+  const ids = new Map<string, number>();
+  const id = (p: XY): number => ids.get(p.join()) ?? (ids.set(p.join(), ids.size + 1), ids.size);
+  const refs = ways.map((w) => w.points.map(id));
   const extract: OsmExtract = {
-    positions: new Map(ways.flatMap(({ points }, k) => points.map(([x, y], i) => [(k + 1) * 1000 + i, [E + x, N + y] as [number, number]] as const))),
+    positions: new Map(ways.flatMap(({ points }) => points.map(([x, y]) => [id([x, y]), [E + x, N + y] as [number, number]] as const))),
     nodes: [],
-    ways: new Map(ways.map(({ points, tags }, k) => [k + 1, { id: k + 1, refs: points.map((_, i) => (k + 1) * 1000 + (same(points) && i === points.length - 1 ? 0 : i)), tags }])),
+    ways: new Map(ways.map(({ tags }, k) => [k + 1, { id: k + 1, refs: refs[k]!, tags }])),
     relations: [],
   };
   return new LocalMap(extract, { fromWgs84: ({ lon, lat }: { lon: number; lat: number }) => ({ e: lon, n: lat }) } as unknown as ConstructorParameters<typeof LocalMap>[1]);
@@ -52,6 +55,18 @@ test('its single places and the ways in it come along; those elsewhere do not', 
   ]));
   assert.deepEqual(r.parks.map((p) => [p.kind, p.osm, p.unpaved, p.capacity]), [['park', 'w1', true, 30], ['space', 'w2', false, null], ['space', 'w3', false, 8]]);
   assert.deepEqual(r.lanes.map((l) => l.osm), ['w5']);
+});
+
+test('the service ways that lead from a car park to a street come along, but no street', () => {
+  const service = { highway: 'service' };
+  const r = find(osm([
+    { points: block(0, 0, 40, 20), tags: { ...parking, access: 'yes' } },
+    { points: [[20, 10], [20, -30]], tags: service },
+    { points: [[20, -30], [90, -30]], tags: service },
+    { points: [[90, -30], [90, -90]], tags: { highway: 'residential' } },
+    { points: [[-90, -30], [-90, -90]], tags: service },
+  ]));
+  assert.deepEqual(r.lanes.map((l) => l.osm), ['w2', 'w3']);
 });
 
 test('swisstlm3d adds the car parks that openstreetmap does not know, and none that it says is a garage', () => {

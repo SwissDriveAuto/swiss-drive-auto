@@ -7,7 +7,8 @@
  * and lanes in turn, in the directions of its edges. In each one a car drives in from the street over the grid, and a place
  * that it cannot get to goes. The layout with the most places is taken, or with as many as OpenStreetMap counts.
  */
-import { boxOf, crosses, dot, inFrame, left, overlap, plus, covers, type Box, type V } from '../../lib/box.ts';
+import { pointInPolygon } from '../../house/geometry.ts';
+import { boxOf, dot, left, overlap, plus, covers, type Box, type V } from '../../lib/box.ts';
 import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, footOf, type P } from '../../lib/polyline.ts';
 import type { MappedCarPark, MappedLane } from '../../osm-additions/car-parks.ts';
@@ -176,6 +177,9 @@ const clash = (a: Box, b: Box): boolean => distance(a.at, b.at) < 8 && overlap({
 /** Where a place is checked: from its middle to its ends and its sides. */
 const SPOTS = [-1, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1].flatMap((s) => [-1, -0.5, 0, 0.5, 1].map((t) => [s, t] as const));
 
+/** Whether a way in at a place on the outline crosses no mapped place. */
+const clear = (at: V, mapped: readonly Box[]): boolean => !mapped.some((b) => covers(b, at, ENTRANCE_HALF - 0.75));
+
 /** One outline of a car park with what is around it. */
 class Site {
   readonly field: Field;
@@ -189,7 +193,7 @@ class Site {
   readonly open: boolean;
   readonly builtOver: boolean;
 
-  constructor(polygon: Polygon, src: CarParkSources) {
+  constructor(polygon: Polygon, src: CarParkSources, mapped: readonly Box[]) {
     this.polygon = polygon;
     const own = boundingRect([polygon]);
     const around = pad(own, STREET_REACH + 5);
@@ -226,7 +230,7 @@ class Site {
     let [ground, built] = [0, 0];
     for (const f of field.flags) if (f & INSIDE) (ground++, (built += f & SOLID ? 1 : 0));
     this.builtOver = built > BUILT_OVER * ground;
-    this.open = this.reaches() || this.connect(streets);
+    this.open = this.reaches(mapped) || this.connect(streets, mapped);
   }
 
   /** The parts of a segment in the car park, those long enough for a place. */
@@ -248,7 +252,7 @@ class Site {
   }
 
   /** Whether a vehicle gets from a street into it as it is; and where, when no way is mapped that leads in. */
-  private reaches(): boolean {
+  private reaches(mapped: readonly Box[]): boolean {
     const reached = this.reach([]);
     const { flags } = this.field;
     let [all, got] = [0, 0];
@@ -262,7 +266,7 @@ class Site {
       // the place on its edge nearest to the street
       const door = this.edge().flatMap(({ at, into }) => {
         const [i, k] = [this.field.at(...plus(at, into, 1)), this.field.at(...plus(at, into, -1))];
-        return i >= 0 && k >= 0 && reached[i] && reached[k] ? [{ at, into }] : [];
+        return i >= 0 && k >= 0 && reached[i] && reached[k] && clear(at, mapped) ? [{ at, into }] : [];
       });
       const middle: P = boxOf(this.polygon[0]!)?.at ?? this.polygon[0]![0]!;
       const best = door.sort((a, b) => distance(a.at, middle) - distance(b.at, middle) || a.at[0] - b.at[0] || a.at[1] - b.at[1])[0];
@@ -288,7 +292,7 @@ class Site {
   }
 
   /** Lets a vehicle over the pavement or the strip of grass between it and the nearest street. */
-  private connect(streets: readonly NetLine[]): boolean {
+  private connect(streets: readonly NetLine[], mapped: readonly Box[]): boolean {
     const ways = this.edge().flatMap(({ at, into }) => {
       const near = streets.flatMap((s) => {
         const f = footOf(s.pts, at);
@@ -299,11 +303,12 @@ class Site {
     });
     ways.sort((a, b) => a.d - b.d || a.at[0] - b.at[0] || a.at[1] - b.at[1]);
     for (const { at, into, to } of ways) {
+      if (!clear(at, mapped)) continue;
       const line = [to, at, plus(at, into, 2)];
       const n = Math.ceil(distance(to, at) / CELL);
       if (Array.from({ length: n + 4 }, (_, k): V => (k <= n ? [to[0] + ((at[0] - to[0]) * k) / n, to[1] + ((at[1] - to[1]) * k) / n] : plus(at, into, (k - n) * CELL))).some((p) => this.tight[this.field.at(...p)] !== 0)) continue;
       this.field.line(line, ENTRANCE_HALF, WAY);
-      if (!this.reaches()) return false;
+      if (!this.reaches(mapped)) return false;
       this.enter(at, into);
       return true;
     }
@@ -496,9 +501,22 @@ function only(places: readonly Place[], count: number): Place[] {
   return out;
 }
 
+/** The outline of a mapped place as a rectangle. One that leans to the side, as in a row at an angle, is only as wide as it is across its long sides. */
+function spaceBox(ring: readonly P[]): Box | undefined {
+  const box = boxOf(ring);
+  if (!box || ring.length !== 4) return box;
+  const [a, b, c, d] = ring as [P, P, P, P];
+  const [p, q] = distance(a, b) + distance(c, d) > distance(b, c) + distance(d, a) ? [[a, b], [d, c]] as const : [[b, c], [a, d]] as const;
+  const [e, n] = [p[1][0] - p[0][0] + q[1][0] - q[0][0], p[1][1] - p[0][1] + q[1][1] - q[0][1]];
+  const l = Math.hypot(e, n) / 2;
+  const width = Math.abs(signedArea([...ring, a])) / l;
+  if (width > 1.8 * box.half[1]) return box;
+  return { at: [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4], dir: [e / l / 2, n / l / 2], half: [l / 2, width / 2] };
+}
+
 /** The mapped place of a car, or the row of them that is mapped as one. */
 function mappedPlaces(space: MappedCarPark, row: number): Place[] {
-  const box = boxOf(space.polygons[0]![0]!.slice(0, -1));
+  const box = spaceBox(space.polygons[0]![0]!.slice(0, -1));
   if (!box || box.half[0] < 1.6 || box.half[1] < 0.8) return [];
   const [length, depth] = [2 * box.half[0], 2 * box.half[1]];
   const one = (at: V, dir: V, half: V): Place => ({ at, dir, half, osm: space.osm, guessed: false, row });
@@ -536,14 +554,13 @@ function layPark(park: MappedCarPark, src: CarParkSources, spaces: readonly Mapp
   const size = sizes.reduce((s, v) => s + v, 0);
   const capacity = park.capacity && size / park.capacity >= PER_PLACE[0] && size / park.capacity <= PER_PLACE[1] ? park.capacity : undefined;
   const places = park.polygons.flatMap((polygon, part): Place[] => {
-    const site = new Site(polygon, src);
     const inIt = spaces.filter((s) => {
       const b = boxOf(s.polygons[0]![0]!.slice(0, -1));
-      const i = b ? site.field.at(...b.at) : -1;
-      return i >= 0 && (site.field.flags[i]! & INSIDE) > 0;
+      return b && polygon.every((r, i) => pointInPolygon([b.at[0], b.at[1]], r) === (i === 0));
     });
     const mapped: Place[] = [];
     for (const p of inIt.flatMap((s, i) => mappedPlaces(s, -1 - i))) if (!mapped.some((o) => clash(p, o))) mapped.push(p);
+    const site = new Site(polygon, src, mapped);
     const own = site.open ? turned(site, mapped) : mapped;
     const share = capacity === undefined ? undefined : Math.max(1, Math.round((capacity * sizes[part]!) / size));
     const wanted = share === undefined ? Infinity : share - own.length;
