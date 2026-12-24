@@ -6,12 +6,15 @@ Works and data from others that this project uses. Thank you to everyone who sha
 
 ## Models and textures
 
-None from others yet. The other vehicles, the trees, the facades and the street objects are built by our own code.
+The shapes of the landmarks are open data of swisstopo. The other vehicles, the trees, the facades and the street objects are built by our own code.
 
 | Title | Author | Files | Licence | Changes |
 |---|---|---|---|---|
 | [Marmotta](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/marmotta.mjs) (invented car) | Your Map, Your Rules | `viewer/public/models/vehicles/marmotta/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
 | [Lucertola](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/lucertola.mjs) (invented motorbike) | Your Map, Your Rules | `viewer/public/models/vehicles/lucertola/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
+| [Castelgrande, with the shapes of swissBUILDINGS3D 3.0 (sheet 1313-24, 2024)](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0) | © swisstopo; Your Map, Your Rules | `viewer/public/models/landmarks/castelgrande/`, `tools/object/landmarks/shapes/castelgrande.json` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the shapes under the [terms of swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) | Colours, stone, tiles, windows and merlons added by our own script |
+| [Castello di Sasso Corbaro, with the shapes of swissBUILDINGS3D 3.0 (sheet 1313-24, 2024)](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0) | © swisstopo; Your Map, Your Rules | `viewer/public/models/landmarks/castello-di-sasso-corbaro/`, `tools/object/landmarks/shapes/castello-di-sasso-corbaro.json` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the shapes under the [terms of swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) | Colours, stone, tiles, windows and merlons added by our own script |
+| [Madonna del Sasso, with the shapes of swissBUILDINGS3D 3.0 (sheet 1312-42, 2024)](https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0) | © swisstopo; Your Map, Your Rules | `viewer/public/models/landmarks/madonna-del-sasso/`, `tools/object/landmarks/shapes/madonna-del-sasso.json` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the shapes under the [terms of swisstopo](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) | Colours, stone, tiles, windows and merlons added by our own script |
 | [Furniture of the sample house](https://github.com/firepol-ai/your-map-your-rules/blob/main/examples/sample-house/sweet-home/make-models.ts) | Your Map, Your Rules | `examples/sample-house/sweet-home/`, `examples/sample-house/furniture.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, simple shapes made for the sample by our own script |
 
 ## Sounds

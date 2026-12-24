@@ -77,6 +77,8 @@ export type { ContentCache, IndexRecords, IndexRecord } from './content-cache.ts
 
 export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';
+export { landmarkFolder } from './landmark-layer.ts';
+export type { LandmarkSource, LandmarkEntry } from './landmark-layer.ts';
 export { vehicleFolder } from './vehicle-list.ts';
 export type { VehicleSource, VehicleEntry } from './vehicle-list.ts';
 export type { RaceBox, RaceDigest, RaceQuery } from './race-summary.ts';
