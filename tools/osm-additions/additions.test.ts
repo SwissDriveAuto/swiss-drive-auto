@@ -852,3 +852,43 @@ test('the guardrail of a block: in the cut and in the layer of the walls, withou
   assert.ok(id);
   assert.deepEqual(others, without.manifest.raceBuild![0]!.groups);
 });
+
+test('a terminal: its walls are marked, no mesh and no race changes, and a build that makes a lost cache again keeps the marks', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1000, minN: N - 1000, maxE: E + 1000, maxN: N + 1000 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, area);
+  const nodes = { 1: [-300, -5] as const, 2: [-100, -5] as const, 3: [9, 9] as const, 4: [23, 9] as const, 5: [23, 21] as const, 6: [9, 21] as const };
+  const out = path.join(fx.dataDir, 'terminal');
+  const build = async (aeroway: string | undefined, dir: string, layers?: ['ground']) => {
+    if (!layers) await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map: osm(nodes, [street(20, [1, 2]), ...(aeroway ? [{ id: 30, refs: [3, 4, 5, 6, 3], tags: { building: 'yes', aeroway } }] : [])]), date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} });
+    return buildWorld({ files: await read(), origin: { e0: E, n0: N }, area, out: dir, shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), osm: true, ...(layers ? { layers } : {}) });
+  };
+  /** How many corners of walls have the mark of an airport. */
+  const marked = async (tiles: number[][]): Promise<number> => {
+    let n = 0;
+    for (const [x, y] of tiles) {
+      const glb = await readFile(path.join(out, `buildings/${x}_${y}.glb`));
+      const length = glb.readUInt32LE(12);
+      const json = JSON.parse(glb.subarray(20, 20 + length).toString());
+      for (const { attributes } of json.meshes.flatMap((m: { primitives: { attributes: Record<string, number> }[] }) => m.primitives)) {
+        if (attributes._FACADE_SHAPE === undefined) continue;
+        const { count, bufferView, byteOffset = 0 } = json.accessors[attributes._FACADE_SHAPE];
+        const from = 28 + length + (json.bufferViews[bufferView].byteOffset ?? 0) + byteOffset;
+        for (let i = 0; i < count; i++) if (glb.readInt16LE(from + i * 8 + 6) < 0) n++;
+      }
+    }
+    return n;
+  };
+  const without = await build(undefined, path.join(fx.dataDir, 'without'));
+  const { manifest } = await build('terminal', out);
+  const tiles = manifest.buildings!.tiles as unknown as number[][];
+  const n = await marked(tiles);
+  assert.ok(n >= 16, `${n} corners`);
+  assert.deepEqual(manifest.raceBuild, without.manifest.raceBuild);
+  await rm(path.join(out, '.cache', 'boxes'), { recursive: true });
+  await rm(path.join(out, 'ground'), { recursive: true });
+  const { run } = await build('terminal', out, ['ground']);
+  assert.ok(run.perKind.buildings!.built > 0);
+  assert.equal(await marked(tiles), n);
+});

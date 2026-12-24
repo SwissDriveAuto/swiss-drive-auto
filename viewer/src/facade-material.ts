@@ -24,6 +24,7 @@
  *   tall, narrow windows with a round or a pointed top instead of storeys, a
  *   portal and a round window in some gables, sound openings with louvres at
  *   the top of a tower, and a clock where the build found the wall of one.
+ * - **Airports:** terminals, hangars, towers and boarding bridges (facade-airport.ts).
  * - **Roofs** keep their colour from the aerial imagery and get a pattern by
  *   their colour, slope and height: clay tiles, stone slabs, flat tiles, sheet
  *   metal with seams, or gravel on flat roofs, aligned to the slope; close by
@@ -37,6 +38,7 @@
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { AIRPORT_GLSL } from './facade-airport.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
@@ -125,6 +127,7 @@ ${COMMON}
 ${SKY_MIRROR_GLSL}
 ${WINDOW_LIGHT_GLSL}
 ${TOWN_LIGHTS_GLSL}
+${AIRPORT_GLSL}
 // the share of a pixel w wide that [a, b] covers
 float vtCover(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0); }
 // an opening hw to each side of x = 0 and h high from y = 0, with a round or a pointed top
@@ -177,6 +180,9 @@ const WALL_FRAGMENT_BODY = `
     float Ur = floor(vtFs.y + 0.5) * ${f(FACADE_UNIT)};
     float R = floor(vtFs.z + 0.5) * ${f(FACADE_UNIT)};
     float code = floor(vtFs.w + 0.5);
+    // the walls of airports have a look of their own (tools/map/airport-style.ts)
+    bool airport = code < 0.0;
+    if (airport) code += 32768.0;
     int mat = int(mod(code, 8.0));
     float storey = 2.5 + mod(floor(code / 8.0), 16.0) * 0.07;
     float seed = floor(code / 128.0);
@@ -648,6 +654,9 @@ const WALL_FRAGMENT_BODY = `
     }
 #endif
 
+    vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? church ? ${f(CHURCH_WINDOW_SHARE)} : VT_SHARE[mat] : 0.0);
+    if (airport) vtAirport(mat, mod(floor(code / 8.0), 16.0), seed, vec2(u, v), L, vtTop(clamp(u, 0.0, L), L, E, Ur, R), E, pw, eyeK, tex, col, glass, room, far);
+
     // the ground takes the light from the foot of a wall; splashed dirt above it, in streaks
     if (L > 0.0) {
       float lift = max(v - g, 0.0);
@@ -656,7 +665,6 @@ const WALL_FRAGMENT_BODY = `
     }
 
     // from afar: the average of wall and windows
-    vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? church ? ${f(CHURCH_WINDOW_SHARE)} : VT_SHARE[mat] : 0.0);
     diffuseColor.rgb = mix(far, col, detail);
     if (clockR > 0.0) {
       // the clock on a church tower, lit by night; it shows for longer than the windows
@@ -670,7 +678,8 @@ const WALL_FRAGMENT_BODY = `
     vtGlass = glass * detail;
     vtRoom = room;
     vtPw = pw;
-    vtHomes = mat == 5 || church ? 0.0 : 1.0;
+    // (the rows of a terminal stay rows from afar, not the points of homes)
+    vtHomes = airport ? -1.0 : mat == 5 || church ? 0.0 : 1.0;
   }
 `;
 
@@ -678,7 +687,7 @@ const WALL_FRAGMENT_BODY = `
 const WALL_REFLECTION = `
   if (vtWindowLight.r > 0.0) {
     vec3 n = (vec4(normal, 0.0) * viewMatrix).xyz;
-    vec3 afar = vtHomes * vtTownLights(n, vtTownPlace(vtWorldPos, n), max(vtPw, 0.4));
+    vec3 afar = vtHomes < 0.0 ? vtRoom : vtHomes * vtTownLights(n, vtTownPlace(vtWorldPos, n), max(vtPw, 0.4));
     totalEmissiveRadiance += mix(vtRoom, afar, smoothstep(0.55, 1.2, vtPw));
   }
 #ifndef VT_FACADE_LOW

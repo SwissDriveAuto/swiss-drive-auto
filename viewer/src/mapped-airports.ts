@@ -1,13 +1,13 @@
 /**
  * What is drawn of the airports of the map (airport-ground.ts, tools/map/README.md "Airports"): the paint of the runways
- * and taxiways (airport-markings.ts), the mown ground of a grass runway, the parked aircraft, the lamps and by night their
+ * and taxiways (airport-markings.ts), the mown ground of a grass runway, the parked aircraft with their boarding bridges, the lamps and by night their
  * lights (airport-lights.ts), the windsocks and the fence. Only a picture: nothing here collides (the fence does in
  * airport-fences.ts). The asphalt itself is the ground look of the map.
  */
-import { CylinderGeometry, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Vector3 } from 'three';
+import { BoxGeometry, CylinderGeometry, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { AIRCRAFT, type AircraftSize, type LightColour, type MapObject } from '../../tools/map/world/objects-format.ts';
+import { AIRCRAFT, DOOR, type AircraftSize, type LightColour, type MapObject } from '../../tools/map/world/objects-format.ts';
 import type { AirportGround } from './airport-ground.ts';
 import { AirportLights } from './airport-lights.ts';
 import { holdingLines, runwayMarks, taxiLines } from './airport-markings.ts';
@@ -24,6 +24,8 @@ const PIECE = 250;
 const RUNWAY_REACH = 1400;
 /** The same for the aircraft, by size. */
 const AIRCRAFT_REACH: Readonly<Record<AircraftSize, number>> = { small: 600, medium: 1400, large: 1400 };
+/** The same for the boarding bridges. */
+const BRIDGE_REACH = 900;
 /** The same for the lamps, which are 40 cm high, and the fence. */
 const LAMP_REACH = 80;
 const FENCE_REACH = 250;
@@ -100,6 +102,45 @@ const panel = (height: number): { posts: BufferGeometry; net: BufferGeometry } =
   net: shape(`net ${height}`, () => [netPiece([[-PANEL / 2, height - 0.3, 0], [-PANEL / 2, -0.3, 0], [PANEL / 2, -0.3, 0], [PANEL / 2, height - 0.3, 0]], [[0, height], [0, 0], [PANEL, 0], [PANEL, height]])]),
 });
 
+/** The floor of a boarding bridge at the terminal, m above the ground. */
+const GATE_FLOOR = 4.2;
+const [CLADDING, FRAME, PANES, RUBBER]: [Rgb, Rgb, Rgb, Rgb] = [[0.52, 0.53, 0.53], [0.16, 0.17, 0.18], [0.03, 0.045, 0.05], [0.02, 0.02, 0.02]];
+
+/**
+ * A boarding bridge along −z with its middle at 0: the cab at the door (+z), two tunnels, of which the one of the
+ * aircraft slides into the wider one, the round room at the terminal on its column, and the legs with wheels.
+ */
+const boardingBridge = (length: number, sill: number): BufferGeometry =>
+  shape(`bridge ${length} ${sill}`, () => {
+    const floor = (z: number): number => GATE_FLOOR + (sill - GATE_FLOOR) * (z / length + 0.5);
+    /** A box from `a` to `b` along z, whose foot is `up` m above the floor. */
+    const run = (wide: number, high: number, a: number, b: number, up: number, rgb: Rgb): BufferGeometry => {
+      const g = new BoxGeometry(wide, high, b - a).translate(0, high / 2 + up, (a + b) / 2);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + floor(p.getZ(i)));
+      return coloured(g, rgb);
+    };
+    const [from, to] = [-length / 2, length / 2];
+    const joint = from + length * 0.52;
+    const legs = from + length * 0.68;
+    const under = floor(legs) - 0.25;
+    return [
+      run(3, 2.9, from + 1, joint, -0.15, CLADDING),
+      run(3.06, 0.8, from + 2.2, joint - 0.8, 1.05, PANES),
+      run(3.1, 0.18, from + 1, joint, -0.25, FRAME),
+      run(2.6, 2.55, joint, to - 2.4, 0, CLADDING),
+      run(2.66, 0.8, joint + 0.6, to - 3, 1.05, PANES),
+      run(3.5, 2.95, to - 2.8, to - 0.35, -0.1, CLADDING),
+      run(3.56, 0.9, to - 2.3, to - 1, 1, PANES),
+      run(3.1, 2.7, to - 0.35, to + 0.25, 0, RUBBER),
+      tube(1.95, 1.95, 3.2, floor(from) - 0.25, 14, CLADDING).translate(0, 0, from),
+      tube(0.45, 0.5, floor(from) + 0.3, -0.5, 10, FRAME).translate(0, 0, from),
+      ...[-1.15, 1.15].map((x) => coloured(new BoxGeometry(0.28, under - 0.5, 0.35).translate(x, 0.5 + (under - 0.5) / 2, legs), FRAME)),
+      coloured(new BoxGeometry(2.9, 0.35, 0.5).translate(0, 0.65, legs), FRAME),
+      ...[-0.9, 0.9].map((x) => coloured(new CylinderGeometry(0.5, 0.5, 0.35, 12).rotateZ(Math.PI / 2).translate(x, 0.5, legs), RUBBER)),
+    ];
+  });
+
 /** Where the panels of a fence stand, relative to its place: along `[x, z, x, z, …]`. */
 export function panelsOf(path: readonly number[]): Foot[] {
   const points = Array.from({ length: path.length / 2 }, (_, i) => [path[2 * i]!, path[2 * i + 1]!] as const);
@@ -162,6 +203,12 @@ export function placeOfAirport(o: MapObject, models: AircraftModels = {}): Place
   if (o.kind === 'holding-line' && o.width) {
     const width = o.width;
     return { name: 'holding-line', plot: { ...at, heading: degrees(o.heading), size: [width, 3] }, parts: () => ({ ground: holdingLines(width, o.holding) }) };
+  }
+  if (o.kind === 'boarding-bridge' && o.length && (o.size === 'medium' || o.size === 'large')) {
+    const { length, size } = o;
+    const [x, z] = toWorld({ ...at, heading: degrees(o.heading) }, 0, -length / 2);
+    // (whole metres: bridges of one length are one shape)
+    return { name: 'boarding-bridge', plot: { x, z, heading: degrees(o.heading), size: [4, length] }, reach: { standing: BRIDGE_REACH }, parts: () => ({ standing: [{ geometry: boardingBridge(Math.round(length), DOOR[size].sill), material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] }) };
   }
   const geometry = o.kind === 'aircraft' && o.size ? models[o.size] : undefined;
   if (!geometry) return undefined;

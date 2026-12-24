@@ -37,7 +37,7 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 import { OPEN_DATA_COLLECTION, withOsmCredit, withSurveyCredits } from '../../lib/source-terms.ts';
 import { readMeta } from '../../lib/geopackage-write.ts';
-import { ADDITIONS_MARGIN, ADDITIONS_VERSION, readMatching } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, ADDITIONS_VERSION, readAirports, readMatching } from '../../osm-additions/format.ts';
 import { LANES_VERSION } from '../road-lanes.ts';
 import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
@@ -45,12 +45,13 @@ import { WALLS_FILES } from './walls-format.ts';
 import { barriersLine, type BarrierCounts } from '../road-barriers.ts';
 import { WALLS_MARGIN } from '../walls.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
+import { buildingParts, BUILDINGS_REACH } from './airport-buildings.ts';
 import { airportsLine, type AirportCounts } from './airports.ts';
 import { pitchesLine, type PitchCounts } from './pitches.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 13, address: 2, rails: 5, walls: 3, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 14, address: 2, rails: 5, walls: 3, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -68,6 +69,8 @@ const COVER_VERSION = 5;
 const AREAS_VERSION = 1;
 /** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
 const TARMAC_VERSION = 1;
+/** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
+const AIRPORT_BUILDINGS_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -360,7 +363,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
   /** What a layer needs of the additions: the objects, and with `--osm` the lanes of the roads that are drawn, cut into the terrain and painted on the ground, and the newer roads that all layers with roads have. */
-  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground', 'rails', 'map', 'address', 'walls'] as const).some((l) => layers.has(l));
+  const readsLanes = !!opts.osm && (['objects', 'buildings', 'roads', 'terrain', 'ground', 'rails', 'map', 'address', 'walls'] as const).some((l) => layers.has(l));
   const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
   // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
   const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
@@ -595,15 +598,18 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // build the network again (the terrain needs it), the road tiles the package has are part of the run too
   const roadTile = (c: { id: string; rect: Rect }): boolean => (layers.has('roads') && selected(c.rect)) || (layers.has('terrain') || layers.has('roads')) && !!state.jobs[`roads:${c.id}`];
   // ---- building and road tiles
+  // (the same terminal can be in the additions of two blocks)
+  const airports = layers.has('buildings') || layers.has('far') || layers.has('ground') ? [...new Map(additions.flatMap((a) => readAirports(a.file, pad(plan.extent, BUILDINGS_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.line[0]!.join()}`, p])).values()] : [];
   for (const c of plan.cells) {
     const own = layers.has('buildings') && selected(c.rect);
     if (own || layers.has('far') || layers.has('ground')) {
+      const parts = buildingParts(airports, c.rect);
       const deps = sheets.filter((s) => !s.env || rectsOverlap(s.env, c.rect)).map((s) => `sheet:${s.name}`);
       // the road tunnels are cut out of the buildings over them (the cell's road shard)
       const job = (tunnels: boolean): Job => ({
         id: `buildings:${c.id}`,
         kind: 'buildings',
-        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tlm ? `:churches=${fingerprint(tlm)}` : ''}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}`,
+        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tlm ? `:churches=${fingerprint(tlm)}` : ''}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}${parts.length ? `:airport=${AIRPORT_BUILDINGS_VERSION},${hashOf(JSON.stringify(parts))}` : ''}`,
         deps: tunnels ? [...deps, 'roads'] : deps,
         priority: c.priority + 0.5,
         cache: (r) => ({ files: r.files.length ? [boxesFile(ctx, c.id)] : [] }),
@@ -615,7 +621,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           group: 4,
           parts: deps.filter((d) => ((result(d)?.cells as string[] | undefined) ?? []).includes(c.id)).map((d) => sheetPartFile(ctx, d.slice('sheet:'.length), c.id)),
           ...(tunnels ? { shards: [shardFile(ctx, c.id)] } : {}),
+          ...(parts.length ? { airport: parts } : {}),
         }),
+        ...(parts.length ? { notes: { lanes: [...new Set(additions.filter((a) => rectsOverlap(a.rect, pad(c.rect, BUILDINGS_REACH))).map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
       // (a spare one as the package has it: with the tunnels cut out or not)
       const asBuilt = (j: Job): boolean => hashOf(j.key, ...j.deps.map((d) => state.jobs[d]?.hash ?? 'missing')) === state.jobs[j.id]?.hash;
