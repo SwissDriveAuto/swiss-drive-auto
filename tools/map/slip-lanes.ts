@@ -20,6 +20,10 @@
  * through. The lines are cut at both places; the width opens and closes over
  * SLIP_CHANGE metres past them (before them at an entry), so a driver has the
  * whole lane up to B and the inner edge runs straight on.
+ *
+ * A fork, where a second carriageway is tied to the first one, is the same: it
+ * is the ramp then, and takes over the lanes that the first one loses. A ramp
+ * on the left has a gore but no slip lane.
  */
 import type { Polyline3 } from './geopackage.ts';
 import { shouldersOf } from './hard-shoulders.ts';
