@@ -185,7 +185,7 @@ const FRAGMENT_COLOR = /* glsl */ `
     float light = mix(1.0, card ? 0.5 + 1.0 * twig.r : 0.4 + 1.35 * grain, close);
     vec3 leaf = ${vec3(VINE_COLOURS.leaves)} * light * mix(0.72, 1.2, vtVine.y) * (0.88 + 0.24 * vtVine.z);
     // (too far to see between them: what lies behind is a part of their colour)
-    vec3 cane = mix(${vec3(VINE_COLOURS.bare)} * light, mix(vec3(0.1, 0.11, 0.05), ${SNOW_GLSL}, vtSnow * 0.85), 0.5 * smoothstep(20.0, 60.0, vtVineAt.z));
+    vec3 cane = mix(${vec3(VINE_COLOURS.bare)} * light, mix(vec3(0.1, 0.11, 0.05), ${SNOW_GLSL}, vtSnow * 0.85), 0.4 * smoothstep(20.0, 60.0, vtVineAt.z));
     vec3 col = leaves ? mix(leaf, cane, vtBare) : vtVine.x < 1.5 ? ${vec3(VINE_COLOURS.wood)} : ${vec3(VINE_COLOURS.post)};
     float white = vtSnow * smoothstep(0.75, 1.0, vtVine.y) * mix(0.75, 0.55, vtBare);
     diffuseColor.rgb = mix(col, ${SNOW_GLSL}, white);
