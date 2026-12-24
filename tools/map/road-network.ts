@@ -585,10 +585,13 @@ function gorePatches(net: RoadNetwork, taper: Taper<RoadLine>, hosts: readonly n
   if (!hosts.length || !pieces.length) return [];
   const heights: Heights = (line, arr, s) => profileAt(net.lines[line]!.profile, s)[arr];
   const on = (roads: readonly number[], p: P2): number => surfaceOf(net, heights, roads, p, [1, 0]).h;
+  // (also on the deck of a bridge that the data does not mark, road-decks.ts: it is drawn after the roads on the ground)
+  const decks = hosts.map((i) => net.lines[i]!).filter((l) => l.carried);
+  const onDeck = (p: P2): boolean => decks.some((l) => { const at = projectOnLine(l, p); return at.s > 0 && at.s < l.length && at.d < l.ext + flareAt(l, at.s); });
   return goreAreas(taper).map(({ carried, corners }): NetNode => {
     const patch = corners.map(({ p, u, v, ramp }): PatchPoint => ({ p, h: on(ramp ? pieces : hosts, p), u, v, hw: Math.abs(u) }));
     const mean = (of: (q: PatchPoint) => number): number => patch.reduce((sum, q) => sum + of(q), 0) / patch.length;
-    return { p: [mean((q) => q.p[0]), mean((q) => q.p[1])], ends: [], kind: 'gore', h: mean((q) => q.h), patch, surface: 'paved', bridge: carried };
+    return { p: [mean((q) => q.p[0]), mean((q) => q.p[1])], ends: [], kind: 'gore', h: mean((q) => q.h), patch, surface: 'paved', bridge: carried || corners.some(({ p }) => onDeck(p)) };
   });
 }
 

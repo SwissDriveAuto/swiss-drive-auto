@@ -360,6 +360,13 @@ function goreLength(ramp: Ramp, kind: string, rise: number): number {
   return ramp.slope > 0.05 ? Math.min(long, (3 * rise) / ramp.slope) : long;
 }
 
+/** How far a ramp on the right moves sideways from its slip lanes, beside so many lanes that go through, to its own line, m. */
+function riseOf(lines: readonly RoadLine[], ramp: Ramp, through: number, of: number): number {
+  // (a fork by its left edge: the width of its carriageway changes too)
+  if (ramp.fork !== undefined) return ramp.right - lines[ramp.line]!.axisOffset - LINE_INSIDE - laneRight(through) + MOTORWAY_PAINT.edge;
+  return ramp.right - laneRight(through + of / 2);
+}
+
 /**
  * The gore of a ramp on the left. It has no slip lane: the carriageway keeps
  * its lanes and its width, so they run straight on, and the ramp begins on the
@@ -415,8 +422,7 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     let edge: number | undefined;
     for (let s = ramp.at; inside(s) && Math.abs(s - ramp.at) <= GORE.most + LOOK; s += way * STEP) if (lanesAt(s) > after) { edge = s; break; }
     let of = 1;
-    // (a fork by its left edge: the width of its carriageway changes too)
-    const goreFor = (n: number): number => goreLength(ramp, kind, ramp.fork === undefined ? ramp.right - laneRight(n + of / 2) : ramp.right - lines[ramp.line]!.axisOffset - LINE_INSIDE - laneRight(n) + MOTORWAY_PAINT.edge);
+    const goreFor = (n: number): number => goreLength(ramp, kind, riseOf(lines, ramp, n, of));
     let through = after;
     if (edge === undefined || Math.abs(edge - ramp.at) > goreFor(after) + LOOK) {
       edge = undefined;
@@ -456,7 +462,12 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     if (edge === undefined) while ((far - tip) * way - 2 * STEP >= NO_ROOM && blocked()) far -= way * 2 * STEP;
     const room = (far - tip) * way;
     const isLong = room > LONG;
-    if (length < NO_GORE || room < NO_ROOM || blocked()) {
+    /** Whether a road that comes in has its gore where this fork has its own: no lane leads from the one to the other. */
+    const crossed = (): boolean => ramp.fork !== undefined && ramps.some((o) => {
+      if (o.slip === ramp.slip || o.right < 0 || (o.at - ramp.at) * way < 0) return false;
+      return (o.at - way * goreLength(o, lines[o.line]!.kind, riseOf(lines, o, lanesAt(o.at), 1)) - tip) * way < STEP;
+    });
+    if (length < NO_GORE || room < NO_ROOM || crossed() || blocked()) {
       out.none++;
       continue;
     }
