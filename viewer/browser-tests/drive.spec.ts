@@ -90,7 +90,7 @@ test.describe('driving', () => {
     expect(barriers).toBeGreaterThan(0);
     expect(await game.vt((vt) => vt.driving.x), 'on the side of the road').toBeGreaterThan(694.5);
 
-    const settings = await game.settings('Driving and sound');
+    const settings = await game.settings('World');
     await settings.locator('#opt-guardrails').uncheck();
     await game.page.keyboard.press('Escape');
     await game.drive({ x: 698, y: -510, heading: -20 });

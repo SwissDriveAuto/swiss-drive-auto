@@ -17,7 +17,7 @@ const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const BEAM = { low: 0.44, high: 0.75 } as const;
 const POSTS = { every: 4, wide: 0.12 } as const;
 /** A fence: its posts, and the distance of its wires, m. */
-const FENCE = { every: 5, wide: 0.09, wire: 0.004, along: 0.3, up: 0.16 } as const;
+const FENCE = { every: 5, wide: 0.09, wire: 0.008, along: 0.3, up: 0.16 } as const;
 
 const VERTEX_HEAD = /* glsl */ `#include <common>
 attribute vec2 ${ATTRIBUTE};

@@ -5,11 +5,11 @@
  */
 import { boundingRect, pad, rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { distance, type P } from '../lib/polyline.ts';
-import type { BarrierKind } from '../map/world/walls-format.ts';
+import { BARRIER_KINDS, type BarrierKind } from '../map/world/walls-format.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { Tags } from '../osm-import/pbf.ts';
-import { lengthOf, number } from './airports.ts';
 import { isInside } from './areas.ts';
+import { isWireFence, lengthOf, metresOf, onceEach } from './fences.ts';
 import { ADDITIONS_MARGIN, type MappedBarrier } from './format.ts';
 import { SegmentIndex, type TlmLine } from './match.ts';
 
@@ -29,7 +29,7 @@ export function barrierKind(t: Tags): BarrierKind | undefined {
   if (t.wall === 'noise_barrier' || t.barrier === 'noise_barrier') return 'noise';
   if (t.barrier === 'guard_rail') return 'guardrail';
   if (t.barrier === 'jersey_barrier') return 'concrete';
-  return t.barrier === 'fence' ? 'fence' : undefined;
+  return isWireFence(t) ? 'fence' : undefined;
 }
 
 /** The places every STEP metres along a line. */
@@ -40,7 +40,7 @@ const placesOn = (pts: readonly P[]): P[] =>
     return Array.from({ length: n }, (_, k): P => [a[0] + ((b[0] - a[0]) * (k + 0.5)) / n, a[1] + ((b[1] - a[1]) * (k + 0.5)) / n]);
   });
 
-/** The barriers that reach into `rect` or its margin, in a fixed order. `roads`: the drawn roads around it. `taken`: the ways that are something else already (the fence of an airport). */
+/** The barriers that reach into `rect` or its margin, in a fixed order. `roads`: the drawn roads around it. `taken`: the ways that are something else already (the fence of an airport or of a sports court). */
 export function barriersOf(map: LocalMap, roads: readonly TlmLine[], rect: Rect, taken: ReadonlySet<string>): MappedBarrier[] {
   const wide = pad(rect, ADDITIONS_MARGIN);
   const open = new SegmentIndex(roads.filter((r) => r.level !== 'tunnel'));
@@ -48,7 +48,7 @@ export function barriersOf(map: LocalMap, roads: readonly TlmLine[], rect: Rect,
     for (const { item, d } of open.near(p, reach + WIDEST)) if (d - Math.max(item.width / 2, item.offset + item.width / 2) <= reach && (!motorway || MOTORWAYS.has(item.kind))) return true;
     return false;
   };
-  return [...map.osm.ways.values()]
+  const found = [...map.osm.ways.values()]
     .flatMap((w): MappedBarrier[] => {
       const kind = barrierKind(w.tags);
       const osm = `w${w.id}`;
@@ -56,12 +56,14 @@ export function barriersOf(map: LocalMap, roads: readonly TlmLine[], rect: Rect,
       const line = map.points(w.refs);
       if (line.length < 2 || !rectsOverlap(boundingRect([[line.map(([e, n]): [number, number] => [e, n])]]), wide)) return [];
       if (kind === 'fence') {
-        if (w.tags.power || lengthOf(line) < FENCE.shortest) return [];
+        if (lengthOf(line) < FENCE.shortest) return [];
         const places = placesOn(line);
         if (places.filter((p) => beside(p, FENCE.reach, true)).length < FENCE.share * places.length) return [];
       } else if (!placesOn(line).some((p) => beside(p, REACH, false))) return [];
-      const height = number(w.tags.height, 0.3, 8);
+      const height = metresOf(w.tags.height, 0.3, 8);
       return [{ kind, osm, line, ...(height ? { height } : {}) }];
-    })
+    });
+  // (one mapped twice, stands once)
+  return BARRIER_KINDS.flatMap((k) => onceEach(found.filter((b) => b.kind === k)))
     .sort((a, b) => Number(a.osm.slice(1)) - Number(b.osm.slice(1)));
 }

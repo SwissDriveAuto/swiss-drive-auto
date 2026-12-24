@@ -3,12 +3,15 @@
  * that are painted there, where OpenStreetMap mostly has the edge of the turf. swissTLM3D does not say the sport, so a
  * place that only it knows is not here (tools/map/README.md, "Sports pitches").
  */
-import { areaIn, boxOf, ringOf, type Box } from '../lib/box.ts';
+import { areaIn, boxOf, covers, ringOf, type Box } from '../lib/box.ts';
+import { placeOn, type P } from '../lib/polyline.ts';
 import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../lib/geometry.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { Tags } from '../osm-import/pbf.ts';
 import { isInside } from './areas.ts';
-import type { MappedPitch } from './format.ts';
+import { canBeCourt } from '../map/world/courts.ts';
+import { isWireFence, lengthOf, metresOf, onceEach } from './fences.ts';
+import type { MappedPitch, MappedPitchFence } from './format.ts';
 
 /** The table of swissTLM3D with the sports places, and how far around the area it is read, m. */
 export const TLM_PITCHES = 'tlm_bauten_sportbaute_ply';
@@ -56,14 +59,48 @@ export function pitchesOf(map: LocalMap, tlm: readonly Polygon[], rect: Rect): M
     }
     const sports = sportsOf(tags);
     const known = best && taken.get(best.box);
+    // (each half of a court can be mapped with its own basket)
+    const hoops = /^\d$/.test(tags.hoops ?? '') ? Number(tags.hoops) : null;
     if (known) {
+      if (hoops !== null) known.hoops = (known.hoops ?? 0) + hoops;
       known.sports = [...new Set([...known.sports, ...sports])];
       known.surface ??= tags.surface ?? null;
       continue;
     }
-    const pitch: MappedPitch = { osm, sports, surface: tags.surface ?? null, shape: best ? 'lines' : 'area', ring: best ? ringOf(best.box) : ring };
+    const pitch: MappedPitch = { osm, sports, surface: tags.surface ?? null, shape: best ? 'lines' : 'area', hoops, ring: best ? ringOf(best.box) : ring };
     if (best) taken.set(best.box, pitch);
     out.push(pitch);
   }
   return out.filter((p) => rectsOverlap(boundingRect([[p.ring]]), wide));
+}
+
+/** A fence belongs to courts when this share of it runs in them or this near to them, m. It is looked at every `step` m. */
+const FENCE = { near: 6, share: 0.8, step: 2, shortest: 3, height: [1, 12] } as const;
+
+/**
+ * The fences of wire around the courts that reach into `rect` or a margin round it: those that run along courts, and the
+ * edge of a pitch that is mapped as a fence itself. Beside a place that is only for football a fence is mostly a rail for
+ * the spectators, so there one counts only with its height.
+ */
+export function pitchFencesOf(map: LocalMap, rect: Rect): MappedPitchFence[] {
+  const wide = pad(rect, PITCHES_MARGIN);
+  const places = [...map.areas(isPitch)].flatMap(({ tags, polygons }) => {
+    const court = canBeCourt(sportsOf(tags));
+    return court || sportsOf(tags).includes('soccer') ? polygons.flatMap(([ring]) => boxOf(ring!) ?? []).map((box) => ({ court, box, rect: pad(boundingRect([[ringOf(box)]]), FENCE.near) })) : [];
+  }).filter((p) => rectsOverlap(p.rect, wide));
+  return onceEach(
+    [...map.osm.ways.values()].flatMap((w): MappedPitchFence[] => {
+      if (!isWireFence(w.tags)) return [];
+      const line: P[] = map.points(w.refs);
+      const length = lengthOf(line);
+      if (line.length < 2 || length < FENCE.shortest) return [];
+      const around = boundingRect([[line.map(([e, n]): [number, number] => [e, n])]]);
+      const near = places.filter((p) => rectsOverlap(p.rect, around));
+      const height = metresOf(w.tags.height, ...FENCE.height) ?? null;
+      if (!near.some((p) => p.court || height !== null)) return [];
+      const steps = Math.ceil(length / FENCE.step);
+      const beside = Array.from({ length: steps + 1 }, (_, i) => placeOn(line, (i * length) / steps).at).filter((at) => near.some((p) => covers(p.box, at, FENCE.near))).length;
+      return beside >= FENCE.share * (steps + 1) ? [{ osm: `w${w.id}`, height, line }] : [];
+    }),
+  ).sort((a, b) => Number(a.osm.slice(1)) - Number(b.osm.slice(1)));
 }

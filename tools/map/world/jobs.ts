@@ -65,7 +65,7 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
-import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitches, readRoadAttributes, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitchFences, readPitches, readRoadAttributes, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
@@ -1116,11 +1116,12 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     parking = cars.counts;
   }
   let fields: PitchCounts | undefined;
-  if (pitches.length) {
+  const fences = unique((f) => readPitchFences(f, pad(def.rect, PITCH_REACH)));
+  if (pitches.length || fences.length) {
     // (a pitch can reach into the next tile)
     const around = pad(def.rect, PITCH_REACH);
     const standing = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], around, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : [];
-    const placed = placePitches({ rect: def.rect, origin: ctx.origin, pitches, lines: (await loadShards(def.around)).lines, buildings: standing });
+    const placed = placePitches({ rect: def.rect, origin: ctx.origin, pitches, fences, lines: (await loadShards(def.around)).lines, buildings: standing });
     r.objects.push(...placed.objects);
     fields = placed.counts;
   }

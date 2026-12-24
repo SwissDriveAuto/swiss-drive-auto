@@ -45,6 +45,7 @@
  * downloaded area later; this version has no such source.
  */
 import { AirportFences } from './airport-fences.ts';
+import { isPitch } from './mapped-pitches.ts';
 import { AirportGround } from './airport-ground.ts';
 import {
   BackSide,
@@ -74,7 +75,7 @@ import {
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
-import { PITCH_KIND, type MapObject } from '../../tools/map/world/objects-format.ts';
+import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../tools/map/world/ground-format.ts';
@@ -2298,7 +2299,7 @@ export class WorldStreamer implements Scenery {
         this.speedTables.addTile(it.id, it.objects);
         this.airports.addTile(it.id, it.objects);
         this.fences.addTile(it.id, it.objects);
-        const pitches = it.objects.filter((o) => o.kind === PITCH_KIND);
+        const pitches = it.objects.filter(isPitch);
         if (pitches.length) {
           this.pitches = [...this.pitches, ...pitches];
           this.pitchesVersion++;
@@ -2568,7 +2569,7 @@ export class WorldStreamer implements Scenery {
       this.speedTables.removeTile(it.id);
       this.airports.removeTile(it.id);
       this.fences.removeTile(it.id);
-      const gone = new Set(it.objects?.filter((o) => o.kind === PITCH_KIND));
+      const gone = new Set(it.objects?.filter(isPitch));
       if (gone.size) {
         this.pitches = this.pitches.filter((o) => !gone.has(o));
         this.pitchesVersion++;
