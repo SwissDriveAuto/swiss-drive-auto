@@ -1,6 +1,7 @@
 /** The objects of the workshop (local app): chosen in the settings, downloaded by the local server, standing in the map. The release and the server are the test's own. */
 import path from 'node:path';
 import { preview, type PreviewServer } from 'vite';
+import { sha256 } from '../../tools/workshop/source.ts';
 import { LICENCE, model, modelKey, Site, type Made } from '../../tools/workshop/test-release.ts';
 import { viewerPackages } from '../package-server.ts';
 import { expect, test as base, text, type Game } from './game.ts';
@@ -82,7 +83,7 @@ test('a list of two objects: both stand in the map, also without the workshop; a
   await game.settings(TITLE);
   site.asked.length = 0;
   await button(game, 'world.workshop.update').click();
-  await expect.poll(() => site.asked.length, { timeout }).toBe(3);
+  await expect.poll(() => site.asked.length, { timeout }).toBe(4);
   await says(game, count(2));
   expect(site.models).toBe(0);
   await expect(button(game, 'world.workshop.reload.button')).toBeHidden();
@@ -147,6 +148,27 @@ test('a running download shows how far it is, goes on while the settings are clo
   await game.page.setViewportSize({ width: 360, height: 740 });
   expect(await part(game).evaluate((e) => [e, ...e.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > innerWidth).length)).toBe(0);
   await game.page.screenshot({ path: info.outputPath('phone.png') });
+});
+
+test('an object that the workshop has withdrawn: the settings say it, and after loading again it is gone from the map', async ({ game, workshop }, info) => {
+  await workshop.open();
+  await game.settings(TITLE);
+  await workshop.choose(LIST);
+  await says(game, text('world.workshop.reload'));
+  await Promise.all([game.page.waitForEvent('load'), button(game, 'world.workshop.reload.button').click()]);
+  await game.ready();
+  await expect.poll(workshop.shown, { timeout }).toEqual(['fountain', 'second-fountain']);
+
+  workshop.site.withdraw(sha256(model('fountain')));
+  await game.settings(TITLE);
+  await button(game, 'world.workshop.update').click();
+  await says(game, text('world.workshop.note.withdrawn', { objects: 'fountain' }));
+  await says(game, count(1));
+  await expect(part(game)).not.toContainText('removed on request');
+  await game.page.screenshot({ path: info.outputPath('withdrawn.png') });
+  await Promise.all([game.page.waitForEvent('load'), button(game, 'world.workshop.reload.button').click()]);
+  await game.ready();
+  await expect.poll(workshop.shown, { timeout }).toEqual(['second-fountain']);
 });
 
 test('an object that the player tries and the objects of the workshop stand beside each other, and each goes without the other', async ({ game, workshop }) => {

@@ -213,6 +213,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'В мастерской нет ни одного объекта из этого списка.',
   'world.workshop.note.file': 'Пропущено, потому что файл пришёл с ошибкой: {objects}.',
   'world.workshop.note.standard': 'Пропущено, потому что нарушены правила для объектов: {objects}.',
+  'world.workshop.note.withdrawn': 'Пропущено, потому что мастерская это отозвала: {objects}.',
   'world.workshop.note.blocked': 'Пропущено, потому что в папке «workshop» это место занимает другой файл: {objects}.',
   'world.workshop.note.gone': 'На этом компьютере не хватает файлов. Обновление загрузит их снова: {objects}.',
   'world.workshop.note.kept': 'Новая версия не годится, поэтому остаётся прежняя: {objects}.',

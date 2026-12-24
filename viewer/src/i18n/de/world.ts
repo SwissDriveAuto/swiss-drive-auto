@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Die Werkstatt hat kein Objekt dieser Liste.',
   'world.workshop.note.file': 'Weggelassen, weil eine Datei nicht richtig ankam: {objects}.',
   'world.workshop.note.standard': 'Weggelassen, weil es gegen die Regeln für Objekte verstösst: {objects}.',
+  'world.workshop.note.withdrawn': 'Weggelassen, weil die Werkstatt es zurückgezogen hat: {objects}.',
   'world.workshop.note.blocked': 'Weggelassen, weil eine andere Datei an seiner Stelle im Ordner «workshop» liegt: {objects}.',
   'world.workshop.note.gone': 'Auf diesem Computer fehlen Dateien. Ein Update holt sie wieder: {objects}.',
   'world.workshop.note.kept': 'Die neue Version ist nicht gut, darum bleibt die frühere: {objects}.',

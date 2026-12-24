@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'L’uffizina n’ha nagin object da questa glista.',
   'world.workshop.note.file': 'Laschà ora, perquai ch’ina datoteca n’è betg arrivada endretg: {objects}.',
   'world.workshop.note.standard': 'Laschà ora, perquai che las reglas per objects n’èn betg ademplidas: {objects}.',
+  'world.workshop.note.withdrawn': 'Laschà ora, perquai che l’uffizina ha retratg quai: {objects}.',
   'world.workshop.note.blocked': 'Laschà ora, perquai ch’in’autra datoteca è en il lieu en l’ordinatur «workshop»: {objects}.',
   'world.workshop.note.gone': 'Sin quest computer mancan datotecas. In’actualisaziun las telechargia danovamain: {objects}.',
   'world.workshop.note.kept': 'La nova versiun n’è betg buna, perquai resta quella d’avant: {objects}.',

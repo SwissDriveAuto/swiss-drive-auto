@@ -187,6 +187,7 @@ export const world = {
   'world.workshop.note.nothing': 'The workshop has no object of this list.',
   'world.workshop.note.file': 'Left out, because a file did not come as it should: {objects}.',
   'world.workshop.note.standard': 'Left out, because it breaks the rules for objects: {objects}.',
+  'world.workshop.note.withdrawn': 'Left out, because the workshop has withdrawn it: {objects}.',
   'world.workshop.note.blocked': 'Left out, because another file has its place in the folder “workshop”: {objects}.',
   'world.workshop.note.gone': 'Files are missing on this computer. An update gets them again: {objects}.',
   'world.workshop.note.kept': 'The new version is not good, so the one from before stays: {objects}.',

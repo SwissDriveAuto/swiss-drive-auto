@@ -213,6 +213,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Dirbtuvės neturi nė vieno objekto iš šio sąrašo.',
   'world.workshop.note.file': 'Praleista, nes failas atsiųstas netinkamai: {objects}.',
   'world.workshop.note.standard': 'Praleista, nes nesilaikoma objektų taisyklių: {objects}.',
+  'world.workshop.note.withdrawn': 'Praleista, nes dirbtuvės tai atšaukė: {objects}.',
   'world.workshop.note.blocked': 'Praleista, nes aplanke „workshop“ tą vietą užima kitas failas: {objects}.',
   'world.workshop.note.gone': 'Šiame kompiuteryje trūksta failų. Atnaujinimas juos atsiųs iš naujo: {objects}.',
   'world.workshop.note.kept': 'Nauja versija netinkama, todėl lieka ankstesnė: {objects}.',

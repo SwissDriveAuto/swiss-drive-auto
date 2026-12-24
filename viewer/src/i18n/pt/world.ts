@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'A oficina não tem nenhum objeto desta lista.',
   'world.workshop.note.file': 'Deixados de fora porque um ficheiro não chegou como devia: {objects}.',
   'world.workshop.note.standard': 'Deixados de fora porque não cumprem as regras dos objetos: {objects}.',
+  'world.workshop.note.withdrawn': 'Deixados de fora porque a oficina os retirou: {objects}.',
   'world.workshop.note.blocked': 'Deixados de fora porque outro ficheiro ocupa o seu lugar na pasta «workshop»: {objects}.',
   'world.workshop.note.gone': 'Faltam ficheiros neste computador. Uma atualização transfere-os de novo: {objects}.',
   'world.workshop.note.kept': 'A nova versão não está boa, por isso fica a de antes: {objects}.',
