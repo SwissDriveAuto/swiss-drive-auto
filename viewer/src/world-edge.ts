@@ -2,7 +2,8 @@
  * The edge of the world's data, drawn where it ends: a translucent curtain along every side of a root tile (a map
  * block) that has no root next to it. Beyond it there is nothing to drive on (the streamer keeps an invisible floor at
  * the edge's height); the curtain says so instead of showing a hole: a block not published, one that could not be
- * opened (offline) or one on another grid (published-world.ts). It is made again when the world grows.
+ * opened (offline) or one on another grid (published-world.ts). It is made again when the world grows. It shows only
+ * near the player (`SEEN`): from far its bands would stand as stripes in the sky behind the last hills.
  */
 import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace } from 'three';
 import type { TileNode, TileTree } from './tiles.ts';
@@ -22,6 +23,8 @@ const PIECE = 1000;
 /** Below and above the terrain the curtain reaches, m. */
 const BELOW = 30;
 const ABOVE = 120;
+/** How far from the camera the curtain starts to fade, and where it is gone, m. */
+const SEEN = [300, 1000] as const;
 
 const inside = (t: TileNode, x: number, z: number): boolean => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ;
 
@@ -105,6 +108,14 @@ export class WorldEdge {
   constructor() {
     const map = curtainTexture();
     this.material = new MeshBasicMaterial({ color: 0xffffff, ...(map ? { map } : {}), transparent: true, opacity: map ? 1 : 0.35, depthWrite: false, side: DoubleSide, fog: true });
+    this.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vtFromCamera;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvtFromCamera = mvPosition.xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vtFromCamera;')
+        .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.a *= 1.0 - smoothstep(${SEEN[0].toFixed(1)}, ${SEEN[1].toFixed(1)}, length(vtFromCamera));`);
+    };
     this.root.name = 'world-edge';
   }
 
