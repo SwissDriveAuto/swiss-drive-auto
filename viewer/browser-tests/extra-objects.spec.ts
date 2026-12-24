@@ -1,0 +1,66 @@
+/** The extra objects of the example host (examples/custom-host): a fountain and a preview. It has a server of its own. */
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+import { build, preview } from 'vite';
+import { viewerPackages } from '../package-server.ts';
+import { gate, STAMP, text, type Vt } from './game.ts';
+import { freePorts, SOFTWARE, TEST_DIR } from './places.ts';
+import { newRace } from '../src/race-model.ts';
+
+const root = path.resolve(import.meta.dirname, '../../examples/custom-host');
+
+test('a host shows a fountain and a preview; the preview says so, and is gone during a race', async ({ page }, info) => {
+  const outDir = path.join(TEST_DIR, 'example');
+  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
+  const port = await freePorts(1);
+  const server = await preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages({ map: path.join(TEST_DIR, 'map') })], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const models: string[] = [];
+  page.on('request', (r) => r.url().endsWith('.glb') && r.url().includes('/assets/') && models.push(r.url()));
+  const vt = <R,>(fn: (vt: Vt) => R | Promise<R>): Promise<R> => page.evaluate(`(${fn.toString()})(window.example.handle.debug)`) as Promise<R>;
+  const shown = (): Promise<string[]> => page.evaluate(() => (window as unknown as { example: Vt }).example.handle.shownExtraObjects().map((o: { id: string }) => o.id).sort());
+  const timeout = SOFTWARE ? 80_000 : 20_000;
+  const open = async (): Promise<void> => {
+    await page.waitForFunction(() => 'example' in window);
+    await vt((v) => v.ready);
+    await page.getByRole('button', { name: 'Start playing' }).click();
+    await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
+  };
+  try {
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await open();
+    const mark = page.locator('#preview-mark');
+    await expect(mark).toHaveText(text('game.preview', { name: 'New wooden fountain' }));
+    await vt((v) => v.walker.position.set(0, v.walker.position.y - 16, 4));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: info.outputPath('extra-objects.png') });
+
+    // its author and its licence are on the page of the credits
+    await page.keyboard.press('Comma');
+    await page.locator('.settings-tabs').getByRole('tab', { name: text('settings.tab.credits') }).click();
+    await expect(page.locator('.credits-list li').last()).toContainText('New wooden fountain');
+    await page.keyboard.press('Escape');
+
+    const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
+    await page.evaluate(async (doc) => {
+      const { races, startRace } = (window as unknown as { example: Vt }).example.handle.debug;
+      await startRace(await races.addShared(doc));
+    }, race);
+    await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
+    await expect.poll(shown, { timeout }).toEqual(['fountain']);
+    await expect(mark).toBeHidden();
+    await vt((v) => v.races.abort());
+    await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
+    await expect(mark).toBeVisible();
+
+    // the model of the fountain stays in the browser: only the preview is asked for again
+    models.length = 0;
+    await page.reload();
+    await open();
+    expect(models.length).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});

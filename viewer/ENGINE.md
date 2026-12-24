@@ -46,6 +46,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `placedObjects` | Optional `{ store }`: where the objects are kept that the player places on the map (see [Placed objects](#placed-objects)). Omit it for none. |
 | `vehicles` | Optional list of `VehicleSource`: where the cars and motorbikes from model files come from (see [Vehicles from files](#vehicles-from-files)). Omit it for the built-in ones only. |
 | `landmarks` | Optional list of `LandmarkSource`: where the models come from that take the place of plain buildings on a Swiss map (see [Landmarks](#landmarks)). Omit it and every building is plain. |
+| `extraObjects` | Optional: 3D objects of the host that are not in the map, for example from a release of the workshop: a list, or a function that gives those in an area (see [Extra objects](#extra-objects)). Omit it for none. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts, removals and the place of the house: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. A store can also give summaries of the races, so that the game does not read them all ([below](#summaries-of-races)). Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`; a device whose primary pointer is a finger starts without the key help and the frame-rate box. |
 | `features` | `{ imagery, removals, xr, addresses, localPlayers }`, all on by default except `localPlayers` (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing trees for good, WebXR, the package's address layer (location line, building addresses as map destinations), several players on one computer (the driver in the race start panel, the "Players" dialog, results per player; the names are kept in the user store's `players` collection, so turn it on only for a store that stays on the player's computer). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
@@ -56,7 +57,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
 
-The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game") and `debug` (the console and test object; not part of the API).
+The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game"), `shownExtraObjects()` ([Extra objects](#extra-objects)) and `debug` (the console and test object; not part of the API).
 
 ## Summaries of races
 
@@ -429,6 +430,50 @@ await startGame({
 - **The files are not trusted**, as those of the vehicles: at most 500 landmarks in a list, the limits of the standard (64 kB and 5 MB), and the check of the object kit before a model is loaded. A landmark whose files are missing or not good is named once in the console and not asked for again; the plain buildings, or the simple shapes, stay.
 - On a map with a projection of its own (outside Switzerland) nothing is loaded.
 
+## Extra objects
+
+Objects that people made ([the standard](../docs/make-an-object.md): a fountain, a bench, a church) and that the host wants in its game, without a commit to this repository. The host decides which: the game shows what `extraObjects` gives. They are drawn as the landmarks are, by the same code.
+
+```ts
+import { startGame, type ExtraObject } from 'your-map-your-rules/engine';
+
+await startGame({
+  // a list (all of them at once) …
+  extraObjects: myList,
+  // … or a function that is asked for the areas around the player
+  extraObjects: async ({ minE, minN }, signal) => {
+    const res = await fetch(`/objects/${minE}-${minN}.json`, { signal });
+    if (res.status === 404) return []; // no file: nothing stands there
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as ExtraObject[];
+  },
+  // …
+});
+```
+
+An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectjson) with the same names and rules, and four more:
+
+| Field | Meaning |
+|---|---|
+| `kind`, `name`, `size`, `author`, `licence`, `sources`, `collision` | As in `object.json`. Every kind but `vehicle`. Other fields of the file may be there too and are ignored. |
+| `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`. Here an invented object (`real: false`) has one too: the host says where it stands. |
+| `id` | Of this object at this place. The same model at two places is two entries with two ids. |
+| `model` | The address of `model.glb`, relative to the page: http, https or blob, on another origin with CORS. |
+| `sha256` | Of `model.glb`, in lowercase hex. |
+| `state` | `'normal'` (default) or `'preview'`. |
+
+- **Areas.** The function gets a square of 4 × 4 km on the grid of LV95 (`minE`, `minN`, `maxE`, `maxN`, m; `minE` and `minN` are multiples of 4000), so a host can keep one static file for each. The game asks for a square before the player is near it, and forgets it when the player is far away. What an answer has outside the square is ignored: a host with larger files may answer with a whole one. At most 500 objects in a square count. A square that does not come is tried three times (5 s each); then the game goes on without its objects, until the player comes back.
+- **Loading.** The models of the nearest objects are read, as far as the detailed buildings are shown and 600 m more. Together they stay within 100 objects, 600,000 triangles, 300 materials and 40 million pixels of images; what is farther waits. A model has the limits of its kind.
+- **The hash.** A model with another SHA-256 is refused. The model of a normal object is kept in the browser under its hash (as the files of a published map) and never asked for again, whatever its address: a changed model needs a new hash. A preview is not kept.
+- **What is solid** is in the list, never in the model, as for the [landmarks](#landmarks): `collision` for an object on free ground (`box` is a box of its `size`), the plain buildings for one that `replaces` them. Vehicles wait for the lists around them, so an object is solid before one can reach it. Up to 400 m away the shapes are drawn in grey while a model is not there. **The race build does not know these objects.** Give the same list to all players of a race, and look at the races near a solid object when you add, move or remove it: old times were driven without it. An object with `collision: 'none'` changes no race.
+- **Previews** are for objects that nobody has reviewed. They stop nobody (a building that one replaces stays solid), the screen says "Preview" with the name of the nearest one while one is drawn, and from the start line to the finish of a run they are gone and the plain buildings are back. So a time and a ghost are the same with and without them. The mark is not drawn in a VR headset.
+- **Two for one building:** a preview is drawn before a landmark, a landmark before a normal extra object. On free ground both are drawn. An id that is taken, also by a landmark, is left out: give a preview of a new version an id of its own.
+- **Credits.** The tab "Credits" of the settings names the objects that are drawn now with author and licence, and the works in `sources`. For a list of your own, `handle.shownExtraObjects()` gives the entries that are drawn now, the nearest first. Show the names as text, never as HTML.
+- **Nothing is trusted.** Each entry and each model is checked by the rules of the standard before it is used; a model with a link to another file is refused. What is not good is left out with one note in the console and not asked for again. No failure stops the game.
+- They do not clear their place: trees, parked cars and roads of the map stay, and routes do not go around them. On a map with a projection of its own nothing is asked for.
+
+`examples/custom-host` shows a normal object and a preview from a list.
+
 ## Placed objects
 
 Pass `placedObjects: { store }` to `startGame` to show the objects that the player placed (collection `objects`, [format](README.md#objects)). `store` is a `UserStore`, usually the same one as `userStore`; its `get` and `put` are used, and `list` when it has one (then the document is read only when `list('objects')` names it). With `put` the map's "Edit map" menu has the entry Objects. With only a `get` the objects are shown and cannot be changed: there is no entry then.
@@ -451,4 +496,4 @@ A host that takes 3D objects from people (an upload, a page that tests a zip) us
 - Everything in it is a stranger's: show names as text, never as HTML. Never run or show what is in `source/`.
 - The check reads bytes, sizes and counts. It does not decode images, and it cannot see brands, faces or private homes (`LOOK_YOURSELF`): a person looks at each object.
 - `KINDS`, `LICENCES` and `PACKAGE_LIMITS` are the values of the standard, for your own texts.
-- The engine does not load such objects yet.
+- To show such objects in the map: [Extra objects](#extra-objects).
