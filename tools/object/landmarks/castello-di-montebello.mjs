@@ -155,11 +155,11 @@ const at = (wall, e, n) => (e - wall.from[0]) * wall.along[0] + (n - wall.from[1
   for (const u of [over - 0.95, over + 0.95]) m.opening(room, u, 317.1, 0.32, 1.9, { colour: 0x1d1b19 });
   for (const u of [over - 1.5, over + 1.1]) m.opening(room, u, 319.4, 0.7, 1, { colour: DARK });
   eaves(room, room.top, 0.3);
-  // the bridge over the ditch (the ground under it stays what people walk on)
-  m.box(outer, middle - 1.2, 310.02, 2.4, 0.16, [0, 5.6], 0x6d5a45);
-  for (const u of [middle - 1.2, middle + 1.12]) {
-    for (const out of [0.4, 2.1, 3.8, 5.4]) m.box(outer, u, 310.18, 0.08, 0.95, [out, out + 0.08], WOOD);
-    m.box(outer, u, 311.1, 0.08, 0.08, [0.4, 5.48], WOOD);
+  // the bridge over the ditch (what people walk on stays the ground and the path of the map, which comes from the left)
+  m.box(outer, middle - 1.2, 310.02, 2.4, 0.16, [0, 3.4], 0x6d5a45);
+  for (const [u, posts] of [[middle - 1.2, [0.3, 1.3]], [middle + 1.12, [0.3, 1.75, 3.2]]]) {
+    for (const out of posts) m.box(outer, u, 310.18, 0.08, 0.95, [out, out + 0.08], WOOD);
+    m.box(outer, u, 311.1, 0.08, 0.08, [0.3, posts.at(-1) + 0.08], WOOD);
   }
   for (const u of [middle - 1, middle + 0.8]) m.box(outer, u, 308.2, 0.2, 1.82, [2.4, 2.6], WOOD);
 }
