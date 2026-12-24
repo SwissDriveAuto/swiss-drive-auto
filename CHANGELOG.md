@@ -144,6 +144,7 @@ Maps outside Switzerland, a livelier picture, race leaderboards and several play
 - The buttons "Export" and "Import" at the bottom of the settings page are now "Export settings" and "Import settings". The new `features.settingsFile` (on by default) lets a host leave both out: `features: { settingsFile: false }`.
 - Slot `menu.actions`: entries of a host in the menu at the top right that run something instead of opening a page: `{ id, title, run() }` (new type `PluginAction`). They stand below "Settings". Hosts without one have nothing to change ([viewer/ENGINE.md](viewer/ENGINE.md), "The menu").
 - The frame-rate box and the coordinates no longer wrap: the details of the map stand in short lines, and the box is as wide as its text. A small icon after the coordinates copies the position, in both boxes, in place of the button "Copy position" (`#stats-copy`). Hosts have nothing to change, unless their own stylesheet names `#stats-copy`: it is `.position-copy` now.
+- The version of a host: the new option `versionText` of `startGame` shows a short text, for example a commit hash, as the last line of the frame-rate box ([viewer/ENGINE.md](viewer/ENGINE.md#options)). **What a host has to do: nothing.** Without the option nothing changes.
 
 ## 0.2.10 — 2026-12-19
 
