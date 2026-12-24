@@ -104,7 +104,7 @@ const panel = (height: number): { posts: BufferGeometry; net: BufferGeometry } =
 
 /** The floor of a boarding bridge at the terminal, m above the ground. */
 const GATE_FLOOR = 4.2;
-const [CLADDING, FRAME, PANES, RUBBER]: Rgb[] = [[0.52, 0.53, 0.53], [0.16, 0.17, 0.18], [0.03, 0.045, 0.05], [0.02, 0.02, 0.02]];
+const [CLADDING, FRAME, PANES, RUBBER]: [Rgb, Rgb, Rgb, Rgb] = [[0.52, 0.53, 0.53], [0.16, 0.17, 0.18], [0.03, 0.045, 0.05], [0.02, 0.02, 0.02]];
 
 /**
  * A boarding bridge along −z with its middle at 0: the cab at the door (+z), two tunnels, of which the one of the
