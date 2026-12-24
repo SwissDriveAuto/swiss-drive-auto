@@ -452,9 +452,6 @@ test('cadastral survey: the credits with the full date and the terms of each can
 test('cadastral survey: each canton that allows it gets the credit in its own words, also in a block built before its terms were read', async () => {
   const { mapDir } = setup();
   const forms: Record<string, string> = {
-    BE: 'Amtliche Vermessung © Amt für Geoinformation des Kantons Bern (2026-01-02, bearbeitet)',
-    GL: 'Amtliche Vermessung, Kanton Glarus (2026-01-02, bearbeitet)',
-    SZ: 'Quelle: Amtliche Vermessung Schweiz (Kanton Schwyz, 2026-01-02, bearbeitet)',
     UR: 'Quelle: Lisag AG (amtliche Vermessung Kanton Uri, 2026-01-02, bearbeitet)',
     ZG: 'Quelle: GIS Kanton Zug (amtliche Vermessung, 2026-01-02, bearbeitet)',
   };
@@ -465,8 +462,8 @@ test('cadastral survey: each canton that allows it gets the credit in its own wo
     });
     const { credits } = (await planBlock(mapDir, BLOCK)).index;
     assert.equal(credits.attribution, `${credit}; © swisstopo`);
-    // the terms of swisstopo and of the canton, and the page of the dataset where a link to it is asked for
-    assert.equal(credits.terms.length, canton === 'GL' ? 2 : 3, canton);
+    // the terms of swisstopo and of the canton, and the page of the dataset, as a link to it is asked for
+    assert.equal(credits.terms.length, 3, canton);
   }
 });
 

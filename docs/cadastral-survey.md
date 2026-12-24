@@ -8,7 +8,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is BE, GE, GL, SZ, TI, UR, ZG and ZH. The publish stops for every other canton until its terms are read and added (`tools/lib/source-terms.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
+| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI, UR, ZG and ZH. The publish stops for every other canton until its terms are read and added (`tools/lib/source-terms.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
 | 2 | Is the survey on by default? | No. It is an option of the blocks tools (`--survey`) until you approve a test block. After that it is on by default for local builds. |
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
 | 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task (#144). |
@@ -136,7 +136,7 @@ What the numbers say:
 
 **Read later (#144, 2026-12-23):** the general conditions of GE and TI (both PDFs) confirm the table. **SG** allows the display of its data in one's own application, when that is internal or free for the public (general conditions, 18b), but the data may be passed on only with the permission of the canton. A published block passes it on, so SG stays local only.
 
-**Read later (#324, 2026-12-24):** BE, GL, SZ, UR and ZG allow it with a credit. AG, GR and VS are not clear, and LU, NW and OW ask for a permission, so their data stays local only. The terms, the credits and the reasons are in [tools/blocks/README.md](../tools/blocks/README.md#data-sources-and-credits). BE, GL and SZ also ask that the same duties hold for those who get the data: a published block passes on the credits and the links to the terms.
+**Read later (#324, 2026-12-24):** UR and ZG allow it with a credit. AG, BE, GL, GR, SZ and VS are not clear, and LU, NW and OW ask for a permission, so their data stays local only. The terms, the credits and the reasons are in [tools/blocks/README.md](../tools/blocks/README.md#data-sources-and-credits). Two questions come back: AG and BE do not name changes, and GL and SZ let the data be passed on only under the same conditions, while some layers of a block are under the ODbL.
 
 **Where the terms of the 20 free cantons are** (from the service list of 2026-12-22):
 
