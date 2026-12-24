@@ -79,12 +79,14 @@ test('a strip between two carriageways that have lines of their own takes none o
 
 test('a line takes a value when most of it found its road; gaps and short odd pieces take that of the road on both sides', () => {
   const lanes = (n: number, a: number, b: number) => [motorway(n), [[a, -3.9], [b, -3.9]]] as const;
-  const pieces = [[0, 300], [300, 360], [360, 700], [700, 1000], [1000, 1300], [1300, 1900], [1900, 2300]];
+  const pieces = [[0, 300], [300, 340], [340, 700], [700, 1000], [1000, 1300], [1300, 1900], [1900, 2300]];
   const rows = pieces.map(([a, b], i) => row(`p${i}`, [[a!, 0], [b!, 0]], MOTORWAY));
-  // p1 has one lane more for 60 m, p3 no road for 300 m, p5 none for 600 m
-  const got = attributes(osm({ 1: lanes(2, 0, 300), 2: lanes(3, 300, 360), 3: lanes(2, 360, 700), 4: lanes(2, 1000, 1300), 5: lanes(2, 1900, 2300) }), rows);
+  // p1 has one lane more for 40 m, p3 no road for 300 m, p5 none for 600 m
+  const got = attributes(osm({ 1: lanes(2, 0, 300), 2: lanes(3, 300, 340), 3: lanes(2, 340, 700), 4: lanes(2, 1000, 1300), 5: lanes(2, 1900, 2300) }), rows);
   assert.deepEqual(rows.map((_, i) => got[`p${i}`]?.lanes), [2, 2, 2, 2, 2, undefined, 2]);
-  assert.deepEqual([got.p0!.share > 0.9, got.p1!.share, got.p3!.share], [true, 0, 0]);
+  assert.deepEqual([got.p0!.share > 0.9, got.p1!.share < 0.9, got.p3!.share], [true, true, 0]);
+  const longer = attributes(osm({ 1: lanes(2, 0, 300), 2: lanes(3, 300, 360), 3: lanes(2, 360, 700) }), [[0, 300], [300, 360], [360, 700]].map(([a, b], i) => row(`p${i}`, [[a!, 0], [b!, 0]], MOTORWAY)));
+  assert.deepEqual([0, 1, 2].map((i) => longer[`p${i}`]?.lanes), [2, 3, 2], 'on a motorway 60 m are enough for a lane');
   const half = attributes(osm({ 1: lanes(2, 0, 100) }), [rows[0]!]);
   assert.equal(half.p0, undefined, 'a third of the line');
 });

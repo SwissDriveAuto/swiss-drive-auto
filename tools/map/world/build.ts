@@ -41,10 +41,10 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
-import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
+import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 25, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 9, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 23, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -57,7 +57,7 @@ export function roadsVersions(file: string): Record<'roads' | 'roads-national', 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;
 /** Version of what the ground layer takes from the cadastral survey (survey-cover.ts): only in the keys of a build with the survey. */
-const COVER_VERSION = 2;
+const COVER_VERSION = 5;
 /** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
 const AREAS_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
@@ -354,7 +354,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}), ...(newer.length ? { newer: newer.map((a) => a.file) } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
-  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}` : '';
+  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}${opts.survey?.cut.tables[PAVED_TABLE] ? `:paved=${opts.survey.cut.tables[PAVED_TABLE]}` : ''}` : '';
   // (the rings of an import are not moved, so its packages stay as they are; one with a strip of the other country can have both)
   const roadsGpkg = tlm && (await extractFirstEntry(tlm.file, log));
   const rowsKey = roadsGpkg ? `${!path.basename(tlm.file).startsWith('osm_') || hasMovedRings(roadsGpkg) ? `:rings=${RINGS_VERSION}` : ''}${plannedKeyIn(roadsGpkg, opts.national ? EVERYWHERE : networkHeightsRect(area))}` : '';
