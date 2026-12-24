@@ -149,6 +149,51 @@ test('a running download shows how far it is, goes on while the settings are clo
   await game.page.screenshot({ path: info.outputPath('phone.png') });
 });
 
+test('an object that the player tries and the objects of the workshop stand beside each other, and each goes without the other', async ({ game, workshop }) => {
+  const own = () => game.vt((vt) => vt.worldStreamer.landmarks.extrasShown(0, 0, true).filter((o: { state: string }) => o.state === 'preview').length);
+  const there = async (objects: string[], tried: number) => {
+    await expect.poll(workshop.shown, { timeout }).toEqual(objects);
+    await expect.poll(own, { timeout }).toBe(tried);
+  };
+  const again = async (click: () => Promise<void>) => {
+    await Promise.all([game.page.waitForEvent('load'), click()]);
+    await game.ready();
+  };
+  const both = ['fountain', 'second-fountain'];
+  await workshop.open();
+  await game.settings(TITLE);
+  await workshop.choose(LIST);
+  await says(game, text('world.workshop.reload'));
+  await again(() => button(game, 'world.workshop.reload.button').click());
+  await there(both, 0);
+
+  const page = await game.settings(text('edit.own.title'));
+  await page.locator('.own-objects input[type=file]').setInputFiles(path.resolve(root, '../examples/objects/wooden-fountain/model.glb'));
+  await expect(game.page.locator('#object-place')).toBeVisible({ timeout });
+  await game.press('End');
+  await there(both, 1);
+  await game.reload();
+  await there(both, 1);
+
+  // the tried one goes, the others stay
+  await game.settings(text('edit.own.title'));
+  await page.getByRole('button', { name: text('edit.own.remove', { name: 'model' }) }).click();
+  await page.getByRole('button', { name: text('world.savedMaps.confirmRemove') }).click();
+  await there(both, 0);
+
+  // and the other way round
+  await page.locator('.own-objects input[type=file]').setInputFiles(path.resolve(root, '../examples/objects/wooden-fountain/model.glb'));
+  await expect(game.page.locator('#object-place')).toBeVisible({ timeout });
+  await game.press('End');
+  await there(both, 1);
+  await game.settings(TITLE);
+  await button(game, 'world.workshop.remove').click();
+  await button(game, 'world.workshop.remove.yes').click();
+  await says(game, text('world.workshop.reload'));
+  await again(() => button(game, 'world.workshop.reload.button').click());
+  await there([], 1);
+});
+
 test('a list with an address is refused in words, and a server without a workshop has no such page', async ({ game, workshop }) => {
   // the refusal is an answer with an error
   game.allowErrors(/422/);
