@@ -731,6 +731,8 @@ export class WorldStreamer implements Scenery {
   private readonly clearedOfTrees = new Set<Ring>();
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
+  /** Counts the changes of where nothing may grow besides what the land cover says: the ballast of the tracks, the tunnels and the ground of the house. */
+  private closedVersion = 0;
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
   /** Counts the player's changes of crossings. */
@@ -840,8 +842,8 @@ export class WorldStreamer implements Scenery {
       tiles: (box) => this.vineTiles(box),
       drawn: (box) => this.drawnGround(box),
       blocked: (x, z) => this.closedAt(x, z) || !!this.rails?.onBallast(x, z, BALLAST_HALF) || !!this.grassMask?.bare(x, z),
-      version: () => `${this.loadVersion},${this.drawnVersion},${this.grassMask?.version ?? 0}`,
-      blockedVersion: () => this.grassMask?.version ?? 0,
+      version: () => `${this.loadVersion},${this.drawnVersion},${this.vineSource.blockedVersion()}`,
+      blockedVersion: () => this.closedVersion + (this.grassMask?.version ?? 0),
       origin: m.origin,
     };
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
@@ -933,6 +935,7 @@ export class WorldStreamer implements Scenery {
         const file = this.tunnelFiles.get(f);
         if (file) this.clearGrowth(tunnels.growthAt(file));
       }
+      this.closedVersion++;
     });
   }
 
@@ -976,8 +979,9 @@ export class WorldStreamer implements Scenery {
       }
       this.tracks.grow(this.rails);
       this.trains.setNet(this.rails);
-      // the grass keeps off the ballast
+      // the grass and the vines keep off the ballast
       this.loadVersion++;
+      this.closedVersion++;
     });
   }
 
@@ -1227,8 +1231,9 @@ export class WorldStreamer implements Scenery {
       this.trees.replant(box);
       this.cards.replant(box);
     }
-    // the grass, the lamps and the parked cars look at the ground again
+    // the grass, the vines, the lamps and the parked cars look at the ground again
     this.loadVersion++;
+    this.closedVersion++;
     for (const it of this.items.values()) if (it.kind === 'far' && it.object) this.hideFarBoxes(it);
   }
 
@@ -2344,7 +2349,9 @@ export class WorldStreamer implements Scenery {
         this.network.addTile(it.id, it.lines);
         this.tunnels?.addTile(it.id, it.lines);
         // trees planted before the tile came
-        this.clearGrowth(this.tunnels?.growth(it.id) ?? []);
+        const tubes = this.tunnels?.growth(it.id) ?? [];
+        this.clearGrowth(tubes);
+        if (tubes.length) this.closedVersion++;
         const rings = this.islands.addTile(it.id, it.lines.lines);
         for (const t of rings.length ? this.items.values() : []) if (t.kind === 'terrain' && t.state === 'ready') this.addIslands(t, rings);
         if (rings.length && !this.islandsStand) {
