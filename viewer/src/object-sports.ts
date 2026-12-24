@@ -19,7 +19,7 @@ const STRIPE = 5.5;
 /** What a pitch is made of. Artificial turf is darker, a little blue and has no stripes. */
 const GROUND: Readonly<Record<PitchSurface, Rgb>> = {
   grass: [0.057, 0.106, 0.03],
-  artificial: [0.022, 0.098, 0.046],
+  artificial: [0.024, 0.098, 0.036],
   asphalt: [0.115, 0.115, 0.12],
   tartan: [0.23, 0.062, 0.04],
   clay: [0.31, 0.115, 0.05],
