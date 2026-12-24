@@ -71,8 +71,8 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
   if (length < SHORTEST) return out;
   const n = Math.ceil(length / STEP);
   for (const [band, { u: edge, u0, u1, side }] of bands(line).entries()) {
-    // a ramp begins with its left edge line on that of its carriageway, and has no verge there (road-mesh.ts)
-    if (line.gore && side === 1) continue;
+    // a ramp on the right begins with its left edge line on that of its carriageway, and has no verge there (road-mesh.ts)
+    if (line.gore === 1 && side === 1) continue;
     const on = (s: number): boolean => {
       const { c, off } = stationAt(line, s);
       const u = edge + side * wideningAt(line, s);
