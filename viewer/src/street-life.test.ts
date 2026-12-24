@@ -5,7 +5,7 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StreetObjects } from './street-objects.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
-import { CAR_OFFSET, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { CAR_OFFSET, farCarGeometry, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */
@@ -90,6 +90,9 @@ test('every kind of car stands on its wheels and fits the same place; the lamp s
     const size = car.getSize(new Vector3());
     assert.ok(size.x > 1.7 && size.x < 2.1 && size.z > 4 && size.z < 4.3);
     assert.ok((paint.getAttribute('position').count + trim.getAttribute('position').count) / 3 < 1600);
+    const far = farCarGeometry(kind).getAttribute('position');
+    const small = new Box3().setFromBufferAttribute(far as never);
+    assert.ok(far.count < (paint.getAttribute('position').count + trim.getAttribute('position').count) / 4 && Math.abs(small.max.y - car.max.y) < 0.05 && Math.abs(small.max.z - car.max.z) < 0.05);
     return car.max.y;
   });
   assert.ok(heights[2]! > heights[0]! + 0.1);
@@ -294,7 +297,10 @@ test('a car park has its lines on both sides of each place, also where no car st
   const life = new StreetLife();
   life.update(new Vector3(0, 12, 0), 'high', src, 0);
   const drawn = (name: string): number => (life.root.children.find((c) => c.name === name) as { count?: number; visible: boolean } | undefined)?.count ?? 0;
-  assert.equal(drawn('car-paint') + drawn('estate-paint') + drawn('tall-paint'), life.count.cars);
+  const near = drawn('car-paint') + drawn('estate-paint') + drawn('tall-paint');
+  assert.ok(near > 0 && near < life.count.cars);
+  assert.equal(near + drawn('car-far') + drawn('estate-far') + drawn('tall-far'), life.count.cars);
+  assert.equal(drawn('estate-trim'), drawn('estate-paint'));
   assert.equal(drawn('parking-lines'), life.count.bays);
   // an arcade race: the cars go, the paint stays
   life.setRules({ parkedCars: { share: 0, solid: false }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } });

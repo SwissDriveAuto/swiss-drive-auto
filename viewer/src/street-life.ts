@@ -645,8 +645,11 @@ const BODIES: Readonly<Record<CarBody, { lift: number; cabin: Outline; roof: Out
 };
 const ends = (o: Outline): { from: number; to: number } => ({ from: o[0]![0], to: o[o.length - 1]![0] });
 
-/** A plain car, its nose towards −z, its wheels on y = 0: what is painted, and the rest (glass, wheels, lamps). */
-export function parkedCarGeometry(kind: CarBody = 'hatchback'): { paint: BufferGeometry; trim: BufferGeometry } {
+/** From this far on a parked car is drawn with a quarter of its triangles, m. */
+const FAR_CAR = 70;
+
+/** The painted shells of a car and its glass, with so many sides. */
+function carShells(kind: CarBody, ring: number, along: number): { body: BufferGeometry; roof: BufferGeometry; cabin: BufferGeometry } {
   const { lift, cabin: glass, roof: over } = BODIES[kind];
   const top: Outline = [[-2.05, 0.66], [-1.85, 0.8], [-0.95, 0.96], [1.75, 1.0], [2.05, 0.9]];
   const body = loft(
@@ -658,12 +661,25 @@ export function parkedCarGeometry(kind: CarBody = 'hatchback'): { paint: BufferG
       top: curve(top.map(([z, y]) => [z, y + lift])),
       round: 0.32,
     },
-    14,
-    12,
+    Math.round(14 * along),
+    ring,
   );
   const { from, to } = ends(glass);
-  const cabin = loft({ from, to, half: curve([[from, 0.74], [-0.2, 0.68], [1.3, 0.67], [to, 0.72]]), bottom: () => 0.82, top: curve([...glass]), round: 0.36 }, 10, 12);
-  const roof = loft({ ...ends(over), half: () => 0.63, bottom: () => over[0]![1] - 0.13, top: curve([...over]), round: 0.4 }, 6, 12);
+  const cabin = loft({ from, to, half: curve([[from, 0.74], [-0.2, 0.68], [1.3, 0.67], [to, 0.72]]), bottom: () => 0.82, top: curve([...glass]), round: 0.36 }, Math.round(10 * along), ring);
+  const roof = loft({ ...ends(over), half: () => 0.63, bottom: () => over[0]![1] - 0.13, top: curve([...over]), round: 0.4 }, Math.round(6 * along), ring);
+  return { body, roof, cabin };
+}
+
+/** A car for the distance, in one piece: glass and wheels are so dark that the colour of the car does not show on them. */
+export function farCarGeometry(kind: CarBody): BufferGeometry {
+  const { body, roof, cabin } = carShells(kind, 8, 0.4);
+  const wheels = [-1.3, 1.28].map((z) => coloured(new CylinderGeometry(0.31, 0.31, 1.8, 6).rotateZ(Math.PI / 2).translate(0, 0.31, z), [0.012, 0.012, 0.013]));
+  return mergeGeometries([coloured(body, [1, 1, 1]), coloured(roof, [1, 1, 1]), coloured(cabin, [0.018, 0.022, 0.027]), ...wheels])!;
+}
+
+/** A plain car, its nose towards −z, its wheels on y = 0: what is painted, and the rest (glass, wheels, lamps). */
+export function parkedCarGeometry(kind: CarBody = 'hatchback'): { paint: BufferGeometry; trim: BufferGeometry } {
+  const { body, roof, cabin } = carShells(kind, 12, 1);
   const trim: BufferGeometry[] = [coloured(cabin, [0.018, 0.022, 0.027])];
   for (const [x, z] of [[-0.8, -1.3], [0.8, -1.3], [-0.8, 1.28], [0.8, 1.28]] as const) {
     trim.push(coloured(new CylinderGeometry(0.31, 0.31, 0.2, 12).rotateZ(Math.PI / 2).translate(x, 0.31, z), [0.012, 0.012, 0.013]));
@@ -796,6 +812,9 @@ const MESHES = [
   { name: 'estate-trim', list: 'cars', body: 'estate', room: 64, shadow: false },
   { name: 'tall-paint', list: 'cars', body: 'tall', room: 64, shadow: true },
   { name: 'tall-trim', list: 'cars', body: 'tall', room: 64, shadow: false },
+  { name: 'car-far', list: 'cars', body: 'hatchback', far: true, room: 64, shadow: true },
+  { name: 'estate-far', list: 'cars', body: 'estate', far: true, room: 64, shadow: true },
+  { name: 'tall-far', list: 'cars', body: 'tall', far: true, room: 64, shadow: true },
   { name: 'lamps', list: 'lamps', room: 64, shadow: true },
   { name: 'kerbs', list: 'kerbs', room: 512, shadow: false },
   { name: 'crossings', list: 'bars', room: 128, shadow: false },
@@ -805,9 +824,13 @@ const MESHES = [
   { name: 'fountains', list: 'fountains', room: 16, shadow: true },
   { name: 'bus-stops', list: 'stops', room: 16, shadow: true },
   { name: 'bus-shelters', list: 'shelters', room: 16, shadow: true },
-] as const satisfies readonly { name: string; list: keyof Furniture; body?: CarBody; room: number; shadow: boolean }[];
+] as const satisfies readonly { name: string; list: keyof Furniture; body?: CarBody; far?: true; room: number; shadow: boolean }[];
 type MeshName = (typeof MESHES)[number]['name'];
-const CAR_MESHES: Readonly<Record<CarBody, readonly [paint: MeshName, trim: MeshName]>> = { hatchback: ['car-paint', 'car-trim'], estate: ['estate-paint', 'estate-trim'], tall: ['tall-paint', 'tall-trim'] };
+const CAR_MESHES: Readonly<Record<CarBody, Record<'near' | 'far', readonly MeshName[]>>> = {
+  hatchback: { near: ['car-paint', 'car-trim'], far: ['car-far'] },
+  estate: { near: ['estate-paint', 'estate-trim'], far: ['estate-far'] },
+  tall: { near: ['tall-paint', 'tall-trim'], far: ['tall-far'] },
+};
 /** The kinds of street-furniture.ts, whose shapes all look towards −z. */
 const isFurniture = (kind: keyof Furniture): kind is keyof StreetFurniture => kind in noFurniture();
 
@@ -844,6 +867,9 @@ export class StreetLife implements TrunkSource {
       'estate-trim': estate.trim,
       'tall-paint': tall.paint,
       'tall-trim': tall.trim,
+      'car-far': farCarGeometry('hatchback'),
+      'estate-far': farCarGeometry('estate'),
+      'tall-far': farCarGeometry('tall'),
       lamps: lampGeometry(),
       kerbs: kerbGeometry(),
       crossings: barGeometry(),
@@ -862,6 +888,9 @@ export class StreetLife implements TrunkSource {
       'estate-trim': trim,
       'tall-paint': paint,
       'tall-trim': trim,
+      'car-far': paint,
+      'estate-far': paint,
+      'tall-far': paint,
       lamps: new MeshLambertMaterial({ vertexColors: true, name: 'lamps' }),
       kerbs: new MeshLambertMaterial({ vertexColors: true, name: 'kerbs' }),
       crossings: lines,
@@ -953,10 +982,10 @@ export class StreetLife implements TrunkSource {
   private fill(reach: number): void {
     const { cars, lamps, kerbs, bars, bays, signals } = this.items;
     const sphere = new Sphere(this.last.clone(), reach * 1.5);
-    const bodies: Record<CarBody, Parked[]> = { hatchback: [], estate: [], tall: [] };
-    for (const c of cars) bodies[c.body].push(c);
+    const bodies: Record<CarBody, Record<'near' | 'far', Parked[]>> = { hatchback: { near: [], far: [] }, estate: { near: [], far: [] }, tall: { near: [], far: [] } };
+    for (const c of cars) bodies[c.body][Math.hypot(c.x - this.last.x, c.z - this.last.z) < FAR_CAR ? 'near' : 'far'].push(c);
     for (const { name, list, room, shadow, ...of } of MESHES) {
-      const { length } = 'body' in of ? bodies[of.body] : this.items[list];
+      const { length } = 'body' in of ? bodies[of.body]['far' in of ? 'far' : 'near'] : this.items[list];
       if (!length && !this.meshes.has(name)) continue;
       const mesh = this.meshOf(name, length, room, shadow);
       mesh.count = length;
@@ -970,16 +999,18 @@ export class StreetLife implements TrunkSource {
     const back = new Vector3();
     const colour = new Color();
     const posts = this.meshes.get('lamps');
-    for (const [body, [painted, rest]] of Object.entries(CAR_MESHES) as [CarBody, readonly [MeshName, MeshName]][]) bodies[body].forEach((c, i) => {
-      back.set(-c.dx, -c.dy, -c.dz);
-      side.set(0, 1, 0).cross(back).normalize();
-      up.crossVectors(back, side);
-      m.makeBasis(side, up, back).setPosition(c.x, c.y, c.z);
-      const paint = this.meshes.get(painted)!;
-      paint.setMatrixAt(i, m);
-      this.meshes.get(rest)!.setMatrixAt(i, m);
-      paint.setColorAt(i, paintOf(c.paint, colour));
-    });
+    for (const { body, at } of CAR_BODIES.flatMap(([body]) => (['near', 'far'] as const).map((at) => ({ body, at })))) {
+      const meshes = CAR_MESHES[body][at].map((name) => this.meshes.get(name)!);
+      bodies[body][at].forEach((c, i) => {
+        back.set(-c.dx, -c.dy, -c.dz);
+        side.set(0, 1, 0).cross(back).normalize();
+        up.crossVectors(back, side);
+        m.makeBasis(side, up, back).setPosition(c.x, c.y, c.z);
+        for (const mesh of meshes) mesh.setMatrixAt(i, m);
+        // (the first one is painted)
+        meshes[0]!.setColorAt(i, paintOf(c.paint, colour));
+      });
+    }
     lamps.forEach((l, i) => {
       m.makeBasis(side.set(l.dx, 0, l.dz), up.set(0, 1, 0), back.set(-l.dz, 0, l.dx)).setPosition(l.x, l.y, l.z);
       posts!.setMatrixAt(i, m);
