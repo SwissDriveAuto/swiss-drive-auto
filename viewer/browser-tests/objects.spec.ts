@@ -1,12 +1,13 @@
-import type { ObjectsDoc, PlacedObject } from '../src/object-doc.ts';
+import type { ObjectsDoc, PlacedLine, PlacedObject } from '../src/object-doc.ts';
 import { expect, test, text, type Game } from './game.ts';
 
 const panel = (game: Game) => game.page.locator('.object-editor');
 /** What is not saved is said here, over the game and the map. */
 const problem = (game: Game) => game.page.locator('.save-problem');
 const objects = (game: Game) => (game.saved<ObjectsDoc>('objects')[0]?.items ?? []) as PlacedObject[];
-const field = (game: Game, name: 'name' | 'width' | 'length' | 'heading' | 'size' | 'option.goals') => panel(game).getByLabel(text(`edit.object.${name}`));
-const act = (game: Game, name: 'undo' | 'redo' | 'delete') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
+const lines = (game: Game) => objects(game).filter((o) => (o.kind as string) === 'line') as unknown as PlacedLine[];
+const field = (game: Game, name: 'name' | 'width' | 'length' | 'heading' | 'size' | 'option.goals' | 'placement' | 'height' | 'every') => panel(game).getByLabel(text(`edit.object.${name}`));
+const act = (game: Game, name: 'undo' | 'redo' | 'delete' | 'deletePoint' | 'duplicate' | 'colour.white') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
 /** A place of the test map on the map's middle. */
 const HERE = { x: 420, y: -200 };
 const drawn = (n: number) => `(vt) => vt.objects.count.objects === ${n} && vt.objects.count.waiting === 0`;
@@ -213,4 +214,61 @@ test('objects: races hide them until the end, and the tool is off while a race i
   await game.openMap(HERE.x, HERE.y, 0.4);
   await game.vt((vt) => vt.races.edit('street'));
   await expect(game.page.getByRole('button', { name: text('map.button.edit') })).toBeDisabled();
+});
+
+test('objects: draw a fence and a row of benches, load again, and change them', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game, 0.1);
+  const { x, y } = HERE;
+  /** East and north of the middle, m. */
+  const shape = (l: PlacedLine | undefined) => l?.points.map(([e, n]) => [Math.round(e - 2601000 - x), Math.round(n - 1201000 - y)]);
+  await panel(game).getByRole('button', { name: text('edit.object.type.woodenFence') }).click();
+  await expect(panel(game)).toContainText(text('edit.object.hint.lineStart'));
+  for (const [dx, dy] of [[0, 0], [20, 0], [25, 5]] as const) await game.clickMap(x + dx, y + dy);
+  // the last point is taken back, and drawn at another place
+  await game.press('Control+KeyZ');
+  await game.clickMap(x + 20, y + 15);
+  expect(objects(game)).toEqual([]);
+  await game.clickMap(x + 20, y + 15);
+  await expect.poll(() => lines(game).map(shape)).toEqual([[[0, 0], [20, 0], [20, 15]]]);
+  await act(game, 'colour.white').click();
+  await game.press('Escape');
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+  await field(game, 'placement').selectOption({ label: text('edit.object.placement.row') });
+  await game.clickMap(x, y - 10);
+  await game.clickMap(x + 20, y - 10);
+  await game.press('Enter');
+  await expect.poll(() => lines(game).length).toBe(2);
+  await field(game, 'every').fill('5');
+  await game.press('Tab');
+  await expect.poll(() => lines(game)[1]).toMatchObject({ type: 'bench', every: 5, along: true });
+
+  await game.reload();
+  await game.until('the fence and five benches are drawn', '(vt) => vt.objects.count.objects === 2 && vt.objects.count.strips === 1 && vt.objects.count.standing === 5 && vt.objects.count.waiting === 0');
+  await openTool(game, 0.1);
+  await game.clickMap(x + 5, y);
+  await expect(act(game, 'colour.white')).toHaveAttribute('aria-pressed', 'true');
+  await field(game, 'height').fill('1,5');
+  // the whole, then a new point from the handle between the first two, then the last one goes
+  await drag(game, [x + 5, y], [x + 5, y + 3]);
+  await expect.poll(() => shape(lines(game)[0])).toEqual([[0, 3], [20, 3], [20, 18]]);
+  await drag(game, [x + 10, y + 3], [x + 10, y + 8]);
+  await expect.poll(() => shape(lines(game)[0])).toEqual([[0, 3], [10, 8], [20, 3], [20, 18]]);
+  await game.clickMap(x + 20, y + 18);
+  await act(game, 'deletePoint').click();
+  await expect.poll(() => shape(lines(game)[0])).toEqual([[0, 3], [10, 8], [20, 3]]);
+  expect(lines(game)[0]).toMatchObject({ height: 1.5, options: { colour: 'white' } });
+  await act(game, 'duplicate').click();
+  await expect.poll(() => lines(game).length).toBe(3);
+  await game.press('Delete', 'Enter');
+  await expect.poll(() => lines(game).length).toBe(2);
+  await game.until('the changed fence is drawn', '(vt) => vt.objects.count.objects === 2 && vt.objects.count.waiting === 0');
+  await game.press('Escape', 'Escape', 'Escape');
+  await expect(game.page.locator('#map-screen')).toBeHidden();
+  // nothing of it is an obstacle: a walk through the fence and over a bench
+  const through = await game.vt(async (vt, v) => {
+    vt.teleportTo(v.x + 5, -(v.y + 12), 'test');
+    return vt.walk([[v.x + 5, -(v.y + 12)], [v.x + 5, -(v.y - 14)]], 4, 20);
+  }, { x, y });
+  expect(through, 'the way is free').toBe(true);
 });

@@ -18,15 +18,16 @@ export interface SizeLimits {
   length: readonly [min: number, max: number];
 }
 
-interface Origin {
+/** The map's coordinates of the world's origin. */
+export interface Origin {
   e0: number;
   n0: number;
 }
 
 const round = (v: number, step: number): number => Math.round(v / step) * step;
 /** Without the tail of a binary fraction (12.3, not 12.300000000000001). */
-const tidy = (v: number, digits: number): number => Number(v.toFixed(digits));
-const clamp = (v: number, [min, max]: readonly [number, number]): number => Math.min(max, Math.max(min, v));
+export const tidy = (v: number, digits: number): number => Number(v.toFixed(digits));
+export const clamp = (v: number, [min, max]: readonly [number, number]): number => Math.min(max, Math.max(min, v));
 
 /** A heading of 0 up to 360 degrees. */
 export const cleanHeading = (deg: number): number => tidy(((deg % 360) + 360) % 360, 1) % 360;
@@ -34,10 +35,14 @@ export const cleanHeading = (deg: number): number => tidy(((deg % 360) + 360) % 
 /** A size in tenths of a metre, within the limits. */
 export const cleanSize = ([w, l]: Size, limits: SizeLimits): Size => [clamp(tidy(w, 1), limits.width), clamp(tidy(l, 1), limits.length)];
 
+/** Points of the map in the world, and back as they are saved (to the centimetre). */
+export const worldPoints = (points: readonly (readonly [number, number])[], { e0, n0 }: Origin): [x: number, z: number][] => points.map(([e, n]) => [e - e0, n0 - n]);
+export const savedPoints = (points: readonly (readonly [number, number])[], { e0, n0 }: Origin): [east: number, north: number][] => points.map(([x, z]) => [tidy(x + e0, 2), tidy(n0 - z, 2)]);
+
 export const plotOf = (o: Pick<PlacedObject, 'at' | 'heading' | 'size'>, { e0, n0 }: Origin): Plot => ({ x: o.at[0] - e0, z: n0 - o.at[1], heading: o.heading, size: o.size });
 
 /** The place of a plot as it is saved (to the centimetre). */
-export const placeOfPlot = (p: Plot, { e0, n0 }: Origin): Pick<PlacedObject, 'at' | 'heading' | 'size'> => ({ at: [tidy(p.x + e0, 2), tidy(n0 - p.z, 2)], heading: p.heading, size: p.size });
+export const placeOfPlot = (p: Plot, { e0, n0 }: Origin): Pick<PlacedObject, 'at' | 'heading' | 'size'> => ({ at: savedPoints([[p.x, p.z]], { e0, n0 })[0]!, heading: p.heading, size: p.size });
 
 /** A point of the plot's own frame in the world. */
 export function toWorld(p: Pick<Plot, 'x' | 'z' | 'heading'>, lx: number, lz: number): [x: number, z: number] {

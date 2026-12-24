@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import { LINE_LIMITS, type ObjectsDoc, type PlacedLine, type PlacedObject } from './object-doc.ts';
+import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
+import { FakeEvent, fakePage, type FakeNode } from './test-dom.ts';
+import { MemoryUserStore } from './user-store.ts';
+
+const page = fakePage();
+const { ObjectEditor } = await import('./object-editor.ts');
+
+describe('the object designer', () => {
+  let store: MemoryUserStore;
+  let layer: ObjectLayer;
+  let editor: InstanceType<typeof ObjectEditor>;
+  let asked: { question: string; yes: () => void } | undefined;
+  const MPP = 0.1;
+  const none = {} as PointerEvent;
+  const panel = () => editor.panel as unknown as FakeNode;
+  const all = (name: string) => panel().all().filter((n) => n.tag === 'button' && (n.getAttribute('aria-label') ?? n.textContent) === name);
+  const press = (name: string) => {
+    assert.ok(all(name)[0], `no button "${name}" in: ${panel().textContent}`);
+    all(name)[0]!.click();
+  };
+  /** The field with this label. */
+  const field = (label: string) => {
+    const row = panel().all().find((n) => n.tag === 'label' && n.children[0]!.textContent === label);
+    assert.ok(row, `no field "${label}" in: ${panel().textContent}`);
+    return row.children[1]! as FakeNode & { checked: boolean };
+  };
+  const write = (label: string, value: string) => {
+    Object.assign(field(label), { value });
+    field(label).dispatch(new FakeEvent('change'));
+  };
+  const click = (...at: [number, number][]) => at.forEach(([x, z]) => assert.ok(editor.click(x, z, none, MPP)));
+  const drag = (from: [number, number], to: [number, number]) => {
+    const taken = editor.down(...from, none, MPP);
+    if (taken) {
+      editor.move(...to, none);
+      editor.up(...to, none, true);
+    }
+    return taken;
+  };
+  /** A click as the map sends it: it goes to `click` only when nothing took the press. */
+  const tap = (x: number, z: number) => {
+    if (editor.down(x, z, none, MPP)) editor.up(x, z, none, false);
+    else editor.click(x, z, none, MPP);
+  };
+  const key = (code: string, init: object = {}) => editor.key(new FakeEvent('keydown', { code, key: code.replace('Key', '').toLowerCase(), ...init }) as unknown as KeyboardEvent);
+  const line = () => layer.lines.at(-1)!;
+  /** East and south of the origin of the map. */
+  const points = (l: PlacedLine = line()) => l.points.map(([e, n]) => [e - 1000, 1000 - n]);
+  const start = async (from: PlacedObjectsStore['store'] = store) => {
+    layer?.close();
+    layer = await ObjectLayer.open({ store: from });
+    layer.changed = () => editor.layerChanged();
+    asked = undefined;
+    editor = new ObjectEditor({ layer, origin: { e0: 1000, n0: 1000 }, busy: () => false, opening: () => {}, confirm: (question, yes) => (asked = { question, yes }) });
+    page.body.replaceChildren(panel());
+    editor.mapTools()[0]?.open();
+  };
+  beforeEach(async () => {
+    store = new MemoryUserStore();
+    await start();
+  });
+
+  it('draws a fence with a click for each point; the last point again ends it, and it is picked', () => {
+    press('Wooden fence');
+    assert.match(panel().textContent, /where the line starts/);
+    click([0, 0], [20, 0], [20, 10]);
+    assert.equal(layer.lines.length, 0);
+    click([20.3, 10.2]);
+    assert.deepEqual([line().type, points(), line().height, line().closed, line().every], ['wooden-fence', [[0, 0], [20, 0], [20, 10]], 1.1, undefined, undefined]);
+    assert.match(panel().textContent, /30 m/);
+    write('Height (m)', '1,5');
+    press('White');
+    write('Name', 'Invented garden');
+    assert.deepEqual([line().height, line().options, line().name], [1.5, { colour: 'white' }, 'Invented garden']);
+    assert.equal(all('White')[0]!.getAttribute('aria-pressed'), 'true');
+    write('Height (m)', '100');
+    assert.equal(line().height, 2.2);
+  });
+
+  it('closes a line at its first point, and ends one with Enter', () => {
+    press('Hedge');
+    click([0, 0], [20, 0], [0.2, 0.2]);
+    assert.equal(layer.lines.length, 0, 'two points and the way back are no ring');
+    assert.ok(key('Backspace'));
+    click([20, 20], [0.2, 0.2]);
+    assert.deepEqual([points(), line().closed], [[[0, 0], [20, 0], [20, 20]], true]);
+    press('Duplicate the object');
+    key('Escape');
+    press('Hedge');
+    click([0, 50]);
+    key('Enter');
+    assert.equal(layer.lines.length, 2, 'one point is no line');
+    click([9, 50]);
+    key('Enter');
+    assert.deepEqual([layer.lines.length, points()], [3, [[0, 50], [9, 50]]]);
+  });
+
+  it('takes back the last point with Ctrl+Z by letter, the button and Backspace, and only then the last change', () => {
+    press('Post');
+    click([0, -50]);
+    key('Escape');
+    press('Bench');
+    write('Placement', 'row');
+    click([0, 0], [20, 0], [20, 10], [30, 10], [40, 10]);
+    // the letter Z on a keyboard with Z and Y swapped
+    assert.ok(key('KeyY', { key: 'z', ctrlKey: true }));
+    press('Undo');
+    key('Backspace');
+    assert.ok(all('Redo')[0]!.disabled);
+    key('Enter');
+    assert.deepEqual(points(), [[0, 0], [20, 0]]);
+    key('Escape');
+    press('Hedge');
+    press('Undo');
+    press('Undo');
+    assert.deepEqual([layer.lines.length, layer.objects.length], [0, 0]);
+  });
+
+  it('leaves with Escape: the half drawn line, the tool for it, then the panel; and the point, the line, then the panel', () => {
+    press('Wooden fence');
+    click([0, 0], [20, 0]);
+    key('Escape');
+    assert.match(panel().textContent, /where the line starts/);
+    click([0, 0], [20, 0], [20, 0]);
+    assert.equal(layer.lines.length, 1);
+    tap(20, 0);
+    assert.ok(all('Delete the object')[0], 'one of two points cannot go');
+    key('Escape');
+    assert.match(panel().textContent, /Drag the line/);
+    key('Escape');
+    assert.match(panel().textContent, /Choose an object/);
+    press('Hedge');
+    key('Escape');
+    assert.equal(panel().hidden, false);
+    key('Escape');
+    assert.equal(panel().hidden, true);
+    assert.equal(key('Escape'), false, 'the map closes');
+  });
+
+  it('moves a line, moves, adds and removes a point, each one step back', () => {
+    press('Wooden fence');
+    click([0, 0], [20, 0], [20, 10], [20, 10]);
+    assert.ok(drag([5, 0.3], [6, 5.3]));
+    assert.deepEqual(points(), [[1, 5], [21, 5], [21, 15]]);
+    assert.ok(drag([21, 5], [31, 5]));
+    assert.deepEqual(points(), [[1, 5], [31, 5], [21, 15]]);
+    // the small handle between the first two
+    assert.ok(drag([16, 5], [16, 0]));
+    assert.deepEqual(points(), [[1, 5], [16, 0], [31, 5], [21, 15]]);
+    assert.equal(drag([60, 60], [70, 70]), false, 'the map is dragged');
+    // after a drag Delete is about the line
+    assert.ok(all('Delete the object')[0]);
+    tap(16, 0);
+    press('Remove the point');
+    tap(31, 5);
+    key('Delete');
+    assert.deepEqual([points(), asked], [[[1, 5], [21, 15]], undefined]);
+    for (let i = 0; i < 5; i++) press('Undo');
+    assert.deepEqual(points(), [[0, 0], [20, 0], [20, 10]]);
+    key('Delete');
+    assert.match(asked!.question, /Wooden fence/);
+    assert.equal(layer.lines.length, 1);
+    asked!.yes();
+    assert.equal(layer.lines.length, 0);
+    assert.match(panel().textContent, /Choose an object/);
+  });
+
+  it('changes the spacing, the direction and the turning of a row', () => {
+    press('Bench');
+    write('Placement', 'row');
+    click([0, 0], [40, 0], [40, 0]);
+    const { id, points: at, ...rest } = line();
+    assert.deepEqual([rest, at.length, id.startsWith('l')], [{ kind: 'line', type: 'bench', every: 10, size: [1.8, 0.6], heading: 90, along: true }, 2, true]);
+    assert.match(panel().textContent, /5 objects · 40 m/);
+    write('Spacing (m)', '4');
+    assert.match(panel().textContent, /11 objects · 40 m/);
+    // the benches do not turn when the box is changed: the line goes east (90°)
+    field('Turn with the line').checked = false;
+    field('Turn with the line').dispatch(new FakeEvent('change'));
+    assert.deepEqual([line().along, line().heading], [false, 180]);
+    write('Direction (°)', '0');
+    assert.deepEqual([line().every, line().heading], [4, 0]);
+    write('Spacing (m)', '0.1');
+    assert.equal(line().every, 2);
+  });
+
+  it('stops at the limits, with a message, and keeps what was there', () => {
+    press('Post');
+    write('Placement', 'row');
+    click([0, 0], [LINE_LIMITS.length + 100, 0]);
+    assert.match(panel().textContent, /at most 5000 m/);
+    click([1500, 0]);
+    assert.doesNotMatch(panel().textContent, /at most/);
+    key('Enter');
+    write('Spacing (m)', '1');
+    assert.match(panel().textContent, /at most 1000 objects/);
+    assert.deepEqual([line().every, field('Spacing (m)').value], [2, '2']);
+    drag([1500, 0], [3000, 0]);
+    assert.match(panel().textContent, /at most 1000 objects/);
+    assert.deepEqual(points(), [[0, 0], [1500, 0]]);
+    drag([1500, 0], [1400, 0]);
+    assert.doesNotMatch(panel().textContent, /at most/);
+    key('Escape');
+    press('Wooden fence');
+    click(...Array.from({ length: LINE_LIMITS.points }, (_, i) => [i * 2, (i % 2) * 2 + 50] as [number, number]));
+    click([600, 0]);
+    assert.match(panel().textContent, /at most 200 points/);
+    key('Enter');
+    assert.equal(line().points.length, 200);
+  });
+
+  it('places a bench in a colour, copies it beside, and offers no line for a pitch', () => {
+    press('Football pitch');
+    assert.throws(() => field('Placement'));
+    press('Bench');
+    assert.equal(field('Placement').tag, 'select');
+    click([5, 5]);
+    press('Dark wood');
+    const [bench] = layer.objects as [PlacedObject];
+    assert.deepEqual([bench.type, bench.size, bench.options], ['bench', [1.8, 0.6], { colour: 'dark-wood' }]);
+    press('Duplicate the object');
+    const copy = layer.objects[1]!;
+    assert.deepEqual({ ...copy, id: '', at: [] }, { ...bench, id: '', at: [] });
+    assert.ok(copy.id !== bench.id && Math.hypot(copy.at[0] - bench.at[0], copy.at[1] - bench.at[1]) > 1.8);
+    write('Name', 'The copy');
+    assert.deepEqual(layer.objects.map((o) => o.name), [undefined, 'The copy']);
+    // a click a little beside so small a thing picks it
+    key('Escape');
+    tap(5, 5.6);
+    assert.equal(field('Name').value, '');
+  });
+
+  it('keeps a colour that this version does not know until another is chosen, and does not touch unknown types', async () => {
+    const strange = { id: 'l-1', kind: 'line', type: 'later-wall', points: [[1000, 1000], [1020, 1000]], height: 1 };
+    const fence = { id: 'l-2', kind: 'line', type: 'wooden-fence', points: [[1000, 990], [1020, 990]], height: 1, options: { colour: 'octarine', later: 3 } };
+    await store.put('objects', 'lv95', { format: 'yourmap-objects', version: 1, id: 'lv95', revision: 'r-1', items: [strange, fence] });
+    await start();
+    tap(5, 0);
+    assert.match(panel().textContent, /Choose an object/, 'nothing to pick there');
+    tap(5, 10);
+    assert.equal(all('Wood')[0]!.getAttribute('aria-pressed'), 'true');
+    write('Height (m)', '2');
+    await layer.settled();
+    const saved = (await store.get<ObjectsDoc>('objects', 'lv95'))!.items;
+    assert.deepEqual(saved, [strange, { ...fence, height: 2 }]);
+    press('Grey');
+    assert.deepEqual(line().options, { colour: 'grey', later: 3 });
+  });
+
+  it('picks the smaller of two things, and the next one under it with another click', () => {
+    press('Football pitch');
+    click([0, 0]);
+    key('Escape');
+    press('Hedge');
+    click([-20, 0], [20, 0], [20, 0]);
+    key('Escape');
+    tap(3, 0);
+    assert.ok(field('Height (m)'));
+    tap(3, 0);
+    assert.ok(field('Width (m)'));
+  });
+
+  it('works without saving on a host that keeps objects for the visit only', async () => {
+    press('Wooden fence');
+    click([0, 0], [20, 0], [20, 0]);
+    await layer.settled();
+    assert.equal(layer.lines.length, 1);
+    // another visit
+    await start(new MemoryUserStore());
+    assert.equal(layer.lines.length, 0);
+  });
+
+  it('is not offered by a host whose store can only be read, or that has none for objects', async () => {
+    press('Wooden fence');
+    click([0, 0], [20, 0], [20, 0]);
+    await layer.settled();
+    const readOnly: PlacedObjectsStore['store'] = { list: (kind) => store.list(kind), get: (kind, id) => store.get(kind, id) };
+    await start(readOnly);
+    assert.deepEqual([editor.mapTools(), layer.lines.length], [[], 1]);
+  });
+});

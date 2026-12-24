@@ -4,10 +4,11 @@
  */
 import { BufferAttribute, BufferGeometry, CylinderGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Foot, GroundArea, ObjectCategory, ObjectParts, ObjectType, Rgb, StandingPart } from './object-catalog.ts';
+import type { Foot, GroundArea, ObjectCategory, ObjectParts, PlotType, Rgb, StandingPart } from './object-catalog.ts';
 import type { Size } from './object-doc.ts';
 import { coloured } from './street-furniture.ts';
 import { FOOTBALL_FIELD, type PitchSurface } from '../../tools/map/world/objects-format.ts';
+import { lineDrawing } from './ui-buttons.ts';
 
 /** How wide a painted line is, m. */
 const LINE = 0.12;
@@ -149,12 +150,10 @@ function goalsFor([w, l]: Size): StandingPart[] {
 /** A football pitch, `size` between its lines; without a surface its lines lie on the ground as it is. */
 export const footballPitch = (size: Size, goals: boolean, surface?: PitchSurface): ObjectParts => ({ ground: [...(surface ? [turf(size, surface)] : []), ...footballLines(size)], ...(goals ? { standing: goalsFor(size) } : {}) });
 
-const svg = (body: string): string => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-
-export const FOOTBALL_PITCH: ObjectType = {
+export const FOOTBALL_PITCH: PlotType = {
   id: 'football-pitch',
   name: 'edit.object.type.footballPitch',
-  icon: svg('<rect x="5.5" y="2.5" width="13" height="19" rx="1"/><path d="M5.5 12h13M9 2.5V6h6V2.5M9 21.5V18h6v3.5"/><circle cx="12" cy="12" r="2.4"/>'),
+  icon: lineDrawing('<rect x="5.5" y="2.5" width="13" height="19" rx="1"/><path d="M5.5 12h13M9 2.5V6h6V2.5M9 21.5V18h6v3.5"/><circle cx="12" cy="12" r="2.4"/>'),
   presets: [[64, 100], [37, 55], [27, 37]],
   limits: FOOTBALL_FIELD,
   options: [{ sort: 'switch', id: 'goals', name: 'edit.object.option.goals', standard: true }],

@@ -5,9 +5,14 @@
  *
  * **A new category** is a file of its own like object-sports.ts that exports an `ObjectCategory`, and one line in
  * `CATEGORIES`. A new type is an `ObjectType` in its category and a name in every language (`edit.object.type.…`). The id
- * of a type is saved with each object: it never changes and is never used again for something else.
+ * of a type is saved with each object: it never changes and is never used again for something else. viewer/README.md,
+ * "Objects", has an example.
  *
- * **Two sorts of builders** give the same thing, a list of parts, so nothing else has to know the sort:
+ * **How a type can be placed** is what it has: a `PlotType` stands on a plot, one at a time, and with `row` also several
+ * along a line; a `StripType` is one continuous piece along a line, such as a fence, and nothing else. So a football
+ * pitch without `row` cannot be a line. A further way to place (an area) is one more optional field.
+ *
+ * **Two sorts of builders** of a `PlotType` give the same thing, a list of parts, so nothing else has to know the sort:
  *
  * - `code`: a function of the size and the options. For what the player can resize, and for simple shapes.
  * - `file`: a model `viewer/public/models/<file>.glb` for a fixed, complicated shape. The loader comes with the first
@@ -16,7 +21,9 @@
  */
 import { BoxGeometry, type BufferGeometry, type Material } from 'three';
 import type { EngineKey } from './locale.ts';
-import type { OptionValue, PlacedObject, Size } from './object-doc.ts';
+import type { OptionValue, PlacedLine, PlacedObject, Size } from './object-doc.ts';
+import { OUTDOOR } from './object-outdoor.ts';
+import type { Row } from './object-line.ts';
 import type { SizeLimits } from './object-plot.ts';
 import { SPORTS } from './object-sports.ts';
 import { coloured } from './street-furniture.ts';
@@ -43,8 +50,8 @@ export interface Foot {
   turn: number;
 }
 
-/** The materials that the game has for shapes made in code; both take the colours of the corners. */
-export type SharedMaterial = 'solid' | 'net';
+/** The materials that the game has for shapes made in code; all take the colours of the corners. `leaves` breaks them up like foliage. */
+export type SharedMaterial = 'solid' | 'net' | 'leaves';
 
 /** Something that stands upright. Equal parts of all objects are drawn as instances: give the same geometry object for the same shape. */
 export interface StandingPart {
@@ -73,30 +80,88 @@ export interface FileBuilder {
   height: number;
 }
 
-/** A choice of the player besides the size. Other sorts (a number of seats, a colour) join this union. */
+/** A bar of a continuous piece: its cross-section is moved along the line. */
+export interface StripBar {
+  /** Convex: m to the right of the line, and m above the ground under the line. */
+  outline: readonly (readonly [across: number, up: number])[];
+  colour: Rgb;
+}
+
+/** What a continuous piece is made of. */
+export interface StripParts {
+  material: Exclude<SharedMaterial, 'net'>;
+  bars: readonly StripBar[];
+  /** Square posts at both ends of each straight part and at most about `every` m apart, `half` m to each side, `from` … `to` m above the ground. The bars are straight between them; without posts they follow each dent of the ground. */
+  posts?: { every: number; half: number; from: number; to: number; colour: Rgb };
+}
+
+/** A number that the player can change. */
+export interface Amount {
+  standard: number;
+  range: readonly [min: number, max: number];
+}
+
+/** A choice of the player besides the size. Other sorts (a number of seats) join this union. */
 export interface SwitchOption {
   sort: 'switch';
   id: string;
   name: EngineKey;
   standard: boolean;
 }
-export type ObjectOption = SwitchOption;
+export interface Colour {
+  /** Saved with the object: never changed. One that the type does not have shows the standard one, and is kept. */
+  id: string;
+  name: EngineKey;
+  rgb: Rgb;
+}
+/** A colour from a short list. */
+export interface ColourOption {
+  sort: 'colour';
+  id: string;
+  name: EngineKey;
+  /** The id of one of the colours. */
+  standard: string;
+  colours: readonly Colour[];
+}
+export type ObjectOption = SwitchOption | ColourOption;
 
-export interface ObjectType {
+interface TypeBase {
   /** Saved with every object: never changed. */
   id: string;
   name: EngineKey;
   /** An `<svg>` in the style of ui-buttons.ts `ICONS`. */
   icon: string;
+  options: readonly ObjectOption[];
+}
+
+/** Something that stands on a plot. */
+export interface PlotType extends TypeBase {
   /** The sizes to choose from; the first is the standard one. */
   presets: readonly [Size, ...Size[]];
   /** The sizes the player can give it; undefined: only the presets. */
   limits?: SizeLimits;
-  options: readonly ObjectOption[];
   /** No grass grows on it, nor this far beside it, m; undefined: the grass stays. */
   bare?: number;
   builder: CodeBuilder | FileBuilder;
+  /** Several of it can stand along a line. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
+  row?: { every: Amount; turn: number };
 }
+export type RowType = PlotType & Required<Pick<PlotType, 'row'>>;
+
+/** One continuous piece along a line. */
+export interface StripType extends TypeBase {
+  /** m across the line, for the map. */
+  width: number;
+  /** m above the ground. */
+  height: Amount;
+  strip(height: number, options: ObjectOptions): StripParts;
+}
+
+export type ObjectType = PlotType | StripType;
+export type LineType = StripType | RowType;
+
+export const isStrip = (type: ObjectType): type is StripType => 'strip' in type;
+export const isRow = (type: ObjectType): type is RowType => 'row' in type && !!type.row;
 
 export interface ObjectCategory {
   id: string;
@@ -105,12 +170,22 @@ export interface ObjectCategory {
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, OUTDOOR];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 
 /** The type of an id; undefined for one that this catalogue does not have. */
 export const objectType = (id: string): ObjectType | undefined => TYPES.get(id);
+/** The type of a single object, if one of it can stand alone. */
+export function plotType(id: string): PlotType | undefined {
+  const type = objectType(id);
+  return type && !isStrip(type) ? type : undefined;
+}
+/** The type of a line, if it can stand along one. */
+export function lineType(id: string): LineType | undefined {
+  const type = objectType(id);
+  return type && (isStrip(type) || isRow(type)) ? type : undefined;
+}
 
 /** The categories with the types whose name or category has all the words of `query`; without case and accents. `nameOf`: a name in the player's language. */
 export function searchObjects(query: string, nameOf: (key: EngineKey) => string, categories = CATEGORIES): ObjectCategory[] {
@@ -126,10 +201,23 @@ export function searchObjects(query: string, nameOf: (key: EngineKey) => string,
 
 /** The value of each option of the type: what the object says where it fits, else the standard. */
 export const optionsOf = (type: ObjectType, options: PlacedObject['options']): ObjectOptions =>
-  Object.fromEntries(type.options.map((o) => [o.id, typeof options?.[o.id] === 'boolean' ? options[o.id]! : o.standard]));
+  Object.fromEntries(
+    type.options.map((o) => {
+      const v = options?.[o.id];
+      return [o.id, (o.sort === 'switch' ? typeof v === 'boolean' : o.colours.some((c) => c.id === v)) ? v! : o.standard];
+    }),
+  );
+
+/** How the objects of a line stand: what it says, else the standard of the type. */
+export const rowOf = (type: RowType, line: PlacedLine): Row => ({
+  every: line.every ?? type.row.every.standard,
+  size: line.size ?? type.presets[0],
+  heading: line.heading ?? type.row.turn,
+  along: line.along ?? line.heading === undefined,
+});
 
 /** The preset that is nearest a size. */
-export const nearestPreset = (type: ObjectType, [w, l]: Size): Size => [...type.presets].sort((a, b) => Math.hypot(a[0] - w, a[1] - l) - Math.hypot(b[0] - w, b[1] - l))[0]!;
+export const nearestPreset = (type: PlotType, [w, l]: Size): Size => [...type.presets].sort((a, b) => Math.hypot(a[0] - w, a[1] - l) - Math.hypot(b[0] - w, b[1] - l))[0]!;
 
 const BOX: Rgb = [0.4, 0.4, 0.42];
 /** The boxes that stand in for files, by size: equal ones are one shape. */
@@ -142,7 +230,7 @@ function boxOf(w: number, h: number, l: number): BufferGeometry {
 }
 
 /** What an object is made of. */
-export function partsOf(type: ObjectType, size: Size, options: PlacedObject['options']): ObjectParts {
+export function partsOf(type: PlotType, size: Size, options: PlacedObject['options']): ObjectParts {
   const b = type.builder;
   if (b.sort === 'code') return b.build(size, optionsOf(type, options));
   return { standing: [{ geometry: boxOf(size[0], b.height, size[1]), material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] };
