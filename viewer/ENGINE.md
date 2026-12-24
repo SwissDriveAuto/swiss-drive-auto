@@ -453,4 +453,5 @@ A host that takes 3D objects from people (an upload, a page that tests a zip) us
 - Everything in it is a stranger's: show names as text, never as HTML. Never run or show what is in `source/`.
 - The check reads bytes, sizes and counts. It does not decode images, and it cannot see brands, faces or private homes (`LOOK_YOURSELF`): a person looks at each object.
 - `KINDS`, `LICENCES` and `PACKAGE_LIMITS` are the values of the standard, for your own texts.
+- To get objects that people made and the workshop approved, `your-map-your-rules/tools/workshop` downloads them into a folder on your server ([tools/workshop/README.md](../tools/workshop/README.md)).
 - The engine does not load such objects yet.

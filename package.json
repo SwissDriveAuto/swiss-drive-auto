@@ -17,6 +17,8 @@
     "./tools/storage": "./tools/storage/index.ts",
     "./tools/object-check": "./tools/object/check.ts",
     "./tools/object-check-folder": "./tools/object/files.ts",
+    "./tools/workshop": "./tools/workshop/index.ts",
+    "./tools/workshop-format": "./tools/workshop/format.ts",
     "./package.json": "./package.json"
   },
   "engines": {
@@ -37,6 +39,7 @@
     "map": "node tools/map/main.ts",
     "map:world": "node tools/map/main.ts world",
     "object": "node tools/object/main.ts",
+    "workshop": "node tools/workshop/main.ts",
     "osm:import": "node tools/osm-import/main.ts",
     "play": "node tools/play/main.ts",
     "benchmark": "node tools/benchmark/main.ts",
