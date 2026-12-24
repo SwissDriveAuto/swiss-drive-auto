@@ -92,6 +92,8 @@ export interface SettingsHost {
   pages?(): readonly PluginPage[];
   /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
   benchmark?: { running(): boolean; routes(): readonly string[]; run(opts: { kind: 'run' | 'sweep' } | { kind: 'route'; route: string }): void; stop(): void };
+  /** Without the buttons that save the settings to a file and load them. */
+  noFile?: boolean;
   /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
   menu?: { readonly hasPages: boolean; open(): void };
 }
@@ -318,8 +320,12 @@ export class SettingsPage {
         el(
           'span',
           { className: 'settings-actions' },
-          button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
-          button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+          ...(host.noFile
+            ? []
+            : [
+                button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
+                button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+              ]),
           button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
         ),
       ),

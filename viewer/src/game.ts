@@ -193,10 +193,12 @@ export interface GameFeatures {
   addresses?: boolean;
   /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept: turn it on only for a store that stays on the player's computer. Off: one player, no names. Optional (added in 0.3.0, default off). */
   localPlayers?: boolean;
+  /** Saving the settings to a file and loading them ("Export settings" and "Import settings" on the settings page). Optional (added in 0.3.0, default on). */
+  settingsFile?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -762,6 +764,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
+    noFile: !features.settingsFile,
     credits: works,
     objectCredits: () => objectCredits(shownExtraObjects()),
     settings: () => settings,
