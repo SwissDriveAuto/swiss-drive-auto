@@ -175,6 +175,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Po zgjat më shumë se zakonisht. Mjeti pret; harta vazhdon të ngarkohet vetë.',
   'game.dataWait.offline': 'U ndërpre lidhja? Mjeti pret; harta vazhdon të ngarkohet sapo të kthehet lidhja.',
   'game.dataWait.missing': 'Këtu mungon një pjesë e hartës. Mund të vazhdosh të ngasësh.',
+  'game.preview': 'Parapamje: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'levë loje',

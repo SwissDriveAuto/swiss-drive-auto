@@ -175,6 +175,9 @@ export const game = {
   'game.dataWait.offline': 'Connection lost? The vehicle waits; the map goes on loading as soon as the connection is back.',
   'game.dataWait.missing': 'A part of the map is missing here. You can drive on.',
 
+  // an object of the host that nobody has reviewed is drawn (game.ts)
+  'game.preview': 'Preview: {name}',
+
   // the gamepad
   'game.pad.fallbackName': 'gamepad',
   'game.pad.active': 'Gamepad active ({name})',

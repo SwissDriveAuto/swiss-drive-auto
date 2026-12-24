@@ -177,6 +177,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Это занимает больше времени, чем обычно. Транспорт ждёт; карта продолжает загружаться сама.',
   'game.dataWait.offline': 'Пропало соединение? Транспорт ждёт; загрузка карты продолжится, как только соединение восстановится.',
   'game.dataWait.missing': 'Здесь не хватает части карты. Можно ехать дальше.',
+  'game.preview': 'Предпросмотр: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'геймпад',

@@ -105,6 +105,11 @@ body {
   font: 15px/1.35 system-ui, sans-serif;
   max-width: min(60ch, 100%);
 }
+#preview-mark {
+  font-weight: 600;
+  max-width: min(40ch, 100%);
+  color: #ffe680;
+}
 #location-coords {
   font: 12px/1.35 ui-monospace, monospace;
   color: #c9d4db;

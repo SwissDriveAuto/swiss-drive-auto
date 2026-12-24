@@ -77,6 +77,7 @@ import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput, VehicleKind } from './vehicle.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
+import { objectCredits, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
 import type { LandmarkSource } from './landmark-layer.ts';
 import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
@@ -249,6 +250,11 @@ export interface GameOptions {
    * web server, such as the engine's own `models/landmarks/`. Undefined: every building is plain.
    */
   landmarks?: readonly LandmarkSource[];
+  /**
+   * Objects of the host that are not in the map: a list, or a function that is asked for the areas around the player
+   * (viewer/ENGINE.md, "Extra objects"). Drawn like the landmarks, also only on a map in Swiss coordinates. Undefined: none.
+   */
+  extraObjects?: ExtraObjects;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -288,6 +294,8 @@ export interface GameHandle {
    * nothing). After the last release, a key or button still down acts only once it is pressed again.
    */
   holdInput(): () => void;
+  /** The extra objects (`extraObjects`) that are drawn now, the nearest first: for credits of the host's own. */
+  shownExtraObjects(): readonly ExtraObject[];
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
   readonly debug: Record<string, unknown>;
   /**
@@ -348,6 +356,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   if (options.gameName !== undefined) $('help-title').textContent = options.gameName;
   const driveKeysEl = $('drive-keys');
   const attributionEl = $('attribution');
+  const previewEl = $('preview-mark');
   const hud = new Hud($('stats'), $('stats-box'), $('message'), $('location'));
   const locationHud = new LocationHud(hud);
   const minimap = new Minimap($<HTMLCanvasElement>('minimap'));
@@ -747,6 +756,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const settingsPage = new SettingsPage({
     hiddenActions,
     credits: works,
+    objectCredits: () => objectCredits(shownExtraObjects()),
     settings: () => settings,
     url: urlSettings,
     defaults,
@@ -873,6 +883,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (!worldPkg.trains.enabled) ride = undefined;
       // nor the objects that this player placed
       if (objectScene) objectScene.shown = mode === 'free';
+      // nor what nobody has reviewed
+      if (worldPkg.landmarks) worldPkg.landmarks.previews = mode === 'free';
     }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -1088,6 +1100,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
+  function shownExtraObjects(): ExtraObject[] {
+    const p = driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position);
+    return worldPkg?.landmarks?.extrasShown(p.x, p.z) ?? [];
+  }
+
+  /** Says on the screen that an object that nobody has reviewed is drawn: the nearest one. */
+  function markPreview(): void {
+    const name = shownExtraObjects().find((o) => o.state === 'preview')?.name;
+    const text = name === undefined ? '' : t('game.preview', { name });
+    if (previewEl.textContent !== text) previewEl.textContent = text;
+    previewEl.hidden = !text;
+  }
+
   /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
   function showCredits(w: WorldStreamer): MapCredits {
     const credits = mapCredits(w.manifest, options.source?.credits, features);
@@ -1153,7 +1178,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const egid = houseManifest?.building?.egid;
       const t0 = performance.now();
       const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
+      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
       // (where the package puts the house: the building it replaces stands there also when the player moved the house)
       if (typeof egid === 'number') w.hideEgids([egid], footprint && outlineInWorld(footprint, placeHouse(housePackage!, m.origin, () => undefined)));
       scenery = worldPkg = w;
@@ -3134,6 +3159,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
+    if (options.extraObjects) markPreview();
     if (worldPkg && (objectScene || mappedPitches)) {
       camera.getWorldPosition(camPos);
       objectScene?.update(camPos, worldPkg);
@@ -3334,6 +3360,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     dispose,
     benchmark: startBenchmark,
     holdInput,
+    shownExtraObjects,
     debug: {
       ready,
       dispose,

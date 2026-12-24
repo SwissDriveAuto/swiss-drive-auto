@@ -175,6 +175,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Bu her zamankinden uzun sürüyor. Araç bekliyor; harita kendiliğinden yüklenmeye devam ediyor.',
   'game.dataWait.offline': 'Bağlantı mı koptu? Araç bekliyor; bağlantı geri gelir gelmez harita yüklenmeye devam edecek.',
   'game.dataWait.missing': 'Burada haritanın bir parçası eksik. Sürmeye devam edebilirsin.',
+  'game.preview': 'Önizleme: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'oyun kumandası',

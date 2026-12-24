@@ -6,7 +6,8 @@ import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBa
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { LANDMARK_AHEAD, landmarkFolder, LIST_TIMES, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { LIST_TIMES } from './model-folder.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';

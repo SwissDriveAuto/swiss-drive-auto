@@ -1,6 +1,7 @@
 /**
  * A landmark from its two files (docs/make-an-object.md): checked by the object kit, read, and made of the game's own
- * materials. Loaded only when a landmark is near (landmark-layer.ts).
+ * materials. Loaded only when a landmark is near (landmark-layer.ts). `readModel` reads the extra objects of a host too
+ * (extra-object-file.ts).
  */
 import { Group, Mesh, MeshLambertMaterial, type BufferGeometry, type MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -19,7 +20,8 @@ export async function readLandmark(json: Uint8Array, glb: Uint8Array): Promise<{
   return { object, place, root: await readModel(glb) };
 }
 
-async function readModel(glb: Uint8Array): Promise<Group> {
+/** Reads a checked model: one mesh for each material, in the frame of the model. */
+export async function readModel(glb: Uint8Array): Promise<Group> {
   // (a copy that is exactly the file: the bytes may be a part of a larger buffer)
   const { scene } = await new GLTFLoader().parseAsync(glb.slice().buffer, '');
   scene.updateMatrixWorld(true);
