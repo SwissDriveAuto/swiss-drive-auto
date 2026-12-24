@@ -219,6 +219,8 @@ const handle = await startGame({
   source: new PackageSource('./map/'),
   ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,
+  // "Edit map", "Objects" on the map: what the player places lasts for the visit only, too
+  placedObjects: { store },
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
   plugins: [examplePlugin],

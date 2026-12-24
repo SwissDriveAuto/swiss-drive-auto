@@ -56,3 +56,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | football pitch | campo da calcio | terrain de football | Fussballfeld | campo de fútbol | campo de futebol | teren de fotbal | plazza da ballape | футбольное поле | fushë futbolli | fudbalski teren | futbolo aikštė | futbol sahası |
 | goal (football) | porta | but | Tor | portería | baliza | poartă | gol | ворота | portë | gol | vartai | kale |
 | zebra crossing | strisce pedonali | passage piéton | Zebrastreifen | paso de peatones | passadeira | trecere de pietoni | strivlas da zebra | пешеходный переход | vijat e bardha | pešački prelaz | pėsčiųjų perėja | yaya geçidi |
+| fence (placed on the map) | recinzione | clôture | Zaun | valla | cerca | gard | saiv | забор | gardh | ograda | tvora | çit |
+| hedge | siepe | haie | Hecke | seto | sebe | gard viu | saiv viva | живая изгородь | gardh i gjelbër | živa ograda | gyvatvorė | çalı çiti |
+| line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
+| spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |

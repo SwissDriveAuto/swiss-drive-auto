@@ -41,10 +41,13 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
+/** The markup of a line drawing on 24 × 24 in the current colour, the look of all icons. */
+export const lineDrawing = (body: string): string => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
 /** An SVG element for an icon: a name of the engine's set, or an `<svg>` string of the host's own. */
 export function iconSvg(icon: IconName | string): SVGSVGElement | undefined {
   const known = (ICONS as Record<string, string>)[icon];
-  const markup = known ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${known}</svg>` : icon.trim();
+  const markup = known ? lineDrawing(known) : icon.trim();
   if (!markup.startsWith('<svg')) return undefined;
   const t = document.createElement('template');
   t.innerHTML = markup;

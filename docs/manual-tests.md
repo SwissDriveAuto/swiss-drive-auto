@@ -119,6 +119,11 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
 | M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
 | M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
+| M12 | Press M, "Edit map", "Objects". Draw a fence around a meadow. Move a point, add one, remove one. | The tool is easy to use. You always know what the next click does. |
+| M13 | Draw a fence and a hedge over a steep slope, with a sharp corner. Look at them from the ground and from the air. | They follow the ground. Nothing floats and there are no gaps. They look like a fence and a hedge. |
+| M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
+| M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
+| M16 | On a phone: draw a hedge, move a point and remove one. | You can do it with your finger. The panel leaves enough of the map free. |
 
 ## R: Races
 
