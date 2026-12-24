@@ -118,6 +118,8 @@ export interface RoadLine {
   classWidth?: number;
   /** How `width` was found, where it was measured or comes from OpenStreetMap. */
   widthSource?: WidthSource | LaneWidthSource;
+  /** Share of the line where the survey is at most 0.5 m wider or narrower than `width`, where it was measured. */
+  widthClose?: number;
   /** The lanes that are painted, where OpenStreetMap counts them (road-lanes.ts). */
   lanes?: Lanes;
   /** On a bridge, dam or footbridge: drawn at the line's own heights. */
@@ -249,7 +251,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const axisOffset = carriageway ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
-  if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
+  if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source, ...(measured.close === undefined ? {} : { widthClose: measured.close }) });
   // (a ring is one road with one width, and its line was moved by half of it)
   if (a.ring_width && a.ring_width !== line.width) Object.assign(line, { width: a.ring_width, classWidth: width });
   const mapped = a.uuid && surface === 'paved' && a.kreisel !== 'Wahr' ? opts.lanes?.get(a.uuid) : undefined;

@@ -15,11 +15,13 @@ export interface WidthStats {
   beside: number;
   /** Drawn width minus class width, m, of the lines that got a width: the 5th, 25th, 50th, 75th and 95th percentile by length. */
   change: number[];
+  /** The carriageways of divided roads among them: their length, that with a width of the survey, that of the lines measured themselves, and where the survey is at most 0.5 m wider or narrower there, m. */
+  divided?: { length: number; known: number; checked: number; close: number };
 }
 
 const SHARES = [0.05, 0.25, 0.5, 0.75, 0.95];
 
-export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'width' | 'classWidth' | 'widthSource'>; length: number }[]): WidthStats[] {
+export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'width' | 'classWidth' | 'widthSource' | 'widthClose' | 'leftEdge'>; length: number }[]): WidthStats[] {
   const stats = new Map<string, WidthStats & { changes: [number, number][] }>();
   for (const { line, length } of lines) {
     if (!MEASURED_CLASSES.has(line.kind)) continue;
@@ -27,20 +29,29 @@ export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'widt
     if (!s) stats.set(line.kind, (s = { kind: line.kind, width: classWidthOf(line), lines: 0, length: 0, measured: 0, limit: 0, beside: 0, change: [], changes: [] }));
     s.lines++;
     s.length += length;
+    const divided = line.leftEdge ? (s.divided ??= { length: 0, known: 0, checked: 0, close: 0 }) : undefined;
+    if (divided) divided.length += length;
     if (!line.widthSource || line.widthSource === 'tagged' || line.widthSource === 'lanes') continue;
+    if (divided) {
+      divided.known += length;
+      if (line.widthClose !== undefined) {
+        divided.checked += length;
+        divided.close += line.widthClose * length;
+      }
+    }
     s[line.widthSource === 'measured' ? 'measured' : line.widthSource === 'least' || line.widthSource === 'most' ? 'limit' : 'beside'] += length;
     s.changes.push([line.width - classWidthOf(line), length]);
   }
   return [...stats.values()]
     .sort((a, b) => a.width - b.width)
-    .map(({ changes, ...s }) => {
+    .map(({ changes, divided, ...s }) => {
       changes.sort((a, b) => a[0] - b[0]);
       const all = changes.reduce((sum, [, l]) => sum + l, 0);
       const at = (share: number): number => {
         let sum = 0;
         return changes.find(([, l]) => (sum += l) >= share * all)![0];
       };
-      return { ...s, length: Math.round(s.length), measured: Math.round(s.measured), limit: Math.round(s.limit), beside: Math.round(s.beside), change: all ? SHARES.map((q) => Math.round(at(q) * 10) / 10) : [] };
+      return { ...s, length: Math.round(s.length), measured: Math.round(s.measured), limit: Math.round(s.limit), beside: Math.round(s.beside), change: all ? SHARES.map((q) => Math.round(at(q) * 10) / 10) : [], ...(divided ? { divided: { length: Math.round(divided.length), known: Math.round(divided.known), checked: Math.round(divided.checked), close: Math.round(divided.close) } } : {}) };
     });
 }
 

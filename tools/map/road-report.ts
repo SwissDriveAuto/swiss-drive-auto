@@ -396,6 +396,12 @@ function main(argv: string[]): void {
     const share = (m: number) => `${Math.round((100 * m) / (w.length || 1))} %`;
     console.log(`  ${w.kind} (${w.width} m): ${w.lines} lines, ${f(w.length / 1000)} km: measured ${share(w.measured)}, at a limit ${share(w.limit)}, from the roads beside ${share(w.beside)}, not measured ${share(w.length - w.measured - w.limit - w.beside)}; change ${w.change.map((c) => `${c > 0 ? '+' : ''}${f(c)}`).join(' / ') || '-'} m`);
   }
+  const divided = widths.flatMap((w) => (w.divided ? [{ kind: w.kind, ...w.divided }] : []));
+  if (!divided.length) return;
+  const all = { kind: 'all', length: 0, known: 0, checked: 0, close: 0 };
+  for (const d of divided) for (const k of ['length', 'known', 'checked', 'close'] as const) all[k] += d[k];
+  console.log('of them the carriageways of divided roads (drawn from their line, the inner edge, to the measured outer edge):');
+  for (const d of [...divided, all]) console.log(`  ${d.kind}: ${f(d.length / 1000)} km, with a width of the survey ${Math.round((100 * d.known) / (d.length || 1))} %; of ${f(d.checked / 1000)} km measured there, within 0.5 m of the survey ${Math.round((100 * d.close) / (d.checked || 1))} %`);
 }
 
 if (import.meta.main) main(process.argv.slice(2));
