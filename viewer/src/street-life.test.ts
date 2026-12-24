@@ -5,7 +5,7 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StreetObjects } from './street-objects.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
-import { CAR_OFFSET, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { CAR_OFFSET, farCarGeometry, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */
@@ -82,13 +82,20 @@ test('kerbs run along paved sides; crossings lie across the street before a junc
   assert.equal(wild.kerbs.length + wild.bars.length, 0);
 });
 
-test('the car stands on its wheels, the lamp on the ground', () => {
-  const { paint, trim } = parkedCarGeometry();
-  const car = new Box3().setFromBufferAttribute(paint.getAttribute('position') as never).union(new Box3().setFromBufferAttribute(trim.getAttribute('position') as never));
-  assert.ok(Math.abs(car.min.y) < 0.01 && car.max.y > 1.4 && car.max.y < 1.6);
-  const size = car.getSize(new Vector3());
-  assert.ok(size.x > 1.7 && size.x < 2.1 && size.z > 4 && size.z < 4.3);
-  assert.ok((paint.getAttribute('position').count + trim.getAttribute('position').count) / 3 < 1600);
+test('every kind of car stands on its wheels and fits the same place; the lamp stands on the ground', () => {
+  const heights = (['hatchback', 'estate', 'tall'] as const).map((kind) => {
+    const { paint, trim } = parkedCarGeometry(kind);
+    const car = new Box3().setFromBufferAttribute(paint.getAttribute('position') as never).union(new Box3().setFromBufferAttribute(trim.getAttribute('position') as never));
+    assert.ok(Math.abs(car.min.y) < 0.01 && car.max.y > 1.4 && car.max.y < 1.8);
+    const size = car.getSize(new Vector3());
+    assert.ok(size.x > 1.7 && size.x < 2.1 && size.z > 4 && size.z < 4.3);
+    assert.ok((paint.getAttribute('position').count + trim.getAttribute('position').count) / 3 < 1600);
+    const far = farCarGeometry(kind).getAttribute('position');
+    const small = new Box3().setFromBufferAttribute(far as never);
+    assert.ok(far.count < (paint.getAttribute('position').count + trim.getAttribute('position').count) / 4 && Math.abs(small.max.y - car.max.y) < 0.05 && Math.abs(small.max.z - car.max.z) < 0.05);
+    return car.max.y;
+  });
+  assert.ok(heights[2]! > heights[0]! + 0.1);
   const lamp = new Box3().setFromBufferAttribute(lampGeometry().getAttribute('position') as never);
   assert.ok(Math.abs(lamp.min.y) < 1e-6);
   assert.ok(lamp.max.x > 2);
@@ -271,4 +278,34 @@ test('no car in a mapped place on a painted crossing, in a junction or on anothe
   assert.ok(furnish(roads, 0, 0, 150, town, () => 10, mapped(...list)).cars.every((c) => Math.abs(c.x - hit.x) > 6));
   const lamp = furnish(new RoadNetwork([street()]), 0, 0, 150, town, () => 10).lamps[0]!;
   assert.ok(!furnish(new RoadNetwork([street()]), 0, 0, 150, town, () => 10, mapped({ kind: 'parking-space', osm: 'w1', x: lamp.x + 0.5, z: lamp.z, heading: 0 })).lamps.some((l) => l.x === lamp.x));
+});
+
+test('a car park has its lines on both sides of each place, also where no car stands, and three kinds of cars', () => {
+  const list = bays(-100, 100, 40).map((o, i): MapObject => ({ ...o, lines: i ? 'left' : 'both' }));
+  const src = { roads: new RoadNetwork([street()]), ground: town, terrain: (_x: number, z: number) => 10 + (z - 40) * 0.1, mapped: mapped(...list, ...[-80, -40, 0, 40, 80].map((x) => piece(x))), version: () => 1 };
+  const f = furnish(src.roads, 0, 0, 150, src.ground, src.terrain, src.mapped);
+  const parked = f.cars.filter((c) => c.z === 40);
+  assert.ok(parked.length > 20 && parked.length < list.length);
+  assert.deepEqual([...new Set(parked.map((c) => c.body))].sort(), ['estate', 'hatchback', 'tall']);
+  // two pieces for each line, on the slope, from the nose of the place to its tail
+  assert.equal(f.bays.length, 2 * (list.length + 1));
+  assert.deepEqual([...new Set(f.bays.map((b) => Math.round(b.x * 100)))].sort((a, b) => a - b), [...list.map((o) => Math.round((o.x + 1.25) * 100)), Math.round((list[0]!.x - 1.25) * 100)].sort((a, b) => a - b));
+  for (const b of f.bays) assert.ok(Math.abs(b.y - (10 + (b.z - 40) * 0.1)) < 1e-9 && Math.abs(Math.abs(b.dz) - 1.25) < 1e-9 && Math.abs(b.dy / b.dz - 0.1) < 1e-9);
+  // gravel has cars without lines
+  assert.equal(furnish(src.roads, 0, 0, 150, src.ground, src.terrain, mapped(...bays(-100, 100, 40))).bays.length, 0);
+
+  const life = new StreetLife();
+  life.update(new Vector3(0, 12, 0), 'high', src, 0);
+  const drawn = (name: string): number => (life.root.children.find((c) => c.name === name) as { count?: number; visible: boolean } | undefined)?.count ?? 0;
+  const near = drawn('car-paint') + drawn('estate-paint') + drawn('tall-paint');
+  assert.ok(near > 0 && near < life.count.cars);
+  assert.equal(near + drawn('car-far') + drawn('estate-far') + drawn('tall-far'), life.count.cars);
+  assert.equal(drawn('estate-trim'), drawn('estate-paint'));
+  assert.equal(drawn('parking-lines'), life.count.bays);
+  // an arcade race: the cars go, the paint stays
+  life.setRules({ parkedCars: { share: 0, solid: false }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } });
+  assert.deepEqual([life.count.cars, drawn('estate-paint'), life.count.bays > 0], [0, 0, true]);
+  // detail, as the crossings are
+  life.update(new Vector3(0, 12, 0), 'low', src, 1000);
+  assert.equal(life.count.bays, 0);
 });

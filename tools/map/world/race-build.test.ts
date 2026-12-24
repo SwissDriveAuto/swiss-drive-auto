@@ -83,6 +83,9 @@ describe('race build', () => {
     const more = [...OBJECT_KINDS.filter((kind) => kind !== 'street-lamp').map((kind) => ({ ...stop, kind })), { ...stop, shelter: true }, { ...stop, bench: true }, { ...stop, shelter: true, bench: true }];
     for (const o of more) seen.add((await withObjects(lamp, o)).objects);
     assert.equal(seen.size, 1 + more.length, 'each gives an id of its own');
+    const place = { kind: 'parking-space', osm: 'w8', x: 9, z: 9, heading: 1 };
+    assert.equal((await withObjects(lamp, { ...place, lines: 'both', guessed: ['place'] })).objects, (await withObjects(lamp, place)).objects, 'the lines of a car park are only paint');
+    assert.notEqual((await withObjects(lamp, place)).objects, (await withObjects(lamp)).objects);
     assert.equal((await withObjects(lamp, { ...stop, kind: 'windmill' })).objects, (await withObjects(lamp)).objects, 'a kind that nothing knows does not');
   });
 
