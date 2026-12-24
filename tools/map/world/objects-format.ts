@@ -33,7 +33,19 @@ export const isCalming = (kind: string): kind is CalmingKind => Object.hasOwn(CA
 export const PARKING_KINDS = ['parking-space', 'parking-street'] as const;
 /** A mapped sports pitch of any sports (pitches.ts), after the others. */
 export const PITCH_KIND = 'pitch';
-export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND;
+/** What an airport has (airports.ts), after the others: only a picture. */
+export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'holding-line', 'aircraft'] as const;
+export type AirportKind = (typeof AIRPORT_KINDS)[number];
+export const isAirport = (kind: string): kind is AirportKind => (AIRPORT_KINDS as readonly string[]).includes(kind);
+export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND | AirportKind;
+
+/** The parked aircraft, m: a light one with a propeller, an airliner with one aisle and one with two. */
+export const AIRCRAFT = {
+  small: { length: 8.3, span: 11 },
+  medium: { length: 37.6, span: 35.8 },
+  large: { length: 63.7, span: 60.3 },
+} as const;
+export type AircraftSize = keyof typeof AIRCRAFT;
 
 /** What a pitch is made of. `tartan`: any soft or painted court floor. */
 export const PITCH_SURFACES = ['grass', 'artificial', 'asphalt', 'tartan', 'clay', 'sand', 'gravel'] as const;
@@ -59,7 +71,8 @@ export interface MapObject {
    * street is near. A traffic light: where its lights point, against the traffic it is for. A bus stop: to its street.
    * A bench: where the people on it look, to the nearest road or path. A fountain has none. A parking space: where the
    * nose of its car points. A piece of a street with mapped parking, a speed table and the like: along it, 0 to π.
-   * A pitch: along its longer side, 0 to π.
+   * A pitch: along its longer side, 0 to π. A runway: from its first end to the second. A holding line: towards the
+   * runway. An aircraft: where its nose points.
    */
   heading?: number;
   /** A crossing: false when it has no paint. */
@@ -78,6 +91,19 @@ export interface MapObject {
   surface?: PitchSurface;
   /** A pitch without a place for its lines, instead of `length` and `width`: its edge, m from its place, not closed. */
   outline?: [x: number, z: number][];
+  /** A runway: its names at the first and the second end (`14`, `32`, `08L`). Its `length` is that of the paving between its ends. */
+  names?: [string, string];
+  /** A runway, at its two ends: from the end to the threshold, and the paving for emergencies beyond the end, m. */
+  displaced?: [number, number];
+  stopway?: [number, number];
+  /** A runway: where a longer one crosses it, from and to, m from its middle. */
+  gaps?: [number, number][];
+  /** Yellow lines: each `[x, z, x, z, …]`, m from its place along the axes of the world. */
+  paths?: number[][];
+  /** A holding line: what it is before. */
+  holding?: 'runway' | 'ils' | 'intermediate';
+  /** An aircraft. */
+  size?: AircraftSize;
   /** The parts of a mapped object that the data do not have and the build made up. */
   guessed?: ('length' | 'width' | 'height' | 'surface')[];
 }

@@ -1,0 +1,195 @@
+/**
+ * The mapped airports (tools/osm-additions/airports.ts) on the drawn map: each runway with what its markings need, the
+ * yellow lines of the taxiways in squares, the holding lines, and parked aircraft on the stands. See
+ * tools/map/README.md, "Airports".
+ *
+ * Everything lies on the terrain as it is: no height changes.
+ */
+import { pointInPolygon } from '../../house/geometry.ts';
+import { crosses, inFrame, left, overlap, plus, ringOf, type Box, type V } from '../../lib/box.ts';
+import { boundingRect, pad, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { distance, footOf, type P } from '../../lib/polyline.ts';
+import { noseOf } from '../../osm-additions/airports.ts';
+import type { HoldingKind, MappedAirport } from '../../osm-additions/format.ts';
+import { AIRCRAFT, type AircraftSize, type MapObject } from './objects-format.ts';
+
+/** How far around a tile the airports are read, m: a whole airport, as its aircraft make room for each other. */
+export const AIRPORT_REACH = 5000;
+/** The side of the squares in which the yellow lines are kept, m. A divisor of the side of a tile. */
+const SQUARE = 250;
+/** From this runway length on, airliners fly there, m. */
+const AIRLINERS = 1800;
+/** The least length of the yellow line of a stand for an airliner, and for a large one, m. */
+const STAND_LINE = { medium: 45, large: 100 } as const;
+/** Free space around a parked aircraft, m. */
+const CLEAR = 2;
+/** Half the bar across the end of the yellow line of a stand, m. */
+const STOP_BAR = 1.5;
+
+export interface AirportCounts {
+  runways: number;
+  /** The yellow lines, m. */
+  lines: number;
+  holdings: number;
+  aircraft: number;
+}
+
+export interface AirportSources {
+  /** The tile, whose west and south edges belong to it. */
+  rect: Rect;
+  origin: { e0: number; n0: number };
+  /** What the additions have in the tile and `AIRPORT_REACH` around it. */
+  parts: readonly MappedAirport[];
+  /** The buildings around a place where an aircraft may stand. */
+  buildings: (around: Rect) => readonly Polygon[];
+}
+
+const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
+const turn = ([e, n]: V): number => Number((((Math.atan2(e, n) + 2 * Math.PI) % (2 * Math.PI)) % 6.2831).toFixed(4));
+const lengthOf = (pts: readonly P[]): number => pts.reduce((s, p, i) => (i ? s + distance(pts[i - 1]!, p) : 0), 0);
+const id = (o: MappedAirport): number => Number(o.osm.slice(1));
+
+const runwayBox = ({ line: [a, b], width }: MappedAirport): Box => {
+  const l = distance(a!, b!);
+  return { at: [(a![0] + b![0]) / 2, (a![1] + b![1]) / 2], dir: [(b![0] - a![0]) / l, (b![1] - a![1]) / l], half: [l / 2, width! / 2] };
+};
+
+/** Where a longer paved runway crosses this one: from and to, m from its middle. Only the markings of the longer one go on there. */
+function gapsOf(own: Box, others: readonly Box[]): [number, number][] {
+  return others.flatMap((o): [number, number][] => {
+    if (o.half[0] < own.half[0] || (o.half[0] === own.half[0] && o.at[0] <= own.at[0]) || !overlap(own, o)) return [];
+    // along the two edges and the middle of the other one
+    const at = [-1, 0, 1].flatMap((k) => {
+      const [p, q] = [-1, 1].map((e) => inFrame(own, plus(o.at, o.dir, e * o.half[0], left(o.dir), k * o.half[1]))) as [V, V];
+      return [-own.half[1], own.half[1]].flatMap((t) => {
+        const f = (t - p[1]) / (q[1] - p[1]);
+        return f >= 0 && f <= 1 ? [p[0] + f * (q[0] - p[0])] : [];
+      });
+    });
+    return at.length ? [[cm(Math.max(-own.half[0], Math.min(...at))), cm(Math.min(own.half[0], Math.max(...at)))]] : [];
+  }).sort((a, b) => a[0] - b[0]);
+}
+
+/** Cuts lines at the edges of the squares, and gives the pieces of each square: its key is its south-west corner. */
+function inSquares(lines: readonly { osm: string; pts: readonly P[] }[]): Map<string, { osm: string; pts: P[] }[]> {
+  const out = new Map<string, { osm: string; pts: P[] }[]>();
+  for (const { osm, pts } of lines) {
+    let last: { key: string; pts: P[] } | undefined;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i]!, pts[i + 1]!];
+      const at = (t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      const cuts = [0, 1];
+      for (const k of [0, 1] as const) {
+        const [from, to] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
+        for (let v = Math.floor(from / SQUARE + 1) * SQUARE; v < to; v += SQUARE) cuts.push((v - a[k]) / (b[k] - a[k]));
+      }
+      cuts.sort((p, q) => p - q);
+      for (let c = 0; c + 1 < cuts.length; c++) {
+        if (cuts[c + 1]! - cuts[c]! < 1e-9) continue;
+        const [e, n] = at((cuts[c]! + cuts[c + 1]!) / 2);
+        const key = `${Math.floor(e / SQUARE) * SQUARE},${Math.floor(n / SQUARE) * SQUARE}`;
+        if (last?.key !== key) {
+          last = { key, pts: [at(cuts[c]!)] };
+          const list = out.get(key);
+          if (list) list.push({ osm, pts: last.pts });
+          else out.set(key, [{ osm, pts: last.pts }]);
+        }
+        last.pts.push(at(cuts[c + 1]!));
+      }
+    }
+  }
+  return out;
+}
+
+/** The place of an aircraft whose nose is on the end of the line of its stand. */
+const parked = (line: readonly P[], size: AircraftSize): Box => {
+  const { at, dir } = noseOf(line);
+  const { length, span } = AIRCRAFT[size];
+  return { at: plus(at, dir, -length / 2), dir, half: [length / 2, span / 2] };
+};
+const wider = (b: Box, m: number): Box => ({ ...b, half: [b.half[0] + m, b.half[1] + m] });
+
+/** Aircraft on three of four stands: the largest that has room between those before it, the buildings and the taxiways. */
+function aircraftOn(src: AirportSources): { stand: MappedAirport; size: AircraftSize; box: Box }[] {
+  const runways = src.parts.filter((p) => p.kind === 'runway');
+  const taxiways = src.parts.filter((p) => p.kind === 'taxiway');
+  const out: { stand: MappedAirport; size: AircraftSize; box: Box }[] = [];
+  const stands = src.parts.filter((p) => p.kind === 'stand').sort((a, b) => lengthOf(b.line) - lengthOf(a.line) || id(a) - id(b));
+  for (const stand of stands) {
+    if (id(stand) % 4 === 0) continue;
+    const at = stand.line.at(-1)!;
+    const length = lengthOf(stand.line);
+    const big = length >= STAND_LINE.medium && runways.some((r) => distance(...(r.line as [P, P])) >= AIRLINERS && footOf(r.line, at).d < AIRPORT_REACH / 2);
+    // (one in three of the stands with room for it has a large one)
+    const sizes: AircraftSize[] = big ? [...(length >= STAND_LINE.large && id(stand) % 3 === 0 ? (['large'] as const) : []), 'medium'] : ['small'];
+    for (const size of sizes) {
+      const box = parked(stand.line, size);
+      const room = wider(box, CLEAR);
+      if (out.some((o) => overlap(room, o.box))) continue;
+      if (taxiways.some((t) => t.line.some((p, i) => i > 0 && crosses(room, t.line[i - 1]!, p)))) continue;
+      const around = boundingRect([[ringOf(room)]]);
+      if (src.buildings(around).some(([outer]) => pointInPolygon([...box.at], outer!) || outer!.some((p, i) => i > 0 && crosses(room, outer![i - 1]!, p)))) continue;
+      out.push({ stand, size, box });
+      break;
+    }
+  }
+  return out;
+}
+
+/** What one tile has of airports. A runway is in every tile that it reaches into, all else in one. */
+export function placeAirports(src: AirportSources): { objects: MapObject[]; counts: AirportCounts } {
+  const { rect, origin, parts } = src;
+  const inside = ([e, n]: P): boolean => e >= rect.minE && e < rect.maxE && n >= rect.minN && n < rect.maxN;
+  const place = ([e, n]: P): { x: number; z: number } => ({ x: cm(e - origin.e0), z: cm(origin.n0 - n) });
+  const counts: AirportCounts = { runways: 0, lines: 0, holdings: 0, aircraft: 0 };
+  const objects: MapObject[] = [];
+  const runways = parts.filter((p) => p.kind === 'runway');
+  const hard = runways.filter((r) => r.detail !== 'grass').map((r) => ({ r, box: runwayBox(r) }));
+  const tile: Box = { at: [(rect.minE + rect.maxE) / 2, (rect.minN + rect.maxN) / 2], dir: [1, 0], half: [(rect.maxE - rect.minE) / 2, (rect.maxN - rect.minN) / 2] };
+  for (const r of runways) {
+    const box = runwayBox(r);
+    const [first, second] = r.stopway!;
+    // with the paving beyond its ends
+    if (!overlap(tile, { ...box, at: plus(box.at, box.dir, (second - first) / 2), half: [box.half[0] + (first + second) / 2, box.half[1]] })) continue;
+    if (inside(box.at)) counts.runways++;
+    const gaps = r.detail === 'grass' ? [] : gapsOf(box, hard.filter((o) => o.r !== r).map((o) => o.box));
+    objects.push({
+      kind: 'runway', osm: r.osm, ...place(box.at), heading: turn(box.dir), length: cm(2 * box.half[0]), width: cm(r.width!), surface: r.detail === 'grass' ? 'grass' : 'asphalt',
+      names: r.names!.split('/') as [string, string], displaced: r.displaced!.map(cm) as [number, number], stopway: r.stopway!.map(cm) as [number, number], ...(gaps.length ? { gaps } : {}),
+    });
+  }
+  const near = pad(rect, SQUARE);
+  const stands = parts.filter((p) => p.kind === 'stand' && p.detail === 'line').flatMap(({ osm, line }) => {
+    const { at, dir } = noseOf(line);
+    return [{ osm, pts: line }, { osm, pts: [plus(at, left(dir), STOP_BAR), plus(at, left(dir), -STOP_BAR)] }];
+  });
+  const lines = [...parts.filter((p) => p.kind === 'taxiway').map(({ osm, line }) => ({ osm, pts: line })), ...stands].filter((l) => rectsOverlap(boundingRect([[l.pts.map(([e, n]): [number, number] => [e, n])]]), near));
+  for (const [key, pieces] of [...inSquares(lines)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const [e, n] = key.split(',').map((v) => Number(v) + SQUARE / 2) as [number, number];
+    if (!inside([e, n])) continue;
+    counts.lines += pieces.reduce((s, p) => s + lengthOf(p.pts), 0);
+    objects.push({ kind: 'taxi-lines', osm: pieces[0]!.osm, ...place([e, n]), paths: pieces.map((p) => p.pts.flatMap((q) => [cm(q[0] - e), cm(n - q[1])])) });
+  }
+  for (const { osm, line, detail } of parts.filter((p) => p.kind === 'holding')) {
+    const [a, b] = line as [P, P];
+    const at: P = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (!inside(at)) continue;
+    counts.holdings++;
+    const width = distance(a, b);
+    objects.push({ kind: 'holding-line', osm, ...place(at), heading: turn(left([(b[0] - a[0]) / width, (b[1] - a[1]) / width])), width: cm(width), holding: detail as HoldingKind });
+  }
+  if (parts.some((p) => p.kind === 'stand' && inside(p.line.at(-1)!)))
+    for (const { stand, size, box } of aircraftOn(src)) {
+      // (in the tile of its nose, as the stand)
+      if (!inside(stand.line.at(-1)!)) continue;
+      counts.aircraft++;
+      objects.push({ kind: 'aircraft', osm: stand.osm, ...place(box.at), heading: turn(box.dir), size });
+    }
+  return { objects, counts };
+}
+
+/** The counts of several tiles in words, for the build log. */
+export function airportsLine(list: readonly AirportCounts[]): string | undefined {
+  const sum = (k: keyof AirportCounts): number => list.reduce((s, c) => s + c[k], 0);
+  return list.length ? `objects: ${sum('runways')} runways, ${(sum('lines') / 1000).toFixed(1)} km of yellow lines, ${sum('holdings')} holding lines, ${sum('aircraft')} parked aircraft` : undefined;
+}

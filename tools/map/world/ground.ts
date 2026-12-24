@@ -62,12 +62,12 @@ export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>
 /**
  * Paved traffic structures (`tlm_bauten_verkehrsbaute_ply`), painted after the land cover, so a copse,
  * wetland or forest polygon reaching over their edge does not put grass or trees on the pavement: the
- * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports and the railway
- * platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
+ * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports, without the slabs of
+ * a pavement, and the railway platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
  * the lawns between the runways, and so do grass runways and taxiways.
  */
 export const PAVED_STRUCTURES: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
-  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'asphalt', 'Rollfeld Hartbelag': 'asphalt', Perron: 'asphalt' },
+  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'tarmac', 'Rollfeld Hartbelag': 'tarmac', Perron: 'asphalt' },
 };
 
 /** Paint order of the land-cover classes (later over earlier). */

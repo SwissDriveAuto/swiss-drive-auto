@@ -62,10 +62,11 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
+import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
 import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
@@ -1086,7 +1087,16 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...placed.objects);
     fields = placed.counts;
   }
-  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}) };
+  let airports: AirportCounts | undefined;
+  // (the same runway or stand can be in the additions of two blocks)
+  const parts = [...new Map(def.additions.flatMap((a) => readAirports(a.file, pad(def.rect, AIRPORT_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.kind === 'runway' ? '' : p.line[0]!.join()}`, p])).values()];
+  if (parts.length) {
+    const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
+    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
+    r.objects.push(...placed.objects);
+    if (placed.objects.length) airports = placed.counts;
+  }
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });

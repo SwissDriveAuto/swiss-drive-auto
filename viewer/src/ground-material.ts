@@ -171,6 +171,8 @@ const PALETTE = {
   wetland: [0.07, 0.085, 0.03],
   gravel: [0.27, 0.245, 0.2],
   asphalt: [0.225, 0.218, 0.205],
+  /** As the road beside it (road-material.ts). */
+  tarmac: [0.1, 0.1, 0.1],
 } as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
@@ -318,9 +320,11 @@ vec3 vtGroundColour() {
   // pavements and squares: slabs of half a metre, each its own shade, joints between them close by
   vec2 slab = p * 2.0 + vec2(0.5 * mod(floor(p.y * 2.0), 2.0), 0.0);
   vec2 joint = abs(fract(slab) - 0.5);
-  float slabs = smoothstep(45.0, 12.0, dist);
+  // but not beside a motorway: that is the asphalt of the road, marked with some wetland (class tarmac, ground-format.ts)
+  float isTarmac = smoothstep(0.06, 0.13, laid.g / max(laid.a, 0.01)) * step(0.05, laid.a);
+  float slabs = smoothstep(45.0, 12.0, dist) * (1.0 - isTarmac);
   float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
-  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
+  vec3 ac = mix(${vec3(PALETTE.asphalt)}, ${vec3(PALETTE.tarmac)}, isTarmac) * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
   ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
   // winter: the snow takes its part of the open ground (no texture lookups in the branch)
   if (vtSnow > 0.0) {
