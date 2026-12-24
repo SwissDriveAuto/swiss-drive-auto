@@ -37,7 +37,7 @@ function looks(parts: MappedAirport[], boxes: Box[], paving: Polygon[] = []): Re
   const building: CityBuilding = { id: 'fictional', egids: [], surfaces };
   const look = new AirportBuildings(parts, paving).lookOf(building, boundingRect(boxes.map((b) => [ring(b)])));
   if (!look) return {};
-  addFacades('fictional', walls, roofs, [230, 225, 214], undefined, undefined, undefined, { look, origin: { e0: E, n0: N } });
+  addFacades('fictional', walls, roofs, [230, 225, 214], undefined, undefined, undefined, undefined, { look, origin: { e0: E, n0: N } });
   const out: Record<string, AirportStyle | undefined> = {};
   const [p, s] = [walls.positions, walls.attributes._FACADE_SHAPE!.values];
   const perWall = p.length / 3 / middles.length;

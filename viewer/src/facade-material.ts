@@ -20,6 +20,10 @@
  *   them. Glass is dark with the sky, its clouds and a skyline mirrored by a
  *   Fresnel term (sky-mirror.ts). Plaster weathers; rain pipes at the corners,
  *   air conditioners under some windows of blocks.
+ * - **Churches and chapels** (walls with a negative length) have one row of
+ *   tall, narrow windows with a round or a pointed top instead of storeys, a
+ *   portal and a round window in some gables, sound openings with louvres at
+ *   the top of a tower, and a clock where the build found the wall of one.
  * - **Airports:** terminals, hangars, towers and boarding bridges (facade-airport.ts).
  * - **Roofs** keep their colour from the aerial imagery and get a pattern by
  *   their colour, slope and height: clay tiles, stone slabs, flat tiles, sheet
@@ -33,7 +37,7 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
@@ -126,6 +130,27 @@ ${TOWN_LIGHTS_GLSL}
 ${AIRPORT_GLSL}
 // the share of a pixel w wide that [a, b] covers
 float vtCover(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0); }
+// an opening hw to each side of x = 0 and h high from y = 0, with a round or a pointed top
+float vtArch(float x, float y, float hw, float h, bool pointed, float w) {
+  float s = h - (pointed ? 1.732 * hw : hw);
+  float d = y < s ? abs(x) - hw : pointed ? length(vec2(abs(x) + hw, y - s)) - 2.0 * hw : length(vec2(x, y - s)) - hw;
+  return clamp(0.5 - d / w, 0.0, 1.0) * clamp(y / w + 0.5, 0.0, 1.0);
+}
+// a clock face of radius r: 0 the wall, 1 the face, 2 its ring, marks and hands
+float vtClock(vec2 p, float r, float time, float w) {
+  float d = length(p) / r;
+  float px = w / r;
+  float dark = vtBox(d, 0.93, 1.0, px);
+  float turn = atan(p.x, p.y) / 6.2832 * 12.0;
+  dark = max(dark, vtBox(d, 0.74, 0.87, px) * vtBox(abs(fract(turn + 0.5) - 0.5) * 0.52 * d, -1.0, 0.035, px));
+  for (int i = 0; i < 2; i++) {
+    float a = i == 0 ? time / 12.0 * 6.2832 : fract(time) * 6.2832;
+    vec2 dir = vec2(sin(a), cos(a));
+    float along = dot(p, dir) / r;
+    dark = max(dark, vtBox(along, -0.12, i == 0 ? 0.48 : 0.74, px) * vtBox(abs(dot(p, vec2(dir.y, -dir.x))) / r, -1.0, i == 0 ? 0.05 : 0.035, px));
+  }
+  return clamp(0.5 - (d - 1.0) / px, 0.0, 1.0) * (1.0 + dark);
+}
 // the top edge of the facade at u: eaves at both ends rising to the ridge
 float vtTop(float u, float L, float E, float Ur, float R) {
   return u <= Ur ? E + (R - E) * (Ur > 0.001 ? u / Ur : 1.0) : E + (R - E) * (L - Ur > 0.001 ? (L - u) / (L - Ur) : 1.0);
@@ -147,7 +172,10 @@ const WALL_FRAGMENT_BODY = `
     float u = vtFa.x;
     float v = vtFa.y;
     float g = vtFa.z;
-    float L = floor(vtFa.w + 0.5) * ${f(FACADE_UNIT)};
+    // a church's walls have a negative length, those without a facade one unit of it
+    float rawL = floor(vtFa.w + 0.5) * ${f(FACADE_UNIT)};
+    bool church = rawL < 0.0;
+    float L = abs(rawL) > 0.5 ? abs(rawL) : 0.0;
     float E = floor(vtFs.x + 0.5) * ${f(FACADE_UNIT)};
     float Ur = floor(vtFs.y + 0.5) * ${f(FACADE_UNIT)};
     float R = floor(vtFs.z + 0.5) * ${f(FACADE_UNIT)};
@@ -161,7 +189,8 @@ const WALL_FRAGMENT_BODY = `
     int pick = int(mod(seed, 4.0));
     // metres per pixel on the wall; the detail fades out as it grows
     float pw = max(max(fwidth(u), fwidth(v)), 0.002);
-    float detail = 1.0 - smoothstep(0.12, 0.4, pw);
+    // (the tall windows of a church are seen from further away)
+    float detail = 1.0 - (church ? smoothstep(0.25, 0.9, pw) : smoothstep(0.12, 0.4, pw));
     // the ground line's slope along the wall (g is linear in u on a facade)
     vec2 du = vec2(dFdx(u), dFdy(u));
     vec2 dg = vec2(dFdx(g), dFdy(g));
@@ -170,7 +199,7 @@ const WALL_FRAGMENT_BODY = `
     float foot = mix(0.8, 1.0, clamp(v / max(R, 3.0), 0.0, 1.0));
     float rnd = vtHash(vec2(seed, 3.1));
     // by night: the share of its windows this house lights
-    float home = vtWindowLight.r > 0.0 ? vtHomeLight(mat, seed) : 0.0;
+    float home = vtWindowLight.r > 0.0 && !church ? vtHomeLight(mat, seed) : 0.0;
     vec3 room = vec3(0.0);
     // how far a point moves along and up the wall per metre of depth behind it, seen from the eye and from the sun:
     // openings are drawn as recesses with their own reveals and shadows
@@ -278,6 +307,21 @@ const WALL_FRAGMENT_BODY = `
     } else {
       doorP = 0.7; dw = L > 3.5 && pick > 1 ? 2.4 : 0.9; dh = dw > 2.0 ? 2.2 : 1.95;
     }
+    // a church: one row of windows as high as its walls are, from the ground to the eaves
+    bool pointed = h1 > 0.6;
+    float low = max(g - slope * u, g + slope * (L - u));
+    float tall = E - low;
+    float kind = church ? mod(floor(code / 8.0), 16.0) : 0.0;
+    bool tower = kind > 0.5;
+    // some gables are the front, with the portal
+    bool front = church && !tower && R > E + 1.0 && vtHash(vec2(floor(L * 3.0), seed)) < 0.6;
+    if (church) {
+      shutters = false; skip = 0.0;
+      wh = tower ? clamp(0.55 * L, 1.0, 2.4) : clamp(0.44 * tall, 1.1, 6.0);
+      ww = tower ? 0.42 * wh : clamp(0.14 * wh + 0.45, 0.55, 1.3);
+      bay = tower ? L : ww + 1.6 + 0.2 * wh + 0.6 * rnd;
+      doorP = front ? 1.0 : 0.0; dw = clamp(0.2 * L, 1.1, 2.2); dh = 1.55 * dw + 0.2;
+    }
     vec3 shutterCol = VT_SHUTTER[int(mod(seed * 7.0, 6.0))];
     if (mat == 1 || mat == 2) shutterCol = VT_WOOD[int(mod(seed + 1.0, 4.0))] * 0.8;
 
@@ -289,6 +333,11 @@ const WALL_FRAGMENT_BODY = `
     if (band) {
       // halls: one band of windows under the eaves
       wb = E - ${f(WINDOW_SIZES.hall.below)} - wh;
+      k = 0.0;
+    }
+    float clockR = kind > ${f(CHURCH_WALL.tower + 0.5)} ? clamp(${f(CLOCK.share)} * L, ${f(CLOCK.least)}, ${f(CLOCK.most)}) : 0.0;
+    if (church) {
+      wb = E - wh - (tower ? 0.5 + (clockR > 0.0 ? ${f(CLOCK.above)} + 2.0 * clockR : 0.0) : 0.1 * tall + 0.3);
       k = 0.0;
     }
     float wt = wb + wh;
@@ -313,6 +362,7 @@ const WALL_FRAGMENT_BODY = `
     float gAt1 = g + slope * (cu + side - u);
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
     bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= max(gAt0, gAt1) + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    if (church) win = win && tall > 2.4 && !(front && abs(cu - Ur) < 0.5 * (dw + ww) + 0.4);
 
     // a door on the ground: one per facade (halls: gates on their own grid)
     float dbay = 9.0;
@@ -321,9 +371,11 @@ const WALL_FRAGMENT_BODY = `
     float dj = mat == 3 ? floor((u - doff) / dbay) : floor(vtHash(vec2(fkey, 5.3)) * max(n, 1.0));
     float dc = mat == 3 ? doff + (dj + 0.5) * dbay : (n > 0.5 ? c0 + dj * bay : 0.5 * L);
     if (mat == 3) { dw = 4.0; dh = 4.2; doorP = 0.45; }
+    if (church) dc = clamp(Ur, 0.5 * dw, max(L - 0.5 * dw, 0.5 * dw));
     float dg0 = g + slope * (dc - u);
     float dk = dg0 + 1.0 < ${f(FLOOR0)} + h0 ? 0.0 : floor((dg0 + 1.0 - ${f(FLOOR0)} - h0) / storey) + 1.0;
     float dFloor = dk < 0.5 ? ${f(FLOOR0)} : ${f(FLOOR0)} + h0 + (dk - 1.0) * storey;
+    if (church) dFloor = dg0;
     float dTop = max(dFloor, dg0) + dh;
     bool hasDoor = L >= dw + 1.2 && vtHash(vec2(fkey + (mat == 3 ? dj : 0.0), 9.1)) < doorP && dTop + 0.2 <= min(vtTop(dc - dw * 0.5, L, E, Ur, R), vtTop(dc + dw * 0.5, L, E, Ur, R)) && (mat == 3 ? dj >= 0.0 && dj < dn : true);
     // no window where the door is
@@ -352,7 +404,38 @@ const WALL_FRAGMENT_BODY = `
     }
     float glass = 0.0;
     float opening = 0.0;
-    if (win) {
+    if (church) {
+      // the windows, a round one over the portal, and the louvres of a tower
+      float ox = u - Ur;
+      float oy = v - max(E, dTop + 0.9) - 0.1 * (R - E);
+      float or0 = clamp(0.07 * L, 0.35, 1.2);
+      bool rose = front && abs(ox) < or0 + 0.4 && L > 4.0 && E + 0.1 * (R - E) + 2.2 * or0 < vtTop(Ur - or0, L, E, Ur, R) && v > dTop + 0.3;
+      if (win || rose) {
+        vec2 at = rose ? vec2(ox, oy - or0) : vec2(x, v - wb);
+        vec2 inner = at - 0.32 * eyeK;
+        vec2 lit = inner + 0.32 * sunK;
+        #define vtHole(p, grow) (rose ? clamp(0.5 - (length(p) - or0 - (grow)) / pw, 0.0, 1.0) : vtArch((p).x, (p).y + (grow), 0.5 * ww + (grow), wh + 2.0 * (grow), pointed, pw))
+        float hole = vtHole(at, 0.0);
+        // a light surround of stone
+        col = mix(col, mat == 1 ? base * 1.25 : mix(base, vec3(0.62, 0.60, 0.55), 0.55), vtHole(at, 0.16) * (1.0 - hole) * 0.8);
+        vec3 pane;
+        if (tower) {
+          // louvres before the bells
+          float slat = fract(inner.y / 0.22);
+          pane = vec3(0.13, 0.10, 0.075) * mix(0.8, 0.35 + 1.1 * slat, 1.0 - smoothstep(0.05, 0.15, pw));
+        } else {
+          // leaded panes, some a little coloured
+          float lead = max(vtBox(abs(fract(inner.x / 0.3) - 0.5) * 0.3, 0.135, 1.0, pw), vtBox(abs(fract(inner.y / 0.42) - 0.5) * 0.42, 0.195, 1.0, pw));
+          float tint = vtHash(floor(inner / vec2(0.3, 0.42)) + seed);
+          pane = mix(vec3(0.05, 0.06, 0.07), vec3(0.10, 0.085, 0.06), tint) * (1.0 - 0.55 * lead);
+        }
+        float open = vtHole(inner, -0.05);
+        pane *= 1.0 - 0.4 * sunOn * (1.0 - vtHole(lit, 0.0));
+        col = mix(col, mix(base * 0.55, pane, open), hole);
+        opening = hole;
+        if (!tower) glass = hole * open * 0.8;
+      }
+    } else if (win) {
       float y = v - wb;
       float inWin = vtBox(x, -0.5 * ww, 0.5 * ww, pw) * vtBox(y, 0.0, wh, pw);
       float fr = 0.07;
@@ -518,7 +601,7 @@ const WALL_FRAGMENT_BODY = `
         float low = vtBox(xl, -panelX, panelX, pw) * vtBox(dy, 0.2, 0.85, pw);
         float high = vtBox(xl, -panelX, panelX, pw) * vtBox(dy, 1.02, dh - 0.3, pw);
         leaf *= 1.0 - 0.28 * (low + high) * (1.0 - vtBox(xl, -panelX + 0.04, panelX - 0.04, pw) * max(vtBox(dy, 0.24, 0.81, pw), vtBox(dy, 1.06, dh - 0.34, pw)));
-        if (mat >= 6 || h1 > 0.6) {
+        if (!church && (mat >= 6 || h1 > 0.6)) {
           dglass = high;
           leaf = mix(leaf, vec3(0.04, 0.045, 0.05), high);
         }
@@ -548,7 +631,7 @@ const WALL_FRAGMENT_BODY = `
     if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pw));
 
 #ifndef VT_FACADE_LOW
-    if (L > 5.0 && (mat == 0 || mat >= 6)) {
+    if (L > 5.0 && !church && (mat == 0 || mat >= 6)) {
       // a zinc rain pipe beside the corner, round, with its shadow
       float at = seed < 128.0 ? u - 0.28 : L - 0.28 - u;
       float top = vtTop(seed < 128.0 ? 0.28 : L - 0.28, L, E, Ur, R) - 0.1;
@@ -571,7 +654,7 @@ const WALL_FRAGMENT_BODY = `
     }
 #endif
 
-    vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? VT_SHARE[mat] : 0.0);
+    vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? church ? ${f(CHURCH_WINDOW_SHARE)} : VT_SHARE[mat] : 0.0);
     if (airport) vtAirport(mat, mod(floor(code / 8.0), 16.0), seed, vec2(u, v), L, vtTop(clamp(u, 0.0, L), L, E, Ur, R), E, pw, eyeK, tex, col, glass, room, far);
 
     // the ground takes the light from the foot of a wall; splashed dirt above it, in streaks
@@ -583,11 +666,20 @@ const WALL_FRAGMENT_BODY = `
 
     // from afar: the average of wall and windows
     diffuseColor.rgb = mix(far, col, detail);
+    if (clockR > 0.0) {
+      // the clock on a church tower, lit by night; it shows for longer than the windows
+      vec2 at = vec2(u - 0.5 * L, v - (E - ${f(CLOCK.above)} - clockR));
+      float dial = vtClock(at, clockR, 12.0 * vtHash(vec2(seed, 7.7)), pw);
+      float seen = 1.0 - smoothstep(0.8, 1.6, pw);
+      vec3 face = mix(vec3(0.80, 0.78, 0.70), vec3(0.05, 0.05, 0.06), clamp(dial - 1.0, 0.0, 1.0));
+      diffuseColor.rgb = mix(diffuseColor.rgb, face, min(dial, 1.0) * seen);
+      room += vtWindowLight * face * min(dial, 1.0) * 0.45;
+    }
     vtGlass = glass * detail;
     vtRoom = room;
     vtPw = pw;
     // (the rows of a terminal stay rows from afar, not the points of homes)
-    vtHomes = airport ? -1.0 : mat == 5 ? 0.0 : 1.0;
+    vtHomes = airport ? -1.0 : mat == 5 || church ? 0.0 : 1.0;
   }
 `;
 

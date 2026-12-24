@@ -194,6 +194,8 @@ Use the quality "High", if the test says nothing else.
 | L13 | Set the season of the trees to winter. Look at trees from near, and at a far forest. | Trees without leaves look natural. The far forest has a fitting colour. |
 | L14 | With a map that has aerial images: press Y two times. | Roads and houses fit the picture on the ground. |
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
+| L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
+| L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
 
 ## N: Snow and night
 

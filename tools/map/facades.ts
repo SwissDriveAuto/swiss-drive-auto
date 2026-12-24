@@ -14,10 +14,12 @@
  * ridge; bottom: a straight ground line), conservatively where the fit is poor
  * (no window may poke above the real top edge).
  */
+import { distToSegment, pointInPolygon } from '../house/geometry.ts';
 import type { Mesh } from '../house/mesh.ts';
 import { packAirport, type AirportStyle } from './airport-style.ts';
+import type { Vec2 } from '../house/types.ts';
 import { hash32 } from './colours.ts';
-import { chooseMaterial, FACADE_UNIT, facadeTone, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
+import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeTone, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
 
 /** Facades shorter than this get no windows (the shader also needs room for margins). */
 const MIN_LENGTH = 1.5;
@@ -28,6 +30,10 @@ const PLANE_COS = 0.95;
 const PLANE_OFFSET = 0.15;
 /** Triangles of one plane closer than this along the wall belong to one facade, m. */
 const GAP = 0.1;
+/** Walls of a church lower than this do not count as a part of its facade, m: the foot of a tower lies in the plane of the wall beside it. */
+const CHURCH_LOW = 3;
+/** A wall of a church tower lies within this distance of the tower's outline, m (the outline can be that of the narrower top). */
+const TOWER_REACH = 1;
 
 export interface Facade {
   /** The facade's frame: horizontal unit direction along the wall, offset of u = 0. */
@@ -71,8 +77,8 @@ function spanAt(p: readonly [number, number][], u: number): [number, number] | u
   return hi >= lo ? [lo, hi] : undefined;
 }
 
-/** Groups the wall triangles of one building into facades and fits their outlines; heights count from `floor`, else from the walls' lowest point. */
-export function findFacades(walls: Mesh, floor?: number): FacadeResult {
+/** Groups the wall triangles of one building into facades and fits their outlines; heights count from `floor`, else from the walls' lowest point. What is lower than `low` does not count at the ends of a facade. */
+export function findFacades(walls: Mesh, floor?: number, low = 0): FacadeResult {
   const P = walls.positions;
   const N = walls.normals;
   const I = walls.indices;
@@ -121,7 +127,7 @@ export function findFacades(walls: Mesh, floor?: number): FacadeResult {
     let group: typeof tri = [];
     let end = -Infinity;
     const flush = () => {
-      if (group.length) facades.push(fitFacade(dir, group));
+      if (group.length) facades.push(fitFacade(dir, group, low));
       group = [];
     };
     for (const x of tri) {
@@ -144,12 +150,12 @@ export function findFacades(walls: Mesh, floor?: number): FacadeResult {
   return { facades, base, eave };
 }
 
-function fitFacade(dir: [number, number], group: { t: number; pts: [number, number][]; lo: number; hi: number }[]): Facade {
-  const u0 = Math.min(...group.map((g) => g.lo));
+function fitFacade(dir: [number, number], group: { t: number; pts: [number, number][]; lo: number; hi: number }[], low: number): Facade {
+  let u0 = Math.min(...group.map((g) => g.lo));
   const u1 = Math.max(...group.map((g) => g.hi));
-  const length = u1 - u0;
+  let length = u1 - u0;
   const n = Math.max(2, Math.min(160, Math.ceil(length / 0.25) + 1));
-  const samples: { u: number; top: number; bottom: number }[] = [];
+  let samples: { u: number; top: number; bottom: number }[] = [];
   for (let k = 0; k < n; k++) {
     // just inside the ends, so a vertical edge counts once
     const u = u0 + Math.min(length - 0.01, Math.max(0.01, (k / (n - 1)) * length));
@@ -163,6 +169,21 @@ function fitFacade(dir: [number, number], group: { t: number; pts: [number, numb
       bottom = Math.min(bottom, s[0]);
     }
     if (top > -Infinity) samples.push({ u: u - u0, top, bottom });
+  }
+  if (low) {
+    // the widest stretch that is high enough
+    let best: typeof samples = [];
+    for (let from = 0, k = 0; k <= samples.length; k++) {
+      if (k < samples.length && samples[k]!.top - samples[k]!.bottom >= low) continue;
+      if (k - from > best.length) best = samples.slice(from, k);
+      from = k + 1;
+    }
+    if (best.length > 1 && best.length < samples.length) {
+      const start = best[0]!.u;
+      u0 += start;
+      length = best[best.length - 1]!.u - start;
+      samples = best.map((s) => ({ ...s, u: s.u - start }));
+    }
   }
   const triangles = group.map((g) => g.t);
   if (samples.length < 2 || length < MIN_LENGTH) return { dir, u0, length, eave: 0, ridgeU: 0, ridge: 0, bottom: [0, 0], fits: false, profile: [], triangles };
@@ -252,24 +273,50 @@ export interface BuildingFacades {
   /** The average facade tone from afar (sRGB), for the far box. */
   tone: Rgb;
   facades: number;
+  /** Walls with a clock. */
+  clocks: number;
 }
+
+/** The walls of a church tower: those that lie wholly along the tower's outline `ring` (world x, z) and are the highest there. A wall that runs on beyond the tower is not one: nobody knows where on it the tower stands. */
+function towerWalls(walls: Mesh, facades: readonly Facade[], ring: readonly Vec2[]): Facade[] {
+  const P = walls.positions;
+  const along = facades.filter(
+    (f) =>
+      f.length >= MIN_LENGTH &&
+      f.triangles.every((t) =>
+        [0, 1, 2].every((k) => {
+          const i = walls.indices[t * 3 + k]! * 3;
+          const p: Vec2 = [P[i]!, P[i + 2]!];
+          return pointInPolygon(p, ring) || ring.some((a, j) => distToSegment(p, a, ring[(j + 1) % ring.length]!).dist < TOWER_REACH);
+        }),
+      ),
+  );
+  const top = Math.max(...along.map((f) => f.eave));
+  return along.filter((f) => f.eave > top - 0.5);
+}
+
+/** Whether the whole clock has room on a tower's wall, free of the roofs beside it. */
+const roomForClock = (f: Facade): boolean => f.length >= 2 && f.eave - Math.max(...f.profile.map((p) => p[1])) >= CLOCK.above + 2 * clockRadius(f.length) + CLOCK.below;
 
 /**
  * Writes the facade attributes (`_FACADE`, `_FACADE_SHAPE`) of a building's
  * wall mesh and returns its style. `plaster` is its wall colour, `roof` its
  * sampled roof colour (sRGB) if any; `known` its material where the source says it,
  * `floor` the height of its ground floor (of the mesh's frame): the storeys count
- * from there, and what the walls reach below it is a plain plinth. `airport`: the walls
- * that have the look of an airport, and the origin of the mesh; the tone from afar stays
- * that of the building without them.
+ * from there, and what the walls reach below it is a plain plinth. `church` makes it a
+ * church or chapel with towers at these outlines (world x, z), with a clock or without.
+ * `airport`: the walls that have the look of an airport, and the origin of the mesh; the
+ * tone from afar stays that of the building without them.
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }): BuildingFacades {
-  const { facades, base, eave } = findFacades(walls, floor);
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }): BuildingFacades {
+  const { facades, base, eave } = findFacades(walls, floor, church ? CHURCH_LOW : 0);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
   const r = ((h >>> 8) & 0xffff) / 65536;
-  const material = known ?? chooseMaterial({ area: planArea(walls, facades), eave, flatRoof: flatRoofShare(roofs), altitude: base, roof }, r);
-  const style = packStyle(materialCode(material), storeyCode(eave), seed);
+  const material = known ?? (church ? churchMaterial(base, r) : undefined) ?? chooseMaterial({ area: planArea(walls, facades), eave, flatRoof: flatRoofShare(roofs), altitude: base, roof }, r);
+  const style = packStyle(materialCode(material), church ? CHURCH_WALL.plain : storeyCode(eave), seed);
+  const tower = new Set(church?.towers.flatMap((ring) => towerWalls(walls, facades, ring)));
+  const clocks = new Set(church?.clock ? [...tower].filter(roomForClock) : []);
   const count = walls.positions.length / 3;
   const a = new Array<number>(count * 4).fill(0);
   const s = new Array<number>(count * 4).fill(0);
@@ -287,9 +334,11 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
     },
   });
   for (const f of facades) {
-    const own = lookOf?.(f);
-    const code = own ? packAirport(own, seed) : style;
     const real = f.length >= MIN_LENGTH && f.eave > 0;
+    const airportLook = lookOf?.(f);
+    const code = airportLook ? packAirport(airportLook, seed) : clocks.has(f) ? packStyle(materialCode(material), CHURCH_WALL.clock, seed) : tower.has(f) ? packStyle(materialCode(material), CHURCH_WALL.tower, seed) : style;
+    // (a church's windows stand in one row, so an uneven ground line is level at its lowest point)
+    const level = church && !f.fits && f.profile.length ? Math.min(...f.profile.map((p) => p[1])) : undefined;
     for (const t of f.triangles)
       for (let k = 0; k < 3; k++) {
         const v = I[t * 3 + k]!;
@@ -299,8 +348,8 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
         const o = v * 4;
         a[o] = q(u);
         a[o + 1] = q(P[v * 3 + 1]! - base);
-        a[o + 2] = q(real ? groundAt(f, u) : 0);
-        a[o + 3] = real ? q(f.length) : 0;
+        a[o + 2] = q(real ? (level ?? groundAt(f, u)) : 0);
+        a[o + 3] = church ? -Math.max(1, real ? q(f.length) : 0) : real ? q(f.length) : 0;
         s[o] = q(f.eave);
         s[o + 1] = q(f.ridgeU);
         s[o + 2] = q(f.ridge);
@@ -311,9 +360,10 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   for (let v = 0; v < count; v++) {
     if (done[v]) continue;
     a[v * 4 + 1] = q(P[v * 3 + 1]! - base);
+    if (church) a[v * 4 + 3] = -1;
     s[v * 4 + 3] = style;
   }
   walls.attributes._FACADE = { size: 4, type: 'int16', values: a };
   walls.attributes._FACADE_SHAPE = { size: 4, type: 'int16', values: s };
-  return { material, style, tone: facadeTone(material, seed, plaster), facades: facades.filter((f) => f.length >= MIN_LENGTH).length };
+  return { material, style, tone: facadeTone(material, seed, plaster, church && CHURCH_WINDOW_SHARE), facades: facades.filter((f) => f.length >= MIN_LENGTH).length, clocks: clocks.size };
 }
