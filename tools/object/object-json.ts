@@ -105,17 +105,28 @@ function checkPlace(o: Record<string, unknown>, bad: Bad): void {
   if (!isObj(p) || typeof p.map !== 'string' || !isSlug(p.map) || !isPair(p.at) || !isNum(p.heading, 0, 360)) return bad('place', 'place', 'not a place', 'Write { "map": "lv95", "at": [east, north], "heading": 0 }: Swiss coordinates in metres, and the direction of its front in degrees from north, clockwise.');
   if (p.map === 'lv95' && !inLv95(p.at)) bad('place', 'place.at', 'not in Switzerland', 'Write first east (it starts with 2), then north (it starts with 1), both with seven digits.');
   if (p.height !== undefined && !isNum(p.height, ...HEIGHTS)) bad('place', 'place.height', 'not a height', 'Write the metres above the sea of the height 0 of the model, or leave it out: then it stands on the ground.');
+  if (p.clears !== undefined) checkClears(o, p.clears, p.at, p.map, bad);
   if (p.replaces === undefined) return;
   if (o.kind !== 'landmark') return bad('place', 'place.replaces', 'only a landmark replaces buildings', 'Remove it, or write "kind": "landmark".');
   // (the ground of the map is not the same at every distance, but the plain buildings stay where they are)
   if (p.height === undefined) bad('place', 'place.height', 'a landmark that replaces buildings needs its height', 'Write the metres above the sea (LN02) of the height 0 of the model.');
   if (!Array.isArray(p.replaces) || !p.replaces.length || p.replaces.length > MAX_REPLACED) return bad('place', 'place.replaces', `not a list of 1 to ${MAX_REPLACED}`, 'Name each building of the map that the model stands for, and no other.');
-  p.replaces.forEach((r: unknown, i) => {
-    const good = isObj(r) && isText(r.id, 80) && isPair(r.at) && (p.map !== 'lv95' || inLv95(r.at)) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
-    if (!good) return bad('place', `place.replaces[${i}]`, 'not a building', 'Write { "id": "…", "at": [east, north], "size": [width, depth] }: its number in the map, the middle of its box and the size of its box, in metres.');
-    const [from, to] = [p.at as number[], r.at as number[]];
-    if (Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!) > MAX_SIDE) bad('place', `place.replaces[${i}]`, 'it is far from the landmark', 'Look at the coordinates: a landmark replaces only what stands where it is.');
-  });
+  p.replaces.forEach((r: unknown, i) => checkBox(r, `place.replaces[${i}]`, true, p.at as number[], p.map as string, bad));
+}
+
+/** A building of the map, or a piece of ground (`named`: with a number). */
+function checkBox(r: unknown, field: string, named: boolean, from: readonly number[], map: string, bad: Bad): void {
+  const good = isObj(r) && (!named || isText(r.id, 80)) && isPair(r.at) && (map !== 'lv95' || inLv95(r.at)) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
+  if (!good) return bad('place', field, named ? 'not a building' : 'not a piece of ground', `Write { ${named ? '"id": "…", ' : ''}"at": [east, north], "size": [width, depth] }: ${named ? 'its number in the map, ' : ''}the middle of its box and the size of its box, in metres.`);
+  const to = r.at as number[];
+  if (Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!) > MAX_SIDE) bad('place', field, 'it is far from the landmark', 'Look at the coordinates: a landmark changes only what stands where it is.');
+}
+
+function checkClears(o: Record<string, unknown>, clears: unknown, at: readonly number[], map: string, bad: Bad): void {
+  if (o.kind !== 'landmark') return bad('place', 'place.clears', 'only a landmark takes something away', 'Remove it, or write "kind": "landmark".');
+  const lists = isObj(clears) ? Object.entries(clears) : [];
+  if (!lists.length || !lists.every(([name, l]) => ['buildings', 'pitches'].includes(name) && Array.isArray(l) && l.length > 0 && l.length <= MAX_REPLACED)) return bad('place', 'place.clears', 'it does not say what is gone', `Write { "buildings": […], "pitches": […] }, one or both, each with 1 to ${MAX_REPLACED} entries.`);
+  for (const [name, l] of lists) (l as unknown[]).forEach((r, i) => checkBox(r, `place.clears.${name}[${i}]`, name === 'buildings', at, map, bad));
 }
 
 function checkCollision(o: Record<string, unknown>, bad: Bad): void {
@@ -131,8 +142,8 @@ function checkCollision(o: Record<string, unknown>, bad: Bad): void {
   const sides = isObj(o.size) ? [o.size.width, o.size.length, o.size.height] : [];
   const size = sides.length && sides.every((v) => isNum(v)) ? Math.max(...(sides as number[])) : 0;
   c.forEach((s: unknown, i) => {
-    if (!isCollisionShape(s)) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 } or { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }, in metres.');
-    const far = Math.max(...s.at.map(Math.abs)) + (s.shape === 'box' ? Math.max(s.width, s.length) / 2 : s.radius);
+    if (!isCollisionShape(s)) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 } { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 } or { "shape": "ramp", "at": [x, z], "width": 1, "length": 3, "low": 0, "height": 1, "up": "-z" }, in metres.');
+    const far = Math.max(...s.at.map(Math.abs)) + (s.shape === 'cylinder' ? s.radius : Math.max(s.width, s.length) / 2);
     // (an arm can hang over to one side only, so the whole size counts on each)
     if (size && (far > size * 1.05 || s.height > size * 1.05)) bad('collision', `collision[${i}]`, 'it is larger than the object', 'Use the numbers of the model, in metres.');
   });

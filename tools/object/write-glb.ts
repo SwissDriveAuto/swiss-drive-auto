@@ -11,6 +11,10 @@ export interface MakeMaterial {
   rough?: number;
   /** A PNG that is repeated over the surface; its shapes need `uv`. It multiplies the colour. */
   image?: Uint8Array;
+  /** What it gives off, as a colour (with its image, when it has one). A landmark shines by night only. */
+  shines?: number;
+  /** Glass: how much of it is seen, below 1. */
+  opacity?: number;
 }
 
 /** The shapes of a node, gathered by material. They are placed in the frame of the whole model; the node has its origin at `at`. */
@@ -100,8 +104,10 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
     nodes: jsonNodes,
     meshes,
     materials: names.map((name) => {
-      const { colour, rough = 0.9 } = materials[name]!;
-      return { name, pbrMetallicRoughness: { baseColorFactor: [...[16, 8, 0].map((s) => linear(((colour >> s) & 255) / 255)), 1], ...(images.includes(name) ? { baseColorTexture: { index: images.indexOf(name) } } : {}), metallicFactor: 0, roughnessFactor: rough } };
+      const { colour, rough = 0.9, shines, opacity = 1 } = materials[name]!;
+      const light = (c: number): number[] => [16, 8, 0].map((s) => linear(((c >> s) & 255) / 255));
+      const texture = images.includes(name) ? { index: images.indexOf(name) } : undefined;
+      return { name, pbrMetallicRoughness: { baseColorFactor: [...light(colour), opacity], ...(texture ? { baseColorTexture: texture } : {}), metallicFactor: 0, roughnessFactor: rough }, ...(shines === undefined ? {} : { emissiveFactor: light(shines), ...(texture ? { emissiveTexture: texture } : {}) }), ...(opacity < 1 ? { alphaMode: 'BLEND' } : {}) };
     }),
     // (repeated in both directions, smooth near and far)
     ...(images.length ? { textures: images.map((_, i) => ({ source: i, sampler: 0 })), samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], images: images.map((name, i) => ({ name, bufferView: imageViews[i], mimeType: 'image/png' })) } : {}),

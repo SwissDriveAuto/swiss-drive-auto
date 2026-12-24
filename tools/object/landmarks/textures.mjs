@@ -10,8 +10,8 @@ function random(seed) {
   };
 }
 
-/** A grey PNG. */
-function png(size, pixel) {
+/** A grey PNG: `pixel` from 0 to 1, row by row. */
+export function png(size, pixel) {
   const rows = Buffer.alloc(size * (size + 1));
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) rows[y * (size + 1) + 1 + x] = Math.max(0, Math.min(255, Math.round(pixel[y * size + x] * 255)));
   const chunk = (type, data) => {

@@ -169,8 +169,13 @@ export interface ObjectSize {
 /** A simple shape on the ground that stops people and vehicles, in the model's own frame, m. */
 export type CollisionShape =
   | { shape: 'box'; at: readonly [x: number, z: number]; width: number; length: number; height: number }
-  | { shape: 'cylinder'; at: readonly [x: number, z: number]; radius: number; height: number };
-export const MAX_SHAPES = 16;
+  | { shape: 'cylinder'; at: readonly [x: number, z: number]; radius: number; height: number }
+  /** A box with a sloping top, to walk or drive up: from `low` at one side to `height` at the side that `up` names. */
+  | { shape: 'ramp'; at: readonly [x: number, z: number]; width: number; length: number; low: number; height: number; up: (typeof RAMP_SIDES)[number] };
+/** The low side of a ramp can lie this far below the height 0 of the model, m, where the ground is lower there. */
+export const RAMP_DEEP = 5;
+export const RAMP_SIDES = ['-x', '+x', '-z', '+z'] as const;
+export const MAX_SHAPES = 24;
 
 /** Browser code reads shapes from lists of others too, so this is here and not with the rules. */
 export function isCollisionShape(v: unknown): v is CollisionShape {
@@ -178,6 +183,7 @@ export function isCollisionShape(v: unknown): v is CollisionShape {
   const num = (n: unknown, min: number, max: number): boolean => typeof n === 'number' && n >= min && n <= max;
   const length = (n: unknown): boolean => num(n, 0.01, MAX_SIDE);
   if (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every((n) => num(n, -MAX_SIDE, MAX_SIDE)) || !length(s.height)) return false;
+  if (s.shape === 'ramp') return length(s.width) && length(s.length) && num(s.low, -RAMP_DEEP, s.height as number) && (RAMP_SIDES as readonly unknown[]).includes(s.up);
   return s.shape === 'box' ? length(s.width) && length(s.length) : s.shape === 'cylinder' && length(s.radius);
 }
 
@@ -196,6 +202,8 @@ export interface ObjectPlace {
   height?: number;
   /** The plain buildings of the map that this one stands for: they are not drawn where it is. Only for a landmark. */
   replaces?: readonly ReplacedBuilding[];
+  /** What is gone from the map there. Only for a landmark. */
+  clears?: ClearedPlace;
 }
 
 /** A building of the map as swissBUILDINGS3D has it. Its number finds it; when a new map has other numbers, its place and size do. */
@@ -207,6 +215,14 @@ export interface ReplacedBuilding {
   size: readonly [width: number, depth: number];
 }
 export const MAX_REPLACED = 32;
+
+/** What the map still has where a landmark stands, and what is gone: it is not drawn, and it is not solid. */
+export interface ClearedPlace {
+  /** Buildings that are gone, also those that the landmark took the place of with another shape. */
+  buildings?: readonly ReplacedBuilding[];
+  /** Pitches of the map whose middle lies in one of these boxes. */
+  pitches?: readonly Pick<ReplacedBuilding, 'at' | 'size'>[];
+}
 /** Where LV95 coordinates can be. */
 export const LV95 = { e: [2_480_000, 2_840_000], n: [1_070_000, 1_300_000] } as const;
 

@@ -6,7 +6,7 @@ import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBa
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { LANDMARK_AHEAD, landmarkFolder, LIST_TIMES, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { agrees, LANDMARK_AHEAD, landmarkFolder, LIST_TIMES, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -355,6 +355,46 @@ test('on free ground with a height of its own; the end takes the shapes away', a
   assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
   w.dispose();
   assert.equal(push(598.7, 600, 51), undefined);
+});
+
+test('what is gone from the map is neither drawn nor solid as soon as the list is there; the neighbour stays, and so does what stands elsewhere', async (t) => {
+  let give: (list: unknown) => void = () => undefined;
+  const clears = { buildings: [replaced(TOWER), { ...replaced(HALL), at: [E0 + HALL.x, N0 - 700] }], pitches: [{ at: [E0 + 300, N0 - 300], size: [40, 20] }] };
+  const { w, until, push, plain, shown } = world(t, { landmarks: [source({ json: column({ clears }), list: listed({ clears }), listed: () => new Promise((r) => (give = () => r(listed({ clears })))) })], ground: 20 });
+  await until(() => plain()[0] === WHOLE);
+  assert.ok(push(444.8, 450));
+  const pitches = [{ kind: 'pitch', x: 315, z: 305 }, { kind: 'pitch', x: 300, z: 311 }];
+  (w as unknown as { allPitches: object[] }).allPitches = pitches;
+  assert.equal(w.pitches.length, 2);
+  const version = w.pitchesVersion;
+  give(0);
+  await until(() => plain()[0] === 0);
+  assert.deepEqual([plain(), push(444.8, 450)], [[0, WHOLE, WHOLE], undefined]);
+  assert.deepEqual(w.pitches, [pitches[1]]);
+  assert.ok(w.pitchesVersion > version, 'they are drawn again');
+  await until(() => shown().length === 1);
+  // the list of the player's own removals changes nothing of it
+  w.setBuildingRemovals([{ key: 'r', x: NEIGHBOUR.x, z: NEIGHBOUR.z, w: 10, d: 10, ref: 'neighbour' }]);
+  w.setBuildingRemovals([]);
+  assert.deepEqual(plain(), [0, WHOLE, WHOLE]);
+});
+
+test('a list and a file that do not agree about what is gone', () => {
+  const clears = { buildings: [replaced(TOWER)] } as unknown as NonNullable<LandmarkEntry['clears']>;
+  const place = { map: 'lv95', at: AT, heading: 90 } as const;
+  const entry = { id: ID, at: AT } as const;
+  assert.deepEqual([agrees({ ...entry, clears }, { place: { ...place, clears }, collision: 'none' }), agrees(entry, { place: { ...place, clears }, collision: 'none' })], [true, false]);
+});
+
+test('a ramp: one walks up its slope, to the side that it names, and not through its high end', async (t) => {
+  for (const [up, high, low] of [['+x', [600, 595.5], [600, 604.5]], ['-x', [600, 604.5], [600, 595.5]], ['+z', [604.5, 600], [595.5, 600]], ['-z', [595.5, 600], [604.5, 600]]] as const) {
+    const collision = [{ shape: 'ramp', at: [0, 0], width: 10, length: 10, low: 1, height: 5, up }];
+    const { w, until } = world(t, { landmarks: [source({ list: listed({ collision, height: 20 }) })], ground: 20 });
+    await until(() => w.landmarks!.known);
+    // (its front looks to the east: x of the model goes to the north, z to the east)
+    const at = ([x, z]: readonly [number, number]) => Math.round(w.landmarks!['o'].world.groundAt(x, z, 30, 20)! * 10) / 10;
+    assert.deepEqual([at(high), at(low)], [24.8, 21.2], up);
+  }
 });
 
 for (const [name, more] of [['other shapes', { collision: SHAPES.slice(1) }], ['another direction', { heading: 0 }], ['another height', { height: 3 }]] as const)
