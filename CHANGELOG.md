@@ -143,6 +143,7 @@ Maps outside Switzerland, a livelier picture, race leaderboards and several play
 - New exports `./tools/workshop` and `./tools/workshop-format`: a server downloads 3D objects of the workshop into a folder, all of them or those of a list file, checks each with the object standard, and reads them there without a connection ([tools/workshop/README.md](tools/workshop/README.md)). The host sets the address; there is no default. On the command line it is `npm run workshop`. The engine does not show these objects yet. Hosts have nothing to change.
 - The buttons "Export" and "Import" at the bottom of the settings page are now "Export settings" and "Import settings". The new `features.settingsFile` (on by default) lets a host leave both out: `features: { settingsFile: false }`.
 - Slot `menu.actions`: entries of a host in the menu at the top right that run something instead of opening a page: `{ id, title, run() }` (new type `PluginAction`). They stand below "Settings". Hosts without one have nothing to change ([viewer/ENGINE.md](viewer/ENGINE.md), "The menu").
+- The colour of the car and of the motorbike is easier to choose: a button "Default colour", a grid of web colours, and a field for a code (`#c0392b`) or a name beside the colour picker. `carPaint` and `bikePaint` keep their format. Hosts have nothing to change.
 
 ## 0.2.10 — 2026-12-19
 
