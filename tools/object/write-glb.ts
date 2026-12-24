@@ -9,6 +9,8 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 export interface MakeMaterial {
   colour: number;
   rough?: number;
+  /** A PNG that is repeated over the surface; its shapes need `uv`. It multiplies the colour. */
+  image?: Uint8Array;
 }
 
 /** The shapes of a node, gathered by material. They are placed in the frame of the whole model; the node has its origin at `at`. */
@@ -20,6 +22,12 @@ export class MakeNode {
   constructor(name: string, at: Vector3) {
     this.name = name;
     this.at = at;
+  }
+
+  /** Adds a finished shape as it is: a surface with its own `uv` and `color`, without normals (each triangle is flat). */
+  surface(material: string, geometry: BufferGeometry): this {
+    this.shapes.set(material, [...(this.shapes.get(material) ?? []), geometry]);
+    return this;
   }
 
   add(material: string, geometry: BufferGeometry, matrix?: Matrix4): this {
@@ -42,14 +50,18 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
   const bufferViews: object[] = [];
   const accessors: object[] = [];
   let length = 0;
-  const add = (values: Float32Array | Uint16Array | Uint32Array, type: 'SCALAR' | 'VEC3', more: object = {}): number => {
-    const bytes = new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
+  const view = (bytes: Uint8Array): number => {
     const padded = new Uint8Array(Math.ceil(bytes.length / 4) * 4);
     padded.set(bytes);
     bufferViews.push({ buffer: 0, byteOffset: length, byteLength: bytes.length });
     chunks.push(padded);
     length += padded.length;
-    accessors.push({ bufferView: bufferViews.length - 1, componentType: values instanceof Float32Array ? 5126 : values instanceof Uint16Array ? 5123 : 5125, count: values.length / (type === 'VEC3' ? 3 : 1), type, ...more });
+    return bufferViews.length - 1;
+  };
+  const SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const add = (values: Float32Array | Uint8Array | Uint16Array | Uint32Array, type: keyof typeof SIZES, more: object = {}): number => {
+    const componentType = values instanceof Float32Array ? 5126 : values instanceof Uint8Array ? 5121 : values instanceof Uint16Array ? 5123 : 5125;
+    accessors.push({ bufferView: view(new Uint8Array(values.buffer, values.byteOffset, values.byteLength)), componentType, count: values.length / SIZES[type], type, ...more });
     return accessors.length - 1;
   };
   const meshes: object[] = [];
@@ -64,7 +76,12 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
       const box = (f: (...v: number[]) => number): number[] => [0, 1, 2].map((k) => along(k).reduce((a, b) => f(a, b)));
       const index = Array.from(g.index!.array);
       return {
-        attributes: { POSITION: add(position, 'VEC3', { min: box(Math.min), max: box(Math.max) }), NORMAL: add(rounded(g.getAttribute('normal').array, 1e3), 'VEC3') },
+        attributes: {
+          POSITION: add(position, 'VEC3', { min: box(Math.min), max: box(Math.max) }),
+          ...(g.getAttribute('normal') ? { NORMAL: add(rounded(g.getAttribute('normal').array, 1e3), 'VEC3') } : {}),
+          ...(g.getAttribute('uv') ? { TEXCOORD_0: add(rounded(g.getAttribute('uv').array, 1e3), 'VEC2') } : {}),
+          ...(g.getAttribute('color') ? { COLOR_0: add(g.getAttribute('color').array as Uint8Array, 'VEC4', { normalized: true }) } : {}),
+        },
         indices: add(position.length / 3 > 65535 ? new Uint32Array(index) : new Uint16Array(index), 'SCALAR'),
         material: names.indexOf(material),
       };
@@ -74,6 +91,8 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
   });
   /** A colour of a picker as the file wants it: linear. */
   const linear = (v: number): number => +(v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).toFixed(4);
+  const images = names.filter((name) => materials[name]!.image);
+  const imageViews = images.map((name) => view(materials[name]!.image!));
   const json = {
     asset: { version: '2.0', generator },
     scene: 0,
@@ -82,8 +101,10 @@ export function writeGlb(nodes: readonly MakeNode[], materials: Readonly<Record<
     meshes,
     materials: names.map((name) => {
       const { colour, rough = 0.9 } = materials[name]!;
-      return { name, pbrMetallicRoughness: { baseColorFactor: [...[16, 8, 0].map((s) => linear(((colour >> s) & 255) / 255)), 1], metallicFactor: 0, roughnessFactor: rough } };
+      return { name, pbrMetallicRoughness: { baseColorFactor: [...[16, 8, 0].map((s) => linear(((colour >> s) & 255) / 255)), 1], ...(images.includes(name) ? { baseColorTexture: { index: images.indexOf(name) } } : {}), metallicFactor: 0, roughnessFactor: rough } };
     }),
+    // (repeated in both directions, smooth near and far)
+    ...(images.length ? { textures: images.map((_, i) => ({ source: i, sampler: 0 })), samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }], images: images.map((name, i) => ({ name, bufferView: imageViews[i], mimeType: 'image/png' })) } : {}),
     accessors,
     bufferViews,
     buffers: [{ byteLength: length }],

@@ -224,6 +224,40 @@ test('object.json: what may be', () => {
   for (const id of Object.keys(LICENCES)) assert.match(id, /^[A-Za-z0-9.-]+$/);
 });
 
+/** An invented landmark that stands for one plain building. */
+const LANDMARK = { ...fields, kind: 'landmark', real: true, place: { ...PLACE, height: 400, replaces: [{ id: 'B1', at: PLACE.at, size: [12, 8] }] }, collision: 'replaced' };
+const SWISSTOPO = { use: 'model', title: 'A sheet of buildings, 2020', author: 'swisstopo', url: 'https://example.org/buildings', licence: 'LicenseRef-swisstopo' };
+const placed = (place: Json, more: Json = {}): Json => ({ ...LANDMARK, ...more, place: { ...LANDMARK.place, ...place } });
+
+test('object.json: a landmark in the place of buildings', () => {
+  passes(checkFiles(folder(LANDMARK)));
+  passes(checkFiles(folder({ ...LANDMARK, licence: 'CC-BY-4.0', sources: [SWISSTOPO] })));
+  // on free ground: the shapes are in the list of the game, so they must be known without the model
+  passes(checkFiles(folder({ ...LANDMARK, place: PLACE, collision: [{ shape: 'cylinder', at: [0, 0], radius: 0.5, height: 1 }] })));
+  passes(checkFiles(folder({ ...LANDMARK, place: { ...PLACE, height: 400 }, collision: 'none' })));
+  const one = LANDMARK.place.replaces[0]!;
+  const [e, n] = PLACE.at as [number, number];
+  for (const [name, rule, o, problem] of [
+    ['no height', 'place', placed({ height: undefined }), /height/],
+    ['a height in the sky', 'place', placed({ height: 9000 }), /height/],
+    ['an empty list', 'place', placed({ replaces: [] }), /list/],
+    ['too many', 'place', placed({ replaces: Array.from({ length: 33 }, () => one) }), /list/],
+    ['a building without a size', 'place', placed({ replaces: [{ id: 'B1', at: one.at }] }), /not a building/],
+    ['a number that is no text', 'place', placed({ replaces: [{ ...one, id: 7 }] }), /not a building/],
+    ['a building outside Switzerland', 'place', placed({ replaces: [{ ...one, at: [0, 0] }] }), /not a building/],
+    ['a building far away', 'place', placed({ replaces: [{ ...one, at: [e + 400, n + 400] }] }), /far/],
+    ['a bench that replaces a building', 'place', { ...LANDMARK, kind: 'bench' }, /landmark/],
+    ['another collision', 'collision', { ...LANDMARK, collision: 'box' }, /collision/],
+    ['the box of a model that may not be there', 'collision', { ...LANDMARK, place: PLACE, collision: 'box' }, /shapes/],
+    ['the collision of nothing', 'collision', { ...LANDMARK, place: PLACE }, /replaces no building/],
+    ['the terms of open data for a model', 'licence', { ...LANDMARK, licence: 'LicenseRef-swisstopo', sources: [SWISSTOPO] }, /./],
+  ] as const) {
+    const r = checkFiles(folder(o));
+    assert.ok(r.problems.some((p) => p.rule === rule && problem.test(p.problem)), `${name}: ${JSON.stringify(r.problems)}`);
+    assert.equal(r.object, undefined, name);
+  }
+});
+
 test('object.json: broken JSON, and too large', () => {
   breaks(checkFiles(new Map([['object.json', enc.encode('{"id": ')], ['model.glb', glb]])), 'json', /not valid JSON/);
   breaks(checkFiles(folder({ ...fields, note: 'x'.repeat(PACKAGE_LIMITS.json) })), 'json', /more than/);

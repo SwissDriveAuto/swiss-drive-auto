@@ -79,8 +79,8 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `licence` | Your own work: `CC0-1.0` (everybody may do everything) or `CC-BY-4.0` (they must name you). A changed model: its own licence |
 | `sources` | What you used; `[]` for nothing. See below |
 | `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it |
-| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise |
-| `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 16 shapes on the ground, with x and z of the model |
+| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height` |
+| `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 16 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
 
 The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }` and `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }`.
 
@@ -90,8 +90,59 @@ A model and its place are two things: the same bench can stand at many places. W
 
 Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence": … }`:
 
-- `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence.
+- `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence. A shape from swissBUILDINGS3D or other open data of swisstopo has the licence `LicenseRef-swisstopo` (use it, change it, name the source): only for a source, your model needs one of the others. Write the name of the dataset and its year in `title`.
 - `"use": "measure"`: you only measured there or looked at it. `title` is enough.
+
+## A landmark in the place of plain buildings
+
+A famous building is already in the map, as a plain shape with invented windows. A landmark says which of these shapes it stands for. The game then shows the model and leaves out exactly those.
+
+```json
+"kind": "landmark",
+"real": true,
+"place": {
+  "map": "lv95",
+  "at": [2600000, 1200000],
+  "heading": 180,
+  "height": 541.2,
+  "replaces": [
+    { "id": "ID_0A1B2C3D-…", "at": [2600004.5, 1199998.2], "size": [24.4, 12.1] }
+  ]
+},
+"collision": "replaced"
+```
+
+- `height` is the height above the sea (LN02) of the ground of the model, its y = 0.
+- `replaces` names 1 to 32 buildings of swissBUILDINGS3D: the number (`gml:id`), the middle of the box around it, and the size of this box from west to east and from south to north. The game looks for the number. When a new map has other numbers, it takes the building at the same place (3 m) with the same size (3 m). When it does not find all of them, it shows the plain buildings.
+- Name each part that your model shows, and nothing else. The house next door stays.
+- `"collision": "replaced"` is necessary: people and cars stop at the plain buildings as before, for everybody, also while the model loads. So keep the outer walls where they are in the data, and do not make a new passage or a new wall on the ground.
+- The walls must go at least as deep into the ground as those in the data, or there is a gap on a slope. A model may go 5 m below its y = 0.
+
+To add one to the game:
+
+1. Take the plain shapes out of a sheet of swissBUILDINGS3D with [`tools/object/landmarks/extract.mjs`](../tools/object/landmarks/extract.mjs) (the command is at its top).
+2. Write a script beside it that gives them colours, windows and other details, with the help of `building.mjs`; the scripts there are examples. Write in its comment what comes from the data and what is a guess. A finished model of somebody else with CC0 or CC BY fits as well: keep its author and licence in `object.json`, and turn and scale it so that it stands where the plain building stands.
+3. Put the two files in `viewer/public/models/landmarks/<id>/`, add `{ "id", "at" }` to `index.json` there (more fields for one on free ground, see below), and a row to [CREDITS.md](../CREDITS.md) with the dataset and its year. `npm test` looks at all of it.
+4. Compare in the game, with and without `?landmarks=0` in the address: from near, from the air, at night and with snow.
+
+## A landmark on free ground
+
+A monument that the map does not have as a building replaces nothing. Leave `replaces` out:
+
+```json
+"kind": "landmark",
+"real": true,
+"place": { "map": "lv95", "at": [2600000, 1200000], "heading": 90 },
+"collision": [
+  { "shape": "box", "at": [0, 0], "width": 6, "length": 5, "height": 20 }
+]
+```
+
+- It stands on the ground of the map at `at`. With `"height"` (metres above the sea, LN02) it stands at that height: use it when the ground of the map is not the ground of the monument, for example on a bridge.
+- `collision` is a list of shapes, or `"none"`. `"box"` is not allowed here: the game must know what is solid before the model is there. Make the shapes a little smaller than the model, never larger, and leave open what is open.
+- Write `heading`, `height` (when there is one) and `collision` with the same values in the line of `index.json` too: `{ "id", "at", "heading", "collision" }`. The game takes what is solid from this list only, so it is the same for everybody in a race, whether the model is there, still loads or is missing. `npm test` compares the two files.
+- As long as the model is not there, and when it cannot be loaded, the game draws the shapes in plain grey. So nothing solid is ever invisible.
+- The game does not clear the place: trees, parked cars and roads of the map stay. Do not put a landmark on a road; routes do not go around it.
 
 ## Measure from open data
 
@@ -112,4 +163,4 @@ Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence"
 
 - The rules are in [`tools/object/standard.ts`](../tools/object/standard.ts), the check in [`tools/object/check.ts`](../tools/object/check.ts). `checkZip(bytes)` and `checkFiles(files)` run in a browser and on a server: package export `./tools/object-check` ([viewer/ENGINE.md](../viewer/ENGINE.md), "Objects made by others").
 - The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object.
-- The game does not load these objects yet, except [vehicles](make-a-vehicle.md). The object catalogue does it later ([#24](https://github.com/firepol-ai/your-map-your-rules/issues/24)), and landmarks come with [#85](https://github.com/firepol-ai/your-map-your-rules/issues/85). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.
+- The game loads [vehicles](make-a-vehicle.md) and landmarks ([viewer/ENGINE.md](../viewer/ENGINE.md#landmarks)). The object catalogue loads the other objects later ([#24](https://github.com/firepol-ai/your-map-your-rules/issues/24)). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.

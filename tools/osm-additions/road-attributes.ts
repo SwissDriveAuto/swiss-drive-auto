@@ -24,6 +24,8 @@ const CLEAR = 1.5;
 const NEARER = 1;
 /** A line takes a value when this share of its stations found their road. */
 const SHARE = 0.6;
+/** The same for a carriageway of a motorway. */
+const MOTORWAY_SHARE = 0.4;
 /** A carriageway's lanes begin this far to the right of its line, and each is this wide, m (measured: the middle of the OpenStreetMap road lies 3.9 m beside the line with two lanes, 5.2 m with three, 7.1 m with four). */
 const FIRST_LANE = 0.1;
 const LANE = 3.75;
@@ -31,7 +33,7 @@ const LANE = 3.75;
 const GAP = 500;
 /** So does a piece with another value, up to this long: too short to change the width and back. */
 const ODD = 100;
-/** On a carriageway of a motorway: a shorter stretch with other lanes is left out, m. */
+/** On a carriageway of a motorway only a shorter stretch with other lanes is left out, m: its road gets wider over 60 m. */
 const SHORT_RUN = 40;
 /** How far beyond the lines that are wanted the others are read, m. */
 export const ATTRIBUTES_REACH = GAP + 100;
@@ -232,7 +234,8 @@ function matchLine(matcher: RoadMatcher, index: LineIndex, line: TlmLine, offset
   const found = all.filter((x) => x !== 'none');
   const clear = found.flatMap((x) => (typeof x === 'string' || !x.clear ? [] : [x]));
   const out = { line, stations, found: found.length, roads: found.flatMap((x) => (typeof x === 'string' ? [] : x.roads)) };
-  if (clear.length < SHARE * stations) return out;
+  // (nothing else is like the carriageway of a motorway: what part of it found its road says it for the rest)
+  if (clear.length < (line.kind === 'Autobahn' && line.divided ? MOTORWAY_SHARE : SHARE) * stations) return out;
   const values = clear.map((x) => ({ way: x.roads[0]!.way, ...x.values }));
   // the lanes with their directions belong together
   const lanes = mostCommon(values, (v) => `${v.lanes},${v.forward},${v.oneWay},${v.painted}`)!;
@@ -324,7 +327,7 @@ function smooth(found: readonly LineMatch[]): void {
     }
     runs.forEach((r, k) => {
       const [a, b] = [runs[k - 1], runs[k + 1]];
-      if (!a?.value || a.value !== b?.value || r.length > (r.value ? ODD : GAP)) return;
+      if (!a?.value || a.value !== b?.value || r.length > (!r.value ? GAP : r.of.every(({ m }) => m.line.kind === 'Autobahn' && m.line.divided) ? SHORT_RUN : ODD)) return;
       // where short pieces take turns, none of them is the odd one
       if (r.value && Math.min(a.length, b.length) <= r.length) return;
       const [before, after] = [a.of[a.of.length - 1]!.value!, b.of[0]!.value!];

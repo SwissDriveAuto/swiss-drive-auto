@@ -22,6 +22,7 @@ import { PublishedWorld, type Release } from './published-world.ts';
 import { SavedMaps } from './saved-maps.ts';
 import { savedMapsPlugin } from './saved-maps-page.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
+import { landmarkFolder } from './landmark-layer.ts';
 import { vehicleFolder } from './vehicle-list.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
 import { parsePosition } from './location.ts';
@@ -128,6 +129,8 @@ export async function boot(): Promise<GameHandle> {
     settingsStorage: storage,
     // the vehicles that come with the game, and those in the user folder (vehicles-server.ts)
     vehicles: [vehicleFolder('./models/vehicles/'), ...(localServer ? [vehicleFolder('./vehicles/')] : [])],
+    // the landmarks that come with the game (`?landmarks=0`: every building plain, to compare)
+    ...(params.get('landmarks') === '0' ? {} : { landmarks: [landmarkFolder('./models/landmarks/')] }),
     // earlier versions kept the road styles in the browser: those are copied into the user folder once
     ...(published ? {} : { roadStyles: { store: userStore, ...(storage ? { copyFrom: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}) }, placedObjects: { store: userStore } }),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does

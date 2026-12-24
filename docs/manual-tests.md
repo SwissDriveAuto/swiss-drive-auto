@@ -124,6 +124,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
 | M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
 | M16 | On a phone: draw a hedge, move a point and remove one. | You can do it with your finger. The panel leaves enough of the map free. |
+| M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
+| M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
+| M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
 
 ## R: Races
 
@@ -249,9 +252,16 @@ Choose places that you know. Compare with the real road or with an official map.
 | J19 | Do J18 with the motorbike, and drive over a round hump or a cushion too. | You feel each one. The bike stays on the road and does not shake. |
 | J20 | Stop before a speed table with a zebra crossing and look at it from the side and from above. | You see that it is higher than the road. The crossing lies on top, the white triangles look real, and nothing flickers. |
 | J21 | Drive over a raised junction from each street. | The whole junction is one flat level. You feel only the ramps. |
+| J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
+| J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
+| J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
 | J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
 | J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
+| J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
+| J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
+| J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
+| J53 | Drive through three short tunnels and an underpass. | They look as good as before. Nothing hides the road or stops you. |
 | J60 | With a map built with `--osm`: fly at about 300 m over an airport that you know. | The runways, their numbers and the yellow lines are sharp and in the right place. Aircraft stand on the stands, and nothing flickers. |
 | J61 | Drive from the grass onto a runway, along it at full speed, and over a taxiway to the aircraft. | You feel no step, and the car is as fast as on a road. The marks look like on a real runway. |
 | J62 | Look at a small airfield with a grass runway from the air and from its end. | You see at once where the runway is. Its white corners and marks lie on the grass. |

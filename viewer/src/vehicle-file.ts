@@ -5,11 +5,12 @@
  *
  * Only the look comes from the file. How a vehicle drives is in vehicle.ts and bike.ts, which know nothing of this.
  */
-import { BufferAttribute, BufferGeometry, Matrix4, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, Vector3, type Color, type Group, type Material, type Mesh, type MeshStandardMaterial } from 'three';
+import { Matrix4, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, Vector3, type BufferGeometry, type Color, type Group, type Material, type Mesh, type MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { checkFiles, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, type ObjectFile, type VehicleParts } from '../../tools/object/check.ts';
 import { FOREARM, UPPER_ARM, type BikeDesign } from './bike-model.ts';
+import { bake } from './model-bake.ts';
 import { roadRider } from './bike-naked.ts';
 import type { CarDesign } from './car.ts';
 import { mirrorSky } from './sky-mirror.ts';
@@ -70,29 +71,6 @@ async function readPieces(glb: Uint8Array, { parts, partOf }: VehicleParts): Pro
       pieces.push({ part, material, geometry });
     }
   return pieces;
-}
-
-/** The geometry moved by `matrix`, with the numbers that its material needs and no others, so that it can be merged. */
-function bake(from: BufferGeometry, matrix: Matrix4, uv: boolean, colours: boolean): BufferGeometry {
-  const g = new BufferGeometry();
-  const take = (name: string, size: number, fill: number): BufferAttribute => {
-    const a = from.getAttribute(name);
-    const count = from.getAttribute('position').count;
-    const out = new Float32Array(count * size).fill(fill);
-    if (a) for (let i = 0; i < count; i++) for (let k = 0; k < Math.min(size, a.itemSize); k++) out[i * size + k] = a.getComponent(i, k);
-    return new BufferAttribute(out, size);
-  };
-  g.setAttribute('position', take('position', 3, 0));
-  const index = from.index ? Array.from({ length: from.index.count }, (_, i) => from.index!.getX(i)) : Array.from({ length: from.getAttribute('position').count }, (_, i) => i);
-  // a mirrored part would show its inside
-  if (matrix.determinant() < 0) for (let i = 0; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2]!, index[i + 1]!];
-  g.setIndex(index);
-  if (from.getAttribute('normal')) g.setAttribute('normal', take('normal', 3, 0));
-  if (uv) g.setAttribute('uv', take('uv', 2, 0));
-  if (colours) g.setAttribute('color', take('color', 3, 1));
-  g.applyMatrix4(matrix);
-  if (!from.getAttribute('normal')) g.computeVertexNormals();
-  return g;
 }
 
 // ---------------------------------------------------------------- materials
