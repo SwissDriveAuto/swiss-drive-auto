@@ -1,10 +1,11 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { blockRect, parseBlockId } from '../lib/blocks.ts';
 import { EXTRACT_COLLECTION } from '../osm-import/cut.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
@@ -16,6 +17,7 @@ import { readLaneReport } from '../map/road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
+import { decodeGround } from '../map/world/ground-format.ts';
 import { sourcesOf } from '../map/world/jobs.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
@@ -662,6 +664,35 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   const only = (await buildWorld({ ...base, files: await read(), osm: true, out: path.join(fx.dataDir, 'square') })).manifest;
   assert.deepEqual([only.objects, only.osm, only.attribution], [undefined, { ground: ['2026-02-03'] }, `© swisstopo; ${OSM_CREDIT}`]);
   assert.deepEqual(Object.keys(only.osmFiles!), ['ground']);
+});
+
+test('the parks and playgrounds of a block: only the ground tiles with a park are built again, and the race id stays', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const roads = (await read()).roads[0]!;
+  const cut = async (...list: ReturnType<typeof areaOf>[]) => {
+    const map = osm({ 1: [-300, -5], 2: [-100, -5], ...(Object.assign({}, ...list.map((a) => a.nodes)) as object) }, [street(20, [1, 2]), ...list.map((a) => a.way)]);
+    await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads, lv95: true, log: () => {} });
+    return read();
+  };
+  const out = path.join(fx.dataDir, 'world');
+  const build = async (files: Awaited<ReturnType<typeof read>>) => {
+    const { manifest } = await buildWorld({ files, origin: { e0: E, n0: N }, area, out, osm: true, layers: ['terrain', 'roads', 'ground', 'objects'], shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') });
+    const { jobs } = JSON.parse(await readFile(path.join(out, STATE_FILE), 'utf8')) as { jobs: Record<string, { hash: string }> };
+    return { manifest, keys: Object.fromEntries(Object.entries(jobs).filter(([id]) => id.startsWith('ground:')).map(([id, j]) => [id, j.hash])) };
+  };
+  const before = await build(await cut());
+  const after = await build(await cut(areaOf(100, [-250, 20, -150, 120], { leisure: 'park' }), areaOf(101, [-240, 30, -226, 42], { leisure: 'playground' })));
+  const changed = Object.keys(before.keys).filter((id) => before.keys[id] !== after.keys[id]);
+  // those that have a lawn now, and no other
+  const mown = Object.keys(after.keys).filter((id) => decodeGround(new Uint8Array(gunzipSync(readFileSync(path.join(out, `ground/${id.slice('ground:'.length)}.bin`))))).lawn);
+  assert.ok(changed.length > 0 && changed.length < Object.keys(before.keys).length / 4, `${changed.length} of ${Object.keys(before.keys).length}`);
+  assert.deepEqual(changed.sort(), mown.sort());
+  assert.equal(after.manifest.raceBuild![0]!.groups.ground, before.manifest.raceBuild![0]!.groups.ground);
+  const made = (await Promise.all(after.manifest.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects))).flat();
+  assert.deepEqual([made.filter((o) => o.kind === 'park-ground').length > 0, made.filter((o) => o.kind === 'play-item').length, made.some((o) => o.kind === 'play-item' && o.osm)], [true, 2, false]);
 });
 
 test('a strip of parking over the edge of a tile has all its places, also when its street goes on in another piece there', async (t) => {
