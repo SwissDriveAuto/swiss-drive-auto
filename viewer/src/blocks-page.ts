@@ -57,7 +57,7 @@ const isKey = (key: string | undefined): key is EngineKey => key !== undefined &
 function translatePage(): void {
   for (const e of document.querySelectorAll<HTMLElement>('[data-i18n]')) if (isKey(e.dataset.i18n)) e.textContent = t(e.dataset.i18n);
   for (const e of document.querySelectorAll<HTMLElement | SVGElement>('[data-i18n-aria]')) if (isKey(e.dataset.i18nAria)) e.setAttribute('aria-label', t(e.dataset.i18nAria));
-  document.title = `${t('world.blocks.pageTitle')} · Your Map, Your Rules`;
+  document.title = `${t('world.blocks.pageTitle')} · Swiss Drive Auto`;
   $<HTMLParagraphElement>('credits').textContent = t('world.blocks.credits', { credits: '© swisstopo (swissBOUNDARIES3D, swissTLM3D)' });
 }
 

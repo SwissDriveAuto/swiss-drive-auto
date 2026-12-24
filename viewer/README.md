@@ -1,4 +1,4 @@
-# Your Map, Your Rules viewer
+# Swiss Drive Auto viewer
 
 Web viewer for a house package ([house schema](../docs/house-schema.md)) and the map, a world package ([`tools/map`](../tools/map/README.md)): walk through the house, or fly over the map with the house placed in it, on the desktop and in the Meta Quest 2 browser (WebXR). TypeScript, three.js and three-mesh-bvh, served by Vite.
 
