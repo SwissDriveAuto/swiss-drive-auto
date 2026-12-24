@@ -5,21 +5,10 @@
  */
 import { CylinderGeometry, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Colour, ColourOption, ObjectCategory, ObjectOptions, ObjectParts, PlotType, Rgb, StripBar, StripType } from './object-catalog.ts';
-import { benchGeometry, BENCH_WOOD, coloured } from './street-furniture.ts';
+import type { ObjectCategory, ObjectParts, PlotType, Rgb, StripBar, StripType } from './object-catalog.ts';
+import { chosen, colourOf, DARK_GREEN, DARK_WOOD, GREEN, GREY, RED, WHITE, WOOD } from './object-colours.ts';
+import { benchGeometry, coloured } from './street-furniture.ts';
 import { lineDrawing } from './ui-buttons.ts';
-
-const WOOD: Colour = { id: 'wood', name: 'edit.object.colour.wood', rgb: BENCH_WOOD };
-const DARK_WOOD: Colour = { id: 'dark-wood', name: 'edit.object.colour.darkWood', rgb: [0.075, 0.042, 0.024] };
-const WHITE: Colour = { id: 'white', name: 'edit.object.colour.white', rgb: [0.68, 0.68, 0.65] };
-const GREY: Colour = { id: 'grey', name: 'edit.object.colour.grey', rgb: [0.17, 0.175, 0.18] };
-const GREEN: Colour = { id: 'green', name: 'edit.object.colour.green', rgb: [0.05, 0.105, 0.026] };
-const DARK_GREEN: Colour = { id: 'dark-green', name: 'edit.object.colour.darkGreen', rgb: [0.022, 0.055, 0.02] };
-const RED: Colour = { id: 'red', name: 'edit.object.colour.red', rgb: [0.35, 0.03, 0.025] };
-
-/** The option "Colour"; the first is the standard one. */
-const colourOf = (first: Colour, ...more: Colour[]): ColourOption => ({ sort: 'colour', id: 'colour', name: 'edit.object.option.colour', standard: first.id, colours: [first, ...more] });
-const chosen = (option: ColourOption, options: ObjectOptions): Rgb => option.colours.find((c) => c.id === options.colour)!.rgb;
 
 /** The outline of a bar with a rectangular section. */
 const bar = (across: number, from: number, to: number, colour: Rgb): StripBar => ({ outline: [[-across, from], [across, from], [across, to], [-across, to]], colour });

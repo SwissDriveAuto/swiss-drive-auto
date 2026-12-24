@@ -14,7 +14,7 @@ import { LV95 } from '../lib/crs.ts';
 import { formatBytes } from '../lib/format.ts';
 import { featuresChecksum, LOCAL_SRS, LV95_SRS, writePackage, type FeatureRow, type PackageContents, type SqlValue } from '../lib/geopackage-write.ts';
 import { pointInPolygon } from '../house/geometry.ts';
-import { pad, rectsOverlap, type Rect } from '../lib/geometry.ts';
+import { pad, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import { distance, footOf, placeOn, type P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ROADS_MARGIN } from '../map/road-margins.ts';
@@ -34,13 +34,16 @@ import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-d
 import { areasOf, isInside } from './areas.ts';
 import { airportsOf, PAVED_REACH, pavedGround, TLM_PAVED } from './airports.ts';
 import { pitchesOf, pitchFencesOf, PITCHES_REACH, TLM_PITCHES } from './pitches.ts';
+import { compassOf } from './compass.ts';
 import { busStops } from './bus-stops.ts';
+import { parksOf, PARKS_MARGIN, TLM_PARKS, type ParksCut } from './parks.ts';
 import { tracksOf } from './tracks.ts';
-import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AIRPORT_COLUMNS, AREA_COLUMNS, LANE_RUNS_TABLE, OBJECT_COLUMNS, PITCH_COLUMNS, PITCH_FENCE_COLUMNS, STREET_COLUMNS, TRACK_COLUMNS, type AreaKind, type MappedAirport, type MappedArea, type MappedObject, type MappedPitch, type MappedPitchFence, type MappedTrack, type MappedStreet, type MatchStats, type RoadAttributes, type RoadGroup, type UnmatchedRoad } from './format.ts';
+import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AIRPORT_COLUMNS, AREA_COLUMNS, FLOWER_BED_COLUMNS, LANE_RUNS_TABLE, OBJECT_COLUMNS, PARK_COLUMNS, PARK_PATH_COLUMNS, PITCH_COLUMNS, PLAY_ITEM_COLUMNS, PLAYGROUND_COLUMNS, PLAYGROUND_POINTS, PITCH_FENCE_COLUMNS, STREET_COLUMNS, TRACK_COLUMNS, type AreaKind, type MappedAirport, type MappedArea, type MappedObject, type MappedParkPath, type MappedPitch, type MappedPitchFence, type MappedPlayground, type MappedPlayItem, type MappedTrack, type MappedStreet, type MatchStats, type RoadAttributes, type RoadGroup, type UnmatchedRoad } from './format.ts';
 import { forCars, MATCH_COLUMNS, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
 import { ATTRIBUTES_REACH, laneCount, matchRoads } from './road-attributes.ts';
 import { AROUND, DATE_COLUMNS, LARGEST_GROUP, type ChangedGroup } from './changed.ts';
 import { NETWORK, newerRoads, type NewRoad } from './replace.ts';
+import { lengthOf } from './fences.ts';
 import { trafficLights } from './signals.ts';
 
 export const additionsItem = (area: string): string => `osm-additions_${area}`;
@@ -109,17 +112,6 @@ const middleOf = (pts: readonly P[]): P => {
   const [es, ns] = [pts.map((q) => q[0]), pts.map((q) => q[1])];
   return [(Math.min(...es) + Math.max(...es)) / 2, (Math.min(...ns) + Math.max(...ns)) / 2];
 };
-
-const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-
-/** The compass direction of a `direction` tag, degrees; null for a side of the road, a range or nothing. */
-export function compassOf(v: string | undefined): number | null {
-  if (!v) return null;
-  const name = v.trim().toUpperCase();
-  const point = POINTS.indexOf({ NORTH: 'N', EAST: 'E', SOUTH: 'S', WEST: 'W' }[name] ?? name);
-  if (point >= 0) return point * 22.5;
-  return /^\d{1,3}(\.\d+)?$/.test(v.trim()) && Number(v) <= 360 ? Number(v) % 360 : null;
-}
 
 /** The compass direction of a line that runs along (e, n), degrees from 0 to 180. */
 const compassLine = ([e, n]: P): number => (Math.round((Math.atan2(e, n) * 1800) / Math.PI + 3600) % 1800) / 10;
@@ -408,6 +400,10 @@ const areaRow = (a: MappedArea, srs: number): FeatureRow => ({ values: [a.kind, 
 const pitchRow = (p: MappedPitch, srs: number): FeatureRow => ({ values: [p.osm, p.sports.join(';'), p.surface, p.shape, p.hoops], ...geometryBlob({ values: {}, polygons: [[p.ring]] }, srs)! });
 const trackRow = (t: MappedTrack, srs: number): FeatureRow => ({ values: [t.osm, t.shape, t.surface, t.lanes, t.width], ...geometryBlob({ values: {}, polygons: [t.polygon] }, srs)! });
 const pitchFenceRow = (f: MappedPitchFence, srs: number): FeatureRow => ({ values: [f.osm, f.height], ...geometryBlob({ values: {}, line: f.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
+const outlineRow = (values: SqlValue[], polygons: Polygon[], srs: number): FeatureRow => ({ values, ...geometryBlob({ values: {}, polygons }, srs)! });
+const parkPathRow = (p: MappedParkPath, srs: number): FeatureRow => ({ values: [p.osm, p.surface, p.width], ...geometryBlob({ values: {}, line: p.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
+const playgroundPointRow = (p: MappedPlayground, srs: number): FeatureRow => ({ values: [p.osm, p.surface, p.items], ...geometryBlob({ values: {}, point: [...p.at!] }, srs)! });
+const playItemRow = (i: MappedPlayItem, srs: number): FeatureRow => ({ values: [i.osm, i.item, i.direction, i.length, i.width, i.seats], ...geometryBlob({ values: {}, point: [i.e, i.n] }, srs)! });
 const airportRow = (a: MappedAirport, srs: number): FeatureRow => ({ values: [a.kind, a.osm, a.detail ?? null, a.names ?? null, a.width ?? null, ...(a.displaced ?? [null, null]), ...(a.stopway ?? [null, null]), a.height ?? null], ...geometryBlob({ values: {}, line: a.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
 const streetRow = (s: MappedStreet, srs: number): FeatureRow => ({ values: [s.osm], ...geometryBlob({ values: {}, line: s.pts.flatMap(([e, n]) => [e, n, NaN]) }, srs)! });
 
@@ -463,6 +459,7 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       const pitchFences = pitchFencesOf(map, rect);
       const tracks = tracksOf(map, rect);
       const paved = featuresInRect(gpkg, TLM_PAVED, ['objektart'], pad(rect, PAVED_REACH), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons }));
+      const green = parksOf(map, featuresInRect(gpkg, TLM_PARKS, ['uuid', 'objektart'], pad(rect, PARKS_MARGIN), 'geom', { optional: true }).map((r) => ({ uuid: String(r.uuid), objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })), new SegmentIndex(tlmLines(rowsIn(pad(rect, PARKS_MARGIN + LIGHT_REACH)))), rect);
       const airports = airportsOf(map, pavedGround(paved), rect);
       const features = [
         { name: 'object', columns: OBJECT_COLUMNS, geometry: 'POINT', rows: cut.objects.map((x) => objectRow(x, srs)) },
@@ -471,6 +468,12 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
         { name: 'pitch', columns: PITCH_COLUMNS, geometry: 'MULTIPOLYGON', rows: pitches.map((x) => pitchRow(x, srs)) },
         { name: 'pitch_fence', columns: PITCH_FENCE_COLUMNS, geometry: 'LINESTRING', rows: pitchFences.map((x) => pitchFenceRow(x, srs)) },
         { name: 'track', columns: TRACK_COLUMNS, geometry: 'MULTIPOLYGON', rows: tracks.map((x) => trackRow(x, srs)) },
+        { name: 'park', columns: PARK_COLUMNS, geometry: 'MULTIPOLYGON', rows: green.parks.map((x) => outlineRow([x.source], x.polygons, srs)) },
+        { name: 'park_path', columns: PARK_PATH_COLUMNS, geometry: 'LINESTRING', rows: green.paths.map((x) => parkPathRow(x, srs)) },
+        { name: 'flower_bed', columns: FLOWER_BED_COLUMNS, geometry: 'MULTIPOLYGON', rows: green.beds.map((x) => outlineRow([x.osm], x.polygons, srs)) },
+        { name: 'playground', columns: PLAYGROUND_COLUMNS, geometry: 'MULTIPOLYGON', rows: green.playgrounds.filter((x) => !x.at).map((x) => outlineRow([x.osm, x.surface, x.items], x.polygons, srs)) },
+        { name: PLAYGROUND_POINTS, columns: PLAYGROUND_COLUMNS, geometry: 'POINT', rows: green.playgrounds.filter((x) => x.at).map((x) => playgroundPointRow(x, srs)) },
+        { name: 'play_item', columns: PLAY_ITEM_COLUMNS, geometry: 'POINT', rows: green.items.map((x) => playItemRow(x, srs)) },
         { name: 'airport', columns: AIRPORT_COLUMNS, geometry: 'LINESTRING', rows: airports.map((x) => airportRow(x, srs)) },
         { name: NEW_ROADS_TABLE, columns: NEW_ROAD_COLUMNS.map((c) => `${c} TEXT`), geometry: 'LINESTRING', rows: newer.roads.map((x) => newRoadRow(x, srs)) },
       ];
@@ -485,7 +488,7 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       if (edits) tables[NEW_ROADS_TABLE] = createHash('sha256').update(newer.old.join('\n')).update(featuresChecksum(newer.roads.map((x) => newRoadRow(x, srs)))).digest('hex');
       done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables } });
       const old = before.find((e) => e.collection === ADDITIONS_COLLECTION && e.item === additionsItem(name));
-      log(`${name}: ${summary(cut)}, ${pitches.length} sports pitches (${pitches.filter((p) => p.shape === 'lines').length} with their lines in swissTLM3D) with ${pitchFences.length} fences, ${tracks.length} running tracks, ${airports.length ? `${airports.filter((a) => a.kind === 'runway').length} runways, ${airports.filter((a) => a.kind === 'stand').length} stands of aircraft, ${airports.filter((a) => a.kind === 'light').length} lights of airports, ` : ''}${lanesSummary(roads)}${newerSummary(newer)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
+      log(`${name}: ${summary(cut)}, ${pitches.length} sports pitches (${pitches.filter((p) => p.shape === 'lines').length} with their lines in swissTLM3D) with ${pitchFences.length} fences, ${tracks.length} running tracks, ${parksSummary(green)}, ${airports.length ? `${airports.filter((a) => a.kind === 'runway').length} runways, ${airports.filter((a) => a.kind === 'stand').length} stands of aircraft, ${airports.filter((a) => a.kind === 'light').length} lights of airports, ` : ''}${lanesSummary(roads)}${newerSummary(newer)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -521,6 +524,9 @@ function summary({ stats, areas, streets, roads }: Additions): string {
   const count = (...of: AreaKind[]): number => areas.filter((a) => of.includes(a.kind)).length;
   return `${kinds.join(', ')}, ${count('parking')} parking areas beside ${streets.length} roads, ${count('square', 'pedestrian')} squares and pedestrian areas, ${percent(all.matched, all.stations)} of the roads and paths matched`;
 }
+
+const parksSummary = ({ parks, paths, beds, playgrounds, items, closed, other }: ParksCut): string =>
+  `${parks.length} parks with ${Math.round(paths.reduce((s, p) => s + lengthOf(p.line), 0))} m of paths that swissTLM3D does not have, ${beds.length} flower beds, ${playgrounds.length} playgrounds (${playgrounds.filter((p) => !p.items).length} without equipment) and ${items.length} pieces of equipment (left out: ${closed} private, ${other} of other kinds)`;
 
 function lanesSummary({ classes }: RoadCut): string {
   const own = classes.filter((c) => c.side === 'tlm');

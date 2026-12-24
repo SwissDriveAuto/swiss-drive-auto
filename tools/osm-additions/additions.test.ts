@@ -27,7 +27,8 @@ import { writeCut } from '../survey/cut.ts';
 import { CUT_VERSION, emptyCoverage, type RoadWidth } from '../survey/format.ts';
 import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
-import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
+import { compassOf } from './compass.ts';
+import { additionsOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
 import { readAreas, readObjects, readParkingStreets, readAirports, readPitches, readPitchFences, readRoadAttributes, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
@@ -631,7 +632,7 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   const square = areaOf(101, [-250, 20, -200, 60], { place: 'square' });
   const entry = await cut([bay, square]);
   const file = path.join(fx.swisstopoDir, entry.path);
-  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'pitch_fence', 'track', 'airport']);
+  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'pitch_fence', 'track', 'park', 'park_path', 'flower_bed', 'playground', 'playground_point', 'play_item', 'airport']);
   assert.deepEqual([readAreas(file, area).map((a) => [a.kind, a.osm, a.polygons[0]![0]!.length]), readParkingStreets(file, area)], [[['parking', 'w100', 5], ['square', 'w101', 5]], [{ osm: 'w20', pts: [[E - 300, N - 5], [E - 100, N - 5]] }]]);
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
