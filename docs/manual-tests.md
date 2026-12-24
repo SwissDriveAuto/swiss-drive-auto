@@ -273,6 +273,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J63 | Set the night. Fly at about 200 m towards the runway of a large airport, then stand on it. | The runway and the taxiways are lines of small lights: white, green, red and blue. They do not flicker, and none is too bright. |
 | J64 | Look at the same place by day. | The lamps are small and do not disturb. The windsock looks real. |
 | J65 | Drive against the fence of an airport, then along a road that goes through it. | The fence stops the car, and you see it in time. The road is open. |
+| J70 | With a map built with `--osm`: drive ten minutes on motorways, over exits, entries and junctions. | A guardrail stands on both sides, outside the hard shoulder. None stands on a road or closes a ramp. |
+| J71 | Drive against the guardrail at a small angle, at 120 and at 300 km/h. | The car slides along it. It does not stop dead, jump over it or get stuck, also where a bridge begins. |
+| J72 | Drive on a motorway at 120 km/h, by day and at night, and look at the guardrails far ahead. | They look like steel on posts. They do not flicker, and the picture stays smooth. |
+| J73 | Look at a noise barrier and a guardrail beside a normal road that you know. | They have the right place and a believable height, and leave every side road open. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
