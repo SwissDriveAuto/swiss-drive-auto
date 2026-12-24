@@ -1,5 +1,6 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFileSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import { readLaneReport } from '../map/road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
-import { decodeGround } from '../map/world/ground-format.ts';
+import { decodeGround, withoutLawn } from '../map/world/ground-format.ts';
 import { sourcesOf } from '../map/world/jobs.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
@@ -678,10 +679,18 @@ test('the parks and playgrounds of a block: only the ground tiles with a park ar
     return read();
   };
   const out = path.join(fx.dataDir, 'world');
+  /** Every file of the package but the objects and what the build writes about itself; a ground file without its lawn. */
+  const filesOf = async (): Promise<Record<string, string>> => {
+    const names = (await readdir(out, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.relative(out, path.join(f.parentPath, f.name))).filter((f) => f.includes('/') && !/^(objects|cache|\.)/.test(f)).sort();
+    return Object.fromEntries(names.map((f) => {
+      const bytes = readFileSync(path.join(out, f));
+      return [f, createHash('sha256').update(f.startsWith('ground/') ? withoutLawn(new Uint8Array(gunzipSync(bytes))) : bytes).digest('hex')];
+    }));
+  };
   const build = async (files: Awaited<ReturnType<typeof read>>) => {
-    const { manifest } = await buildWorld({ files, origin: { e0: E, n0: N }, area, out, osm: true, layers: ['terrain', 'roads', 'ground', 'objects'], shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') });
+    const { manifest } = await buildWorld({ files, origin: { e0: E, n0: N }, area, out, osm: true, shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') });
     const { jobs } = JSON.parse(await readFile(path.join(out, STATE_FILE), 'utf8')) as { jobs: Record<string, { hash: string }> };
-    return { manifest, keys: Object.fromEntries(Object.entries(jobs).filter(([id]) => id.startsWith('ground:')).map(([id, j]) => [id, j.hash])) };
+    return { manifest, keys: Object.fromEntries(Object.entries(jobs).filter(([id]) => id.startsWith('ground:')).map(([id, j]) => [id, j.hash])), files: await filesOf() };
   };
   const before = await build(await cut());
   const after = await build(await cut(areaOf(100, [-250, 20, -150, 120], { leisure: 'park' }), areaOf(101, [-240, 30, -226, 42], { leisure: 'playground' })));
@@ -690,7 +699,10 @@ test('the parks and playgrounds of a block: only the ground tiles with a park ar
   const mown = Object.keys(after.keys).filter((id) => decodeGround(new Uint8Array(gunzipSync(readFileSync(path.join(out, `ground/${id.slice('ground:'.length)}.bin`))))).lawn);
   assert.ok(changed.length > 0 && changed.length < Object.keys(before.keys).length / 4, `${changed.length} of ${Object.keys(before.keys).length}`);
   assert.deepEqual(changed.sort(), mown.sort());
-  assert.equal(after.manifest.raceBuild![0]!.groups.ground, before.manifest.raceBuild![0]!.groups.ground);
+  // the roads with their surface (the grip), the network of the routes, the heights and the ground itself are the same bytes
+  assert.ok(['roads/', 'nav/', 'terrain/', 'ground/'].every((l) => Object.keys(after.files).some((f) => f.startsWith(l))), Object.keys(after.files).join());
+  assert.deepEqual(after.files, before.files);
+  assert.deepEqual(after.manifest.raceBuild![0]!.groups, before.manifest.raceBuild![0]!.groups);
   const made = (await Promise.all(after.manifest.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects))).flat();
   assert.deepEqual([made.filter((o) => o.kind === 'park-ground').length > 0, made.filter((o) => o.kind === 'play-item').length, made.some((o) => o.kind === 'play-item' && o.osm)], [true, 2, false]);
 });

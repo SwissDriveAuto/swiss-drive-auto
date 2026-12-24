@@ -103,6 +103,18 @@ describe('ground raster', () => {
       assert.deepEqual(withoutLawn(file), without);
       assert.equal(withoutLawn(without), without);
     }
+    // the reader of the viewers before the lawn: it takes the parts one after the other and does not mind bytes after them
+    const older = (bytes: Uint8Array): Record<string, unknown> => {
+      const dv = new DataView(bytes.buffer);
+      const [size, trees, clear] = [dv.getUint16(4, true), dv.getUint32(8, true), dv.getUint32(12, true) & 1];
+      let at = 16;
+      const take = (n: number): Uint8Array => bytes.slice(at, (at += n));
+      const [a, b, t] = [take(size * size * 4), take(size * size * 4), take(trees * 4)];
+      assert.ok(bytes.byteLength >= at + clear * size * size * 2, 'not truncated');
+      return { size, a, b, trees: new Uint16Array(t.buffer), ...(clear ? { clearance: take(size * size * 2) } : {}) };
+    };
+    const full = { ...plain, clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+    for (const tile of [plain, full]) assert.deepEqual(older(encodeGround({ ...tile, lawn: new Uint8Array(4).fill(200) })), tile);
     assert.throws(() => encodeGround({ ...plain, lawn: new Uint8Array(3) }), /lawn size/);
   });
 });

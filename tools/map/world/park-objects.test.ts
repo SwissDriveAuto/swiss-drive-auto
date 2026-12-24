@@ -1,11 +1,12 @@
 /** Parks and playgrounds on the drawn map of a fictional village: x east, y north, metres from the centre. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pieceArea, type Piece } from '../../lib/convex.ts';
+import { pointInPolygon } from '../../house/geometry.ts';
+import { pieceArea, piecesMeet, stripOf, type Piece } from '../../lib/convex.ts';
 import type { MappedPlayground, MappedPlayItem } from '../../osm-additions/format.ts';
 import type { NetLine } from '../road-network.ts';
 import { FIXTURE_CENTRE } from '../test-helpers.ts';
-import type { MapObject } from './objects-format.ts';
+import { PLAY_SIZES, type MapObject } from './objects-format.ts';
 import { parksLine, placeParks, type ParkSources } from './park-objects.ts';
 
 const { e: E, n: N } = FIXTURE_CENTRE;
@@ -34,6 +35,24 @@ test('a playground without items gets a few usual ones, the same every time, and
     for (const o of list) kinds.add(o.item!);
   }
   assert.deepEqual([...kinds].sort(), ['sandpit', 'slide', 'spring-rider', 'swing']);
+});
+
+test('made-up items stand with their whole size in the mapped area, and on no path or road of it', () => {
+  const ring = ([[0, 0], [38, 6], [30, 34], [16, 22], [2, 30], [0, 0]] as XY[]).map(([x, y]): [number, number] => [E + x, N + y]);
+  const path = { osm: 'w5', surface: null, width: 1.8, line: [[E - 5, N + 12], [E + 45, N + 20]] as [number, number][] };
+  const road = line([[20, -10], [22, 50]], 1.5);
+  const strip = ([a, b]: readonly (readonly number[])[], half: number) => stripOf([a![0]!, a![1]!], [b![0]!, b![1]!], half);
+  let n = 0;
+  for (let k = 1; k <= 60; k++)
+    for (const o of items(place({ playgrounds: [playground(ring, { osm: `w${k}` })], paths: [path], lines: [road] }).objects)) {
+      const [w, l] = [o.width ?? PLAY_SIZES[o.item!][0], o.length ?? PLAY_SIZES[o.item!][1]];
+      const [s, c] = [Math.sin(o.heading!), Math.cos(o.heading!)];
+      const foot = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]): [number, number] => [E + o.x + (c * a * w) / 2 + (s * b * l) / 2, N - o.z - (s * a * w) / 2 + (c * b * l) / 2]);
+      assert.ok(foot.every((p) => pointInPolygon(p, ring)), `w${k}: ${o.item} sticks out`);
+      assert.ok(!piecesMeet(foot, strip(path.line, 0.9)) && !piecesMeet(foot, strip(road.pts, 1.5)), `w${k}: ${o.item} on a path`);
+      n++;
+    }
+  assert.ok(n > 100, `${n}`);
 });
 
 test('one with items gets no others, also when nobody draws those that it has', () => {
