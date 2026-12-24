@@ -1107,15 +1107,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
-  function shownExtraObjects(): ExtraObject[] {
+  /** `own`: with those that plugins show. */
+  function shownExtraObjects(own = false): ExtraObject[] {
     const p = driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position);
-    return worldPkg?.landmarks?.extrasShown(p.x, p.z) ?? [];
+    return worldPkg?.landmarks?.extrasShown(p.x, p.z, own) ?? [];
   }
 
   /** Says on the screen that an object that nobody has reviewed is drawn: the nearest one. */
   function markPreview(): void {
-    const p = navPlayer();
-    const name = worldPkg?.landmarks?.extrasShown(p.x, p.z, true).find((o) => o.state === 'preview')?.name;
+    const name = shownExtraObjects(true).find((o) => o.state === 'preview')?.name;
     const text = name === undefined ? '' : t('game.preview', { name });
     if (previewEl.textContent !== text) previewEl.textContent = text;
     previewEl.hidden = !text;
@@ -3507,7 +3507,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     dispose,
     benchmark: startBenchmark,
     holdInput,
-    shownExtraObjects,
+    shownExtraObjects: () => shownExtraObjects(),
     debug: {
       ready,
       dispose,

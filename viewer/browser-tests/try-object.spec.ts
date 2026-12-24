@@ -54,7 +54,10 @@ test('a dropped model stands where it was dropped, is moved, is there after a re
   await page.getByRole('button', { name: text('edit.own.move', { name: 'my fountain' }) }).click();
   await expect(panel).toBeVisible();
   await expect(page).toBeHidden();
-  await game.hold('ArrowRight', 'it moves', (vt) => vt.objectPlacer.dirty);
+  const from = await game.vt((vt) => vt.objectPlacer.place.anchor.lv95_e);
+  await game.page.keyboard.down('ArrowRight');
+  await game.until('it moves', (vt, e) => vt.objectPlacer.place.anchor.lv95_e > e + 0.4, from);
+  await game.page.keyboard.up('ArrowRight');
   await game.press('Enter');
   await expect(panel).toBeHidden();
   await game.note(text('edit.own.saved'));
