@@ -44,6 +44,11 @@ test('no light on the ground from a wall on a roof, a low or short one, a shed o
   assert.equal(spillOf({ ...wall(), index: [0, 0, 0, 0, 0, 0] }).length, 0);
 });
 
+test('no light on the ground from a church, whose walls have a negative length', () => {
+  const w = wall();
+  assert.equal(spillOf({ ...w, facade: w.facade.map((v, i) => (i % 4 === 3 ? -v : v)) }).length, 0);
+});
+
 test('light only beside walls that have room for a window, as the shader lays them out', () => {
   const m = (name: (typeof FACADE_MATERIALS)[number]): number => FACADE_MATERIALS.indexOf(name);
   // a hall has its band of windows only where the eaves are higher than 4.5 m
