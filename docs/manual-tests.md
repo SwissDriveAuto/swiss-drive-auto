@@ -273,6 +273,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J63 | Set the night. Fly at about 200 m towards the runway of a large airport, then stand on it. | The runway and the taxiways are lines of small lights: white, green, red and blue. They do not flicker, and none is too bright. |
 | J64 | Look at the same place by day. | The lamps are small and do not disturb. The windsock looks real. |
 | J65 | Drive against the fence of an airport, then along a road that goes through it. | The fence stops the car, and you see it in time. The road is open. |
+| J66 | With a map built with `--osm`: stand on the apron of a large airport, then drive along its terminals. | The terminals and piers have long rows of glass and bands of metal, not the windows of houses. Nothing flickers when you drive. |
+| J67 | Look at the hangars from the apron and from behind. | You see at once that they are hangars: metal walls, and large doors on the side of the apron. |
+| J68 | Look at the control tower from the ground and from the air, then by night. | Its cabin at the top is of glass, on a plain tower. By night only a weak light is in it, and the terminals are lit. |
+| J69 | Look at the aircraft beside a terminal, from the ground and from about 100 m above. | A boarding bridge goes from the front left door of some of them to the building. None goes through an aircraft or ends in the air. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

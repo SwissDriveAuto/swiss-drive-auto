@@ -118,3 +118,19 @@ test('lights with their colour and beam, windsocks, and the fence along the outl
   assert.deepEqual(found.filter((o) => o.kind === 'windsock').map((o) => o.osm), ['n16']);
   assert.deepEqual(found.filter((o) => o.kind === 'fence').map((o) => [o.osm, o.height]), [['w2', 4], ['w6', 2.5]]);
 });
+
+test('terminals, hangars, control towers and gates; the upper gates are the ones with a bridge', () => {
+  const ring = (n: number, x: number) => ({ [n]: [x, 0] as const, [n + 1]: [x + 50, 0] as const, [n + 2]: [x + 50, 40] as const, [n + 3]: [x, 40] as const });
+  const refs = (n: number) => [n, n + 1, n + 2, n + 3, n];
+  const map = osm({ ...ring(1, 0), ...ring(11, 100), ...ring(21, 200), ...ring(31, 300), ...ring(41, 400), 51: [10, 40, { aeroway: 'gate', level: '1' }], 52: [20, 40, { aeroway: 'gate', level: '0;1' }], 53: [30, 40, { aeroway: 'gate' }], 54: [40, 40, { aeroway: 'gate', level: '0' }] }, [
+    [1, refs(1), { building: 'yes', aeroway: 'terminal' }],
+    [2, refs(11), { building: 'hangar' }],
+    [3, refs(21), { building: 'yes', aeroway: 'control_tower' }],
+    // a roof without walls, and one that is not there any more
+    [4, refs(31), { building: 'roof', aeroway: 'terminal' }],
+    [5, refs(41), { building: 'hangar', disused: 'yes' }],
+  ]);
+  const found = find(map);
+  assert.deepEqual(found.map((o) => [o.kind, o.osm, o.detail]), [['terminal', 'w1', undefined], ['hangar', 'w2', undefined], ['tower', 'w3', undefined], ['gate', 'n51', 'upper'], ['gate', 'n52', 'upper'], ['gate', 'n53', undefined], ['gate', 'n54', undefined]]);
+  assert.deepEqual([found[0]!.line.length, found[3]!.line], [5, [[10, 40], [10, 40]]]);
+});

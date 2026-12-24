@@ -13,6 +13,7 @@
  *   points to those already there.
  */
 import type { Material } from 'three';
+import { isAirportCode } from '../../tools/map/airport-style.ts';
 import { FACADE_MATERIALS, FACADE_UNIT, roomForWindows, type FacadeMaterial } from '../../tools/map/facade-style.ts';
 
 /** The share of the windows lit in the evening, per wall material, in a house as busy as most. */
@@ -124,6 +125,8 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     // no triangle (hidden), or a wall without a facade
     if (a === b || facade[a * 4 + 3]! <= 0) continue;
     const code = Math.round(shape[a * 4 + 3]!);
+    // (the walls of airports throw none: the lowest point of these buildings tells nothing about their ground)
+    if (isAirportCode(code)) continue;
     const strength = homeLight(code & 7, code >> 7);
     if (!strength) continue;
     let left = a;

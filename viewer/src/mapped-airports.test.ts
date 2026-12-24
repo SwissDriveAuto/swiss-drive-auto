@@ -180,6 +180,20 @@ describe('what is drawn of an airport', () => {
     none.dispose();
   });
 
+  it('draws a boarding bridge from the door to the gate, and bridges of one length as one shape', () => {
+    const bridge = (more: Partial<MapObject> = {}): MapObject => ({ kind: 'boarding-bridge', osm: 'w3', x: 100, z: 50, heading: Math.PI / 2, length: 20.3, size: 'medium', ...more });
+    const place = placeOfAirport(bridge())!;
+    // to the east: the cab is at the door in the west
+    assert.deepEqual(toWorld(place.plot, 0, 10.15).map((v) => Math.round(v * 100) / 100), [100, 50]);
+    const [part] = place.parts().standing!;
+    part!.geometry.computeBoundingBox();
+    const { min, max } = part!.geometry.boundingBox!;
+    assert.ok(min.y < 0 && max.y > 6 && max.y < 8 && Math.abs(max.z - 10.25) < 0.1, JSON.stringify([min, max]));
+    assert.equal(placeOfAirport(bridge({ length: 19.8 }))!.parts().standing![0]!.geometry, part!.geometry);
+    assert.notEqual(placeOfAirport(bridge({ size: 'large' }))!.parts().standing![0]!.geometry, part!.geometry);
+    for (const o of [bridge({ length: undefined }), bridge({ size: 'small' })]) assert.equal(placeOfAirport(o), undefined);
+  });
+
   it('ignores what it does not know', () => {
     assert.equal(placeOfAirport({ kind: 'paving', x: 0, z: 0, paths: [[0, 0, 1, 0, 1, 1]] }), undefined);
     assert.equal(placeOfAirport({ kind: 'aircraft', x: 0, z: 0, size: 'small' }), undefined);
