@@ -409,7 +409,7 @@ await startGame({
 
 ## Landmarks
 
-A landmark is a model that takes the place of one or more plain buildings of a map in Swiss coordinates ([how to make one](../docs/make-an-object.md#a-landmark-in-the-place-of-plain-buildings)). Pass the places that they come from:
+A landmark is a model that takes the place of one or more plain buildings of a map in Swiss coordinates ([how to make one](../docs/make-an-object.md#a-landmark-in-the-place-of-plain-buildings)), or stands [on free ground](../docs/make-an-object.md#a-landmark-on-free-ground). Pass the places that they come from:
 
 ```ts
 import { landmarkFolder, startGame } from 'your-map-your-rules/engine';
@@ -420,11 +420,12 @@ await startGame({
 });
 ```
 
-- `landmarkFolder(url)` reads a folder of any web server: `index.json`, a list of `{ "id", "at": [east, north] }`, and `<id>/object.json` and `<id>/model.glb` for each. The engine's own landmarks are in `viewer/public/models/landmarks/`: copy the folder to your page, and show their credits (settings, "Credits"). For a choice of your own, serve a folder with a shorter `index.json`, or give your own `LandmarkSource` (`list(signal)` and `fetch(id, file, signal)`, as for vehicles). The first source that has an `id` wins.
+- `landmarkFolder(url)` reads a folder of any web server: `index.json`, a list of `{ "id", "at": [east, north] }` (with `heading`, `height` and `collision` for a solid one on free ground), and `<id>/object.json` and `<id>/model.glb` for each. The engine's own landmarks are in `viewer/public/models/landmarks/`: copy the folder to your page, and show their credits (settings, "Credits"). For a choice of your own, serve a folder with a shorter `index.json`, or give your own `LandmarkSource` (`list(signal)` and `fetch(id, file, signal)`, as for vehicles). The first source that has an `id` wins.
 - **Loading.** The list is read once at the start. The two files of a landmark are read when the player is less than 600 m farther away than the detailed buildings are shown (that is 1.3 km at the lowest quality and 3.1 km at the highest), and let go 1.5 km farther out.
 - **The swap.** The plain buildings are drawn until the model is there and all of them are found and drawn; from the next frame on the model is drawn instead. Never both, never none. Far away, where every building is a simple box, the landmark is one too.
-- **What stays.** Collisions, the map, routes, addresses and the race build are those of the plain buildings, so a race is the same for everybody, with and without landmarks. When the player removed one of the buildings, or the player's house stands in its place, the landmark is not shown; it comes back when the building does.
-- **The files are not trusted**, as those of the vehicles: at most 500 landmarks in a list, the limits of the standard (64 kB and 5 MB), and the check of the object kit before a model is loaded. A landmark whose files are missing or not good is named once in the console and not asked for again; the plain buildings stay. A landmark without `replaces` is not shown by this version.
+- **On free ground.** A landmark without `replaces` stands on the ground, or at its `height`. It is solid by the shapes in the list, never by its model: `collision`, `heading` and `height` of `index.json` must be those of `object.json`, else the model is not shown. A vehicle waits for the list as it does for the roads, so no race starts before everybody has the same obstacles. A list that does not come is tried three times (5 s each); then the game goes on without these landmarks. While a model loads, and when it cannot be loaded, the shapes are drawn in grey. The race build does not know them: players of one race need the same list, so **a host that leaves these landmarks out, or has another list, has other obstacles at these places.**
+- **What stays** for a landmark that replaces buildings. Collisions, the map, routes, addresses and the race build are those of the plain buildings, so a race is the same for everybody, with and without landmarks. When the player removed one of the buildings, or the player's house stands in its place, the landmark is not shown; it comes back when the building does.
+- **The files are not trusted**, as those of the vehicles: at most 500 landmarks in a list, the limits of the standard (64 kB and 5 MB), and the check of the object kit before a model is loaded. A landmark whose files are missing or not good is named once in the console and not asked for again; the plain buildings, or the simple shapes, stay.
 - On a map with a projection of its own (outside Switzerland) nothing is loaded.
 
 ## Placed objects

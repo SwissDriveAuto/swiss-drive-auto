@@ -1,0 +1,42 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "zytglogge",
+  "kind": "landmark",
+  "name": "Zytglogge",
+  "size": {
+    "width": 15.46,
+    "length": 14.7,
+    "height": 50.8
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1166-42, 2021 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the dials, the corner stones, the frieze and the colours"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2600698, 1199652],
+    "heading": 180,
+    "height": 540.5,
+    "replaces": [
+      {
+        "id": "ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8",
+        "at": [2600698.1, 1199652.25],
+        "size": [15.22, 14.21]
+      }
+    ]
+  },
+  "collision": "replaced"
+}
