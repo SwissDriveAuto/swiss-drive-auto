@@ -1,8 +1,7 @@
-/** Workshop objects, from a small release that this file makes and serves on this computer. All objects are invented. */
+/** Workshop objects, from a small release (test-release.ts) that is served on this computer. */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type RequestListener, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileKey } from '../blocks/publish-format.ts';
@@ -12,41 +11,13 @@ import { ALL, checkChoice, chooser, LIST_LIMITS, parseList } from './list.ts';
 import { run } from './main.ts';
 import { creditsText } from './release-format.ts';
 import { sha256, webSource, type Source } from './source.ts';
+import { FIELDS, GLB, LICENCE, model, modelKey, PLACE, Site, type Json, type Made } from './test-release.ts';
 import { updateObjects, type Progress, type UpdateOptions } from './update.ts';
 
-type Json = Record<string, any>;
-const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
-const { format: _f, version: _v, ...FIELDS } = JSON.parse(readFileSync(path.join(EXAMPLE, 'object.json'), 'utf8')) as Json;
-const GLB = new Uint8Array(readFileSync(path.join(EXAMPLE, 'model.glb')));
 const enc = new TextEncoder();
-const PLACE = { map: 'lv95', at: [2600000, 1200000], heading: 90 };
-const LICENCE = enc.encode('MIT License. Copyright Person Two');
+const sites: Site[] = [];
+after(() => sites.forEach((site) => site.close()));
 
-/** The model with another name in it: the same shape, other bytes. */
-function model(name: string): Uint8Array {
-  const old = new DataView(GLB.buffer, GLB.byteOffset, GLB.byteLength);
-  const n = old.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(GLB.subarray(20, 20 + n))) as Json;
-  json.asset.generator = name;
-  let text = JSON.stringify(json);
-  while (enc.encode(text).length % 4) text += ' ';
-  const head = enc.encode(text);
-  const out = new Uint8Array(GLB.length - n + head.length);
-  out.set(GLB.subarray(0, 20));
-  out.set(head, 20);
-  out.set(GLB.subarray(20 + n), 20 + head.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(8, out.length, true);
-  view.setUint32(12, head.length, true);
-  return out;
-}
-
-interface Made {
-  fields?: Json;
-  glb?: Uint8Array;
-  licence?: Uint8Array;
-  place?: Json;
-}
 const OBJECTS: Record<string, Made> = {
   'a-fountain': {},
   'b-tower': { fields: { kind: 'landmark', real: true, collision: 'none' }, place: PLACE },
@@ -56,66 +27,13 @@ const OBJECTS: Record<string, Made> = {
   },
 };
 
-/** What the server has, by path. A function answers by itself. */
-class Site {
-  files = new Map<string, Uint8Array | RequestListener>();
-  asked: string[] = [];
-  releases: Json[] = [];
-
-  file(bytes: Uint8Array, name: string): { sha256: string; size: number } {
-    this.files.set(fileKey(sha256(bytes), name), bytes);
-    return { sha256: sha256(bytes), size: bytes.length };
-  }
-  /** Adds a release; `change` makes its index a wrong one, with the right hash. */
-  release(objects: Record<string, Made>, change: (index: Json) => void = () => {}): string {
-    const places = Object.entries(objects).flatMap(([id, { place }]) => (place ? [{ id, country: 'ch', place }] : []));
-    const index: Json = {
-      format: 'ymyr-object-release',
-      version: 1,
-      credits: this.file(enc.encode('Credits'), 'credits.txt'),
-      ...(places.length ? { places: this.file(enc.encode(JSON.stringify({ format: 'ymyr-object-places', version: 1, places })), 'places.json') } : {}),
-      objects: Object.entries(objects).map(([id, { fields, glb, licence }]) => ({ ...FIELDS, id, ...fields, files: { 'model.glb': this.file(glb ?? model(id), 'model.glb'), ...(licence ? { 'LICENSE.txt': this.file(licence, 'LICENSE.txt') } : {}) } })),
-    };
-    change(index);
-    const bytes = enc.encode(JSON.stringify(index));
-    const id = sha256(bytes);
-    this.files.set(`releases/${id}.json`, bytes);
-    this.releases.push({ id, changes: { new: [], changed: [], removed: [] } });
-    this.files.set('releases.json', enc.encode(JSON.stringify({ format: 'ymyr-object-releases', version: 1, releases: this.releases })));
-    return id;
-  }
-  get models(): number {
-    return this.asked.filter((key) => key.endsWith('.glb')).length;
-  }
-}
-const modelKey = (id: string): string => fileKey(sha256(model(id)), 'model.glb');
-
-const servers: ReturnType<typeof createServer>[] = [];
-after(() => {
-  for (const server of servers) {
-    server.closeAllConnections();
-    server.close();
-  }
-});
-async function serve(site: Site): Promise<string> {
-  const server = createServer((req, res) => {
-    const key = req.url!.replace(/^\/objects\//, '');
-    site.asked.push(key);
-    const found = site.files.get(key);
-    if (typeof found === 'function') found(req, res);
-    else res.writeHead(found ? 200 : 404).end(found);
-  });
-  servers.push(server);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/objects`;
-}
-
 const QUICK = { retry: { retries: 1, baseDelayMs: 1 }, idleMs: 300 };
 /** A site with these objects, a source for it and a new folder. */
 async function setup(objects: Record<string, Made> = OBJECTS, change?: (index: Json) => void) {
   const site = new Site();
   const first = site.release(objects, change);
-  const address = await serve(site);
+  sites.push(site);
+  const address = await site.serve();
   const source: Source = webSource(address, QUICK);
   const dir = path.join(testFolder('ymyr-workshop-'), 'objects');
   const update = (options: Partial<UpdateOptions> = {}) => updateObjects({ dir, source, ...options });

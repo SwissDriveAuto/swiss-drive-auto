@@ -13,7 +13,8 @@
  *   served as one world (stitch.ts), in the frame of block `MAP_START`
  *   (default: the first).
  *
- * `/packages.json` says which of the two are served, and the name of the file with the furniture (`interior`). User-made data (races,
+ * `/packages.json` says which of the two are served, the name of the file with the furniture (`interior`), and whether there
+ * is a workshop for more objects (`WORKSHOP_URL`, workshop-server.ts). User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
  * `USER_DIR` (default `data/user`), see user-storage.ts; the vehicles in its
  * `vehicles/` are served at `/vehicles/` (vehicles-server.ts). The block picker's
@@ -29,6 +30,8 @@ import { blocksApi } from './blocks-server.ts';
 import { isBlocksFolder, readBlocks, StitchedWorld } from './stitch.ts';
 import { vehiclesMiddleware } from './vehicles-server.ts';
 import { FileStore, userDir, userStorage } from './user-storage.ts';
+import { webSource } from '../tools/workshop/source.ts';
+import { workshopAddress, WorkshopServer } from './workshop-server.ts';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 export const SAMPLE_HOUSE = path.join(REPO_ROOT, 'examples', 'sample-house');
@@ -185,16 +188,38 @@ export function stitchedMiddleware(prefix: string, dir: string, start: string | 
   };
 }
 
-function install(dirs: { house?: string; map?: string; user?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
+/** The server of the workshop objects; undefined without an address or a user folder. */
+function openWorkshop({ user, workshop }: Served, log: (m: string) => void): WorkshopServer | undefined {
+  if (!user || !workshop) return undefined;
+  try {
+    const landmarks = JSON.parse(readFileSync(path.join(import.meta.dirname, 'public', 'models', 'landmarks', 'index.json'), 'utf8')) as { id: string }[];
+    return new WorkshopServer({ userDir: user, source: webSource(workshop), landmarks: new Set(landmarks.map((l) => l.id)), log });
+  } catch (err) {
+    log(`no workshop objects, WORKSHOP_URL cannot be used: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** What the server serves: folders, and the address of the workshop. */
+interface Served {
+  house?: string;
+  map?: string;
+  user?: string;
+  workshop?: string;
+}
+
+/** Returns what to do when the server closes. */
+function install(dirs: Served, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): () => void {
   if (dirs.house) ensureBuilt(dirs.house, log);
   const blocks = !!dirs.map && isBlocksFolder(dirs.map);
   if (dirs.map && !blocks && !existsSync(path.join(dirs.map, 'manifest.json'))) throw new Error(`no manifest.json and no built blocks in map folder ${dirs.map}; run npm run map:world or npm run blocks -- build`);
+  const workshop = openWorkshop(dirs, log);
   // which packages there are, so the page asks only for those
   use((req, res, next) => {
     if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
     res.setHeader('Content-Type', TYPES['.json']!);
     res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify({ house: !!dirs.house, map: !!dirs.map, interior: INTERIOR_FILES.find((f) => dirs.house && existsSync(path.join(dirs.house, f))) ?? false }));
+    res.end(JSON.stringify({ house: !!dirs.house, map: !!dirs.map, interior: INTERIOR_FILES.find((f) => dirs.house && existsSync(path.join(dirs.house, f))) ?? false, workshop: !!workshop }));
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
   if (blocks) {
@@ -206,9 +231,11 @@ function install(dirs: { house?: string; map?: string; user?: string }, use: (h:
     use(userStorage(new FileStore(dirs.user)));
     use(vehiclesMiddleware(dirs.user));
   }
+  if (workshop) use(workshop.middleware);
   // the block picker (blocks.html): downloads, builds and the saved selection
   const dataDir = dataFolder();
   use(blocksApi({ dataDir, mapDir: path.join(dataDir, 'ch'), repo: REPO_ROOT }));
+  return () => workshop?.stop();
 }
 
 /** The data folder: DATA_DIR (relative to the repository root or absolute), else data/ in the repository. */
@@ -217,19 +244,19 @@ export function dataFolder(env: NodeJS.ProcessEnv = process.env): string {
   return dir ? path.resolve(REPO_ROOT, dir) : path.join(REPO_ROOT, 'data');
 }
 
-export function viewerPackages(dirs: { house?: string; map?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {
+export function viewerPackages(dirs: Served = { ...servedDirs(), user: userDir(REPO_ROOT), workshop: workshopAddress(REPO_ROOT) }): Plugin {
   return {
     name: 'your-map-your-rules-packages',
     configureServer(server) {
       const log = (m: string) => server.config.logger.info(m);
-      install(dirs, (h) => server.middlewares.use(h), log);
+      server.httpServer?.once('close', install(dirs, (h) => server.middlewares.use(h), log));
       server.httpServer?.once('listening', () => {
         const lines = [dirs.map ? `Map package: ${dirs.map}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
         log(`\n  ${lines.join('\n  ')}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
       });
     },
     configurePreviewServer(server) {
-      install(dirs, (h) => server.middlewares.use(h), (m) => server.config.logger.info(m));
+      server.httpServer.once('close', install(dirs, (h) => server.middlewares.use(h), (m) => server.config.logger.info(m)));
     },
   };
 }
