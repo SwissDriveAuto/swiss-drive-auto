@@ -49,7 +49,8 @@ import { parkingLine, type ParkingCounts } from './parking.ts';
 import { buildingParts, BUILDINGS_REACH } from './airport-buildings.ts';
 import { airportsLine, type AirportCounts } from './airports.ts';
 import { parksLine, type ParkCounts } from './park-objects.ts';
-import { LAWN_MAX_PIXEL } from './ground-format.ts';
+import { LAWN_MAX_PIXEL, VINES_MAX_PIXEL } from './ground-format.ts';
+import { readVineyards } from './vineyards.ts';
 import { pitchesLine, type PitchCounts } from './pitches.ts';
 import { tracksLine, type TrackCounts } from './tracks.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
@@ -75,6 +76,8 @@ const AREAS_VERSION = 1;
 const TARMAC_VERSION = 1;
 /** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. */
 const LAWN_VERSION = 1;
+/** Version of the vineyards in the ground layer: only in the keys of the tiles that have some. Of their data the walls of the survey are in this part; the file of swissTLM3D and the table `cover` of the survey are in every key. */
+const VINES_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
 const AIRPORT_BUILDINGS_VERSION = 1;
 /** What the objects of parks and playgrounds are made of (tools/osm-additions/cut.ts). */
@@ -667,6 +670,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // (a root tile reaches over the edge of the package)
   const tarmac = layers.has('ground') && tlm ? Object.values(pavedGround(featuresInRect(await extractFirstEntry(tlm.file, log), TLM_PAVED, ['objektart'], pad(plan.extent, 16_000), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })))).flat().map((p) => boundingRect([p])) : [];
   const parks = layers.has('ground') ? [...new Map(additions.flatMap((a) => readParks(a.file, plan.extent)).map((p) => [p.source, p])).values()].map((p) => ({ ...p, box: boundingRect(p.polygons), id: createHash('sha256').update(JSON.stringify(p.polygons)).digest('hex') })) : [];
+  const vineyards = layers.has('ground') && roadsGpkg ? readVineyards(roadsGpkg, opts.survey?.file, plan.extent) : [];
   if (layers.has('ground') && tlm)
     for (const t of plan.terrain.values()) {
       if (opts.levels && !opts.levels.includes(t.t.level)) continue;
@@ -679,14 +683,15 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       // squares and parking of OpenStreetMap, as the pavements not on the widest tiles
       const areas = t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE ? additions.filter((a) => rectsOverlap(a.rect, t.rect)) : [];
       const lawns = (t.rect.maxE - t.rect.minE) / shape.ground <= LAWN_MAX_PIXEL ? parks.filter((p) => rectsOverlap(p.box, t.rect) && polygonIntersectsRect(p.polygons, t.rect)) : [];
+      const vines = (t.rect.maxE - t.rect.minE) / shape.ground <= VINES_MAX_PIXEL && vineyards.some((v) => rectsOverlap(v.box, t.rect) && polygonIntersectsRect([v.polygon], t.rect));
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}${vines ? `:vines=${VINES_VERSION}${opts.survey ? `,${opts.survey.cut.tables.wall_line},${opts.survey.cut.tables.wall_area}` : ''}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}), ...(lawns.length ? { parks: lawns.flatMap((p) => p.polygons) } : {}) }),
+        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}), ...(lawns.length ? { parks: lawns.flatMap((p) => p.polygons) } : {}), ...(vines ? { vines } : {}) }),
         ...(areas.length ? { notes: { dates: [...new Set(areas.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }

@@ -86,7 +86,8 @@ import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, te
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
-import { GroundLook, gridNormals, groundTextures, setPostHeights } from './ground-material.ts';
+import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
+import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource } from './grass.ts';
@@ -365,6 +366,8 @@ interface Item {
   retryAt?: number;
   object?: Object3D;
   textures: Texture[];
+  /** Ground: the same textures by what they show. */
+  look?: GroundTextures;
   bytes: number;
   lastUsed: number;
   priority: number;
@@ -711,6 +714,9 @@ export class WorldStreamer implements Scenery {
   /** Format version 2: terrain heights and a separate imagery layer. */
   private readonly separateImagery: boolean;
   private groundLook: GroundLook | undefined;
+  /** The vines of the vineyards near the camera, in the game look. */
+  vines: Vines | undefined;
+  private readonly vineSource: VineSource;
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
   private season: TreeSeason = 'summer';
@@ -730,6 +736,8 @@ export class WorldStreamer implements Scenery {
   private readonly clearedOfTrees = new Set<Ring>();
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
+  /** Counts the changes of where nothing may grow besides what the land cover says: the ballast of the tracks, the tunnels and the ground of the house. */
+  private closedVersion = 0;
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
   /** Counts the player's changes of crossings. */
@@ -835,6 +843,14 @@ export class WorldStreamer implements Scenery {
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
+    this.vineSource = {
+      tiles: (box) => this.vineTiles(box),
+      drawn: (box) => this.drawnGround(box),
+      blocked: (x, z) => this.closedAt(x, z) || !!this.rails?.onBallast(x, z, BALLAST_HALF) || !!this.grassMask?.bare(x, z),
+      version: () => `${this.loadVersion},${this.drawnVersion},${this.vineSource.blockedVersion()}`,
+      blockedVersion: () => this.closedVersion + (this.grassMask?.version ?? 0),
+      origin: m.origin,
+    };
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
     opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
     opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
@@ -925,6 +941,7 @@ export class WorldStreamer implements Scenery {
         const file = this.tunnelFiles.get(f);
         if (file) this.clearGrowth(tunnels.growthAt(file));
       }
+      this.closedVersion++;
     });
   }
 
@@ -968,8 +985,9 @@ export class WorldStreamer implements Scenery {
       }
       this.tracks.grow(this.rails);
       this.trains.setNet(this.rails);
-      // the grass keeps off the ballast
+      // the grass and the vines keep off the ballast
       this.loadVersion++;
+      this.closedVersion++;
     });
   }
 
@@ -1219,8 +1237,9 @@ export class WorldStreamer implements Scenery {
       this.trees.replant(box);
       this.cards.replant(box);
     }
-    // the grass, the lamps and the parked cars look at the ground again
+    // the grass, the vines, the lamps and the parked cars look at the ground again
     this.loadVersion++;
+    this.closedVersion++;
     for (const it of this.items.values()) if (it.kind === 'far' && it.object) this.hideFarBoxes(it);
   }
 
@@ -1310,8 +1329,14 @@ export class WorldStreamer implements Scenery {
     this.tree.setLook(this.look);
     if (this.look === 'game') {
       this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
+      if (!this.vines) {
+        this.vines = new Vines(this.groundLook.bare, (mat) => this.opts.graphics.fadeAtEdge(mat));
+        this.groundLook.vineReach = this.vines.reach;
+        this.root.add(this.vines.group);
+      }
       this.showSeason();
     } else {
+      this.vines?.clear();
       this.trees.clear();
       this.cards.clear();
     }
@@ -1736,6 +1761,25 @@ export class WorldStreamer implements Scenery {
     return clear === undefined ? undefined : { paved: groundShare(g, 'asphalt', px, py), clear };
   }
 
+  /** The finest land cover over a square, for the vines; undefined while a part of it is not loaded. */
+  private vineTiles(box: { minX: number; maxX: number; minZ: number; maxZ: number }): VineTile[] | undefined {
+    const out: VineTile[] = [];
+    let whole = true;
+    const visit = (list: readonly TileNode[]): void => {
+      for (const n of list) {
+        if (n.box.maxX <= box.minX || n.box.minX >= box.maxX || n.box.maxZ <= box.minZ || n.box.minZ >= box.maxZ) continue;
+        if (n.children.length) visit(n.children);
+        else {
+          const it = this.items.get(groundKey(n.id));
+          if (it?.state === 'ready' && it.ground) out.push({ ground: it.ground, box: n.box });
+          else if (it?.state !== 'missing') whole = false;
+        }
+      }
+    };
+    visit(this.tree.roots);
+    return whole ? out : undefined;
+  }
+
   /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
   private grassGround(x: number, z: number): GrassGround | undefined {
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
@@ -2031,6 +2075,7 @@ export class WorldStreamer implements Scenery {
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
     if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource);
+    if (this.look === 'game') this.vines?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
@@ -2098,8 +2143,9 @@ export class WorldStreamer implements Scenery {
         }
         if (it.kind === 'ground') {
           it.ground = decodeGround(await gunzip(buf));
-          it.textures = groundTextures(it.ground, this.opts.renderer.capabilities.getMaxAnisotropy());
-          it.bytes = (it.ground.lawn ? 2.25 : 2) * textureBytes(it.ground.size) + it.ground.trees.byteLength;
+          it.look = groundTextures(it.ground, { e0: this.origin.e0 + it.box.minX, n0: this.origin.n0 - it.box.minZ }, this.opts.renderer.capabilities.getMaxAnisotropy());
+          it.textures = Object.values(it.look);
+          it.bytes = (2 + (it.ground.lawn ? 0.25 : 0) + (it.ground.vines ? 0.625 : 0)) * textureBytes(it.ground.size) + it.ground.trees.byteLength;
           it.state = 'parsed';
           return;
         }
@@ -2310,7 +2356,9 @@ export class WorldStreamer implements Scenery {
         this.network.addTile(it.id, it.lines);
         this.tunnels?.addTile(it.id, it.lines);
         // trees planted before the tile came
-        this.clearGrowth(this.tunnels?.growth(it.id) ?? []);
+        const tubes = this.tunnels?.growth(it.id) ?? [];
+        this.clearGrowth(tubes);
+        if (tubes.length) this.closedVersion++;
         const rings = this.islands.addTile(it.id, it.lines.lines);
         for (const t of rings.length ? this.items.values() : []) if (t.kind === 'terrain' && t.state === 'ready') this.addIslands(t, rings);
         if (rings.length && !this.islandsStand) {
@@ -2384,8 +2432,7 @@ export class WorldStreamer implements Scenery {
   private setGame(it: Item, ground: Item | undefined): void {
     if (!it.object) return;
     if (ground && !it.game) {
-      const [a, b, lawn] = ground.textures as [Texture, Texture, Texture?];
-      const mat = this.groundLook!.material(a, b, ground.ground!.size, lawn);
+      const mat = this.groundLook!.material(ground.look!, ground.ground!.size, it.box.maxX - it.box.minX);
       this.opts.terrainCut?.patch(mat);
       this.tunnels?.patch(mat);
       it.game = mat;
@@ -2644,6 +2691,7 @@ export class WorldStreamer implements Scenery {
     this.speedTableLayer.dispose();
     this.lights.dispose();
     this.grass.dispose();
+    this.vines?.dispose();
     this.tunnels?.dispose();
     this.tracks?.dispose();
     this.trains.dispose();
