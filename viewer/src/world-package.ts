@@ -103,6 +103,7 @@ import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
 import { createBarrierMaterial, type BarrierMaterial } from './barrier-material.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
+import type { ExtraObjects } from './extra-objects.ts';
 import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
 import { highest } from './teleport.ts';
 import { matchReplaced, type BuildingBox } from './landmarks.ts';
@@ -582,6 +583,8 @@ export interface WorldOptions {
   terrainCut?: Pick<TerrainCut, 'set' | 'patch'>;
   /** Models in the place of plain buildings (landmark-layer.ts), for a map in Swiss coordinates; undefined: none. */
   landmarks?: readonly LandmarkSource[];
+  /** Models of the host that are not in the map (extra-objects.ts), also only for a map in Swiss coordinates. */
+  extraObjects?: ExtraObjects;
 }
 
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
@@ -759,7 +762,7 @@ export class WorldStreamer implements Scenery {
   private buildingRemovals: HiddenBuilding[] = [];
   /** The camera of the last frame. */
   private camera: Camera | undefined;
-  /** The landmarks near the player; undefined: the host has none, or the map is not in Swiss coordinates. */
+  /** The landmarks and the extra objects near the player; undefined: the host has none, or the map is not in Swiss coordinates. */
   readonly landmarks: LandmarkLayer | undefined;
   /** Called when a removed building without an id was found by its position (the record can take the id). */
   onBuildingResolved: ((key: string, ref: string) => void) | undefined;
@@ -835,9 +838,10 @@ export class WorldStreamer implements Scenery {
     opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
-    if (opts.landmarks?.length && !projectionOf(m)) {
+    if ((opts.landmarks?.length || opts.extraObjects) && !projectionOf(m)) {
       this.landmarks = new LandmarkLayer({
-        sources: opts.landmarks,
+        sources: opts.landmarks ?? [],
+        ...(opts.extraObjects ? { extras: opts.extraObjects } : {}),
         origin: m.origin,
         world: opts.world,
         ground: (x, z) => this.terrainHeightAt(x, z),
@@ -1566,14 +1570,15 @@ export class WorldStreamer implements Scenery {
       if (!l.replaces.length) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
-      let gone = false;
+      let gone = l.rank === 0 && !this.landmarks.previews;
       for (const it of this.items.values()) {
         if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras || !l.replaces.some((r) => nearBox(it.box, r.x, r.z, r.w + r.d))) continue;
         const list = this.landmarkIn(it, l);
         list.forEach((j, k) => {
           if (j < 0) return;
           if (it.object?.visible) found.add(k);
-          if (it.gone?.has(j)) gone = true;
+          // (removed, or another one has taken its place: `ready` has the first in front)
+          if (it.gone?.has(j) || out.get(it)?.includes(j)) gone = true;
         });
         there.push([it, list.filter((j) => j >= 0)]);
       }
@@ -2686,7 +2691,7 @@ export class WorldStreamer implements Scenery {
    */
   readyAt(x: number, z: number, roads = false): boolean {
     // a joined block counts as part of the world only once its root has ground (`outside`)
-    if (this.loadingAt(x, z)) return false;
+    if (this.loadingAt(x, z) || this.landmarks?.knownAt(x, z) === false) return false;
     const done = (key: string) => ['ready', 'missing', 'failed'].includes(this.items.get(key)?.state ?? '');
     const t = this.readyTileAt(x, z);
     const level = t ? (this.tree.byId.get(t.id)?.level ?? 0) : -1;
@@ -2706,14 +2711,14 @@ export class WorldStreamer implements Scenery {
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
    * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
-   * is not waited for. The list of the landmarks is waited for too, as long as it is tried. Outside the package's tiles there is nothing to wait for.
+   * is not waited for. The lists of the landmarks and the extra objects are waited for too, as long as they are tried. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
     const need = this.tree.loadableAt(x, z, this.fittedLevel);
     const data: DriveData = { ok: true, failed: false, networkErrors: 0, reason: undefined, lost: [] };
     if (!need) return data;
-    // what is solid of the landmarks is in their list
-    if (this.landmarks && !this.landmarks.known) data.ok = false;
+    // what is solid of the landmarks and the extra objects is in their lists
+    if (this.landmarks && !this.landmarks.knownAt(x, z)) data.ok = false;
     const now = performance.now();
     /** done: loaded or lost for good (nothing to wait for); failed: to be tried again. */
     const status = (key: string): 'done' | 'failed' | 'wait' => {

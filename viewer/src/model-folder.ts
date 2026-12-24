@@ -78,4 +78,22 @@ export async function fetchModel(source: ModelSource<unknown>, id: string, bytes
   return Promise.all([file(OBJECT_JSON, PACKAGE_LIMITS.json), file(MODEL_GLB, bytes)]);
 }
 
+/** Something that does not come is asked for this many times: each gets so long, and so long is waited before the next, ms. */
+const TRIES = 3;
+export const LIST_TIMES = { limit: 5000, pause: 1000 };
+
+/** Asks a few times when no answer comes: a vehicle waits for it, though not for ever. */
+export async function patiently<T>(ask: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
+  for (let n = 1; ; n++) {
+    const limit = AbortSignal.timeout(LIST_TIMES.limit);
+    const late = new Promise<never>((_, no) => limit.addEventListener('abort', () => no(new Error('the list did not come in time'))));
+    try {
+      return await Promise.race([ask(AbortSignal.any([signal, limit])), late]);
+    } catch (err) {
+      if (signal.aborted || n === TRIES) throw err;
+      await new Promise((r) => setTimeout(r, LIST_TIMES.pause));
+    }
+  }
+}
+
 export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
