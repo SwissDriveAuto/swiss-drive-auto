@@ -7,6 +7,7 @@ import { pointInPolygon } from '../../house/geometry.ts';
 import { boxOf, inFrame, plus, type Box } from '../../lib/box.ts';
 import { boundingRect, rectsOverlap, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, footOf, type P } from '../../lib/polyline.ts';
+import { lengthOf } from '../../osm-additions/fences.ts';
 import type { MappedTrack } from '../../osm-additions/format.ts';
 import { RECTANGLE } from '../../osm-additions/pitches.ts';
 import type { NetLine } from '../road-network.ts';
@@ -94,7 +95,7 @@ export function ovalOf(ring: readonly P[]): Oval | undefined {
   return best && best.o.r > 5 && best.o.straight > 0 && near >= ROUND.share * points.length ? best.o : undefined;
 }
 
-const around = ({ straight, r }: Oval): number => 2 * straight + 2 * Math.PI * r;
+const roundOf = ({ straight, r }: Oval): number => 2 * straight + 2 * Math.PI * r;
 /** The inner edge of an oval, `width` m from the outer one, on the map. */
 function edgeOf(o: Oval, r: number): [number, number][] {
   const [c, s] = [Math.cos(o.angle), Math.sin(o.angle)];
@@ -140,20 +141,21 @@ function shapeOf({ osm, shape, surface: tag, lanes, width, polygon }: MappedTrac
     return { ...base, guessed: [...guess, ...base.guessed], outline: false, lanes: { count: painted ? fits : 0, box } };
   }
   const oval = ovalOf(outer!);
-  if (!oval) return holes.length ? base : undefined;
+  // (a curved strip is only its ground)
+  if (!oval) return holes.length || (shape !== 'line' && (2 * Math.abs(signedArea(outer!))) / lengthOf(outer!) < WIDEST) ? base : undefined;
   const standard = (length: number): boolean => length > INNER - 5 && length < INNER + LONGER;
   if (shape === 'line' || !holes.length) {
     // the line can be along any lane: that of a standard track tells which one by its length
-    const count = lanes ?? (width === null ? (standard(around(oval)) ? USUAL.standard : USUAL.short) : lanesOn(width));
+    const count = lanes ?? (width === null ? (standard(roundOf(oval)) ? USUAL.standard : USUAL.short) : lanesOn(width));
     const whole = width ?? count * LANE;
-    const beyond = shape !== 'line' ? 0 : standard(around(oval)) ? Math.max(0, whole - Math.max(0, (around(oval) - INNER) / (2 * Math.PI))) : whole / 2;
+    const beyond = shape !== 'line' ? 0 : standard(roundOf(oval)) ? Math.max(0, whole - Math.max(0, (roundOf(oval) - INNER) / (2 * Math.PI))) : whole / 2;
     const own = { ...oval, r: oval.r + beyond };
     if (own.r - whole < 3) return undefined;
     return { ...base, guessed: [...(lanes === null && width === null ? (['width'] as const) : []), ...base.guessed], polygon: [edgeOf(own, own.r), edgeOf(own, own.r - whole)], outline: false, lanes: { count: painted ? count : 0, oval: own } };
   }
   const room = lanesOn(widthTo(oval, holes[0]!));
-  const byLength = Math.round((around(oval) - INNER) / (2 * Math.PI * LANE));
-  const count = lanes ?? (byLength >= 1 && byLength <= 10 && standard(around(oval)) ? Math.min(byLength, room) : Math.min(room, 8));
+  const byLength = Math.round((roundOf(oval) - INNER) / (2 * Math.PI * LANE));
+  const count = lanes ?? (byLength >= 1 && byLength <= 10 && standard(roundOf(oval)) ? Math.min(byLength, room) : Math.min(room, 8));
   return { ...base, lanes: { count: painted ? count : 0, oval } };
 }
 
