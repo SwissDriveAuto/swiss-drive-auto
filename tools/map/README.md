@@ -195,7 +195,7 @@ The ground files say where vines stand and how their rows run (`world/vineyards.
 - **What stays free:** only grass is planted. The rows keep 1.5 m from the edge of a road or a path, and 1 m from what is drawn as its shoulder, from buildings, from walls (also those of the survey) and from the edge of the vineyard. Water, woods and yards in a vineyard stay as they are. The viewer also leaves out pitches, the paths of parks and what else is laid on the ground.
 - **No jumps:** a vineyard is divided as a whole, on a grid of 1 m of the national coordinates, and a row lies where `rowAt` (`world/ground-format.ts`) gives a whole number for a place in LV95. So tiles, levels and blocks agree. The walls of the survey keep vines away but do not divide a plot, because a cut of the survey ends beside its block and the next block would divide the plot in another way.
 - **Keys:** only the ground tiles with a vineyard have a part for it in their key, so only they are built again.
-- **Size:** in the block 2704-1088 (442 vineyards, 188 ha, without the survey) 395 ground files have the plane. It adds 1.4 kB to each on average, 0.6 MB together.
+- **Size:** in the block 2704-1088 (444 vineyards, 188 ha, without the survey) 395 ground files have the plane. It adds 1.4 kB to each on average, 0.6 MB together.
 
 ### Pavements
 

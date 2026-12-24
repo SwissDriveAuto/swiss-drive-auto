@@ -16,19 +16,19 @@ test('a vineyard of the map: its rows stand near the player, and the settings sw
     await route.fulfill({ response, body: Buffer.from(packed ? gzipSync(file) : file) });
   });
   await game.open({ x: 405, y: -180 }, { quality: 'medium' });
-  await game.until('the rows stand', (vt) => vt.world.vines?.count.pieces > 300 && !vt.world.vines.count.waiting);
-  const near = await game.vt((vt) => [vt.world.vines.reach.value, vt.world.vines.count.pieces] as [number, number]);
+  await game.until('the rows stand', (vt) => vt.worldStreamer.vines?.count.pieces > 300 && !vt.worldStreamer.vines.count.waiting);
+  const near = await game.vt((vt) => [vt.worldStreamer.vines.reach.value, vt.worldStreamer.vines.count.pieces] as [number, number]);
   // from high above only the ground shows them
   await game.open({ x: 405, y: -180, up: 400 }, { quality: 'medium' });
-  await game.until('the ground is drawn', (vt) => vt.world.loading === 0 && vt.world.vines !== undefined);
-  expect(await game.vt((vt) => vt.world.vines.count.pieces)).toBe(0);
+  await game.until('the ground is drawn', (vt) => vt.world.loading === 0 && vt.worldStreamer.vines !== undefined);
+  expect(await game.vt((vt) => vt.worldStreamer.vines.count.pieces)).toBe(0);
   // a lower level reaches less far, and the lowest quality has only the ground
   await game.open({ x: 405, y: -180 }, { quality: 'low' });
-  await game.until('fewer rows stand', (vt) => vt.world.vines?.count.pieces > 100 && !vt.world.vines.count.waiting);
-  const low = await game.vt((vt) => [vt.world.vines.reach.value, vt.world.vines.count.pieces] as [number, number]);
+  await game.until('fewer rows stand', (vt) => vt.worldStreamer.vines?.count.pieces > 100 && !vt.worldStreamer.vines.count.waiting);
+  const low = await game.vt((vt) => [vt.worldStreamer.vines.reach.value, vt.worldStreamer.vines.count.pieces] as [number, number]);
   expect(low[0]).toBeLessThan(near[0]);
   expect(low[1]).toBeLessThan(near[1]);
   await game.open({ x: 405, y: -180 });
-  await game.until('the ground is drawn', (vt) => vt.world.loading === 0 && vt.world.vines !== undefined);
-  expect(await game.vt((vt) => [vt.world.vines.reach.value, vt.world.vines.count.pieces])).toEqual([0, 0]);
+  await game.until('the ground is drawn', (vt) => vt.world.loading === 0 && vt.worldStreamer.vines !== undefined);
+  expect(await game.vt((vt) => [vt.worldStreamer.vines.reach.value, vt.worldStreamer.vines.count.pieces])).toEqual([0, 0]);
 });
