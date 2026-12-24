@@ -388,6 +388,8 @@ function nameOf(name: string, open: (() => void) | undefined, expanded?: boolean
   const title = button(name, t(expanded ? 'races.button.closeBox' : 'races.list.showRace'), open);
   title.className = 'race-title race-link';
   if (expanded !== undefined) title.setAttribute('aria-expanded', String(expanded));
+  // on the map Space is a key of its own (map-screen.ts): here it presses the button
+  title.addEventListener('keydown', (ev) => ev.code === 'Space' && ev.stopPropagation());
   return title;
 }
 

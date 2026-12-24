@@ -13,6 +13,8 @@ async function openRaces(game: Game): Promise<void> {
 }
 
 async function startEditing(game: Game, how: 'new' | 'editTip'): Promise<void> {
+  // Edit is in the race's box, which a click on its name opens
+  if (how === 'editTip') await list(game).locator('.race-table .race-title').click();
   await button(game, text(`races.button.${how}`)).click();
   await game.until('the editor is open', (vt) => vt.races.editor);
 }
