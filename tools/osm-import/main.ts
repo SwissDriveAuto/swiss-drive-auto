@@ -25,7 +25,7 @@ import { filesRect } from '../blocks/build.ts';
 import { cutAdditions, READ_MARGIN } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, cityGml, extendWalls, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
+import { buildings, cityGml, extendWalls, isBuilding, openBuildings, outlineKind, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
 import { isMapped, passagesOf } from './passages.ts';
@@ -228,7 +228,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
   const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
   if (strip) addressList.push(...strip.addresses);
-  const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.plans.map((p): Row => ({ values: { objektart: outlineKind(p.tags) }, polygons: [p.polygon] })) };
   /** Whether every road at a place was read: a bridge that ends further out goes on. */
   const isRead = (e: number, n: number): boolean => area.cells.some((c) => e >= c.minE - MARGIN && e <= c.maxE + MARGIN && n >= c.minN - MARGIN && n <= c.maxN + MARGIN);
   // (a strip does it after its roads are joined to the Swiss ones)
@@ -495,7 +495,7 @@ export function builtCover(map: LocalMap, surface: Raster, lat: number): Float32
     const r = Math.floor((surface.y0 - g.lat) / surface.dy);
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (c + x >= 0 && r + y >= 0 && c + x < surface.width && r + y < surface.height) built[(r + y) * surface.width + c + x]! += share / 9;
   };
-  for (const a of map.areas((t) => !!t.building))
+  for (const a of map.areas(isBuilding))
     for (const polygon of a.polygons) {
       const outer = polygon[0];
       if (!outer?.length) continue;
