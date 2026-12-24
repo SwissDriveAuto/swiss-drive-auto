@@ -2,6 +2,7 @@
  * The start screen: the logo and a loading bar over the scene while it loads, so the half-built world (tiles still
  * arriving, the camera not yet placed) is never seen. It fades out once the first view is ready.
  */
+import type { JumpScreen } from './jump-wait.ts';
 import { t } from './locale.ts';
 
 /** The pending hide of a screen's last `done` (a game started again reuses the element and cancels it). */
@@ -19,11 +20,24 @@ export class Splash {
     this.el = el;
     this.bar = el.querySelector<HTMLElement>('.splash-fill')!;
     this.text = el.querySelector<HTMLElement>('.splash-status')!;
-    // shown again from the start (a game started again after `dispose` reuses the screen)
-    pendingHide.get(el)?.();
-    el.hidden = false;
-    el.classList.remove('splash-out', 'splash-error');
+    this.show();
+  }
+
+  /** Shows the screen from the start, also again: after a jump, or for a game started again after `dispose`. */
+  private show(): void {
+    pendingHide.get(this.el)?.();
+    this.shown = 0;
+    this.el.hidden = false;
+    this.el.classList.remove('splash-out', 'splash-error');
     this.bar.style.width = '0%';
+  }
+
+  /** The same screen while a jump waits for the world. */
+  jump(place: string): JumpScreen {
+    this.show();
+    const label = place ? t('map.teleport.loadingTo', { place }) : t('map.teleport.loading');
+    this.step(label, 0, 1);
+    return { progress: (share) => this.step(label, 0, 1, share), done: () => this.done() };
   }
 
   /**
@@ -37,21 +51,27 @@ export class Splash {
     this.bar.style.width = `${(this.shown * 100).toFixed(1)}%`;
   }
 
-  /** Fills the bar and fades the screen out. */
-  done(): void {
+  /** Fills the bar and fades the screen out; resolves when it is gone (or shown again). */
+  done(): Promise<void> {
     this.step(t('game.splash.ready'), 1, 1);
     this.el.classList.add('splash-out');
-    const hide = () => {
-      pendingHide.delete(this.el);
-      this.el.hidden = true;
-    };
-    this.el.addEventListener('transitionend', hide, { once: true });
-    // a hidden tab gets no transition events: hide it in any case
-    const timer = setTimeout(hide, 1500);
-    pendingHide.set(this.el, () => {
-      clearTimeout(timer);
-      this.el.removeEventListener('transitionend', hide);
-      pendingHide.delete(this.el);
+    return new Promise((gone) => {
+      const stop = () => {
+        clearTimeout(timer);
+        this.el.removeEventListener('transitionend', faded);
+        pendingHide.delete(this.el);
+        gone();
+      };
+      const hide = () => {
+        stop();
+        this.el.hidden = true;
+      };
+      // (the bar's own transition ends earlier, and is heard here too)
+      const faded = (ev: Event) => ev.target === this.el && hide();
+      this.el.addEventListener('transitionend', faded);
+      // a hidden tab gets no transition events: hide it in any case
+      const timer = setTimeout(hide, 1500);
+      pendingHide.set(this.el, stop);
     });
   }
 

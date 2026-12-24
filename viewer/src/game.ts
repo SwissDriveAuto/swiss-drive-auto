@@ -118,6 +118,7 @@ import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
+import { JumpWait, type JumpScreen } from './jump-wait.ts';
 import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
@@ -210,6 +211,13 @@ export interface LoadingScreen {
   step(label: string, from: number, to: number, share?: number): void;
   done(): void;
   fail(message: string): void;
+  /**
+   * A jump (a teleport, the start of a race far away) waits for the world: show a screen that covers the game, also
+   * after `done`. `label` names the place, '' when it has no name. The engine calls it only when the wait is not short,
+   * takes the screen away with its `done`, and holds the player's input meanwhile (viewer/ENGINE.md, "Jumps").
+   * Without this method the world is seen while it loads.
+   */
+  jump?(label: string): JumpScreen;
 }
 
 export interface GameOptions {
@@ -1804,8 +1812,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
   /** Where the last teleport put the player, and how they moved then. */
   let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
+  /** The teleport asked for last took the player along: held over its point, or placed at once. */
+  let taken = false;
   let teleporter: Teleporter | undefined;
   let teleportQueries: PlaceQueries | undefined;
+
+  /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
+  const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => splash.jump!(label), holdInput });
+  /** What must be there around the player when that screen goes, m. */
+  const JUMP_REACH = 250;
+
+  /** Every frame, after the world has heard where the player is. */
+  function updateJump(now: number): void {
+    if (!jumpWait) return;
+    // there is no page to see in VR
+    if (renderer.xr.isPresenting) return jumpWait.end();
+    const p = playerPosition();
+    if (!p || !worldPkg) return jumpWait.update(now, !teleporter?.holding, 0);
+    const near = worldPkg.nearLoaded(p.x, p.z, JUMP_REACH);
+    const stands = !teleporter?.holding && worldPkg.readyAt(p.x, p.z, true);
+    jumpWait.update(now, stands && near.done === near.total, near.total ? near.done / near.total : 0, stands);
+  }
 
   function moveMode(): MoveMode {
     return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
@@ -1832,6 +1859,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
+        taken = true;
         teleportHold = { x, y, z, yaw };
         ride = undefined;
         autopilot?.resolve(false);
@@ -1842,6 +1870,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (driving?.active) driving.vehicle.position.set(x, y, z);
       },
       place(p) {
+        taken = true;
         teleportHold = undefined;
         const w = walker!;
         if (p.mode === 'drive' && driving?.active) {
@@ -1885,15 +1914,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     void teleportGo(x, z, { ...arrival, label });
   }
 
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
   async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !scenery) return false;
     placedAt = undefined;
-    const ok = await teleporter.go(x, z, opts);
+    taken = false;
+    const going = teleporter.go(x, z, opts);
+    // (a refused one takes the player nowhere)
+    if (taken) jumpWait?.begin(opts?.label ?? '', performance.now());
+    const ok = await going;
     if (ok && !disposed) {
       const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
       plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
+      await jumpWait?.over();
     }
     return ok;
   }
@@ -3396,7 +3430,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
-    if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    updateJump(performance.now());
+    // a jump that waits keeps the last picture until its screen is there
+    if ((!paused && !jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
     if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
@@ -3562,6 +3598,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     autopilot?.resolve(false);
     autopilot = undefined;
     teleporter?.cancel();
+    jumpWait?.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);

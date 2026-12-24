@@ -55,7 +55,7 @@ Only what `src/engine.ts`, `src/user-data.ts` and `src/settings-data.ts` export 
 | `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. Also a last place from `readLastPlace` ([below](#the-last-place)). |
 | `lastPlace` | `{ storage, key }`: where the game saves the player's place while they play, so that the next visit can start there ([below](#the-last-place)). Undefined: nowhere. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
-| `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
+| `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to; with the optional `jump` it also covers the wait after a jump ("Jumps" below). |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
@@ -115,6 +115,28 @@ A vehicle holds still while the terrain or the roads under it are not loaded. Af
 - **Errors of your own source or resolver.** Throw a `LoadError(message, { status })` or `{ reason, retryAfterMs? }`, so the engine knows the reason; a `fetch` that rejects (a `TypeError`) counts as `network`, any other error as `other`. A file is asked for again after 2 s, doubling to 30 s, and not before `retryAfterMs` (at most 60 s). A resolver whose signing API answers 429 throws `new LoadError('…', { status: 429, retryAfterMs })`: that pauses the downloads as an answer of the storage does.
 - **Busy servers.** After a 429 or 503, `PublishedSource`, `PublishedWorld` and `PackageSource` send nothing for the time in `Retry-After` (seconds or a date, at most 60 s; without it 1 s, doubling to 30 s), then one request, and the others once the server has answered that one; when it has no answer after 10 s, another one goes. A file is tried 4 times. Reads of the game fail at once when the pause is longer than 5 s, and preloads and saved maps too after 5 busy answers in a row; the engine asks again after the pause. Retry and the browser's `online` event let one request through at once (`TileSource.retry`, optional for a source of your own that keeps such a pause).
 - **CORS.** On another origin, error answers need `Access-Control-Allow-Origin` too: without it the browser reports a 429 or 403 as a network error, and the player reads "Connection lost?". For `Retry-After` to be read, the storage sends `Access-Control-Expose-Headers: Retry-After`.
+
+## Jumps
+
+After a jump to a place that is not loaded yet (a teleport, the start of a race far away) the player waits until the world is there. With the optional method `jump(label)` of your `LoadingScreen`, your own screen covers the game meanwhile:
+
+```ts
+jump(label) {
+  // `label` names the place, '' when it has no name
+  const screen = showMyScreen(label);
+  return {
+    progress: (share) => screen.setBar(share), // 0…1, never goes back
+    done: () => screen.fadeOut(), // may return a promise: the screen is gone
+  };
+}
+```
+
+- The engine decides when (`JUMP_WAIT` in `src/jump-wait.ts`). The last picture stays for 0.3 s. When the place is ready by then, `jump` is not called. Otherwise the screen stays for at least 0.8 s and at most 15 s after the jump. The world is drawn under it.
+- The screen goes when the player is placed and the ground, the roads and the buildings within 250 m are loaded. Once the player stands on loaded ground, the rest gets 2 s more at most. The far world and small objects may come later.
+- While the player waits, the engine holds the input (as `holdInput`) and releases it when it calls `done`. `done` is called once for each `jump`. A second jump ends the first screen, then asks for a new one: both may be the same element.
+- A race starts when the promise of `done` has ended, or after 1 s.
+- **Flying** is different with a screen: the player waits until the ground is loaded. Without one they fly on at once.
+- In VR there is no screen. When the files do not come (no connection), the screen goes, and the messages above appear.
 
 ## A house from your own storage
 

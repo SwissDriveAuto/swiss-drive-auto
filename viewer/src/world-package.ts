@@ -704,6 +704,8 @@ export class WorldStreamer implements Scenery {
   private readonly failures = new Map<string, FileTrouble>();
   /** Tunnel and rail files whose read failed, waiting to be read again. */
   private readonly rereads = new Map<string, { run: () => void; timer: ReturnType<typeof setTimeout> }>();
+  /** What the last `update` wanted loaded. */
+  private wanted: ReadonlyMap<string, { kind: ItemKind; box: Box3Like }> = new Map();
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
@@ -1941,6 +1943,7 @@ export class WorldStreamer implements Scenery {
       // coarse levels first (they stand in for the rest), then by distance; the selection order breaks ties
       wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: t.level * 400 + d + i * 1e-3 + (inView(t.box) ? 0 : 3000), bytes: t.bytes });
     });
+    this.wanted = wanted;
     const p = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z };
     const loaded = (key: string) => this.items.has(key);
     for (const [kind, tiles, radius, extra] of [
@@ -2088,7 +2091,7 @@ export class WorldStreamer implements Scenery {
   }
 
   /** How many of the wanted items are done: ready, missing or failed. */
-  private settledCount(wanted: Map<string, unknown>): number {
+  private settledCount(wanted: ReadonlyMap<string, unknown>): number {
     let n = 0;
     for (const key of wanted.keys()) {
       const state = this.items.get(key)?.state;
@@ -2749,6 +2752,16 @@ export class WorldStreamer implements Scenery {
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     if (b && !done(`buildings:${b.id}`)) return false;
     return !roads || this.lineTiles.filter((lt) => boxDistance(lt.box, x, lt.box.minY, z) < 600).every((lt) => done(`lines:${lt.id}`));
+  }
+
+  /**
+   * How much of what one sees around (x, z) is there, counted in files (a failed or missing one counts as there): the
+   * ground, the roads and the buildings within `reach` metres, as the last `update` wanted them. The far world and the
+   * small objects may come later.
+   */
+  nearLoaded(x: number, z: number, reach: number): { done: number; total: number } {
+    const near = [...this.wanted].filter(([, w]) => w.kind !== 'far' && w.kind !== 'objects' && boxDistanceXz(w.box, x, z) <= reach);
+    return { done: this.settledCount(new Map(near)), total: near.length };
   }
 
   /** Whether the file is missing or cannot be read, for good (its bytes, or several tries, said so). */
