@@ -12,7 +12,7 @@ import { MOTORWAY_PAINT, type Slip } from './slip-lanes.ts';
 export type Lanes = readonly [forward: number, backward: number];
 
 /** Raise it when the rules here, in lane-tapers.ts or in slip-lanes.ts change: only the packages built with `--osm` are then built again. */
-export const LANES_VERSION = 2;
+export const LANES_VERSION = 3;
 
 /** Width of a lane, m. */
 export const LANE_WIDTH = 3.5;
@@ -31,7 +31,8 @@ export type LaneWidthSource = 'tagged' | 'lanes';
 
 /** The width that OpenStreetMap gives a road, or undefined where the class decides. `carriageway`: one of a motorway or an expressway. */
 export function laneWidth(kind: string, classWidth: number, a: OsmAttributes, carriageway: boolean): { width: number; source: LaneWidthSource } | undefined {
-  const room = Math.max(classWidth, a.room ?? Infinity);
+  // (a motorway has its lanes everywhere: slip-lanes.ts looks for the places without room for its shoulder)
+  const room = carriageway && kind === 'Autobahn' ? Infinity : Math.max(classWidth, a.room ?? Infinity);
   const shoulders = kind in CLASS_LANES ? Math.max(0, classWidth - CLASS_LANES[kind]! * LANE_WIDTH) : 0;
   const byLanes = a.lanes ? a.lanes * LANE_WIDTH + shoulders : classWidth;
   if (a.width && a.width >= TAGGED.least * classWidth && a.width <= Math.min(Math.max(classWidth, byLanes), CLASS_END[kind] ?? Infinity) + TAGGED.more) return { width: Math.min(a.width, room), source: 'tagged' };

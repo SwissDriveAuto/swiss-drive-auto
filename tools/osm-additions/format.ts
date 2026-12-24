@@ -9,6 +9,7 @@ import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { LightColour, PointKind } from '../map/world/objects-format.ts';
+import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
@@ -65,6 +66,8 @@ export interface RoadAttributes {
   way: number;
   /** A carriageway of a motorway whose lanes change along the line: how many from which arc length on (the first from 0), m. */
   runs?: LaneRuns;
+  /** The same carriageway in the cadastral survey: how far its paved ground reaches beside the line. Not in the file of the additions: the build adds it. */
+  paved?: PavedReach;
 }
 
 /** Lane counts along a line: from each arc length up to the next one, m. */
@@ -124,8 +127,8 @@ const readTable = <T>(file: string, sql: string, optional?: string): T[] => {
 /** The places of an additions file where the two sources have other roads. */
 export const readRoadGroups = (file: string): RoadGroup[] => readTable<RoadGroup>(file, 'SELECT e, n, size, added, gone, tlm, osm, kept FROM road_group ORDER BY e, n');
 
-/** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. */
-export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
+/** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. `survey`: the cut whose paved ground beside the motorways is added. */
+export function readRoadAttributes(files: readonly string[], survey?: string): Map<string, RoadAttributes> {
   const out = new Map<string, RoadAttributes>();
   for (const file of files) {
     const runs = new Map<string, [number, number][]>();
@@ -134,6 +137,10 @@ export function readRoadAttributes(files: readonly string[]): Map<string, RoadAt
       const known = out.get(r.uuid);
       if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1, ...(runs.has(r.uuid) ? { runs: runs.get(r.uuid)! } : {}) });
     }
+  }
+  for (const [uuid, paved] of survey ? readPaved(survey) : []) {
+    const known = out.get(uuid);
+    if (known) known.paved = paved;
   }
   return out;
 }

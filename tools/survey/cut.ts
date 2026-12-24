@@ -21,7 +21,7 @@ import { extractFirstEntry } from '../map/zip.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, replaceEntries, type ManifestEntry, type SurveyCut } from '../swisstopo-download/manifest.ts';
 import { STAC_ROOT } from '../swisstopo-download/stac.ts';
-import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, type Coverage, type RoadWidth } from './format.ts';
+import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, PAVED_TABLE, type Coverage, type PavedReach, type RoadWidth } from './format.ts';
 import { openExtract, ROAD_CLASSES, surveyEntries, surveyRows, VALID, WALL_CLASS, type SURVEY_TABLES, type SurveyEntry } from './source.ts';
 import { RoadMask, RoadMeasure, WIDTH_COLUMNS } from './widths.ts';
 
@@ -80,6 +80,8 @@ export interface CutTables {
 /** The measured road widths of a block: of every line its build reads. */
 export interface CutWidths {
   rows: RoadWidth[];
+  /** How far the paved ground reaches beside the lines of the motorways (format.ts, `PavedReach`). */
+  paved?: { uuid: string; reach: PavedReach }[];
   /** The fingerprint of the swissTLM3D release of the lines (none: no roads on disk). */
   roads: string;
   /** The cantons that gave a width. */
@@ -214,7 +216,8 @@ function measureOnce(rect: Rect, gpkg: string, extractsIn: (tile: Rect) => reado
     },
   });
   const rows = measure.widths(rect);
-  return { rows, cantons: [...measure.used].map((i) => cantons[i]!).sort() };
+  const paved = measure.paved(rect);
+  return { rows, paved, cantons: [...measure.used].map((i) => cantons[i]!).sort() };
 }
 
 /** SHA-256 of a table's contents: independent of the SQLite version that wrote the file. */
@@ -224,6 +227,7 @@ function checksums({ features, coverage }: CutTables, widths: CutWidths): Record
   const { bits, ...grid } = coverage;
   sums.coverage = createHash('sha256').update(JSON.stringify(grid)).update(bits).digest('hex');
   sums.road_width = createHash('sha256').update(widths.rows.map((r) => `${r.uuid},${r.width},${r.share},${r.source}\n`).join('')).digest('hex');
+  if (widths.paved?.length) sums[PAVED_TABLE] = createHash('sha256').update(widths.paved.map((r) => `${r.uuid},${r.reach.join()}\n`).join('')).digest('hex');
   return sums;
 }
 
@@ -246,6 +250,14 @@ export function writeCut(file: string, cut: CutTables, widths: CutWidths): void 
         fill: (db) => {
           const insert = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?)');
           for (const r of widths.rows) insert.run(r.uuid, r.width, r.share, r.source);
+        },
+      },
+      {
+        name: PAVED_TABLE,
+        create: `CREATE TABLE ${PAVED_TABLE} (uuid TEXT PRIMARY KEY NOT NULL, reach TEXT NOT NULL)`,
+        fill: (db) => {
+          const insert = db.prepare(`INSERT INTO ${PAVED_TABLE} VALUES (?, ?)`);
+          for (const r of widths.paved ?? []) insert.run(r.uuid, r.reach.join());
         },
       },
     ],
@@ -315,7 +327,7 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
       }
       const cut = readCut(cutRect(block), extracts);
       const measured = roads && cut.cantons.length ? await measureWidths(pad(blockRect(block), ROADS_MARGIN), roads.gpkg, { cantonsIn: o.cantonsIn, open }) : undefined;
-      const widths: CutWidths = { rows: measured?.rows ?? [], roads: measured ? roads!.fingerprint : '', cantons: measured?.cantons ?? [] };
+      const widths: CutWidths = { rows: measured?.rows ?? [], paved: measured?.paved ?? [], roads: measured ? roads!.fingerprint : '', cantons: measured?.cantons ?? [] };
       const asked = [...new Set([...cantons, ...(measured?.asked ?? [])])].sort();
       askedFor.set(cutItem(block.id), asked);
       const missing = asked.filter((c) => !onDisk.has(c));
