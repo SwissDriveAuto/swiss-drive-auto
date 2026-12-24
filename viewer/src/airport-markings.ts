@@ -78,7 +78,8 @@ const first = <T extends readonly number[]>(table: readonly T[], v: number): T |
 export function runwayMarks(o: MapObject): Mark[] {
   const [length, width] = [o.length ?? 0, o.width ?? 0];
   if (length < 100 || width < 5) return [];
-  const [displaced, stopway] = [o.displaced ?? [0, 0], o.stopway ?? [0, 0]];
+  const displaced: readonly [number, number] = o.displaced ?? [0, 0];
+  const stopway: readonly [number, number] = o.stopway ?? [0, 0];
   const landing = length - displaced[0] - displaced[1];
   const out: Mark[] = [];
   const half = width / 2;
@@ -91,7 +92,7 @@ export function runwayMarks(o: MapObject): Mark[] {
   /** Where the names end at both ends. */
   const named = [0, 0];
   for (const end of [0, 1] as const) {
-    const t = displaced[end]!;
+    const t = displaced[end];
     const [, number = '', letter = ''] = /^(\d\d)([LCR]?)$/.exec(o.names?.[end] ?? '') ?? [];
     if (grass) {
       // the corners, and the names as on the paved ones
@@ -129,7 +130,7 @@ export function runwayMarks(o: MapObject): Mark[] {
         }
     }
     const arm = Math.min(20, half - 1.5);
-    for (let u0 = 6; u0 + arm < stopway[end]!; u0 += 30) add(end, YELLOW, [stroke([-u0, 0], [-u0 - arm, arm], 0.9), stroke([-u0, 0], [-u0 - arm, -arm], 0.9)]);
+    for (let u0 = 6; u0 + arm < stopway[end]; u0 += 30) add(end, YELLOW, [stroke([-u0, 0], [-u0 - arm, arm], 0.9), stroke([-u0, 0], [-u0 - arm, -arm], 0.9)]);
   }
   const [from, to] = [named[0]!, length - named[1]!];
   if (grass) {
