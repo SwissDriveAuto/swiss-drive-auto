@@ -234,20 +234,20 @@ function rinkEdge([w, l]: Size): (readonly [number, number])[] {
   return [...ring, ring[0]!];
 }
 
-/** A rink: boards all round, a goal at each end, the red line and the circles. */
-function hockey(room: Size): Laid[] {
+/** A rink: boards all round, a goal at each end, the middle line (red on ice, white on a hard floor) and the circles. */
+function hockey(room: Size, ice: boolean): Laid[] {
   const size: Size = [Math.min(room[0], LARGEST_RINK.width), Math.min(room[1], LARGEST_RINK.length)];
   const [w, l] = size;
   if (w < RINK.least[0] || l < RINK.least[1]) return [];
   const f = Math.min(1, l / 60, w / 30);
   const { line, arc, spot } = pen(LINE, PAINT);
-  const red = pen(0.3, RED!);
+  const middle = ice ? pen(0.3, RED!).line(-w / 2 + 0.05, -0.15, w / 2 - 0.05, 0.15) : line(-w / 2 + 0.05, -LINE / 2, w / 2 - 0.05, LINE / 2);
   const goalLine = l / 2 - RINK.line * f;
   // (the goal lines end at the round corners)
   const r = Math.min(RINK.roundest, w * RINK.corner);
   const half = w / 2 - r + Math.sqrt(Math.max(0, r ** 2 - (r - RINK.line * f) ** 2));
   const round = RINK.circle * f;
-  const lines = [red.line(-w / 2 + 0.05, -0.15, w / 2 - 0.05, 0.15), ...arc(0, 0, round, 0, 2 * Math.PI)];
+  const lines = [middle, ...arc(0, 0, round, 0, 2 * Math.PI)];
   for (const end of [-1, 1] as const) {
     lines.push(line(-half, end * goalLine - LINE / 2, half, end * goalLine + LINE / 2));
     for (const side of [-1, 1] as const) lines.push(...arc(side * w * 0.235, end * (goalLine - 6 * f), round, 0, 2 * Math.PI), spot(side * w * 0.235, end * (goalLine - 6 * f)));
@@ -274,7 +274,7 @@ export function courtParts(size: Size, courts: readonly Court[], { surface, bord
     ...(has('beachvolleyball') ? netCourts(size, 'beachvolleyball', BLUE!) : []),
     ...(has('tennis') ? netCourts(size, 'tennis', PAINT) : []),
     ...(has('basketball') ? basketball(size, hoops, PAINT) : []),
-    ...(has('hockey') ? hockey(size) : []),
+    ...(has('hockey') ? hockey(size, surface === 'ice') : []),
   ];
   const standing = new Map<BufferGeometry, StandingPart & { feet: Foot[] }>();
   for (const { parts, at } of laid.flatMap((c) => c.stands))

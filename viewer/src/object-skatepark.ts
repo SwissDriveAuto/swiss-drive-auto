@@ -6,6 +6,7 @@
  */
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry } from 'three';
 import { boxOf } from '../../tools/lib/box.ts';
+import { signedArea } from '../../tools/lib/geometry.ts';
 import { pointInPolygon } from '../../tools/house/geometry.ts';
 import type { Foot, Rgb, StandingPart } from './object-catalog.ts';
 import { toWorld } from './object-plot.ts';
@@ -87,14 +88,17 @@ const ROW = 9;
 /** A smaller place has no ramps, m. */
 const LEAST = { width: 6, length: 12 } as const;
 
-/** The ramps in an outline (not closed), in its frame. */
+/** An outline that fills less than this share of its box is mostly a bowl. */
+const FULL = 0.7;
+
+/** The ramps in an outline (not closed), in its frame; none where it is a free shape, like the edge of a bowl. */
 export function skateRamps(outline: readonly Point[], seed: number): StandingPart[] {
   const box = boxOf([...outline, outline[0]!]);
   if (!box) return [];
   const [l, w] = [2 * box.half[0], 2 * box.half[1]];
-  if (l < LEAST.length || w < LEAST.width) return [];
-  const frame = { x: box.at[0], z: box.at[1], heading: (Math.atan2(box.dir[0], -box.dir[1]) * 180) / Math.PI };
   const ring = outline.map(([x, z]): [number, number] => [x, z]);
+  if (l < LEAST.length || w < LEAST.width || Math.abs(signedArea([...ring, ring[0]!])) < FULL * l * w) return [];
+  const frame = { x: box.at[0], z: box.at[1], heading: (Math.atan2(box.dir[0], -box.dir[1]) * 180) / Math.PI };
   const chance = chances(seed);
   const feet = new Map<Ramp, Foot[]>();
   /** Stands a ramp at (x, z) of the box, if it lies in the outline. */

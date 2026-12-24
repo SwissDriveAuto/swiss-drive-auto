@@ -145,6 +145,8 @@ describe('rinks, skateparks and running tracks of the map', () => {
     assert.ok(seen.size > 4, 'another place has others');
     for (const { x, z } of feet(park())) assert.ok(Math.abs(x) < 9.5 && Math.abs(z) < 19 && (z < 5 || x < 10 - ((z - 5) * 10) / 15), `${x},${z}`);
     assert.equal(feet(park({ surface: 'grass' })).length, 0);
+    // a free shape is mostly a bowl
+    assert.equal(feet(park({ outline: [[-10, -20], [10, -20], [10, -12], [-2, -12], [-2, 20], [-10, 20]] })).length, 0);
     assert.equal(feet(parts({ sports: ['skateboard'], length: 8, width: 5 })).length, 0);
   });
 
