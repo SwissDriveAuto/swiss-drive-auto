@@ -143,11 +143,11 @@ export async function withLock<T>(file: string, what: string, fn: () => Promise<
  * its cache may still show the old file for a moment, so the contents
  * are not compared. No other process uses this temporary name.
  */
-export async function writeAtomic(file: string, text: string): Promise<void> {
+export async function writeAtomic(file: string, contents: string | Uint8Array): Promise<void> {
   const tmp = `${file}.${process.pid}.tmp`;
   const fh = await open(tmp, 'w');
   try {
-    await fh.writeFile(text);
+    await fh.writeFile(contents);
     await fh.sync();
   } finally {
     await fh.close();
