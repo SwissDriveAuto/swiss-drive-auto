@@ -8,7 +8,7 @@ import type { OsmRecord, SurveyRecord } from '../map/world/types.ts';
  * that hold it. The import writes the credits (tools/osm-import), the
  * publisher checks them and names the terms (tools/blocks/publish.ts).
  *
- * The pages were read on 2026-12-23, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
+ * The pages were read on 2026-12-23 and 24, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
  */
 
 export interface SourceTerms {
@@ -113,18 +113,26 @@ const SURVEY_CREDITS: Readonly<Record<string, (date: string) => string>> = {
   GE: (date) => `Source : Portail des données SITG (État de Genève), extrait en date du ${date}, données modifiées`,
   // the page and the general conditions, 3: at least the text up to "Canton Ticino"
   TI: (date) => `Fonte: Amministrazione cantonale - Canton Ticino (misurazione ufficiale, ${date}, dati modificati)`,
+  // terms of use, 2: this text (the canton recommends it, geodienste.ch asks for a credit)
+  UR: (date) => `Quelle: Lisag AG (amtliche Vermessung Kanton Uri, ${date}, bearbeitet)`,
+  // terms of use: this text
+  ZG: (date) => `Quelle: GIS Kanton Zug (amtliche Vermessung, ${date}, bearbeitet)`,
   // a credit is recommended, without a form
   ZH: (date) => `Amtliche Vermessung, Kanton Zürich (${date}, bearbeitet)`,
 };
 
+/** The page of the dataset. geodienste.ch says "Freie Nutzung. Quellenangabe ist Pflicht." for some cantons, which asks for a link to it (https://opendata.swiss/de/terms-of-use). */
+const SURVEY_DATASET = 'https://www.geodienste.ch/services/av';
+
 /**
- * The cantons whose terms were read and allow a published map with a credit. Others stop the publish. Not SG: its
- * terms (18, read on 2026-12-23) allow the display in one's own free applications, but the data may be passed on only
- * with the canton's permission, and a published block passes it on.
+ * The cantons whose terms were read and allow a published map with a credit. Others stop the publish: AG, BE, GL, GR, SZ
+ * and VS are not clear, LU, NW, OW and SG ask for a permission. The reasons are in tools/blocks/README.md, "Data sources and credits".
  */
 const SURVEY_TERMS: Readonly<Record<string, SourceTerms>> = {
   GE: survey('GE', ['https://sitg.ge.ch/ressources/conditions-utilisation-donnees'], SURVEY_CREDITS.GE!),
   TI: survey('TI', ['https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/'], SURVEY_CREDITS.TI!),
+  UR: survey('UR', ['https://www.lisag.ch/nutzungsbestimmungen-gis-uri', SURVEY_DATASET], SURVEY_CREDITS.UR!),
+  ZG: survey('ZG', ['https://zg.ch/de/planen-bauen/geoinformation/geoinformationen-nutzen/nutzungsbedingungen', SURVEY_DATASET], SURVEY_CREDITS.ZG!),
   ZH: survey('ZH', ['https://geo.zh.ch/terms-of-use'], SURVEY_CREDITS.ZH!),
 };
 
@@ -135,13 +143,22 @@ export function surveyDatasets(record: SurveyRecord | undefined): { dataset: str
   return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([canton, dates]) => ({ dataset: `Cadastral survey ${canton}`, collection: `${SURVEY_COLLECTION}.${canton}`, dates: [...dates].sort() }));
 }
 
-/** An attribution with the credit of every canton whose survey is in the package, also of one that may not be published. */
+/** The credit of a canton whose terms were not read yet. */
+const plainSurveyCredit = (canton: string, date: string): string => `Amtliche Vermessung, Kanton ${canton} (${date})`;
+
+/** An attribution with the credit of every canton whose survey is in the package, also of one that may not be published. A credit from before the terms of the canton were read gives way to the one they ask for. */
 export function withSurveyCredits(attribution: string, record: SurveyRecord | undefined): string {
-  const credits = surveyDatasets(record).flatMap(({ collection, dates }) => {
+  let out = attribution;
+  for (const { collection, dates } of surveyDatasets(record)) {
     const canton = collection.slice(SURVEY_COLLECTION.length + 1);
-    return dates.map(SURVEY_CREDITS[canton] ?? ((date) => `Amtliche Vermessung, Kanton ${canton} (${date})`));
-  });
-  return [attribution, ...credits.filter((c) => !attribution.includes(c))].join('; ');
+    for (const date of dates) {
+      const plain = plainSurveyCredit(canton, date);
+      const credit = SURVEY_CREDITS[canton]?.(date) ?? plain;
+      if (out.includes(credit)) continue;
+      out = out.includes(plain) ? out.replace(plain, () => credit) : `${out}; ${credit}`;
+    }
+  }
+  return out;
 }
 
 /** OpenStreetMap data added to a package of other sources (tools/osm-additions). */

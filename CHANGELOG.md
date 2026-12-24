@@ -55,7 +55,7 @@ Every breaking change is here, and every other point where a host, its server or
   2. let people download the layers in `licences[].layers` and the files in `licences[].data` (`fileKey(sha256, name)`), free of charge, without further terms or a technical lock (a login is allowed), and link them, for example on its credits page;
   3. keep these objects while it serves a revision that names them, also when it cleans up its store or copies blocks into its own;
   4. offer its own version of the build tools when it changed them.
-- **Blocks with the cadastral survey:** `publish` adds the credits and terms of GE, TI and ZH and stops for every other canton. Build a block of another canton without `--survey` when you want to publish it.
+- **Blocks with the cadastral survey:** `publish` adds the credits and terms of GE, TI, UR, ZG and ZH and stops for every other canton ([the reasons](tools/blocks/README.md#data-sources-and-credits)). Build a block with another canton without `--survey` when you want to publish it. In a block built before, it replaces the plain credit of the survey, so the block need not be built again for that.
 - Blocks of swisstopo data only are published as before.
 
 **The repository**
