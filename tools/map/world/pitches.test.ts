@@ -119,7 +119,7 @@ test('the surface of a court: as mapped, else the usual one; "sand" on a tennis 
   };
   assert.deepEqual([surface(['tennis'], 'sand'), surface(['beachvolleyball'], 'sand'), surface(['basketball'], 'rubber')], ['clay', 'sand', 'tartan']);
   assert.deepEqual([surface(['basketball'], null), surface(['multi'], null), surface(['beachvolleyball'], null)], ['asphalt?', 'asphalt?', 'sand?']);
-  assert.deepEqual([surface(['volleyball'], null), surface(['curling'], null), surface(['multi'], null, 40)], ['undefined', 'undefined', 'undefined']);
+  assert.deepEqual([surface(['volleyball'], null), surface(['curling'], null), surface(['multi'], null, 60)], ['undefined', 'undefined', 'undefined']);
 });
 
 test('how many baskets are mapped goes with the court', () => {
