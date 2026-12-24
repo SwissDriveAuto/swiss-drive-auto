@@ -41,7 +41,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
-import { Hud } from './hud.ts';
+import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
@@ -224,6 +224,11 @@ export interface GameOptions {
   credits?: readonly WorkCredit[];
   /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
   gameName?: string;
+  /**
+   * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
+   * and cut when it is longer than 32 characters. Undefined or empty: no line.
+   */
+  versionText?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
   /** The house package, under a base URL or with a URL from the host for each file (`resolve`); undefined: no house. */
@@ -3463,7 +3468,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (q) top.push(t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }));
       const measured = measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : undefined;
       // the VR panel has room for seven lines: the details of the map come last
-      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? [])], q ? top.length - 1 : -1);
+      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? []), ...versionLines(options.versionText)], q ? top.length - 1 : -1);
     }
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)
