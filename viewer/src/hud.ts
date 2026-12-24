@@ -4,37 +4,52 @@
  * when the text changes (twice a second), so it costs one extra draw call.
  */
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
-import { copyWithFeedback } from './location.ts';
+import { copyIconButton, type Coordinates } from './location.ts';
 import { t } from './locale.ts';
 
 export class Hud {
-  private readonly stats: HTMLElement;
+  /** The text of the frame-rate box before and after the icon that copies the position. */
+  private readonly before = document.createTextNode('');
+  private readonly after = document.createTextNode('');
+  private readonly statsCopy: HTMLButtonElement;
   private readonly statsBox: HTMLElement;
   private readonly message: HTMLElement;
   private readonly location: HTMLElement;
+  private readonly coords: HTMLElement;
+  private readonly degrees = document.createElement('span');
+  private readonly grid = document.createElement('span');
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: CanvasTexture;
   readonly panel: Mesh;
   private lines: string[] = [];
   private note = '';
-  /** The text the frame-rate box's Copy position button copies (the position with a link, main.ts). */
+  /** The text the copy icons after the coordinates copy (the position with a link, game.ts). */
   copyText?: () => string;
 
   /** `stats` gets the text and `statsBox` (around it, with its close button) shows or hides; `location` holds two lines: the location line and the coordinates (desktop only). */
   constructor(stats: HTMLElement, statsBox: HTMLElement, message: HTMLElement, location: HTMLElement) {
-    this.stats = stats;
     this.statsBox = statsBox;
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.id = 'stats-copy';
-    copy.textContent = t('game.stats.copy');
-    copy.title = t('game.stats.copy.title');
-    copy.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      if (this.copyText) copyWithFeedback(copy, this.copyText());
-    });
-    statsBox.appendChild(copy);
+    const copy = (): HTMLButtonElement => {
+      const button = copyIconButton(t('game.stats.copy.title'), () => this.copyText?.());
+      button.classList.add('position-copy');
+      // a click must not leave the focus here: the next Space or Enter is for the game. The keyboard keeps it
+      button.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (ev.detail) button.blur();
+      });
+      // with the focus, these two press it: the game would take them for its own (start a race, jump)
+      button.addEventListener('keydown', (ev) => {
+        if (ev.code === 'Enter' || ev.code === 'NumpadEnter' || ev.code === 'Space') ev.stopPropagation();
+      });
+      return button;
+    };
+    this.statsCopy = copy();
+    this.statsCopy.hidden = true;
+    stats.replaceChildren(this.before, this.statsCopy, this.after);
+    this.coords = location.children[1] as HTMLElement;
+    this.coords.append(this.degrees, separator(), this.grid, copy());
+    this.coords.hidden = true;
     this.message = message;
     this.location = location;
     this.canvas.width = 512;
@@ -56,10 +71,14 @@ export class Hud {
     camera.add(this.panel);
   }
 
-  setStats(lines: string[]): void {
+  /** `position`: which of the lines is the position; the icon that copies it stands after it. */
+  setStats(lines: string[], position = -1): void {
     if (lines.join('\n') === this.lines.join('\n')) return;
     this.lines = lines;
-    this.stats.textContent = lines.join('\n');
+    // only the texts change: the button stays, with its focus
+    this.before.data = lines.slice(0, position + 1).join('\n');
+    this.after.data = `${position >= 0 ? '\n' : ''}${lines.slice(position + 1).join('\n')}`;
+    this.statsCopy.hidden = position < 0;
     this.redraw();
   }
 
@@ -72,12 +91,14 @@ export class Hud {
     return !this.statsBox.hidden;
   }
 
-  /** The location line and the coordinates line; the panel hides when both are empty. */
-  setLocation(address: string, coords: string): void {
-    const [a, c] = [this.location.children[0]!, this.location.children[1]!];
-    if (a.textContent === address && c.textContent === coords) return;
+  /** The location line and the coordinates; the panel hides when both are empty. */
+  setLocation(address: string, coords?: Coordinates): void {
+    const a = this.location.children[0]!;
+    if (a.textContent === address && this.degrees.textContent === (coords?.degrees ?? '') && this.grid.textContent === (coords?.grid ?? '')) return;
     a.textContent = address;
-    c.textContent = coords;
+    this.degrees.textContent = coords?.degrees ?? '';
+    this.grid.textContent = coords?.grid ?? '';
+    this.coords.hidden = !coords;
     this.location.hidden = !address && !coords;
   }
 
@@ -108,6 +129,14 @@ export class Hud {
     }
     this.texture.needsUpdate = true;
   }
+}
+
+/** Between the two parts of the coordinates; a narrow window shows them below each other, without it (style.css). */
+function separator(): HTMLElement {
+  const dot = document.createElement('span');
+  dot.className = 'coords-separator';
+  dot.textContent = '  ·  ';
+  return dot;
 }
 
 function wrap(text: string, width: number): string[] {

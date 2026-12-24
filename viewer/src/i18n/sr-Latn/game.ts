@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gejmped</strong> (Xbox nazivi; PlayStation: <kbd>A</kbd> = Krstić, <kbd>B</kbd> = Kružić, <kbd>X</kbd> = Kvadrat, <kbd>Y</kbd> = Trougao, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Drži <kbd>Menu</kbd> za podešavanja.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopiraj poziciju',
   'game.stats.copy.title': 'Kopiraj poziciju (koordinate mape, visina, smer i link koji otvara prikazivač na ovom mestu)',
   'game.stats.noPosition': 'još nema pozicije',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

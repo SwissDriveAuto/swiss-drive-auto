@@ -132,3 +132,66 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       await expect.poll(() => help.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight)), { message: 'the wheel reaches the end of the help' }).toBeLessThanOrEqual(1);
     });
   });
+
+/** Lines of the position boxes that are cut or wrapped, and copy icons that are not on their line. */
+const positionFaults = (game: Game) =>
+  game.page.evaluate(() => {
+    const out: string[] = [];
+    for (const id of ['stats-box', 'location']) {
+      const box = document.getElementById(id)!;
+      if (!box.getClientRects().length) continue;
+      const r = box.getBoundingClientRect();
+      if (box.scrollWidth > box.clientWidth) out.push(`${id}: ${box.scrollWidth} px of text in ${box.clientWidth} px`);
+      if (r.right > innerWidth) out.push(`${id}: out of the window`);
+      const icon = box.querySelector<HTMLElement>('.position-copy')!;
+      const i = icon.getBoundingClientRect();
+      if (i.width && (i.right > r.right || i.left < r.left + 100)) out.push(`${id}: the icon is not after the coordinates`);
+    }
+    return out;
+  });
+
+test.describe('the position', () => {
+  const icon = (game: Game, box: string) => game.page.locator(`${box} .position-copy`);
+  const show = async (game: Game, stats: boolean, coords: boolean) => {
+    const page = await game.settings(text('settings.tab.world'));
+    await page.locator('#opt-showStats').setChecked(stats);
+    await page.locator('#opt-showCoords').setChecked(coords);
+    await game.press('Escape');
+  };
+
+  test('an icon after the coordinates copies it, from both boxes, with the mouse and the keyboard', async ({ game, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const clipboard = () => game.page.evaluate(() => navigator.clipboard.readText());
+    await game.open({ x: 420, y: 20 });
+    const like = /^E 26014\d\d N 12010\d\d · \d+ m · heading \d+° · http.*\?at=26014\d\d,12010\d\d,5,\d+$/;
+    await icon(game, '#stats-box').click();
+    await expect.poll(clipboard).toMatch(like);
+    const copied = await clipboard();
+    await expect(icon(game, '#stats-box')).toHaveAttribute('aria-label', text('map.copy.done'));
+    await expect(icon(game, '#stats-box')).toHaveAttribute('aria-label', text('game.stats.copy.title'));
+    await expect(icon(game, '#stats-box'), 'the next key is for the game').not.toBeFocused();
+
+    await show(game, true, true);
+    await expect(icon(game, '#location'), 'one icon is enough').toBeHidden();
+    await show(game, false, true);
+    await game.page.evaluate(() => navigator.clipboard.writeText(''));
+    await icon(game, '#location').focus();
+    await game.page.keyboard.press('Enter');
+    await expect.poll(clipboard, { message: 'the same text from the other box' }).toBe(copied);
+  });
+
+  for (const [width, height] of [[1920, 1080], [1000, 700], [400, 860]] as const)
+    test(`no line wraps or is cut at ${width} px, in the languages with the longest words`, async ({ game }) => {
+      test.slow();
+      await game.page.setViewportSize({ width, height });
+      await game.open({ x: 420, y: 20 });
+      await show(game, true, true);
+      for (const locale of ['de', 'lt', 'rm', 'ru']) {
+        await game.page.evaluate(([key, l]) => localStorage.setItem(key!, l!), [LANGUAGE_KEY, locale]);
+        await game.reload();
+        await expect(icon(game, '#stats-box')).toBeVisible();
+        expect.soft(await positionFaults(game), locale).toEqual([]);
+        expect.soft(await covered(game), locale).toEqual([]);
+      }
+    });
+});

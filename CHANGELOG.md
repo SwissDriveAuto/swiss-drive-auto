@@ -145,6 +145,7 @@ Maps outside Switzerland, a livelier picture, race leaderboards and several play
 - The buttons "Export" and "Import" at the bottom of the settings page are now "Export settings" and "Import settings". The new `features.settingsFile` (on by default) lets a host leave both out: `features: { settingsFile: false }`.
 - Slot `menu.actions`: entries of a host in the menu at the top right that run something instead of opening a page: `{ id, title, run() }` (new type `PluginAction`). They stand below "Settings". Hosts without one have nothing to change ([viewer/ENGINE.md](viewer/ENGINE.md), "The menu").
 - The colour of the car and of the motorbike is easier to choose: a button "Default colour", a grid of web colours, and a field for a code (`#c0392b`) or a name beside the colour picker. `carPaint` and `bikePaint` keep their format. Hosts have nothing to change.
+- The frame-rate box and the coordinates no longer wrap: the details of the map stand in short lines, and the box is as wide as its text. A small icon after the coordinates copies the position, in both boxes, in place of the button "Copy position" (`#stats-copy`). Hosts have nothing to change, unless their own stylesheet names `#stats-copy`: it is `.position-copy` now.
 
 ## 0.2.10 — 2026-12-19
 

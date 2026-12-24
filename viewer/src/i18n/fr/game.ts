@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Manette</strong> (noms Xbox ; PlayStation : <kbd>A</kbd> = Croix, <kbd>B</kbd> = Rond, <kbd>X</kbd> = Carré, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Maintiens <kbd>Menu</kbd> pour les réglages.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copier la position',
   'game.stats.copy.title': 'Copier la position (coordonnées de la carte, altitude, cap et un lien qui ouvre la visionneuse ici)',
   'game.stats.noPosition': 'pas encore de position',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

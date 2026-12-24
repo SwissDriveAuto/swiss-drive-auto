@@ -8,6 +8,7 @@
  * one has come out twice in a row, so it does not flicker between two
  * candidates; the road one is on is kept while it is nearly as near as another.
  */
+import { iconButton, iconSvg, type IconName } from './ui-buttons.ts';
 import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
 import { localToWgs84, type LocalFrame } from '../../tools/lib/tmerc.ts';
 import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/map/world/address-format.ts';
@@ -21,6 +22,12 @@ import { t as translate } from './locale.ts';
 /** Thousands with an apostrophe, the Swiss way (2'600'000). */
 const swiss = (v: number) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "'");
 
+/** Where somebody is, in two parts that a narrow window shows below each other. */
+export interface Coordinates {
+  degrees: string;
+  grid: string;
+}
+
 /**
  * The position in the world frame (`tools/map/README.md` "Frame") as WGS84 latitude and longitude
  * (swisstopo's approximate formulas, about 1 m; 5 decimals) and LV95 east and
@@ -29,13 +36,14 @@ const swiss = (v: number) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\
  * The hemisphere letters are the compass letters of the active language; the
  * E and N before the grid numbers name the grid axes and stay.
  */
-export function formatCoordinates(origin: { e0: number; n0: number }, x: number, y: number, z: number, projection?: LocalFrame): string {
+export function formatCoordinates(origin: { e0: number; n0: number }, x: number, y: number, z: number, projection?: LocalFrame): Coordinates {
   const e = origin.e0 + x;
   const n = origin.n0 - z;
   const w = projection ? localToWgs84(projection, { e, n }) : lv95ToWgs84({ e, n });
   const lat = `${Math.abs(w.lat).toFixed(5)}° ${translate(w.lat >= 0 ? 'map.compass.n' : 'map.compass.s')}`;
   const lon = `${Math.abs(w.lon).toFixed(5)}° ${translate(w.lon >= 0 ? 'map.compass.e' : 'map.compass.w')}`;
-  return `${lat}  ${lon}  ·  E ${swiss(e)}  N ${swiss(n)}  ·  ${Math.round(y)} m`;
+  // the height keeps its width at 1000 m: what stands after it must not jump
+  return { degrees: `${lat}  ${lon}`, grid: `E ${swiss(e)}  N ${swiss(n)}  · ${String(Math.round(y)).padStart(4)} m` };
 }
 
 /** A world point (x, z) in LV95, rounded to the metre. */
@@ -90,11 +98,35 @@ export function parsePosition(text: string): PositionInput | undefined {
 /** Copies `text` to the clipboard and shows "Copied" on `button` for a moment. */
 export function copyWithFeedback(button: HTMLButtonElement, text: string): void {
   const label = button.textContent;
-  const done = (ok: boolean) => {
+  copyText(text, (ok) => {
     button.textContent = translate(ok ? 'map.copy.done' : 'map.copy.failed');
     setTimeout(() => (button.textContent = label), 1200);
-  };
+  });
+}
+
+/** Copies `text` and calls `done` with whether it worked. */
+function copyText(text: string, done: (ok: boolean) => void): void {
   navigator.clipboard?.writeText(text).then(() => done(true), () => done(false)) ?? done(false);
+}
+
+/** An icon button that copies `text()`; for a moment its icon and its name say if it worked. */
+export function copyIconButton(title: string, text: () => string | undefined): HTMLButtonElement {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const show = (icon: IconName, name: string): void => {
+    button.replaceChildren(iconSvg(icon)!);
+    button.title = name;
+    button.setAttribute('aria-label', name);
+  };
+  const button = iconButton('copy', title, () => {
+    const value = text();
+    if (!value) return;
+    copyText(value, (ok) => {
+      show(ok ? 'done' : 'clear', translate(ok ? 'map.copy.done' : 'map.copy.failed'));
+      clearTimeout(timer);
+      timer = setTimeout(() => show('copy', title), 1200);
+    });
+  });
+  return button;
 }
 
 // ------------------------------------------------------------------ tiles

@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Žaidimų pultas</strong> (Xbox pavadinimai; PlayStation: <kbd>A</kbd> = Kryžiukas, <kbd>B</kbd> = Apskritimas, <kbd>X</kbd> = Kvadratas, <kbd>Y</kbd> = Trikampis, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Laikyk <kbd>Menu</kbd>, kad atvertum nustatymus.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopijuoti padėtį',
   'game.stats.copy.title': 'Kopijuoti padėtį (žemėlapio koordinatės, aukštis, kryptis ir nuoroda, atverianti peržiūros programą šioje vietoje)',
   'game.stats.noPosition': 'padėties dar nėra',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

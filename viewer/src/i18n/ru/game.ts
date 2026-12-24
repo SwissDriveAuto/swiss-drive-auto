@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Геймпад</strong> (названия Xbox; PlayStation: <kbd>A</kbd> = Крест, <kbd>B</kbd> = Круг, <kbd>X</kbd> = Квадрат, <kbd>Y</kbd> = Треугольник, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Удерживай <kbd>Menu</kbd>, чтобы открыть настройки.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Копировать позицию',
   'game.stats.copy.title': 'Скопировать позицию (координаты карты, высота, курс и ссылка, которая открывает просмотрщик в этом месте)',
   'game.stats.noPosition': 'позиции пока нет',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

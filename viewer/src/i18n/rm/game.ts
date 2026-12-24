@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gamepad</strong> (nums Xbox; PlayStation: <kbd>A</kbd> = Crusch, <kbd>B</kbd> = Rudè, <kbd>X</kbd> = Quadrat, <kbd>Y</kbd> = Triangul, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Tegna smatgà <kbd>Menu</kbd> per ils parameters.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copiar la posiziun',
   'game.stats.copy.title': 'Copiar la posiziun (coordinatas da la charta, autezza, direcziun ed ina colliaziun che avra il viewer qua)',
   'game.stats.noPosition': 'anc nagina posiziun',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

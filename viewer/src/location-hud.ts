@@ -52,7 +52,7 @@ export class LocationHud {
   }
 
   update(now: number, show: { coords: boolean; address: boolean }, p: PanelPlayer | undefined): void {
-    if (!p) return this.hud.setLocation('', '');
+    if (!p) return this.hud.setLocation('');
     if (show.address) this.tracker?.update(now, p);
     // a switch takes effect at once, the rest a few times a second
     const which = `${show.coords}${show.address}`;
@@ -60,7 +60,7 @@ export class LocationHud {
     this.shown = which;
     this.last = now;
     this.tunnel = this.tunnelAt?.(p.x, p.y + 1, p.z);
-    const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z, this.projection) : '';
+    const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z, this.projection) : undefined;
     const room = p.driving ? '' : (this.roomAt?.(p.x, p.y, p.z) ?? '');
     this.hud.setLocation(show.address ? [room, this.line].filter(Boolean).join(' · ') : '', coords);
   }

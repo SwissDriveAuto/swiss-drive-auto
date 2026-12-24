@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Oyun kumandası</strong> (Xbox adları; PlayStation: <kbd>A</kbd> = Çarpı, <kbd>B</kbd> = Daire, <kbd>X</kbd> = Kare, <kbd>Y</kbd> = Üçgen, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ayarlar için <kbd>Menu</kbd> düğmesini basılı tut.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Konumu kopyala',
   'game.stats.copy.title': 'Konumu kopyala (harita koordinatları, yükseklik, yön ve görüntüleyiciyi burada açan bir bağlantı)',
   'game.stats.noPosition': 'henüz konum yok',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
