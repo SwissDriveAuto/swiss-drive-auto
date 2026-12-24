@@ -127,6 +127,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
+| M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
+| M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
 | M25 | Run `npm run example:dev` with a map, as in U7. Add `MAP_START=<block>` for a block with open grass in its middle, because the start is there. Look at the two fountains in front of the start, from near and from 100 m. | They look alike, stand well on the ground and fit the place. |
 | M26 | Read the text "Preview" at the top left. Walk into both fountains. | You understand that one fountain is not final. It lets you through, the other one stops you where you see it. |
 | M27 | Open the settings, "Credits". Go to the end of the list. | You understand who made the fountains and what the licence is. |
@@ -268,6 +270,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
 | J43 | With a map built with `--osm`: walk over a multi-use court that you know, then over a basketball court. | Size and direction are right. The multi-use court has goals and baskets, and you can tell the lines of the sports apart. |
 | J44 | Fly over a tennis ground and a beach volleyball court that you know. Then stand beside a net. | The number of courts, their places and the floor are right. The net has the right height. Fences stand only where there are some. |
+| J45 | With a map built with `--osm`: walk over a hockey rink and a skatepark that you know. | The rink has boards with round corners and two goals. The ramps of the skatepark are made up: they stand inside it and look possible. |
+| J46 | Fly over a running track that you know. Then open "Edit map", "Objects" and place a running track, a rink and a tennis court. | The lanes follow the real ring, and the pitch inside is whole. The placed ones look like those of the map, and nothing flickers. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
@@ -282,6 +286,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J67 | Look at the hangars from the apron and from behind. | You see at once that they are hangars: metal walls, and large doors on the side of the apron. |
 | J68 | Look at the control tower from the ground and from the air, then by night. | Its cabin at the top is of glass, on a plain tower. By night only a weak light is in it, and the terminals are lit. |
 | J69 | Look at the aircraft beside a terminal, from the ground and from about 100 m above. | A boarding bridge goes from the front left door of some of them to the building. None goes through an aircraft or ends in the air. |
+| J80 | Drive towards a place where a motorway parts into two, at 120 km/h. Take the left way, then do it again and take the right one. | You see early which lane goes where. Your lane runs straight on past the barred area, and you feel no step. |
+| J81 | Drive where two motorways become one, once from each side. | The barred area ends softly between the two. No lane ends without a sign of it, and nothing pulls the car aside. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

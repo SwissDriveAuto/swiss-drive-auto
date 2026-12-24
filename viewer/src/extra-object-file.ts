@@ -23,6 +23,8 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
   const problem = out.problems[0];
   if (problem || !object) return no(problem ? `${problem.where}: ${problem.problem}` : 'it is not an object');
   if (!object.place) return no('it has no place');
+  // (a host says what stands in its game; what is gone from the map is for the landmarks that were reviewed with it)
+  if (object.place.clears) return no('an extra object cannot take buildings or pitches of the map away ("place.clears")');
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return no('"sha256" is not a SHA-256');
   if (typeof model !== 'string' || !isAddress(model)) return no('"model" is not an address');
   if (state !== undefined && state !== 'normal' && state !== 'preview') return no('"state" is not "normal" or "preview"');

@@ -30,13 +30,15 @@ export async function readModel(glb: Uint8Array): Promise<Group> {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     const material = mesh.material as MeshStandardMaterial;
-    byMaterial.set(material, [...(byMaterial.get(material) ?? []), bake(mesh.geometry, mesh.matrixWorld, !!material.map, material.vertexColors)]);
+    byMaterial.set(material, [...(byMaterial.get(material) ?? []), bake(mesh.geometry, mesh.matrixWorld, !!(material.map ?? material.emissiveMap), material.vertexColors)]);
   });
   const root = new Group();
   for (const [m, parts] of byMaterial) {
     const geometry = parts.length > 1 ? mergeGeometries(parts) : parts[0]!;
+    // (what shines does so by night: Graphics.glowAtNight)
     // walls and roofs are dull: the cheapest material that takes light, as the plain buildings have
-    const material = new MeshLambertMaterial({ name: m.name, color: m.color, map: m.map, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, vertexColors: m.vertexColors });
+    const material = new MeshLambertMaterial({ name: m.name, color: m.color, map: m.map, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap });
+    material.userData.sheltered = m.userData.sheltered === true;
     root.add(new Mesh(geometry, material));
   }
   return root;

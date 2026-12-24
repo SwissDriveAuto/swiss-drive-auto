@@ -4,14 +4,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
-import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshLambertMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { checkExtraObject } from './extra-object-file.ts';
 import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea } from './extra-objects.ts';
 import { encodeGhost, GhostRecorder } from './ghost.ts';
-import { BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { LIST_TIMES } from './model-folder.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
@@ -111,12 +111,12 @@ const record = (more: object = {}, place: object = {}) => ({
   ...more,
 });
 /** 4 m wide, 6 m high, 2 m long. */
-function model(): Uint8Array {
+function model(look: Partial<MakeMaterial> = {}): Uint8Array {
   const node = new MakeNode('mill', new Vector3());
   const g = new BoxGeometry(4, 6, 2).translate(0, 3, 0);
   g.deleteAttribute('uv');
   node.surface('stone', g);
-  return writeGlb([node], { stone: { colour: 0x888888 } }, 'test');
+  return writeGlb([node], { stone: { colour: 0x888888, ...look } }, 'test');
 }
 const enc = new TextEncoder();
 const answer = (body: Uint8Array | object): Response => new Response(body instanceof Uint8Array ? body.slice() : enc.encode(JSON.stringify(body)));
@@ -264,6 +264,24 @@ test('new numbers in the data: the buildings are found by their place; a changed
   assert.deepEqual([changed.shown(), changed.plain()], [[], PLAIN]);
 });
 
+test('what shines does so by night only, and no snow lies on what is under a roof', async (t) => {
+  for (const [look, night, snow] of [[{ shines: 0xffffff }, 1, true], [{ sheltered: true }, 1, false]] as const) {
+    const { w, until, shown } = world(t, { landmarks: [source({ glb: async () => answer(model(look)) })] });
+    const { graphics } = w['opts'];
+    const snowed = t.mock.method(graphics, 'snowOn');
+    await until(() => shown().length > 0);
+    const { material } = w.landmarks!.ready[0]!.root.children[0] as Mesh<BufferGeometry, MeshLambertMaterial>;
+    const shines = 'shines' in look;
+    assert.equal(material.emissive.getHex(), shines ? 0xffffff : 0);
+    if (shines) assert.equal(material.emissiveIntensity, 0, 'by day');
+    graphics.setLook('sunny', true);
+    assert.equal(material.emissiveIntensity, night);
+    graphics.setLook('sunny', false);
+    if (shines) assert.equal(material.emissiveIntensity, 0);
+    assert.equal(snowed.mock.calls.some((c) => c.arguments[0] === material), snow);
+  }
+});
+
 test('a removed building takes the landmark away, and brings it back when it is restored', async (t) => {
   const { w, frames, until, shown, plain, push } = world(t, { landmarks: [source()] });
   await until(() => shown().length > 0);
@@ -363,6 +381,46 @@ test('on free ground with a height of its own; the end takes the shapes away', a
   assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
   w.dispose();
   assert.equal(push(598.7, 600, 51), undefined);
+});
+
+test('what is gone from the map is neither drawn nor solid as soon as the list is there; the neighbour stays, and so does what stands elsewhere', async (t) => {
+  let give: (list: unknown) => void = () => undefined;
+  const clears = { buildings: [replaced(TOWER), { ...replaced(HALL), at: [E0 + HALL.x, N0 - 700] }], pitches: [{ at: [E0 + 300, N0 - 300], size: [40, 20] }] };
+  const { w, until, push, plain, shown } = world(t, { landmarks: [source({ json: column({ clears }), list: listed({ clears }), listed: () => new Promise((r) => (give = () => r(listed({ clears })))) })], ground: 20 });
+  await until(() => plain()[0] === WHOLE);
+  assert.ok(push(444.8, 450));
+  const pitches = [{ kind: 'pitch', x: 315, z: 305 }, { kind: 'pitch', x: 300, z: 311 }];
+  (w as unknown as { allPitches: object[] }).allPitches = pitches;
+  assert.equal(w.pitches.length, 2);
+  const version = w.pitchesVersion;
+  give(0);
+  await until(() => plain()[0] === 0);
+  assert.deepEqual([plain(), push(444.8, 450)], [[0, WHOLE, WHOLE], undefined]);
+  assert.deepEqual(w.pitches, [pitches[1]]);
+  assert.ok(w.pitchesVersion > version, 'they are drawn again');
+  await until(() => shown().length === 1);
+  // the list of the player's own removals changes nothing of it
+  w.setBuildingRemovals([{ key: 'r', x: NEIGHBOUR.x, z: NEIGHBOUR.z, w: 10, d: 10, ref: 'neighbour' }]);
+  w.setBuildingRemovals([]);
+  assert.deepEqual(plain(), [0, WHOLE, WHOLE]);
+});
+
+test('a list and a file that do not agree about what is gone', () => {
+  const clears = { buildings: [replaced(TOWER)] } as unknown as NonNullable<LandmarkEntry['clears']>;
+  const place = { map: 'lv95', at: AT, heading: 90 } as const;
+  const entry = { id: ID, at: AT } as const;
+  assert.deepEqual([agrees({ ...entry, clears }, { place: { ...place, clears }, collision: 'none' }), agrees(entry, { place: { ...place, clears }, collision: 'none' })], [true, false]);
+});
+
+test('a ramp: one walks up its slope, to the side that it names, and not through its high end', async (t) => {
+  for (const [up, high, low] of [['+x', [600, 595.5], [600, 604.5]], ['-x', [600, 604.5], [600, 595.5]], ['+z', [604.5, 600], [595.5, 600]], ['-z', [595.5, 600], [604.5, 600]]] as const) {
+    const collision = [{ shape: 'ramp', at: [0, 0], width: 10, length: 10, low: 1, height: 5, up }];
+    const { w, until } = world(t, { landmarks: [source({ list: listed({ collision, height: 20 }) })], ground: 20 });
+    await until(() => w.landmarks!.known);
+    // (its front looks to the east: x of the model goes to the north, z to the east)
+    const at = ([x, z]: readonly [number, number]) => Math.round(w.landmarks!['o'].world.groundAt(x, z, 30, 20)! * 10) / 10;
+    assert.deepEqual([at(high), at(low)], [24.8, 21.2], up);
+  }
 });
 
 for (const [name, more] of [['other shapes', { collision: SHAPES.slice(1) }], ['another direction', { heading: 0 }], ['another height', { height: 3 }]] as const)
@@ -500,10 +558,22 @@ for (const [name, bytes, sha, problem] of [
 
 test('extra objects: entries that are not good are left out, each with a note', async (t) => {
   web(t);
-  const bad: unknown[] = [null, {}, extra({ id: '../x' }), extra({ id: 'a', model: 'javascript:alert(1)' }), extra({ id: 'b', sha256: 'x' }), extra({ id: 'c', kind: 'vehicle' }), extra({ id: 'd', licence: 'CC-BY-NC-4.0' }), extra({ id: 'e', state: 'live' as never }), { ...extra({ id: 'f' }), place: undefined }, extra()];
-  const { w, until, warnings } = world(t, { extraObjects: [extra(), ...bad] as ExtraObject[], ground: 20 });
-  await until(() => names(w).length > 0);
+  const bad: unknown[] = [null, {}, extra({ id: '../x' }), extra({ id: 'a', model: 'javascript:alert(1)' }), extra({ id: 'b', sha256: 'x' }), extra({ id: 'c', kind: 'vehicle' }), extra({ id: 'd', licence: 'CC-BY-NC-4.0' }), extra({ id: 'e', state: 'live' as never }), extra({ id: 'g', kind: 'landmark', collision: 'none', place: { ...placed(460, 450), clears: { buildings: [replaced(TOWER)] } } as never }), { ...extra({ id: 'f' }), place: undefined }, extra()];
+  const { w, until, warnings, plain, push } = world(t, { extraObjects: [extra(), ...bad] as ExtraObject[], ground: 20 });
+  await until(() => names(w).length > 0 && plain()[0] === WHOLE);
   assert.deepEqual([names(w), warnings().length], [['well'], bad.length]);
+  assert.ok(warnings().some((m) => /"g" is left out.*clears/.test(m)));
+  assert.deepEqual([plain(), !!push(444.8, 450)], [PLAIN, true], 'no extra object takes a building away');
+});
+
+test('extra objects: a ramp is solid as that of a landmark, and not in a preview', async (t) => {
+  web(t);
+  const collision = [{ shape: 'ramp', at: [0, 0], width: 4, length: 2, low: 0, height: 4, up: '+x' }] as const;
+  const { w, until } = world(t, { extraObjects: [extra({ collision }), extra({ id: 'new-well', state: 'preview', collision, place: placed(700, 600) })], ground: 20 });
+  await until(() => names(w).length === 2);
+  // (x of the model goes to the north)
+  const top = (x: number, z: number) => w.landmarks!['o'].world.groundAt(x, z, 30, 20);
+  assert.deepEqual([top(600, 599), top(600, 601), top(700, 599)].map((y) => y && Math.round(y)), [23, 21, 20], 'the ground is at 20');
 });
 
 test('extra objects: only the areas around the player are asked for, and a vehicle waits for its own', async (t) => {

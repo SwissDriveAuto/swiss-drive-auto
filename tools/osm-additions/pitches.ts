@@ -10,6 +10,7 @@ import type { LocalMap } from '../osm-import/features.ts';
 import type { Tags } from '../osm-import/pbf.ts';
 import { isInside } from './areas.ts';
 import { canBeCourt } from '../map/world/courts.ts';
+import { isTrackStrip } from './tracks.ts';
 import { isWireFence, lengthOf, metresOf, onceEach } from './fences.ts';
 import type { MappedPitch, MappedPitchFence } from './format.ts';
 
@@ -23,7 +24,9 @@ const SHARED = { tlm: 0.6, osm: 0.4 } as const;
 /** A shape of swissTLM3D counts as a rectangle when it fills this much of the one round it (nearly all do). */
 export const RECTANGLE = 0.9;
 
-const isPitch = (t: Tags): boolean => t.leisure === 'pitch' && !isInside(t) && !(Number(t.layer) > 0) && !(Number(t.level) > 0) && !t.building && t.location !== 'roof';
+/** (An ice rink that is there only in winter is another place in summer.) */
+const isIce = (t: Tags): boolean => t.leisure === 'ice_rink' && !(t.seasonal && t.seasonal !== 'no') && t.covered !== 'yes';
+const isPitch = (t: Tags): boolean => (t.leisure === 'pitch' || isIce(t)) && !isInside(t) && !(Number(t.layer) > 0) && !(Number(t.level) > 0) && !t.building && t.location !== 'roof';
 
 /** The sports of a tag, each once, in its order. */
 export const sportsOf = (t: Tags): string[] => [...new Set((t.sport ?? '').split(';').map((s) => s.trim()).filter(Boolean))];
@@ -42,7 +45,8 @@ export function pitchesOf(map: LocalMap, tlm: readonly Polygon[], rect: Rect): M
   });
   const number = (id: string): number => Number(id.slice(1));
   const found = [...map.areas(isPitch)]
-    .flatMap((a) => a.polygons.map((p) => ({ osm: a.id, tags: a.tags, ring: p[0]!, rect: boundingRect([p]) })))
+    .flatMap((a) => (isIce(a.tags) ? { ...a, tags: { sport: 'ice_skating', surface: 'ice', ...a.tags } } : a))
+    .flatMap((a) => a.polygons.filter((p) => !isTrackStrip(a.tags, p[0]!)).map((p) => ({ osm: a.id, tags: a.tags, ring: p[0]!, rect: boundingRect([p]) })))
     .filter((a) => rectsOverlap(a.rect, near))
     // ways before relations
     .sort((a, b) => (a.osm[0]! > b.osm[0]! ? -1 : a.osm[0]! < b.osm[0]! ? 1 : number(a.osm) - number(b.osm)) || a.rect.minE - b.rect.minE || a.rect.minN - b.rect.minN);

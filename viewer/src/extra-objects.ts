@@ -20,7 +20,7 @@ export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' |
   /** Of this object at this place: the same model at two places needs two. a to z, 0 to 9 and single dashes. */
   id: string;
   /** Where it stands; only `map: 'lv95'` is shown. */
-  place: ObjectPlace;
+  place: Omit<ObjectPlace, 'clears'>;
   /** The address of `model.glb` (http, https or blob), relative to the page. */
   model: string;
   /** Of `model.glb`, 64 lowercase hex digits. */

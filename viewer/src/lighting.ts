@@ -449,6 +449,8 @@ export class Graphics {
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
   private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material; other?: Material }>();
   private readonly photoOf = new Map<Material, Material>();
+  /** Materials that shine by night only: lamps, and what they light. */
+  private readonly glowing = new Set<MeshLambertMaterial>();
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private readonly nightly = new WeakSet<Material>();
@@ -521,6 +523,7 @@ export class Graphics {
     const look = lightLook(weather, night);
     if (this.look === look) return;
     this.look = look;
+    for (const mat of this.glowing) mat.emissiveIntensity = Number(this.dark);
     this.apply();
   }
 
@@ -616,7 +619,10 @@ export class Graphics {
   /** Forgets the meshes under `root` (a tile being unloaded) and disposes the photo materials made for them. */
   release(root: Object3D): void {
     const gone = new Set<Object3D>();
-    root.traverse((c) => gone.add(c));
+    root.traverse((c) => {
+      gone.add(c);
+      this.glowing.delete((c as Mesh).material as MeshLambertMaterial);
+    });
     for (const sw of [...this.swaps]) {
       if (!gone.has(sw.mesh)) continue;
       this.swaps.delete(sw);
@@ -672,6 +678,13 @@ export class Graphics {
   dimAtNight(mat: MeshBasicMaterial): void {
     this.dimmed.set(mat, mat.color.clone());
     this.dim();
+  }
+
+  /** Lets a material shine in its own `emissive` by night, and not by day (the floodlights of a landmark). */
+  glowAtNight(mat: MeshLambertMaterial): void {
+    if (!mat.emissive.getHex()) return;
+    this.glowing.add(mat);
+    mat.emissiveIntensity = Number(this.dark);
   }
 
   private dim(): void {

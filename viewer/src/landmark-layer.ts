@@ -16,7 +16,7 @@
  */
 import { Group, Mesh, MeshLambertMaterial } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
-import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
 import { LandmarkSolid, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
@@ -27,7 +27,7 @@ import { CompositeWorld, type WorldPart } from './world.ts';
  * A landmark in the list: its id, and where it stands (LV95 east and north), so that only what is near is loaded.
  *
  * One that replaces no building and is solid also has the fields `heading`, `height` (when it has one) and `collision`
- * of its `object.json` here: what stops people and vehicles must not wait for its files.
+ * of its `object.json` here: what stops people and vehicles must not wait for its files. So does one with `clears`.
  */
 export interface LandmarkEntry {
   id: string;
@@ -35,6 +35,7 @@ export interface LandmarkEntry {
   heading?: number;
   height?: number;
   collision?: readonly CollisionShape[];
+  clears?: ClearedPlace;
 }
 
 export type LandmarkSource = ModelSource<LandmarkEntry>;
@@ -48,6 +49,8 @@ export const LANDMARK_AHEAD = 600;
 const KEEP = 1500;
 /** The list may be off by this much from the file, m; not when it says what is solid. */
 const LIST_OFF = 50;
+/** The shapes of a large landmark are drawn as far as this many times its reach, m: where its model is not loaded, it stands for itself, as nothing of the map does. */
+const SEEN = 40;
 /** The simple shapes, until the model is there: a dull stone grey. */
 const SHAPES_COLOUR = 0x9a968e;
 /** Those of extra objects are drawn up to this far away, m: there can be hundreds. */
@@ -84,6 +87,8 @@ export interface Landmark {
 interface Item extends LandmarkEntry {
   x: number;
   z: number;
+  /** How far what is solid of it goes from its origin, m. */
+  reach: number;
   /** Loads its model and where it stands. */
   read(signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost?: ModelCost }>;
   /** An extra object: its entry, its area, the most it can cost, and what it costs (once it was read). */
@@ -109,6 +114,8 @@ export interface LandmarkLayerOptions {
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
   release(root: Group): void;
+  /** The list is there: what is gone from the map (`buildings`, `clearsPitch`) is known from now on. */
+  onList?(): void;
   log?(message: string): void;
 }
 
@@ -120,6 +127,9 @@ export class LandmarkLayer {
   known = false;
   /** Whether previews are shown. */
   previews = true;
+  /** The buildings of the map that are gone, whether the model is there or not. */
+  cleared: readonly BuildingBox[] = [];
+  private pitches: readonly BuildingBox[] = [];
   private items: Item[] = [];
   private readonly areas: ObjectAreas | undefined;
   /** The extra objects whose model could not be shown: not asked for again. */
@@ -137,26 +147,34 @@ export class LandmarkLayer {
     this.areas = o.extras && new ObjectAreas({ objects: o.extras, origin: o.origin, add: (area, objects) => this.addExtras(area, objects), remove: (area) => this.removeExtras(area), log: (m) => this.log(m, EXTRA) });
     void listModels(o.sources.map(patient), entryOf, this.closed.signal, (m) => this.log(m)).then((list) => {
       if (this.closed.signal.aborted) return;
-      this.items = list.map(({ source, ...e }) => ({ ...e, ...this.standing(e.at, e.height), read: (signal) => this.readLandmark(e, source, signal) }));
+      this.items = list.map(({ source, ...e }) => ({ ...e, ...this.standing(e), read: (signal) => this.readLandmark(e, source, signal) }));
       for (const item of this.items) {
         const part = this.solidPart(item);
         if (part) o.world.add(part);
       }
+      const gone = (which: 'buildings' | 'pitches'): BuildingBox[] => list.flatMap((e) => (e.clears?.[which] ?? []).map((r) => inWorld(r, o.origin)));
+      this.cleared = gone('buildings');
+      this.pitches = gone('pitches');
       this.known = true;
+      o.onList?.();
     });
   }
 
-  private standing(at: readonly [number, number], height: number | undefined): Pick<Item, 'x' | 'z' | 'base'> {
+  /** Whether the pitch of the map with its middle at (x, z) is gone. */
+  clearsPitch(x: number, z: number): boolean {
+    return this.pitches.some((p) => Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2);
+  }
+
+  private standing({ at, height, collision }: Pick<LandmarkEntry, 'at' | 'height' | 'collision'>): Pick<Item, 'x' | 'z' | 'reach' | 'base'> {
     const x = at[0] - this.o.origin.e0;
     const z = this.o.origin.n0 - at[1];
-    return { x, z, base: () => height ?? this.o.ground(x, z) };
+    return { x, z, reach: Math.max(0, ...(collision ?? []).map(reach)), base: () => height ?? this.o.ground(x, z) };
   }
 
   /** What is solid of a landmark, for the collision world. */
   private solidPart(item: Item): WorldPart | undefined {
-    const { collision, x, z } = item;
+    const { collision, reach: r, x, z } = item;
     if (!collision) return undefined;
-    const r = Math.max(...collision.map(reach));
     // (its height is that of the ground, which comes later)
     return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), item.base) };
   }
@@ -173,8 +191,9 @@ export class LandmarkLayer {
       }
       taken.add(id);
       const { triangles, materials, images, imageSide } = KINDS[entry.kind];
+      const listed: LandmarkEntry = { id, at: place.at, heading: place.heading, ...(place.height === undefined ? {} : { height: place.height }), ...(solid ? { collision: solid } : {}) };
       items.push({
-        id, at: place.at, heading: place.heading, ...(solid ? { collision: solid } : {}), ...this.standing(place.at, place.height),
+        ...listed, ...this.standing(listed),
         read: (signal) => readExtra(entry, signal),
         extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 } },
         ...(this.failed.has(id) ? { state: 'failed' } : {}),
@@ -208,8 +227,8 @@ export class LandmarkLayer {
   /** The highest point of what is solid here at (x, z), when `ground` is the highest ground there can be. */
   heightBound(x: number, z: number, ground: (x: number, z: number) => number | undefined): number | undefined {
     let top: number | undefined;
-    for (const { collision, x: ix, z: iz, height } of this.items) {
-      if (!collision || Math.hypot(ix - x, iz - z) > Math.max(...collision.map(reach))) continue;
+    for (const { collision, reach, x: ix, z: iz, height } of this.items) {
+      if (!collision || Math.hypot(ix - x, iz - z) > reach) continue;
       const base = height ?? ground(ix, iz);
       if (base !== undefined) top = Math.max(top ?? -Infinity, base + Math.max(...collision.map((s) => s.height)));
     }
@@ -236,7 +255,7 @@ export class LandmarkLayer {
       }
       if (!item.state && d <= near && d < (next?.d ?? Infinity)) next = { item, d };
       else if (d > near + KEEP) this.letGo(item);
-      this.stand(item, d <= near);
+      this.stand(item, d <= Math.max(near, SEEN * item.reach));
     }
     for (const item of chosen ?? []) {
       if (item.state) continue;
@@ -421,7 +440,7 @@ const partOf = (id: string): string => `buildings/landmark/${id}`;
 const areaPart = (area: string): string => `area/${area}`;
 
 /** How far a shape goes from the origin of the model at most, m. */
-const reach = (s: CollisionShape): number => Math.hypot(...s.at) + (s.shape === 'box' ? Math.hypot(s.width, s.length) / 2 : s.radius);
+const reach = (s: CollisionShape): number => Math.hypot(...s.at) + (s.shape === 'cylinder' ? s.radius : Math.hypot(s.width, s.length) / 2);
 
 /** The same source, but a list that does not come is asked for again a few times. */
 const patient = (source: LandmarkSource): LandmarkSource => ({
@@ -431,22 +450,33 @@ const patient = (source: LandmarkSource): LandmarkSource => ({
 
 /** What is solid by a list or a file, to compare them. */
 const solidOf = (shapes: ObjectFile['collision'] | undefined): string =>
-  typeof shapes === 'object' ? shapes.map((s) => [s.shape, ...s.at, ...(s.shape === 'box' ? [s.width, s.length] : [s.radius]), s.height].join(' ')).join() : '';
+  typeof shapes === 'object' ? shapes.map((s) => [s.shape, ...s.at, ...(s.shape === 'cylinder' ? [s.radius] : [s.width, s.length]), ...(s.shape === 'ramp' ? [s.low, s.up] : []), s.height].join(' ')).join() : '';
 
-/** Whether the list says the same as the file: about where it stands, and exactly what is solid. */
+/** What is gone by a list or a file, to compare them. */
+const goneOf = (clears: ClearedPlace | undefined): string => JSON.stringify([clears?.buildings?.map((b) => [b.id, b.at, b.size]), clears?.pitches?.map((p) => [p.at, p.size])]);
+
+/** Whether the list says the same as the file: about where it stands, and exactly what is solid and what is gone. */
 export function agrees(entry: LandmarkEntry, { place, collision }: Pick<ObjectFile, 'place' | 'collision'>): boolean {
-  if (!place || solidOf(entry.collision) !== solidOf(collision)) return false;
+  if (!place || solidOf(entry.collision) !== solidOf(collision) || goneOf(entry.clears) !== goneOf(place.clears)) return false;
   const off = Math.hypot(place.at[0] - entry.at[0], place.at[1] - entry.at[1]);
   return entry.collision ? off === 0 && entry.heading === place.heading && entry.height === place.height : off <= LIST_OFF;
 }
 
+const isCleared = (v: unknown): v is ClearedPlace => {
+  const { buildings = [], pitches = [] } = (v ?? {}) as Record<string, unknown>;
+  const pair = (p: unknown): boolean => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  const box = (b: Partial<Record<string, unknown>> | null): boolean => pair(b?.at) && pair(b?.size);
+  return Array.isArray(buildings) && buildings.every((b) => box(b) && typeof b.id === 'string') && Array.isArray(pitches) && pitches.every(box);
+};
+
 function entryOf(raw: unknown): LandmarkEntry | undefined {
-  const { id, at, heading, height, collision } = (raw ?? {}) as Partial<Record<keyof LandmarkEntry, unknown>>;
+  const { id, at, heading, height, collision, clears } = (raw ?? {}) as Partial<Record<keyof LandmarkEntry, unknown>>;
   if (typeof id !== 'string' || !isSlug(id) || !Array.isArray(at) || at.length !== 2) return undefined;
   const [e, n] = at as unknown[];
   const within = (v: unknown, [min, max]: readonly [number, number]): v is number => typeof v === 'number' && v >= min && v <= max;
   if (!within(e, LV95.e) || !within(n, LV95.n)) return undefined;
-  const entry: LandmarkEntry = { id, at: [e, n] };
+  if (clears !== undefined && !isCleared(clears)) return undefined;
+  const entry: LandmarkEntry = { id, at: [e, n], ...(clears ? { clears } : {}) };
   if (collision === undefined) return entry;
   if (!Array.isArray(collision) || !collision.length || collision.length > MAX_SHAPES || !collision.every(isCollisionShape) || !within(heading, [0, 360])) return undefined;
   if (height !== undefined && !within(height, HEIGHTS)) return undefined;

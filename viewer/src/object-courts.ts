@@ -1,16 +1,19 @@
 /**
- * The courts of the map: basketball, small football and handball, tennis, volleyball and beach volleyball, alone or
+ * The courts of the map: basketball, small football and handball, tennis, volleyball, beach volleyball and rinks, alone or
  * several on one floor (pure). The lines have the sizes of the rules; where a place is smaller, the lines get smaller with
  * it and the baskets, goals and nets stay as they are. Frame of the place: +x is its right, z along its longer side.
  *
  * Sources of the sizes: FIBA Official Basketball Rules, article 2, and for one basket the FIBA 3x3 rules (15 × 11 m, the
  * basket on the longer side); IHF Rules of the Game, rule 1 (handball: 40 × 20 m, goals of 3 × 2 m, the 6 m and the 9 m
  * line), whose court and goals football on a small court uses too (FIFA Futsal Laws 1); ITF Rules of Tennis, rule 1 and
- * 2; FIVB Official Volleyball and Beach Volleyball Rules, 1 and 2.
+ * 2; FIVB Official Volleyball and Beach Volleyball Rules, 1 and 2; IIHF Official Rule Book, rules 1 and 2 (rinks up to
+ * 60 × 30 m with round corners of 7 to 8.5 m, boards of 1.07 m, goals of 1.83 × 1.22 m on a line 4 m from the end), of
+ * which the rinks for skater and inline hockey, from 40 × 20 m on, are smaller ones.
  */
 import { BoxGeometry, CylinderGeometry, TorusGeometry, type BufferGeometry } from 'three';
-import { FIXED_COURTS, type Court, type FixedCourt } from '../../tools/map/world/courts.ts';
+import { FIXED_COURTS, LARGEST_RINK, type Court, type FixedCourt } from '../../tools/map/world/courts.ts';
 import type { PitchSurface } from '../../tools/map/world/objects-format.ts';
+import { panelsOf } from './fence-panels.ts';
 import type { Foot, GroundArea, ObjectParts, Rgb, SharedMaterial, StandingPart } from './object-catalog.ts';
 import type { Size } from './object-doc.ts';
 import { shape, tube } from './object-shapes.ts';
@@ -203,6 +206,60 @@ function netCourts([w, l]: Size, kind: FixedCourt, colour: Rgb): Laid[] {
   return sideBySide(Math.max(1, n), width * f, across ? l : w, gap).map((at) => (across ? put(court, 0, at, true) : put(court, at, 0, false)));
 }
 
+// ------------------------------------------------------------------ hockey
+
+const RINK = { boards: 1.1, foot: 0.7, corner: 0.27, roundest: 8.5, line: 4, circle: 4.5, panel: 2, least: [9, 16] } as const;
+const [RED, BOARD, KICK]: readonly Rgb[] = [[0.42, 0.03, 0.03], [0.62, 0.63, 0.62], [0.62, 0.45, 0.03]];
+
+/** A piece of the boards along x, whose inner side is at z = 0: white, with a yellow foot and a dark rail on top. */
+const board = (): Shape => ({
+  material: 'solid',
+  geometry: shape('boards', () => {
+    const long = RINK.panel + 0.06;
+    const slab = (from: number, to: number, thick: number, rgb: Rgb): BufferGeometry => coloured(new BoxGeometry(long, to - from, thick).translate(0, (from + to) / 2, 0), rgb);
+    return [slab(-RINK.foot, 0.02, 0.08, KICK!), slab(0.02, 0.22, 0.1, KICK!), slab(0.22, RINK.boards - 0.05, 0.08, BOARD!), slab(RINK.boards - 0.05, RINK.boards, 0.12, STEEL)];
+  }),
+});
+
+/** The edge of a rink with its round corners, closed. */
+function rinkEdge([w, l]: Size): (readonly [number, number])[] {
+  const r = Math.min(RINK.roundest, w * RINK.corner);
+  const n = 6;
+  const ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([sx, sz], k) =>
+    Array.from({ length: n + 1 }, (_, i): readonly [number, number] => {
+      const t = ((k + i / n) * Math.PI) / 2;
+      return [sx! * (w / 2 - r) + r * Math.cos(t), sz! * (l / 2 - r) + r * Math.sin(t)];
+    }),
+  );
+  return [...ring, ring[0]!];
+}
+
+/** A rink: boards all round, a goal at each end, the middle line (red on ice, white on a hard floor) and the circles. */
+function hockey(room: Size, ice: boolean): Laid[] {
+  const size: Size = [Math.min(room[0], LARGEST_RINK.width), Math.min(room[1], LARGEST_RINK.length)];
+  const [w, l] = size;
+  if (w < RINK.least[0] || l < RINK.least[1]) return [];
+  const f = Math.min(1, l / 60, w / 30);
+  const { line, arc, spot } = pen(LINE, PAINT);
+  const middle = ice ? pen(0.3, RED!).line(-w / 2 + 0.05, -0.15, w / 2 - 0.05, 0.15) : line(-w / 2 + 0.05, -LINE / 2, w / 2 - 0.05, LINE / 2);
+  const goalLine = l / 2 - RINK.line * f;
+  // (the goal lines end at the round corners)
+  const r = Math.min(RINK.roundest, w * RINK.corner);
+  const half = w / 2 - r + Math.sqrt(Math.max(0, r ** 2 - (r - RINK.line * f) ** 2));
+  const round = RINK.circle * f;
+  const lines = [middle, ...arc(0, 0, round, 0, 2 * Math.PI)];
+  for (const end of [-1, 1] as const) {
+    lines.push(line(-half, end * goalLine - LINE / 2, half, end * goalLine + LINE / 2));
+    for (const side of [-1, 1] as const) lines.push(...arc(side * w * 0.235, end * (goalLine - 6 * f), round, 0, 2 * Math.PI), spot(side * w * 0.235, end * (goalLine - 6 * f)));
+  }
+  const net = goal(1.83, 1.22, 1);
+  const edge = rinkEdge(size).flat();
+  return [{ lines, stands: [
+    ...panelsOf(edge, RINK.panel).map((at) => ({ parts: [board()], at })),
+    ...([-1, 1] as const).map((end) => ({ parts: [{ geometry: net.frame, material: 'solid' as const }, { geometry: net.net, material: 'net' as const }], at: { x: 0, z: end * goalLine, turn: end > 0 ? 0 : 180 } })),
+  ] }];
+}
+
 // ------------------------------------------------------------------ all of them
 
 /** A place with its courts: `size` between its lines, and its floor `border` m larger on each side, if its surface is known. */
@@ -217,6 +274,7 @@ export function courtParts(size: Size, courts: readonly Court[], { surface, bord
     ...(has('beachvolleyball') ? netCourts(size, 'beachvolleyball', BLUE!) : []),
     ...(has('tennis') ? netCourts(size, 'tennis', PAINT) : []),
     ...(has('basketball') ? basketball(size, hoops, PAINT) : []),
+    ...(has('hockey') ? hockey(size, surface === 'ice') : []),
   ];
   const standing = new Map<BufferGeometry, StandingPart & { feet: Foot[] }>();
   for (const { parts, at } of laid.flatMap((c) => c.stands))
@@ -226,5 +284,8 @@ export function courtParts(size: Size, courts: readonly Court[], { surface, bord
       else standing.set(geometry, { geometry, material, feet: [at] });
     }
   const [x, z] = [size[0] / 2 + border, size[1] / 2 + border];
-  return { ground: [...(surface ? [sportsGround([[-x, -z], [x, -z], [x, z], [-x, z]], surface)] : []), ...laid.flatMap((c) => c.lines)], ...(standing.size ? { standing: [...standing.values()] } : {}) };
+  // (the ground of a rink ends at its boards, when they stand at its edge)
+  const round = has('hockey') && laid.length && size[0] <= LARGEST_RINK.width && size[1] <= LARGEST_RINK.length;
+  const floor = round ? rinkEdge(size).slice(0, -1) : ([[-x, -z], [x, -z], [x, z], [-x, z]] as const);
+  return { ground: [...(surface ? [sportsGround(floor, surface)] : []), ...laid.flatMap((c) => c.lines)], ...(standing.size ? { standing: [...standing.values()] } : {}) };
 }
