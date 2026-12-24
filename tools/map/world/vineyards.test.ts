@@ -10,12 +10,12 @@ import { gunzipSync } from 'node:zlib';
 import { zipSync } from 'fflate';
 import { boundingRect, type Polygon } from '../../lib/geometry.ts';
 import { readSwisstopoFiles } from '../sources.ts';
-import { gpkgPolygon, writeFixture, writeRoadsGpkg } from '../test-helpers.ts';
+import { gpkgLine, gpkgPolygon, writeFixture, writeRoadsGpkg } from '../test-helpers.ts';
 import { buildWorld } from './build.ts';
 import { decodeGround, DIRECTIONS, groundShare, rowAt, withoutLooks } from './ground-format.ts';
 import { groundTile } from './ground.ts';
 import { STATE_FILE } from './schedule.ts';
-import { plotsOf, readVineyards, rowDirection, rowsAt, Vineyards, type Divider, type PlotMap, type Vineyard } from './vineyards.ts';
+import { plotsOf, readSurveyWalls, readVineyards, rowDirection, rowsAt, Vineyards, type Divider, type PlotMap, type Vineyard } from './vineyards.ts';
 
 // an invented slope that rises to the north
 const E = 2600000;
@@ -130,6 +130,27 @@ describe('the rows of a vineyard', () => {
         const [share, d] = both(e, n);
         if (share === 1) assert.deepEqual((e < 100 ? west : east)(e, n), [1, d], `${e} ${n}`);
       }
+  });
+
+  it('stay off the walls of the survey, which do not divide the plots', async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'vines-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const [tlm, survey] = [path.join(dir, 'tlm.gpkg'), path.join(dir, 'cut.gpkg')];
+    writeRoadsGpkg(tlm, []);
+    writeAreas(tlm, 'tlm_areale_nutzungsareal', 'objektart', [{ value: 'Reben', polygon: box(0, 0, 100, 100) }]);
+    writeAreas(survey, 'wall_area', 'canton', [{ value: 'XX', polygon: box(70, 20, 70.5, 60) }]);
+    const db = new DatabaseSync(survey);
+    db.exec('CREATE TABLE wall_line (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, canton TEXT); CREATE VIRTUAL TABLE rtree_wall_line_geom USING rtree(id, minx, maxx, miny, maxy)');
+    const { lastInsertRowid } = db.prepare("INSERT INTO wall_line (geom, canton) VALUES (?, 'XX')").run(gpkgLine([[E + 10, N + 40, 0], [E + 60, N + 40, 0]]));
+    db.prepare('INSERT INTO rtree_wall_line_geom VALUES (?, ?, ?, ?, ?)').run(lastInsertRowid, E + 10, E + 60, N + 40, N + 40);
+    db.close();
+    const rect = { minE: E, minN: N, maxE: E + 100, maxN: N + 100 };
+    const [plain, walled] = [undefined, readSurveyWalls(survey, rect)].map((walls) => groundTile(rect, 200, { gpkg: tlm, buildings: [], trees: false, vineyards: new Vineyards(tlm, survey).in(rect), ...(walls ? { walls } : {}) }).tile.vines!);
+    const share = (v: Uint8Array, e: number, n: number): number => v[(199 - Math.floor(n * 2)) * 200 + Math.floor(e * 2)]! / 255;
+    const at = [[30, 40.2], [30, 39.7], [70.2, 40], [30, 42], [73, 40], [65, 40]] as const;
+    assert.deepEqual(at.map(([e, n]) => share(plain!, e, n)), [1, 1, 1, 1, 1, 1]);
+    assert.deepEqual(at.map(([e, n]) => share(walled!, e, n)), [0, 0, 0, 1, 1, 1]);
+    assert.deepEqual(new Set(walled!.slice(40_000).filter(Boolean)), new Set(plain!.slice(40_000).filter(Boolean)));
   });
 
   it('lie on lines of the national grid, two metres apart', () => {

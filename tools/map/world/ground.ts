@@ -26,7 +26,7 @@ import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-addi
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
 import { islandClass, MOTORWAY_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, DIRECTIONS, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
-import { rowsAt, type PlotMap } from './vineyards.ts';
+import { FROM_WALL, rowsAt, type PlotMap } from './vineyards.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
 export const LAND_COVER: Readonly<Record<string, GroundClass>> = {
@@ -372,6 +372,8 @@ export interface GroundSources {
   parks?: readonly Polygon[];
   /** The plots of the vineyards in it. */
   vineyards?: readonly PlotMap[];
+  /** The walls of the cadastral survey (e, n, …): no vine stands on them. */
+  walls?: readonly (readonly number[])[];
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -754,10 +756,11 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     stats.osm = (stats.osm ?? 0) + 1;
   }
   if (src.vineyards?.length) {
-    // no vine stands at a building, or beside what is drawn as a road or a path
+    // no vine stands at a building or a wall, or beside what is drawn as a road or a path
     const off = new ClassRaster(rect, size * SUPERSAMPLE);
     for (const b of src.buildings) off.fillPolygon([widenRect(b.c, VINES_OFF)], 'asphalt');
     for (const l of clearLines) off.strokeLine(l.points, 3, 2 * (l.ext + VINES_OFF), 'asphalt');
+    for (const w of src.walls ?? []) off.strokeLine(w, 2, 2 * FROM_WALL, 'asphalt');
     const vines = raster.vines(src.vineyards, off, SUPERSAMPLE);
     if (vines) tile.vines = vines;
   }

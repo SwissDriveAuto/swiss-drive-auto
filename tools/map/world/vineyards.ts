@@ -45,7 +45,7 @@ export interface PlotMap {
 /** A row keeps this far from the edge of a road or a path, m, */
 const FROM_ROAD = 1.5;
 /** from the middle of a wall, m, */
-const FROM_WALL = 1;
+export const FROM_WALL = 1;
 /** and from the edge of the vineyard, m. */
 const FROM_EDGE = 1;
 /** A smaller piece is left without vines, m². */
@@ -97,6 +97,16 @@ export function readDividers(gpkg: string, rect: Rect): Divider[] {
     ...lines('tlm_bauten_mauer', [], () => FROM_WALL),
   ];
 }
+
+/** The walls of the cadastral survey in a rectangle, as flat lines (e, n, …): single lines and the edges of areas. They do not divide a plot: a cut of the survey ends beside its block, and the plots must be the same in the next one. */
+export const readSurveyWalls = (survey: string, rect: Rect): number[][] =>
+  ['wall_line', 'wall_area'].flatMap((table) =>
+    featuresInRect(survey, table, [], rect, 'geom', { optional: true }).flatMap((row) => {
+      if (!(row.geom instanceof Uint8Array)) return [];
+      const { lines, polygons } = parseGpkg(row.geom);
+      return [...lines.map((l) => Array.from({ length: (l.length / 3) * 2 }, (_, i) => l[Math.floor(i / 2) * 3 + (i % 2)]!)), ...polygons.flatMap((p) => p.map((ring) => ring.flat()))];
+    }),
+  );
 
 /** A plane through heights by least squares: its rise to the east and to the north, m per m; undefined where they do not tell. */
 function slopeOf(points: readonly (readonly [number, number, number])[]): { e: number; n: number } | undefined {

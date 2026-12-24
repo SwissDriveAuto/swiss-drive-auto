@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Detalji drveća',
   'settings.option.treeDetail.note': 'koliko se 3D drveća i ravnih slika drveća crta i do koje daljine; stabla blizu tebe su ista na svakom nivou',
   'settings.option.grassDetail.label': 'Trava',
-  'settings.option.grassDetail.note': 'vlati trave oko tebe u izgledu igre; niži nivo doseže manje daleko i ređi je; kao kvalitet grafike, travu imaju samo srednji i visok',
+  'settings.option.grassDetail.note': 'vlati trave oko tebe u izgledu igre; niži nivo doseže manje daleko i ređi je; kao kvalitet grafike, travu imaju samo srednji i visok; i čokoti vinograda blizu tebe prate ovo podešavanje',
   'settings.option.sky.label': 'Oblaci i izmaglica',
   'settings.option.sky.note': 'samo srednji i visok; isklj.: vedro nebo bez senki oblaka i bez izmaglice u daljini',
 };

@@ -89,7 +89,7 @@ import { PLACE_KINDS } from './nav-format.ts';
 import { addressRoadsOf, buildAddressTiles, readAddresses, readAddressRoads, readExits, readLocalities } from './address.ts';
 import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
 import { BORDER_FILE, borderFeatures, borderTile, buildGraph, buildMapTiles, buildPlaces, componentSizes, graphLinesOf, NATIONAL_MAP_CLASSES, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL, readGraphLines, readMapFeatures, readPlaces, readSettlements } from './navmap.ts';
-import { Vineyards } from './vineyards.ts';
+import { FROM_WALL, readSurveyWalls, Vineyards } from './vineyards.ts';
 import { borderLines, convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSample, loadDhm25, nationOutline, readDhm25, CORRECTION_FADE } from './national.ts';
 import { rowBox, rowsAtEnds, selectNationalRoads } from './national-roads.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -1481,7 +1481,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
   const areas = [...new Map((def.additions ?? []).flatMap((f) => readAreas(f, pad(def.rect, 20))).map((a) => [`${a.kind} ${a.osm}`, a])).values()];
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), ...(def.parks ? { parks: def.parks } : {}), ...(def.vines && gpkg ? { vineyards: (worker(ctx).vineyards ??= new Vineyards(gpkg, ctx.survey?.file)).in(def.rect) } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), ...(def.parks ? { parks: def.parks } : {}), ...(def.vines && gpkg ? { vineyards: (worker(ctx).vineyards ??= new Vineyards(gpkg, ctx.survey?.file)).in(def.rect), ...(ctx.survey ? { walls: readSurveyWalls(ctx.survey.file, pad(def.rect, FROM_WALL)) } : {}) } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

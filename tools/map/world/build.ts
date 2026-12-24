@@ -76,7 +76,7 @@ const AREAS_VERSION = 1;
 const TARMAC_VERSION = 1;
 /** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. */
 const LAWN_VERSION = 1;
-/** Version of the vineyards in the ground layer: only in the keys of the tiles that have some. Their data is in the key already: the file of swissTLM3D, and the table `cover` of the survey. */
+/** Version of the vineyards in the ground layer: only in the keys of the tiles that have some. Of their data the walls of the survey are in this part; the file of swissTLM3D and the table `cover` of the survey are in every key. */
 const VINES_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
 const AIRPORT_BUILDINGS_VERSION = 1;
@@ -687,7 +687,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}${vines ? `:vines=${VINES_VERSION}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}${vines ? `:vines=${VINES_VERSION}${opts.survey ? `,${opts.survey.cut.tables.wall_line},${opts.survey.cut.tables.wall_area}` : ''}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
