@@ -247,8 +247,8 @@ const handle = await startGame({
   // a list; a host with many objects gives a function, which is asked for the areas around the player
   ...(middle ? { extraObjects: extraObjects(middle) } : {}),
   ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
-  // settings last for the visit only; no imagery and no removals, as a hosted game might run
-  features: { imagery: false, removals: false, xr: false, addresses: true },
+  // settings last for the visit only; no imagery, no removals and no file of the settings, as a hosted game might run
+  features: { imagery: false, removals: false, xr: false, addresses: true, settingsFile: false },
   // with a file of their own, players see how it looks in the map (it stays in their browser)
   plugins: [examplePlugin, tryObjectPlugin()],
   loading: loadingScreen(),

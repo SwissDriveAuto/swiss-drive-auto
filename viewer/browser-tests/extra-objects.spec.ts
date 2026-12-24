@@ -40,6 +40,8 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.keyboard.press('Comma');
     await page.locator('.settings-tabs').getByRole('tab', { name: text('settings.tab.credits') }).click();
     await expect(page.locator('.credits-list li').last()).toContainText('New wooden fountain');
+    // the host has the settings without export and import (`features.settingsFile`)
+    await expect(page.locator('.settings-foot').getByRole('button')).toHaveText([text('settings.foot.resetAll')]);
     await page.keyboard.press('Escape');
 
     const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
