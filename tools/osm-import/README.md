@@ -288,7 +288,7 @@ OSM is an input next to swissTLM3D, as the survey is. It adds **no rows to the s
 | `road_attr` (built) | `uuid` of the swissTLM3D line, `lanes`, `width`, `oneway`, the id of the OSM road | `roads`, `ground` |
 | `road_span` | `uuid`, from and to in metres along the line, `sidewalk` left and right, `lit`, `maxspeed` | `ground` (pavements), `objects` (signs, no lamps) |
 | `area` | OSM id, kind and outline of all pavements, squares and parking. The `ground` job leaves out the cells that the survey covers. | `ground`, `objects` (parking) |
-| `barrier` | OSM id, kind, line | The job of the walls (#127, #147) |
+| `barrier` (built) | OSM id, kind, height, line | `walls` |
 | `building_look` | OSM id, outline, wall colour | `buildings` |
 | `meta` | Fingerprint of the swissTLM3D file, version of the tool | The build stops when the fingerprint is not the one of its own swissTLM3D file |
 

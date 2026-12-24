@@ -9,11 +9,12 @@ import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { LightColour, PointKind } from '../map/world/objects-format.ts';
+import type { BarrierKind } from '../map/world/walls-format.ts';
 import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 16;
+export const ADDITIONS_VERSION = 17;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -304,5 +305,24 @@ export function readAirports(file: string, rect: Rect): MappedAirport[] {
       ...(r.kind === 'runway' ? { names: r.names!, width: r.width!, displaced: [r.displaced_a, r.displaced_b], stopway: [r.stopway_a, r.stopway_b] } : {}),
       ...(r.height === null ? {} : { height: r.height }),
     })),
+  );
+}
+
+/** The columns of the table `barrier`, besides `id` and `geom` (a line). */
+export const BARRIER_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'height REAL'] as const;
+
+/** A guardrail, a concrete or a noise barrier near a road, or a fence along a motorway, as mapped. */
+export interface MappedBarrier {
+  kind: BarrierKind;
+  osm: string;
+  line: P[];
+  /** As tagged, m. */
+  height?: number;
+}
+
+/** The barriers of an additions file whose box meets a rectangle. */
+export function readBarriers(file: string, rect: Rect): MappedBarrier[] {
+  return (featuresInRect(file, 'barrier', ['kind', 'osm', 'height'], rect) as { kind: BarrierKind; osm: string; height: number | null; geom: Uint8Array }[]).flatMap(({ kind, osm, height, geom }) =>
+    parseGpkg(geom).lines.map((l): MappedBarrier => ({ kind, osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(height === null ? {} : { height }) })),
   );
 }

@@ -7,8 +7,10 @@
  * indices, a b c, a c d, with a and b at the foot and c and d on the top over
  * b and a, seen from outside with a on the left. A viewer reads from them
  * where a car stops. TEXCOORD_0 is in metres: along the wall, and the height
- * above sea level (on the top: the distance from the side). `WALL_ATTRIBUTE`
- * holds two bytes, 0…1 in a shader: the code of the look (÷ 255), and a
+ * above sea level (on the top: the distance from the side), of a barrier the
+ * height above its road. `WALL_ATTRIBUTE`
+ * holds two bytes, 0…1 in a shader: the code of the look (÷ 255; of a
+ * barrier: `BARRIER_CODES`), and a
  * number that differs from wall to wall.
  */
 
@@ -16,11 +18,23 @@ export const WALLS_FILES = 'walls/{x}_{y}.glb';
 
 /**
  * What a node holds. `island`: a wall on a traffic island or inside a
- * roundabout, which an arcade race leaves out. Later kinds (guardrails,
- * fences, noise barriers) join this list; a viewer skips a kind it does not know.
+ * roundabout, which an arcade race leaves out. `barrier`: guardrails, concrete
+ * barriers, noise barriers and fences (../road-barriers.ts), and
+ * `island-barrier` those on an island. A viewer skips a kind it does not know.
  */
-export const WALL_KINDS = ['wall', 'island'] as const;
+export const WALL_KINDS = ['wall', 'island', 'barrier', 'island-barrier'] as const;
 export type WallKind = (typeof WALL_KINDS)[number];
+
+/** What a piece of a `barrier` node is. */
+export const BARRIER_KINDS = ['guardrail', 'concrete', 'noise', 'fence'] as const;
+export type BarrierKind = (typeof BARRIER_KINDS)[number];
+
+/** A piece of a `barrier` node: its first side (it goes on to that of the next piece), what it is, and its OpenStreetMap id. One without an id is guessed by the rule for motorways: it must never go to OpenStreetMap. */
+export interface BarrierPiece {
+  side: number;
+  kind: BarrierKind;
+  osm?: string;
+}
 
 /** The extras of a node. */
 export interface WallExtras {
@@ -28,7 +42,12 @@ export interface WallExtras {
   tile: string;
   walls: WallKind;
   sides: number;
+  /** Of a node with barriers. */
+  pieces?: BarrierPiece[];
 }
+
+/** The code of a barrier in `WALL_ATTRIBUTE`, apart from those of the walls. */
+export const BARRIER_CODES: Readonly<Record<BarrierKind, number>> = { guardrail: 8, concrete: 9, noise: 10, fence: 11 };
 
 export const WALL_ATTRIBUTE = '_WALL';
 /** What a wall is made of, and its code in `WALL_ATTRIBUTE`: stones of all sizes, cut stones in rows, or concrete. */

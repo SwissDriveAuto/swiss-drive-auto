@@ -283,6 +283,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J67 | Look at the hangars from the apron and from behind. | You see at once that they are hangars: metal walls, and large doors on the side of the apron. |
 | J68 | Look at the control tower from the ground and from the air, then by night. | Its cabin at the top is of glass, on a plain tower. By night only a weak light is in it, and the terminals are lit. |
 | J69 | Look at the aircraft beside a terminal, from the ground and from about 100 m above. | A boarding bridge goes from the front left door of some of them to the building. None goes through an aircraft or ends in the air. |
+| J70 | With a map built with `--osm`: drive ten minutes on motorways, over exits, entries and junctions. | A guardrail stands on both sides, outside the hard shoulder. None stands on a road or closes a ramp. |
+| J71 | Drive against the guardrail at a small angle, at 120 and at 300 km/h. | The car slides along it. It does not stop dead, jump over it or get stuck, also where a bridge begins. |
+| J72 | Drive on a motorway at 120 km/h, by day and at night, and look at the guardrails far ahead. | They look like steel on posts. They do not flicker, and the picture stays smooth. |
+| J73 | Look at a noise barrier and a guardrail beside a normal road that you know. | They have the right place and a believable height, and leave every side road open. |
 | J80 | Drive towards a place where a motorway parts into two, at 120 km/h. Take the left way, then do it again and take the right one. | You see early which lane goes where. Your lane runs straight on past the barred area, and you feel no step. |
 | J81 | Drive where two motorways become one, once from each side. | The barred area ends softly between the two. No lane ends without a sign of it, and nothing pulls the car aside. |
 

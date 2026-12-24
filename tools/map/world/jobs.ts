@@ -16,7 +16,8 @@
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
  * - `far`: one far-building tile of boxes.
  * - `objects`: the crossings, lamps and other single objects of one road tile (objects.ts).
- * - `walls`: the walls beside the roads of one road tile (../walls.ts).
+ * - `walls`: the walls beside the roads of one road tile (../walls.ts), and
+ *   with `--osm` the guardrails and other barriers (../road-barriers.ts).
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `border`: the national border of the whole area, for the minimap.
@@ -64,7 +65,7 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
-import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readPitchFences, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitchFences, readPitches, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
@@ -75,6 +76,7 @@ import { placeParking, type ParkingCounts } from './parking.ts';
 import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
 import { placeTracks, type TrackCounts } from './tracks.ts';
 import { buildWalls, WALLS_MARGIN } from '../walls.ts';
+import { buildBarriers, metresOf, type BarrierCounts } from '../road-barriers.ts';
 import { wallFaces } from '../wall-faces.ts';
 import { closedRings } from '../road-rings.ts';
 import { WALL_COLOUR as WALLS_COLOUR, WALLS_FILES, type WallExtras } from './walls-format.ts';
@@ -144,7 +146,7 @@ export type JobDef =
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
-  | { kind: 'walls'; id: string; rect: Rect; /** The shards of the tile and those around it. */ shards: string[] }
+  | { kind: 'walls'; id: string; rect: Rect; /** The shards of the tile and those around it. */ shards: string[]; /** The OpenStreetMap additions with the barriers. */ additions?: string[] }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -1195,7 +1197,8 @@ async function wallsJob(def: Extract<JobDef, { kind: 'walls' }>, ctx: JobContext
   const surveyed = (edges?.lines ?? []).map((points) => ({ points, width: LINE_WALL }));
   // the large walls of swissTLM3D where the survey has no data
   const large = shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.map((l) => ({ points: flat(l), width: TLM_WALL }))).filter((l) => !cover || !l.points.some(([e, n]) => cover.covered(e, n)));
-  if (!areas.length && !surveyed.length && !large.length) return nothing();
+  const mapped = def.additions?.flatMap((f) => readBarriers(f, read));
+  if (!areas.length && !surveyed.length && !large.length && !mapped) return nothing();
   const net = await loadShards(def.shards);
   if (!net.lines.length) return nothing();
   const spacing = 2;
@@ -1205,29 +1208,36 @@ async function wallsJob(def: Extract<JobDef, { kind: 'walls' }>, ctx: JobContext
   const ground = new TerrainPosts(around, spacing, grid);
   const fitted = new TerrainPosts(around, spacing, grid);
   fitTerrainToRoads(fitted, net);
+  const buildings = shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons);
+  const islands = [...(cover?.areas(read) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])), ...roundaboutIslands(gpkg, read, widthsOf(ctx))];
   const r = buildWalls(def.rect, ctx.origin, {
     areas,
     lines: [...surveyed, ...large],
     net,
     ground,
     fitted,
-    buildings: shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
-    islands: [...(cover?.areas(read) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])), ...roundaboutIslands(gpkg, read, widthsOf(ctx))],
+    buildings,
+    islands,
     built: builtShareOf(ctx, gpkg),
   });
-  if (!r.meshes.length) return nothing();
+  const b = mapped && buildBarriers(def.rect, ctx.origin, { mapped, net, fitted, buildings, islands, wallNear: r.topNear });
+  if (!r.meshes.length && !b?.nodes.length) return nothing();
   const nodes = r.meshes.map(({ kind, mesh, sides }): SceneNode => ({ name: `walls/${def.id}/${kind}`, mesh, material: 'walls', color: WALLS_COLOUR, extras: { kind: 'walls', tile: def.id, walls: kind, sides } satisfies WallExtras }));
+  for (const { kind, mesh, sides, pieces } of b?.nodes ?? []) nodes.push({ name: `walls/${def.id}/${kind}`, mesh, material: 'walls', color: WALLS_COLOUR, extras: { kind: 'walls', tile: def.id, walls: kind, sides, pieces } satisfies WallExtras });
   const glb = writeGlb(nodes, GENERATOR);
   await put(path.join(ctx.out, file), glb);
-  const boxes = r.meshes.map((m) => m.mesh.bounds());
+  const meshes = nodes.map((n) => n.mesh!);
+  const boxes = meshes.map((m) => m.bounds());
+  const counts = b && ({ mapped: b.mapped, guessed: b.guessed, left: b.left, gaps: b.gaps, wrong: b.wrong, triangles: b.nodes.reduce((s, n) => s + n.mesh.triangleCount, 0) } satisfies BarrierCounts);
   return {
     files: [file],
     bytes: glb.byteLength,
-    walls: Math.max(1, Math.round(r.length)),
-    triangles: r.meshes.reduce((s, m) => s + m.mesh.triangleCount, 0),
+    walls: Math.max(1, Math.round(r.length + (counts ? metresOf(counts) : 0))),
+    triangles: meshes.reduce((s, m) => s + m.triangleCount, 0),
     minY: Math.min(...boxes.map((b) => b.min[1])),
     maxY: Math.max(...boxes.map((b) => b.max[1])),
     counts: r.counts,
+    ...(counts ? { barriers: counts } : {}),
   };
 }
 

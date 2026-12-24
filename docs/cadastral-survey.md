@@ -328,7 +328,7 @@ The issue already holds these four points: it was changed while this design was 
 - The free drive setting "Guardrails: solid or not solid" also covers walls and fences.
 - Later, in its own task: the race editor takes single walls or fences out of one race, where the build put one at a wrong place. The list belongs to the race, so every racer has the same road.
 
-**Roadside guardrails and fences from OpenStreetMap (#147, new):**
+**Roadside guardrails and fences from OpenStreetMap (#147, built: [tools/map/README.md](../tools/map/README.md#guardrails-fences-and-noise-barriers)):**
 
 - Neither the survey nor swissTLM3D has guardrails. OpenStreetMap has guardrails, fences, walls and noise barriers as lines (`barrier=*`).
 - The task takes the ones beside a drawn road and writes them into the same layer as the walls, each with its kind. It uses the collision of the walls task.

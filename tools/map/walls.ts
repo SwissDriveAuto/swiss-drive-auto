@@ -47,6 +47,8 @@ const SMOOTH = 3.5;
 const TOP_TOLERANCE = 0.08;
 /** A tunnel whose road is less deep than this under a place has its mouth there, m. */
 const TUNNEL_COVER = 9;
+/** Roads whose heights differ by less than this are on one level, m. */
+export const LEVEL = 3;
 /** The room that a tunnel needs over its road, m: no foot of a wall reaches into it. */
 const TUNNEL_ROOM = 6;
 
@@ -78,17 +80,19 @@ export interface WallsBuilt {
   /** Metres of wall, counted along both sides and halved. */
   length: number;
   counts: { onRoad: number; moved: number; building: number; structure: number };
+  /** The top of a wall that stands up to `reach` (at most 10 m) from a place, or undefined. */
+  topNear: (p: P2, reach: number) => number | undefined;
 }
 
-const smoothstep = (a: number, b: number, x: number): number => {
+export const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
-const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
+export const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
 /** 0…1 by a whole-numbered place. */
-function hash(x: number, y: number, seed: number): number {
+export function hash(x: number, y: number, seed: number): number {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -111,10 +115,10 @@ export function lookOf(anchor: P2, built = 0): WallLook {
   return v > 0.52 ? 'rubble' : v > 0.4 ? 'ashlar' : 'concrete';
 }
 
-const boxOf = (pts: readonly P2[]): Rect => boundingRect([[pts as P2[]]]);
+export const boxOf = (pts: readonly P2[]): Rect => boundingRect([[pts as P2[]]]);
 
 /** Things with a box, found by place. */
-class Near<T> {
+export class Near<T> {
   private readonly cells = new Map<string, T[]>();
   private static readonly SIZE = 16;
 
@@ -134,7 +138,7 @@ class Near<T> {
 }
 
 /** Whether a place lies in a polygon (not in its holes) or up to `reach` metres beside its edge. */
-function touches([e, n]: P2, polygon: Polygon, reach: number): boolean {
+export function touches([e, n]: P2, polygon: Polygon, reach: number): boolean {
   let inside = false;
   for (const r of polygon)
     for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -151,14 +155,14 @@ function touches([e, n]: P2, polygon: Polygon, reach: number): boolean {
   return inside;
 }
 
-const polygonsNear = (polygons: readonly Polygon[], reach: number): Near<Polygon> => {
+export const polygonsNear = (polygons: readonly Polygon[], reach: number): Near<Polygon> => {
   const near = new Near<Polygon>();
   for (const p of polygons) if (p[0]?.length) near.add(pad(boxOf(p[0] as P2[]), reach), p);
   return near;
 };
 
 /** The road beside a place. */
-interface RoadBeside {
+export interface RoadBeside {
   line: NetLine;
   /** From the drawn edge, m: below 0 on the road. */
   gap: number;
@@ -168,16 +172,16 @@ interface RoadBeside {
   u: number;
 }
 
-class RoadsBeside {
+export class RoadsBeside {
   private readonly segments = new Near<{ line: NetLine; i: number }>();
-  private readonly patches: Near<Polygon>;
+  private readonly patches = new Near<{ polygon: Polygon; h: number }>();
 
   constructor(net: RoadNetwork) {
     for (const line of net.lines) {
       const reach = line.ext + mostFlare(line) + ROAD_REACH + THICKEST;
       for (let i = 0; i + 1 < line.pts.length; i++) this.segments.add(pad(boxOf([line.pts[i]!, line.pts[i + 1]!]), reach), { line, i });
     }
-    this.patches = polygonsNear(net.nodes.flatMap((n) => (n.patch ? [[n.patch.map((q) => q.p)]] : [])), 1);
+    for (const { patch, h } of net.nodes) if (patch) this.patches.add(pad(boxOf(patch.map((q) => q.p)), 1), { polygon: [patch.map((q) => q.p)], h });
   }
 
   at(p: P2): RoadBeside[] {
@@ -194,9 +198,9 @@ class RoadsBeside {
     return [...best.values()];
   }
 
-  /** Whether a place lies on the area of a junction. */
-  onPatch(p: P2, reach: number): boolean {
-    return this.patches.at(p).some((q) => touches(p, q, reach));
+  /** Whether a place lies on the area of a junction; with a height, only of one on that level. */
+  onPatch(p: P2, reach: number, at?: number): boolean {
+    return this.patches.at(p).some(({ polygon, h }) => (at === undefined || Math.abs(h - at) < LEVEL) && touches(p, polygon, reach));
   }
 }
 
@@ -412,6 +416,12 @@ export function buildWalls(tile: Rect, origin: Origin, site: WallSite): WallsBui
     s.top = Math.max(s.top, s.foot + SUNK + 0.3);
   });
 
+  const topNear = (p: P2, reach: number): number | undefined => {
+    let top: number | undefined;
+    for (const [s] of grid.around(p, reach)) if (s.stands) top = Math.max(top ?? -Infinity, s.top);
+    return top;
+  };
+
   // ---- the sides that belong to this tile
   const meshes = new Map<WallKind, WallBuilder>();
   let length = 0;
@@ -444,7 +454,7 @@ export function buildWalls(tile: Rect, origin: Origin, site: WallSite): WallsBui
       }
     }
   }
-  return { meshes: [...meshes].sort(([a], [b]) => (a < b ? 1 : -1)).map(([kind, b]) => ({ kind, ...b.finish() })), length: length / 2, counts };
+  return { meshes: [...meshes].sort(([a], [b]) => (a < b ? 1 : -1)).map(([kind, b]) => ({ kind, ...b.finish() })), length: length / 2, counts, topNear };
 }
 
 /** The runs of true in a closed list, as [first, count]. */
@@ -489,13 +499,12 @@ function needed(piece: readonly Spot[]): number[] {
 const QUAD = [0, 1, 2, 0, 2, 3] as const;
 
 class WallBuilder {
-  private readonly sides = new Mesh();
-  private readonly rest = new Mesh();
+  private readonly sides = wallMesh();
+  private readonly rest = wallMesh();
   private readonly origin: Origin;
 
   constructor(origin: Origin) {
     this.origin = origin;
-    for (const m of [this.sides, this.rest]) m.attributes[WALL_ATTRIBUTE] = { size: 2, type: 'uint8n', values: [] };
   }
 
   /** Adds a vertex; returns its index. */
@@ -577,12 +586,23 @@ class WallBuilder {
   }
 
   finish(): { mesh: Mesh; sides: number } {
-    const mesh = this.sides;
-    const sides = mesh.indices.length / 6;
-    const base = mesh.positions.length / 3;
-    for (const key of ['positions', 'normals', 'uvs'] as const) for (const v of this.rest[key]) mesh[key].push(v);
-    for (const v of this.rest.attributes[WALL_ATTRIBUTE]!.values) mesh.attributes[WALL_ATTRIBUTE]!.values.push(v);
-    for (const i of this.rest.indices) mesh.indices.push(base + i);
-    return { mesh, sides };
+    return sidesFirst(this.sides, this.rest);
   }
+}
+
+/** A mesh for the layer `walls`, empty. */
+export function wallMesh(): Mesh {
+  const m = new Mesh();
+  m.attributes[WALL_ATTRIBUTE] = { size: 2, type: 'uint8n', values: [] };
+  return m;
+}
+
+/** One mesh with the upright sides first, as walls-format.ts wants it; `sides` gets the rest. */
+export function sidesFirst(mesh: Mesh, rest: Mesh): { mesh: Mesh; sides: number } {
+  const sides = mesh.indices.length / 6;
+  const base = mesh.positions.length / 3;
+  for (const key of ['positions', 'normals', 'uvs'] as const) for (const v of rest[key]) mesh[key].push(v);
+  for (const v of rest.attributes[WALL_ATTRIBUTE]!.values) mesh.attributes[WALL_ATTRIBUTE]!.values.push(v);
+  for (const i of rest.indices) mesh.indices.push(base + i);
+  return { mesh, sides };
 }
