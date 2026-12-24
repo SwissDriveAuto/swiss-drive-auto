@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import { gpkgLine } from '../map/test-helpers.ts';
+import type { RoadWidth } from './format.ts';
 import { RoadMask, RoadMeasure, stationWidth, type MaskKind } from './widths.ts';
 
 /** Fictional roads around a round corner of the grid. */
@@ -16,9 +17,10 @@ interface Line {
   structure?: string;
   divided?: boolean;
   ring?: boolean;
+  height?: number;
 }
 
-const rowOf = (l: Line) => ({ uuid: l.id, objektart: l.kind ?? '6m Strasse', belagsart: 'Hart', kunstbaute: l.structure ?? 'Keine', richtungsgetrennt: l.divided ? 'Wahr' : 'Falsch', kreisel: l.ring ? 'Wahr' : 'Falsch', verkehrsbedeutung: null, geom: gpkgLine(l.at.map(([e, n]) => [E + e, N + n, 400])) });
+const rowOf = (l: Line) => ({ uuid: l.id, objektart: l.kind ?? '6m Strasse', belagsart: 'Hart', kunstbaute: l.structure ?? 'Keine', richtungsgetrennt: l.divided ? 'Wahr' : 'Falsch', kreisel: l.ring ? 'Wahr' : 'Falsch', verkehrsbedeutung: null, geom: gpkgLine(l.at.map(([e, n]) => [E + e, N + n, l.height ?? 400])) });
 
 const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
 
@@ -26,12 +28,16 @@ const AROUND: Rect = { minE: E - 2000, minN: N - 2000, maxE: E + 2000, maxN: N +
 
 /** The widths of the lines, by id, as "width source"; `rect`: what the asking block reads. */
 function widths(lines: readonly Line[], areas: readonly (Polygon | [Polygon, MaskKind])[], rect: Rect = AROUND): Record<string, string> {
+  return Object.fromEntries(measured(lines, areas, rect).map((w) => [w.uuid, `${w.width} ${w.source}`]));
+}
+
+function measured(lines: readonly Line[], areas: readonly (Polygon | [Polygon, MaskKind])[], rect: Rect = AROUND): RoadWidth[] {
   const mask = new RoadMask();
   for (const a of areas) {
     const [polygon, kind] = (a.length === 2 && typeof a[1] === 'string' ? a : [a, 'road']) as [Polygon, MaskKind];
     mask.add(polygon, kind);
   }
-  return Object.fromEntries(measureOf(lines, mask, rect).widths(rect).map((w) => [w.uuid, `${w.width} ${w.source}`]));
+  return measureOf(lines, mask, rect).widths(rect);
 }
 
 /** The canton files (by number) that gave the widths; one area per file. */
@@ -62,9 +68,9 @@ test('a line gets the width of the road area around it, and its class limits hol
   assert.deepEqual(widths([{ id: 'a', kind: '3m Strasse', at: [[0, 0], [200, 0]] }], [box(-20, -1.3, 220, 1.3)]), { a: '3 least' }, 'never narrower than the viewer drives');
 });
 
-test('only the paved classes are measured, no open piece of a roundabout and no single carriageway', () => {
+test('only the paved classes are measured, and no open piece of a roundabout', () => {
   const area = [box(-20, -4, 220, 4)];
-  for (const l of [{ kind: 'Autobahn' }, { kind: 'Autostrasse' }, { kind: 'Einfahrt' }, { kind: 'Platz' }, { kind: '2m Weg' }, { ring: true }, { divided: true }]) assert.deepEqual(widths([{ id: 'a', at: [[0, 0], [200, 0]], ...l }], area), {}, JSON.stringify(l));
+  for (const l of [{ kind: 'Autobahn' }, { kind: 'Autostrasse' }, { kind: 'Einfahrt' }, { kind: 'Platz' }, { kind: '2m Weg' }, { ring: true }, { kind: 'Autobahn', divided: true }, { kind: 'Einfahrt', divided: true }]) assert.deepEqual(widths([{ id: 'a', at: [[0, 0], [200, 0]], ...l }], area), {}, JSON.stringify(l));
 });
 
 test('a roundabout has one width: from its line, the edge of the island, to the outer edge between its roads', () => {
@@ -94,11 +100,56 @@ test('a traffic island is part of the road', () => {
   assert.deepEqual(widths([{ id: 'a', kind: '8m Strasse', at: [[0, 0.2], [200, 0.2]] }], [left, [island, 'island'], right]), { a: '10 measured' });
 });
 
-test('one carriageway of a divided road keeps the width of its class: its line runs along the inner edge', () => {
-  assert.deepEqual(widths([{ id: 'a', kind: '8m Strasse', divided: true, at: [[0, 0.2], [200, 0.2]] }], [box(-20, -7.8, 220, 0.4)]), {});
-  // and it does not change the short piece where the two become one road
+test('one carriageway of a divided road is as wide as from its line, the inner edge, to the outer edge', () => {
+  const east: Line = { id: 'e', divided: true, at: [[0, 0], [200, 0]] };
+  const west: Line = { id: 'w', divided: true, at: [[200, 3], [0, 3]] };
+  // a gap, a traffic island and no gap at all between the two
+  const areas: [string, (Polygon | [Polygon, MaskKind])[]][] = [
+    ['gap', [box(-20, -8, 220, 0.2), box(-20, 2.8, 220, 12)]],
+    ['island', [box(-20, -8, 220, 0.2), [box(-20, 0.2, 220, 2.8), 'island'], box(-20, 2.8, 220, 12)]],
+    ['one area', [box(-20, -8, 220, 12)]],
+    ['the line on the island', [box(-20, -8, 220, -0.4), box(-20, 3.4, 220, 12)]],
+  ];
+  for (const [name, a] of areas) assert.deepEqual(widths([east, west], a), { e: '8 measured', w: '9 measured' }, name);
+  assert.deepEqual(widths([east], [box(-20, -5, 220, 0)]), { e: '5.6 least' });
+  assert.deepEqual(widths([east], [box(-20, -12, 220, 0)]), { e: '10 most' });
+  assert.deepEqual(widths([east], [box(-20, 1, 220, 9)]), {}, 'a road on the other side only');
+  assert.deepEqual(widths([east], []), {}, 'no survey');
+});
+
+test('a carriageway ends where a road beside it begins, also without a gap', () => {
+  const area = [box(-20, -14, 220, 0)];
+  const main: Line = { id: 'm', divided: true, at: [[0, 0], [200, 0]] };
+  // (a street of the class 3 m is 3.4 m wide around its line)
+  const beside = (o: Partial<Line>) => widths([main, { id: 'o', at: [[0, -10], [200, -10]], ...o }], area).m;
+  assert.equal(beside({ kind: '3m Strasse' }), '8.3 measured');
+  assert.equal(beside({ kind: '3m Strasse', divided: true, at: [[0, -9], [200, -9]] }), '9 measured', 'its line is its near edge');
+  assert.equal(beside({ kind: '3m Strasse', divided: true, at: [[200, -12], [0, -12]] }), '8.6 measured', 'and the far one when it comes the other way');
+  assert.equal(beside({ kind: '2m Weg' }), '10 most', 'a path is a part of the road');
+  assert.equal(beside({ kind: '3m Strasse', structure: 'Bruecke' }), '10 most', 'nor does a bridge over it count');
+  assert.equal(beside({ kind: '3m Strasse', at: [[100, -100], [100, -5]] }), '10 most', 'nor a side street');
+  // a street that comes near for 30 m only: at another height the carriageway would hang over it
+  const short = { kind: '3m Strasse', at: [[80, -10], [110, -10]] as XY[] };
+  assert.equal(beside(short), '10 most');
+  assert.equal(beside({ ...short, height: 398 }), '8.3 most');
+  assert.equal(beside({ ...short, at: [[80, -7], [110, -7]], height: 398 }), '7 most', 'but as wide as its class');
+});
+
+test('a carriageway and a two-way road give each other no width', () => {
   const lines: Line[] = [{ id: 'a', at: [[-200, 0], [0, 0]] }, { id: 's', at: [[0, 0], [20, 0]] }, { id: 'd', divided: true, at: [[20, 0], [220, 0]] }];
-  assert.equal(widths(lines, [box(-220, -4, 20, 4), box(20, -7, 240, 0.2)]).s, '8 measured');
+  const areas = [box(-220, -4, 20, 4), box(20, -9, 240, 0.2)];
+  assert.deepEqual(widths(lines, areas), { a: '8 measured', s: '8 measured', d: '9 measured' });
+  // a bridge between them has the width of its like
+  const bridge = (divided: boolean) => widths([lines[0]!, { id: 's', structure: 'Bruecke', divided, at: [[0, 0], [20, 0]] }, lines[2]!], areas).s;
+  assert.equal(bridge(false), '8 structure');
+  assert.equal(bridge(true), '9 structure');
+});
+
+test('how much of a line is close to its width', () => {
+  // 200 m, a bay of 50 m, 3 m deep
+  const [road] = measured([{ id: 'a', divided: true, at: [[0, 0], [200, 0]] }], [box(-20, -8, 220, 0), box(100, -11, 150, -8)]);
+  assert.equal(road!.width, 8);
+  assert.ok(road!.close! > 0.65 && road!.close! < 0.8, `${road!.close}`);
 });
 
 test('junctions, bus bays and short gaps in the areas do not change a width', () => {

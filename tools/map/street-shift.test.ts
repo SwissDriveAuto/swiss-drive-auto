@@ -45,6 +45,26 @@ describe('divided streets in the middle of their carriageway', () => {
     assert.ok(near(at(back!, 0), [0, 1]) && near(at(back!, -1), [300, -3.5]));
   });
 
+  it('beside a short island: the two reach the middle of their roads where the survey measured them, and stay smooth', () => {
+    const island = (over: Partial<RoadLine>) => {
+      const two = (from: number, to: number) => line('6m Strasse', [[from, 0], [to, 0]]);
+      const one = (points: number[][]): RoadLine => ({ ...divided(points, '4m Strasse'), ...over });
+      return centreStreets([two(-200, 0), one([[0, 0], [10, -0.8], [70, -0.8], [80, 0]]), one([[80, 0], [70, 0.8], [10, 0.8], [0, 0]]), two(80, 300)]).slice(1, 3).map((l) => pts(l));
+    };
+    const middle = (p: [number, number][]) => Math.max(...p.map(([, n]) => Math.abs(n)));
+    for (const p of island({ width: 4.4, classWidth: 5, widthSource: 'measured' })) {
+      assert.ok(Math.abs(middle(p) - 3) < 0.05, `${middle(p)} m beside the middle of the road`);
+      assert.ok(p.filter(([e]) => e > 27 && e < 53).every(([, n]) => Math.abs(n) > 2.2 + 0.7), 'no part of the one lies on the other along the island');
+      for (let i = 2; i < p.length; i++) {
+        const way = (k: number): number => Math.atan2(p[k]![1] - p[k - 1]![1], p[k]![0] - p[k - 1]![0]);
+        const turn = way(i) - way(i - 1);
+        assert.ok(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < 0.13, `a bend of ${turn} at ${p[i - 1]}`);
+      }
+    }
+    // without the survey as before: too short to get there at 60 km/h
+    for (const p of island({})) assert.ok(middle(p) < 0.8 + 1.4, `${middle(p)}`);
+  });
+
   it('take the roads that cross them along, which keep their direction', () => {
     const side = line('4m Strasse', [[0, 0], [30, -60]]);
     const over = line('4m Strasse', [[0, 0], [0, 6]]);
