@@ -73,9 +73,9 @@ export class Landmark {
     for (const f of this.faces(...ids)) f.points = f.points.map((p) => [p[0], p[1], move(p)]);
   }
 
-  /** One triangle, with a colour (0xRRGGBB) that gets darker near `foot`. */
-  triangle(kind, points, colour) {
-    this.surfaces.get(kind).push({ points, colour });
+  /** One triangle, with a colour (0xRRGGBB); `uv`: where its corners lie in the picture, else the picture lies on it in its own size. */
+  triangle(kind, points, colour, uv) {
+    this.surfaces.get(kind).push({ points, colour, uv });
   }
 
   /** The part of a triangle between two heights. */
@@ -410,9 +410,11 @@ export class Landmark {
   /**
    * Writes the two files. `ground`: the height (LN02) that is 0 in the model; what lies deeper is its foot. The origin is
    * the middle of what stands there, as the standard asks. A landmark that replaces nothing says where its front looks
-   * (`heading`; north here is its back) and what is solid (`collision`).
+   * (`heading`; north here is its back) and what is solid (`collision`, or a
+   * function that makes it from the origin of the model). `clears`: what is gone from the map. `materials`:
+   * its own kinds of surface, as in KINDS, with more of a `MakeMaterial`.
    */
-  write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced' }, folder = path.join(MODELS, id)) {
+  write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced', clears, materials: own = {} }, folder = path.join(MODELS, id)) {
     const all = [...this.surfaces.values()].flat().flatMap((t) => t.points);
     const box = (points) => [0, 1, 2].map((k) => points.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])], [Infinity, -Infinity]));
     const height = box(all)[2][1] - ground;
@@ -422,12 +424,12 @@ export class Landmark {
     const materials = {};
     for (const [kind, triangles] of this.surfaces) {
       if (!triangles.length) continue;
-      const { metres, image } = KINDS[kind] ?? {};
-      materials[kind] = { colour: 0xffffff, rough: 1, ...(image ? { image: image() } : {}) };
+      const { metres = 1, image, ...look } = own[kind] ?? KINDS[kind] ?? {};
+      materials[kind] = { colour: 0xffffff, rough: 1, ...look, ...(image ? { image: image() } : {}) };
       const position = new Float32Array(triangles.length * 9);
       const colour = new Uint8Array(triangles.length * 12).fill(255);
       const uv = new Float32Array(triangles.length * 6);
-      triangles.forEach(({ points, colour: c }, t) => {
+      triangles.forEach(({ points, colour: c, uv: own }, t) => {
         const n = cross(sub(points[1], points[0]), sub(points[2], points[0]));
         const flat = Math.hypot(n[0], n[1]);
         // across and up the surface
@@ -437,7 +439,7 @@ export class Landmark {
           position.set([p[0] - middle[0], p[2] - ground, middle[1] - p[1]].map((v) => Math.round(v * 1000) / 1000), (t * 3 + i) * 3);
           // (the file wants light, not the numbers of a colour picker)
           colour.set([16, 8, 0].map((s) => Math.round(255 * (((c >> s) & 255) / 255) ** 2.2)), (t * 3 + i) * 4);
-          if (image) uv.set([(p[0] * across[0] + p[1] * across[1]) / metres, -(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / metres], (t * 3 + i) * 2);
+          if (image) uv.set(own?.[i] ?? [(p[0] * across[0] + p[1] * across[1]) / metres, -(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / metres], (t * 3 + i) * 2);
         });
       });
       const g = new BufferGeometry();
@@ -459,6 +461,9 @@ export class Landmark {
     const [width, length] = [size[0][1] - size[0][0], size[1][1] - size[1][0]];
     const round = (v) => Math.round(v * 100) / 100;
     const place = (p) => [round(this.origin[0] + p[0]), round(this.origin[1] + p[1])];
+    // (what stands turned in the map was made in its own frame)
+    const turn = ((heading - 180) * Math.PI) / 180;
+    const turned = [middle[0] * Math.cos(turn) + middle[1] * Math.sin(turn), middle[1] * Math.cos(turn) - middle[0] * Math.sin(turn)];
     const object = {
       format: 'yourmap-object',
       version: 1,
@@ -475,15 +480,16 @@ export class Landmark {
       real: true,
       place: {
         map: 'lv95',
-        at: place(middle),
+        at: place(turned),
         heading,
         height: round(ground),
         ...(this.plain.size ? { replaces: [...this.plain].map(([number, points]) => {
           const [e, n] = box(points);
           return { id: number, at: place([(e[0] + e[1]) / 2, (n[0] + n[1]) / 2]), size: [round(e[1] - e[0]), round(n[1] - n[0])] };
         }) } : {}),
+        ...(clears ? { clears } : {}),
       },
-      collision,
+      collision: typeof collision === 'function' ? collision(middle) : collision,
     };
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, 'model.glb'), writeGlb([node], materials, `${id}.mjs`));

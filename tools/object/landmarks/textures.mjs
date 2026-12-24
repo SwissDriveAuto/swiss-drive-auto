@@ -10,10 +10,10 @@ function random(seed) {
   };
 }
 
-/** A grey PNG. */
-function png(size, pixel) {
-  const rows = Buffer.alloc(size * (size + 1));
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) rows[y * (size + 1) + 1 + x] = Math.max(0, Math.min(255, Math.round(pixel[y * size + x] * 255)));
+/** A grey PNG, square or `height` high: `pixel` from 0 to 1, row by row. */
+export function png(size, pixel, height = size) {
+  const rows = Buffer.alloc(height * (size + 1));
+  for (let y = 0; y < height; y++) for (let x = 0; x < size; x++) rows[y * (size + 1) + 1 + x] = Math.max(0, Math.min(255, Math.round(pixel[y * size + x] * 255)));
   const chunk = (type, data) => {
     const out = Buffer.alloc(data.length + 12);
     out.writeUInt32BE(data.length, 0);
@@ -24,7 +24,7 @@ function png(size, pixel) {
   };
   const head = Buffer.alloc(13);
   head.writeUInt32BE(size, 0);
-  head.writeUInt32BE(size, 4);
+  head.writeUInt32BE(height, 4);
   head.set([8, 0, 0, 0, 0], 8);
   return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]));
 }

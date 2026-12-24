@@ -16,10 +16,20 @@ export const turnOf = (heading: number): number => Math.PI - (heading * Math.PI)
 /** The shapes of a landmark at (x, z) in the frame of the world; y = 0 is the height 0 of the model. */
 export function shapesGeometry(shapes: readonly CollisionShape[], x: number, z: number, heading: number): BufferGeometry {
   const parts = shapes.map((s) => {
-    const g = s.shape === 'box' ? new BoxGeometry(s.width, s.height + FOOT, s.length) : new CylinderGeometry(s.radius, s.radius, s.height + FOOT, 16);
-    return g.translate(s.at[0], (s.height - FOOT) / 2, s.at[1]);
+    const g = s.shape === 'cylinder' ? new CylinderGeometry(s.radius, s.radius, s.height + FOOT, 16) : new BoxGeometry(s.width, s.height + FOOT, s.length);
+    g.translate(0, (s.height - FOOT) / 2, 0);
+    if (s.shape === 'ramp') slope(g, s);
+    return g.translate(s.at[0], 0, s.at[1]);
   });
   return mergeGeometries(parts).rotateY(turnOf(heading)).translate(x, 0, z);
+}
+
+/** Lowers the top of a box at the side across from `up`. */
+function slope(g: BufferGeometry, { low, up }: Extract<CollisionShape, { shape: 'ramp' }>): void {
+  const p = g.getAttribute('position');
+  const [axis, sign] = [up.endsWith('x') ? 0 : 2, up.startsWith('+') ? 1 : -1];
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0 && p.getComponent(i, axis) * sign < 0) p.setY(i, low);
+  g.computeVertexNormals();
 }
 
 /** The shapes as a part of the collision world, at the height that `base` gives now (undefined: there is no ground yet, so nothing to stand on or to hit). */

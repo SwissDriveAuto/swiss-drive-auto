@@ -128,6 +128,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
 | M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
+| M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
 
 ## R: Races
 
@@ -266,6 +267,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
 | J43 | With a map built with `--osm`: walk over a multi-use court that you know, then over a basketball court. | Size and direction are right. The multi-use court has goals and baskets, and you can tell the lines of the sports apart. |
 | J44 | Fly over a tennis ground and a beach volleyball court that you know. Then stand beside a net. | The number of courts, their places and the floor are right. The net has the right height. Fences stand only where there are some. |
+| J45 | With a map built with `--osm`: walk over a hockey rink and a skatepark that you know. | The rink has boards with round corners and two goals. The ramps of the skatepark are made up: they stand inside it and look possible. |
+| J46 | Fly over a running track that you know. Then open "Edit map", "Objects" and place a running track, a rink and a tennis court. | The lanes follow the real ring, and the pitch inside is whole. The placed ones look like those of the map, and nothing flickers. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |

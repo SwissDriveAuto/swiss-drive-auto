@@ -41,7 +41,7 @@ test('the surface: as mapped, grass on a large football pitch without one, else 
     const [o] = place([pitch('w1', r, more)]).objects;
     return [o!.surface, o!.guessed];
   };
-  assert.deepEqual(surface({ surface: 'concrete' }), ['asphalt', undefined]);
+  assert.deepEqual(surface({ surface: 'concrete' }), ['concrete', undefined]);
   assert.deepEqual(surface({ surface: null }), ['grass', ['surface']]);
   assert.deepEqual(surface({ surface: null }, block(0, 0, 30, 18)), [undefined, undefined]);
   assert.deepEqual(surface({ surface: null, sports: [] }), [undefined, undefined]);
@@ -144,4 +144,20 @@ test('fences: where the map has them, open for a road, and high as mapped', () =
   assert.deepEqual([place([], { fences: [fence({ height: 3 })] }).objects[0]!.height, place([], { fences: [fence()] }, [row('a', [[20, -80], [20, 80]])]).objects[0]!.paths!.length], [3, 3]);
   // none without data
   assert.ok(!place([pitch('w1', block(0, 0, 28, 15), { sports: ['basketball'] })]).objects.some((x) => x.kind === 'pitch-fence'));
+});
+
+test('hockey is a rink to its boards, "field hockey" too on a hard floor, and none beside other sports', () => {
+  const of = (sports: string[], surface: string | null, r = block(0, 0, 20, 40)) => {
+    const [o] = place([pitch('w1', r, { sports, surface, shape: 'area' })]).objects;
+    return [groundOf(o!.sports!, o!.surface, o!.width ?? 0), o!.length, o!.border, o!.surface];
+  };
+  const rink = { sort: 'court', courts: ['hockey'] };
+  for (const sport of ['hockey', 'inline_hockey', 'roller_hockey', 'ice_hockey', 'field_hockey']) assert.deepEqual(of([sport], null), [rink, 40, 0, 'asphalt'], sport);
+  assert.deepEqual(of(['ice_hockey'], 'ice'), [rink, 40, 0, 'ice']);
+  assert.deepEqual(of(['field_hockey'], 'artificial_turf', block(0, 0, 55, 91))[0], { sort: 'other' });
+  assert.deepEqual(of(['basketball', 'hockey'], 'asphalt')[0], { sort: 'court', courts: ['basketball'] });
+});
+
+test('a skatepark has a floor of asphalt where nobody says it', () => {
+  assert.deepEqual([null, 'concrete'].map((surface) => place([pitch('w1', block(0, 0, 20, 40), { sports: ['skateboard'], surface, shape: 'area' })]).objects.map((o) => [o.surface, o.guessed])[0]), [['asphalt', ['surface']], ['concrete', undefined]]);
 });

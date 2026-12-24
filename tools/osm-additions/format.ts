@@ -14,7 +14,7 @@ import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 15;
+export const ADDITIONS_VERSION = 17;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -236,6 +236,27 @@ export interface MappedPitchFence {
 /** The fences of courts of an additions file whose box meets a rectangle. */
 export function readPitchFences(file: string, rect: Rect): MappedPitchFence[] {
   return (featuresInRect(file, 'pitch_fence', ['osm', 'height'], rect) as { osm: string; height: number | null; geom: Uint8Array }[]).flatMap(({ geom, ...r }) => parseGpkg(geom).lines.map((l) => ({ ...r, line: pointsOf(l) })));
+}
+
+/** The columns of the table `track`, besides `id` and `geom` (a polygon). */
+export const TRACK_COLUMNS = ['osm TEXT NOT NULL', 'shape TEXT NOT NULL', 'surface TEXT', 'lanes INTEGER', 'width REAL'] as const;
+
+/** A running track. */
+export interface MappedTrack {
+  osm: string;
+  /** `area`: its paved ground. `line`: a closed line along its lanes. `strip`: an open line, as wide as its `width` or its `lanes` say, else as usual. */
+  shape: 'area' | 'line' | 'strip';
+  /** As tagged; null where OpenStreetMap does not say it. */
+  surface: string | null;
+  lanes: number | null;
+  width: number | null;
+  /** The outline and the holes, closed. */
+  polygon: Polygon;
+}
+
+/** The running tracks of an additions file whose box meets a rectangle. */
+export function readTracks(file: string, rect: Rect): MappedTrack[] {
+  return (featuresInRect(file, 'track', ['osm', 'shape', 'surface', 'lanes', 'width'], rect) as (Omit<MappedTrack, 'polygon'> & { geom: Uint8Array })[]).map(({ geom, ...r }) => ({ ...r, polygon: parseGpkg(geom).polygons[0]! }));
 }
 
 /** The columns of the table `airport`, besides `id` and `geom` (a line). */
