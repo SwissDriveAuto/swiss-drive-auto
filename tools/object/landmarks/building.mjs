@@ -78,6 +78,11 @@ export class Landmark {
     this.surfaces.get(kind).push({ points, colour });
   }
 
+  /** The part of a triangle between two heights. */
+  slice(kind, points, from, to, colour) {
+    for (const t of cut(points, from).over) for (const u of cut(t, to).under) this.triangle(kind, u, colour);
+  }
+
   /** A convex flat piece, its corners against the clock from outside. */
   piece(kind, points, colour) {
     for (let i = 2; i < points.length; i++) this.triangle(kind, [points[0], points[i - 1], points[i]], colour);
