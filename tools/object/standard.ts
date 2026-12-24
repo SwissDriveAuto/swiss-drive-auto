@@ -170,7 +170,7 @@ export interface ObjectSize {
 export type CollisionShape =
   | { shape: 'box'; at: readonly [x: number, z: number]; width: number; length: number; height: number }
   | { shape: 'cylinder'; at: readonly [x: number, z: number]; radius: number; height: number }
-  /** A box with a sloping top, to walk or drive up: from `low` at one side to `height` at the side that `up` names. */
+  /** A box with a sloping top, for people to walk up (a vehicle stops at it): from `low` at one side to `height` at the side that `up` names. */
   | { shape: 'ramp'; at: readonly [x: number, z: number]; width: number; length: number; low: number; height: number; up: (typeof RAMP_SIDES)[number] };
 /** The low side of a ramp can lie this far below the height 0 of the model, m, where the ground is lower there. */
 export const RAMP_DEEP = 5;
