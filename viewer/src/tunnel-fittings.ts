@@ -1,7 +1,7 @@
 /**
- * What stands on the walls of a road tunnel for cars, by the rules for Swiss
- * road tunnels (SIA 197/2 and the guidelines of the federal roads office, not
- * read from the data, which has none of it):
+ * What stands on the walls of a road tunnel for cars, after the look of Swiss
+ * road tunnels. The data has none of it, and the distances are our own choice,
+ * not taken from a standard:
  *
  * - an emergency exit at least every 300 m, green, with a lit sign: on the
  *   left of a one-way bore (the other bore lies there), on the right of a
