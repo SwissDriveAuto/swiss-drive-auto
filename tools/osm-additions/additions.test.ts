@@ -28,7 +28,7 @@ import { CUT_VERSION, emptyCoverage, type RoadWidth } from '../survey/format.ts'
 import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
-import { readAreas, readObjects, readParkingStreets, readAirports, readPitches, readRoadAttributes, type MappedObject } from './format.ts';
+import { readAreas, readObjects, readParkingStreets, readAirports, readPitches, readPitchFences, readRoadAttributes, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -778,6 +778,8 @@ test('the football pitches of a block: in the cut and on the map, and no change 
   // a lamp beside the road, and a pitch over the edge between two tiles
   const nodes = { 1: [-300, -5] as const, 2: [-100, -5] as const, 3: [-200, 3, LAMP] as const };
   const field = areaOf(100, [440, 300, 540, 364], { leisure: 'pitch', sport: 'soccer', surface: 'artificial_turf' });
+  // a court that is mapped with its fence and one basket
+  const court = areaOf(200, [-450, 300, -420, 316], { leisure: 'pitch', sport: 'basketball', surface: 'asphalt', hoops: '1', barrier: 'fence', height: '3' });
   const build = async (name: string, pitches: ReturnType<typeof areaOf>[]) => {
     const map = osm({ ...nodes, ...(Object.assign({}, ...pitches.map((p) => p.nodes)) as object) }, [street(20, [1, 2]), ...pitches.map((p) => p.way)]);
     const entry = (await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} }))[0]!;
@@ -788,6 +790,10 @@ test('the football pitches of a block: in the cut and on the map, and no change 
     return { file: path.join(fx.swisstopoDir, entry.path), manifest, objects, log };
   };
   const [without, with_] = [await build('without', []), await build('with', [field])];
+  const fenced = await build('fenced', [court]);
+  assert.deepEqual([readPitches(fenced.file, area).map((p) => p.hoops), readPitchFences(fenced.file, area).map((f) => [f.osm, f.height, f.line.length])], [[1], [['w200', 3, 5]]]);
+  assert.deepEqual(fenced.objects.filter((o) => o.kind.startsWith('pitch')).map((o) => [o.kind, o.osm, o.hoops, o.height]), [['pitch', 'w200', 1, undefined], ['pitch-fence', 'w200', undefined, 3]]);
+  assert.deepEqual(fenced.manifest.raceBuild, without.manifest.raceBuild);
   assert.deepEqual(readPitches(with_.file, area).map((p) => [p.osm, p.sports, p.surface, p.shape, p.ring.length]), [['w100', ['soccer'], 'artificial_turf', 'area', 5]]);
   assert.deepEqual(with_.objects.filter((o) => o.kind === 'pitch'), [{ kind: 'pitch', osm: 'w100', x: 490, z: -332, heading: 1.57, length: 95, width: 59, sports: ['soccer'], surface: 'artificial', guessed: ['length', 'width'] }]);
   assert.deepEqual(with_.objects.filter((o) => o.kind !== 'pitch'), without.objects);
