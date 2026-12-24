@@ -54,7 +54,7 @@ export function runwayNames(ref: string | undefined, direction: number): [string
   return off(a, guess[0]) <= off(b, guess[0]) ? [a, b] : [b, a];
 }
 
-const number = (v: string | undefined, least: number, most: number): number | undefined => {
+export const number = (v: string | undefined, least: number, most: number): number | undefined => {
   const n = Number(/^(\d+(?:[.,]\d+)?)\s*m?$/.exec(v?.trim() ?? '')?.[1]?.replace(',', '.'));
   return n >= least && n <= most ? n : undefined;
 };
@@ -63,7 +63,7 @@ const unit = (a: P, b: P): P => {
   return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
 };
 const along = (p: P, d: P, s: number): P => [p[0] + d[0] * s, p[1] + d[1] * s];
-const lengthOf = (pts: readonly P[]): number => pts.reduce((s, p, i) => (i ? s + distance(pts[i - 1]!, p) : 0), 0);
+export const lengthOf = (pts: readonly P[]): number => pts.reduce((s, p, i) => (i ? s + distance(pts[i - 1]!, p) : 0), 0);
 const middle = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1]!;
 const onGround = (t: Tags): boolean => !(Number(t.layer) < 0) && (!t.tunnel || t.tunnel === 'no') && t.area !== 'yes' && !t.construction && !t.abandoned && !t.disused;
 

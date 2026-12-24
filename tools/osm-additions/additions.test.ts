@@ -631,7 +631,7 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   const square = areaOf(101, [-250, 20, -200, 60], { place: 'square' });
   const entry = await cut([bay, square]);
   const file = path.join(fx.swisstopoDir, entry.path);
-  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'airport']);
+  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'airport', 'barrier']);
   assert.deepEqual([readAreas(file, area).map((a) => [a.kind, a.osm, a.polygons[0]![0]!.length]), readParkingStreets(file, area)], [[['parking', 'w100', 5], ['square', 'w101', 5]], [{ osm: 'w20', pts: [[E - 300, N - 5], [E - 100, N - 5]] }]]);
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
