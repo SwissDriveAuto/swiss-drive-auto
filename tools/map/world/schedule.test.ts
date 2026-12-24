@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { JobDef, JobResult } from './jobs.ts';
-import { previewJobs, readState, runJobs, writeState, type BuildState, type Job } from './schedule.ts';
+import { planJobs, previewJobs, readState, runJobs, writeState, type BuildState, type Job } from './schedule.ts';
 
 describe('world build jobs', () => {
   let dir: string;
@@ -106,6 +106,36 @@ describe('world build jobs', () => {
     }, { concurrency: 2 });
     assert.deepEqual(summary.failed.map((f) => f.id).sort(), ['a', 'b', 'c']);
     assert.equal(summary.built, 0);
+  });
+
+  it('makes a missing cache file again only for a job that runs and reads it, and then what that needs', async () => {
+    const state: BuildState = { version: 1, jobs: {} };
+    // a → b → c by their cache files; d reads nothing
+    const cache = (id: string) => () => ({ files: [path.join(dir, 'cache', id)] });
+    const base = { a: { cache: cache('a') }, b: { deps: [], after: ['a'], cache: cache('b') }, c: { deps: ['b'] } };
+    const list = (c: string, extra: Partial<Record<string, Partial<Job>>> = {}) => jobs({ a: 'a', b: 'b', c }, { a: { ...base.a, ...extra.a }, b: { ...base.b, ...extra.b }, c: { ...base.c, ...extra.c } });
+    assert.deepEqual((await run(list('1'), state)).order, ['a', 'b', 'c']);
+    const there = (...ids: string[]) => (f: string) => !f.includes('cache') || ids.includes(path.basename(f));
+    const built = (l: Job[], ...ids: string[]) => [...planJobs(l, state, dir, there(...ids)).build].sort();
+    assert.deepEqual(built(list('1')), [], 'nothing reads the cache');
+    assert.deepEqual(built(list('2'), 'a', 'b'), ['c']);
+    assert.deepEqual(built(list('2'), 'b'), ['c'], 'a is not read, as b does not run');
+    assert.deepEqual(built(list('2'), 'a'), ['b', 'c']);
+    assert.deepEqual(built(list('2')), ['a', 'b', 'c']);
+    // fewer files than it can have written, as its result says
+    const two = { a: { cache: (r: JobResult) => ({ files: ['a', 'none'].map((f) => path.join(dir, 'cache', f)), written: r.bytes }) } };
+    assert.deepEqual(built(list('2', two), 'a'), ['b', 'c']);
+
+    // the layer of a and b is not built: they run for c only, if they give the same as before
+    const spare = { a: { spare: 'x' }, b: { spare: 'x' } };
+    assert.deepEqual(planJobs(list('2', spare), state, dir, there('a', 'b')).jobs.map((j) => j.id), ['c']);
+    const plan = planJobs(list('2', spare), state, dir, there());
+    assert.deepEqual([[...plan.build].sort(), plan.changed], [['a', 'b', 'c'], []]);
+    const other = list('2', { ...spare, b: { spare: 'x', key: 'other' } });
+    assert.deepEqual(planJobs(other, state, dir, there('a', 'b')).changed, [], 'as the package has it while its file is there');
+    assert.deepEqual(planJobs(other, state, dir, there('a')).changed.map((j) => j.id), ['b']);
+    const { order } = await run(list('2', spare), state);
+    assert.deepEqual(order, ['a', 'b', 'c'], 'a run does what the plan says');
   });
 
   it('previews a run without running it: a changed key rebuilds the job and those that depend on it', async () => {

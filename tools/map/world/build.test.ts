@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,7 +20,7 @@ import { readGlbInfo } from '../../house/gltf.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
-import { buildWorld, imageryLevels, JOB_VERSIONS, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
+import { buildWorld, imageryLevels, JOB_VERSIONS, type Layer, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import type { RailsFile } from './rails-format.ts';
 import type { WallExtras } from './walls-format.ts';
 import { decodeTerrain } from './terrain-format.ts';
@@ -316,6 +316,86 @@ describe('world build', () => {
     const again = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-again'), inProcess: false, now: new Date('2021-05-06T00:00:00Z') });
     assert.deepEqual(again.run.failed, []);
     assert.deepEqual(again.manifest.raceBuild, manifest.raceBuild);
+  });
+
+  it('builds the same without its cache, or with a file of it missing, for every layer; and only what the layer needs', async () => {
+    const name = 'world-no-cache';
+    const copy = path.join(fx.dataDir, name);
+    const filesOf = async (dir: string): Promise<Record<string, string>> => {
+      const found: Record<string, string> = {};
+      for (const e of await readdir(dir, { recursive: true, withFileTypes: true })) {
+        const f = path.relative(dir, path.join(e.parentPath, e.name));
+        if (e.isFile() && !f.startsWith('.cache') && !['manifest.json', 'build-state.json'].includes(f)) found[f] = createHash('sha256').update(await readFile(path.join(dir, f))).digest('hex');
+      }
+      return found;
+    };
+    const was = await filesOf(out);
+    const cases: { gone: string[]; layers: Layer[]; built: string[] }[] = [
+      { gone: ['buildings'], layers: ['buildings'], built: ['buildings', 'sheet'] },
+      { gone: ['buildings-far'], layers: ['far'], built: ['buildings', 'far', 'heights', 'roads', 'sheet'] },
+      { gone: ['ground'], layers: ['ground'], built: ['buildings', 'ground', 'heights', 'roads', 'sheet'] },
+      { gone: ['terrain'], layers: ['terrain'], built: ['fill', 'heights', 'roads', 'terrain'] },
+      { gone: ['roads'], layers: ['roads'], built: ['heights', 'roads', 'roads-tile'] },
+      { gone: ['terrain', 'roads', 'ground', 'map', 'nav'], layers: ['roads', 'terrain', 'map', 'ground', 'address'], built: ['address', 'buildings', 'fill', 'ground', 'heights', 'map', 'nav', 'roads', 'roads-tile', 'sheet', 'terrain'] },
+    ];
+    for (const { gone, layers, built } of cases) {
+      await rm(copy, { recursive: true, force: true });
+      await cp(out, copy, { recursive: true });
+      const o = { ...opts, out: copy, layers };
+      const doneBy = (p: Record<string, { build: number }>) => [...new Set(Object.entries(p).flatMap(([k, n]) => (n.build ? [k.split(':')[0]!] : [])))].sort();
+      await rm(path.join(copy, '.cache'), { recursive: true });
+      // (the buildings alone are another build than with the roads, which cuts tunnels out of them)
+      if (layers[0] !== 'buildings') assert.deepEqual(doneBy((await buildWorld({ ...o, dryRun: true })).preview!), [], `${layers.join()}: nothing reads the cache`);
+      for (const d of gone) await rm(path.join(copy, d), { recursive: true });
+      const planned = (await buildWorld({ ...o, dryRun: true })).preview!;
+      assert.deepEqual(doneBy(planned), built, layers.join());
+      const { run, manifest: m } = await buildWorld(o);
+      assert.deepEqual(run.failed, []);
+      assert.equal(run.built, Object.values(planned).reduce((s, k) => s + k.build, 0), 'the dry run says the same');
+      assert.deepEqual(await filesOf(copy), was, layers.join());
+      assert.equal(m.totals.buildings, manifest.totals.buildings);
+      assert.deepEqual(m.raceBuild, manifest.raceBuild);
+      assert.equal((await buildWorld(o)).run.built, 0);
+    }
+    // the last copy has its whole cache again: one file of it goes, and a file made from it
+    const cell = manifest.buildings!.tiles[0]!.slice(0, 2).join('_');
+    await rm(path.join(copy, '.cache', 'boxes', `${cell}.v8`));
+    await rm(path.join(copy, 'buildings-far'), { recursive: true });
+    const { run } = await buildWorld({ ...opts, out: copy, layers: ['far'] });
+    assert.equal(run.perKind.buildings!.built, 1, 'only the buildings of that cell');
+    assert.equal(run.perKind.sheet?.built ?? 0, 0);
+    assert.deepEqual(await filesOf(copy), was);
+  });
+
+  it('stops before it writes anything when a sheet of the package is not on the disk, or the cache cannot be made again', async () => {
+    const copy = path.join(fx.dataDir, 'world-no-source');
+    await cp(out, copy, { recursive: true });
+    const everything = async () => Promise.all((await readdir(copy, { recursive: true })).sort().map(async (f) => [f, (await stat(path.join(copy, f))).mtimeMs]));
+    const was = await everything();
+    const [sheet] = opts.files.buildings;
+    const none = { ...opts.files, buildings: [] };
+    const o = { ...opts, out: copy };
+    for (const dryRun of [true, false]) await assert.rejects(buildWorld({ ...o, files: none, layers: ['buildings'], dryRun }), /buildings of 1 files that are not on this computer.*9999-11.*blocks -- download/);
+    // layers that do not build buildings, with the cache there, need no sheet
+    assert.equal((await buildWorld({ ...o, files: none, layers: ['ground'], dryRun: true })).preview!.ground!.build, 0);
+    // listed, but the file is gone
+    const gone = { ...opts.files, buildings: [{ ...sheet!, file: `${sheet!.file}.gone` }] };
+    await assert.rejects(buildWorld({ ...o, files: gone, layers: ['buildings'] }), /not on the disk: Download them again/);
+    // a newer edition has another name and the same number
+    const newer = path.join(path.dirname(sheet!.file), 'swissbuildings3d_3_0_2025_9999-11_2056_5728.citygml.zip');
+    await cp(sheet!.file, newer);
+    const edition = { ...opts.files, buildings: [{ entry: { ...sheet!.entry, itemDate: '2025-01-01T00:00:00Z' }, file: newer }] };
+    assert.ok((await buildWorld({ ...o, files: edition, dryRun: true })).preview!.buildings!.build > 0);
+    // an area without buildings of the sheet needs it no more than before
+    const far = { minE: area.minE, minN: area.maxN - 100, maxE: area.minE + 100, maxN: area.maxN };
+    await buildWorld({ ...o, files: none, layers: ['buildings'], only: far, dryRun: true });
+    assert.deepEqual(await everything(), was, 'nothing was written');
+
+    // the ground needs the buildings of the cache, which other data would not give again
+    await rename(path.join(copy, '.cache'), path.join(fx.dataDir, 'cache-aside'));
+    await rm(path.join(copy, 'ground'), { recursive: true });
+    await assert.rejects(buildWorld({ ...o, files: edition, layers: ['ground'] }), /cannot be made again as they were.*buildings:/);
+    await assert.rejects(buildWorld({ ...o, files: none, layers: ['ground'] }), /are not on this computer/);
   });
 
   it('has no race build until every job of a build is done', async () => {

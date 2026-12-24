@@ -6,7 +6,9 @@
  * dependencies' hashes, so a changed input rebuilds everything downstream
  * and nothing else. The build state (`build-state.json` in the package)
  * keeps per job the hash it was built from and its result; a job whose hash
- * is unchanged and whose output files are all there is skipped. Jobs run in
+ * is unchanged and whose output files are all there is skipped. What a job
+ * wrote for other jobs into the cache only counts when a job that runs reads
+ * it: a missing cache file then runs its job again (`planJobs`). Jobs run in
  * order of priority as soon as their dependencies are done, several at once,
  * and the state is saved as it goes, so an interrupted build (or one stopped
  * by its time limit) continues where it stopped.
@@ -41,8 +43,12 @@ export interface Job {
   /** Parameters and input fingerprints (anything that changes the output). */
   key: string;
   deps: string[];
-  /** Jobs that must finish first without changing this job's hash (order only). */
+  /** Jobs that must finish first without changing this job's hash; it can read their cache files, like those of `deps`. */
   after?: string[];
+  /** The files that it left in the cache for other jobs, by its result: those that it can have written, and how many of them it wrote (default: all). */
+  cache?: (result: JobResult) => { files: string[]; written?: number };
+  /** Set when the run does not build this job's layer (its name): the job only runs to make missing cache files again, else the run takes what the state has of it. */
+  spare?: string;
   priority: number;
   /** What its result says about inputs that do not change the output (so they are not in the key): a result that is used again gets it too. */
   notes?: Record<string, unknown>;
@@ -104,26 +110,74 @@ export function needsBuild(state: BuildState, id: string, hash: string, outDir: 
   return s.result.files.some((f) => !exists(path.join(outDir, f)));
 }
 
+export interface JobPlan {
+  /** The jobs of the run: all but the spare ones that nothing needs. */
+  jobs: Job[];
+  /** Those of them that must be built. */
+  build: ReadonlySet<string>;
+  /** Spare jobs that must be built, but would not give what the package was made from: their inputs or the program changed. */
+  changed: Job[];
+}
+
 /**
- * What a run of `jobs` would do, without running anything: per kind, the
- * jobs to build and to skip (a job's hash depends only on keys, so it is
- * known before its dependencies run).
+ * Which jobs a run builds (a job's hash depends only on keys, so it is known
+ * before its dependencies run). A job is built when it is not up to date
+ * (`needsBuild`), or when a job that is built can read its cache files and
+ * one of them is missing; so a missing file that nobody reads builds nothing.
  */
-export function previewJobs(jobs: readonly Job[], state: BuildState, outDir: string): Record<string, { build: number; skip: number }> {
-  const byId = new Map(jobs.map((j) => [j.id, j]));
+export function planJobs(all: readonly Job[], state: BuildState, outDir: string, exists: (file: string) => boolean = existsSync): JobPlan {
+  const byId = new Map(all.map((j) => [j.id, j]));
   const hashes = new Map<string, string>();
+  const ownHash = (j: Job): string => hashOf(j.key, ...j.deps.map(hash));
   const hash = (id: string): string => {
     const known = hashes.get(id);
     if (known) return known;
     const j = byId.get(id);
-    const h = j ? hashOf(j.key, ...j.deps.map(hash)) : (state.jobs[id]?.hash ?? 'missing');
+    const h = j && !j.spare ? ownHash(j) : (state.jobs[id]?.hash ?? 'missing');
     hashes.set(id, h);
     return h;
   };
+  const readers = new Map<string, string[]>();
+  for (const j of all)
+    for (const d of [...j.deps, ...(j.after ?? [])]) {
+      const list = readers.get(d);
+      if (list) list.push(j.id);
+      else readers.set(d, [j.id]);
+    }
+  const cacheMissing = (j: Job): boolean => {
+    const result = state.jobs[j.id]?.result;
+    const cache = result && j.cache?.(result);
+    if (!cache) return false;
+    return cache.files.filter((f) => exists(f)).length < (cache.written ?? cache.files.length);
+  };
+  const known = new Map<string, boolean>();
+  const builds = (id: string): boolean => {
+    let b = known.get(id);
+    if (b === undefined) {
+      const j = byId.get(id)!;
+      b = (!j.spare && needsBuild(state, id, hash(id), outDir, exists)) || ((readers.get(id) ?? []).some(builds) && cacheMissing(j));
+      known.set(id, b);
+    }
+    return b;
+  };
+  const build = new Set(all.filter((j) => builds(j.id)).map((j) => j.id));
+  return {
+    jobs: all.filter((j) => !j.spare || build.has(j.id)),
+    build,
+    changed: all.filter((j) => j.spare && build.has(j.id) && ownHash(j) !== state.jobs[j.id]!.hash),
+  };
+}
+
+/**
+ * What a run of `jobs` would do, without running anything: per kind, the
+ * jobs to build and to skip.
+ */
+export function previewJobs(jobs: readonly Job[], state: BuildState, outDir: string): Record<string, { build: number; skip: number }> {
+  const plan = planJobs(jobs, state, outDir);
   const out: Record<string, { build: number; skip: number }> = {};
-  for (const j of jobs) {
+  for (const j of plan.jobs) {
     const k = (out[j.kind] ??= { build: 0, skip: 0 });
-    if (needsBuild(state, j.id, hash(j.id), outDir)) k.build++;
+    if (plan.build.has(j.id)) k.build++;
     else k.skip++;
   }
   return out;
@@ -158,10 +212,11 @@ export interface RunSummary {
 
 /**
  * Runs `jobs` (whose dependencies are other jobs of the list or earlier
- * builds in `state`) with `exec`, skipping those whose hash is unchanged.
- * Updates `state` in place.
+ * builds in `state`) with `exec`, skipping those that `planJobs` does not
+ * build. Updates `state` in place.
  */
-export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: string, exec: Executor, opts: RunOptions): Promise<RunSummary> {
+export async function runJobs(all: readonly Job[], state: BuildState, outDir: string, exec: Executor, opts: RunOptions): Promise<RunSummary> {
+  const { jobs, build } = planJobs(all, state, outDir);
   const now = opts.now ?? (() => performance.now());
   const t0 = now();
   const byId = new Map(jobs.map((j) => [j.id, j]));
@@ -223,7 +278,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
         progressed = false;
         for (const j of order) {
           if (!pending.has(j.id) || !ready(j)) continue;
-          const depFailed = j.deps.find((d) => failed.has(d));
+          const depFailed = [...j.deps, ...(j.after ?? [])].find((d) => failed.has(d));
           if (depFailed) {
             pending.delete(j.id);
             failed.set(j.id, `dependency ${depFailed} failed`);
@@ -233,7 +288,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
             continue;
           }
           const hash = hashOf(j.key, ...j.deps.map(depHash));
-          if (!needsBuild(state, j.id, hash, outDir)) {
+          if (!build.has(j.id)) {
             pending.delete(j.id);
             hashes.set(j.id, hash);
             done.add(j.id);
