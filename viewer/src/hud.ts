@@ -7,6 +7,17 @@ import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, 
 import { copyIconButton, type Coordinates } from './location.ts';
 import { t } from './locale.ts';
 
+/** The longest version text of a host (`GameOptions.versionText`) that fits the VR panel's width. */
+const VERSION_CHARS = 32;
+
+/** The frame-rate box's last line for the host's version text: one line, cut when it is too long; none without a text. */
+export function versionLines(text: string | undefined): string[] {
+  // by code points: a cut must not split one in two
+  const chars = [...(text ?? '').replace(/\s+/g, ' ').trim()];
+  if (chars.length === 0) return [];
+  return [chars.length > VERSION_CHARS ? `${chars.slice(0, VERSION_CHARS - 1).join('')}…` : chars.join('')];
+}
+
 export class Hud {
   /** The text of the frame-rate box before and after the icon that copies the position. */
   private readonly before = document.createTextNode('');
@@ -112,6 +123,11 @@ export class Hud {
     this.message.textContent = text;
     this.message.hidden = text === '';
     this.redraw();
+  }
+
+  /** Shows `text` in the place of `note`, unless another note has taken it already. */
+  replaceNote(note: string, text: string): void {
+    if (this.note === note) this.setNote(text);
   }
 
   private redraw(): void {

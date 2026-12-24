@@ -110,6 +110,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Sgular / no-clip activà',
   'game.fly.off': 'Sgular deactivà: ti vas a pe',
   'game.fly.speed': 'Sveltezza da sgular {kmh} km/h (cun la tasta da currer fin {max} km/h)',
+  'game.hint.help': 'Smatga {key} per vesair tut las tastas',
   'game.hint.flying': 'Sgular: {fly} per atterrar ed ir a pe, {first}…{last} per entrar en la chasa',
   'game.hint.flyingNoHouse': 'Sgular: {fly} per atterrar ed ir a pe',
   'game.house.failed': 'I n’è betg stà pussaivel da chargiar la chasa. Il gieu cuntinuescha senza ella.',

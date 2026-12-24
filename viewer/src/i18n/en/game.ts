@@ -108,6 +108,7 @@ export const game = {
   'game.fly.on': 'Fly / no-clip on',
   'game.fly.off': 'Fly off: walking',
   'game.fly.speed': 'Flying speed {kmh} km/h (with the run key up to {max} km/h)',
+  'game.hint.help': 'Press {key} to see all keys',
   'game.hint.flying': 'Flying: {fly} to land and walk, {first}…{last} to enter the house',
   'game.hint.flyingNoHouse': 'Flying: {fly} to land and walk',
   'game.house.failed': 'The house could not be loaded. The game runs without it.',
