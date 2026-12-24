@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Polygon } from '../../lib/geometry.ts';
 import type { MappedAirport } from '../../osm-additions/format.ts';
+import type { NetLine } from '../road-network.ts';
 import { airportsLine, placeAirports, type AirportSources } from './airports.ts';
 
 type XY = readonly [number, number];
@@ -72,5 +73,61 @@ test('aircraft: large ones only beside a long runway, none over each other, a ta
 test('nothing where there is no airport, and the counts in words', () => {
   assert.deepEqual(place([]).objects, []);
   assert.equal(airportsLine([]), undefined);
-  assert.equal(airportsLine([{ runways: 1, lines: 1000, holdings: 2, aircraft: 3 }, { runways: 0, lines: 500, holdings: 0, aircraft: 1 }]), 'objects: 1 runways, 1.5 km of yellow lines, 2 holding lines, 4 parked aircraft');
+  assert.equal(airportsLine([{ runways: 1, lines: 1000, holdings: 2, aircraft: 3, lights: 5, windsocks: 1, fence: 1200 }, { runways: 0, lines: 500, holdings: 0, aircraft: 1, lights: 0, windsocks: 0, fence: 0 }]), 'objects: 1 runways, 1.5 km of yellow lines, 2 holding lines, 4 parked aircraft, 5 lights, 1 windsocks, 1.2 km of fence');
+});
+
+const light = (osm: string, x: number, y: number, detail: string, beam?: XY): MappedAirport => ({ kind: 'light', osm, line: at([[x, y], [x + (beam?.[0] ?? 0), y + (beam?.[1] ?? 0)]]), detail });
+const lightsIn = (o: { objects: { kind: string; x: number; colour?: string; heading?: number; paths?: number[][]; raised?: boolean }[] }, colour: string) => o.objects.filter((p) => p.kind === 'airport-lights' && p.colour === colour);
+const count = (list: { paths?: number[][] }[]): number => list.reduce((s, o) => s + o.paths![0]!.length / 2, 0);
+
+test('mapped lights: one list for each square, colour and beam', () => {
+  const { objects, counts } = place([light('n1', 100, 100, 'edge white'), light('n2', 160, 100, 'edge white'), light('n3', 160, 110, 'centre white'), light('n4', 100, 120, 'threshold green', [1, 0]), light('n5', 300, 100, 'edge white'), light('n6', 1200, 100, 'edge white')]);
+  assert.deepEqual(objects, [
+    { kind: 'airport-lights', x: 125, z: 875, heading: 1.5708, paths: [[-25, 5]], colour: 'green', raised: true },
+    { kind: 'airport-lights', x: 125, z: 875, paths: [[35, 15]], colour: 'white' },
+    { kind: 'airport-lights', x: 125, z: 875, paths: [[-25, 25, 35, 25]], colour: 'white', raised: true },
+    { kind: 'airport-lights', x: 375, z: 875, paths: [[-75, 25]], colour: 'white', raised: true },
+  ]);
+  assert.equal(counts.lights, 5);
+});
+
+test('a long paved runway without mapped lights gets them: white along it, yellow near the end, green thresholds, red ends', () => {
+  const r = runway('w1', [[-2000, 500], [1000, 500]], { displaced: [0, 300] });
+  const tile = place([r]);
+  // the threshold of the east end is 300 m before it; its beam goes to who lands from there
+  // (the red ones are just beyond the end, in the next tile)
+  const [green, red] = [lightsIn(tile, 'green'), lightsIn(place([r], [1, 0]), 'red')];
+  assert.deepEqual([count(green), green.map((o) => [o.heading, o.x + o.paths![0]![0]!])], [14, [[1.5708, 700], [1.5708, 700]]]);
+  assert.ok(red.length && red.every((o) => o.heading === 4.7124));
+  // (yellow only for who comes from the west)
+  assert.ok(count(lightsIn(tile, 'yellow')) >= 18 && lightsIn(tile, 'yellow').every((o) => o.heading === 4.7124));
+  assert.ok(count(lightsIn(tile, 'white')) > 40);
+  // none beside a short one, one of grass, and one that has its own
+  assert.equal(place([runway('w1', [[-600, 500], [1000, 500]])]).counts.lights, 0);
+  assert.equal(place([{ ...r, detail: 'grass' }]).counts.lights, 0);
+  assert.equal(place([r, ...[100, 160, 220, 280].map((x, i) => light(`n${i}`, x, 521, 'edge white'))]).counts.lights, 4);
+});
+
+test('blue lights where the paving ends beside a taxiway of such a runway', () => {
+  const r = runway('w1', [[-2000, 900], [1000, 900]]);
+  const taxi: MappedAirport = { kind: 'taxiway', osm: 'w5', line: at([[100, 500], [400, 500]]) };
+  const paving = [block(50, 490, 450, 510), block(200, 510, 260, 700)];
+  const ys = lightsIn(place([r, taxi], [0, 0], { paving }), 'blue').flatMap((o) => (o as unknown as { z: number; paths: number[][] }).paths[0]!.flatMap((v, i) => (i % 2 ? [(o as unknown as { z: number }).z + v] : [])));
+  // ten to the south; in the north none on the apron
+  assert.deepEqual([ys.filter((z) => z > 500).length, ys.filter((z) => z < 500).length], [10, 8]);
+  assert.equal(lightsIn(place([r, taxi, light('n1', 700, 500, 'taxiway-centre green')], [0, 0], { paving }), 'blue').length, 0);
+  assert.equal(lightsIn(place([taxi], [0, 0], { paving }), 'blue').length, 0);
+});
+
+test('a windsock is in one tile, and a fence is open where a road goes through it, but not over a tunnel', () => {
+  const road = (x: number, more = {}): NetLine => ({ pts: [[E + x, N], [E + x, N + 500]], cum: [0, 500], ext: 4, ...more }) as unknown as NetLine;
+  const parts: MappedAirport[] = [{ kind: 'windsock', osm: 'n7', line: at([[600, 600], [600, 600]]) }, { kind: 'fence', osm: 'w8', line: at([[10, 100], [240, 100]]), height: 3 }];
+  const { objects, counts } = place(parts, [0, 0], { roads: [road(100), road(200, { tunnel: true })] });
+  assert.deepEqual(objects[0], { kind: 'windsock', osm: 'n7', x: 600, z: 400 });
+  const [fence] = objects.slice(1);
+  assert.deepEqual([fence!.kind, fence!.height, fence!.x, fence!.z, fence!.paths!.length], ['airport-fence', 3, 125, 875, 2]);
+  const [a, b] = fence!.paths as [number[], number[]];
+  assert.ok(a[0] === -115 && Math.abs(a[2]! + 30) < 1.1 && Math.abs(b[0]! + 20) < 1.1 && b[2] === 115, JSON.stringify([a, b]));
+  assert.ok(Math.abs(counts.fence - 220) < 2.1, `${counts.fence}`);
+  assert.equal(place(parts, [1, 0]).objects.length, 0);
 });

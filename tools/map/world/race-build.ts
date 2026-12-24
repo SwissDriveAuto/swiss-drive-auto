@@ -58,8 +58,8 @@ const SOLID: ReadonlySet<string> = new Set<ObjectKind>(['street-lamp', 'traffic-
  */
 function standingObjects(file: Uint8Array): Uint8Array[] | undefined {
   const { objects } = JSON.parse(new TextDecoder().decode(file)) as ObjectsFile;
-  // (the paved ground of an airport is no thing that stands, but a car drives there as on a road)
-  const paving = objects.filter((o) => o.kind === 'paving').map((o) => `paving ${o.x} ${o.z} ${o.paths!.map((p) => p.join()).join(';')}\n`);
+  // (the paved ground of an airport is no thing that stands, but a car drives there as on a road; its fence stops the car)
+  const paving = objects.filter((o) => o.kind === 'paving' || o.kind === 'airport-fence').map((o) => `${o.kind} ${o.x} ${o.z} ${o.height ? `${o.height} ` : ''}${o.paths!.map((p) => p.join()).join(';')}\n`);
   const standing = objects.filter((o) => SOLID.has(o.kind) || (o.kind === 'crossing' && o.marked !== false)).map((o) => `${o.kind} ${o.x} ${o.z} ${o.heading ?? ''}${o.shelter ? ' shelter' : ''}${o.bench ? ' bench' : ''}${o.length ? ` ${o.length}` : ''}${o.height ? ` ${o.width} ${o.height}` : ''}\n`).concat(paving);
   return standing.length ? [new TextEncoder().encode(standing.sort().join(''))] : undefined;
 }

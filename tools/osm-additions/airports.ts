@@ -1,6 +1,6 @@
 /**
  * What an extract has of airports and airfields (`aeroway=…`): the runways, the centre lines of the taxiways, the
- * places where an aircraft holds, and the stands. The paved ground itself comes from swissTLM3D, which has its exact
+ * places where an aircraft holds, the stands, the lights, the windsocks and the fences. The paved ground itself comes from swissTLM3D, which has its exact
  * outline: it puts a runway into its middle and cuts a yellow line where the paving ends (tools/map/README.md,
  * "Airports").
  */
@@ -9,7 +9,7 @@ import { boundingRect, pad, rectsOverlap, type Polygon, type Rect } from '../lib
 import { distance, footOf, placeOn, type P } from '../lib/polyline.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { OsmWay, Tags } from '../osm-import/pbf.ts';
-import type { HoldingKind, MappedAirport } from './format.ts';
+import type { HoldingKind, LightColour, LightKind, MappedAirport } from './format.ts';
 
 /** The table of swissTLM3D with the paved ground of airports, and its kinds. */
 export const TLM_PAVED = 'tlm_bauten_verkehrsbaute_ply';
@@ -167,7 +167,7 @@ function runwaysOf(map: LocalMap, paved: PavedGround): MappedAirport[] {
 }
 
 /** The parts of a line where `on` says so, looked at every 2 m. */
-function partsWhere(pts: readonly P[], on: (p: P) => boolean): P[][] {
+export function partsWhere(pts: readonly P[], on: (p: P) => boolean): P[][] {
   const out: P[][] = [];
   let part: P[] | undefined;
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -235,6 +235,52 @@ function standsOf(map: LocalMap, taxiways: readonly { pts: P[] }[]): MappedAirpo
   return [...ways, ...points];
 }
 
+/** The lights that are mapped one by one (`navigationaid=…`), with the colour of those that name none. */
+const LIGHTS: Readonly<Record<string, readonly [LightKind, LightColour]>> = {
+  rwe: ['edge', 'white'], rwt: ['threshold', 'green'], rwc: ['centre', 'white'], tdz: ['touchdown', 'white'], als: ['approach', 'white'], txe: ['taxiway-edge', 'blue'], txc: ['taxiway-centre', 'green'], rgl: ['guard', 'yellow'],
+};
+const COLOURS: ReadonlySet<string> = new Set<LightColour>(['white', 'green', 'red', 'blue', 'yellow']);
+
+function lightsOf(map: LocalMap): MappedAirport[] {
+  return map.osm.nodes.flatMap(({ id, tags }): MappedAirport[] => {
+    if (tags.aeroway !== 'navigationaid') return [];
+    // (stop bars have only a description)
+    const type = LIGHTS[tags.navigationaid ?? ''] ?? (/^stop ?bar/i.test(tags.description ?? '') ? (['stop-bar', 'red'] as const) : undefined);
+    const at = type && map.at(id);
+    if (!at) return [];
+    const own = tags['light:colour'];
+    // where its beam goes, from true north; without it all round
+    const beam = /^\d+(\.\d+)?$/.test(tags['light:direction'] ?? '') ? (Number(tags['light:direction']) * Math.PI) / 180 : undefined;
+    return [{ kind: 'light', osm: `n${id}`, line: [at, beam === undefined ? at : along(at, [Math.sin(beam), Math.cos(beam)], 1)], detail: `${type[0]} ${own && COLOURS.has(own) ? own : type[1]}` }];
+  });
+}
+
+const windsocksOf = (map: LocalMap): MappedAirport[] =>
+  map.osm.nodes.filter((x) => x.tags.aeroway === 'windsock' || x.tags.man_made === 'windsock').flatMap(({ id }): MappedAirport[] => {
+    const at = map.at(id);
+    return at ? [{ kind: 'windsock', osm: `n${id}`, line: [at, at] }] : [];
+  });
+
+/** A fence of an airport is one that runs along its outline, at most this far from it, or in it, m; most of its points do. */
+const FENCE = { near: 30, share: 0.6, shortest: 60, height: 2.5 } as const;
+/** Fences around something else than the airport. */
+const OTHER_FENCES = new Set(['wood', 'post_and_rail', 'split_rail', 'railing', 'hedge', 'electric', 'pole']);
+
+function fencesOf(map: LocalMap): MappedAirport[] {
+  const grounds = [...map.areas((t) => t.aeroway === 'aerodrome')].flatMap((a) => a.polygons).map((polygon) => ({ polygon, rect: pad(boundingRect([polygon]), FENCE.near) }));
+  if (!grounds.length) return [];
+  const belongs = (p: P): boolean =>
+    grounds.some(({ polygon: [outer], rect: r }) => p[0] >= r.minE && p[0] <= r.maxE && p[1] >= r.minN && p[1] <= r.maxN && (pointInPolygon([p[0], p[1]], outer!) || footOf(outer!, p).d <= FENCE.near));
+  return [...map.osm.ways.values()].flatMap((w): MappedAirport[] => {
+    const t = w.tags;
+    if (t.barrier !== 'fence' || t.power || Number(t.layer) || Number(t.level) || OTHER_FENCES.has(t.fence_type ?? '') || /blast/i.test(t.description ?? '')) return [];
+    const line = map.points(w.refs);
+    const height = number(t.height, 0.5, 6) ?? FENCE.height;
+    if (line.length < 2 || height < 1.5 || lengthOf(line) < FENCE.shortest || line.filter(belongs).length < FENCE.share * line.length) return [];
+    return [{ kind: 'fence', osm: `w${w.id}`, line, height }];
+  });
+}
+
 /** What reaches into `rect` or a margin round it, in a fixed order. */
 export function airportsOf(map: LocalMap, paved: PavedGround, rect: Rect): MappedAirport[] {
   const runways = runwaysOf(map, paved);
@@ -247,9 +293,9 @@ export function airportsOf(map: LocalMap, paved: PavedGround, rect: Rect): Mappe
   const painted = (p: P): boolean => paving.has(p) && !onRunway(runways, p);
   const lines = taxiways.flatMap(({ way, pts }) => (GRASS.has(way.tags.surface ?? '') ? [] : partsWhere(pts, painted).map((line): MappedAirport => ({ kind: 'taxiway', osm: `w${way.id}`, line }))));
   const wide = pad(rect, AIRPORT_MARGIN);
-  const order = ['runway', 'taxiway', 'holding', 'stand'];
+  const order: MappedAirport['kind'][] = ['runway', 'taxiway', 'holding', 'stand', 'light', 'windsock', 'fence'];
   const id = (o: MappedAirport): number => Number(o.osm.slice(1));
-  return [...runways, ...lines, ...holdingsOf(map, taxiways, runways, paving), ...standsOf(map, taxiways)]
+  return [...runways, ...lines, ...holdingsOf(map, taxiways, runways, paving), ...standsOf(map, taxiways), ...lightsOf(map), ...windsocksOf(map), ...fencesOf(map)]
     .filter((o) => rectsOverlap(boundingRect([[o.line.map(([e, n]): [number, number] => [e, n])]]), wide))
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.osm[0]! < b.osm[0]! ? -1 : a.osm[0]! > b.osm[0]! ? 1 : id(a) - id(b)) || a.line[0]![0] - b.line[0]![0] || a.line[0]![1] - b.line[0]![1]);
 }

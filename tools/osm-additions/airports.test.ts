@@ -97,3 +97,22 @@ test('the paved ground by its kind', () => {
   const [a, b] = [block(0, 0, 1, 1), block(1, 1, 2, 2)];
   assert.deepEqual(pavedGround([{ objektart: 'Hartbelagpiste', polygons: [a] }, { objektart: 'Rollfeld Hartbelag', polygons: [b] }, { objektart: 'Graspiste', polygons: [a] }]), { runways: [a], aprons: [b] });
 });
+
+test('lights with their colour and beam, windsocks, and the fence along the outline of the airport', () => {
+  const nav = (navigationaid: string, more: Tags = {}): Tags => ({ aeroway: 'navigationaid', navigationaid, ...more });
+  const map = osm({
+    1: [0, 0], 2: [1000, 0], 3: [1000, 600], 4: [0, 600], 5: [0, 5], 6: [900, 5], 7: [0, 900], 8: [900, 900],
+    11: [10, 10, nav('rwe', { 'light:colour': 'red' })], 12: [20, 10, nav('txc')], 13: [30, 10, nav('als', { 'light:direction': '90' })], 14: [40, 10, nav('papi')],
+    15: [50, 10, { aeroway: 'navigationaid', description: 'stop bar light', 'light:colour': 'red' }], 16: [60, 10, { aeroway: 'windsock' }],
+  }, [
+    [1, [1, 2, 3, 4, 1], { aeroway: 'aerodrome' }],
+    [2, [5, 6], { barrier: 'fence', fence_type: 'wire', height: '4' }],
+    [3, [7, 8], { barrier: 'fence', fence_type: 'wire', height: '4' }],
+    [4, [5, 6], { barrier: 'fence', fence_type: 'wood' }],
+    [5, [6, 5], { barrier: 'fence' }],
+  ]);
+  const found = find(map);
+  assert.deepEqual(found.filter((o) => o.kind === 'light').map((o) => [o.osm, o.detail, o.line[1]![0]! - o.line[0]![0]!]), [['n11', 'edge red', 0], ['n12', 'taxiway-centre green', 0], ['n13', 'approach white', 1], ['n15', 'stop-bar red', 0]]);
+  assert.deepEqual(found.filter((o) => o.kind === 'windsock').map((o) => o.osm), ['n16']);
+  assert.deepEqual(found.filter((o) => o.kind === 'fence').map((o) => [o.osm, o.height]), [['w2', 4], ['w5', 2.5]]);
+});

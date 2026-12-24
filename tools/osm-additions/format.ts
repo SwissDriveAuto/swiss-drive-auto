@@ -8,11 +8,11 @@ import { formatId } from '../lib/format-id.ts';
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import type { PointKind } from '../map/world/objects-format.ts';
+import type { LightColour, PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 10;
+export const ADDITIONS_VERSION = 11;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -210,21 +210,30 @@ export function readPitches(file: string, rect: Rect): MappedPitch[] {
 }
 
 /** The columns of the table `airport`, besides `id` and `geom` (a line). */
-export const AIRPORT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'detail TEXT', 'names TEXT', 'width REAL', 'displaced_a REAL', 'displaced_b REAL', 'stopway_a REAL', 'stopway_b REAL'] as const;
+export const AIRPORT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'detail TEXT', 'names TEXT', 'width REAL', 'displaced_a REAL', 'displaced_b REAL', 'stopway_a REAL', 'stopway_b REAL', 'height REAL'] as const;
 
 /** Before a runway, before a runway in bad weather (farther away), or before another taxiway. */
 export type HoldingKind = 'runway' | 'ils' | 'intermediate';
+
+/**
+ * What a light is for: at the edges of a runway (red ones at its end), at the threshold, on the centre line, in the
+ * touchdown zone, before the runway (`approach`), at the edges and on the centre line of a taxiway, before a runway.
+ */
+export type LightKind = 'edge' | 'threshold' | 'centre' | 'touchdown' | 'approach' | 'taxiway-edge' | 'taxiway-centre' | 'stop-bar' | 'guard';
+
+export type { LightColour };
 
 /** Something of an airport. */
 export interface MappedAirport {
   /**
    * A `runway` from one end of its paving to the other, the middle line of a `taxiway`, a `holding` line across one (its
-   * runway is on the left), or a `stand`, whose line ends at the nose of the aircraft.
+   * runway is on the left), a `stand`, whose line ends at the nose of the aircraft, a `light`, whose line goes from it 1 m
+   * along its beam (both points are the same when it shines all round), a `windsock` (both points the same), or a `fence`.
    */
-  kind: 'runway' | 'taxiway' | 'holding' | 'stand';
+  kind: 'runway' | 'taxiway' | 'holding' | 'stand' | 'light' | 'windsock' | 'fence';
   osm: string;
   line: P[];
-  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. */
+  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. A light: its `LightKind` and its colour (`edge white`). */
   detail?: string;
   /** The rest only for a runway. Its names, first the one at the first point (`14/32`). */
   names?: string;
@@ -232,15 +241,18 @@ export interface MappedAirport {
   /** At its two ends: from the end to the threshold, and the paving for emergencies beyond the end, m. */
   displaced?: [number, number];
   stopway?: [number, number];
+  /** A fence, m. */
+  height?: number;
 }
 
 /** What an additions file has of airports, where its box meets a rectangle. */
 export function readAirports(file: string, rect: Rect): MappedAirport[] {
-  type Row = { kind: MappedAirport['kind']; osm: string; detail: string | null; names: string | null; width: number | null; displaced_a: number; displaced_b: number; stopway_a: number; stopway_b: number; geom: Uint8Array };
+  type Row = { kind: MappedAirport['kind']; osm: string; detail: string | null; names: string | null; width: number | null; displaced_a: number; displaced_b: number; stopway_a: number; stopway_b: number; height: number | null; geom: Uint8Array };
   return (featuresInRect(file, 'airport', AIRPORT_COLUMNS.map((c) => c.split(' ')[0]!), rect) as unknown as Row[]).flatMap(({ geom, ...r }) =>
     parseGpkg(geom).lines.map((l): MappedAirport => ({
       kind: r.kind, osm: r.osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(r.detail === null ? {} : { detail: r.detail }),
       ...(r.kind === 'runway' ? { names: r.names!, width: r.width!, displaced: [r.displaced_a, r.displaced_b], stopway: [r.stopway_a, r.stopway_b] } : {}),
+      ...(r.height === null ? {} : { height: r.height }),
     })),
   );
 }

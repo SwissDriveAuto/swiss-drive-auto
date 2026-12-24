@@ -1101,7 +1101,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const paving = await pavingIn(ctx, def.rect);
   if (parts.length || paving.length) {
     const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
-    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, paving, buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
+    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, paving, ...(parts.some((p) => p.kind === 'fence') ? { roads: (await loadShards(def.around)).lines } : {}), buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
     r.objects.push(...placed.objects);
     if (placed.objects.length) airports = placed.counts;
   }
