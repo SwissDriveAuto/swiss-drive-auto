@@ -15,7 +15,7 @@ const HEIGHT = { raised: 0.4, inset: 0.05 } as const;
 /** Time to look up the heights of their places, per frame, ms. */
 const PLACE_MS = 0.4;
 /** As they are on the screen. */
-const TINTS: Readonly<Record<LightColour, readonly [number, number, number]>> = { white: [1, 0.93, 0.78], green: [0.1, 1, 0.45], red: [1, 0.12, 0.06], blue: [0.16, 0.32, 1], yellow: [1, 0.7, 0.1] };
+const TINTS: Readonly<Record<LightColour, readonly [number, number, number]>> = { white: [1, 0.93, 0.78], green: [0.1, 1, 0.45], red: [1, 0.12, 0.06], blue: [0.28, 0.46, 1], yellow: [1, 0.7, 0.1] };
 
 export interface LightGround {
   terrainHeightAt(x: number, z: number): number | undefined;
@@ -169,8 +169,8 @@ void main() {
   vtQ = position.xy;
   // small, and no less than a few pixels
   float pixels = projectionMatrix[1][1] * vtScreen.y / max(-mvPosition.z, 0.1);
-  float r = max(0.45, 2.4 / pixels);
-  vtCore = smoothstep(40.0, 250.0, d);
+  float r = max(0.45, 3.0 / pixels);
+  vtCore = smoothstep(15.0, 120.0, d);
   float glow = mix(0.75, mix(0.95, 0.45, smoothstep(250.0, 1200.0, d)), vtCore) * (1.0 - smoothstep(0.75, 1.0, d / vtReach));
   // from behind its beam a lamp is dark
   if (dot(beam, beam) > 0.5) {

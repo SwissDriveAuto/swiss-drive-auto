@@ -42,6 +42,8 @@ const MAPPED = { edge: 4, taxiway: 1500 } as const;
 const TAXIWAY_EDGE = 20;
 /** Two made-up lights are not nearer to each other than this, m. */
 const APART = 12;
+/** A lamp stands only where the paving ends at most this far away, m. */
+const INSET = 2;
 /** The kinds that stand on the ground as small lamps; the others lie in the paving. */
 const RAISED: ReadonlySet<string> = new Set<LightKind>(['edge', 'threshold', 'approach', 'taxiway-edge', 'guard']);
 
@@ -312,9 +314,12 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
     ...taxiwayLights(parts.filter((p) => p.kind === 'taxiway' && rectsOverlap(boundingRect([[p.line.map(([e, n]): [number, number] => [e, n])]]), reach) && long.some((r) => footOf(r.line, p.line[0]!).d < MAPPED.taxiway) && !taxi!.some((l) => distance(l.line[0]!, p.line[0]!) < MAPPED.taxiway)), paved, reach, runways),
   ];
   const groups = new Map<string, { at: P; light: Light; points: V[] }>();
-  for (const light of lights) {
-    if (!inside(light.at)) continue;
+  // (in the middle of the paving no lamp stands: it lies in it)
+  const amid = ([e, n]: V): boolean => [[INSET, 0], [-INSET, 0], [0, INSET], [0, -INSET]].every(([x, y]) => paved.some(({ p: [outer, ...holes] }) => pointInPolygon([e + x!, n + y!], outer!) && !holes.some((h) => pointInPolygon([e + x!, n + y!], h))));
+  for (const found of lights) {
+    if (!inside(found.at)) continue;
     counts.lights++;
+    const light = found.raised && amid(found.at) ? { ...found, raised: false } : found;
     const [e, n] = light.at.map((v) => (Math.floor(v / SQUARE) + 0.5) * SQUARE) as [number, number];
     const key = [e, n, light.colour, light.beam ? turn(light.beam).toFixed(2) : '', light.raised].join();
     const group = groups.get(key);

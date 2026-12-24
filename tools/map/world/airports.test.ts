@@ -89,6 +89,9 @@ test('mapped lights: one list for each square, colour and beam', () => {
     { kind: 'airport-lights', x: 375, z: 875, paths: [[-75, 25]], colour: 'white', raised: true },
   ]);
   assert.equal(counts.lights, 5);
+  // in the paving, not at its edge
+  const on = place([light('n1', 150, 150, 'approach white'), light('n2', 101, 150, 'edge white')], [0, 0], { paving: [block(100, 100, 200, 200)] });
+  assert.deepEqual(lightsIn(on, 'white').map((o) => [o.paths![0]![0], o.raised]), [[-24, true], [25, undefined]].reverse());
 });
 
 test('a long paved runway without mapped lights gets them: white along it, yellow near the end, green thresholds, red ends', () => {

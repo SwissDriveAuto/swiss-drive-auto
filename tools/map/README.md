@@ -485,7 +485,7 @@ A `pitch` (`world/pitches.ts`) is a place for one or more sports. All sports are
 | `paving` | The paved ground of swissTLM3D in a square of 250 m, where a car drives as on a road. `paths`: its rings in the same way, not closed; a hole is a ring too (even–odd) |
 | `holding-line` | Where an aircraft holds: `width` across the taxiway, `heading` towards the runway, `holding` (`runway`, `ils` or `intermediate`) |
 | `aircraft` | A parked one: its middle, where its nose points (`heading`) and its `size`: `small` (8 × 11 m), `medium` (38 × 36 m) or `large` (64 × 60 m). Only a picture |
-| `airport-lights` | The lights of a square of 250 m that have the same colour and beam: `paths` has one list with a point for each. `colour` (`white`, `green`, `red`, `blue`, `yellow`), `heading` (where their beam goes; without it they shine all round), `raised` (small lamps on the ground; the others lie in the paving). Only a picture |
+| `airport-lights` | The lights of a square of 250 m that have the same colour and beam: `paths` has one list with a point for each. `colour` (`white`, `green`, `red`, `blue`, `yellow`), `heading` (where their beam goes; without it they shine all round), `raised` (small lamps on the ground; the others lie in the paving, as all do that are 2 m or more from its edge). Only a picture |
 | `windsock` | Its place |
 | `airport-fence` | The fence in a square of 250 m: `paths` are its lines, `height` in m. It stops a car |
 
