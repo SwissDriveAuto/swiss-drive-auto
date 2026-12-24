@@ -1,12 +1,13 @@
 /**
- * The control of a colour option on the settings page: the default colour, a grid of web colours, the picker of the
- * browser and a field for a code or a name. All show the same colour, however it was chosen.
+ * The control of a colour option on the settings page. Closed it is one line: a swatch with the colour, and a button for
+ * the default one. The swatch opens a grid of web colours, the picker of the browser and a field for a code or a name.
+ * All show the same colour, however it was chosen.
  */
 import { t } from './locale.ts';
 import { ALL_COLOURS, colourCode, colourOf, parseColour, VEHICLE_COLOURS } from './web-colours.ts';
 
 export interface ColourChoice {
-  /** The id of the picker, for the label beside it; the other controls get theirs from it. */
+  /** The id of the swatch, for the label beside it; the other controls get theirs from it. */
   id: string;
   label: string;
   /** The chosen colour; undefined: the default one. */
@@ -14,6 +15,9 @@ export interface ColourChoice {
   /** The default colour. */
   own: number;
   disabled: boolean;
+  open: boolean;
+  /** The swatch was clicked: the page draws the choice again, open or closed. */
+  onOpen(open: boolean): void;
   /** Whether all colours are shown; the page remembers it. */
   all: boolean;
   onAll(all: boolean): void;
@@ -29,19 +33,27 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
   return e as HTMLElementTagNameMap[K];
 }
 
-export function colourChoice({ id, label, value, own, disabled, all, onAll, choose }: ColourChoice): HTMLElement {
-  const box = make('div', { className: 'colour-choice' });
+/** The name of a web colour, or else the code. */
+const nameOf = (colour: number): string => ALL_COLOURS.find((name) => colourOf(name) === colour) ?? colourCode(colour);
 
-  const standard = make('button', { type: 'button', className: 'colour-default', title: t('settings.colour.reset'), disabled }, `${id}:d`);
+/** `line`: the swatch and the default button; `panel`: all colours, only while it is open. */
+export function colourChoice({ id, label, value, own, disabled, open, onOpen, all, onAll, choose }: ColourChoice): { line: HTMLElement; panel: HTMLElement | undefined } {
+  const line = make('div', { className: 'colour-line' });
+  const swatch = make('button', { type: 'button', id, className: 'colour-swatch', title: t('settings.colour.choose'), disabled, ariaExpanded: String(open) }, id);
   const sample = make('span', { className: 'colour-sample' });
-  sample.style.background = colourCode(own);
-  standard.append(sample, t('settings.colour.default'));
+  const name = make('span', {});
+  swatch.append(sample, name);
+
+  const standard = make('button', { type: 'button', className: 'clear', textContent: t('settings.option.default'), title: t('settings.colour.reset') }, `${id}:d`);
+  line.append(swatch, standard);
+
+  const panel = make('div', { className: 'colour-panel', id: `${id}-panel` });
 
   // radio buttons: one stop for the Tab key, and the arrow keys choose
   const grid = make('div', { className: 'colour-grid', role: 'radiogroup', ariaLabel: label });
   const more = make('button', { type: 'button', className: 'colour-more', disabled }, `${id}:more`);
 
-  const picker = make('input', { type: 'color', id, disabled }, id);
+  const picker = make('input', { type: 'color', id: `${id}-picker`, disabled, title: t('settings.colour.choose'), ariaLabel: label }, `${id}:picker`);
   const code = make('input', { type: 'text', className: 'colour-code', disabled, title: t('settings.colour.code'), ariaLabel: `${label}: ${t('settings.colour.code')}`, autocomplete: 'off', spellcheck: false, maxLength: 40 }, `${id}:code`);
   code.autocapitalize = 'none';
   const wrong = make('div', { className: 'small warn', id: `wrong-${id}`, role: 'alert', hidden: true });
@@ -54,7 +66,10 @@ export function colourChoice({ id, label, value, own, disabled, all, onAll, choo
   };
   const showChosen = (): void => {
     const colour = value ?? own;
-    standard.setAttribute('aria-pressed', String(value === undefined));
+    standard.disabled = disabled || value === undefined;
+    sample.style.background = colourCode(colour);
+    name.textContent = nameOf(colour);
+    swatch.ariaLabel = `${label}: ${name.textContent}`;
     for (const radio of grid.querySelectorAll('input')) radio.checked = parseColour(radio.value) === value;
     picker.value = code.value = colourCode(colour);
     setWrong('');
@@ -83,7 +98,12 @@ export function colourChoice({ id, label, value, own, disabled, all, onAll, choo
     showChosen();
   };
 
-  standard.addEventListener('click', () => set(undefined));
+  standard.addEventListener('click', () => {
+    set(undefined);
+    // a button that is off loses the focus
+    swatch.focus();
+  });
+  swatch.addEventListener('click', () => onOpen(!open));
   more.addEventListener('click', () => setAll(!all));
   picker.addEventListener('input', () => set(parseInt(picker.value.slice(1), 16)));
   code.addEventListener('change', () => {
@@ -94,9 +114,14 @@ export function colourChoice({ id, label, value, own, disabled, all, onAll, choo
     if (!all && !isIn(VEHICLE_COLOURS, colour) && isIn(ALL_COLOURS, colour)) setAll(true);
   });
 
-  const line = make('div', { className: 'colour-own' });
-  line.append(picker, code);
-  box.append(standard, grid, more, line, wrong);
+  if (!open) {
+    showChosen();
+    return { line, panel: undefined };
+  }
+  const typed = make('div', { className: 'colour-own' });
+  typed.append(picker, code);
+  panel.append(grid, more, typed, wrong);
+  swatch.setAttribute('aria-controls', panel.id);
   showGrid();
-  return box;
+  return { line, panel };
 }

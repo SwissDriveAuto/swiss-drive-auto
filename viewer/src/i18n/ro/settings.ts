@@ -80,7 +80,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Înapoi la {value}',
   'settings.colour.model': 'culoarea modelului',
   'settings.colour.reset': 'Înapoi la culoarea modelului',
-  'settings.colour.default': 'Culoare implicită',
+  'settings.colour.choose': 'Alege o culoare',
   'settings.colour.more': 'Mai multe culori',
   'settings.colour.fewer': 'Mai puține culori',
   'settings.colour.code': 'Codul sau numele culorii',

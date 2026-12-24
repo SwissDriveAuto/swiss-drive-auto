@@ -80,7 +80,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Şuna döndür: {value}',
   'settings.colour.model': 'modelin rengi',
   'settings.colour.reset': 'Modelin rengine dön',
-  'settings.colour.default': 'Varsayılan renk',
+  'settings.colour.choose': 'Renk seç',
   'settings.colour.more': 'Daha fazla renk',
   'settings.colour.fewer': 'Daha az renk',
   'settings.colour.code': 'Rengin kodu veya adı',
