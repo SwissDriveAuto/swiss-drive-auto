@@ -39,7 +39,7 @@ export interface StreetLine extends ShiftLine {
 /** The speed the curve of a street that moves sideways is made for, km/h. */
 const DESIGN_SPEED = 60;
 /** Length of such a curve, m: V · √(way / 3), the rule of road-shift.ts. */
-const curveFor = (way: number): number => DESIGN_SPEED * Math.sqrt(way / 3);
+export const curveFor = (way: number): number => DESIGN_SPEED * Math.sqrt(way / 3);
 /** A road that meets a moved one changes over at least so many metres per metre that its end moves along it. */
 const ALONG_RATE = 3;
 /** Two roads go on in each other when they turn less than this at their node. */

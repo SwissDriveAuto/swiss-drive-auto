@@ -4,7 +4,8 @@
  * changes over the same length and by the same curve as its middle moves
  * (road-shift.ts), so its inner edge runs straight on and the lane is added
  * on the right. For a slip lane (slip-lanes.ts) both change over a shorter
- * way on one side of the node, also on a bridge.
+ * way on one side of the node, also on a bridge. A carriageway of a divided
+ * street does the same where the survey gave a width (street-shift.ts).
  *
  * The ends of a bridge, a tunnel, a junction and the next change limit it.
  *
@@ -16,6 +17,7 @@
  */
 import { SHIFT_LENGTH, smoothstep } from './road-shift.ts';
 import { SLIP_CHANGE } from './slip-lanes.ts';
+import { curveFor } from './street-shift.ts';
 import type { LineEnd, NetLine, RoadNetwork } from './road-network.ts';
 
 /** Length of a change per metre that each edge moves. */
@@ -85,6 +87,9 @@ const isCarriageway = (l: NetLine): boolean => l.kind === 'Autobahn' || l.kind =
 /** Whether OpenStreetMap says something about the width of a line. */
 const isMapped = (l: NetLine): boolean => !!(l.lanes || l.mapped);
 
+/** Whether two lines are a carriageway of a divided street whose width the survey changes. */
+const isMeasuredStreet = (a: NetLine, b: NetLine): boolean => !!a.leftEdge && !!b.leftEdge && (a.widthSource === 'survey' || b.widthSource === 'survey');
+
 /** Whether a deck gets narrower for the road that it goes on in. */
 const narrows = (deck: Piece, road: Piece): boolean => deck.fixed && !deck.closed && !road.closed && deck.hw - road.hw >= NO_STEP && 2 * road.hw >= CAR_ROAD;
 
@@ -92,14 +97,16 @@ const narrows = (deck: Piece, road: Piece): boolean => deck.fixed && !deck.close
 export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } {
   const out = { tapers: 0, steps: 0 };
   for (const chain of chains(net)) {
+    /** `mapped`: the road on the ground changes too, not only a deck. */
     const changes: { at: number; by: number; want: number; mapped: boolean; before: Piece; after: Piece }[] = [];
     for (let i = 1; i < chain.length; i++) {
       const [before, after] = [chain[i - 1]!, chain[i]!];
       const [a, b] = [net.lines[before.line]!, net.lines[after.line]!];
       const by = after.hw - before.hw;
-      const mapped = isMapped(a) || isMapped(b);
+      const street = isMeasuredStreet(a, b);
+      const mapped = street || isMapped(a) || isMapped(b);
       if (Math.abs(by) < NO_STEP || !(mapped || narrows(before, after) || narrows(after, before))) continue;
-      changes.push({ at: after.from, by, want: isCarriageway(a) && isCarriageway(b) ? SHIFT_LENGTH : lengthOf(by), mapped, before, after });
+      changes.push({ at: after.from, by, want: isCarriageway(a) && isCarriageway(b) ? SHIFT_LENGTH : street ? Math.min(curveFor(Math.abs(by)), 2 * before.length, 2 * after.length) : lengthOf(by), mapped, before, after });
     }
     if (!changes.length) continue;
     const last = chain[chain.length - 1]!;
