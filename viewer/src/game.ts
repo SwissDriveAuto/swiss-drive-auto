@@ -3295,7 +3295,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
-    if (options.extraObjects || ownObjects.size) markPreview();
+    // (also once more after the last one is gone)
+    if (options.extraObjects || ownObjects.size || !previewEl.hidden) markPreview();
     if (worldPkg && (objectScene || mappedPitches)) {
       camera.getWorldPosition(camPos);
       objectScene?.update(camPos, worldPkg);
@@ -3430,7 +3431,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         show(objects, owner) {
           if (objects.length) ownObjects.set(owner, [...objects]);
           else ownObjects.delete(owner);
-          if (!ownObjects.size) markPreview();
           if (objectPlacer && ![...ownObjects.values()].flat().some((o) => o.id === placedObject)) objectPlacer.drop();
           void showOwnObjects();
         },
