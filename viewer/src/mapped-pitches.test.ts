@@ -116,10 +116,79 @@ describe('a court of the map', () => {
   });
 });
 
+describe('rinks, skateparks and running tracks of the map', () => {
+  const parts = (more: Partial<MapObject>) => placeOfPitch(pitch({ surface: 'asphalt', length: 40, width: 20, border: 0, ...more }))!.parts();
+  type Parts = ReturnType<typeof parts>;
+  const feet = (p: Parts) => (p.standing ?? []).flatMap((s) => s.feet);
+
+  it('a rink has boards all round with round corners, and two goals that look at each other', () => {
+    const p = parts({ sports: ['ice_hockey'] });
+    const [boards, goals] = [p.standing![0]!.feet, p.standing![1]!.feet];
+    assert.deepEqual([Math.max(...boards.map((f) => f.x)), Math.max(...boards.map((f) => f.z))].map(Math.round), [10, 20]);
+    // none in the corner of the rectangle, and no gap
+    assert.ok(boards.every((f) => Math.hypot(Math.abs(f.x) - 10, Math.abs(f.z) - 20) > 1.5));
+    assert.ok(boards.every((f) => boards.some((g) => g !== f && Math.hypot(f.x - g.x, f.z - g.z) < 2.1)));
+    assert.deepEqual(goals.map((f) => [Math.sign(f.z), f.turn]), [[-1, 180], [1, 0]]);
+    // the floor and the lines stay within the boards
+    for (const a of p.ground!) for (const [x, z] of a.ring) assert.ok(Math.abs(x) <= 10.01 && Math.abs(z) <= 20.01 && Math.hypot(Math.abs(x) - 10, Math.abs(z) - 20) > 1.5, `${x},${z}`);
+  });
+
+  it('a skatepark has the same ramps every time, all within its outline, and none on a lawn', () => {
+    const outline: [number, number][] = [[-10, -20], [10, -20], [10, 5], [0, 20], [-10, 20]];
+    const park = (more: Partial<MapObject> = {}) => {
+      const { length: _, width: __, ...o } = pitch({ sports: ['skateboard'], surface: 'concrete', outline, ...more });
+      return placeOfPitch(o)!.parts();
+    };
+    assert.ok(feet(park()).length >= 3);
+    assert.deepEqual(feet(park()), feet(park()));
+    const seen = new Set(Array.from({ length: 8 }, (_, i) => JSON.stringify(feet(park({ osm: `w${i + 1}` })))));
+    assert.ok(seen.size > 4, 'another place has others');
+    for (const { x, z } of feet(park())) assert.ok(Math.abs(x) < 9.5 && Math.abs(z) < 19 && (z < 5 || x < 10 - ((z - 5) * 10) / 15), `${x},${z}`);
+    assert.equal(feet(park({ surface: 'grass' })).length, 0);
+    // a free shape is mostly a bowl
+    assert.equal(feet(park({ outline: [[-10, -20], [10, -20], [10, -12], [-2, -12], [-2, 20], [-10, 20]] })).length, 0);
+    assert.equal(feet(parts({ sports: ['skateboard'], length: 8, width: 5 })).length, 0);
+  });
+
+  const outer = [-30, -60, 30, -60, 30, 60, -30, 60];
+  const hole = [-24, -54, 24, -54, 24, 54, -24, 54];
+  const ring = (more: Partial<MapObject> = {}): MapObject => ({ kind: 'running-track', osm: 'r1', x: 16, z: 16, heading: 0, length: 120, width: 60, round: true, lanes: 4, surface: 'tartan', paths: [outer, hole], ...more });
+
+  it('a running track lies under all others, on its mapped ground, with one line more than lanes', () => {
+    const { ground } = placeOfPitch(ring())!.parts();
+    assert.ok(ground!.every((a) => a.under));
+    const area = (r: readonly (readonly [number, number])[]) => Math.abs(r.reduce((s, [x, z], i) => { const [a, b] = r[(i + 1) % r.length]!; return s + x * b - a * z; }, 0)) / 2;
+    assert.equal(Math.round(ground!.filter((a) => !a.line).reduce((s, a) => s + area(a.ring), 0)), 60 * 120 - 48 * 108);
+    /** Where the lines cross the x axis on the right. */
+    const across = (o: MapObject) => [...new Set(placeOfPitch(o)!.parts().ground!.filter((a) => a.line && a.ring.some((q) => q[1] > 0) && a.ring.some((q) => q[1] < 0) && a.ring[0]![0] > 0).map((a) => Math.max(...a.ring.map((q) => q[0])).toFixed(1)))];
+    assert.deepEqual(across(ring()).length, 5);
+    assert.equal(placeOfPitch(ring({ round: undefined as never, paths: undefined as never, width: 5, length: 100 }))!.parts().ground!.filter((a) => a.line).length, 5);
+  });
+
+  it('a running track keeps the grass off only where its ground is', () => {
+    const p = placeOfPitch(ring())!;
+    assert.deepEqual([p.on!(27, 0), p.on!(0, 0), p.on!(27, 57), p.on!(31, 0)], [true, false, true, false]);
+    const { paths: _, ...line } = ring();
+    const q = placeOfPitch(line)!;
+    assert.deepEqual([q.on!(27, 0), q.on!(0, 0), q.on!(29, 59)], [true, false, false]);
+  });
+});
+
 describe('the stripes of a mower', () => {
   it('begin at the edge and run across the length', () => {
     const d = drape([{ ring: [[2, 2], [30, 2], [30, 30], [2, 30]], colour: [0, 1, 0], stripes: [0, 0.25, -0.5] }], [new HeightField(0, 0, 2, 2, 16, new Float32Array(17 * 17))], 0, 0, { area: 0, line: 0 });
     for (let i = 0; i < d.position.length / 3; i++) assert.ok(Math.abs(d.paint[2 * i + 1]! - (d.position[3 * i + 2]! / 4 - 0.5)) < 1e-5);
+  });
+});
+
+describe('what lies under the others', () => {
+  it('is lower and has its own level, its lines too', () => {
+    const square = [[2, 2], [6, 2], [6, 6], [2, 6]] as const;
+    const at = (more: { under?: boolean; line?: boolean }) => {
+      const d = drape([{ ring: square, colour: [1, 0, 0], ...more }], [new HeightField(0, 0, 2, 2, 16, new Float32Array(17 * 17))], 0, 0, { under: 1, underLine: 2, area: 3, line: 4 });
+      return [d.position[1], d.paint[0]];
+    };
+    assert.deepEqual([at({ under: true }), at({ under: true, line: true }), at({}), at({ line: true })], [[1, -1], [2, -0.5], [3, 0], [4, 1]]);
   });
 });
 
@@ -144,6 +213,8 @@ describe('mapped pitches among the placed objects', () => {
     const m = new MappedPitches(() => {});
     const [one, two] = [pitch(), pitch({ x: 40 })];
     assert.deepEqual(draw(m, world([one], 1)), [1, 1, 4]);
+    // near the camera the floor and its lines are one draw
+    assert.equal(m.scene.root.children.filter((c) => c.visible && /areas|lines/.test(c.name)).length, 1);
     assert.ok(m.scene.bare(16, 16) && !m.scene.bare(40, 16));
     const mesh = m.scene.root.children.find((c) => c.name === 'pitch areas');
     assert.deepEqual(draw(m, world([one, two, pitch({ sports: ['quidditch'], surface: undefined as never })], 2)), [2, 2, 8]);
@@ -167,6 +238,8 @@ describe('mapped pitches among the placed objects', () => {
     assert.equal(draw(m, w, placed)[0], 0);
     placed.set([], { e0: 0, n0: 0 });
     assert.equal(draw(m, w, placed)[0], 1);
+    // nor does a track round it
+    assert.equal(draw(m, w, placedScene({ ...pitchAt(16), id: 'o-3', type: 'running-track', size: [50, 90] }))[0], 1);
     // a pitch beside it, and a bench on it, leave it there
     assert.equal(draw(m, w, placedScene(pitchAt(30), { ...pitchAt(16), id: 'o-2', type: 'bench', size: [1.8, 0.6] }))[0], 1);
   });

@@ -68,7 +68,10 @@ describe('the object designer', () => {
     assert.match(panel().textContent, /where the line starts/);
     click([0, 0], [20, 0], [20, 10]);
     assert.equal(layer.lines.length, 0);
+    // the panel of the finished line begins at its title, also when the list was scrolled
+    Object.assign(panel(), { scrollTop: 90 });
     click([20.3, 10.2]);
+    assert.equal((panel() as unknown as HTMLElement).scrollTop, 0);
     assert.deepEqual([line().type, points(), line().height, line().closed, line().every], ['wooden-fence', [[0, 0], [20, 0], [20, 10]], 1.1, undefined, undefined]);
     assert.match(panel().textContent, /30 m/);
     write('Height (m)', '1,5');

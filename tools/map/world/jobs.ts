@@ -64,7 +64,7 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
-import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readPitchFences, readRoadAttributes, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readPitchFences, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
@@ -73,6 +73,7 @@ import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts'
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
 import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
+import { placeTracks, type TrackCounts } from './tracks.ts';
 import { buildWalls, WALLS_MARGIN } from '../walls.ts';
 import { wallFaces } from '../wall-faces.ts';
 import { closedRings } from '../road-rings.ts';
@@ -1089,7 +1090,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const areas = unique((f) => readAreas(f, around)).filter((a) => a.kind === 'parking');
   const streets = unique((f) => readParkingStreets(f, around));
   const pitches = [...new Map(def.additions.flatMap((a) => readPitches(a.file, pad(def.rect, PITCH_REACH))).map((p) => [`${p.osm} ${p.ring[0]!.join()}`, p])).values()];
-  const gpkg = (objects.length || areas.length || pitches.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
+  const tracks = [...new Map(def.additions.flatMap((a) => readTracks(a.file, pad(def.rect, PITCH_REACH))).map((t) => [`${t.osm} ${t.polygon[0]![0]!.join()}`, t])).values()];
+  const gpkg = (objects.length || areas.length || pitches.length || tracks.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const widths = widthsOf(ctx);
   const lanes = lanesOf(ctx);
@@ -1115,13 +1117,20 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   }
   let fields: PitchCounts | undefined;
   const fences = unique((f) => readPitchFences(f, pad(def.rect, PITCH_REACH)));
-  if (pitches.length || fences.length) {
+  let running: TrackCounts | undefined;
+  if (pitches.length || fences.length || tracks.length) {
     // (a pitch can reach into the next tile)
     const around = pad(def.rect, PITCH_REACH);
     const standing = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], around, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : [];
-    const placed = placePitches({ rect: def.rect, origin: ctx.origin, pitches, fences, lines: (await loadShards(def.around)).lines, buildings: standing });
+    const ground = { rect: def.rect, origin: ctx.origin, lines: (await loadShards(def.around)).lines, buildings: standing };
+    const placed = placePitches({ ...ground, pitches, fences });
     r.objects.push(...placed.objects);
     fields = placed.counts;
+    if (tracks.length) {
+      const round = placeTracks({ ...ground, tracks });
+      r.objects.push(...round.objects);
+      running = round.counts;
+    }
   }
   let airports: AirportCounts | undefined;
   // (the same runway or stand can be in the additions of two blocks)
@@ -1133,7 +1142,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...placed.objects);
     if (placed.objects.length) airports = placed.counts;
   }
-  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(airports ? { airports } : {}) };
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(running ? { tracks: running } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });

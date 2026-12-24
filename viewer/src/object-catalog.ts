@@ -3,7 +3,7 @@
  * change, and what draws them. It does not know where objects stand (object-doc.ts) nor how they are drawn
  * (object-scene.ts).
  *
- * **A new category** is a file of its own like object-sports.ts that exports an `ObjectCategory`, and one line in
+ * **A new category** is a file of its own like object-sports-types.ts that exports an `ObjectCategory`, and one line in
  * `CATEGORIES`. A new type is an `ObjectType` in its category and a name in every language (`edit.object.type.…`). The id
  * of a type is saved with each object: it never changes and is never used again for something else. viewer/README.md,
  * "Objects", has an example.
@@ -25,7 +25,7 @@ import type { OptionValue, PlacedLine, PlacedObject, Size } from './object-doc.t
 import { OUTDOOR } from './object-outdoor.ts';
 import type { Row } from './object-line.ts';
 import type { SizeLimits } from './object-plot.ts';
-import { SPORTS } from './object-sports.ts';
+import { SPORTS } from './object-sports-types.ts';
 import { coloured } from './street-furniture.ts';
 import { foldName } from '../../tools/map/world/nav-format.ts';
 
@@ -38,6 +38,8 @@ export interface GroundArea {
   colour: Rgb;
   /** A line painted on the areas. */
   line?: true;
+  /** It lies under all areas without this, its lines too: the ground round other places. */
+  under?: true;
   /** The stripes of a mower across the area, m: the first one begins at `from` (z), and every second one is lighter. */
   stripes?: { from: number; wide: number };
 }
@@ -142,6 +144,8 @@ export interface PlotType extends TypeBase {
   limits?: SizeLimits;
   /** No grass grows on it, nor this far beside it, m; undefined: the grass stays. */
   bare?: number;
+  /** Something round other places: whether a point of its own frame is on it, for an object of this size. The rest of its plot belongs to what lies there. */
+  on?(size: Size, x: number, z: number): boolean;
   builder: CodeBuilder | FileBuilder;
   /** Several of it can stand along a line. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
   row?: { every: Amount; turn: number };

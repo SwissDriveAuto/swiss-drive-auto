@@ -1,10 +1,10 @@
 /**
- * The category "Sports" of the object catalogue (object-catalog.ts): football pitches. Sizes in metres; they are examples
+ * Football pitches, for the object catalogue (object-sports-types.ts) and for the map, and what the other sports share with them. Sizes in metres; they are examples
  * and not official Swiss ones. The markings are those of a full-size pitch, made smaller with it.
  */
 import { BufferAttribute, BufferGeometry, CylinderGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Foot, GroundArea, ObjectCategory, ObjectParts, PlotType, Rgb, StandingPart } from './object-catalog.ts';
+import type { Foot, GroundArea, ObjectParts, PlotType, Rgb, StandingPart } from './object-catalog.ts';
 import type { Size } from './object-doc.ts';
 import { coloured } from './street-furniture.ts';
 import { FOOTBALL_FIELD, type PitchSurface } from '../../tools/map/world/objects-format.ts';
@@ -21,10 +21,12 @@ const GROUND: Readonly<Record<PitchSurface, Rgb>> = {
   grass: [0.057, 0.106, 0.03],
   artificial: [0.024, 0.098, 0.036],
   asphalt: [0.115, 0.115, 0.12],
+  concrete: [0.31, 0.305, 0.29],
   tartan: [0.23, 0.062, 0.04],
   clay: [0.31, 0.115, 0.05],
   sand: [0.46, 0.37, 0.23],
   gravel: [0.25, 0.215, 0.165],
+  ice: [0.6, 0.68, 0.72],
 };
 export const PAINT: Rgb = [0.62, 0.64, 0.6];
 
@@ -164,5 +166,3 @@ export const FOOTBALL_PITCH: PlotType = {
   bare: BORDER,
   builder: { sort: 'code', build: (size, options): ObjectParts => footballPitch(size, !!options.goals, 'grass') },
 };
-
-export const SPORTS: ObjectCategory = { id: 'sports', name: 'edit.object.group.sports', types: [FOOTBALL_PITCH] };
