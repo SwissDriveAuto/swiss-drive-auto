@@ -35,6 +35,7 @@ import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-d
 import { areasOf, isInside } from './areas.ts';
 import { airportsOf, PAVED_REACH, pavedGround, TLM_PAVED } from './airports.ts';
 import { barriersOf } from './barriers.ts';
+import { CAR_PARK_COLUMNS, CAR_PARK_LANE_COLUMNS, carParksOf, carParksSummary, TLM_AREAS, type MappedCarPark, type MappedLane } from './car-parks.ts';
 import { lengthOf } from './fences.ts';
 import { pitchesOf, pitchFencesOf, PITCHES_REACH, TLM_PITCHES } from './pitches.ts';
 import { compassOf } from './compass.ts';
@@ -408,6 +409,8 @@ const playgroundPointRow = (p: MappedPlayground, srs: number): FeatureRow => ({ 
 const playItemRow = (i: MappedPlayItem, srs: number): FeatureRow => ({ values: [i.osm, i.item, i.direction, i.length, i.width, i.seats], ...geometryBlob({ values: {}, point: [i.e, i.n] }, srs)! });
 const airportRow = (a: MappedAirport, srs: number): FeatureRow => ({ values: [a.kind, a.osm, a.detail ?? null, a.names ?? null, a.width ?? null, ...(a.displaced ?? [null, null]), ...(a.stopway ?? [null, null]), a.height ?? null], ...geometryBlob({ values: {}, line: a.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
 const barrierRow = (b: MappedBarrier, srs: number): FeatureRow => ({ values: [b.kind, b.osm, b.height ?? null], ...geometryBlob({ values: {}, line: b.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
+const carParkRow = (p: MappedCarPark, srs: number): FeatureRow => ({ values: [p.kind, p.osm, Number(p.unpaved), p.capacity], ...geometryBlob({ values: {}, polygons: p.polygons }, srs)! });
+const carParkLaneRow = (l: MappedLane, srs: number): FeatureRow => ({ values: [l.osm], ...geometryBlob({ values: {}, line: l.line.flatMap(([e, n]) => [cm(e), cm(n), NaN]) }, srs)! });
 const streetRow = (s: MappedStreet, srs: number): FeatureRow => ({ values: [s.osm], ...geometryBlob({ values: {}, line: s.pts.flatMap(([e, n]) => [e, n, NaN]) }, srs)! });
 
 /** An area to cut and where its OpenStreetMap data is. */
@@ -466,6 +469,8 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       const green = parksOf(map, featuresInRect(gpkg, TLM_PARKS, ['uuid', 'objektart'], pad(rect, PARKS_MARGIN), 'geom', { optional: true }).map((r) => ({ uuid: String(r.uuid), objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })), new SegmentIndex(tlmLines(rowsIn(pad(rect, PARKS_MARGIN + LIGHT_REACH)))), rect);
       const airports = airportsOf(map, pavedGround(paved), rect);
       const barriers = barriersOf(map, tlmLines(around), rect, new Set([...airports.filter((a) => a.kind === 'fence'), ...pitchFences].map((f) => f.osm)));
+      const lots = featuresInRect(gpkg, TLM_AREAS, ['objektart'], pad(rect, ADDITIONS_MARGIN), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons }));
+      const carParks = carParksOf(map, osmRoads(map), lots, rect);
       const features = [
         { name: 'object', columns: OBJECT_COLUMNS, geometry: 'POINT', rows: cut.objects.map((x) => objectRow(x, srs)) },
         { name: 'area', columns: AREA_COLUMNS, geometry: 'MULTIPOLYGON', rows: cut.areas.map((x) => areaRow(x, srs)) },
@@ -481,6 +486,8 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
         { name: 'play_item', columns: PLAY_ITEM_COLUMNS, geometry: 'POINT', rows: green.items.map((x) => playItemRow(x, srs)) },
         { name: 'airport', columns: AIRPORT_COLUMNS, geometry: 'LINESTRING', rows: airports.map((x) => airportRow(x, srs)) },
         { name: 'barrier', columns: BARRIER_COLUMNS, geometry: 'LINESTRING', rows: barriers.map((x) => barrierRow(x, srs)) },
+        { name: 'car_park', columns: CAR_PARK_COLUMNS, geometry: 'MULTIPOLYGON', rows: carParks.parks.map((x) => carParkRow(x, srs)) },
+        { name: 'car_park_lane', columns: CAR_PARK_LANE_COLUMNS, geometry: 'LINESTRING', rows: carParks.lanes.map((x) => carParkLaneRow(x, srs)) },
         { name: NEW_ROADS_TABLE, columns: NEW_ROAD_COLUMNS.map((c) => `${c} TEXT`), geometry: 'LINESTRING', rows: newer.roads.map((x) => newRoadRow(x, srs)) },
       ];
       const file = path.join(tmp, `${name}.gpkg`);
@@ -494,7 +501,7 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       if (edits) tables[NEW_ROADS_TABLE] = createHash('sha256').update(newer.old.join('\n')).update(featuresChecksum(newer.roads.map((x) => newRoadRow(x, srs)))).digest('hex');
       done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables } });
       const old = before.find((e) => e.collection === ADDITIONS_COLLECTION && e.item === additionsItem(name));
-      log(`${name}: ${summary(cut)}, ${pitches.length} sports pitches (${pitches.filter((p) => p.shape === 'lines').length} with their lines in swissTLM3D) with ${pitchFences.length} fences, ${tracks.length} running tracks, ${parksSummary(green)}, ${airports.length ? `${airports.filter((a) => a.kind === 'runway').length} runways, ${airports.filter((a) => a.kind === 'stand').length} stands of aircraft, ${airports.filter((a) => a.kind === 'light').length} lights of airports, ` : ''}${barriersSummary(barriers)}${lanesSummary(roads)}${newerSummary(newer)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
+      log(`${name}: ${summary(cut)}, ${pitches.length} sports pitches (${pitches.filter((p) => p.shape === 'lines').length} with their lines in swissTLM3D) with ${pitchFences.length} fences, ${tracks.length} running tracks, ${parksSummary(green)}, ${airports.length ? `${airports.filter((a) => a.kind === 'runway').length} runways, ${airports.filter((a) => a.kind === 'stand').length} stands of aircraft, ${airports.filter((a) => a.kind === 'light').length} lights of airports, ` : ''}${barriersSummary(barriers)}${carParksSummary(carParks)}${lanesSummary(roads)}${newerSummary(newer)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });

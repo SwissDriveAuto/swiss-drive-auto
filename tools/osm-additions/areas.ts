@@ -1,8 +1,7 @@
 /**
  * The areas of an extract that the map takes: parking beside the streets, and
  * squares and pedestrian areas (tools/map/README.md, "OpenStreetMap
- * additions"). Car parks off the street are not among them: swissTLM3D has
- * those.
+ * additions"). Car parks off the street are in car-parks.ts.
  */
 import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import { distance, type P } from '../lib/polyline.ts';
@@ -16,7 +15,7 @@ export const isInside = (t: Tags): boolean => Number(t.layer) < 0 || Number(t.le
 
 const BESIDE_STREET = new Set(['street_side', 'lane', 'on_kerb', 'half_on_kerb']);
 const ORIENTATIONS: ReadonlySet<string> = new Set<Orientation>(['parallel', 'diagonal', 'perpendicular']);
-const GRAVEL = new Set(['gravel', 'fine_gravel', 'compacted', 'pebblestone', 'unpaved', 'ground', 'dirt', 'earth', 'sand', 'grass_paver', 'woodchips']);
+export const GRAVEL = new Set(['gravel', 'fine_gravel', 'compacted', 'pebblestone', 'unpaved', 'ground', 'dirt', 'earth', 'sand', 'grass_paver', 'woodchips']);
 const GREEN = (t: Tags): boolean => ['grass', 'flowerbed', 'meadow', 'village_green', 'recreation_ground'].includes(t.landuse ?? '') || ['park', 'garden', 'playground'].includes(t.leisure ?? '') || t.natural === 'water' || t.natural === 'shrubbery';
 
 /** The street of a parking area is this near to it, m. */

@@ -45,6 +45,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
 import { barriersLine, type BarrierCounts } from '../road-barriers.ts';
 import { WALLS_MARGIN } from '../walls.ts';
+import { carParksLine, type CarParkCounts } from './car-parks.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
 import { buildingParts, BUILDINGS_REACH } from './airport-buildings.ts';
 import { airportsLine, type AirportCounts } from './airports.ts';
@@ -56,7 +57,7 @@ import { tracksLine, type TrackCounts } from './tracks.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 17, address: 2, rails: 5, walls: 3, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 18, address: 2, rails: 5, walls: 3, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -704,7 +705,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.pitch_fence}+${a.tables.track}+${a.tables.airport}+${PARK_TABLES.map((t) => a.tables[t]).join('+')}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.pitch_fence}+${a.tables.track}+${a.tables.airport}+${PARK_TABLES.map((t) => a.tables[t]).join('+')}+${a.tables.car_park}+${a.tables.car_park_lane}+${a.tables.barrier}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}:walls=${opts.survey.cut.tables.wall_area},${opts.survey.cut.tables.wall_line}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
@@ -910,6 +911,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
   const parked = layers.has('objects') ? parkingLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.parking as ParkingCounts | undefined) ?? [])) : undefined;
   if (parked) log(parked);
+  const carParks = layers.has('objects') ? carParksLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.carParks as CarParkCounts | undefined) ?? [])) : undefined;
+  if (carParks) log(carParks);
   if (layers.has('buildings')) {
     const tiles = plan.cells.flatMap((c) => (state.jobs[`buildings:${c.id}`]?.result.churches as ChurchCounts | undefined) ?? []);
     const n = (k: Exclude<keyof ChurchCounts, 'outlines' | 'matched'>) => tiles.reduce((s, r) => s + r[k], 0);

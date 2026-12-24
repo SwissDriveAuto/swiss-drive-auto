@@ -27,11 +27,11 @@ const LEAST_ROAD = 2;
 /** How far around a tile walls are read, so that both sides of its edge get the same heights, m. The roads must reach ROAD_REACH further. */
 export const WALLS_MARGIN = 24;
 /** A wall keeps this far from the drawn edge of a road, m. */
-const CLEAR = 0.1;
+export const CLEAR = 0.1;
 /** A wall along a road that is drawn wider than it is moves outwards up to this far, m. */
-const MOST_SHIFT = 1.2;
+export const MOST_SHIFT = 1.2;
 /** How far along the wall such a shift fades out, m. */
-const SHIFT_FADE = 8;
+export const SHIFT_FADE = 8;
 /** What lies this near to a building is its own wall, m. */
 const HOUSE = 0.4;
 /** A shorter piece of a wall is left out, m. */
