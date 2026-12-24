@@ -161,6 +161,8 @@ export class Grass {
   private room = 0;
   private level: Detail | undefined;
   private shown = '';
+  /** Patches in reach were still to be planted, or planted again, at the last update. */
+  planting = false;
   private dirty = true;
 
   /** `fade`: patches the material like the rest of the world (lighting.ts; it also brings the time). */
@@ -194,12 +196,14 @@ export class Grass {
     return this.mesh.visible ? this.mesh.geometry.instanceCount : 0;
   }
 
-  update(eye: Vector3, level: Detail, src: GrassSource): void {
+  /** `coveredMs`: a screen covers the game: patches are planted for this long, instead of a few. */
+  update(eye: Vector3, level: Detail, src: GrassSource, coveredMs?: number): void {
     const { reach, density } = level === 'off' ? { reach: 0, density: 0 } : GRASS[level];
     const detail = src.detail();
     const here = reach && detail ? src.ground(eye.x, eye.z) : undefined;
     if (!reach || !detail || !here || eye.y - here.y > CEILING) {
       this.mesh.visible = false;
+      this.planting = false;
       return;
     }
     if (level !== this.level) this.clear();
@@ -224,16 +228,21 @@ export class Grass {
       const p = this.patches.get(w.key);
       return !p || p.version !== version;
     });
+    let left = missing.length;
+    const t0 = performance.now();
     if (missing.length) {
       missing.sort((a, b) => Number(this.patches.has(a.key)) - Number(this.patches.has(b.key)) || a.d - b.d);
       for (const w of missing) {
-        if (!budget--) break;
+        // (the first one always: a slow computer comes to an end too)
+        if (coveredMs === undefined ? !budget-- : left < missing.length && performance.now() - t0 > coveredMs) break;
+        left--;
         const p = plantPatch(w.i, w.j, density, src.ground);
         const old = this.patches.get(w.key);
         this.patches.set(w.key, { ...p, version });
         if (!old || old.tufts.length !== p.tufts.length || old.tufts.some((v, i) => v !== p.tufts[i])) this.dirty = true;
       }
     }
+    this.planting = left > 0;
     const shown = `${ci},${cj}`;
     if (this.dirty || shown !== this.shown) {
       this.shown = shown;

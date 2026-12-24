@@ -9,9 +9,7 @@ export const JUMP_WAIT = {
   delayMs: 300,
   /** The screen stays at least this long, so that it does not flicker, ms. */
   minMs: 800,
-  /** Where the player stands is loaded: at most this long the rest around them (buildings, looks of the ground) is waited for, ms. */
-  extraMs: 2000,
-  /** After this time the world is shown as it is, ms (counted from the jump). */
+  /** After this time the world is shown as it is, ms (counted from the jump); `begin` can give another limit. */
   maxMs: 15_000,
   /** At most this long a screen may take to fade out before the game goes on (a race starts then), ms. */
   fadeMs: 1000,
@@ -36,7 +34,7 @@ export class JumpWait {
   private readonly host: JumpWaitHost;
   private label = '';
   /** The jump that waits: when it began, and since when its screen is there. */
-  private jump: { since: number; screen?: JumpScreen; shownAt: number; share: number; standsAt?: number } | undefined;
+  private jump: { since: number; limit: number; screen?: JumpScreen; shownAt: number; share: number } | undefined;
   private release: (() => void) | undefined;
   private waiters: (() => void)[] = [];
 
@@ -44,11 +42,11 @@ export class JumpWait {
     this.host = host;
   }
 
-  /** A jump begins. One that replaces another still waiting goes on under the same time limits, with its own screen. */
-  begin(label: string, now: number): void {
+  /** A jump begins; `limit`: the longest wait, ms. One that replaces another still waiting has its own time and its own screen. */
+  begin(label: string, now: number, limit: number = JUMP_WAIT.maxMs): void {
     const before = this.jump?.screen;
     this.label = label;
-    this.jump = { since: now, shownAt: 0, share: 0 };
+    this.jump = { since: now, limit, shownAt: 0, share: 0 };
     if (!before) return;
     // the old one first: a host may use one element for both
     void close(before);
@@ -60,15 +58,16 @@ export class JumpWait {
     return !!this.release && !!this.jump && !this.jump.screen;
   }
 
-  /**
-   * Every frame, after the world has heard where the player is: `ready` when what they see around them is
-   * loaded, `stands` when what they stand on is (and they are placed).
-   */
-  update(now: number, ready: boolean, share: number, stands = ready): void {
+  /** A jump waits for its world. */
+  get waiting(): boolean {
+    return !!this.jump;
+  }
+
+  /** Every frame, after the world has heard where the player is: `ready` when they are placed and what they see near them is finished. */
+  update(now: number, ready: boolean, share: number): void {
     const j = this.jump;
     if (!j) return;
-    if (stands) j.standsAt ??= now;
-    const over = now - j.since >= JUMP_WAIT.maxMs || (j.standsAt !== undefined && now - j.standsAt >= JUMP_WAIT.extraMs);
+    const over = now - j.since >= j.limit;
     if (over || (ready && (!j.screen || now - j.shownAt >= JUMP_WAIT.minMs))) return this.end();
     this.release ??= this.host.holdInput();
     if (!j.screen && now - j.since >= JUMP_WAIT.delayMs) this.show(now);

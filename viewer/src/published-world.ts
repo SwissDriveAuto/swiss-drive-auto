@@ -302,8 +302,8 @@ export class PublishedWorld implements TileSource {
     return () => this.listeners.delete(listener);
   }
 
-  /** The player is at LV95 (e, n): opens the blocks within reach (at most two at a time, in order of distance). */
-  near(e: number, n: number): void {
+  /** The player is at LV95 (e, n): opens the blocks within reach (at most two at a time, in order of distance); `within`: only those this near for now, m. */
+  near(e: number, n: number, within = Infinity): void {
     if (!this.neighbours || this.abort.signal.aborted || !Number.isFinite(e) || !Number.isFinite(n)) return;
     const ids = this.candidates(e, n);
     const now = Date.now();
@@ -318,7 +318,7 @@ export class PublishedWorld implements TileSource {
         this.states.set(id, { id, state: 'left out', why: 'not a block id' });
         continue;
       }
-      if (d <= this.reach && !this.queue.includes(id)) wanted.push([id, d]);
+      if (d <= Math.min(this.reach, within) && !this.queue.includes(id)) wanted.push([id, d]);
     }
     if (!wanted.length) return;
     this.queue.push(...wanted.sort((a, b) => a[1] - b[1]).map(([id]) => id));

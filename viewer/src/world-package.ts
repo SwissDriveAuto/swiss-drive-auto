@@ -130,6 +130,7 @@ import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
+import { FINISHED_VIEW, neededForView } from './finished-view.ts';
 import type { CompositeWorld } from './world.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t } from './locale.ts';
@@ -148,9 +149,10 @@ export interface TileSource {
   readonly credits?: SourceCredits;
   /**
    * A world that grows while playing (a published map whose neighbouring blocks join, published-world.ts): the engine
-   * tells it where the player is (LV95, every half second or so) ...
+   * tells it where the player is (LV95, every half second or so) ... `within`: only what is this near, m, for now: the
+   * player waits for the place itself, and nothing else should take the connection.
    */
-  near?(e: number, n: number): void;
+  near?(e: number, n: number, within?: number): void;
   /** ... and hears the grown manifest (same frame, more tiles) each time; returns the way to stop listening. */
   watch?(listener: (manifest: WorldManifest) => void): () => void;
   /** The id of the nearest block within `within` m of (e, n) (LV95) that is being opened: the player is told that it is on its way. */
@@ -309,6 +311,10 @@ const LOST_RETRY_MS = 300000;
 const TROUBLE_MS = 60000;
 /** The tunnels' meshes are built for about this long per frame, ms. */
 const TUNNEL_BUILD_MS = 3;
+/** While a screen covers the game, this long per frame for each kind of thing made here (uploads, trees, grass, vines, tunnels), ms: nobody sees the slower frames. */
+const COVERED_BUDGET_MS = 10;
+/** Then what the picture near the player does not need is loaded after all that it needs (added to the priority). */
+const LATER = 1e5;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
 /** So must the tiles of the walls this near: every racer meets the same ones, m. */
@@ -704,8 +710,10 @@ export class WorldStreamer implements Scenery {
   private readonly failures = new Map<string, FileTrouble>();
   /** Tunnel and rail files whose read failed, waiting to be read again. */
   private readonly rereads = new Map<string, { run: () => void; timer: ReturnType<typeof setTimeout> }>();
-  /** What the last `update` wanted loaded. */
-  private wanted: ReadonlyMap<string, { kind: ItemKind; box: Box3Like }> = new Map();
+  /** A screen covers the game until the picture near the player is finished (`coverView`). */
+  private covered = false;
+  /** The files of that picture that are there (one that failed or is missing counts), and for how many updates all of them have been. */
+  private picture = { done: 0, total: 0, whole: 0, built: false };
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
@@ -1943,7 +1951,6 @@ export class WorldStreamer implements Scenery {
       // coarse levels first (they stand in for the rest), then by distance; the selection order breaks ties
       wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: t.level * 400 + d + i * 1e-3 + (inView(t.box) ? 0 : 3000), bytes: t.bytes });
     });
-    this.wanted = wanted;
     const p = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z };
     const loaded = (key: string) => this.items.has(key);
     for (const [kind, tiles, radius, extra] of [
@@ -2033,6 +2040,10 @@ export class WorldStreamer implements Scenery {
       }
     }
 
+    // behind a screen: first all that the picture near the player needs
+    const needed = this.covered ? neededForView({ wanted, tile: (id) => this.tree.byId.get(id), refined: this.refined, view, fittedLevel: this.fittedLevel, looks: (t) => this.looksOf(t) }) : undefined;
+    if (needed) for (const [key, w] of wanted) if (!needed.has(key)) w.priority += LATER;
+
     // a failed load whose wait is over is forgotten, so it starts again below if still wanted
     for (const it of this.items.values()) if (it.state === 'failed' && (it.retryAt ?? Infinity) <= now) this.items.delete(it.key);
     // start loads, most urgent first
@@ -2056,29 +2067,32 @@ export class WorldStreamer implements Scenery {
     let uploads = 0;
     const t0 = performance.now();
     for (const it of parsed) {
-      if (it.kind !== 'lines' && it.kind !== 'objects' && (uploads >= b.uploadsPerFrame || performance.now() - t0 > 6)) break;
+      if (it.kind !== 'lines' && it.kind !== 'objects' && (needed ? performance.now() - t0 > COVERED_BUDGET_MS : uploads >= b.uploadsPerFrame || performance.now() - t0 > 6)) break;
       this.makeReady(it);
       if (it.textures.length) uploads++;
     }
 
     this.applyVisibility(wanted, p, focal);
-    this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
+    this.tunnels?.update(this.camPos.x, this.camPos.z, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.tracks?.update(this.camPos, this.opts.quality());
     if (this.plantsTrees) {
       const tb = this.treeBudget();
       // planting shares about 2 ms per frame, the 3D trees first
-      const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
-      this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
+      const ms = needed ? COVERED_BUDGET_MS : 2;
+      this.treeView.covered = !!needed;
+      const spent = this.trees.update(this.treeView, tb, this.treeSource, ms);
+      this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, ms - spent));
     }
     if (this.opts.graphics.snowLies) this.rimRoofs();
-    if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
+    if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now, this.picture.whole > 0 && !this.street.current(this.streetSource));
     this.speedTableLayer.update(this.camPos, STREET_REACH[this.opts.quality()], this.linesVersion);
     if (this.lampsShine) {
       this.lights.setSpills(this.spillsNear());
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
-    if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource);
-    if (this.look === 'game') this.vines?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource);
+    if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
+    if (this.look === 'game') this.vines?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource, needed && COVERED_BUDGET_MS);
+    if (needed) this.lookAtPicture(needed, focus);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
@@ -2091,7 +2105,7 @@ export class WorldStreamer implements Scenery {
   }
 
   /** How many of the wanted items are done: ready, missing or failed. */
-  private settledCount(wanted: ReadonlyMap<string, unknown>): number {
+  private settledCount(wanted: ReadonlyMap<string, unknown> | ReadonlySet<string>): number {
     let n = 0;
     for (const key of wanted.keys()) {
       const state = this.items.get(key)?.state;
@@ -2755,13 +2769,45 @@ export class WorldStreamer implements Scenery {
   }
 
   /**
-   * How much of what one sees around (x, z) is there, counted in files (a failed or missing one counts as there): the
-   * ground, the roads and the buildings within `reach` metres, as the last `update` wanted them. The far world and the
-   * small objects may come later.
+   * A screen covers the game (a jump, the start): until it goes, what the picture near the player needs is loaded and
+   * made first, and `view` says when that is drawn.
    */
-  nearLoaded(x: number, z: number, reach: number): { done: number; total: number } {
-    const near = [...this.wanted].filter(([, w]) => w.kind !== 'far' && w.kind !== 'objects' && boxDistanceXz(w.box, x, z) <= reach);
-    return { done: this.settledCount(new Map(near)), total: near.length };
+  coverView(on: boolean): void {
+    if (on === this.covered) return;
+    this.covered = on;
+    this.picture = { done: 0, total: 0, whole: 0, built: false };
+  }
+
+  /**
+   * How far the picture near the player is, as the last `update` drew it behind the screen (`coverView`): `ready` when
+   * nothing near them changes any more, and how many of its files are there. A file that failed or is missing
+   * counts as there: a lost connection holds no screen.
+   */
+  get view(): { ready: boolean; done: number; total: number } {
+    const { done, total, whole, built } = this.picture;
+    // (the tiles to draw are chosen before the last file is taken in: the update after it draws them)
+    return { ready: whole > 1 && built, done, total };
+  }
+
+  /** The files that give a terrain tile its look now: its land cover, or the image it shows. */
+  private looksOf(t: TileNode): string[] {
+    if (this.look === 'game' || !this.separateImagery || this.noImagery(t.id)) return [groundKey(t.id)];
+    const owner = imageryOwner(t, this.look);
+    return owner ? [imageryKey(owner.set, owner.node.id)] : [];
+  }
+
+  /** Counts what the picture needs, and looks whether what is made from it (trees, grass, street objects, tunnels, tracks) is there. */
+  private lookAtPicture(needed: ReadonlySet<string>, focus: { x: number; z: number }): void {
+    const done = this.settledCount(needed);
+    const whole = done === needed.size && this.landmarks?.knownAt(focus.x, focus.z) !== false ? this.picture.whole + 1 : 0;
+    const built =
+      !(this.plantsTrees && (this.trees.planting || this.cards.planting)) &&
+      !(this.look === 'game' && (this.grass.planting || this.vines?.count.waiting)) &&
+      !(this.obstaclesStand && !this.street.current(this.streetSource)) &&
+      !this.tunnels?.buildingNear &&
+      !this.tracks?.laying &&
+      !this.landmarks?.comingNear(focus.x, focus.z, FINISHED_VIEW.buildings);
+    this.picture = { done, total: needed.size, whole, built };
   }
 
   /** Whether the file is missing or cannot be read, for good (its bytes, or several tries, said so). */

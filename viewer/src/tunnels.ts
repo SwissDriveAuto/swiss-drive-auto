@@ -306,6 +306,9 @@ export class Tunnels {
 
   // ---------------------------------------------------------------- per frame
 
+  /** A tube or a mouth near the camera is still being built. */
+  buildingNear = false;
+
   /** Chooses the openings and builds the tubes and the mouths near the camera at (x, z), for about `budgetMs` at a time. */
   update(x: number, z: number, budgetMs = Infinity): void {
     const until = performance.now() + budgetMs;
@@ -340,6 +343,7 @@ export class Tunnels {
     for (const { id, tile, far } of todo) if (far < NEAR_TUBES) this.work(tile, `tunnels/${id}`, until);
     this.updateMouths(x, z, until);
     for (const { id, tile } of todo) this.work(tile, `tunnels/${id}`, until);
+    this.buildingNear = todo.some(({ tile, far }) => tile.build && far < NEAR_TUBES) || [...this.mouths].some(([k, m]) => (m.stale || m.build) && this.grid.get(k)?.some((i) => Math.hypot(this.portals[i]!.x - x, this.portals[i]!.z - z) < NEAR_TUBES));
   }
 
   private updateMouths(x: number, z: number, until: number): void {

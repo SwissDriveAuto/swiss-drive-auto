@@ -127,14 +127,13 @@ test('a screen that cannot be shown does not stop the game', async (t) => {
   await wait.over();
 });
 
-test('the player stands somewhere: the buildings around get a short extra time only', () => {
+test('a block that must be opened first has its own time limit', () => {
   const { wait, log } = setup();
-  wait.begin('A', 0);
-  wait.update(16, false, 0);
-  wait.update(300, false, 0);
-  wait.update(4000, false, 0.8, true);
-  wait.update(4000 + JUMP_WAIT.extraMs - 1, false, 0.8, true);
+  wait.begin('A', 0, 60_000);
+  assert.equal(wait.waiting, true);
+  for (let t = 16; t < 60_000; t += 500) wait.update(t, false, 0.2);
   assert.ok(!log.includes('done A'));
-  wait.update(4000 + JUMP_WAIT.extraMs, false, 0.8, true);
+  wait.update(60_000, false, 0.2);
   assert.ok(log.includes('done A'));
+  assert.equal(wait.waiting, false);
 });
