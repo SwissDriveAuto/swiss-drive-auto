@@ -205,3 +205,17 @@ test('two blocks that share a line give it the same width, whatever the order of
   assert.ok(shared.length >= 2);
   for (const id of shared) assert.equal(west[id], east[id], id);
 });
+
+test('beside a motorway the paved ground is measured to its edge, on the right of the line only', () => {
+  const lines: Line[] = [{ id: 'm', kind: 'Autobahn', divided: true, at: [[0, 0], [200, 0]] }, { id: 'a', at: [[0, 100], [200, 100]] }];
+  const reachOf = (areas: readonly Polygon[]) => {
+    const mask = new RoadMask();
+    for (const a of areas) mask.add(a, 'road');
+    return measureOf(lines, mask, AROUND).paved(AROUND);
+  };
+  const got = reachOf([box(-20, -11, 100, 30), box(100, -8, 220, 30)]);
+  assert.deepEqual(got.map((x) => x.uuid), ['m']);
+  assert.equal(got[0]!.reach.length, 20);
+  assert.ok(got[0]!.reach.every((r, i) => Math.abs(r! - (i < 10 ? 11 : 8)) < 0.11), got[0]!.reach.join());
+  assert.ok(reachOf([]).every((x) => x.reach.every((r) => r === null)), 'no survey');
+});

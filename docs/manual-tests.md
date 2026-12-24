@@ -252,6 +252,13 @@ Choose places that you know. Compare with the real road or with an official map.
 | J19 | Do J18 with the motorbike, and drive over a round hump or a cushion too. | You feel each one. The bike stays on the road and does not shake. |
 | J20 | Stop before a speed table with a zebra crossing and look at it from the side and from above. | You see that it is higher than the road. The crossing lies on top, the white triangles look real, and nothing flickers. |
 | J21 | Drive over a raised junction from each street. | The whole junction is one flat level. You feel only the ramps. |
+| J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
+| J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
+| J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
+| J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
+| J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
+| J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
+| J53 | Drive through three short tunnels and an underpass. | They look as good as before. Nothing hides the road or stops you. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

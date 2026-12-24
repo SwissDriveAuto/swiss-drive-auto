@@ -19,7 +19,7 @@ import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type Wor
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
-import { hasMovedRings, RINGS_VERSION } from '../road-rows.ts';
+import { hasMovedRings, plannedRoads, RINGS_VERSION } from '../road-rows.ts';
 import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
@@ -41,10 +41,10 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
-import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
+import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 24, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 9, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 22, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -57,7 +57,7 @@ export function roadsVersions(file: string): Record<'roads' | 'roads-national', 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;
 /** Version of what the ground layer takes from the cadastral survey (survey-cover.ts): only in the keys of a build with the survey. */
-const COVER_VERSION = 2;
+const COVER_VERSION = 5;
 /** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
 const AREAS_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
@@ -142,17 +142,25 @@ interface NationalCell {
   priority: number;
 }
 
+const EVERYWHERE: Rect = { minE: -Infinity, minN: -Infinity, maxE: Infinity, maxN: Infinity };
+
+/** The roads that are left out in a rectangle because they are not open yet (road-rows.ts), for a job's key: a package without any keeps its keys. */
+function plannedKeyIn(gpkg: string, rect: Rect): string {
+  const roads = plannedRoads(gpkg, rect);
+  return roads.length ? `:planned=${hashOf(roads.join(','))}` : '';
+}
+
 /** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release and place of the roundabouts (the selection takes some seconds). */
 export async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
   const file = path.join(cache, 'national-road-cells.json');
-  const key = `${fingerprint(tlm)}:rings=${RINGS_VERSION}`;
+  const gpkg = await extractFirstEntry(tlm.file, log);
+  const key = `${fingerprint(tlm)}:rings=${RINGS_VERSION}${plannedKeyIn(gpkg, EVERYWHERE)}`;
   try {
     const c = JSON.parse(await readFile(file, 'utf8')) as { key: string; cells: string[] };
     if (c.key === key) return c.cells;
   } catch {
     // not yet
   }
-  const gpkg = await extractFirstEntry(tlm.file, log);
   const cells = roadCells(selectNationalRoads(gpkg).rows, SHARD_MARGIN_M);
   await writeFile(`${file}.tmp`, JSON.stringify({ key, cells }));
   await rename(`${file}.tmp`, file);
@@ -367,9 +375,10 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}), ...(newer.length ? { newer: newer.map((a) => a.file) } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
-  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}` : '';
+  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}${opts.survey?.cut.tables[PAVED_TABLE] ? `:paved=${opts.survey.cut.tables[PAVED_TABLE]}` : ''}` : '';
   // (the rings of an import are not moved, so its packages stay as they are; one with a strip of the other country can have both)
-  const ringsKey = tlm && (!path.basename(tlm.file).startsWith('osm_') || hasMovedRings(await extractFirstEntry(tlm.file, log))) ? `:rings=${RINGS_VERSION}` : '';
+  const roadsGpkg = tlm && (await extractFirstEntry(tlm.file, log));
+  const rowsKey = roadsGpkg ? `${!path.basename(tlm.file).startsWith('osm_') || hasMovedRings(roadsGpkg) ? `:rings=${RINGS_VERSION}` : ''}${plannedKeyIn(roadsGpkg, opts.national ? EVERYWHERE : networkHeightsRect(area))}` : '';
   const coverKey = opts.survey ? `:cover=${COVER_VERSION},${opts.survey.cut.tables.cover},${opts.survey.cut.tables.coverage}` : '';
   // the national road tiles: the cells of the national roads outside the region's road tiles
   const nationalCells: NationalCell[] = [];
@@ -439,7 +448,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${lanesKey}${ringsKey}${newerKey}` : '';
+  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${lanesKey}${rowsKey}${newerKey}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
   const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
@@ -488,7 +497,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         // its profiles read the region's 2 m heights where it has them, else DHM25
         after: [...heightIds, 'dhm25'],
         kind: 'roads-national',
-        key: `roads-national:${roadsVersions(tlm.file)['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}${ringsKey}`,
+        key: `roads-national:${roadsVersions(tlm.file)['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}${rowsKey}`,
         deps: ['fill'],
         priority: -2,
         cache: (r) => ({ files: nationalCells.map((c) => nationalShardFile(ctx, c.id)), written: r.shards as number }),
@@ -644,7 +653,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
@@ -661,7 +670,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}`).join(',')}${widthsKey}${ringsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
@@ -695,7 +704,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'nav',
       kind: 'nav',
-      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}${nationKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${ringsKey}${newerKey}`,
+      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}${nationKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${rowsKey}${newerKey}`,
       deps: [],
       priority: -1,
       def: () => ({ kind: 'nav', ...(opts.national ? { national: true } : {}) }),
@@ -717,7 +726,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         jobs.push({
           id: `map:n:${b.id}`,
           kind: 'map',
-          key: `map:${JOB_VERSIONS.map}:n:${b.id}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(NATIONAL_MAP_LEVEL)}:${fingerprint(tlm)}${borderKey}${ringsKey}`,
+          key: `map:${JOB_VERSIONS.map}:n:${b.id}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(NATIONAL_MAP_LEVEL)}:${fingerprint(tlm)}${borderKey}${rowsKey}`,
           deps: [],
           priority: -0.6,
           def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN }, national: true }),
@@ -728,7 +737,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `map:${b.id}`,
         kind: 'map',
-        key: `map:${JOB_VERSIONS.map}:${b.id}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(MAP_LEVELS)}:${fingerprint(tlm)}${borderKey}${widthsKey}${ringsKey}${newerKey}`,
+        key: `map:${JOB_VERSIONS.map}:${b.id}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(MAP_LEVELS)}:${fingerprint(tlm)}${borderKey}${widthsKey}${rowsKey}${newerKey}`,
         deps: [],
         priority: -0.5,
         def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN } }),
@@ -742,7 +751,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'address',
       kind: 'address',
-      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}${widthsKey}${ringsKey}${newerKey}`,
+      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}${widthsKey}${rowsKey}${newerKey}`,
       deps: [],
       priority: -0.5,
       def: () => ({ kind: 'address', grid }),
@@ -752,7 +761,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: 'address-national',
         kind: 'address-national',
-        key: `address-national:${JOB_VERSIONS['address-national']}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}${ringsKey}`,
+        key: `address-national:${JOB_VERSIONS['address-national']}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}${rowsKey}`,
         deps: [],
         priority: -0.5,
         def: () => ({ kind: 'address-national', grid, cells: nationalCells.map((c) => c.id) }),
@@ -770,7 +779,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'rails',
       kind: 'rails',
-      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}${newerKey}:${shards.length ? network : ''}`,
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${rowsKey}${newerKey}:${shards.length ? network : ''}`,
       deps: [],
       after: ['roads'],
       priority: -0.5,

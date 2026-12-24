@@ -40,6 +40,17 @@ export interface RoadWidth {
   source: WidthSource;
 }
 
+/**
+ * How far the road area of the survey reaches to the right of the line of a
+ * motorway's carriageway, which runs along its inner edge, m: at places evenly
+ * along the line, one about every PAVED_STEP metres, each in the middle of its
+ * part; null where the survey does not say it.
+ */
+export type PavedReach = readonly (number | null)[];
+export const PAVED_STEP = 10;
+/** The table with it: `uuid` and `reach`, the numbers with a comma between them. A cut from before it existed has none, and is still read. */
+export const PAVED_TABLE = 'road_paved';
+
 /** A cut on disk and what the manifest says about it: what a build with the survey gets. */
 export interface CutFile {
   file: string;
@@ -52,6 +63,18 @@ export function readRoadWidths(file: string): Map<string, RoadWidth> {
   try {
     const rows = db.prepare('SELECT uuid, width, share, source FROM road_width').all() as unknown as RoadWidth[];
     return new Map(rows.map((r) => [r.uuid, { ...r }]));
+  } finally {
+    db.close();
+  }
+}
+
+/** The paved reach of the carriageways of motorways in a cut, by the `uuid` of their lines. */
+export function readPaved(file: string): Map<string, PavedReach> {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    if (!db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(PAVED_TABLE)) return new Map();
+    const rows = db.prepare(`SELECT uuid, reach FROM ${PAVED_TABLE}`).all() as { uuid: string; reach: string }[];
+    return new Map(rows.map((r) => [r.uuid, r.reach.split(',').map((v) => (v ? Number(v) : null))]));
   } finally {
     db.close();
   }
