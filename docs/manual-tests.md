@@ -154,6 +154,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R10 | Open "All times" of a race that you drove some times. | You understand the table without help. |
 | R11 | Open the race list on the map. Click a point-to-point race, then a circuit. | You see at once where each race goes and in which direction. |
 | R12 | Open the race list on the map. Move and zoom the map over a region with some races, then click a race. | The list follows soon after the map stops, and does not flicker or distract. It stays the same when you click a race. |
+| R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
 
 ## E: Race editor
 

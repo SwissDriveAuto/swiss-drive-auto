@@ -188,7 +188,12 @@ export interface PluginButton {
   /** Shown as a small icon button instead of text: a name of the engine's icons (`ICONS`: `link`, `publish`, `unpublish`, …) or an `<svg>` string of the plugin's own; `title` (else `label`) is then its tooltip and accessible name. */
   icon?: string;
   disabled?: boolean;
-  /** Where it shows: `both` (default) in the race's row of the list and in its box, `box` only in the box (the box that opens on a click on the race's name or start flag). */
+  /**
+   * Kept for hosts written for earlier versions; both values do the same now. The buttons of `races.raceActions` show
+   * only in the race's box (the box that opens on a click on the race's name or start flag); a row of the list has only
+   * start, teleport and route.
+   * @deprecated leave it out
+   */
   place?: 'both' | 'box';
   onClick(): void;
 }
@@ -205,7 +210,7 @@ export interface TabRace {
   start(): void;
   /** Teleport to start (the engine closes the map first). */
   goToStart(): void;
-  /** Extra buttons in the race's box. */
+  /** Extra buttons in the race's box. On a race without a start, what a disabled one says (`title`, else `label`) shows in the row and in the box. */
   buttons?: readonly PluginButton[];
 }
 

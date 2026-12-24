@@ -162,7 +162,8 @@ test.describe('races on the map', () => {
     await list(game).locator('.race-filter').nth(1).selectOption('one');
     await expect(rows).toHaveText([/Street sprint/]);
     await list(game).locator('.race-filter').nth(1).selectOption('');
-    await rows.filter({ hasText: 'Village tour' }).getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await rows.filter({ hasText: 'Village tour' }).locator('.race-title').click();
+    await list(game).locator('.race-picked').getByRole('button', { name: text('races.button.duplicateTip') }).click();
     await expect.poll(() => game.saved<RaceDoc>('races').map((r) => r.name)).toContain(text('races.list.copyName', { name: 'Village tour' }));
     await rows.filter({ hasText: 'Street sprint' }).locator('.race-title').click();
     const box = list(game).locator('.race-picked');

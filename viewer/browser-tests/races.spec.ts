@@ -27,8 +27,14 @@ async function openAllRaces(game: Game, x?: number, y?: number, mpp?: number): P
   await areaBox(game).uncheck();
 }
 
+/** Opens a race's box with a click on its name; returns it. */
+async function openBox(game: Game, name?: string) {
+  await (name ? rows(game).filter({ hasText: name }) : rows(game).first()).locator('.race-title').click();
+  return list(game).locator('.race-picked');
+}
+
 async function edit(game: Game): Promise<void> {
-  await list(game).locator('.race-table').getByRole('button', { name: text('races.button.editTip') }).first().click();
+  await (await openBox(game)).getByRole('button', { name: text('races.button.editTip') }).click();
   await game.until('the editor is open', (vt) => vt.races.editor);
 }
 
@@ -65,7 +71,7 @@ test.describe('races', () => {
     game.addRace({ id: 'other', name: 'Other' });
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
-    await list(game).locator('.race-table tr', { hasText: 'Typed' }).getByRole('button', { name: text('races.button.editTip') }).click();
+    await (await openBox(game, 'Typed')).getByRole('button', { name: text('races.button.editTip') }).click();
     await game.until('the editor is open', (vt) => vt.races.editor);
     await game.press('Digit1');
     // near, so that no gate of the race is under the mouse
@@ -289,7 +295,7 @@ test.describe('races', () => {
     await rows(game).locator('.race-title').click();
     await expect(list(game).locator('.race-picked')).toContainText('Long race');
     const before = await view();
-    await rows(game).getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await list(game).locator('.race-picked').getByRole('button', { name: text('races.button.duplicateTip') }).click();
     expect(game.saved('races')).toHaveLength(1);
     release();
     await expect(rows(game), 'the copy').toHaveCount(2);
@@ -300,10 +306,70 @@ test.describe('races', () => {
     // the player moves the map; a later change of the list leaves it there
     await drag(game, [400, 20], [400, -60]);
     const moved = await game.vt((vt) => Math.round(vt.nav.map.state.cz));
-    await rows(game).first().getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await list(game).locator('.race-picked').getByRole('button', { name: text('races.button.duplicateTip') }).click();
     await expect(rows(game)).toHaveCount(3);
     expect(await game.vt((vt) => Math.round(vt.nav.map.state.cz))).toBe(moved);
     expect(await view()).toEqual(fitted);
+  });
+
+  test('a row has start, teleport and route; the box has all actions, also for the keyboard, far down the list', async ({ game }) => {
+    for (let i = 1; i <= 20; i++) game.addRace({ id: `race-${String(i).padStart(2, '0')}`, name: `Race ${String(i).padStart(2, '0')}` });
+    await game.open({ x: 420, y: 320 });
+    await openAllRaces(game);
+    const go = [text('races.button.startTip', { name: 'Race 20' }), text('races.button.teleportTip'), text('races.button.routeTip')];
+    const labels = (buttons: ReturnType<typeof rows>) => buttons.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent));
+    await game.vt((vt) => {
+      vt.raceMap.host.raceButtons = () => [{ label: 'Publish', onClick() {} }, { label: 'Copy link', place: 'box', onClick() {} }];
+      vt.raceMap.render();
+    });
+    const last = rows(game).last();
+    await expect.poll(() => labels(last.locator('.race-actions button')), { message: 'the row' }).toEqual(go);
+    const name = last.getByRole('button', { name: 'Race 20', exact: true });
+    await expect(name).toHaveAttribute('aria-expanded', 'false');
+    await name.focus();
+    await game.press('Enter');
+    const box = list(game).locator('.race-picked');
+    await expect(box, 'the focus goes with the box').toBeFocused();
+    await expect(box).toBeInViewport();
+    await expect(name).toHaveAttribute('aria-expanded', 'true');
+    await expect(last).toHaveClass(/picked/);
+    await expect.poll(() => labels(box.locator('.race-actions button'))).toEqual([...go, text('races.board.openTip'), 'Publish', 'Copy link', text('races.button.duplicateTip'), text('races.button.editTip'), text('races.button.deleteTip')]);
+    // drawn again, the focus stays on its control
+    await box.getByRole('button', { name: text('races.button.duplicateTip') }).focus();
+    await game.vt((vt) => vt.raceMap.render());
+    await expect(box.getByRole('button', { name: text('races.button.duplicateTip') })).toBeFocused();
+    await game.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(name, 'the focus is back on the name').toBeFocused();
+    await expect(name).toBeInViewport();
+    await game.press('Space');
+    await expect(box).toBeVisible();
+    await name.click();
+    await expect(box, 'a second click on the name closes it').toBeHidden();
+    await (await openBox(game, 'Race 01')).getByRole('button', { name: text('races.board.openTip') }).click();
+    await expect(game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Race 01' }) })).toBeVisible();
+  });
+
+  test('a race of another player: the same row, "All times" in its box, and why it cannot start', async ({ game }) => {
+    const far = game.addRace({ id: 'far', name: 'Far race' });
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game);
+    await game.vt((vt, doc) => {
+      const actions = { start() {}, goToStart() {} };
+      const none = { ...doc, id: 'none', name: 'No map race', start: undefined };
+      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Others', content: document.createElement('div'), races: () => [{ doc, ...actions }, { doc: none, ...actions, buttons: [{ label: 'No map', title: 'This race has no map', disabled: true, onClick() {} }] }] }];
+      vt.raceMap.render();
+    }, far);
+    await list(game).getByRole('tab', { name: 'Others' }).click();
+    await expect(rows(game).first().locator('.race-actions button')).toHaveCount(3);
+    const none = rows(game).filter({ hasText: 'No map race' });
+    await expect(none.getByRole('button', { name: text('races.button.startTip', { name: 'No map race' }) })).toHaveCount(0);
+    await expect(none, 'the row says why').toContainText('This race has no map');
+    const box = await openBox(game, 'No map race');
+    await expect(box.locator('.race-why')).toHaveText('This race has no map');
+    await expect(box.getByRole('button', { name: 'No map' })).toBeDisabled();
+    await (await openBox(game, 'Far race')).getByRole('button', { name: text('races.board.openTip') }).click();
+    await expect(game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Far race' }) })).toBeVisible();
   });
 
   test('a race that cannot start says why at its start, and the remedy is one click away', async ({ game }) => {
