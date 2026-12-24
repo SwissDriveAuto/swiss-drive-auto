@@ -97,7 +97,7 @@ uniform sampler2D vtPaving;
 varying vec2 vtUv;
 varying vec4 vtStyle;
 varying vec2 vtXZ;
-// the tunnels' lamps at night (lighting.ts), and whether this is a road in a tunnel
+// the tunnels' lamps (lighting.ts), and whether this is a road in a tunnel
 uniform vec3 vtTunnelLight;
 float vtInTunnel = 0.0;
 // no light from the street above comes in (headlights.ts)
@@ -298,7 +298,7 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
       .replace('#include <common>', `#include <common>${VERTEX_HEAD}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n  vtUv = vtRoadUv;\n  vtStyle = vtRoadStyle;\n  vtXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT_BODY}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * vtTunnelLight * vtInTunnel;');
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  // in a tunnel only its lamps, by day too: no sun, and no blue of the sky\n  reflectedLight.directDiffuse *= VT_OPEN;\n  reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * VT_OPEN + diffuseColor.rgb * vtTunnelLight * vtInTunnel;');
   };
   textured.customProgramCacheKey = () => 'vt-road';
   const designed = textured.clone();

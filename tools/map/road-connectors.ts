@@ -12,6 +12,7 @@
  *   220 m before its end (`gore`, slip-lanes.ts).
  * - **Straight:** the tail meets the host at an angle (a T-junction), is a
  *   path, or lies in a tunnel: its last metres are straightened to the node.
+ *   Where a road splits it stays where it is, and its two halves come to it.
  * - **Link:** other roads go on at both ends, only one side is in a tunnel,
  *   or the tail would have to turn back: the connector becomes a short piece
  *   of the smaller road.
@@ -388,8 +389,8 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     const turn = angle([-d[0], -d[1]], unit(link));
     let kept = pts;
     if (turn > STRAIGHT_TURN) {
-      // the further back, the smaller the bend
-      const cut = Math.min(STRAIGHT_MAX, 0.45 * lengthOf(pts), (gap * turn) / (Math.PI / 6));
+      // the further back, the smaller the bend (in a tunnel nothing shows where the road really is, so as far as it may)
+      const cut = Math.min(STRAIGHT_MAX, 0.45 * lengthOf(pts), out[tail.line]!.tunnel ? Infinity : (gap * turn) / (Math.PI / 6));
       const q = along(pts, cut).p;
       let s = 0;
       let k = 1;
@@ -411,12 +412,18 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
   }
   const plans: Plan[] = [];
   const links: { a: End[]; b: End[]; path: P3[] }[] = [];
-  for (const path of connectorPaths(lines, (k) => ends.has(k))) {
-    const a = ends.get(keyOf(path[0]!));
-    const b = ends.get(keyOf(path[path.length - 1]!));
+  const paths = connectorPaths(lines, (k) => ends.has(k));
+  /** The connectors at each point: a road that splits has one to each of its halves. */
+  const at = new Map<string, number>();
+  for (const path of paths) for (const k of new Set([keyOf(path[0]!), keyOf(path[path.length - 1]!)])) at.set(k, (at.get(k) ?? 0) + 1);
+  for (const path of paths) {
+    const [ka, kb] = [keyOf(path[0]!), keyOf(path[path.length - 1]!)];
+    const a = ends.get(ka);
+    const b = ends.get(kb);
     if (!a || !b) continue;
-    // the tail: the side where one road ends; of two such, the narrower
-    const aTail = a.length === 1 && (b.length > 1 || rank(a[0]!) <= rank(b[0]!));
+    // the tail: the side where one road ends; of two such, a half of a road that splits, or the narrower
+    const split = at.get(kb)! - at.get(ka)!;
+    const aTail = a.length === 1 && (b.length > 1 || (split ? split > 0 : rank(a[0]!) <= rank(b[0]!)));
     const [tail, host] = aTail ? [a, b] : [b, a];
     const [t, h] = [out[tail[0]!.line]!, out[widest(host).line]!];
     if (tail.length > 1 || used.has(endId(tail[0]!)) || tail[0]!.line === host[0]!.line || !!t.tunnel !== !!h.tunnel) links.push({ a, b, path });

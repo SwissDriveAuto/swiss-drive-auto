@@ -1,0 +1,52 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "madonna-del-sasso",
+  "kind": "landmark",
+  "name": "Madonna del Sasso",
+  "size": {
+    "width": 93.54,
+    "length": 59.65,
+    "height": 40.87
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1312-42, 2024 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the colours, the windows and the arches"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2704635, 1114659],
+    "heading": 180,
+    "height": 343.35,
+    "replaces": [
+      {
+        "id": "ID_ED39A2DC-A2E3-476C-9D55-9F388D9A67AB",
+        "at": [2704656.41, 1114637.98],
+        "size": [24.5, 16.32]
+      },
+      {
+        "id": "ID_64F6826C-97AD-4BC5-8911-70F979796D31",
+        "at": [2704627.95, 1114642.56],
+        "size": [24.73, 19.78]
+      },
+      {
+        "id": "ID_1A2828BE-321C-40A0-A387-C3FDF0C69B70",
+        "at": [2704635.32, 1114663.01],
+        "size": [93.54, 52.92]
+      }
+    ]
+  },
+  "collision": "replaced"
+}

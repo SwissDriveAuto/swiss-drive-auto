@@ -25,7 +25,7 @@ import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Extent, Level, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
-import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
+import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, pointAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
 import { portalSteps, tubeSteps, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -39,7 +39,10 @@ const MOUTH_RADIUS = 2500;
 /** Tubes nearer than this are built before the mouths, m. */
 const NEAR_TUBES = 500;
 const CELL = 1000;
-/** The ground in the tubes behind a mouth is looked at again after this many updates. */
+/** The ground is looked for in the tubes within this distance of the camera, a stretch of this length at a time, m; so many stretches in an update, each again after so many updates. */
+const GROUND_RADIUS = 1000;
+const STRETCH = 60;
+const LOOKS = 8;
 const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
@@ -143,8 +146,10 @@ interface Tile extends Built {
   tubes: Tube[];
   /** What lies past the tubes' ends that have neither a mouth nor another tube. */
   onward: Cover[];
-  /** The tubes that a mouth's opening ends at though the ground may go on in them, and the openings along them. */
-  opened: { t: Tube; k: 0 | 1; boxes: OpeningBox[]; age: number }[];
+  /** The tubes in stretches, and the openings where the ground runs through them though no mouth opens it. */
+  stretches: { t: Tube; from: number; to: number; x: number; z: number; boxes: OpeningBox[]; age: number }[];
+  /** The openings of the mouths near the tile. */
+  open: OpeningBox[];
   /** Bounds of its tubes, world x/z. */
   box: Extent;
 }
@@ -214,7 +219,7 @@ export class Tunnels {
     const tubes = joinTubes(file.lines);
     if (!tubes.length) return;
     const boxes = tubes.map((t) => t.box);
-    const tile: Tile = { tubes, onward: [], opened: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
+    const tile: Tile = { tubes, onward: [], stretches: [], open: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
     this.tiles.set(id, tile);
     this.buildTile(tile);
     this.dropMouths(tile.box);
@@ -228,7 +233,18 @@ export class Tunnels {
     tile.onward = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (goesOn(t, k, collars) ? [] : openEnd(t, k))));
     const boxes: OpeningBox[] = [];
     for (const p of this.portals) if (!p.closed && Math.abs(p.x - (minX + maxX) / 2) < (maxX - minX) / 2 + MAX_OPEN && Math.abs(p.z - (minZ + maxZ) / 2) < (maxZ - minZ) / 2 + MAX_OPEN) boxes.push(...p.openings);
-    tile.opened = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (opensAt(t, k, boxes) ? { t, k, boxes: [], age: 0 } : [])));
+    tile.open = boxes;
+    tile.stretches = tile.tubes.flatMap((t) => {
+      // (with what a joint adds past its nodes)
+      const start = -t.past[0];
+      const length = t.stations.at(-1)!.s - t.stations[0]!.s;
+      const n = Math.ceil(length / STRETCH);
+      const at = (i: number) => start + (i * length) / n;
+      return Array.from({ length: n }, (_, i) => {
+        const { x, z } = pointAt(t, 0, at(i + 0.5));
+        return { t, from: at(i), to: at(i + 1), x, z, boxes: [], age: 0 };
+      });
+    });
     tile.build = tubeSteps(tile.tubes, collars);
   }
 
@@ -301,13 +317,16 @@ export class Tunnels {
       if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
       for (const b of p.openings) open.push({ b, d: boxDistance(b, x, z) });
     });
-    // ... and on into the tubes behind a node, where the ground runs through them
-    for (const { opened, box } of this.tiles.values()) {
-      if (!opened.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, OPEN_RADIUS)) continue;
-      for (const o of opened) {
+    // ... and wherever else the ground runs through a tube: behind a node, or in a valley that crosses the tunnel
+    let looks = LOOKS;
+    for (const { stretches, open: mouths, box } of this.tiles.values()) {
+      if (!stretches.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, GROUND_RADIUS)) continue;
+      for (const o of stretches) {
+        if (Math.hypot(o.x - x, o.z - z) > GROUND_RADIUS) continue;
         // (finer terrain may have come)
-        if (o.age-- <= 0) {
-          o.boxes = openingsAlong(o.t, o.k, this.terrainAt);
+        if (o.age-- <= 0 && looks > 0) {
+          looks--;
+          o.boxes = openingsAlong(o.t, o.from, o.to, this.terrainAt, mouths);
           o.age = GROUND_AGE;
         }
         for (const b of o.boxes) open.push({ b, d: boxDistance(b, x, z) });

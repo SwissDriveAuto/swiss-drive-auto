@@ -45,6 +45,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `roadStyles` | The player's road styles (surfaces and markings), optional: `{ store, copyFrom? }` saves them in a `UserStore` (collection `roads`; read only when `list('roads')` names the map's document), `{ mapId, storage }` as a text in a storage with synchronous `getItem(key)` returning a string or null; supply `setItem(key, text)` to enable editing, with only a getter the saved styles are shown read-only. Omit the option to disable the layer. Independent of `userStore` and settings. See "Road styles" below. |
 | `placedObjects` | Optional `{ store }`: where the objects are kept that the player places on the map (see [Placed objects](#placed-objects)). Omit it for none. |
 | `vehicles` | Optional list of `VehicleSource`: where the cars and motorbikes from model files come from (see [Vehicles from files](#vehicles-from-files)). Omit it for the built-in ones only. |
+| `landmarks` | Optional list of `LandmarkSource`: where the models come from that take the place of plain buildings on a Swiss map (see [Landmarks](#landmarks)). Omit it and every building is plain. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts, removals and the place of the house: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. A store can also give summaries of the races, so that the game does not read them all ([below](#summaries-of-races)). Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`; a device whose primary pointer is a finger starts without the key help and the frame-rate box. |
 | `features` | `{ imagery, removals, xr, addresses, localPlayers }`, all on by default except `localPlayers` (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing trees for good, WebXR, the package's address layer (location line, building addresses as map destinations), several players on one computer (the driver in the race start panel, the "Players" dialog, results per player; the names are kept in the user store's `players` collection, so turn it on only for a store that stays on the player's computer). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
@@ -406,6 +407,27 @@ await startGame({
 - **The files are not trusted.** The list may name at most 500 vehicles. A file is read when the player chooses its vehicle, up to the limits of the standard (64 kB and 2 MB), and must pass the check of the object kit (package export `./tools/object-check`) before it is loaded. Check uploads on your server with the same function. No path or URL from a file is used.
 - **It is a look only.** Physics, collisions, race classes, results and leaderboards know only `car` and `bike`. The ghost is always a built-in vehicle.
 - What cannot be shown leaves the built-in vehicle in its place, with one note to the player and the reason in the console. The choice stays in the settings, so the vehicle is back when its source has it again.
+
+## Landmarks
+
+A landmark is a model that takes the place of one or more plain buildings of a map in Swiss coordinates ([how to make one](../docs/make-an-object.md#a-landmark-in-the-place-of-plain-buildings)), or stands [on free ground](../docs/make-an-object.md#a-landmark-on-free-ground). Pass the places that they come from:
+
+```ts
+import { landmarkFolder, startGame } from 'your-map-your-rules/engine';
+
+await startGame({
+  landmarks: [landmarkFolder('./models/landmarks/')],
+  // …
+});
+```
+
+- `landmarkFolder(url)` reads a folder of any web server: `index.json`, a list of `{ "id", "at": [east, north] }` (with `heading`, `height` and `collision` for a solid one on free ground), and `<id>/object.json` and `<id>/model.glb` for each. The engine's own landmarks are in `viewer/public/models/landmarks/`: copy the folder to your page, and show their credits (settings, "Credits"). For a choice of your own, serve a folder with a shorter `index.json`, or give your own `LandmarkSource` (`list(signal)` and `fetch(id, file, signal)`, as for vehicles). The first source that has an `id` wins.
+- **Loading.** The list is read once at the start. The two files of a landmark are read when the player is less than 600 m farther away than the detailed buildings are shown (that is 1.3 km at the lowest quality and 3.1 km at the highest), and let go 1.5 km farther out.
+- **The swap.** The plain buildings are drawn until the model is there and all of them are found and drawn; from the next frame on the model is drawn instead. Never both, never none. Far away, where every building is a simple box, the landmark is one too.
+- **On free ground.** A landmark without `replaces` stands on the ground, or at its `height`. It is solid by the shapes in the list, never by its model: `collision`, `heading` and `height` of `index.json` must be those of `object.json`, else the model is not shown. A vehicle waits for the list as it does for the roads, so no race starts before everybody has the same obstacles. A list that does not come is tried three times (5 s each); then the game goes on without these landmarks. While a model loads, and when it cannot be loaded, the shapes are drawn in grey. The race build does not know them: players of one race need the same list, so **a host that leaves these landmarks out, or has another list, has other obstacles at these places.**
+- **What stays** for a landmark that replaces buildings. Collisions, the map, routes, addresses and the race build are those of the plain buildings, so a race is the same for everybody, with and without landmarks. When the player removed one of the buildings, or the player's house stands in its place, the landmark is not shown; it comes back when the building does.
+- **The files are not trusted**, as those of the vehicles: at most 500 landmarks in a list, the limits of the standard (64 kB and 5 MB), and the check of the object kit before a model is loaded. A landmark whose files are missing or not good is named once in the console and not asked for again; the plain buildings, or the simple shapes, stay.
+- On a map with a projection of its own (outside Switzerland) nothing is loaded.
 
 ## Placed objects
 

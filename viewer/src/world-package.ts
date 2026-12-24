@@ -67,6 +67,7 @@ import {
   type Material,
   type Object3D,
   type PerspectiveCamera,
+  type Scene,
   type Texture,
   type WebGLRenderer,
 } from 'three';
@@ -100,6 +101,9 @@ import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { WallBarriers, wallExtras } from './walls.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
+import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
+import { highest } from './teleport.ts';
+import { matchReplaced } from './landmarks.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
@@ -407,6 +411,13 @@ interface Item {
   boxes?: Float32Array;
   /** Buildings and far boxes: the triangles as loaded, kept once something was hidden in the tile, so a restored object comes back. */
   base?: (ArrayLike<number> & { slice(): ArrayLike<number> })[];
+  /** Buildings: those that a landmark stands for are not drawn, but they stay solid: the triangles with them (the same corners, an own index), and which are left out now. */
+  solid?: { walls?: BufferGeometry; roofs?: BufferGeometry };
+  leftOut?: string;
+  /** Buildings: which of them each landmark near the tile stands for (`matchReplaced`), by its id. */
+  landmarks?: Map<string, number[]>;
+  /** Buildings: those that are not there at all, removed ones and those under the player's house (indices into `extras.buildings`). */
+  gone?: ReadonlySet<number>;
   /** Buildings: the buildings hidden as removed (indices into `extras.buildings`). */
   removed?: Set<number>;
   /** Far: the centre of each box's top in plan. */
@@ -564,6 +575,8 @@ export interface WorldOptions {
   budget?: Partial<StreamBudget>;
   /** Draws the cut-out of the house into the terrain's materials (terrain-cut.ts); undefined: no house. */
   terrainCut?: Pick<TerrainCut, 'set' | 'patch'>;
+  /** Models in the place of plain buildings (landmark-layer.ts), for a map in Swiss coordinates; undefined: none. */
+  landmarks?: readonly LandmarkSource[];
 }
 
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
@@ -733,6 +746,10 @@ export class WorldStreamer implements Scenery {
   grassDetail = 0;
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
+  /** The camera of the last frame. */
+  private camera: Camera | undefined;
+  /** The landmarks near the player; undefined: the host has none, or the map is not in Swiss coordinates. */
+  readonly landmarks: LandmarkLayer | undefined;
   /** Called when a removed building without an id was found by its position (the record can take the id). */
   onBuildingResolved: ((key: string, ref: string) => void) | undefined;
   /** The camera's smoothed velocity in plan (m/s) and the last position and time it was measured at (the trees plant ahead of the motion). */
@@ -807,6 +824,29 @@ export class WorldStreamer implements Scenery {
     opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
+    if (opts.landmarks?.length && !projectionOf(m)) {
+      this.landmarks = new LandmarkLayer({
+        sources: opts.landmarks,
+        origin: m.origin,
+        world: opts.world,
+        ground: (x, z) => this.terrainHeightAt(x, z),
+        adopt: async (root) => {
+          for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
+            const { material } = mesh;
+            if (material.map) material.map.anisotropy = opts.renderer.capabilities.getMaxAnisotropy();
+            opts.graphics.snowOn(material);
+          }
+          opts.graphics.adoptBuildings(root);
+          // (the shaders beside the game, where the browser can: they would hold the first frame with it)
+          if (this.camera && this.root.parent) await opts.renderer.compileAsync(root, this.camera, this.root.parent as Scene);
+        },
+        release: (root) => {
+          opts.graphics.release(root);
+          disposeObject(root);
+        },
+      });
+      this.root.add(this.landmarks.root);
+    }
     this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
     opts.world.add({ name: 'trains', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.trains });
     // the terrain collides as a height field: one part over the whole area
@@ -1188,7 +1228,7 @@ export class WorldStreamer implements Scenery {
       if (it.kind !== 'buildings' || it.rims || it.state !== 'ready' || !it.object?.visible) continue;
       it.rims = true;
       const g = it.roofs?.geometry;
-      const rims = g && snowRims(g);
+      const rims = g && snowRims(solidOf(it).roofs ?? g);
       if (!rims) continue;
       g.setAttribute(RIM, rims);
       it.bytes += rims.array.byteLength;
@@ -1408,6 +1448,7 @@ export class WorldStreamer implements Scenery {
       if (it.kind === 'buildings') this.hideBuildings(it);
       else if (it.kind === 'far') this.hideFarBoxes(it);
     }
+    this.showLandmarks();
   }
 
   private removalsNear(box: Box3Like): HiddenBuilding[] {
@@ -1439,6 +1480,7 @@ export class WorldStreamer implements Scenery {
     const walls = it.walls?.geometry;
     const roofs = it.roofs?.geometry;
     const geometries = [walls, roofs].filter((g): g is BufferGeometry => !!g?.index);
+    this.leaveOut(it, []);
     const wanted = this.removalsNear(it.box);
     this.resetIndices(it, geometries, wanted.length > 0);
     const removed = new Set<number>();
@@ -1456,6 +1498,7 @@ export class WorldStreamer implements Scenery {
       });
     }
     let count = 0;
+    const gone = new Set(removed);
     extras.buildings.forEach((b, j) => {
       const egids = b.egids ?? (b.egid !== undefined ? [b.egid] : []);
       const house = egids.some((e) => this.hideEgidSet.has(e));
@@ -1463,9 +1506,11 @@ export class WorldStreamer implements Scenery {
         if (walls) degenerate(walls, b.walls);
         if (roofs) degenerate(roofs, b.roofs);
         if (house) this.hiddenIds.add(b.id);
+        gone.add(j);
       } else count++;
     });
     it.removed = removed;
+    it.gone = gone;
     delete it.spill;
     it.count = count;
     // collision per group of about 250 m, built on first use
@@ -1474,9 +1519,85 @@ export class WorldStreamer implements Scenery {
       this.opts.world.add({
         name: `buildings/${it.id}/${k}`,
         box: { min: { x: g.min[0], y: g.min[1], z: g.min[2] }, max: { x: g.max[0], y: g.max[1], z: g.max[2] } },
-        make: () => new Collider([walls && rangeGeometry(walls, g.walls), roofs && rangeGeometry(roofs, g.roofs)].filter((x): x is BufferGeometry => !!x)),
+        make: () => {
+          const s = solidOf(it);
+          return new Collider([s.walls && rangeGeometry(s.walls, g.walls), s.roofs && rangeGeometry(s.roofs, g.roofs)].filter((x): x is BufferGeometry => !!x));
+        },
       });
     });
+  }
+
+  /**
+   * Shows each landmark whose model is there when every plain building that it stands for is drawn now, and leaves
+   * exactly those out of the picture; else the plain ones are drawn, all of them. So it is one or the other in every
+   * frame: never both, never none. When the player removed one of them, or put a house there, the landmark is gone and
+   * what is left is plain. Beyond the detailed buildings the far boxes stand for it, as for every building.
+   *
+   * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
+   * model is there or not.
+   */
+  private showLandmarks(): void {
+    if (!this.landmarks) return;
+    const out = new Map<Item, number[]>();
+    for (const l of this.landmarks.ready) {
+      // (one on free ground: the layer itself shows it)
+      if (!l.replaces.length) continue;
+      const found = new Set<number>();
+      const there: [Item, number[]][] = [];
+      let gone = false;
+      for (const it of this.items.values()) {
+        if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras || !l.replaces.some((r) => nearBox(it.box, r.x, r.z, r.w + r.d))) continue;
+        const list = this.landmarkIn(it, l);
+        list.forEach((j, k) => {
+          if (j < 0) return;
+          if (it.object?.visible) found.add(k);
+          if (it.gone?.has(j)) gone = true;
+        });
+        there.push([it, list.filter((j) => j >= 0)]);
+      }
+      const show = !gone && found.size === l.replaces.length;
+      l.root.visible = show;
+      if (show) for (const [it, list] of there) out.set(it, [...(out.get(it) ?? []), ...list]);
+    }
+    for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready') this.leaveOut(it, out.get(it) ?? []);
+  }
+
+  /** For each building that a landmark stands for its index in the tile, or -1. */
+  private landmarkIn(it: Item, l: Landmark): number[] {
+    it.landmarks ??= new Map();
+    let list = it.landmarks.get(l.id);
+    if (!list) {
+      const boxes = this.boxesOf(it);
+      list = matchReplaced(
+        l.replaces,
+        it.extras!.buildings.map((b, i) => ({ ref: b.id, ...boxCentre(boxes, i), w: boxes[i * BOX_STRIDE + 3]! - boxes[i * BOX_STRIDE]!, d: boxes[i * BOX_STRIDE + 5]! - boxes[i * BOX_STRIDE + 2]! })),
+      );
+      it.landmarks.set(l.id, list);
+    }
+    return list;
+  }
+
+  /** Draws a building tile without these of its buildings; they stay solid, and the player can still point at them. */
+  private leaveOut(it: Item, list: readonly number[]): void {
+    const key = list.join();
+    if ((it.leftOut ?? '') === key) return;
+    it.leftOut = key;
+    const walls = it.walls?.geometry;
+    const roofs = it.roofs?.geometry;
+    if (it.solid) {
+      for (const [drawn, solid] of [[walls, it.solid.walls], [roofs, it.solid.roofs]] as const) {
+        if (!drawn?.index || !solid?.index) continue;
+        (drawn.index.array as Uint32Array).set(solid.index.array as Uint32Array);
+        drawn.index.needsUpdate = true;
+      }
+    } else it.solid = { ...(walls ? { walls: solidCopy(walls) } : {}), ...(roofs ? { roofs: solidCopy(roofs) } : {}) };
+    if (!list.length) delete it.solid;
+    for (const j of list) {
+      const b = it.extras!.buildings[j]!;
+      if (walls) degenerate(walls, b.walls);
+      if (roofs) degenerate(roofs, b.roofs);
+    }
+    it.spillStale = true;
   }
 
   /** Hides the far boxes under the house and those of the removed buildings (the box whose top's centre is nearest the building's, within half its size, at least 3 m). */
@@ -1511,7 +1632,7 @@ export class WorldStreamer implements Scenery {
       distance,
       min: new Vector3(boxes[o]!, boxes[o + 1]!, boxes[o + 2]!),
       max: new Vector3(boxes[o + 3]!, boxes[o + 4]!, boxes[o + 5]!),
-      hull: buildingHull(it.walls?.geometry, it.roofs?.geometry, it.extras!.buildings[i]!),
+      hull: buildingHull(solidOf(it).walls, solidOf(it).roofs, it.extras!.buildings[i]!),
     };
   }
 
@@ -1534,7 +1655,7 @@ export class WorldStreamer implements Scenery {
       hits.sort((p, q) => p[0] - q[0]);
       for (const [t, i] of hits) {
         if (best && t > best.d) break;
-        const d = rayBuilding(o, dir, it.walls?.geometry, it.roofs?.geometry, it.extras.buildings[i]!, far);
+        const d = rayBuilding(o, dir, solidOf(it).walls, solidOf(it).roofs, it.extras.buildings[i]!, far);
         if (d < (best?.d ?? Infinity)) best = { it, i, d };
       }
     }
@@ -1552,7 +1673,7 @@ export class WorldStreamer implements Scenery {
         if (it.removed?.has(i) || x < boxes[o]! || x > boxes[o + 3]! || z < boxes[o + 2]! || z > boxes[o + 5]!) continue;
         const area = (boxes[o + 3]! - boxes[o]!) * (boxes[o + 5]! - boxes[o + 2]!);
         if (best && area >= best.area) continue;
-        if (!insideConvex(buildingHull(it.walls?.geometry, it.roofs?.geometry, it.extras.buildings[i]!), x, z)) continue;
+        if (!insideConvex(buildingHull(solidOf(it).walls, solidOf(it).roofs, it.extras.buildings[i]!), x, z)) continue;
         best = { it, i, area };
       }
     }
@@ -1713,6 +1834,7 @@ export class WorldStreamer implements Scenery {
     this.facadeMats.setLow(low);
     this.trees?.setPlain(low);
     const cam = camera as PerspectiveCamera;
+    this.camera = camera;
     cam.getWorldPosition(this.camPos);
     this.track(now);
     this.lastFocus.copy(focus);
@@ -1850,6 +1972,7 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.state === 'loading' && !wanted.has(it.key) && it.abort) it.abort.abort();
 
     // uploads: a few per frame, most urgent first
+    this.landmarks?.update(this.camPos.x, this.camPos.z, b.buildingRadius);
     const parsed = [...this.items.values()].filter((it) => it.state === 'parsed').sort((a, z) => a.priority - z.priority);
     let uploads = 0;
     const t0 = performance.now();
@@ -2351,6 +2474,7 @@ export class WorldStreamer implements Scenery {
       it.object.visible = show;
       if (show) shownCells.add(it.id);
     }
+    this.showLandmarks();
     const layer = this.manifest.buildings?.level ?? 4;
     const farLevel = this.manifest.buildingsFar?.level ?? 2;
     const k = 2 ** (layer - farLevel);
@@ -2478,6 +2602,7 @@ export class WorldStreamer implements Scenery {
     for (const w of this.settleWaiters) w.resolve();
     this.settleWaiters = [];
     // the layers that outlive single tiles, and the materials the tiles share
+    this.landmarks?.dispose();
     this.trees.dispose();
     this.cards.dispose();
     this.street.dispose();
@@ -2552,12 +2677,14 @@ export class WorldStreamer implements Scenery {
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
    * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
-   * is not waited for. Outside the package's tiles there is nothing to wait for.
+   * is not waited for. The list of the landmarks is waited for too, as long as it is tried. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
     const need = this.tree.loadableAt(x, z, this.fittedLevel);
     const data: DriveData = { ok: true, failed: false, networkErrors: 0, reason: undefined, lost: [] };
     if (!need) return data;
+    // what is solid of the landmarks is in their list
+    if (this.landmarks && !this.landmarks.known) data.ok = false;
     const now = performance.now();
     /** done: loaded or lost for good (nothing to wait for); failed: to be tried again. */
     const status = (key: string): 'done' | 'failed' | 'wait' => {
@@ -2626,12 +2753,12 @@ export class WorldStreamer implements Scenery {
     }
   }
 
-  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there and the tallest building of the buildings tile. */
+  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there, the tallest building of the buildings tile, and the landmarks on free ground. */
   heightBound(x: number, z: number): number | undefined {
-    const terrain = this.tree.finestAt(x, z)?.box.maxY;
+    const ground = (px: number, pz: number): number | undefined => this.tree.finestAt(px, pz)?.box.maxY;
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     const top = b && b.count > 0 ? b.box.maxY : undefined;
-    return terrain === undefined ? top : top === undefined ? terrain : Math.max(terrain, top);
+    return highest(ground(x, z), top, this.landmarks?.heightBound(x, z, ground));
   }
 
   // ---------------------------------------------------------------- statistics
@@ -2686,6 +2813,17 @@ function findExtras(obj: Object3D): BuildingTileExtras | undefined {
   obj.traverse((o) => {
     if (!out && (o.userData as Partial<BuildingTileExtras>).kind === 'buildings' && Array.isArray(o.userData.buildings)) out = o.userData as BuildingTileExtras;
   });
+  return out;
+}
+
+/** What of a building tile is solid: what is drawn, and what landmarks stand for. */
+const solidOf = (it: Item): { walls?: BufferGeometry | undefined; roofs?: BufferGeometry | undefined } => it.solid ?? { walls: it.walls?.geometry, roofs: it.roofs?.geometry };
+
+/** The same corners with an own copy of the triangles; never drawn. */
+function solidCopy(g: BufferGeometry): BufferGeometry {
+  const out = new BufferGeometry();
+  out.setAttribute('position', g.getAttribute('position'));
+  if (g.index) out.setIndex(new BufferAttribute(g.index.array.slice(), 1));
   return out;
 }
 

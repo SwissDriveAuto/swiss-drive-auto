@@ -86,7 +86,7 @@ export interface Night {
   windows: Triple;
   /** The rooms' lamps, while the camera is inside the house. */
   rooms: Triple;
-  /** The tunnels' lamps, on the road and on the vehicle in one. */
+  /** The tunnels' lamps, on the vehicle in one (on the road: lighting.ts). */
   tunnels: Triple;
   /** What must be found at night: a race's ramps and pads, the ghost. */
   marks: Triple;
