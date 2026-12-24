@@ -36,7 +36,7 @@ export const PITCH_KIND = 'pitch';
 /** A fence of wire at sports courts: only a picture. */
 export const PITCH_FENCE_KIND = 'pitch-fence';
 /** What an airport has (airports.ts), after the others: only a picture, but for the `paving`, where a car drives as on a road, and the `airport-fence`, which stops it. */
-export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'paving', 'holding-line', 'aircraft', 'airport-lights', 'windsock', 'airport-fence'] as const;
+export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'paving', 'holding-line', 'aircraft', 'boarding-bridge', 'airport-lights', 'windsock', 'airport-fence'] as const;
 export type AirportKind = (typeof AIRPORT_KINDS)[number];
 export const isAirport = (kind: string): kind is AirportKind => (AIRPORT_KINDS as readonly string[]).includes(kind);
 export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND | typeof PITCH_FENCE_KIND | AirportKind;
@@ -51,6 +51,8 @@ export const AIRCRAFT = {
   large: { length: 63.7, span: 60.3 },
 } as const;
 export type AircraftSize = keyof typeof AIRCRAFT;
+/** The front left door of an airliner, m: behind the nose, beside the middle, and its sill above the ground. */
+export const DOOR = { medium: { behind: 5, beside: 1.9, sill: 3.4 }, large: { behind: 8, beside: 2.8, sill: 4.7 } } as const satisfies Partial<Record<AircraftSize, object>>;
 
 /** What a pitch is made of. `tartan`: any soft or painted court floor. */
 export const PITCH_SURFACES = ['grass', 'artificial', 'asphalt', 'tartan', 'clay', 'sand', 'gravel'] as const;
@@ -77,7 +79,7 @@ export interface MapObject {
    * A bench: where the people on it look, to the nearest road or path. A fountain has none. A parking space: where the
    * nose of its car points. A piece of a street with mapped parking, a speed table and the like: along it, 0 to π.
    * A pitch: along its longer side, 0 to π. A runway: from its first end to the second. A holding line: towards the
-   * runway. An aircraft: where its nose points. Lights of an airport: where their beam goes; absent when they shine all round.
+   * runway. An aircraft: where its nose points. A boarding bridge, whose place is at the door of the aircraft: from there to the terminal. Lights of an airport: where their beam goes; absent when they shine all round.
    */
   heading?: number;
   /** A crossing: false when it has no paint. */
@@ -85,7 +87,7 @@ export interface MapObject {
   /** A bus stop: it has a shelter, a bench. */
   shelter?: true;
   bench?: true;
-  /** A piece of a street with mapped parking, a speed table and the like: how long it is, m; its place is the middle. A pitch: between its lines. */
+  /** A piece of a street with mapped parking, a speed table and the like: how long it is, m; its place is the middle. A pitch: between its lines. A boarding bridge: from the door to the terminal. */
   length?: number;
   /** A speed table and the like: how wide it is across the road, and how high, m. A pitch: its width between its lines. */
   width?: number;
@@ -114,7 +116,7 @@ export interface MapObject {
   /** Lights of an airport: `raised` ones are small lamps above the ground, the others lie in it. */
   colour?: LightColour;
   raised?: true;
-  /** An aircraft. */
+  /** An aircraft, or the one at a boarding bridge. */
   size?: AircraftSize;
   /** The parts of a mapped object that the data do not have and the build made up. */
   guessed?: ('length' | 'width' | 'height' | 'surface')[];

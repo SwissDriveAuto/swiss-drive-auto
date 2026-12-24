@@ -16,6 +16,7 @@
  */
 import { distToSegment, pointInPolygon } from '../house/geometry.ts';
 import type { Mesh } from '../house/mesh.ts';
+import { packAirport, type AirportStyle } from './airport-style.ts';
 import type { Vec2 } from '../house/types.ts';
 import { hash32 } from './colours.ts';
 import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeTone, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
@@ -262,6 +263,9 @@ export function flatRoofShare(roofs: Mesh | undefined): number {
   return all > 0 ? flat / all : 1;
 }
 
+/** Looks of their own for single walls of a building, after its facades are found; `middleOf` gives the middle of one in the plan, LV95. */
+export type FacadeLook = (found: { facades: readonly Facade[]; middleOf: (f: Facade) => readonly [number, number] }) => (f: Facade) => AirportStyle | undefined;
+
 export interface BuildingFacades {
   material: FacadeMaterial;
   /** The packed style written to the walls. */
@@ -301,8 +305,10 @@ const roomForClock = (f: Facade): boolean => f.length >= 2 && f.eave - Math.max(
  * `floor` the height of its ground floor (of the mesh's frame): the storeys count
  * from there, and what the walls reach below it is a plain plinth. `church` makes it a
  * church or chapel with towers at these outlines (world x, z), with a clock or without.
+ * `airport`: the walls that have the look of an airport, and the origin of the mesh; the
+ * tone from afar stays that of the building without them.
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }): BuildingFacades {
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }): BuildingFacades {
   const { facades, base, eave } = findFacades(walls, floor, church ? CHURCH_LOW : 0);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
@@ -318,9 +324,19 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   const P = walls.positions;
   const I = walls.indices;
   const done = new Uint8Array(count);
+  const lookOf = airport?.look({
+    facades,
+    middleOf: (f) => {
+      const at = f.triangles.map((t) => I[t * 3]! * 3).reduce((m, i) => [m[0]! + P[i]! / f.triangles.length, m[1]! + P[i + 2]! / f.triangles.length], [0, 0]);
+      // (the middle along the wall, in its plane)
+      const off = f.u0 + f.length / 2 - (at[0]! * f.dir[0] + at[1]! * f.dir[1]);
+      return [airport.origin.e0 + at[0]! + off * f.dir[0], airport.origin.n0 - at[1]! - off * f.dir[1]];
+    },
+  });
   for (const f of facades) {
     const real = f.length >= MIN_LENGTH && f.eave > 0;
-    const own = clocks.has(f) ? packStyle(materialCode(material), CHURCH_WALL.clock, seed) : tower.has(f) ? packStyle(materialCode(material), CHURCH_WALL.tower, seed) : style;
+    const airportLook = lookOf?.(f);
+    const code = airportLook ? packAirport(airportLook, seed) : clocks.has(f) ? packStyle(materialCode(material), CHURCH_WALL.clock, seed) : tower.has(f) ? packStyle(materialCode(material), CHURCH_WALL.tower, seed) : style;
     // (a church's windows stand in one row, so an uneven ground line is level at its lowest point)
     const level = church && !f.fits && f.profile.length ? Math.min(...f.profile.map((p) => p[1])) : undefined;
     for (const t of f.triangles)
@@ -337,7 +353,7 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
         s[o] = q(f.eave);
         s[o + 1] = q(f.ridgeU);
         s[o + 2] = q(f.ridge);
-        s[o + 3] = own;
+        s[o + 3] = code;
       }
   }
   // vertices of triangles in no facade (sloped bits): no windows, but the building's style and height

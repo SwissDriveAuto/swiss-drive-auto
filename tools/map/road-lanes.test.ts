@@ -131,6 +131,25 @@ describe('where the lanes change', () => {
     assert.ok(Math.abs(at(-700)[1] + 10.5) < 0.05 && Math.abs(at(700)[1] + 14) < 0.05);
   });
 
+  it('a carriageway of a divided street does the same where the survey measured it, and nothing changes without the survey', () => {
+    const street = (from: number, to: number, width?: number): RoadLine => {
+      const c = classed({ objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr' });
+      return { ...line(c, from, to), ...(width ? { width, classWidth: c.width, widthSource: 'measured' as const } : {}) };
+    };
+    const net = build([street(-300, 0, 7), street(0, 300, 9)]);
+    const at = (e: number) => edgesAt(of(net, e < 0 ? -300 : 0), e);
+    let last = at(-299)[1];
+    for (let e = -297; e < 299; e += 2) {
+      const [left, right] = at(e);
+      assert.ok(Math.abs(left) < 0.06, `the inner edge at ${e}: ${left}`);
+      assert.ok(right <= last + 0.02 && last - right < 0.25, `the outer edge at ${e}: ${last} to ${right}`);
+      last = right;
+    }
+    assert.ok(Math.abs(at(-100)[1] + 7) < 0.05 && Math.abs(at(100)[1] + 9) < 0.05);
+    const wide = { ...street(0, 300), width: 9 };
+    assert.ok(build([street(-300, 0), wide]).lines.every((l) => !l.widening));
+  });
+
   it('a bridge keeps one width, so the change is beside it', () => {
     const deck = { ...line(classed(MOTORWAY, one(2)), 0, 300), carried: true };
     const net = build([line(classed(MOTORWAY, one(2)), -800, 0), deck, line(classed(MOTORWAY, one(3)), 300, 900)]);

@@ -1,6 +1,7 @@
 /**
  * What an extract has of airports and airfields (`aeroway=…`): the runways, the centre lines of the taxiways, the
- * places where an aircraft holds, the stands, the lights, the windsocks and the fences. The paved ground itself comes from swissTLM3D, which has its exact
+ * places where an aircraft holds, the stands, the lights, the windsocks, the fences, and the outlines of the terminals,
+ * hangars and control towers with the gates. The paved ground itself comes from swissTLM3D, which has its exact
  * outline: it puts a runway into its middle and cuts a yellow line where the paving ends (tools/map/README.md,
  * "Airports").
  */
@@ -276,6 +277,25 @@ function fencesOf(map: LocalMap): MappedAirport[] {
   return onceEach(found);
 }
 
+/** What a building of an airport is; a roof on posts is none. */
+function buildingKind(t: Tags): 'terminal' | 'hangar' | 'tower' | undefined {
+  if (t.building === 'roof' || t.construction || t.abandoned || t.disused) return undefined;
+  if (t.aeroway === 'control_tower' || (t.aeroway === 'tower' && (!t.service || t.service === 'aircraft_control')) || t['tower:type'] === 'airport_control') return 'tower';
+  return t.aeroway === 'terminal' ? 'terminal' : t.aeroway === 'hangar' || t.building === 'hangar' ? 'hangar' : undefined;
+}
+
+/** The outlines of the buildings, without their courtyards. */
+const buildingsOf = (map: LocalMap): MappedAirport[] =>
+  [...map.areas((t) => !!buildingKind(t))].flatMap(({ id, tags, polygons }) => polygons.map(([outer]): MappedAirport => ({ kind: buildingKind(tags)!, osm: id, line: outer! })));
+
+const gatesOf = (map: LocalMap): MappedAirport[] =>
+  map.osm.nodes.filter((x) => x.tags.aeroway === 'gate').flatMap(({ id, tags }): MappedAirport[] => {
+    const at = map.at(id);
+    // (a gate on two levels has both: `0;1`)
+    const upper = Math.max(...(tags.level ?? '').split(';').map(Number)) >= 1;
+    return at ? [{ kind: 'gate', osm: `n${id}`, line: [at, at], ...(upper ? { detail: 'upper' } : {}) }] : [];
+  });
+
 /** What reaches into `rect` or a margin round it, in a fixed order. */
 export function airportsOf(map: LocalMap, paved: PavedGround, rect: Rect): MappedAirport[] {
   const runways = runwaysOf(map, paved);
@@ -288,9 +308,9 @@ export function airportsOf(map: LocalMap, paved: PavedGround, rect: Rect): Mappe
   const painted = (p: P): boolean => paving.has(p) && !onRunway(runways, p);
   const lines = taxiways.flatMap(({ way, pts }) => (GRASS.has(way.tags.surface ?? '') ? [] : partsWhere(pts, painted).map((line): MappedAirport => ({ kind: 'taxiway', osm: `w${way.id}`, line }))));
   const wide = pad(rect, AIRPORT_MARGIN);
-  const order: MappedAirport['kind'][] = ['runway', 'taxiway', 'holding', 'stand', 'light', 'windsock', 'fence'];
+  const order: MappedAirport['kind'][] = ['runway', 'taxiway', 'holding', 'stand', 'light', 'windsock', 'fence', 'terminal', 'hangar', 'tower', 'gate'];
   const id = (o: MappedAirport): number => Number(o.osm.slice(1));
-  return [...runways, ...lines, ...holdingsOf(map, taxiways, runways, paving), ...standsOf(map, taxiways), ...lightsOf(map), ...windsocksOf(map), ...fencesOf(map)]
+  return [...runways, ...lines, ...holdingsOf(map, taxiways, runways, paving), ...standsOf(map, taxiways), ...lightsOf(map), ...windsocksOf(map), ...fencesOf(map), ...buildingsOf(map), ...gatesOf(map)]
     .filter((o) => rectsOverlap(boundingRect([[o.line.map(([e, n]): [number, number] => [e, n])]]), wide))
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.osm[0]! < b.osm[0]! ? -1 : a.osm[0]! > b.osm[0]! ? 1 : id(a) - id(b)) || a.line[0]![0] - b.line[0]![0] || a.line[0]![1] - b.line[0]![1]);
 }

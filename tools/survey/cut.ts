@@ -226,7 +226,7 @@ function checksums({ features, coverage }: CutTables, widths: CutWidths): Record
   for (const [table, rows] of Object.entries(features)) sums[table] = featuresChecksum(rows);
   const { bits, ...grid } = coverage;
   sums.coverage = createHash('sha256').update(JSON.stringify(grid)).update(bits).digest('hex');
-  sums.road_width = createHash('sha256').update(widths.rows.map((r) => `${r.uuid},${r.width},${r.share},${r.source}\n`).join('')).digest('hex');
+  sums.road_width = createHash('sha256').update(widths.rows.map((r) => `${r.uuid},${r.width},${r.share},${r.source},${r.close ?? ''}\n`).join('')).digest('hex');
   if (widths.paved?.length) sums[PAVED_TABLE] = createHash('sha256').update(widths.paved.map((r) => `${r.uuid},${r.reach.join()}\n`).join('')).digest('hex');
   return sums;
 }
@@ -246,10 +246,10 @@ export function writeCut(file: string, cut: CutTables, widths: CutWidths): void 
       },
       {
         name: 'road_width',
-        create: 'CREATE TABLE road_width (uuid TEXT PRIMARY KEY NOT NULL, width REAL NOT NULL, share REAL NOT NULL, source TEXT NOT NULL)',
+        create: 'CREATE TABLE road_width (uuid TEXT PRIMARY KEY NOT NULL, width REAL NOT NULL, share REAL NOT NULL, source TEXT NOT NULL, close REAL)',
         fill: (db) => {
-          const insert = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?)');
-          for (const r of widths.rows) insert.run(r.uuid, r.width, r.share, r.source);
+          const insert = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?, ?)');
+          for (const r of widths.rows) insert.run(r.uuid, r.width, r.share, r.source, r.close ?? null);
         },
       },
       {

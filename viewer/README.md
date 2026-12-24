@@ -258,6 +258,8 @@ The default look of a world package's ground (see [Ground looks](#ground-looks))
   - *Taxiways:* yellow lines, and the lines where an aircraft holds (full on the side of the taxiway, broken on the side of the runway).
   - *Driving (`src/airport-ground.ts`):* the paved ground counts as a road (`RoadNetwork.paved`), without a step.
   - *Parked aircraft:* three models in `public/models/aircraft.glb`, made by `tools/object/aircraft/aircraft.mjs` from open ones (`CREDITS.md`), instanced and loaded with the first airport. They stop nobody. Without the file the stands are empty.
+  - *Boarding bridges:* from the door of a parked airliner to its gate, up to 900 m away: a cab, two tunnels, legs with wheels and the round room at the terminal. They stop nobody.
+  - *Buildings (`src/facade-airport.ts`):* a part of the facade shader for the walls that the build marked: terminals with rows of glass between bands of metal, hangars of metal with sliding doors, the glass cabin of a control tower, and the fixed parts of the boarding bridges on posts. The storeys count from the roof down. No names or signs.
   - *Lights (`src/airport-lights.ts`):* by night one instanced draw of small glowing points in the colour of each light, up to 600 m (lowest quality) … 1.45 km (high) away, fainter with the distance and dark from behind their beam. They light nothing. By day only the lamps on the ground are drawn, 40 cm high, near the camera.
   - *Windsocks* all show the same light wind.
   - *Fence:* wire mesh in panels of 3 m, drawn up to 250 m from the square it is in. It stops a car and somebody on foot (`src/airport-fences.ts`), also in every race; in a free drive the setting of the guardrails says so.

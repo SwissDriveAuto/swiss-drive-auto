@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { packAirport } from '../../tools/map/airport-style.ts';
 import { FACADE_MATERIALS, FACADE_UNIT, roomForWindows } from '../../tools/map/facade-style.ts';
 import { homeLight, windowSpill } from './town-lights.ts';
 
@@ -34,6 +35,11 @@ test('a wall with lit windows lights the ground before it', () => {
   assert.ok(s[7]! > 0);
   // the terrain is not loaded yet: nobody knows whether the wall stands on a roof
   assert.equal(windowSpill(wall().position, wall().facade, wall().shape, wall().index, () => undefined).length, 0);
+});
+
+test('the walls of airports throw no light on the ground', () => {
+  const w = wall();
+  assert.equal(spillOf({ ...w, shape: w.shape.map((v, i) => (i % 4 === 3 ? packAirport({ look: 'terminal' }, 1) : v)) }).length, 0);
 });
 
 test('no light on the ground from a wall on a roof, a low or short one, a shed or a hidden house', () => {

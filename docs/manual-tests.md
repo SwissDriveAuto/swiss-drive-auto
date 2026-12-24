@@ -257,6 +257,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
 | J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
 | J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
+| J25 | Drive through a town on wide streets with a strip or an island in the middle, in both directions. | Each half of the street is as wide as the asphalt that you see around it. No lane lies on the strip or on the pavement. |
+| J26 | Drive past a short traffic island, slowly and then at 60 km/h. | The two halves go around the island and do not lie on each other. The road has no step, and the way around the island feels soft. |
+| J27 | Look from above at a place where a street splits into two halves, and at one where a half gets one lane more. | The edges run on in smooth curves. You see no sharp corner and no paving stones on the lanes. |
 | J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
 | J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
@@ -272,6 +275,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J63 | Set the night. Fly at about 200 m towards the runway of a large airport, then stand on it. | The runway and the taxiways are lines of small lights: white, green, red and blue. They do not flicker, and none is too bright. |
 | J64 | Look at the same place by day. | The lamps are small and do not disturb. The windsock looks real. |
 | J65 | Drive against the fence of an airport, then along a road that goes through it. | The fence stops the car, and you see it in time. The road is open. |
+| J66 | With a map built with `--osm`: stand on the apron of a large airport, then drive along its terminals. | The terminals and piers have long rows of glass and bands of metal, not the windows of houses. Nothing flickers when you drive. |
+| J67 | Look at the hangars from the apron and from behind. | You see at once that they are hangars: metal walls, and large doors on the side of the apron. |
+| J68 | Look at the control tower from the ground and from the air, then by night. | Its cabin at the top is of glass, on a plain tower. By night only a weak light is in it, and the terminals are lit. |
+| J69 | Look at the aircraft beside a terminal, from the ground and from about 100 m above. | A boarding bridge goes from the front left door of some of them to the building. None goes through an aircraft or ends in the air. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

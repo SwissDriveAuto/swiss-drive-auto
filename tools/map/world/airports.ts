@@ -1,7 +1,7 @@
 /**
  * The mapped airports (tools/osm-additions/airports.ts) on the drawn map: each runway with what its markings need, the
- * yellow lines of the taxiways and the paved ground in squares, the holding lines, parked aircraft on the stands, the
- * lights, the windsocks and the fence.
+ * yellow lines of the taxiways and the paved ground in squares, the holding lines, parked aircraft on the stands with
+ * their boarding bridges, the lights, the windsocks and the fence.
  * See tools/map/README.md, "Airports".
  *
  * Everything lies on the terrain as it is: no height changes. The paved ground only says where a car drives as on a road,
@@ -15,7 +15,7 @@ import { noseOf } from '../../osm-additions/airports.ts';
 import type { HoldingKind, LightKind, MappedAirport } from '../../osm-additions/format.ts';
 import type { NetLine } from '../road-network.ts';
 import { fencePieces } from './airport-fence.ts';
-import { AIRCRAFT, type AircraftSize, type LightColour, type MapObject } from './objects-format.ts';
+import { AIRCRAFT, DOOR, type AircraftSize, type LightColour, type MapObject } from './objects-format.ts';
 
 /** How far around a tile the airports are read, m: a whole airport, as its aircraft make room for each other. */
 export const AIRPORT_REACH = 5000;
@@ -27,6 +27,8 @@ const AIRLINERS = 1800;
 const STAND_LINE = { medium: 45, large: 100 } as const;
 /** Free space around a parked aircraft, m. */
 const CLEAR = 2;
+/** A boarding bridge: from the door of the aircraft to the nearest gate above the ground floor, m. It keeps `clear` from the fuselage and the other aircraft, and is at most `inside` in the building. */
+const BRIDGE = { least: 6, most: 38, clear: 1.5, inside: 8 } as const;
 /** Half the bar across the end of the yellow line of a stand, m. */
 const STOP_BAR = 1.5;
 
@@ -53,6 +55,8 @@ export interface AirportCounts {
   lines: number;
   holdings: number;
   aircraft: number;
+  /** Boarding bridges. */
+  bridges: number;
   lights: number;
   windsocks: number;
   /** m. */
@@ -144,6 +148,8 @@ const parked = (line: readonly P[], size: AircraftSize): Box => {
   return { at: plus(at, dir, -length / 2), dir, half: [length / 2, span / 2] };
 };
 const wider = (b: Box, m: number): Box => ({ ...b, half: [b.half[0] + m, b.half[1] + m] });
+/** The body and the wings of an aircraft in its box: a boarding bridge of the data stands beside the nose, before the wings. */
+const shapeOf = (b: Box): Box[] => [{ ...b, half: [b.half[0], b.half[1] * 0.12] }, { ...b, at: plus(b.at, b.dir, -b.half[0] * 0.2), half: [b.half[0] * 0.55, b.half[1]] }];
 
 /** Aircraft on three of four stands: the largest that has room between those before it, the buildings and the taxiways. */
 function aircraftOn(src: AirportSources): { stand: MappedAirport; size: AircraftSize; box: Box }[] {
@@ -164,12 +170,39 @@ function aircraftOn(src: AirportSources): { stand: MappedAirport; size: Aircraft
       if (out.some((o) => overlap(room, o.box))) continue;
       if (taxiways.some((t) => t.line.some((p, i) => i > 0 && crosses(room, t.line[i - 1]!, p)))) continue;
       const around = boundingRect([[ringOf(room)]]);
-      if (src.buildings(around).some(([outer]) => pointInPolygon([...box.at], outer!) || outer!.some((p, i) => i > 0 && crosses(room, outer![i - 1]!, p)))) continue;
+      const solid = shapeOf(box).map((b) => wider(b, CLEAR));
+      if (src.buildings(around).some(([outer]) => pointInPolygon([...box.at], outer!) || outer!.some((p, i) => i > 0 && solid.some((b) => crosses(b, outer![i - 1]!, p))))) continue;
       out.push({ stand, size, box });
       break;
     }
   }
   return out;
+}
+
+interface Bridge {
+  door: V;
+  /** To the gate. */
+  dir: V;
+  length: number;
+}
+
+/** The bridge from the front left door of an aircraft to a free gate; the gate is not free any more. */
+function bridgeOf({ size, box }: { size: AircraftSize; box: Box }, gates: Set<P>, others: readonly Box[], src: AirportSources): Bridge | undefined {
+  if (size === 'small') return undefined;
+  const { behind, beside } = DOOR[size];
+  const door = plus(box.at, box.dir, box.half[0] - behind, left(box.dir), beside);
+  const fuselage: Box = { ...box, half: [box.half[0], beside + 0.1] };
+  // (a gate on the other side of a pier is not the one)
+  const through = (at: P, d: number): boolean => {
+    const [e, n] = plus(at, [(door[0] - at[0]) / d, (door[1] - at[1]) / d], Math.min(BRIDGE.inside, d));
+    return src.buildings(pad({ minE: e, minN: n, maxE: e, maxN: n }, 1)).some(([outer]) => pointInPolygon([e, n], outer!));
+  };
+  const found = [...gates].map((at) => ({ at, d: distance(at, door) })).filter(({ d }) => d >= BRIDGE.least && d <= BRIDGE.most).sort((a, b) => a.d - b.d)
+    // (it comes from the left or from ahead, and not over the nose)
+    .find(({ at, d }) => !crosses(fuselage, plus(door, [(at[0] - door[0]) / d, (at[1] - door[1]) / d], BRIDGE.clear), at) && !others.some((o) => crosses(o, door, at, BRIDGE.clear)) && !through(at, d));
+  if (!found) return undefined;
+  gates.delete(found.at);
+  return { door, dir: [(found.at[0] - door[0]) / found.d, (found.at[1] - door[1]) / found.d], length: found.d };
 }
 
 interface Light {
@@ -247,7 +280,7 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
   const { rect, origin, parts } = src;
   const inside = ([e, n]: P): boolean => e >= rect.minE && e < rect.maxE && n >= rect.minN && n < rect.maxN;
   const place = ([e, n]: P): { x: number; z: number } => ({ x: cm(e - origin.e0), z: cm(origin.n0 - n) });
-  const counts: AirportCounts = { runways: 0, lines: 0, holdings: 0, aircraft: 0, lights: 0, windsocks: 0, fence: 0 };
+  const counts: AirportCounts = { runways: 0, lines: 0, holdings: 0, aircraft: 0, bridges: 0, lights: 0, windsocks: 0, fence: 0 };
   const objects: MapObject[] = [];
   const runways = parts.filter((p) => p.kind === 'runway');
   const hard = runways.filter((r) => r.detail !== 'grass').map((r) => ({ r, box: runwayBox(r) }));
@@ -296,13 +329,20 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
     const width = distance(a, b);
     objects.push({ kind: 'holding-line', osm, ...place(at), heading: turn(left([(b[0] - a[0]) / width, (b[1] - a[1]) / width])), width: cm(width), holding: detail as HoldingKind });
   }
-  if (parts.some((p) => p.kind === 'stand' && inside(p.line.at(-1)!)))
-    for (const { stand, size, box } of aircraftOn(src)) {
+  if (parts.some((p) => p.kind === 'stand' && inside(p.line.at(-1)!))) {
+    const all = aircraftOn(src);
+    const gates = new Set(parts.filter((p) => p.kind === 'gate' && p.detail === 'upper').map((p) => p.line[0]!));
+    for (const { stand, size, box } of all) {
+      const bridge = bridgeOf({ size, box }, gates, all.flatMap((o) => (o.box === box ? [] : shapeOf(o.box))), src);
       // (in the tile of its nose, as the stand)
       if (!inside(stand.line.at(-1)!)) continue;
       counts.aircraft++;
       objects.push({ kind: 'aircraft', osm: stand.osm, ...place(box.at), heading: turn(box.dir), size });
+      if (!bridge) continue;
+      counts.bridges++;
+      objects.push({ kind: 'boarding-bridge', osm: stand.osm, ...place(bridge.door), heading: turn(bridge.dir), length: cm(bridge.length), size });
     }
+  }
   // ---- the lights: mapped ones, else at the usual places beside a long paved runway and the taxiways around it
   const mapped = parts.filter((p) => p.kind === 'light');
   const [edges, taxi] = ['edge ', 'taxiway-'].map((k) => mapped.filter((p) => p.detail!.startsWith(k)));
@@ -351,5 +391,5 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
 /** The counts of several tiles in words, for the build log. */
 export function airportsLine(list: readonly AirportCounts[]): string | undefined {
   const sum = (k: keyof AirportCounts): number => list.reduce((s, c) => s + c[k], 0);
-  return list.length ? `objects: ${sum('runways')} runways, ${(sum('lines') / 1000).toFixed(1)} km of yellow lines, ${sum('holdings')} holding lines, ${sum('aircraft')} parked aircraft, ${sum('lights')} lights, ${sum('windsocks')} windsocks, ${(sum('fence') / 1000).toFixed(1)} km of fence` : undefined;
+  return list.length ? `objects: ${sum('runways')} runways, ${(sum('lines') / 1000).toFixed(1)} km of yellow lines, ${sum('holdings')} holding lines, ${sum('aircraft')} parked aircraft, ${sum('bridges')} boarding bridges, ${sum('lights')} lights, ${sum('windsocks')} windsocks, ${(sum('fence') / 1000).toFixed(1)} km of fence` : undefined;
 }

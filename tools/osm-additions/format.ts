@@ -256,12 +256,13 @@ export interface MappedAirport {
   /**
    * A `runway` from one end of its paving to the other, the middle line of a `taxiway`, a `holding` line across one (its
    * runway is on the left), a `stand`, whose line ends at the nose of the aircraft, a `light`, whose line goes from it 1 m
-   * along its beam (both points are the same when it shines all round), a `windsock` (both points the same), or a `fence`.
+   * along its beam (both points are the same when it shines all round), a `windsock` (both points the same), a `fence`, the
+   * closed outline of a `terminal`, a `hangar` or a control `tower`, or a `gate` (both points the same).
    */
-  kind: 'runway' | 'taxiway' | 'holding' | 'stand' | 'light' | 'windsock' | 'fence';
+  kind: 'runway' | 'taxiway' | 'holding' | 'stand' | 'light' | 'windsock' | 'fence' | 'terminal' | 'hangar' | 'tower' | 'gate';
   osm: string;
   line: P[];
-  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. A light: its `LightKind` and its colour (`edge white`). */
+  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. A light: its `LightKind` and its colour (`edge white`). A gate: `upper` when it is above the ground floor. */
   detail?: string;
   /** The rest only for a runway. Its names, first the one at the first point (`14/32`). */
   names?: string;
