@@ -171,7 +171,7 @@ m.opening(m.wall(WALLS, 184, [57.3, 18.7]), 2.9, 317.6, 0.9, 1.8, { colour: DARK
 
 // the square tower between the ring wall and the outer gate, open under its roof
 m.overhang([[30.9, 16.4], [30.2, 22.2], [23.7, 21.3]].map(([e, n]) => [e, n, 320]), { out: 0.35, under: 2.6, colour: WALL });
-openings(m.wall(WALLS, 82, [30.5, 19.3]), 3, 318.8, { out: 0.4, width: 1, height: 1 });
+openings(m.wall(WALLS, 82, [30.5, 19.3]), 2, 318.8, { out: 0.4, width: 1, height: 1, from: 1.9 });
 openings(m.wall(WALLS, 352, [27, 21.8]), 3, 318.8, { out: 0.4, width: 1, height: 1 });
 
 // ---------------------------------------------------------------- the pointed tower, the small towers of the walls
