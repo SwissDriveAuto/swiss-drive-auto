@@ -283,6 +283,7 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 | `road_unmatched` | For the report only: the roads without a match, by `uuid` or way number |
 | `area` | One multipolygon per area. `kind` (`parking` beside a street, `square`, `pedestrian`, or `green`: a lawn, a bed or water in one of the last two), `osm`, `gravel` (1 when the surface is mapped as gravel or the like), `orientation` (`parallel`, `diagonal` or `perpendicular`) and `capacity` of a parking, only when mapped |
 | `parking_street` | One line per OpenStreetMap road of a street whose parking is mapped: `osm` |
+| `pitch` | One multipolygon per sports pitch, of any sport: `osm` (the lowest number when several are one place), `sports` (separated with `;`, null when none is mapped), `surface` as tagged and `shape` (`lines`: the outline is the one of swissTLM3D, which follows the painted lines; `area`: the one of OpenStreetMap, which has the free edge around them too) |
 | `road_new` | One line per road that the build takes from OpenStreetMap instead of swissTLM3D ("Newer roads" below), with the columns of the road table: new roads (`uuid` is `osm`, the way and where on it the piece begins), connectors of new ramps, and the rests of old lines, which keep their `uuid` |
 | `road_old` | The lines of swissTLM3D that are not built: `uuid` and both ends |
 | `road_group` | For the report only: the places where the two sources have other roads (`e`, `n` the middle, `size`, `added` and `gone` in m, `tlm` and `osm` the month each source saw it last), and in `kept` why swissTLM3D stays; empty where OpenStreetMap is taken |
@@ -298,8 +299,9 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 - **Benches and fountains** come from `amenity=bench`, `fountain` and `drinking_water`, points and ways (the middle of it). A drinking water point in a basin, or within 1 m of it, belongs to the basin.
 - **Parking** (`areas.ts`) comes from `amenity=parking` with `parking=street_side`, `lane`, `on_kerb` or `half_on_kerb`, not from car parks, which swissTLM3D has. The tags `parking:left`, `right` and `both` of the roads are not read: in the town of the test block only 2% of the length of the streets has one, and most of these say "no".
 - **Streets with mapped parking:** the road beside a parking area, and all roads of the same name that it joins. Who maps the parking of a street maps all of it, so the rest of the street has none. A road without a name counts alone. **Limit:** a cut sees 300 m beyond its block. A street whose only mapped parking is farther beyond the edge counts as mapped in the other block and not in this one, where cars are guessed beside it.
+- **Sports pitches** (`pitches.ts`) come from `leisure=pitch`, not indoors, on a building, on another floor or in a tunnel. Where swissTLM3D has the same place (`tlm_bauten_sportbaute_ply`: at least 60% of it and 40% of the OpenStreetMap area are shared), its outline is used. Several OpenStreetMap pitches in one outline are one place with all their sports. A sports ground that only swissTLM3D has is not in the file: it does not say which sport it is for.
 - **Squares and pedestrian areas** come from `place=square` and `highway=pedestrian` with `area=yes`, not from parks, and not on another floor, a bridge or in a tunnel.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area` and `parking_street`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area`, `parking_street` and `pitch`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
@@ -395,7 +397,8 @@ One file per road tile, only for tiles that have an object:
   { "kind": "traffic-light", "osm": "n126", "x": 31.5, "z": -76, "heading": 4.71 },
   { "kind": "bus-stop", "osm": "n127", "x": 60, "z": -84.6, "heading": 3.14, "shelter": true },
   { "kind": "parking-space", "osm": "w128", "x": 71.2, "z": -84.1, "heading": 0 },
-  { "kind": "parking-street", "osm": "w129", "x": 80, "z": -80.1, "heading": 1.57, "length": 38.5 }
+  { "kind": "parking-street", "osm": "w129", "x": 80, "z": -80.1, "heading": 1.57, "length": 38.5 },
+  { "kind": "pitch", "osm": "w130", "x": 150, "z": -160.2, "heading": 0.31, "length": 100, "width": 64, "sports": ["soccer"], "surface": "grass" }
 ] }
 ```
 
@@ -404,10 +407,11 @@ One file per road tile, only for tiles that have an object:
 | `kind` | A reader skips a kind that it does not know |
 | `osm` | The mapped object. An object without it is guessed (none today). Not unique: a traffic light can give one object at each arm of its junction, a bus stop one on each side of the road |
 | `x`, `z` | World frame, m, rounded to centimetres. No height: take it from the road or the ground |
-| `length` | A `parking-street`: how long the piece is, m. A table, hump, bump or cushion: its size along the road with the ramps, m |
-| `width`, `height` | A table, hump, bump or cushion: its size across the road and how high it stands over the road, m |
-| `guessed` | Which of `length`, `width` and `height` OpenStreetMap does not say ("Speed tables and humps" below). Absent when it says all |
-| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing, a table, a hump, a bump or a cushion: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. A `parking-space`: where the nose of its car points. A `parking-street`: along the street, 0 to π. Absent when none is within 20 m, and for a fountain |
+| `length` | A `parking-street`: how long the piece is, m. A table, hump, bump or cushion: its size along the road with the ramps, m. A `pitch`: its longer side, between the lines, m |
+| `width`, `height` | A table, hump, bump or cushion: its size across the road and how high it stands over the road, m. A `pitch` has only the `width`, its shorter side |
+| `sports`, `surface`, `outline` | Only a `pitch` ("Sports pitches" below) |
+| `guessed` | Which of `length`, `width`, `height` and `surface` are not from the data ("Speed tables and humps" and "Sports pitches" below). Absent when all are |
+| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing, a table, a hump, a bump or a cushion: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. A `parking-space`: where the nose of its car points. A `parking-street`: along the street, 0 to π. A `pitch`: along its longer side, 0 to π. Absent when none is within 20 m, and for a fountain |
 | `marked` | `false` for a crossing without paint |
 | `shelter`, `bench` | `true` for a bus stop that has one |
 
@@ -453,6 +457,24 @@ The `objects` job (`world/objects.ts`) puts each object in its place on the draw
 - **Edges of tiles and blocks:** an area belongs to the street at the middle of each of its pieces, so the job reads the roads of the tiles around its own for an area that goes over the edge. Within a block nothing is lost. At the edge of a block the roads are known for 40 m beyond it: an area is complete in both blocks when the middle of its piece lies at most 20 m beyond the edge. Of a longer one (more than about 40 m beyond) the places in this block can be missing.
 - A `parking-street` is a piece of at most 40 m of a street whose parking is mapped: the viewer guesses no car there.
 - The log of the build has a line with the counts.
+
+#### Sports pitches
+
+A `pitch` (`world/pitches.ts`) is a place for one or more sports. All sports are in the file; the viewer draws football so far.
+
+| Field | Meaning |
+|---|---|
+| `sports` | The values of the OpenStreetMap tag `sport`, for example `["soccer", "basketball"]`. Absent when none is mapped: draw only the surface |
+| `surface` | `grass`, `artificial`, `asphalt`, `tartan`, `clay`, `sand` or `gravel`. Absent when it is not known: draw nothing under the lines |
+| `outline` | Instead of `length`, `width` and `heading`: the corners `[x, z]` in metres from `x`, `z` along the axes of the world, not closed. For a place that is no rectangle (its area is less than 90% of its box), or that is no size for a football pitch (12 to 90 × 18 to 120 m). It gets a surface, never lines |
+
+- **Size:** an outline of swissTLM3D is that of the lines. An outline of OpenStreetMap has the free edge too, so each side comes in by 5% of the width, at most 2.5 m (measured where both sources have the pitch). `length` and `width` are then in `guessed`.
+- **Surface:** as tagged. A football pitch without the tag that is at least 30 m wide gets grass, with `surface` in `guessed`: in the test towns 19 of 20 tagged pitches of this size are green. A smaller one is as often hard, so it stays without.
+- **Never on a road or in a building:** a side that comes nearer than 0.4 m to a drawn road, or into a building of swissTLM3D, comes in by at most 15% of the width and at most 5 m. When that is not enough, the pitch is left out. Tunnels under it and bridges over it do not count.
+- **Never twice:** of two football pitches on the same ground the one with the lines of swissTLM3D stays, else the larger one, and an area without a sport goes when a pitch lies on it.
+- **Tiles:** a pitch is in the tile of its middle, as mapped. The job reads 150 m around the tile.
+- **Races:** a pitch changes no road, ground or height, and no build id of a race.
+- The log has one line: how many football pitches, other pitches and areas are placed, and why others are left out.
 
 #### Squares and parking on the ground
 

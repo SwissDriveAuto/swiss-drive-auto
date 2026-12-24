@@ -7,15 +7,25 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Foot, GroundArea, ObjectCategory, ObjectParts, PlotType, Rgb, StandingPart } from './object-catalog.ts';
 import type { Size } from './object-doc.ts';
 import { coloured } from './street-furniture.ts';
+import { FOOTBALL_FIELD, type PitchSurface } from '../../tools/map/world/objects-format.ts';
 import { lineDrawing } from './ui-buttons.ts';
 
 /** How wide a painted line is, m. */
 const LINE = 0.12;
 /** The turf goes on this far beyond the lines, m. */
-const BORDER = 1.5;
+const BORDER = FOOTBALL_FIELD.border;
 /** How long a stripe of the mower is, m, about. */
 const STRIPE = 5.5;
-const TURF: readonly [Rgb, Rgb] = [[0.057, 0.106, 0.03], [0.071, 0.128, 0.037]];
+/** What a pitch is made of. Artificial turf is darker, a little blue and has no stripes. */
+const GROUND: Readonly<Record<PitchSurface, Rgb>> = {
+  grass: [0.057, 0.106, 0.03],
+  artificial: [0.024, 0.098, 0.036],
+  asphalt: [0.115, 0.115, 0.12],
+  tartan: [0.23, 0.062, 0.04],
+  clay: [0.31, 0.115, 0.05],
+  sand: [0.46, 0.37, 0.23],
+  gravel: [0.25, 0.215, 0.165],
+};
 const PAINT: Rgb = [0.62, 0.64, 0.6];
 
 /** An upright rectangle between two corners. */
@@ -38,13 +48,18 @@ function arc(cx: number, cz: number, r: number, a: number, b: number): GroundAre
 /** A painted spot. */
 const spot = (cx: number, cz: number): GroundArea => ({ ring: Array.from({ length: 8 }, (_, i) => [cx + LINE * Math.cos((i * Math.PI) / 4), cz + LINE * Math.sin((i * Math.PI) / 4)] as const), colour: PAINT, line: true });
 
-/** The turf of a pitch in the stripes of the mower, across its length. */
-function turf([w, l]: Size): GroundArea[] {
-  const [x, z] = [w / 2 + BORDER, l / 2 + BORDER];
+/** The ground of a sports place in one piece; grass that is cut `along` a length has the stripes of the mower across it. */
+export const sportsGround = (ring: GroundArea['ring'], surface: PitchSurface, along?: number): GroundArea => {
   // an even number, so both halves look the same
-  const n = 2 * Math.max(1, Math.round(l / STRIPE / 2));
-  return Array.from({ length: n }, (_, i) => rect(-x, i ? -l / 2 + (l * i) / n : -z, x, i === n - 1 ? z : -l / 2 + (l * (i + 1)) / n, TURF[i % 2]!));
-}
+  const n = along === undefined ? 0 : 2 * Math.max(1, Math.round(along / STRIPE / 2));
+  return { ring, colour: GROUND[surface], ...(surface === 'grass' && along !== undefined ? { stripes: { from: -along / 2, wide: along / n } } : {}) };
+};
+
+/** The turf of a pitch, a little larger than its lines. */
+const turf = ([w, l]: Size, surface: PitchSurface): GroundArea => {
+  const [x, z] = [w / 2 + BORDER, l / 2 + BORDER];
+  return sportsGround([[-x, -z], [x, -z], [x, z], [-x, z]], surface, 2 * z);
+};
 
 /** The lines of a football pitch: as on one of 100 × 64 m, and all of them smaller together on a smaller one. */
 function footballLines([w, l]: Size): GroundArea[] {
@@ -132,15 +147,18 @@ function goalsFor([w, l]: Size): StandingPart[] {
   ];
 }
 
+/** A football pitch, `size` between its lines; without a surface its lines lie on the ground as it is. */
+export const footballPitch = (size: Size, goals: boolean, surface?: PitchSurface): ObjectParts => ({ ground: [...(surface ? [turf(size, surface)] : []), ...footballLines(size)], ...(goals ? { standing: goalsFor(size) } : {}) });
+
 export const FOOTBALL_PITCH: PlotType = {
   id: 'football-pitch',
   name: 'edit.object.type.footballPitch',
   icon: lineDrawing('<rect x="5.5" y="2.5" width="13" height="19" rx="1"/><path d="M5.5 12h13M9 2.5V6h6V2.5M9 21.5V18h6v3.5"/><circle cx="12" cy="12" r="2.4"/>'),
   presets: [[64, 100], [37, 55], [27, 37]],
-  limits: { width: [12, 90], length: [18, 120] },
+  limits: FOOTBALL_FIELD,
   options: [{ sort: 'switch', id: 'goals', name: 'edit.object.option.goals', standard: true }],
   bare: BORDER,
-  builder: { sort: 'code', build: (size, options): ObjectParts => ({ ground: [...turf(size), ...footballLines(size)], ...(options.goals ? { standing: goalsFor(size) } : {}) }) },
+  builder: { sort: 'code', build: (size, options): ObjectParts => footballPitch(size, !!options.goals, 'grass') },
 };
 
 export const SPORTS: ObjectCategory = { id: 'sports', name: 'edit.object.group.sports', types: [FOOTBALL_PITCH] };

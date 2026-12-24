@@ -217,7 +217,7 @@ describe('laying areas on the ground', () => {
     const other = drape([{ ring: [...ring].reverse(), colour: [1, 0, 0], line: true }], [t], 0, 0, lift);
     assert.equal(one.position.length, other.position.length);
     assert.ok(one.position.every((v, i) => i % 3 !== 0 || v <= 32));
-    assert.ok(one.lines.every((v) => v === 1));
+    assert.ok(one.paint.every((v, i) => v === (i % 2 ? 0.5 : 1)));
     for (const tiles of [[], [tile(-64, 0, 2)], [tile(64, 64, 2)]]) assert.equal(drape([{ ring, colour: [1, 0, 0] }], tiles, 0, 0, lift).position.length, 0);
   });
 });

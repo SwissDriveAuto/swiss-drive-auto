@@ -72,7 +72,7 @@ import {
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
-import type { MapObject } from '../../tools/map/world/objects-format.ts';
+import { PITCH_KIND, type MapObject } from '../../tools/map/world/objects-format.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../tools/map/world/ground-format.ts';
@@ -723,6 +723,9 @@ export class WorldStreamer implements Scenery {
   private crossingsVersion = 0;
   /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
   private obstaclesAwaited = false;
+  /** The mapped sports pitches of the tiles that are loaded, and the count of their changes. */
+  pitches: readonly MapObject[] = [];
+  pitchesVersion = 0;
   /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
   drawnVersion = 0;
   /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
@@ -2275,6 +2278,11 @@ export class WorldStreamer implements Scenery {
       if (it.objects) {
         this.streetObjects.addTile(it.id, it.box, it.objects);
         this.speedTables.addTile(it.id, it.objects);
+        const pitches = it.objects.filter((o) => o.kind === PITCH_KIND);
+        if (pitches.length) {
+          this.pitches = [...this.pitches, ...pitches];
+          this.pitchesVersion++;
+        }
       }
       this.linesVersion++;
       it.state = 'ready';
@@ -2538,6 +2546,11 @@ export class WorldStreamer implements Scenery {
     } else if (it.kind === 'objects') {
       this.streetObjects.removeTile(it.id);
       this.speedTables.removeTile(it.id);
+      const gone = new Set(it.objects?.filter((o) => o.kind === PITCH_KIND));
+      if (gone.size) {
+        this.pitches = this.pitches.filter((o) => !gone.has(o));
+        this.pitchesVersion++;
+      }
       this.linesVersion++;
     } else if (it.kind === 'ground') {
       const t = this.items.get(`terrain:${it.id}`);

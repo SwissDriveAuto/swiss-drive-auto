@@ -261,7 +261,7 @@ export async function filledHeights(tile: Pick<RasterTile, 'file' | 'rect'>, gro
 /** The swissTLM3D tables the map build reads: those with a geometry, then the lists they point to. */
 const SPATIAL = [
   'tlm_strassen_strasse', 'tlm_strassen_aus_einfahrt', 'tlm_namen_siedlungsname', 'tlm_namen_siedlungsname_zentrum', 'tlm_bb_bodenbedeckung', 'tlm_bb_einzelbaum',
-  'tlm_areale_verkehrsareal', 'tlm_areale_nutzungsareal', 'tlm_bauten_verkehrsbaute_ply', 'tlm_bauten_gebaeude_footprint', 'tlm_gewaesser_fliessgewaesser',
+  'tlm_areale_verkehrsareal', 'tlm_areale_nutzungsareal', 'tlm_bauten_verkehrsbaute_ply', 'tlm_bauten_gebaeude_footprint', 'tlm_bauten_sportbaute_ply', 'tlm_gewaesser_fliessgewaesser',
   'tlm_oev_eisenbahn', 'tlm_oev_uebrige_bahn', 'tlm_oev_haltestelle',
 ];
 const LISTS = ['tlm_strassen_strassenname', 'tlm_strassen_strassenroute'];

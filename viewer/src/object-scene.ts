@@ -1,6 +1,7 @@
 /**
- * Draws the placed objects (object-doc.ts) that the catalogue knows, near the camera. Only a picture: nothing here
- * collides, and neither the terrain nor its heights change.
+ * Draws the placed objects (object-doc.ts) that the catalogue knows, or the sports pitches that the map has
+ * (mapped-pitches.ts, a scene of its own), near the camera. Only a picture: nothing here collides, and neither the
+ * terrain nor its heights change.
  *
  * - **On the ground:** the flat areas of an object (a pitch and its lines) are cut along the triangles of the terrain
  *   that is drawn there (object-drape.ts), so they follow every slope. When other terrain tiles are drawn, they are laid
@@ -15,7 +16,7 @@
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
-import { isStrip, lineType, optionsOf, partsOf, plotType, rowOf, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
+import { isStrip, lineType, optionsOf, partsOf, plotType, rowOf, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
 import { asLine, asPlaced, LINE_LIMITS, pathOf, type ObjectItem, type PlacedLine } from './object-doc.ts';
 import { drapeSteps, type Draped, type GroundTile } from './object-drape.ts';
 import { rowPlots, stretchesOf, type Stretch } from './object-line.ts';
@@ -47,6 +48,16 @@ export interface ObjectGround {
   terrainHeightAt(x: number, z: number): number | undefined;
 }
 
+/** Something on a plot that is not in the document. */
+export interface Place {
+  /** For the names of the meshes. */
+  name: string;
+  plot: Plot;
+  /** No grass grows on it, nor this far beside it, m; undefined: the grass stays. */
+  bare?: number;
+  parts(): ObjectParts;
+}
+
 /** What is laid on the ground, each on its own: the painted lines and the stretches come and go with the distance. */
 type Layer = 'areas' | 'lines' | 'strip';
 const LAYER_REACH: Readonly<Record<Layer, number>> = { areas: Infinity, lines: REACH.lines, strip: REACH.standing };
@@ -60,7 +71,8 @@ interface Entry {
   z: number;
   radius: number;
   box: { minX: number; maxX: number; minZ: number; maxZ: number };
-  what: { plot: Plot; type: PlotType; options: ObjectOptions } | { stretch: Stretch; parts: StripParts };
+  /** `bare`: no grass grows on the plot, nor this far beside it, m; undefined: the grass stays. */
+  what: { plot: Plot; bare?: number | undefined; build(): ObjectParts } | { stretch: Stretch; parts: StripParts };
   /** Made when the object comes near. */
   parts?: ObjectParts;
   /** Where its standing parts are, on the terrain with this `drawnVersion`. */
@@ -91,6 +103,13 @@ interface Job {
   steps?: Generator<undefined, Draped | Solid>;
 }
 
+/** The stripes across the length of a plot, in the world (object-plot.ts `toLocal`). */
+function stripesOf(p: Plot, { from, wide }: NonNullable<GroundArea['stripes']>): readonly [number, number, number] {
+  const a = (p.heading * Math.PI) / 180;
+  const [x, z] = [-Math.sin(a) / wide, Math.cos(a) / wide];
+  return [x, z, -p.x * x - p.z * z - from / wide];
+}
+
 const cellOf = (v: number): number => Math.floor(v / CELL);
 const cellKey = (i: number, j: number): string => `${i} ${j}`;
 
@@ -107,25 +126,31 @@ function groundMaterial(): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ vertexColors: true, name: 'object-ground' });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float vtLine;\nvarying vec3 vtOnGround;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 vtPaint;\nvarying vec3 vtOnGround;\nvarying float vtStripe;')
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
   // the same place on the screen, nearer in depth
-  gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - mix(${NEARER.area}, ${NEARER.line}, vtLine)), 1.0);
-  vtOnGround = vec3(mod((modelMatrix * vec4(transformed, 1.0)).xz, 4096.0), vtLine);`,
+  gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - mix(${NEARER.area}, ${NEARER.line}, vtPaint.x)), 1.0);
+  vtOnGround = vec3(mod((modelMatrix * vec4(transformed, 1.0)).xz, 4096.0), vtPaint.x);
+  vtStripe = vtPaint.y;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vtOnGround;
+varying float vtStripe;
 ${SPECK}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
   {
+    // the stripes of a mower: every second one is lighter, and far away all are one colour
+    float vtSoft = max(fwidth(vtStripe), 1e-4);
+    float vtLight = clamp((0.25 - abs(fract(vtStripe * 0.5) - 0.75)) * 2.0 / vtSoft + 0.5, 0.0, 1.0);
+    diffuseColor.rgb *= 1.0 + 0.22 * mix(vtLight, 0.5, smoothstep(0.5, 1.5, vtSoft));
     // blades near the camera, patches farther away
     float vtFar = length(vViewPosition);
     float fine = mix(vtSpeck(vtOnGround.xy * vec2(31.0, 23.0)) * 0.6 + vtSpeck(vtOnGround.xy * 9.0) * 0.4, 0.5, smoothstep(8.0, 45.0, vtFar));
@@ -192,8 +217,8 @@ export class ObjectScene {
   private readonly materials: Readonly<Record<SharedMaterial | 'ground', Material>>;
   /** Materials that came with a file and are patched. */
   private readonly adopted = new WeakSet<Material>();
-  /** What each item of the document is drawn as. */
-  private items = new Map<ObjectItem, Entry[]>();
+  /** What each item of the document, or each place, is drawn as. */
+  private items = new Map<object, Entry[]>();
   private entries: Entry[] = [];
   private near: Entry[] = [];
   /** By shape and square of the map. */
@@ -219,21 +244,31 @@ export class ObjectScene {
 
   /** The items to draw, on the map with this origin. Those that did not change keep their meshes. */
   set(items: readonly ObjectItem[], origin: Origin): void {
+    const unknown = this.renew(items, (item) => this.entriesOf(item, origin)).map((item) => `${item.kind} ${(item as { type?: unknown }).type}`);
+    if (unknown.length) console.info(`[placed objects] this viewer does not know or cannot draw these, they are kept: ${[...new Set(unknown)].join(', ')}`);
+  }
+
+  /** The places to draw, instead of a document. The same ones keep their meshes. */
+  setPlaces(places: readonly Place[]): void {
+    this.renew(places, ({ name, plot, bare, parts }) => [this.plotEntry(name, plot, bare, parts)]);
+  }
+
+  /** Takes these things in the place of those of before; the answer: what cannot be drawn. */
+  private renew<T extends object>(items: readonly T[], entriesOf: (item: T) => Entry[] | undefined): T[] {
     const before = this.items;
-    const unknown = new Set<string>();
+    const unknown: T[] = [];
     this.items = new Map();
     for (const item of items) {
-      const entries = before.get(item) ?? this.entriesOf(item, origin);
+      const entries = before.get(item) ?? entriesOf(item);
       before.delete(item);
       if (entries) this.items.set(item, entries);
-      else unknown.add(`${item.kind} ${(item as { type?: unknown }).type}`);
+      else unknown.push(item);
     }
-    if (unknown.size) console.info(`[placed objects] this viewer does not know or cannot draw these, they are kept: ${[...unknown].join(', ')}`);
     for (const gone of before.values()) gone.forEach((e) => this.drop(e));
     this.entries = [...this.items.values()].flat();
     this.cells.clear();
     for (const e of this.entries) {
-      if (!('plot' in e.what) || e.what.type.bare === undefined) continue;
+      if (!('plot' in e.what) || e.what.bare === undefined) continue;
       for (let i = cellOf(e.box.minX); i <= cellOf(e.box.maxX); i++)
         for (let j = cellOf(e.box.minZ); j <= cellOf(e.box.maxZ); j++) {
           const key = cellKey(i, j);
@@ -244,25 +279,30 @@ export class ObjectScene {
     }
     this.stale = true;
     this.version++;
+    return unknown;
   }
 
   private entriesOf(item: ObjectItem, origin: Origin): Entry[] | undefined {
     const object = asPlaced(item);
     if (object) {
       const type = plotType(object.type);
-      return type && [this.plotEntry(type, plotOf(object, origin), optionsOf(type, object.options))];
+      return type && [this.typeEntry(type, plotOf(object, origin), optionsOf(type, object.options))];
     }
     const line = asLine(item);
     return line && this.lineEntries(line, origin);
   }
 
-  private plotEntry(type: PlotType, plot: Plot, options: ObjectOptions): Entry {
+  private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions): Entry {
+    return this.plotEntry(type.id, plot, type.bare, () => partsOf(type, plot.size, options));
+  }
+
+  private plotEntry(type: string, plot: Plot, bare: number | undefined, build: () => ObjectParts): Entry {
     // (what lies on the ground can be wider than the object's size: the turf around a pitch)
-    const beside = Math.max(0, type.bare ?? 0);
+    const beside = Math.max(0, bare ?? 0);
     const corners = cornersOf(plot, beside);
     const [xs, zs] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
     const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-    return { type: type.id, x: plot.x, z: plot.z, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, what: { plot, type, options }, laid: {} };
+    return { type, x: plot.x, z: plot.z, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, what: { plot, bare, build }, laid: {} };
   }
 
   private lineEntries(line: PlacedLine, origin: Origin): Entry[] | undefined {
@@ -270,7 +310,7 @@ export class ObjectScene {
     if (!type) return undefined;
     const path = pathOf(worldPoints(line.points, origin), line.closed);
     const options = optionsOf(type, line.options);
-    if (!isStrip(type)) return rowPlots(path, rowOf(type, line), LINE_LIMITS.objects).map((plot) => this.plotEntry(type, plot, options));
+    if (!isStrip(type)) return rowPlots(path, rowOf(type, line), LINE_LIMITS.objects).map((plot) => this.typeEntry(type, plot, options));
     const parts = type.strip(line.height ?? type.height.standard, options);
     return stretchesOf(path, type.width, parts.posts?.every).map((stretch) => ({ type: type.id, x: stretch.x, z: stretch.z, radius: stretch.radius, box: stretch.box, what: { stretch, parts }, laid: {} }));
   }
@@ -289,7 +329,12 @@ export class ObjectScene {
   /** Whether a placed object keeps the grass off (x, z). */
   bare(x: number, z: number): boolean {
     if (!this.visible) return false;
-    return this.cells.get(cellKey(cellOf(x), cellOf(z)))?.some(({ what }) => 'plot' in what && onPlot(what.plot, x, z, what.type.bare)) ?? false;
+    return this.cells.get(cellKey(cellOf(x), cellOf(z)))?.some(({ what }) => 'plot' in what && onPlot(what.plot, x, z, what.bare)) ?? false;
+  }
+
+  /** Whether something flat that is shown lies in the place of this plot: the middle of each is on the other. (A bench on it does not cover it.) */
+  covers(plot: Plot): boolean {
+    return this.visible && (this.cells.get(cellKey(cellOf(plot.x), cellOf(plot.z)))?.some(({ what }) => 'plot' in what && onPlot(what.plot, plot.x, plot.z) && onPlot(plot, what.plot.x, what.plot.z)) ?? false);
   }
 
   /** How many items of the document are drawn, how many of their parts are near, what is drawn of them, and what is still to be laid (tests). */
@@ -321,7 +366,7 @@ export class ObjectScene {
 
   /** What the entry stands or lies there with; a stretch has no such parts. */
   private partsOf(e: Entry): ObjectParts {
-    return (e.parts ??= 'plot' in e.what ? partsOf(e.what.type, e.what.plot.size, e.what.options) : {});
+    return (e.parts ??= 'plot' in e.what ? e.what.build() : {});
   }
 
   private layersOf(e: Entry): readonly Layer[] {
@@ -366,7 +411,7 @@ export class ObjectScene {
     const { what, x, z } = entry;
     if ('stretch' in what) return stripSteps(what.stretch, what.parts, tiles);
     const areas = (this.partsOf(entry).ground ?? []).filter((a) => !!a.line === (layer === 'lines'));
-    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line })), tiles, x, z, LIFT);
+    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT);
   }
 
   /** Draws what was laid, in the place of what was there. */
@@ -378,7 +423,7 @@ export class ObjectScene {
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
     g.setAttribute('color', new BufferAttribute(d.colour, 3));
-    if ('lines' in d) g.setAttribute('vtLine', new BufferAttribute(d.lines, 1));
+    if ('paint' in d) g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
     const mesh = new Mesh(g, this.materials['stretch' in entry.what ? entry.what.parts.material : 'ground']);
     mesh.name = `${entry.type} ${layer}`;
     mesh.position.set(entry.x, 0, entry.z);
