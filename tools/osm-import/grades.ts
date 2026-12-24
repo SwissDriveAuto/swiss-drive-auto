@@ -506,6 +506,88 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
   });
 }
 
+/** A lane that leaves a carriageway takes this long to come to its own height, m, and the points on it are this far apart. */
+const LEAVE = 40;
+const LANE_STEP = 3;
+
+/**
+ * The road rows with each narrow one-way road that lies on a wider
+ * carriageway of the same direction at the height of that carriageway (the
+ * lanes of a customs yard, often drawn over the motorway they come from).
+ * `limitGrades` holds such roads together only as far as their fixed ends
+ * allow; beside a border these are close, and a lane would stand out of the
+ * motorway. Where the lane leaves the carriageway, the difference fades out
+ * along `LEAVE` m; its ends keep their heights, so the roads there still meet.
+ */
+export function onCarriageways(rows: readonly Row[]): Row[] {
+  const roads = rows.flatMap((row) => {
+    const c = isOwn(row) && row.values.richtungsgetrennt === 'Wahr' && row.line && row.line.length >= 6 ? classifyRoad(row.values as unknown as RoadAttributes) : 'none';
+    return typeof c === 'string' ? [] : [{ row, half: c.width / 2, axisOffset: c.axisOffset }];
+  });
+  const shifts = carriagewayShifts(roads.map(({ row, axisOffset }) => ({ points: row.line!, axisOffset })));
+  // the middle of the lanes, as the build draws them
+  const middles = roads.map(({ row }, r) => {
+    const l = row.line!;
+    return lengthsOf(l).flatMap((s, i) => {
+      const [from, to] = [Math.max(0, i - 1) * 3, Math.min(l.length / 3 - 1, i + 1) * 3];
+      const [de, dn] = [l[to]! - l[from]!, l[to + 1]! - l[from + 1]!];
+      const right = (shifts[r]?.at(s) ?? 0) / (Math.hypot(de, dn) || 1);
+      return [l[i * 3]! + dn * right, l[i * 3 + 1]! - de * right, l[i * 3 + 2]!];
+    });
+  });
+  const grid = new Map<string, [road: number, segment: number][]>();
+  const widest = 2 * Math.max(0, ...roads.map((r) => r.half));
+  const cell = (v: number): number => Math.floor(v / CELL);
+  middles.forEach((l, r) => {
+    for (let i = 0; i + 3 < l.length; i += 3)
+      for (let x = cell(Math.min(l[i]!, l[i + 3]!) - widest); x <= cell(Math.max(l[i]!, l[i + 3]!) + widest); x++)
+        for (let y = cell(Math.min(l[i + 1]!, l[i + 4]!) - widest); y <= cell(Math.max(l[i + 1]!, l[i + 4]!) + widest); y++) {
+          const k = `${x},${y}`;
+          grid.set(k, [...(grid.get(k) ?? []), [r, i]]);
+        }
+  });
+  const changed = new Map<Row, Row>();
+  roads.forEach(({ row, half }, r) => {
+    const line = withPoints(row.line!, LANE_STEP);
+    const at = lengthsOf(line);
+    /** How far the carriageway under each point is above it; undefined where there is none. */
+    const by = at.map((_, i) => {
+      const [e, n, h] = line.slice(i * 3, i * 3 + 3) as [number, number, number];
+      const [from, to] = [Math.max(0, i - 1) * 3, Math.min(at.length - 1, i + 1) * 3];
+      const [de, dn] = [line[to]! - line[from]!, line[to + 1]! - line[from + 1]!];
+      let best: { side: number; by: number } | undefined;
+      for (const [q, k] of grid.get(`${cell(e)},${cell(n)}`) ?? []) {
+        const wide = roads[q]!;
+        if (wide.half <= half || (wide.row.layer ?? 0) !== (row.layer ?? 0)) continue;
+        const [a, b] = [middles[q]!.slice(k, k + 3), middles[q]!.slice(k + 3, k + 6)] as [number[], number[]];
+        const [we, wn] = [b[0]! - a[0]!, b[1]! - a[1]!];
+        const length = Math.hypot(we, wn);
+        if (!length || (we * de + wn * dn) / (length * (Math.hypot(de, dn) || 1)) < SAME_WAY) continue;
+        const t = ((e - a[0]!) * we + (n - a[1]!) * wn) / length ** 2;
+        if (t < 0 || t > 1) continue;
+        const side = Math.hypot(a[0]! + we * t - e, a[1]! + wn * t - n);
+        const up = a[2]! + (b[2]! - a[2]!) * t - h;
+        if (side <= wide.half + half && Math.abs(up) <= ONE_LEVEL && !(best && best.side <= side)) best = { side, by: up };
+      }
+      return best?.by;
+    });
+    const on = by.flatMap((v, i) => (v === undefined ? [] : [i]));
+    if (!on.some((i) => Math.abs(by[i]!) > TOLERANCE)) return;
+    const whole = at.at(-1)!;
+    // the ends keep their heights; between two stretches on a carriageway the difference goes from one to the other
+    const known = new Map<number, number>(on.map((i) => [at[i]!, by[i]!]));
+    const [first, last] = [at[on[0]!]!, at[on.at(-1)!]!];
+    if (first > LEAVE) known.set(first - LEAVE, 0);
+    if (whole - last > LEAVE) known.set(last + LEAVE, 0);
+    known.set(0, 0).set(whole, 0);
+    const stations = [...known.keys()].sort((a, b) => a - b);
+    const values = stations.map((s) => known.get(s)!);
+    at.forEach((s, i) => (line[i * 3 + 2] = line[i * 3 + 2]! + between(stations, s, (k) => values[k]!)));
+    changed.set(row, { ...row, line });
+  });
+  return rows.map((row) => changed.get(row) ?? row);
+}
+
 /** Lets the road between two points that cannot come close enough in height be as steep as it must; whether there were such two. */
 function steeper(net: Net, lowest: ReadonlyMap<number, number>, highest: ReadonlyMap<number, number>): boolean {
   const { z, by } = net.ways(highest, 1);
