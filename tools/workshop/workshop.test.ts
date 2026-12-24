@@ -445,6 +445,11 @@ test('a file of somebody else, a link or a folder with the name of a withdrawn m
   // right, but not written by this code
   writeFileSync(path.join(dir, glb('a-fountain')), model('a-fountain'));
   await update();
+  // the withdrawn file is still there, and the new version is bad: also then it does not stay as the one from before
+  site.release({ ...OBJECTS, 'a-fountain': { glb: enc.encode('broken') } });
+  site.withdraw(hash('a-fountain'));
+  assert.deepEqual(ids(await update()), ['b-tower', 'c-bench']);
+  site.release(OBJECTS);
   for (const name of ['b-tower', 'c-bench']) rmSync(path.join(dir, glb(name)));
   symlinkSync(outside, path.join(dir, glb('b-tower')));
   mkdirSync(path.join(dir, glb('c-bench')));
