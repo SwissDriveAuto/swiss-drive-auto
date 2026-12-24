@@ -1,6 +1,6 @@
 # Cadastral survey data in the Swiss maps
 
-Design for [issue #125](https://github.com/firepol-ai/your-map-your-rules/issues/125), December 2026. It says how data of the Swiss cadastral survey (amtliche Vermessung, model MOpublic) gets into the Swiss maps. The build tasks #126, #127 and #128 follow it. The numbers show the data of 2026-12-22.
+Design for [issue #125](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/125), December 2026. It says how data of the Swiss cadastral survey (amtliche Vermessung, model MOpublic) gets into the Swiss maps. The build tasks #126, #127 and #128 follow it. The numbers show the data of 2026-12-22.
 
 ## Questions for the owner
 

@@ -73,7 +73,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
 };
 
 /** Where the open tools that build the layers are. */
-const TOOLS_URL = 'https://github.com/firepol-ai/your-map-your-rules';
+const TOOLS_URL = 'https://github.com/SwissDriveAuto/swiss-drive-auto';
 
 export interface PlannedFile extends IndexedFile {
   /** Package-relative path. */

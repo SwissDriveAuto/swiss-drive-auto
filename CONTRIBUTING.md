@@ -32,7 +32,7 @@ You can improve the map directly inside the viewer using its built-in tools and 
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
-3D objects (a fountain, a bench, a landmark) get their own place: the [workshop](https://github.com/firepol-ai/ymyr-workshop), where people will share and review them. It is in planning; its tasks are open for everybody. How an object must be made, and how to check it: [Make a 3D object for the map](docs/make-an-object.md).
+3D objects (a fountain, a bench, a landmark) get their own place: the [workshop](https://github.com/SwissDriveAuto/sda-workshop), where people will share and review them. It is in planning; its tasks are open for everybody. How an object must be made, and how to check it: [Make a 3D object for the map](docs/make-an-object.md).
 
 You can also help with photos of real places: see [Photos for the map](docs/photos-for-the-map.md).
 
@@ -43,7 +43,7 @@ You can also help with photos of real places: see [Photos for the map](docs/phot
 
 ### Exporting and sending your edits
 
-To send races, removals, road styles or placed objects, attach the JSON files to an issue. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
+To send races, removals, road styles or placed objects, attach the JSON files to an issue. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/29).
 
 All map-data improvements you contribute are licensed under the **ODbL** (with contents under the DbCL), as described in [LICENSE-DATA.md](LICENSE-DATA.md).
 
@@ -55,12 +55,12 @@ All map-data improvements you contribute are licensed under the **ODbL** (with c
 
 ## Find a task
 
-- The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
+- The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
 - Pick a task that is not blocked: GitHub shows "Blocked by" on an issue until the issues it needs are closed. The board view "Ready to start" lists the free ones.
 - Assign the task to yourself when you start, not before, and set its Status on the board to "In progress". An assigned task means "someone is working on it". If GitHub does not let you assign it (no write access), write a comment on the issue that you are working on it; a maintainer then assigns it to you. If you stop, unassign yourself (or say so in a comment) and leave a short note on what is done.
 - Each task ends with a suggested model, effort and token estimate for a coding agent, and with "Agent notes". These are hints, not rules.
 - Token estimates count **new tokens**: what the agent reads for the first time, plus what it writes. A tool such as [ccusage](https://github.com/ccusage/ccusage) shows a much higher total, because it also counts the conversation that the agent reads again at each step (cache reads). These tokens are cheap. In sessions measured in December 2026 with Claude Opus 5.6, the total was about 13 to 31 times the new tokens, and 100k new tokens cost about $1.20 to $1.70. A Codex review is not included. Older issues say only "tokens"; they mean new tokens.
-- Have an idea that is not planned yet? Start a thread in [Discussions](https://github.com/firepol-ai/your-map-your-rules/discussions) (category Ideas). Found a bug, or want to do a feature? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
+- Have an idea that is not planned yet? Start a thread in [Discussions](https://github.com/SwissDriveAuto/swiss-drive-auto/discussions) (category Ideas). Found a bug, or want to do a feature? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
 
 ## Pull requests
 
