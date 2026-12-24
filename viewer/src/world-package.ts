@@ -2728,7 +2728,7 @@ export class WorldStreamer implements Scenery {
     }
   }
 
-  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there the tallest building of the buildings tile, and the landmarks on free ground. */
+  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there, the tallest building of the buildings tile, and the landmarks on free ground. */
   heightBound(x: number, z: number): number | undefined {
     const ground = (px: number, pz: number): number | undefined => this.tree.finestAt(px, pz)?.box.maxY;
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
