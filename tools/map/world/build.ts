@@ -5,7 +5,7 @@
  * built so far. See tools/map/README.md, "World package".
  */
 import { existsSync } from 'node:fs';
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -14,7 +14,7 @@ import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { boxesFile, correctionFile, dhm25File, fillFile, GENERATOR, heightsFile, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
@@ -25,7 +25,7 @@ import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo, SurveyCut } from '../../swisstopo-download/manifest.ts';
-import { dropJobs, hashOf, needsBuild, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { dropJobs, hashOf, needsBuild, planJobs, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
 import type { RailsManifest } from './rails-format.ts';
@@ -133,8 +133,6 @@ export interface WorldBuildOptions {
 function* cellKeys(r: Rect): Generator<string> {
   for (let e = Math.floor(r.minE / 1000); e < Math.ceil(r.maxE / 1000); e++) for (let n = Math.floor(r.minN / 1000); n < Math.ceil(r.maxN / 1000); n++) yield `${e},${n}`;
 }
-
-const exists = (f: string): Promise<boolean> => access(f).then(() => true, () => false);
 
 /** A national road tile: a 1 km cell of the layer grid outside the region of detail with national roads near it. */
 interface NationalCell {
@@ -298,6 +296,28 @@ function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: 
   return { file, roads: record(cut.cantons.filter((c) => cut.widths?.cantons.includes(c.canton))), ground: record(cut.cantons) };
 }
 
+const DOWNLOAD_AGAIN = 'Download them again (npm run blocks -- download for map blocks, else npm run swisstopo:download)';
+
+/** The number of a sheet of swissBUILDINGS3D, the same in every edition; files from elsewhere have none. */
+const sheetNumber = (name: string): string | undefined => /_(\d{4}-\d{2})_/.exec(name)?.[1];
+
+/**
+ * The sheets with buildings in the cells that a run builds, by the state, of
+ * which no edition is among the files on disk. Without them the cells would
+ * lose these buildings. (A package of another grid has other cells.)
+ */
+async function lostSheets(state: BuildState, now: readonly SourceFile[], build: ReadonlySet<string>, plan: WorldPlan, out: string): Promise<string[]> {
+  const there = new Set(now.filter((f) => existsSync(f.file)).map((f) => sheetNumber(path.basename(f.file))));
+  const lost = Object.entries(state.jobs).flatMap(([id, { result }]) => {
+    const number = id.startsWith('sheet:') ? sheetNumber(id) : undefined;
+    return number && !there.has(number) && (result.cells as string[]).some((c) => build.has(`buildings:${c}`)) ? [id.slice('sheet:'.length)] : [];
+  });
+  if (!lost.length) return [];
+  const grid = (JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.grid;
+  const same = !grid || (['originE', 'originN', 'rootSize', 'levels'] as const).every((k) => grid[k] === plan.grid[k]);
+  return same ? lost.sort() : [];
+}
+
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
   if (opts.dryRun) return buildPackage(opts);
   await mkdir(opts.out, { recursive: true });
@@ -388,18 +408,21 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const FILL_RES = 32;
   const NATIONAL_FILL_RES = 64;
   const regionKey = opts.region ? `:region=${hashOf(...opts.region)}` : '';
-  if (opts.national && (layers.has('terrain') || layers.has('roads')))
+  /** The mark of the jobs of a layer that this run does not build: they only make again what is missing in the cache for the jobs that it builds. */
+  const spareOf = (layer: Layer, built: boolean): Pick<Job, 'spare'> => (built ? {} : { spare: layer });
+  const buildsFill = layers.has('terrain') || (!!opts.national && layers.has('roads'));
+  if (opts.national && (buildsFill || layers.has('walls')))
     jobs.push({
       id: 'dhm25',
       kind: 'dhm25',
       key: `dhm25:${JOB_VERSIONS.dhm25}:${fingerprint(opts.national.heights)}`,
       deps: [],
       priority: -4,
+      cache: () => ({ files: [dhm25File(ctx)] }),
+      ...spareOf('terrain', buildsFill),
       def: () => ({ kind: 'dhm25' }),
     });
-  // the cache file must be there too (a cache-only job's output is not checked by the runner)
-  if (opts.national && state.jobs.dhm25 && !(await exists(dhm25File(ctx)))) delete state.jobs.dhm25;
-  if (layers.has('terrain') || (opts.national && layers.has('roads')))
+  if (buildsFill || layers.has('walls'))
     jobs.push(
       opts.national
         ? {
@@ -409,6 +432,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
             key: `fill:${JOB_VERSIONS.fill}:national:${JSON.stringify(gridRect)}:${NATIONAL_FILL_RES}:${hashOf(terrainKey(files.terrain, gridRect))}`,
             deps: ['dhm25'],
             priority: -3,
+            cache: (r) => ({ files: [fillFile(ctx), ...(r.correctionCells ? [correctionFile(ctx)] : [])] }),
+            ...spareOf('terrain', buildsFill),
             def: () => ({ kind: 'fill', rect: gridRect, res: NATIONAL_FILL_RES, national: true }),
           }
         : {
@@ -417,6 +442,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
             key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${terrainKey(files.terrain, gridRect)}`,
             deps: [],
             priority: -3,
+            cache: () => ({ files: [fillFile(ctx)] }),
+            ...spareOf('terrain', buildsFill),
             def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
           },
     );
@@ -427,12 +454,12 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
   if (layers.has('objects') && !layers.has('roads')) {
     const network = hashOf(roadsKey);
-    const cached = buildsRoads || (state.jobs.roads?.hash === network && plan.cells.filter((c) => existsSync(shardFile({ cache }, c.id))).length >= (state.jobs.roads.result.shards as number));
+    const current = buildsRoads || state.jobs.roads?.hash === network;
     // the network can be newer than the drawn roads: a build of the terrain alone makes it again
     const drawn = plan.cells.every((c) => !selected(c.rect) || !needsBuild(state, `roads:${c.id}`, hashOf(roadTileKey(c.id), network), out));
-    if (!cached || !drawn) throw new Error('the objects need the current roads of this package, which are missing or of another build: build them too (with the layers terrain,roads,objects, or without --layers)');
+    if (!current || !drawn) throw new Error('the objects need the current roads of this package, which are missing or of another build: build them too (with the layers terrain,roads,objects, or without --layers)');
   }
-  if (tlm && buildsRoads) {
+  if (tlm) {
     // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
     const hcells = networkCells(area);
     const heightIds: string[] = [];
@@ -447,6 +474,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         key: `heights:${JOB_VERSIONS.heights}:${JSON.stringify(group)}:${roadHeightsKey(files.terrain, r)}`,
         deps: [],
         priority: -2.5,
+        cache: (r) => ({ files: group.map((c) => heightsFile(ctx, c.e, c.n)), written: r.cells as number }),
+        ...spareOf('roads', buildsRoads),
         def: () => ({ kind: 'heights', cells: group }),
       });
     }
@@ -457,23 +486,32 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       key: roadsKey,
       deps: [],
       priority: -2,
+      // (a tile without roads near it has no shard)
+      cache: (r) => ({ files: plan.cells.map((c) => shardFile(ctx, c.id)), written: r.shards as number }),
+      ...spareOf('roads', buildsRoads),
       def: () => ({ kind: 'roads', cells: cellsDef }),
     });
-    if (nationalCells.length)
+    if (nationalCells.length && buildsRoads)
       jobs.push({
         id: 'roads-national',
-        // its profiles read the region's 2 m heights where it has them
-        after: heightIds,
+        // its profiles read the region's 2 m heights where it has them, else DHM25
+        after: [...heightIds, 'dhm25'],
         kind: 'roads-national',
         key: `roads-national:${roadsVersions(tlm.file)['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}${rowsKey}`,
         deps: ['fill'],
         priority: -2,
+        cache: (r) => ({ files: nationalCells.map((c) => nationalShardFile(ctx, c.id)), written: r.shards as number }),
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),
       });
-  } else if (!tlm) log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads, map or routes');
+  } else log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads, map or routes');
   const sheets: (SourceFile & { name: string; env?: Rect })[] = [];
-  if (layers.has('buildings') || layers.has('far')) {
+  const buildsSheets = layers.has('buildings') || layers.has('far');
+  if (buildsSheets || layers.has('ground')) {
     for (const f of files.buildings) {
+      if (!existsSync(f.file)) {
+        if (buildsSheets) throw new Error(`${f.file} is in the manifest of the downloads, but not on the disk: ${DOWNLOAD_AGAIN}`);
+        continue;
+      }
       const env = await readEnvelope(f.file);
       if (env && !rectsOverlap(env, area)) continue;
       const name = path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '');
@@ -487,6 +525,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         deps: [],
         // after the coarse terrain levels (usable early), before the fine ones
         priority: (plan.layerLevel - 0.5) * 1e7,
+        cache: (r) => ({ files: (r.cells as string[]).map((c) => sheetPartFile(ctx, s.name, c)) }),
+        ...spareOf('buildings', buildsSheets),
         def: () => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid }),
       });
   }
@@ -511,7 +551,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
         key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${terrainKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}${!full && opts.national ? ':national' : ''}${nationalShards.length ? ':nfit' : ''}`,
         deps: full ? deps.filter((d) => d !== 'fill') : deps,
-        after: full ? ['fill'] : [],
+        after: full ? ['fill'] : ['dhm25'],
         priority: t.priority,
         def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [], ...(opts.national && !full ? { national: true } : {}), ...(nationalShards.length ? { nationalShards } : {}) }),
       });
@@ -547,17 +587,18 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const roadTile = (c: { id: string; rect: Rect }): boolean => (layers.has('roads') && selected(c.rect)) || (layers.has('terrain') || layers.has('roads')) && !!state.jobs[`roads:${c.id}`];
   // ---- building and road tiles
   for (const c of plan.cells) {
-    if (!selected(c.rect)) continue;
-    if (layers.has('buildings')) {
+    const own = layers.has('buildings') && selected(c.rect);
+    if (own || layers.has('far') || layers.has('ground')) {
       const deps = sheets.filter((s) => !s.env || rectsOverlap(s.env, c.rect)).map((s) => `sheet:${s.name}`);
       // the road tunnels are cut out of the buildings over them (the cell's road shard)
-      const tunnels = layers.has('roads') && !!tlm;
-      jobs.push({
+      const job = (tunnels: boolean): Job => ({
         id: `buildings:${c.id}`,
         kind: 'buildings',
         key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}`,
         deps: tunnels ? [...deps, 'roads'] : deps,
         priority: c.priority + 0.5,
+        cache: (r) => ({ files: r.files.length ? [boxesFile(ctx, c.id)] : [] }),
+        ...spareOf('buildings', own),
         def: (result) => ({
           kind: 'buildings',
           id: c.id,
@@ -567,6 +608,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           ...(tunnels ? { shards: [shardFile(ctx, c.id)] } : {}),
         }),
       });
+      // (a spare one as the package has it: with the tunnels cut out or not)
+      const asBuilt = (j: Job): boolean => hashOf(j.key, ...j.deps.map((d) => state.jobs[d]?.hash ?? 'missing')) === state.jobs[j.id]?.hash;
+      jobs.push(own ? job(layers.has('roads') && !!tlm) : ([job(false), job(true)].find(asBuilt) ?? job(!!tlm)));
     }
   }
   if (tlm)
@@ -613,7 +657,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}) }),
+        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}) }),
         ...(areas.length ? { notes: { dates: [...new Set(areas.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }
@@ -724,12 +768,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
   }
 
+  /** Whether the package has roads of an earlier build. */
+  const hasRoads = !!state.jobs.roads?.result.shards;
   // ---- rail paths: one file for the whole area
   if (layers.has('rails') && tlm) {
     // the level crossings have the heights of the roads that the package has: those of this build, or of an earlier one
     const network = buildsRoads ? hashOf(roadsKey) : state.jobs.roads?.hash;
-    const shards = buildsRoads ? plan.cells.map((c) => shardFile(ctx, c.id)) : plan.cells.map((c) => shardFile(ctx, c.id)).filter((f) => existsSync(f));
-    if (!shards.length) log('rails: no built roads in the cache; the level crossings get the heights of the road data');
+    const shards = buildsRoads || hasRoads ? plan.cells.map((c) => shardFile(ctx, c.id)) : [];
+    if (!shards.length) log('rails: no built roads in the package; the level crossings get the heights of the road data');
     jobs.push({
       id: 'rails',
       kind: 'rails',
@@ -744,7 +790,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // ---- walls per road tile, beside the roads that the package has: those of this build, or of an earlier one
   if (layers.has('walls') && tlm) {
     const network = buildsRoads ? hashOf(roadsKey) : state.jobs.roads?.hash;
-    if (!buildsRoads && !plan.cells.some((c) => existsSync(shardFile(ctx, c.id)))) throw new Error('the walls need the roads of this package, which are not in its cache: build them too (with the layers terrain,roads,walls, or without --layers)');
+    if (!buildsRoads && !hasRoads) throw new Error('the walls need the roads of this package, which it does not have: build them too (with the layers terrain,roads,walls, or without --layers)');
     const cut = opts.survey?.cut.tables;
     for (const c of plan.cells) {
       if (!selected(c.rect)) continue;
@@ -777,6 +823,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: shaping.map((a) => readMatching(a.file)) } : {}) };
   }
 
+  const { build, changed } = planJobs(jobs, state, out);
+  const lost = await lostSheets(state, files.buildings, build, plan, out);
+  if (lost.length) throw new Error(`the package has buildings of ${lost.length} files that are not on this computer, and this build would lose them: ${lost.join(', ')}. ${DOWNLOAD_AGAIN}, then build. Nothing was written.`);
+  if (changed.length)
+    throw new Error(`this build needs files of ${cache} that are missing, and they cannot be made again as they were, because the downloaded data, the options or the program changed since (${changed.slice(0, 3).map((j) => j.id).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}). Build ${[...new Set(changed.map((j) => j.spare))].join(', ')} too (or all, without --layers), or copy the package again with its .cache folder. Nothing was written.`);
   const preview = previewJobs(jobs, state, out);
   const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
   // (the names the import gives its files; swisstopo's have their own user_version)
@@ -794,9 +845,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
   if (nationalPlan) log(`national base: ${((plan.extent.maxE - plan.extent.minE) / 1000).toFixed(0)} × ${((plan.extent.maxN - plan.extent.minN) / 1000).toFixed(0)} km, levels 0-${NATIONAL_LEVELS - 1}, ${nationalCells.length} national road tiles`);
-  log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols - (g.x0 ?? 0)} × ${g.rows - (g.y0 ?? 0)} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
+  log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols - (g.x0 ?? 0)} × ${g.rows - (g.y0 ?? 0)} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${Object.values(preview).reduce((s, k) => s + k.build + k.skip, 0)} jobs in this run, ${concurrency} at once -> ${out}`);
   // in this process the jobs share one set of open files: one at a time
-  const inputs = await osmInputs(files, area, layers, additions, jobs);
+  const inputs = await osmInputs(files, area, layers, additions, jobs.filter((j) => !j.spare));
   const oldSources = opts.keepSources ? (JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.sources : undefined;
   const manifestOptions = { nationalCells, imageryHere, ownsObjects, ownsWalls, osmInputs: inputs, ...(oldSources ? { oldSources } : {}) };
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
