@@ -14,6 +14,8 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
   await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
   const port = await freePorts(1);
   const server = await preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages({ map: path.join(TEST_DIR, 'map') })], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
+  // no real gamepad of this computer (game.ts)
+  await page.addInitScript(() => void (navigator.getGamepads = () => [null, null, null, null]));
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   const models: string[] = [];
