@@ -1,4 +1,4 @@
-# Your Map, Your Rules: vision
+# Swiss Drive Auto: vision
 
 Race, fly and explore the place you live, built from open map data. This page says where the project is going. The work itself is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones).
 
@@ -21,7 +21,7 @@ The browser game uses three.js. The same maps could also be driven in Unreal Eng
 
 ### Your own house in the map
 
-You can already import a Sweet Home 3D model of your house and walk through it, placed in the map: see [Build your own house, step by step](build-your-house.md). The house stays private: it lives in your own folder, never in the repository. You can also place the house by hand in the game. Next: better imports (stairs, roofs, doors), and sharing it with family and friends through a private link, the same way races are shared.
+You can already import a Sweet Home 3D model of your house and walk through it, placed in the map: see [Build your own house, step by step](build-your-house.md). The house stays private: it lives in your own folder, never in the repository. The import takes the straight stairs, the roof, the doors and the windows of your drawing. You can also place the house by hand in the game. Next: sharing it with family and friends through a private link, the same way races are shared.
 
 ### A map that the community makes real
 

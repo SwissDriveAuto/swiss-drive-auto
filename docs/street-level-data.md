@@ -73,7 +73,7 @@ Whole extract: 20,303 `footway=sidewalk`, 18,321 `highway=crossing`, 17,522 `hig
 
 1. **Pavements** (`sidewalk=*`, `sidewalk:left/right/both=*`, `footway=sidewalk`). This alone brings back cars, lamps, kerbs and crossings. Where OSM says nothing, use the rule of the importer (a pavement on town streets); where it says "no", add none.
 2. **Marked crossings** (`highway=crossing` with its `crossing` and `crossing:markings` tags). Real places instead of the invented ones before junctions.
-3. **Traffic lights** (`highway=traffic_signals`, and crossings with signals). The viewer has no model for them yet.
+3. **Traffic lights** (`highway=traffic_signals`, and crossings with signals). (Done: the game draws them, see [tools/map/README.md](../tools/map/README.md#street-objects-layer-objects).)
 4. **Street-side parking** (`amenity=parking` with `parking=street_side` or `lane`). Real places for parked cars; mostly useful in cities.
 5. **Squares** (`place=square`, `highway=pedestrian` areas, `area:highway`). Few, but they fill visible holes in town centres.
 

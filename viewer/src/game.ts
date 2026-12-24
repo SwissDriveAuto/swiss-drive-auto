@@ -211,7 +211,7 @@ export interface GameOptions {
   container: HTMLElement;
   /** The host's own works by others (its models, textures, sounds), listed after the engine's on the settings page's "Credits" tab. */
   credits?: readonly WorkCredit[];
-  /** The game's name at the top of the help, shown as text; undefined: "Your Map, Your Rules". */
+  /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
   gameName?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
