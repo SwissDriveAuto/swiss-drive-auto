@@ -1,6 +1,6 @@
 # Your Map, Your Rules: vision
 
-Race, fly and explore the place you live, built from open map data. This page says where the project is going. The work itself is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones).
+Race, fly and explore the place you live, built from open map data. This page says where the project is going. The work itself is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones).
 
 ## Principles
 
@@ -17,7 +17,7 @@ The game runs in a browser, so it can run on more than a desktop. A WebXR mode f
 
 ### One map, many engines (wanted: an Unreal Engine client)
 
-The browser game uses three.js. The same maps could also be driven in Unreal Engine, Godot or Unity with better graphics, or used in something that is not a game at all. **If you know Unreal Engine (or Godot, or Unity) and want to build a client, you are very welcome.** Start with [#78](https://github.com/firepol-ai/your-map-your-rules/issues/78) (what a client needs) and the milestone [Maps for other engines](https://github.com/firepol-ai/your-map-your-rules/milestones), which brings a format guide and an export.
+The browser game uses three.js. The same maps could also be driven in Unreal Engine, Godot or Unity with better graphics, or used in something that is not a game at all. **If you know Unreal Engine (or Godot, or Unity) and want to build a client, you are very welcome.** Start with [#78](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/78) (what a client needs) and the milestone [Maps for other engines](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones), which brings a format guide and an export.
 
 ### Your own house in the map
 

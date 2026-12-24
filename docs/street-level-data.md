@@ -1,6 +1,6 @@
 # What Swiss maps lack at street level
 
-Report for [issue #17](https://github.com/firepol-ai/your-map-your-rules/issues/17), December 2026. The numbers show the packages and the data of that date.
+Report for [issue #17](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/17), December 2026. The numbers show the packages and the data of that date.
 
 **Short answer:** a Swiss package has almost no paved land beside its streets, and swissTLM3D has no data that could fill the gap. That is why there are almost no parked cars, lamps, kerbs or crossings. OpenStreetMap (OSM) has good data for pavements, crossings and traffic lights, but not for street lamps.
 

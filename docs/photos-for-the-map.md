@@ -2,7 +2,7 @@
 
 Real photos help a coding agent (or a person) to make a place look right: which wall it is, how a facade looks, what stands beside the road. This page says how to take them with a phone.
 
-**Status:** first version, for phones and normal cameras. It is not tested in a real session yet. Instructions for drones, video walks and 360° cameras follow after tests ([#138](https://github.com/firepol-ai/your-map-your-rules/issues/138)).
+**Status:** first version, for phones and normal cameras. It is not tested in a real session yet. Instructions for drones, video walks and 360° cameras follow after tests ([#138](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/138)).
 
 ## Before you go
 

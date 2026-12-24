@@ -1,8 +1,8 @@
-# Your Map, Your Rules
+# Swiss Drive Auto
 
-Race, fly and explore the place you live, built from open map data.
+**Your map, your rules.** Race, fly and explore the place you live, built from open map data.
 
-Your Map, Your Rules builds a 3D world of a Swiss canton (or any square you choose) from the free swisstopo open data, terrain, aerial imagery, buildings with their roofs, roads and addresses, and plays it in the browser. Everything runs on your own machine: the data is downloaded once, built into a local package and served to your browser by a small dev server.
+Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source driving game and its engine. It builds a 3D world of a Swiss canton (or any square you choose) from the free swisstopo open data, terrain, aerial imagery, buildings with their roofs, roads and addresses, and plays it in the browser. Everything runs on your own machine: the data is downloaded once, built into a local package and served to your browser by a small dev server.
 
 ## What you can do today
 
@@ -14,7 +14,7 @@ Your Map, Your Rules builds a 3D world of a Swiss canton (or any square you choo
 - **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
 - Keyboard and mouse or a gamepad, keys re-mappable in the settings.
 
-Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/firepol-ai/your-map-your-rules/discussions).
+Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/SwissDriveAuto/swiss-drive-auto/discussions).
 
 ## Run it locally
 
@@ -38,8 +38,8 @@ Or, without a house and in any shell, by a part of the map's name: `npm run play
 ### 2. Clone and install
 
 ```sh
-git clone https://github.com/firepol-ai/your-map-your-rules.git
-cd your-map-your-rules
+git clone https://github.com/SwissDriveAuto/swiss-drive-auto.git
+cd swiss-drive-auto
 npm install
 ```
 

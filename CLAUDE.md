@@ -1,4 +1,4 @@
-# Your Map, Your Rules
+# Swiss Drive Auto
 
 The project rules live in `AGENTS.md` so that every coding agent reads the same ones.
 
