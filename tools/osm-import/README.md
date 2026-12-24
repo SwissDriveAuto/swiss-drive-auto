@@ -354,6 +354,7 @@ The issues say the same since 2026-12-22.
 | **#157** (new): benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
 | #326 | **Built:** `pitches.ts`, `world/pitches.ts`. A table `pitch` that carries all sports; the viewer draws football. |
 | #327 | **Built:** courts for basketball, several sports, tennis, volleyball, handball and hockey (`world/courts.ts`), their fences (table `pitch_fence`), skateparks, and running tracks (`tracks.ts`, `world/tracks.ts`, table `track`). |
+| #328 | **Built:** the lawn, the paths and the flower beds of public parks, and playgrounds with their equipment (`parks.ts`, `world/park-objects.ts`, tables `park`, `park_path`, `flower_bed`, `playground`, `playground_point` and `play_item`). |
 | **#158** (new): traffic calming | Step 1, **built:** tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
 | **#159** (new): wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
 | **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. In Switzerland from swissTLM3D, so for the whole country and without the ODbL. Abroad from OSM, with the same style. Needs nothing. Claude Opus, medium. About 250k to 450k new tokens. |
