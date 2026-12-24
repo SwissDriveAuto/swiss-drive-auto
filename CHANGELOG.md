@@ -107,11 +107,11 @@ Without the option, slot or call, nothing changes, if the entry says nothing els
 - `playerResults`, `FIRST_PLAYER` and `PlayerResults` in `./engine` and `./user-data`.
 - New in `./user-data`: `RESULT_VERSION` and `ResultDoc`; `checkPlayers`, `PLAYERS_FORMAT`, `PLAYERS_ID`, `PlayersDoc` and `Player`; `checkObjects`, `OBJECTS_FORMAT`, `ObjectsDoc`, `ObjectItem`, `PlacedObject` and `PlacedLine`; `checkRoads`, `ROADS_FORMAT`, `RoadsDoc`, `RoadChange`, `StyleChange`, `StylePart` and `Stretch`; `assertReplaces`.
 - `./tools/object-check`: the check of 3D objects that people make for the map, for a page and for a server, without Node imports. `./tools/object-check-folder` (`checkPath`) checks a folder or a zip on the disk and uses `node:fs`. On the command line: `npm run object -- check` and `npm run object -- show` ([docs/make-an-object.md](docs/make-an-object.md)).
-- `./tools/workshop` and `./tools/workshop-format`: a server downloads 3D objects of the workshop into a folder, all of them or those of a list file, checks each, and reads them there without a connection. `updateObjects` also deletes what the workshop has withdrawn; when the list of the withdrawn models cannot be read, it ends with an error and changes nothing. The host sets the address, there is no default. On the command line: `npm run workshop` ([tools/workshop/README.md](tools/workshop/README.md)).
+- `./tools/workshop` and `./tools/workshop-format`: a server downloads 3D objects of the workshop into a folder, all of them or those of a list file, checks each, and reads them there without a connection. `updateObjects` also deletes what the workshop has withdrawn; when the list of the withdrawn models cannot be read, it ends with an error and changes nothing. `listWithdrawn`, `parseWithdrawn`, `WITHDRAWN_FORMAT`, `WITHDRAWN_KEY` and the type `WithdrawnFile` are for hosts that read releases themselves. The host sets the address, there is no default. On the command line: `npm run workshop` ([tools/workshop/README.md](tools/workshop/README.md)).
 
 ### The map format and newly built maps
 
-**To get everything of this part,** build your maps again. The order is important, because each command reads what the one before it wrote. For blocks:
+**To get everything of this part,** build your maps again. For blocks, in this order:
 
 ```sh
 npm run blocks -- download --blocks <ids> --yes                              # the swisstopo data, when it is not on the disk
