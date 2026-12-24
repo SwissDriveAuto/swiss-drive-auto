@@ -525,10 +525,12 @@ export function openingsAlong(t: Tube, from: number, to: number, groundAt: (x: n
   const hw = t.sec.halfWidth;
   const cut = (s: number) => {
     const p = pointAt(t, 0, s);
-    if (open.some((b) => insideOpening(b, p.x, p.y + 1, p.z))) return false;
-    return [-0.95, -0.5, 0, 0.5, 0.95].some((q) => {
-      const g = groundAt(p.x + p.nx * hw * q, p.z + p.nz * hw * q);
-      return g !== undefined && g > p.y && g < p.y + roof(hw * q);
+    const across = [-0.95, -0.5, 0, 0.5, 0.95].map((q) => ({ u: hw * q, x: p.x + p.nx * hw * q, z: p.z + p.nz * hw * q }));
+    // (what a mouth opens beside the middle, it opens as it should be)
+    if (across.some(({ x, z }) => open.some((b) => insideOpening(b, x, p.y + 1, z)))) return false;
+    return across.some(({ u, x, z }) => {
+      const g = groundAt(x, z);
+      return g !== undefined && g > p.y && g < p.y + roof(u);
     });
   };
   const runs: [number, number][] = [];
