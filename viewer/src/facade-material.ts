@@ -572,7 +572,7 @@ const WALL_FRAGMENT_BODY = `
 #endif
 
     vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? VT_SHARE[mat] : 0.0);
-    if (airport) vtAirport(mat, mod(floor(code / 8.0), 16.0), seed, vec2(u, v), L, vtTop(clamp(u, 0.0, L), L, E, Ur, R), pw, eyeK, tex, col, glass, room, far);
+    if (airport) vtAirport(mat, mod(floor(code / 8.0), 16.0), seed, vec2(u, v), L, vtTop(clamp(u, 0.0, L), L, E, Ur, R), E, pw, eyeK, tex, col, glass, room, far);
 
     // the ground takes the light from the foot of a wall; splashed dirt above it, in streaks
     if (L > 0.0) {

@@ -9,13 +9,15 @@ import { BRIDGE_STEP, lookCode, TOWER_STEP } from '../../tools/map/airport-style
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 /**
- * `vtAirport(look, more, seed, p, L, top, pw, eye, tex, col, glass, room, far)`: `p` is the place along the wall and
- * above the building's base, `top` the top edge there, `eye` how far a point moves per metre of depth. Writes the
+ * `vtAirport(look, more, seed, p, L, top, eave, pw, eye, tex, col, glass, room, far)`: `p` is the place along the wall and
+ * above the building's base, `top` the top edge there, `eave` the height of its level ends, `eye` how far a point moves per metre of depth. Writes the
  * colour, the share of glass, the light of the rooms by night and the colour from afar.
  */
 export const AIRPORT_GLSL = /* glsl */ `
-void vtAirport(int look, float more, float seed, vec2 p, float L, float top, float pw, vec2 eye, vec4 tex, inout vec3 col, inout float glass, inout vec3 room, inout vec3 far) {
+void vtAirport(int look, float more, float seed, vec2 p, float L, float top, float eave, float pw, vec2 eye, vec4 tex, inout vec3 col, inout float glass, inout vec3 room, inout vec3 far) {
   float down = top - p.y;
+  // (under a sloped roof the rows and the doors stay level)
+  float level = eave - p.y;
   float tone = vtHash(vec2(seed, 7.7));
   vec3 metal = mix(vec3(0.42, 0.44, 0.46), vec3(0.56, 0.57, 0.57), tone);
   vec3 pane = vec3(0.035, 0.05, 0.058);
@@ -25,23 +27,23 @@ void vtAirport(int look, float more, float seed, vec2 p, float L, float top, flo
   if (look == ${lookCode('terminal')}) {
     // a parapet, then storeys: a row of glass and a band of metal under it
     float storey = 3.9 + 0.2 * mod(seed, 4.0);
-    float y = (down - 1.0) / storey;
+    float y = (level - 1.0) / storey;
     float at = fract(y) * storey;
     float high = storey - 1.0;
-    float row = step(0.0, y) * vtBox(at, 0.0, high, pw) * ends;
+    float row = vtBox(down, 1.0, 400.0, pw) * vtBox(at, 0.0, high, pw) * ends;
     float mullion = vtBox(abs(fract(p.x / 1.5 + 0.5) - 0.5) * 1.5, -1.0, 0.035, pw);
     float column = vtBox(abs(fract(p.x / 9.0 + 0.5) - 0.5) * 9.0, -1.0, 0.16, pw);
     float rail = vtBox(abs(at - high * 0.3), -1.0, 0.03, pw);
     float bars = max(column, max(mullion, rail) * 0.8);
     // cassettes of metal, 3 m long, with a groove under the roof and at the foot of the parapet
     vec3 wall = metal * (0.96 + 0.08 * tex.a) * (1.0 - 0.3 * vtBox(abs(fract(p.x / 3.0 + 0.5) - 0.5) * 3.0, -1.0, 0.012, pw));
-    wall *= 1.0 - 0.45 * vtBox(down, 0.18, 0.26, pw) - 0.3 * step(0.0, y) * vtBox(at, high, high + 0.1, pw);
+    wall *= 1.0 - 0.45 * vtBox(down, 0.18, 0.26, pw) - 0.3 * step(1.0, down) * vtBox(at, high, high + 0.1, pw);
     // behind the glass: the lit ceiling of the halls, their floor in the dark
     float deep = at + 1.2 * eye.y;
     float bay = vtHash(vec2(floor(p.x / 9.0) + seed, floor(y)));
     vec3 hall = pane + vec3(0.05, 0.055, 0.055) * smoothstep(1.4, 0.0, deep) * (0.5 + bay);
     // the parapet throws its shade on the first metre
-    hall *= mix(0.55, 1.0, smoothstep(0.0, 0.35, at));
+    hall *= mix(0.55, 1.0, smoothstep(0.0, 0.35, min(at, down - 1.0)));
     col = mix(wall, mix(hall, metal * 0.75, bars), row);
     glass = row * (1.0 - bars);
     room = vtRoomColour(0.45 + 0.4 * bay) * (row * (1.0 - bars) * (bay < 0.12 ? 0.1 : 0.5) * (1.0 - 0.5 * at / high));
@@ -57,27 +59,27 @@ void vtAirport(int look, float more, float seed, vec2 p, float L, float top, flo
     if (more > 0.5) {
       // sliding leaves over the whole wall under a beam, with a row of windows
       float w = max(L - 2.0, 1.0) / max(1.0, floor((L - 2.0) / 7.0 + 0.5));
-      float head = clamp(top * 0.12, 1.2, 2.4);
-      float inDoor = vtBox(p.x, 1.0, L - 1.0, pw) * vtBox(down, head, 200.0, pw);
+      float head = clamp(eave * 0.12, 1.2, 2.4);
+      float inDoor = vtBox(p.x, 1.0, L - 1.0, pw) * vtBox(level, head, 200.0, pw);
       float leafAt = (p.x - 1.0) / w;
       float leaf = floor(leafAt);
       float edge = (0.5 - abs(fract(leafAt) - 0.5)) * w;
       vec3 door = mix(vec3(0.60, 0.61, 0.61), skin, 0.25) * (0.93 + 0.1 * mod(leaf, 2.0));
-      door *= 1.0 - 0.16 * vtBox(abs(fract(down / 1.2) - 0.5) * 1.2, 0.56, 1.0, pw);
+      door *= 1.0 - 0.16 * vtBox(abs(fract(level / 1.2) - 0.5) * 1.2, 0.56, 1.0, pw);
       door *= 1.0 - 0.75 * vtBox(edge, -1.0, 0.07, pw);
       // the beam's shade, and the windows about 5 m above the ground
-      door *= mix(0.6, 1.0, smoothstep(head, head + 0.9, down));
-      float win = vtBox(p.y, 7.6, 8.9, pw) * step(9.6 + head, top) * vtBox(edge, 0.6, 20.0, pw);
+      door *= mix(0.6, 1.0, smoothstep(head, head + 0.9, level));
+      float win = vtBox(p.y, 7.6, 8.9, pw) * step(9.6 + head, eave) * vtBox(edge, 0.6, 20.0, pw);
       float bar = vtBox(abs(fract((edge - 0.6) / 1.4 + 0.5) - 0.5) * 1.4, -1.0, 0.05, pw);
       door = mix(door, mix(pane, skin * 0.6, bar), win);
       glass = win * (1.0 - bar) * inDoor;
       room = vtRoomColour(0.5) * (glass * (vtHash(vec2(leaf + seed, 3.3)) < 0.5 ? 0.45 : 0.05));
       col = mix(col, door, inDoor);
-      col *= 1.0 - 0.45 * vtBox(down, head - 0.2, head, pw) * step(1.0, p.x) * step(p.x, L - 1.0);
+      col *= 1.0 - 0.45 * vtBox(level, head - 0.2, head, pw) * step(1.0, p.x) * step(p.x, L - 1.0);
       far = mix(skin, mix(vec3(0.60, 0.61, 0.61), skin, 0.25), 0.9 * inDoor);
     } else {
       // a band of light panels high in the other walls
-      float light = vtBox(down, 1.3, 2.5, pw) * vtBox(p.x, 2.0, L - 2.0, pw) * step(12.0, L) * step(7.0, top);
+      float light = vtBox(level, 1.3, 2.5, pw) * vtBox(p.x, 2.0, L - 2.0, pw) * step(12.0, L) * step(7.0, eave);
       float bar = vtBox(abs(fract(p.x / 2.0 + 0.5) - 0.5) * 2.0, -1.0, 0.04, pw);
       col = mix(col, vec3(0.24, 0.27, 0.28) * (1.0 - 0.4 * bar), light);
       glass = 0.3 * light * (1.0 - bar);
