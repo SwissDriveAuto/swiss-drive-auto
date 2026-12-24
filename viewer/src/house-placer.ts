@@ -320,7 +320,7 @@ export class HousePlacer {
         ...(this.raises ? [button(t('edit.house.ground'), t('edit.house.groundTip', { key: k('place-ground') }), () => this.action('place-ground'))] : []),
         button(t('edit.house.here'), t(`edit.${kind}.hereTip`, { key: k('place-here') }), () => this.action('place-here')),
         ...(own ? [button(t('edit.house.own'), t('edit.house.ownTip'), () => this.change(own), samePlace(p, own))] : []),
-        button(t('edit.house.save'), t('edit.house.saveTip', { key: k('place-save') }), () => void this.save(), !dirty || this.saving),
+        button(t('edit.house.save'), t('edit.house.saveTip', { key: k('place-save') }), () => void this.save(), (!dirty && !!own) || this.saving),
       ),
       el('small', { className: 'race-keys', textContent: t(`edit.${kind}.mouse`) }),
       el('small', {

@@ -58,7 +58,7 @@ test('a dropped model stands where it was dropped, is moved, is there after a re
   await game.page.keyboard.down('ArrowRight');
   await game.until('it moves', (vt, e) => vt.objectPlacer.place.anchor.lv95_e > e + 0.4, from);
   await game.page.keyboard.up('ArrowRight');
-  await game.press('Enter');
+  await game.press('End');
   await expect(panel).toBeHidden();
   await game.note(text('edit.own.saved'));
   const moved = await standing(game);

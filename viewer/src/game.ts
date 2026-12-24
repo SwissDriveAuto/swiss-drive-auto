@@ -1733,11 +1733,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const x = object.place.at[0] - w.origin.e0;
     const z = w.origin.n0 - object.place.at[1];
     const reach = Math.hypot(object.size.width, object.size.length) / 2;
-    if (Math.hypot(walker.position.x - x, walker.position.z - z) > reach + 100) {
-      if (!(await teleportGo(x, z + reach + 6, { yaw: 0, label: object.name })) || disposed || placing() || !find()) return false;
+    const p = walker.position;
+    const high = p.y - (w.terrainHeightAt(x, z) ?? p.y);
+    // too far away to see how it stands: the player goes near, also down from high up
+    if (Math.hypot(p.x - x, p.z - z, high) > reach * 6 + 40) {
+      const above = object.size.height * 0.7 + 2;
+      if (!(await teleportGo(x, z + reach + 6, { yaw: 0, above, label: object.name })) || disposed || placing() || !find()) return false;
+      desktop.pitch = walker.fly ? -Math.atan2(above - object.size.height / 2, reach + 6) : 0;
     }
     // near, but not in view: the player turns to it
-    const p = walker.position;
     const yaw = Math.atan2(p.x - x, p.z - z);
     if (Math.cos(yaw - desktop.yaw) < 0.8) desktop.yaw = yaw;
     const layer = w.landmarks;
