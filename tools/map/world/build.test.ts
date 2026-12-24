@@ -514,6 +514,7 @@ describe('world build', () => {
     assert.equal(churches.line, 'churches: 1 churches, 0 chapels, 0 tower outlines on them; 0 clocks on the towers of 0 churches; 1 of 2 outlines on no building');
     assert.equal(churches.files.filter((f, i) => !f.equals(plain.files[i]!)).length, 1, 'only the tile with the church');
     assert.deepEqual(churches.m.raceBuild, plain.m.raceBuild);
+    assert.deepEqual([plain, churches].map((x) => x.m.sources.some((s) => s.dataset === 'swissTLM3D')), [false, true], 'the outlines are a source');
   });
 
   it('paints no pavement under a street that the roads put on a deck, though the data does not mark a bridge', async () => {
