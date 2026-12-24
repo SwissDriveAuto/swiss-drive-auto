@@ -372,6 +372,20 @@ test.describe('races', () => {
     await expect(game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Far race' }) })).toBeVisible();
   });
 
+  test("an own race without a start: a host's disabled button gives no reason in its row or box", async ({ game }) => {
+    game.addRace({ id: 'empty', name: 'Without start', start: undefined, checkpoints: [], finish: undefined });
+    await game.open({ x: 420, y: 320 });
+    await openAllRaces(game);
+    await game.vt((vt) => {
+      vt.raceMap.host.raceButtons = () => [{ label: 'Publish', title: 'Publishing is off', disabled: true, onClick() {} }];
+      vt.raceMap.render();
+    });
+    const box = await openBox(game);
+    await expect(box.getByRole('button', { name: 'Publish' }), 'the button is there').toBeDisabled();
+    await expect(rows(game)).not.toContainText('Publishing is off');
+    await expect(box.locator('.race-why')).toHaveCount(0);
+  });
+
   test('a race that cannot start says why at its start, and the remedy is one click away', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', checkpoints: [], finish: undefined });
     await game.open({ x: 420, y: 15 });

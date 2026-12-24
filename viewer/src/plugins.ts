@@ -210,7 +210,7 @@ export interface TabRace {
   start(): void;
   /** Teleport to start (the engine closes the map first). */
   goToStart(): void;
-  /** Extra buttons in the race's box. On a race without a start, what a disabled one says (`title`, else `label`) shows in the row and in the box. */
+  /** Extra buttons in the race's box. On a tab's race without a start, what a disabled one says (`title`, else `label`) shows in the row and in the box (not for `races.raceActions` of the player's own races). */
   buttons?: readonly PluginButton[];
 }
 

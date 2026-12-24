@@ -886,9 +886,12 @@ export class RaceMap implements MapOverlay {
     return race ? (this.host.raceButtons?.({ id: r.id, name: r.name, race }) ?? []) : [];
   }
 
-  /** What the host's disabled buttons of a race say: why it cannot be started, on a race without Start. */
+  /**
+   * What the disabled buttons of a host's tab say: why its race cannot be started, on a race without Start. Not for the
+   * player's own races: the engine knows their reason, and a disabled button there says why its own action is off.
+   */
   private disabledReasons(r: Entry): string[] {
-    return this.hostButtons(r).flatMap((b) => (b.disabled ? [b.title || b.label] : []));
+    return !r.tab ? [] : this.hostButtons(r).flatMap((b) => (b.disabled ? [b.title || b.label] : []));
   }
 
   /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
