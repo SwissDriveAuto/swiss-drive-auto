@@ -208,12 +208,12 @@ export class Landmark {
     this.piece('plain', this.outline(u, h, width, height, round).map(([a, b]) => wall.at(a, b, out + (frame === undefined ? 0 : 0.03))), colour);
   }
 
-  /** Merlons along the top of a wall: `swallow` with the two points of Lombard castles. Their tops are at `height` over the crest. */
-  merlons(wall, { height, width = 1.25, gap = 0.95, depth = 0.45, swallow = true, colour, from = 0, to = wall.length, crest = () => wall.top }) {
+  /** Merlons along the top of a wall: `swallow` with the two points of Lombard castles, `deep` metres deep. Their tops are at `height` over the crest. */
+  merlons(wall, { height, width = 1.25, gap = 0.95, depth = 0.45, swallow = true, deep = 0.4, colour, from = 0, to = wall.length, crest = () => wall.top }) {
     const count = Math.max(1, Math.round((to - from + gap) / (width + gap)));
     const step = (to - from + gap) / count;
     const w = step - gap;
-    const notch = swallow ? Math.min(0.4, height * 0.35) : 0;
+    const notch = swallow ? Math.min(deep, height * 0.42) : 0;
     for (let i = 0; i < count; i++) {
       const u = from + i * step;
       const foot = crest(u + w / 2) - 0.08;
@@ -254,6 +254,156 @@ export class Landmark {
       this.piece('stone', [pair(l, depth)[0], pair(l, 0)[1], pair(r, 0)[1], pair(r, depth)[0]], colour);
       this.piece('stone', [wall.at(l, h, 0), wall.at(l, h - height, 0), wall.at(l, h, depth)], colour);
       this.piece('stone', [wall.at(r, h, depth), wall.at(r, h - height, 0), wall.at(r, h, 0)], colour);
+    }
+  }
+
+  /**
+   * The parapets of a body: the thin strips (at most `widest` metres) on top of its walls. Each is a line of points
+   * [east, north, height] along the outer edge, from left to right as one sees it from outside. `free`: nothing is behind
+   * it, not even a walk; then the list has both of its sides. The edges of wider tops are not in the list.
+   */
+  parapets(id, widest = 1.1) {
+    const faces = this.faces(id);
+    const tops = faces.filter((f) => f.normal[2] > 0.5);
+    /** The highest surface over a point. */
+    const height = (x, y) =>
+      tops.reduce((best, { points: [a, b, c] }) => {
+        const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        const [s, t] = [((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d];
+        return Math.abs(d) < 1e-9 || s < -1e-3 || t < -1e-3 || s + t > 1.001 ? best : Math.max(best, s * a[2] + t * b[2] + (1 - s - t) * c[2]);
+      }, -Infinity);
+    const key = (p) => p.map((v) => v.toFixed(2)).join();
+    const edges = new Set(tops.flatMap((f) => f.points.map((p, i) => [p, f.points[(i + 1) % 3]].map(key).sort().join('|'))));
+    const lines = [];
+    for (const f of faces) {
+      if (Math.abs(f.normal[2]) > 0.1) continue;
+      f.points.forEach((p, i) => {
+        const q = f.points[(i + 1) % 3];
+        const other = f.points[(i + 2) % 3];
+        const middle = mix(p, q, 0.5);
+        if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.15 || other[2] > Math.min(p[2], q[2]) - 0.2 || !edges.has([p, q].map(key).sort().join('|'))) return;
+        const over = (out) => height(middle[0] + f.normal[0] * out, middle[1] + f.normal[1] * out);
+        let width = 0.05;
+        while (width <= widest && Math.abs(over(-width) - middle[2]) < 0.45) width += 0.1;
+        const [behind, front] = [over(-width - 0.25), over(0.4)];
+        if (width > widest || behind > middle[2] - 0.7 || front > middle[2] - 0.7 || front > behind) return;
+        const right = (q[0] - p[0]) * -f.normal[1] + (q[1] - p[1]) * f.normal[0] > 0;
+        lines.push({ points: right ? [p, q] : [q, p], free: behind === -Infinity });
+      });
+    }
+    for (let joined = true; joined; ) {
+      joined = false;
+      for (const a of lines) {
+        const b = lines.find((l) => l !== a && l.free === a.free && Math.hypot(...sub(l.points[0], a.points.at(-1))) < 0.3);
+        if (!b) continue;
+        a.points.push(...b.points.slice(1));
+        lines.splice(lines.indexOf(b), 1);
+        joined = true;
+        break;
+      }
+    }
+    return lines;
+  }
+
+  /** Takes `drop` metres off the top of a body along lines of `parapets` (the strip behind them is at most `widest` wide), but not off the corners that `keep` names. */
+  lower(id, lines, drop, { widest = 1.1, keep = () => false } = {}) {
+    const near = (p) =>
+      lines.some(({ points }) =>
+        points.slice(1).some((b, i) => {
+          const a = points[i];
+          const along = [b[0] - a[0], b[1] - a[1]];
+          const length = Math.hypot(...along);
+          const [u, out] = [((p[0] - a[0]) * along[0] + (p[1] - a[1]) * along[1]) / length, ((p[0] - a[0]) * along[1] - (p[1] - a[1]) * along[0]) / length];
+          return u > -0.9 && u < length + 0.9 && out < 0.06 && out > -widest && Math.abs(p[2] - mix(a, b, Math.min(1, Math.max(0, u / length)))[2]) < 0.35;
+        }),
+      );
+    this.reshape([id], (p) => (!keep(p) && near(p) ? p[2] - drop : p[2]));
+  }
+
+  /**
+   * The top of a wall that hangs over, along a line of `parapets`: a band of stone from `under` metres under the line up to
+   * it, `out` metres in front of the wall and `back` metres behind the line, with brackets below (`undefined` options for the usual ones, `false` for none). It gives the line of its front, for the merlons.
+   */
+  overhang(points, { out = 0.42, back = 0, under = 1.3, colour, brackets = {} }) {
+    const closed = Math.hypot(...sub(points[0], points.at(-1))) < 0.3;
+    const normals = points.slice(1).map((q, i) => {
+      const [x, y] = [q[0] - points[i][0], q[1] - points[i][1]];
+      return [y / Math.hypot(x, y), -x / Math.hypot(x, y)];
+    });
+    const shift = (d) =>
+      points.map((p, i) => {
+        const a = normals[i - 1] ?? (closed ? normals.at(-1) : normals[0]);
+        const b = normals[i] ?? (closed ? normals[0] : normals.at(-1));
+        const k = d / Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]);
+        return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k, p[2]];
+      });
+    const [front, rear] = [shift(out), shift(-back)];
+    const low = (p) => [p[0], p[1], p[2] - under];
+    normals.forEach((n, i) => {
+      const j = i + 1;
+      this.piece('stone', [low(front[i]), low(front[j]), front[j], front[i]], colour);
+      this.piece('stone', [front[i], front[j], rear[j], rear[i]], colour);
+      this.piece('stone', [low(rear[i]), low(rear[j]), low(front[j]), low(front[i])], colour);
+      if (back) this.piece('stone', [low(rear[j]), low(rear[i]), rear[i], rear[j]], colour);
+      const length = Math.hypot(points[j][0] - points[i][0], points[j][1] - points[i][1]);
+      const wall = new Wall(points[i], n, length, 0, 0);
+      const { spacing = 1.1, height = 0.8, width = 0.36 } = brackets ?? {};
+      const count = brackets ? Math.max(1, Math.round(length / spacing)) : 0;
+      for (let k = 0; k < count; k++) {
+        const u = ((k + 0.5) * length) / count;
+        this.corbels(wall, mix(points[i], points[j], u / length)[2] - under, { height, width, depth: out, colour, from: u, to: u });
+      }
+    });
+    if (!closed) {
+      this.piece('stone', [low(rear[0]), low(front[0]), front[0], rear[0]], colour);
+      this.piece('stone', [low(front.at(-1)), low(rear.at(-1)), rear.at(-1), front.at(-1)], colour);
+    }
+    return front;
+  }
+
+  /** Merlons along a line of points; a round line gets them all around, and each side of a corner starts with one. */
+  battlements(points, options) {
+    const { width = 1.25, gap = 0.95, depth = 0.45 } = options;
+    const parts = [[points[0]]];
+    points.slice(1).forEach((p, i) => {
+      parts.at(-1).push(p);
+      const [a, c] = [points[i], points[i + 2]];
+      if (!c) return;
+      const turn = Math.abs(Math.atan2((p[0] - a[0]) * (c[1] - p[1]) - (p[1] - a[1]) * (c[0] - p[0]), (p[0] - a[0]) * (c[0] - p[0]) + (p[1] - a[1]) * (c[1] - p[1])));
+      if (turn > 0.7) parts.push([p]);
+    });
+    parts.forEach((part, k) => {
+      const closed = parts.length === 1 && Math.hypot(...sub(part[0], part.at(-1))) < 1;
+      const ends = [0];
+      part.slice(1).forEach((p, i) => ends.push(ends[i] + Math.hypot(p[0] - part[i][0], p[1] - part[i][1])));
+      const at = (s) => {
+        const i = Math.max(1, ends.findIndex((e) => e >= s - 1e-6));
+        return mix(part[i - 1], part[i], (s - ends[i - 1]) / (ends[i] - ends[i - 1]));
+      };
+      // (the merlon before the corner already fills it)
+      const start = k ? depth : 0;
+      const length = ends.at(-1) - start;
+      if (length < width * 0.7) return;
+      const count = Math.max(1, Math.round((length + (closed ? 0 : gap)) / (width + gap)));
+      const step = (length + (closed ? 0 : gap)) / count;
+      const w = Math.min(step - gap, length);
+      for (let i = 0; i < count; i++) {
+        const [a, b] = [at(start + i * step), at(Math.min(ends.at(-1), start + i * step + w))];
+        const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const wall = new Wall(a, [(b[1] - a[1]) / long, (a[0] - b[0]) / long], long, 0, 0);
+        const foot = Math.min(a[2], b[2]);
+        this.merlons(wall, { ...options, height: options.height + Math.abs(a[2] - b[2]) / 2, width: long, gap: 0, crest: () => foot });
+      }
+    });
+  }
+
+  /** A border of flat stones around an opening that is really open: u and h at the middle of its foot. */
+  arch(wall, u, h, width, height, colour, { border = 0.3, out = 0.05, round = true } = {}) {
+    const [inner, outer] = [0, border].map((grow) => this.outline(u, h, width, height, round, grow).map(([a, b]) => wall.at(a, b, out)));
+    if (!round) outer[0][2] = outer[1][2] = h;
+    for (let i = 1; i < inner.length; i++) {
+      const j = (i + 1) % inner.length;
+      this.piece('plain', [outer[i], outer[j], inner[j], inner[i]], colour);
     }
   }
 

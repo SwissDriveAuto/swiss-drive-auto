@@ -1,0 +1,82 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "castello-di-montebello",
+  "kind": "landmark",
+  "name": "Castello di Montebello",
+  "size": {
+    "width": 288.15,
+    "length": 263.97,
+    "height": 102.7
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1313-24, 2024 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the colours, the windows and the merlons"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2722420, 1116784],
+    "heading": 180,
+    "height": 234,
+    "replaces": [
+      {
+        "id": "ID_B8B15A17-CDE4-45F0-AAE9-F9FE41A24E6E",
+        "at": [2722588.6, 1116780.85],
+        "size": [8.9, 13.05]
+      },
+      {
+        "id": "ID_668B039C-AAC1-4499-B7C9-D57DF0BB6C6F",
+        "at": [2722599.16, 1116768.9],
+        "size": [11.8, 12.49]
+      },
+      {
+        "id": "ID_9CE4E07A-11D0-44D5-B883-B9408CFF8EE2",
+        "at": [2722568.36, 1116776.68],
+        "size": [10.86, 15.8]
+      },
+      {
+        "id": "ID_503645BA-C1D4-491E-9AC7-30446AFFD2A6",
+        "at": [2722557.72, 1116764.58],
+        "size": [6.39, 3.63]
+      },
+      {
+        "id": "ID_4E048656-4C51-4170-BB79-7BBC18F3C379",
+        "at": [2722582.64, 1116786.12],
+        "size": [6.03, 1.29]
+      },
+      {
+        "id": "ID_87311C4D-6AF0-4E10-8CEE-E2F744A76E23",
+        "at": [2722577.01, 1116777.19],
+        "size": [25.55, 19.35]
+      },
+      {
+        "id": "ID_FBA3A851-3978-4595-8020-E29578083E33",
+        "at": [2722582.92, 1116772.5],
+        "size": [11.71, 6.47]
+      },
+      {
+        "id": "ID_2F4449CD-CB40-4FAB-95BB-DE063AAAD6E3",
+        "at": [2722556.49, 1116773.31],
+        "size": [10.39, 16.26]
+      },
+      {
+        "id": "ID_F5E43D3C-FE8D-476D-A862-D278B0ECCC99",
+        "at": [2722492.14, 1116782.76],
+        "size": [287.45, 262.98]
+      }
+    ]
+  },
+  "collision": "replaced"
+}

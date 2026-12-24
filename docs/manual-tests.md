@@ -128,6 +128,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
 | M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
+| M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
 
 ## R: Races
 
@@ -280,6 +281,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J67 | Look at the hangars from the apron and from behind. | You see at once that they are hangars: metal walls, and large doors on the side of the apron. |
 | J68 | Look at the control tower from the ground and from the air, then by night. | Its cabin at the top is of glass, on a plain tower. By night only a weak light is in it, and the terminals are lit. |
 | J69 | Look at the aircraft beside a terminal, from the ground and from about 100 m above. | A boarding bridge goes from the front left door of some of them to the building. None goes through an aircraft or ends in the air. |
+| J80 | Drive towards a place where a motorway parts into two, at 120 km/h. Take the left way, then do it again and take the right one. | You see early which lane goes where. Your lane runs straight on past the barred area, and you feel no step. |
+| J81 | Drive where two motorways become one, once from each side. | The barred area ends softly between the two. No lane ends without a sign of it, and nothing pulls the car aside. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

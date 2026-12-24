@@ -54,7 +54,7 @@
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
-import { goreAreas, mergeConnectors, type Taper } from './road-connectors.ts';
+import { goreAreas, mergeConnectors, type GoreSide, type Taper } from './road-connectors.ts';
 import { taperLanes, type Widening } from './lane-tapers.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
@@ -173,8 +173,8 @@ export interface NetLine {
   slip?: Slip;
   /** Where the width changes at its start, for a slip lane: past the node or before it. */
   change?: 1 | -1;
-  /** A ramp beside its gore, on the surface of its carriageway. */
-  gore?: true;
+  /** A ramp beside its gore, on the surface of its carriageway: the side of the ramp that the gore is on. */
+  gore?: GoreSide;
   /** Its width is from OpenStreetMap: from its lanes, or a tagged one. */
   mapped?: true;
   /** Where its width comes from, when not from its class. */
@@ -571,7 +571,7 @@ function widenGores(net: RoadNetwork, tapers: readonly Taper<RoadLine>[], madeFr
     for (const i of pieces.flatMap((p) => madeFrom.get(p) ?? [])) {
       const l = net.lines[i]!;
       const n = Math.max(1, Math.ceil(l.length / 5));
-      l.gore = true;
+      l.gore = gore.side;
       l.widening = Array.from({ length: n + 1 }, (_, k): [number, number] => {
         const s = (l.length * k) / n;
         return [s, gore.widthAt(projectOnLine(line, pointAt(l, s)).s / line.cum[line.cum.length - 1]!) / 2 - l.hw];
@@ -585,10 +585,13 @@ function gorePatches(net: RoadNetwork, taper: Taper<RoadLine>, hosts: readonly n
   if (!hosts.length || !pieces.length) return [];
   const heights: Heights = (line, arr, s) => profileAt(net.lines[line]!.profile, s)[arr];
   const on = (roads: readonly number[], p: P2): number => surfaceOf(net, heights, roads, p, [1, 0]).h;
+  // (also on the deck of a bridge that the data does not mark, road-decks.ts: it is drawn after the roads on the ground)
+  const decks = hosts.map((i) => net.lines[i]!).filter((l) => l.carried);
+  const onDeck = (p: P2): boolean => decks.some((l) => { const at = projectOnLine(l, p); return at.s > 0 && at.s < l.length && at.d < l.ext + flareAt(l, at.s); });
   return goreAreas(taper).map(({ carried, corners }): NetNode => {
     const patch = corners.map(({ p, u, v, ramp }): PatchPoint => ({ p, h: on(ramp ? pieces : hosts, p), u, v, hw: Math.abs(u) }));
     const mean = (of: (q: PatchPoint) => number): number => patch.reduce((sum, q) => sum + of(q), 0) / patch.length;
-    return { p: [mean((q) => q.p[0]), mean((q) => q.p[1])], ends: [], kind: 'gore', h: mean((q) => q.h), patch, surface: 'paved', bridge: carried };
+    return { p: [mean((q) => q.p[0]), mean((q) => q.p[1])], ends: [], kind: 'gore', h: mean((q) => q.h), patch, surface: 'paved', bridge: carried || corners.some(({ p }) => onDeck(p)) };
   });
 }
 

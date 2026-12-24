@@ -164,7 +164,8 @@ float vtPaint(float style, float u, float v, float hw, vec2 lanes) {
       if (k > right - 0.5) k = 0.0;
     }
     if (k > 0.5 && k < n - 0.5) p = max(p, vtLine(u, left - 3.75 * k, 0.2) * vtDash(v, 18.0, 6.0));
-    p = max(p, vtLine(u, left - 3.75 * right, 0.25));
+    // (where the road has not its whole width yet, the line follows its edge)
+    p = max(p, vtLine(u, left - 3.75 * min(right, (2.0 * hw - 0.85) / 3.75), 0.25));
   }
   return p;
 }`;

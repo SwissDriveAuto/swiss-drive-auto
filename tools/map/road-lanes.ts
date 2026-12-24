@@ -12,7 +12,7 @@ import { MOTORWAY_PAINT, type Slip } from './slip-lanes.ts';
 export type Lanes = readonly [forward: number, backward: number];
 
 /** Raise it when the rules here, in lane-tapers.ts or in slip-lanes.ts change: only the packages built with `--osm` are then built again. */
-export const LANES_VERSION = 3;
+export const LANES_VERSION = 4;
 
 /** Width of a lane, m. */
 export const LANE_WIDTH = 3.5;
