@@ -100,6 +100,7 @@ import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { WallBarriers, wallExtras } from './walls.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
+import { highest } from './teleport.ts';
 import { matchReplaced } from './landmarks.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
@@ -817,6 +818,8 @@ export class WorldStreamer implements Scenery {
       this.landmarks = new LandmarkLayer({
         sources: opts.landmarks,
         origin: m.origin,
+        world: opts.world,
+        ground: (x, z) => this.terrainHeightAt(x, z),
         adopt: async (root) => {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
@@ -1526,6 +1529,8 @@ export class WorldStreamer implements Scenery {
     if (!this.landmarks) return;
     const out = new Map<Item, number[]>();
     for (const l of this.landmarks.ready) {
+      // (one on free ground: the layer itself shows it)
+      if (!l.replaces.length) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
       let gone = false;
@@ -2647,12 +2652,14 @@ export class WorldStreamer implements Scenery {
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
    * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
-   * is not waited for. Outside the package's tiles there is nothing to wait for.
+   * is not waited for. The list of the landmarks is waited for too, as long as it is tried. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
     const need = this.tree.loadableAt(x, z, this.fittedLevel);
     const data: DriveData = { ok: true, failed: false, networkErrors: 0, reason: undefined, lost: [] };
     if (!need) return data;
+    // what is solid of the landmarks is in their list
+    if (this.landmarks && !this.landmarks.known) data.ok = false;
     const now = performance.now();
     /** done: loaded or lost for good (nothing to wait for); failed: to be tried again. */
     const status = (key: string): 'done' | 'failed' | 'wait' => {
@@ -2721,12 +2728,12 @@ export class WorldStreamer implements Scenery {
     }
   }
 
-  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there and the tallest building of the buildings tile. */
+  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there, the tallest building of the buildings tile, and the landmarks on free ground. */
   heightBound(x: number, z: number): number | undefined {
-    const terrain = this.tree.finestAt(x, z)?.box.maxY;
+    const ground = (px: number, pz: number): number | undefined => this.tree.finestAt(px, pz)?.box.maxY;
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     const top = b && b.count > 0 ? b.box.maxY : undefined;
-    return terrain === undefined ? top : top === undefined ? terrain : Math.max(terrain, top);
+    return highest(ground(x, z), top, this.landmarks?.heightBound(x, z, ground));
   }
 
   // ---------------------------------------------------------------- statistics

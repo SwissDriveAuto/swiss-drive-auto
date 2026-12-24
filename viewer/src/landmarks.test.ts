@@ -1,10 +1,12 @@
 /** Landmarks in the place of plain buildings, with an invented model and invented buildings. Without a GPU. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
+import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { LANDMARK_AHEAD, landmarkFolder, LIST_TIMES, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -112,11 +114,11 @@ function model(): Uint8Array {
 const enc = new TextEncoder();
 const answer = (body: Uint8Array | object): Response => new Response(body instanceof Uint8Array ? body.slice() : enc.encode(JSON.stringify(body)));
 
-function source(o: { json?: object; glb?: () => Promise<Response>; list?: unknown } = {}): LandmarkSource & { asked: string[] } {
+function source(o: { json?: object; glb?: () => Promise<Response>; list?: unknown; listed?: () => Promise<unknown> } = {}): LandmarkSource & { asked: string[] } {
   const asked: string[] = [];
   return {
     asked,
-    list: async () => (o.list ?? [{ id: ID, at: [E0 + 460, N0 - 450] }]) as LandmarkEntry[],
+    list: async () => (o.listed ? await o.listed() : o.list ?? [{ id: ID, at: [E0 + 460, N0 - 450] }]) as LandmarkEntry[],
     fetch: async (id, file) => {
       asked.push(`${id}/${file}`);
       return file === 'object.json' ? answer(o.json ?? record()) : (o.glb ?? (async () => answer(model())))();
@@ -124,7 +126,7 @@ function source(o: { json?: object; glb?: () => Promise<Response>; list?: unknow
   };
 }
 
-function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; egid?: Record<string, number>; more?: object } = {}) {
+function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; egid?: Record<string, number>; more?: object; ground?: number } = {}) {
   const tiles = o.tiles ?? [[TOWER, HALL, NEIGHBOUR]];
   const warn = t.mock.method(console, 'warn', () => undefined);
   const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
@@ -137,6 +139,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
     world: solid,
     source: {
       fetch: async (file) => {
+        if (o.ground !== undefined && file.startsWith('t/')) return new Uint8Array(gzipSync(encodeTerrain({ n: 2, skirt: 1, heights: new Float32Array(9).fill(o.ground) }))).buffer;
         const x = /^b\/(\d+)_/.exec(file);
         if (!x || !tiles[Number(x[1])]) return undefined;
         const b = new ArrayBuffer(8);
@@ -167,7 +170,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
   };
   const whole = (): void => {
     const parts = [TOWER, HALL].map((b) => drawn(w, b.id));
-    const shown = !!w.landmarks?.shown.length;
+    const shown = !!w.landmarks?.ready.some((l) => l.root.visible && l.replaces.length);
     if (shown) assert.deepEqual(parts, [0, 0], 'the landmark is there, so its buildings are not');
   };
   const frames = async (n = 10): Promise<void> => {
@@ -178,7 +181,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
     }
   };
   t.after(() => w.dispose());
-  const push = (x: number, z: number) => solid.pushOut(new Vector3(x, 1, z), new Vector3(x, 2, z), 0.4);
+  const push = (x: number, z: number, y = 1) => solid.pushOut(new Vector3(x, y, z), new Vector3(x, y + 1, z), 0.4);
   return { w, at, frames, until, push, shown: () => w.landmarks?.shown ?? [], plain: () => [TOWER, HALL, NEIGHBOUR].map((b) => drawn(w, b.id)), warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => m.startsWith('landmarks')) };
 }
 const PLAIN = [WHOLE, WHOLE, WHOLE];
@@ -220,7 +223,7 @@ for (const [name, o, problem] of [
   ['a model that is none', { glb: async () => answer(enc.encode('<html>')) }, /model\.glb/],
   ['a record without a height', { json: record({}, { height: undefined }) }, /height/],
   ['a record with too many buildings', { json: record({}, { replaces: Array.from({ length: 40 }, () => replaced(TOWER)) }) }, /list/],
-  ['a record that replaces nothing', { json: record({ collision: 'none' }, { replaces: undefined }) }, /replaces no building/],
+  ['a record with shapes that are not in the list', { json: record({ collision: [{ shape: 'box', at: [0, 0], width: 4, length: 2, height: 6 }] }, { replaces: undefined }) }, /do not agree/],
   ['another object than the list says', { json: record({ id: 'new-mill' }) }, /do not agree/],
   ['another place than the list says', { list: [{ id: ID, at: [E0 + 900, N0 - 450] }] }, /do not agree/],
 ] as const)
@@ -310,6 +313,77 @@ test('far away nothing is loaded, near it is, and far away it is let go; no requ
   assert.equal(s.asked.length, 4);
   w.dispose();
   assert.deepEqual(w.landmarks!.ready, []);
+});
+
+// ---------------------------------------------------------------- one that replaces nothing
+
+/** An invented column on free ground, 4 m wide from north to south as its front looks to the east, with a step to its south. */
+const AT = [E0 + 600, N0 - 600] as const;
+const SHAPES = [{ shape: 'box', at: [0, 0], width: 4, length: 2, height: 6 }, { shape: 'cylinder', at: [-5, 0], radius: 1, height: 0.5 }];
+const column = (place: object = {}, more: object = {}) => record({ collision: SHAPES, ...more }, { at: AT, height: undefined, replaces: undefined, ...place });
+const listed = (more: object = {}) => [{ id: ID, at: AT, heading: 90, collision: SHAPES, ...more }];
+const drawnShapes = (w: WorldStreamer) => w.landmarks!.root.children.filter((c) => c.visible && c.name.startsWith('shapes')).length;
+
+for (const [name, glb, end] of [
+  ['its model is there', async () => answer(model()), (w: WorldStreamer) => w.landmarks!.shown.length === 1],
+  ['its model still loads', () => new Promise<Response>(() => undefined), (w: WorldStreamer) => drawnShapes(w) === 1],
+  ['its model is missing', async () => new Response('', { status: 404 }), (w: WorldStreamer) => drawnShapes(w) === 1],
+] as const)
+  test(`on free ground, ${name}: it is solid by its shapes, and something is drawn there`, async (t) => {
+    const s = source({ glb, json: column(), list: listed() });
+    const { w, at, until, frames, push, shown } = world(t, { landmarks: [s], ground: 20 });
+    await until(() => s.asked.length === 2 && end(w));
+    await frames();
+    assert.equal(shown().length + drawnShapes(w), 1, 'the model or the shapes, never both');
+    const b = new Box3().setFromObject(w.landmarks!.root.children.find((c) => c.visible)!);
+    assert.equal(Math.round(b.max.y * 100) / 100, 26, 'on the ground at 20 m');
+    assert.deepEqual([push(598.7, 600, 21), push(600, 601.7, 21), push(603, 600, 21)].map((p) => !!p), [true, true, false]);
+    assert.deepEqual([push(600, 605.7, 20.1), push(600, 594.3, 20.1)].map((p) => !!p), [true, false], 'its front to the east: x = −5 of the model is south');
+    assert.equal(push(600, 600, 27), undefined, 'above it');
+    assert.ok(w.heightBound(600, 600)! >= 6);
+    // far away nothing of it is drawn
+    at.set(9000, 10, 450);
+    await frames();
+    assert.equal(w.landmarks!.root.children.length, 0);
+  });
+
+test('on free ground with a height of its own; the end takes the shapes away', async (t) => {
+  const { w, until, push } = world(t, { landmarks: [source({ json: column({ height: 50 }), list: listed({ height: 50 }) })], ground: 20 });
+  await until(() => w.landmarks!.shown.length === 1);
+  assert.equal(w.landmarks!.ready[0]!.root.position.y, 50);
+  assert.deepEqual([push(598.7, 600, 51), push(598.7, 600, 30)].map((p) => !!p), [true, false]);
+  assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
+  w.dispose();
+  assert.equal(push(598.7, 600, 51), undefined);
+});
+
+for (const [name, more] of [['other shapes', { collision: SHAPES.slice(1) }], ['another direction', { heading: 0 }], ['another height', { height: 3 }]] as const)
+  test(`the list and the file say ${name}: the list is what is solid, and its shapes are drawn`, async (t) => {
+    const { w, until, frames, shown, warnings } = world(t, { landmarks: [source({ json: column(), list: listed(more) })], ground: 20 });
+    await until(() => warnings().length > 0);
+    await frames();
+    assert.match(warnings()[0]!, /simple shapes.*do not agree/);
+    assert.deepEqual([shown(), drawnShapes(w)], [[], 1]);
+  });
+
+test('a vehicle waits for the list, and drives on when it does not come', async (t) => {
+  const { limit, pause } = LIST_TIMES;
+  t.after(() => Object.assign(LIST_TIMES, { limit, pause }));
+  Object.assign(LIST_TIMES, { limit: 40, pause: 1 });
+  let give: (list: unknown) => void = () => undefined;
+  const waits = world(t, { landmarks: [source({ json: column(), listed: () => new Promise((r) => (give = r)) })], ground: 20 });
+  await waits.until(() => !!waits.w.terrainHeightAt(600, 600));
+  assert.equal(waits.w.drivableAt(600, 600).ok, false);
+  give(listed());
+  await waits.until(() => waits.w.drivableAt(600, 600).ok);
+  assert.ok(waits.push(598.7, 600, 21), 'solid at once');
+  for (const [reason, never] of [[/in time/, () => new Promise<never>(() => undefined)], [/not there/, async () => { throw new Error('not there'); }]] as const) {
+    let asked = 0;
+    const { w, until, warnings } = world(t, { landmarks: [source({ listed: () => (asked++, never()) })], ground: 20 });
+    await until(() => w.drivableAt(600, 600).ok);
+    assert.deepEqual([asked, warnings().length], [3, 1]);
+    assert.match(warnings()[0]!, reason);
+  }
 });
 
 test('a folder on a web server gives the list and the files', async (t) => {
