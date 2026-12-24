@@ -4,7 +4,8 @@ import { Vector3 } from 'three';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import { AirportFences } from './airport-fences.ts';
 import { AirportLights } from './airport-lights.ts';
-import { panelsOf, placeOfAirport } from './mapped-airports.ts';
+import { panelsOf } from './fence-panels.ts';
+import { placeOfAirport } from './mapped-airports.ts';
 
 const lights = (more: Partial<MapObject> = {}): MapObject => ({ kind: 'airport-lights', x: 1000, z: 500, paths: [[0, 0, 60, 0]], colour: 'white', raised: true, ...more });
 

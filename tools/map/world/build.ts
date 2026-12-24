@@ -49,7 +49,7 @@ import { pitchesLine, type PitchCounts } from './pitches.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 14, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 15, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -685,7 +685,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.airport}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.pitch_fence}+${a.tables.airport}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on

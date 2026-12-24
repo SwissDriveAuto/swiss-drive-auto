@@ -40,8 +40,79 @@ describe('what is drawn of a mapped pitch', () => {
     assert.deepEqual([placeOfPitch(plain)!.parts().ground!.length, placeOfPitch(plain)!.parts().standing], [1, undefined]);
     const { surface: _, ...bare } = plain;
     assert.equal(placeOfPitch(bare), undefined);
-    // a sport that this viewer does not draw
-    assert.equal(placeOfPitch(pitch({ sports: ['quidditch'] })), undefined);
+    // a sport that this viewer does not draw; a large one is a piece of land
+    const other = placeOfPitch(pitch({ sports: ['quidditch'], surface: 'sand' }))!.parts();
+    assert.deepEqual([other.ground!.length, other.standing], [1, undefined]);
+    assert.equal(placeOfPitch(pitch({ sports: ['quidditch'], surface: undefined as never })), undefined);
+    assert.equal(placeOfPitch(pitch({ sports: ['shooting'], length: 300 })), undefined);
+  });
+});
+
+describe('a court of the map', () => {
+  const parts = (sports: string[], more: Partial<MapObject> = {}) => placeOfPitch(pitch({ sports, surface: 'asphalt', length: 28, width: 15, border: 1.5, ...more }))!.parts();
+  /** How many of each thing stand there, by their height above the ground. */
+  const things = (p: ReturnType<typeof parts>): string[] =>
+    (p.standing ?? []).filter((s) => s.material === 'solid').map(({ geometry, feet }) => {
+      geometry.computeBoundingBox();
+      return `${feet.length} × ${geometry.boundingBox!.max.y.toFixed(1)}`;
+    }).sort();
+  const [BASKET, GOAL, TENNIS, VOLLEY] = ['4.0', '2.1', '1.1', '2.5'];
+  const colours = (p: ReturnType<typeof parts>): number => new Set(p.ground!.filter((a) => a.line).map((a) => a.colour.join())).size;
+  /** From the first to the last line, across and along. */
+  const reach = (p: ReturnType<typeof parts>): number[] => [0, 1].map((i) => {
+    const v = p.ground!.filter((a) => a.line).flatMap((a) => a.ring.map((q) => q[i]!));
+    return Math.round((Math.max(...v) - Math.min(...v)) * 100) / 100;
+  });
+
+  it('has the lines and the equipment of all its sports', () => {
+    assert.deepEqual(things(parts(['basketball'])), [`2 × ${BASKET}`]);
+    assert.deepEqual(things(parts(['multi'])), [`2 × ${GOAL}`, `2 × ${BASKET}`]);
+    assert.deepEqual(things(parts(['soccer', 'basketball', 'volleyball'])), [`1 × ${VOLLEY}`, `2 × ${GOAL}`, `2 × ${BASKET}`]);
+    assert.deepEqual([colours(parts(['basketball'])), colours(parts(['multi']))], [1, 2]);
+    // on a lawn nobody knows which sports these are
+    assert.deepEqual([things(parts(['multi'], { surface: 'grass' })), parts(['multi'], { surface: 'grass' }).ground!.length], [[], 1]);
+  });
+
+  it('has a floor that goes on beyond the lines, or none without a surface', () => {
+    const floor = parts(['basketball']).ground![0]!;
+    assert.deepEqual([floor.line, Math.max(...floor.ring.map((p) => p[0])), Math.max(...floor.ring.map((p) => p[1]))], [undefined, 9, 15.5]);
+    assert.ok(parts(['basketball'], { surface: undefined as never }).ground!.every((a) => a.line));
+  });
+
+  it('for basketball: the size of the rules at most, two across a large place, one basket on a small one, and as many as are mapped', () => {
+    assert.deepEqual([reach(parts(['basketball'])), reach(parts(['basketball'], { length: 24, width: 13 })), reach(parts(['basketball'], { length: 29.5, width: 17 }))], [[15, 28], [13, 24], [15, 28]]);
+    const large = parts(['basketball'], { length: 40, width: 24 });
+    assert.deepEqual(things(large), [`4 × ${BASKET}`]);
+    // the baskets stand at the long sides
+    assert.deepEqual([...new Set(large.standing![0]!.feet.map((f) => Math.abs(f.x)))], [12]);
+    assert.deepEqual(things(parts(['basketball'], { length: 40, width: 24, hoops: 2 })), [`2 × ${BASKET}`]);
+    assert.deepEqual([12, 14].map((length) => things(parts(['basketball'], { length, width: 11 }))), [[`1 × ${BASKET}`], [`1 × ${BASKET}`]]);
+    assert.deepEqual([things(parts(['basketball'], { hoops: 1 })), things(parts(['basketball'], { hoops: 0 }))], [[`1 × ${BASKET}`], []]);
+  });
+
+  it('for tennis and beach volleyball: the size of the rules, several side by side, and a smaller one where there is no room', () => {
+    const tennis = (length: number, width: number) => parts(['tennis'], { surface: 'clay', length, width });
+    assert.deepEqual([reach(tennis(23.77, 10.97)), things(tennis(23.77, 10.97))], [[10.97, 23.77], [`1 × ${TENNIS}`]]);
+    assert.deepEqual([reach(tennis(34, 16)), things(tennis(33, 31)), things(tennis(50, 34))], [[10.97, 23.77], [`2 × ${TENNIS}`], [`3 × ${TENNIS}`]]);
+    assert.deepEqual([reach(tennis(23.8, 8.23)), reach(tennis(14, 7))], [[8.23, 23.77], [6.46, 14]]);
+    assert.equal(things(tennis(5, 3)).length, 0);
+    const beach = (length: number, width: number) => things(parts(['beachvolleyball'], { surface: 'sand', length, width }));
+    assert.deepEqual([beach(16, 8), beach(24, 21), beach(41, 22)], [[`1 × ${VOLLEY}`], [`2 × ${VOLLEY}`], [`4 × ${VOLLEY}`]]);
+    assert.deepEqual(things(parts(['volleyball'], { surface: 'sand', length: 18, width: 9 })), things(parts(['beachvolleyball'], { surface: 'sand', length: 18, width: 9 })));
+  });
+
+  it('for handball: 40 × 20 m in the middle of a larger place, with its two goals', () => {
+    const p = parts(['handball'], { length: 44, width: 26 });
+    assert.deepEqual([reach(p), things(p)], [[20, 40], [`2 × ${GOAL}`]]);
+    // the goals look at each other
+    assert.deepEqual(p.standing![0]!.feet.map((f) => [f.z, f.turn]), [[-20, 180], [20, 0]]);
+  });
+
+  it('has a fence only as an object of its own, along its line', () => {
+    const fence = placeOfPitch({ kind: 'pitch-fence', x: 0, z: 0, height: 4, paths: [[-15, -8, 15, -8, 15, 8]] })!;
+    const [posts, net] = fence.parts().standing!;
+    assert.deepEqual([posts!.feet.length, net!.material, posts!.feet[0]!.z, posts!.feet.at(-1)!.x], [16, 'net', -8, 15]);
+    assert.equal(placeOfPitch({ kind: 'pitch-fence', x: 0, z: 0, height: 4, paths: [] }), undefined);
   });
 });
 
@@ -75,7 +146,7 @@ describe('mapped pitches among the placed objects', () => {
     assert.deepEqual(draw(m, world([one], 1)), [1, 1, 4]);
     assert.ok(m.scene.bare(16, 16) && !m.scene.bare(40, 16));
     const mesh = m.scene.root.children.find((c) => c.name === 'pitch areas');
-    assert.deepEqual(draw(m, world([one, two, pitch({ sports: ['tennis'] })], 2)), [2, 2, 8]);
+    assert.deepEqual(draw(m, world([one, two, pitch({ sports: ['quidditch'], surface: undefined as never })], 2)), [2, 2, 8]);
     assert.ok(m.scene.root.children.includes(mesh!));
     const { version } = m.scene;
     draw(m, world([one, two], 2));
