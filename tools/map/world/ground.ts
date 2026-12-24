@@ -62,12 +62,12 @@ export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>
 /**
  * Paved traffic structures (`tlm_bauten_verkehrsbaute_ply`), painted after the land cover, so a copse,
  * wetland or forest polygon reaching over their edge does not put grass or trees on the pavement: the
- * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports and the railway
- * platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
+ * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports, without the slabs of
+ * a pavement, and the railway platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
  * the lawns between the runways, and so do grass runways and taxiways.
  */
 export const PAVED_STRUCTURES: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
-  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'asphalt', 'Rollfeld Hartbelag': 'asphalt', Perron: 'asphalt' },
+  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'tarmac', 'Rollfeld Hartbelag': 'tarmac', Perron: 'asphalt' },
 };
 
 /** Paint order of the land-cover classes (later over earlier). */
@@ -619,11 +619,13 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       );
       ofMotorway = (p) => places.tarmac((p[0]! + p[p.length - 3]!) / 2, (p[1]! + p[p.length - 2]!) / 2);
       const water = (e: number, n: number): boolean => raster.classAt(e, n) === 'water';
+      // (the survey has the runways and aprons of an airport as roads: they stay what they are)
+      const airport = (e: number, n: number): boolean => raster.classAt(e, n) === 'tarmac';
       const paint = (wanted: CoverKind, cls: (p: Polygon) => GroundClass, not: (e: number, n: number) => boolean): void => {
         for (const { kind, polygon } of cover) if (kind === wanted) raster.fillPolygon(flatRings(polygon), cls(polygon), undefined, not);
       };
-      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n));
-      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n));
+      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n) || airport(e, n));
+      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n) || airport(e, n));
       // beside a motorway all of it is the asphalt of the road, also what counts as a yard or comes from swissTLM3D
       const slabs = (e: number, n: number): boolean => ['asphalt', 'gravel'].includes(raster.classAt(e, n)) && places.tarmac(e, n);
       for (const kind of ['road', 'pavement', 'paved'] as const) paint(kind, () => 'tarmac', (e, n) => !slabs(e, n));
@@ -639,7 +641,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     // (what is wider than the stream itself takes nothing from paving, yards and tracks beside it)
     const laidOut = (e: number, n: number): boolean => {
       const cls = raster.classAt(e, n);
-      return cls === 'asphalt' || cls === 'gravel';
+      return cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
     };
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;

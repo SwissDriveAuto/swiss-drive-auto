@@ -284,6 +284,8 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 | `road_unmatched` | For the report only: the roads without a match, by `uuid` or way number |
 | `area` | One multipolygon per area. `kind` (`parking` beside a street, `square`, `pedestrian`, or `green`: a lawn, a bed or water in one of the last two), `osm`, `gravel` (1 when the surface is mapped as gravel or the like), `orientation` (`parallel`, `diagonal` or `perpendicular`) and `capacity` of a parking, only when mapped |
 | `parking_street` | One line per OpenStreetMap road of a street whose parking is mapped: `osm` |
+| `pitch` | One multipolygon per sports pitch, of any sport: `osm` (the lowest number when several are one place), `sports` (separated with `;`, null when none is mapped), `surface` as tagged and `shape` (`lines`: the outline is the one of swissTLM3D, which follows the painted lines; `area`: the one of OpenStreetMap, which has the free edge around them too) |
+| `airport` | What an airport has, one line each: `kind` and `osm`; a `runway` from one end of its paving to the other, with `detail` (`hard` or `grass`), `names` in the order of the line (`14/32`), `width`, and at each end the length of the runway before a displaced threshold and of the stopway beyond the end (`displaced_a`, `displaced_b`, `stopway_a`, `stopway_b`, m); the middle line of a `taxiway`; a `holding` line, with the runway on its left (`detail`: `runway`, `ils` or `intermediate`); a `stand`, whose line ends at the nose of the aircraft (`detail`: `line`, or `point` when only its place is mapped); a `light`, whose line goes 1 m along its beam and has two equal points when it shines all round (`detail`: what it is for and its colour, `edge white`); a `windsock` (two equal points); a `fence` with its `height`, m |
 | `road_new` | One line per road that the build takes from OpenStreetMap instead of swissTLM3D ("Newer roads" below), with the columns of the road table: new roads (`uuid` is `osm`, the way and where on it the piece begins), connectors of new ramps, and the rests of old lines, which keep their `uuid` |
 | `road_old` | The lines of swissTLM3D that are not built: `uuid` and both ends |
 | `road_group` | For the report only: the places where the two sources have other roads (`e`, `n` the middle, `size`, `added` and `gone` in m, `tlm` and `osm` the month each source saw it last), and in `kept` why swissTLM3D stays; empty where OpenStreetMap is taken |
@@ -299,8 +301,13 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 - **Benches and fountains** come from `amenity=bench`, `fountain` and `drinking_water`, points and ways (the middle of it). A drinking water point in a basin, or within 1 m of it, belongs to the basin.
 - **Parking** (`areas.ts`) comes from `amenity=parking` with `parking=street_side`, `lane`, `on_kerb` or `half_on_kerb`, not from car parks, which swissTLM3D has. The tags `parking:left`, `right` and `both` of the roads are not read: in the town of the test block only 2% of the length of the streets has one, and most of these say "no".
 - **Streets with mapped parking:** the road beside a parking area, and all roads of the same name that it joins. Who maps the parking of a street maps all of it, so the rest of the street has none. A road without a name counts alone. **Limit:** a cut sees 300 m beyond its block. A street whose only mapped parking is farther beyond the edge counts as mapped in the other block and not in this one, where cars are guessed beside it.
+- **Sports pitches** (`pitches.ts`) come from `leisure=pitch`, not indoors, on a building, on another floor or in a tunnel. Where swissTLM3D has the same place (`tlm_bauten_sportbaute_ply`: at least 60% of it and 40% of the OpenStreetMap area are shared), its outline is used. Several OpenStreetMap pitches in one outline are one place with all their sports. A sports ground that only swissTLM3D has is not in the file: it does not say which sport it is for.
+- **Airports** (`airports.ts`) come from `aeroway=runway`, `stopway`, `taxiway`, `taxilane`, `holding_position` and `parking_position`; the outline of the paved ground is the one of swissTLM3D (`tlm_bauten_verkehrsbaute_ply`: "Hartbelagpiste" and "Rollfeld Hartbelag"). Pieces of a runway that go on in each other are one. A paved runway moves to the middle of its paving and is at most as wide as it; one that is not on it is left out. Runways under 250 m and those for helicopters are left out. Without `ref` (or with one that is not two numbers) a runway has its numbers from its direction, 3 degrees less for the north of the compass. A yellow line is only where the ground is paved, and not on a runway.
+  - *Lights:* `aeroway=navigationaid` with `navigationaid` = `rwe`, `rwt`, `rwc`, `tdz`, `als`, `txe`, `txc` or `rgl`, and stop bars, with `light:colour` (else the usual colour) and `light:direction`. PAPI and VASI are left out: their colour changes with the height of the aircraft.
+  - *Windsocks:* `aeroway=windsock` or `man_made=windsock`.
+  - *Fences:* `barrier=fence` of at least 60 m and 1.5 m high that runs along the outline of an `aeroway=aerodrome` (up to 30 m away) or in it for most of its points. Those of wood, around a substation, on another level and against the blast of the engines are left out. Without `height` a fence is 2.5 m high. One that is mapped twice is taken once.
 - **Squares and pedestrian areas** come from `place=square` and `highway=pedestrian` with `area=yes`, not from parks, and not on another floor, a bridge or in a tunnel.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area` and `parking_street`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area`, `parking_street`, `pitch` and `airport`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
@@ -396,7 +403,9 @@ One file per road tile, only for tiles that have an object:
   { "kind": "traffic-light", "osm": "n126", "x": 31.5, "z": -76, "heading": 4.71 },
   { "kind": "bus-stop", "osm": "n127", "x": 60, "z": -84.6, "heading": 3.14, "shelter": true },
   { "kind": "parking-space", "osm": "w128", "x": 71.2, "z": -84.1, "heading": 0 },
-  { "kind": "parking-street", "osm": "w129", "x": 80, "z": -80.1, "heading": 1.57, "length": 38.5 }
+  { "kind": "parking-street", "osm": "w129", "x": 80, "z": -80.1, "heading": 1.57, "length": 38.5 },
+  { "kind": "pitch", "osm": "w130", "x": 150, "z": -160.2, "heading": 0.31, "length": 100, "width": 64, "sports": ["soccer"], "surface": "grass" },
+  { "kind": "runway", "osm": "w131", "x": 900, "z": -700, "heading": 1.57, "length": 1200, "width": 30, "surface": "asphalt", "names": ["09", "27"], "displaced": [0, 0], "stopway": [0, 60] }
 ] }
 ```
 
@@ -405,10 +414,12 @@ One file per road tile, only for tiles that have an object:
 | `kind` | A reader skips a kind that it does not know |
 | `osm` | The mapped object. An object without it is guessed (none today). Not unique: a traffic light can give one object at each arm of its junction, a bus stop one on each side of the road |
 | `x`, `z` | World frame, m, rounded to centimetres. No height: take it from the road or the ground |
-| `length` | A `parking-street`: how long the piece is, m. A table, hump, bump or cushion: its size along the road with the ramps, m |
-| `width`, `height` | A table, hump, bump or cushion: its size across the road and how high it stands over the road, m |
-| `guessed` | Which of `length`, `width` and `height` OpenStreetMap does not say ("Speed tables and humps" below). Absent when it says all |
-| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing, a table, a hump, a bump or a cushion: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. A `parking-space`: where the nose of its car points. A `parking-street`: along the street, 0 to π. Absent when none is within 20 m, and for a fountain |
+| `length` | A `parking-street`: how long the piece is, m. A table, hump, bump or cushion: its size along the road with the ramps, m. A `pitch`: its longer side, between the lines, m |
+| `width`, `height` | A table, hump, bump or cushion: its size across the road and how high it stands over the road, m. A `pitch` has only the `width`, its shorter side |
+| `sports`, `surface`, `outline` | Only a `pitch` ("Sports pitches" below) |
+| `names`, `displaced`, `stopway`, `gaps`, `paths`, `holding`, `size`, `colour`, `raised` | Only the things of an airport ("Airports" below) |
+| `guessed` | Which of `length`, `width`, `height` and `surface` are not from the data ("Speed tables and humps" and "Sports pitches" below). Absent when all are |
+| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing, a table, a hump, a bump or a cushion: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. A `parking-space`: where the nose of its car points. A `parking-street`: along the street, 0 to π. A `pitch`: along its longer side, 0 to π. Absent when none is within 20 m, and for a fountain |
 | `marked` | `false` for a crossing without paint |
 | `shelter`, `bench` | `true` for a bus stop that has one |
 
@@ -454,6 +465,48 @@ The `objects` job (`world/objects.ts`) puts each object in its place on the draw
 - **Edges of tiles and blocks:** an area belongs to the street at the middle of each of its pieces, so the job reads the roads of the tiles around its own for an area that goes over the edge. Within a block nothing is lost. At the edge of a block the roads are known for 40 m beyond it: an area is complete in both blocks when the middle of its piece lies at most 20 m beyond the edge. Of a longer one (more than about 40 m beyond) the places in this block can be missing.
 - A `parking-street` is a piece of at most 40 m of a street whose parking is mapped: the viewer guesses no car there.
 - The log of the build has a line with the counts.
+
+#### Sports pitches
+
+A `pitch` (`world/pitches.ts`) is a place for one or more sports. All sports are in the file; the viewer draws football so far.
+
+| Field | Meaning |
+|---|---|
+| `sports` | The values of the OpenStreetMap tag `sport`, for example `["soccer", "basketball"]`. Absent when none is mapped: draw only the surface |
+| `surface` | `grass`, `artificial`, `asphalt`, `tartan`, `clay`, `sand` or `gravel`. Absent when it is not known: draw nothing under the lines |
+| `outline` | Instead of `length`, `width` and `heading`: the corners `[x, z]` in metres from `x`, `z` along the axes of the world, not closed. For a place that is no rectangle (its area is less than 90% of its box), or that is no size for a football pitch (12 to 90 × 18 to 120 m). It gets a surface, never lines |
+
+- **Size:** an outline of swissTLM3D is that of the lines. An outline of OpenStreetMap has the free edge too, so each side comes in by 5% of the width, at most 2.5 m (measured where both sources have the pitch). `length` and `width` are then in `guessed`.
+- **Surface:** as tagged. A football pitch without the tag that is at least 30 m wide gets grass, with `surface` in `guessed`: in the test towns 19 of 20 tagged pitches of this size are green. A smaller one is as often hard, so it stays without.
+- **Never on a road or in a building:** a side that comes nearer than 0.4 m to a drawn road, or into a building of swissTLM3D, comes in by at most 15% of the width and at most 5 m. When that is not enough, the pitch is left out. Tunnels under it and bridges over it do not count.
+- **Never twice:** of two football pitches on the same ground the one with the lines of swissTLM3D stays, else the larger one, and an area without a sport goes when a pitch lies on it.
+- **Tiles:** a pitch is in the tile of its middle, as mapped. The job reads 150 m around the tile.
+- **Races:** a pitch changes no road, ground or height, and no build id of a race.
+- The log has one line: how many football pitches, other pitches and areas are placed, and why others are left out.
+
+#### Airports
+
+`world/airports.ts` writes what an airport needs besides its asphalt. No height changes: all of it lies on the terrain.
+
+| Kind | Contents |
+|---|---|
+| `runway` | Its middle, `heading` from the first end to the second, `length` and `width` of its paving, `surface` (`asphalt` or `grass`). `names` at the first and at the second end (`["08L", "26R"]`), `displaced` (how far the threshold is behind each end, m) and `stopway` (how far the paving goes on beyond each end, m). `gaps`: where a longer runway crosses, from and to in m from the middle; it has no paint there |
+| `taxi-lines` | The yellow lines of a square of 250 m, with those of the stands. `paths`: each `[x, z, x, z, …]`, m from `x`, `z` along the axes of the world |
+| `paving` | The paved ground of swissTLM3D in a square of 250 m, where a car drives as on a road. `paths`: its rings in the same way, not closed; a hole is a ring too (even–odd) |
+| `holding-line` | Where an aircraft holds: `width` across the taxiway, `heading` towards the runway, `holding` (`runway`, `ils` or `intermediate`) |
+| `aircraft` | A parked one: its middle, where its nose points (`heading`) and its `size`: `small` (8 × 11 m), `medium` (38 × 36 m) or `large` (64 × 60 m). Only a picture |
+| `airport-lights` | The lights of a square of 250 m that have the same colour and beam: `paths` has one list with a point for each. `colour` (`white`, `green`, `red`, `blue`, `yellow`), `heading` (where their beam goes; without it they shine all round), `raised` (small lamps on the ground; the others lie in the paving, as all do that are 2 m or more from its edge). Only a picture |
+| `windsock` | Its place |
+| `airport-fence` | The fence in a square of 250 m: `paths` are its lines, `height` in m. It stops a car |
+
+- **Aircraft** are guessed: on three of four stands, the same ones in each build. A stand has an airliner when its line is at least 45 m long (100 m: one in three has a large one) and a runway of 1800 m is near. There is none over another aircraft, a taxiway or a building.
+- **Lights** are those of OpenStreetMap. A paved runway of at least 1800 m with fewer than 4 mapped edge lights gets the usual ones of ICAO Annex 14: white at both edges every 60 m (yellow in the last 600 m for who comes from the other end), a green line at each threshold and a red one at each end. Its taxiways get blue lights every 30 m where the paving ends beside them, when no taxiway light is mapped within 1.5 km. Approach lights are never guessed.
+- **Fence:** (`world/airport-fence.ts`) open where a drawn road goes through it, 1 m wider than the road on each side. Along a road it stands at least 0.4 m beside the carriageway, up to 4 m from where it is mapped. A road in a tunnel or on a bridge leaves it closed. A gate without a drawn road is closed.
+- **Tiles:** a runway is in the file of each tile that it reaches into, the same each time: take it once, by its `osm`. All else is in one tile. The job reads 5 km around the tile.
+- **Ground:** the `ground` job paints the paved ground of airports as asphalt that has no paving slabs (15% of the channel `wetland` tells the viewer), also where the survey has it as a road. Only ground tiles with an airport have another key and are built again.
+- **Races:** only the `paving` and the `airport-fence` count in the id `objects` of a race, and the ground look in the id `ground`. A block without an airport keeps both.
+- The log has one line with the counts.
+- **Limits:** no lights, windsocks, fences or numbers of stands yet; a helipad is only its asphalt.
 
 #### Squares and parking on the ground
 
