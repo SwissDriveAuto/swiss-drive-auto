@@ -90,3 +90,27 @@ export function pickNearest<T>(origin: XYZ, dir: XYZ, items: readonly { item: T;
   }
   return best;
 }
+
+/** Where the ray (`dir` a unit vector) meets the ground within `max` m: the first place found in steps that grow with the distance. */
+export function rayGround(origin: XYZ, dir: XYZ, ground: (x: number, z: number) => number | undefined, max: number): XYZ | undefined {
+  const at = (t: number): XYZ => ({ x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t });
+  const under = (p: XYZ): boolean => {
+    const g = ground(p.x, p.z);
+    return g !== undefined && p.y <= g;
+  };
+  let before = 0;
+  for (let t = 0; before < max; before = t, t = Math.min(max, t + 0.25 + t * 0.02)) {
+    if (!under(at(t))) {
+      if (t === max) return undefined;
+      continue;
+    }
+    let [free, hit] = [before, t];
+    for (let i = 0; i < 12; i++) {
+      const middle = (free + hit) / 2;
+      if (under(at(middle))) hit = middle;
+      else free = middle;
+    }
+    return at(hit);
+  }
+  return undefined;
+}

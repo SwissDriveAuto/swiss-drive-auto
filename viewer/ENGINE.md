@@ -237,6 +237,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `beforeRun(hook)` | Registers a hook asked before every counted run is put on the line; returns its removal. See "Shared races". |
 | `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. The options `carModel` and `bikeModel` are the looks of the car and the motorbike: the id of a built-in look (`coupe`; `motocross`, or `naked`, a red bike whose rider has a Santa hat) or of a [vehicle from a file](#vehicles-from-files). They are only looks: the vehicle stays `car` or `bike` in races, ghosts and events. `carPaint` and `bikePaint` are the paint of the player's car and motorbike: a number 0xRRGGBB, or -1 (the default) for the colour of the model; the picture only, and the ghost keeps the colour of the model. `xmasEdition` lays snow on the land, the roofs, the trees and the objects beside the street in the game look (off by default, the picture only). `treeSeason` chooses the leaves of the broadleaf trees (0 automatic: winter with `xmasEdition`, else summer; 1 summer; 2 winter without leaves; the picture only). `snowing` shows a grey sky and falling snow instead of the sunny day (off by default, the picture only). `night` shows a night with a moon, stars, headlights, lit windows and street lamps in any weather (off by default, the picture only). `treeDetail` and `grassDetail` are detail levels (0 as the graphics quality, the default, then 1 lowest, 2 low, 3 medium, 4 high, and 5 off for the grass); `sky` false clears the clouds and the haze of medium and high; all three change the picture only. |
 | `note(text)` | Shows a note at the top of the screen. |
+| `objects?` | 3D objects of the plugin's own, shown as previews, see "Objects of a plugin" below. Always set by the engine; optional in the type like `openMenuPage`. |
 | `openMenuPage?(id)` | Opens the `menu.pages` entry with this `id`, for a link in a hint; false when there is no such page. See "The menu" below. Always set by the engine; optional in the type, so that a host's own test doubles of the context stay valid. |
 | `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
@@ -246,6 +247,34 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 **Errors:** a plugin never breaks the game. A `setup` that throws or rejects is logged and the plugin is left out (what it registered before the error is removed). A listener, a slot callback, a button's `onClick`, a `beforeStart` or a dispose that throws is logged and the game goes on; a failed `beforeStart` counts as done. A `setup` or `beforeStart` that never resolves holds the game at its start: that is the point of `beforeStart`, and a plugin's own responsibility elsewhere.
 
 **Text:** the engine sets plugin strings (titles, labels) as text, never as HTML. Content a plugin mounts as elements is the plugin's own, including what it puts in them.
+
+### Objects of a plugin
+
+`ctx.objects` shows objects that only this player sees, for example one that somebody wants to try before it is shared:
+
+| Member | |
+|---|---|
+| `available` | Whether this map can show them: a map in Swiss coordinates. Known from `worldReady` on. |
+| `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. |
+| `ground(at?, reach?)` | A `place` on the ground under a point of the window (`clientX`, `clientY`), else in front of the player. With `reach` (m around the middle of the object) it is never so near that the player would stand in it. Undefined while there is no ground. |
+| `move(id, save)` | Lets the player move and turn a shown object with the mouse, the keys or the gamepad. The map and the settings close, and the player goes there when it is far away. `save(place)` is called when the player saves; when it rejects, the tool stays open and says so. Resolves with `true` when the tool was closed and with `false` when it did not open, for example during a race. |
+
+They are always previews, whatever `state` says: they stop nobody, the screen says "Preview", and they are gone during a race. They are checked like the objects of a host and share the same limits for what is drawn. They are not in `shownExtraObjects()` and not in the credits. They go when the plugin goes.
+
+### Try an object
+
+```ts
+import { startGame, tryObjectPlugin } from 'your-map-your-rules/engine';
+
+await startGame({ plugins: [tryObjectPlugin()], /* … */ });
+```
+
+With this plugin players see an object of their own in the map: they drop a file on the game, or choose it on the settings page "Try an object". The file is a GLB alone or the zip of an object ([the standard](../docs/make-an-object.md)). The game checks it with the same check as `npm run object -- check` and says in the player's language what is wrong. Then the player moves and turns it, and can remove it on the settings page.
+
+- **Nothing is sent.** The files stay in the IndexedDB of the browser (`yourmap-own-objects`), for the address of the page, at most 20 objects. A host that wants to keep them elsewhere passes an `OwnObjectStore` (`all`, `put`, `remove`).
+- **A GLB alone** gets the name of its file and the size of its model. It may have as much detail as a landmark; the page says when it is more than a normal object may have.
+- **Of a zip** the place is not used: the object stands where it is dropped. It replaces no buildings and it is not solid. A vehicle is refused.
+- **Your page must let the game have the drop:** the plugin listens on the game's container, and leaves a drop alone that a listener of yours has already taken (`preventDefault`). A Content Security Policy needs `blob:` in `connect-src` and `img-src`.
 
 ## Languages
 
@@ -375,7 +404,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. It also has the plugin [`tryObjectPlugin`](#try-an-object). Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 
@@ -474,7 +503,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 - **Nothing is trusted.** Each entry and each model is checked by the rules of the standard before it is used; a model with a link to another file is refused. What is not good is left out with one note in the console and not asked for again. No failure stops the game.
 - They do not clear their place: trees, parked cars and roads of the map stay, and routes do not go around them. An object with [`place.clears`](../docs/make-an-object.md#what-is-gone) is left out: it would take buildings away for good, also from under a race. That is for the [landmarks](#landmarks) that come with the game or that you serve yourself. On a map with a projection of its own nothing is asked for.
 
-`examples/custom-host` shows a normal object and a preview from a list.
+`examples/custom-host` shows a normal object and a preview from a list. For objects of the player's own see [Try an object](#try-an-object).
 
 ## Placed objects
 

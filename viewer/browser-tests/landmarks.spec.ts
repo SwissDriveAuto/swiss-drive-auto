@@ -62,7 +62,7 @@ test('a landmark takes the place of a house once its model is there, and is as s
 test('with ?landmarks=0 every building is plain and nothing is asked for', async ({ game }) => {
   const { asked } = await serve(game);
   await game.open({ x: 356, y: 20 }, { landmarks: '0' });
-  expect(await game.vt((vt) => vt.worldStreamer.landmarks === undefined)).toBe(true);
+  expect(await game.vt((vt) => vt.worldStreamer.landmarks.ready.length)).toBe(0);
   expect(asked).toEqual([]);
 });
 
