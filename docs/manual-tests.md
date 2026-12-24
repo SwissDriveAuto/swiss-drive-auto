@@ -255,6 +255,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J60 | With a map built with `--osm`: fly at about 300 m over an airport that you know. | The runways, their numbers and the yellow lines are sharp and in the right place. Aircraft stand on the stands, and nothing flickers. |
 | J61 | Drive from the grass onto a runway, along it at full speed, and over a taxiway to the aircraft. | You feel no step, and the car is as fast as on a road. The marks look like on a real runway. |
 | J62 | Look at a small airfield with a grass runway from the air and from its end. | You see at once where the runway is. Its white corners and marks lie on the grass. |
+| J63 | Set the night. Fly at about 200 m towards the runway of a large airport, then stand on it. | The runway and the taxiways are lines of small lights: white, green, red and blue. They do not flicker, and none is too bright. |
+| J64 | Look at the same place by day. | The lamps are small and do not disturb. The windsock looks real. |
+| J65 | Drive against the fence of an airport, then along a road that goes through it. | The fence stops the car, and you see it in time. The road is open. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
