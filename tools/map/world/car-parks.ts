@@ -8,11 +8,12 @@
  * that it cannot get to goes. The layout with the most places is taken, or with as many as OpenStreetMap counts.
  */
 import { pointInPolygon } from '../../house/geometry.ts';
-import { boxOf, dot, left, overlap, plus, covers, type Box, type V } from '../../lib/box.ts';
+import { boxOf, crosses, dot, left, overlap, plus, covers, type Box, type V } from '../../lib/box.ts';
 import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, footOf, type P } from '../../lib/polyline.ts';
 import type { MappedCarPark, MappedLane } from '../../osm-additions/car-parks.ts';
 import { projectOnLine, type NetLine } from '../road-network.ts';
+import { CLEAR as WALL_FROM_ROAD, MOST_SHIFT, SHIFT_FADE } from '../walls.ts';
 import { simplify } from './navmap.ts';
 import { PLACE, type MapObject } from './objects-format.ts';
 import { CAR, Cells, isBy, meets, pointRect, ROAD_CLEAR, TRUNK } from './parking.ts';
@@ -543,6 +544,16 @@ function turned(site: Site, places: readonly Place[]): Place[] {
   });
 }
 
+/** Whether a wall beside a car stands on a road as it is drawn: the walls job moves it off the road, so it can come to the car (walls.ts). */
+function pushedOn(car: Box, wall: Polygon, roads: readonly NetLine[]): boolean {
+  return wall.some((ring) => ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    if (!crosses(car, a, b, MOST_SHIFT + WALL_CLEAR)) return false;
+    const n = Math.max(1, Math.ceil(distance(a, b)));
+    return Array.from({ length: n + 1 }, (_, k): P => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]).some((p) => distance(p, car.at) < SHIFT_FADE + CAR.length && roads.some((l) => footOf(l.pts, p).d < l.ext + WALL_FROM_ROAD));
+  }));
+}
+
 interface Laid {
   places: Place[];
   left: Partial<Record<NoPlace, number>>;
@@ -588,8 +599,9 @@ function layPark(park: MappedCarPark, src: CarParkSources, spaces: readonly Mapp
   const kept = places.filter((p) => {
     const car = carIn(p);
     const near = pad(pointRect(car.at), CAR.length);
-    const road = src.roads.some((l) => !l.tunnel && rectsOverlap(pad(boundingRect([[l.pts as [number, number][]]]), l.ext + CAR.length), near) && isBy(car, l.pts, Math.max(l.ext, l.hw + ROAD_CLEAR)));
-    const solid = !road && (src.solid.some((s) => rectsOverlap(boundingRect([s]), near) && meets(car, s, -WALL_CLEAR)) || src.trees.some((t) => covers(car, t, TRUNK)));
+    const roads = src.roads.filter((l) => !l.tunnel && rectsOverlap(pad(boundingRect([[l.pts as [number, number][]]]), l.ext + CAR.length), pad(near, SHIFT_FADE)));
+    const road = roads.some((l) => isBy(car, l.pts, Math.max(l.ext, l.hw + ROAD_CLEAR)));
+    const solid = !road && (src.solid.some((s) => rectsOverlap(boundingRect([s]), near) && (meets(car, s, -WALL_CLEAR) || pushedOn(car, s, roads))) || src.trees.some((t) => covers(car, t, TRUNK)));
     if (road || solid) lose(road ? 'on-road' : 'solid');
     return !road && !solid;
   });

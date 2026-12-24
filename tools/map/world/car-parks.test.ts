@@ -129,6 +129,12 @@ test('no place on a road, in a building or a wall, at a tree or on a path', () =
   }
 });
 
+test('a wall that the build moves off a wide road finds no car there', () => {
+  const edge = -20 + linesOf([STREET])[0]!.hw;
+  const row = (wallAt: number): number => lay([park(block(0, edge + 0.4, 60, edge + 30)), ...Array.from({ length: 10 }, (_, i) => area('space', block(20 + 2.5 * i, edge + 0.8, 22.5 + 2.5 * i, edge + 5.8)))], { solid: [block(18, wallAt, 47, wallAt + 0.2)] }).objects.filter((o) => !o.guessed).length;
+  assert.deepEqual([row(edge + 0.7), row(edge + 0.1)], [10, 0]);
+});
+
 test('no cars where none can come: behind a wall, far from a street, or in a building', () => {
   const walls = [block(-1, -1, 61, -0.6), block(-1, 40.6, 61, 41), block(-1, -1, -0.6, 41), block(60.6, -1, 61, 41)];
   const shut = lay([park(block(0, 0, 60, 40))], { solid: walls });

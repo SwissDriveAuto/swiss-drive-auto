@@ -1202,14 +1202,12 @@ async function carParksIn(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const shapes = (source: string, table: string) => featuresInRect(source, table, [], reach, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
   const strip = (width: number) => (l: ArrayLike<number>): Polygon[] => strips(flat(l), width);
   const survey = ctx.survey?.file;
-  const wallLines = survey ? shapes(survey, 'wall_line').flatMap((g) => g.lines) : [];
   const solid = [
     ...shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
     ...(coverOf(ctx, gpkg)?.areas(reach) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])),
     ...roundaboutIslands(gpkg, reach, widthsOf(ctx)),
     ...shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.flatMap(strip(TLM_WALL))),
-    // (two lines close together are the faces of one wall)
-    ...(survey ? [...shapes(survey, 'wall_area').flatMap((g) => g.polygons), ...wallLines.flatMap(strip(LINE_WALL)), ...wallFaces(wallLines.map(flat)).areas] : []),
+    ...(survey ? [...shapes(survey, 'wall_area').flatMap((g) => g.polygons), ...shapes(survey, 'wall_line').flatMap((g) => g.lines.flatMap(strip(LINE_WALL)))] : []),
     ...def.additions.flatMap((a) => readBarriers(a.file, reach)).flatMap((b) => strips(b.line, BARRIER)),
     ...besides,
   ];
