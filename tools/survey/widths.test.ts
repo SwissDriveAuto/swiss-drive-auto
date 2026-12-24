@@ -17,9 +17,10 @@ interface Line {
   structure?: string;
   divided?: boolean;
   ring?: boolean;
+  height?: number;
 }
 
-const rowOf = (l: Line) => ({ uuid: l.id, objektart: l.kind ?? '6m Strasse', belagsart: 'Hart', kunstbaute: l.structure ?? 'Keine', richtungsgetrennt: l.divided ? 'Wahr' : 'Falsch', kreisel: l.ring ? 'Wahr' : 'Falsch', verkehrsbedeutung: null, geom: gpkgLine(l.at.map(([e, n]) => [E + e, N + n, 400])) });
+const rowOf = (l: Line) => ({ uuid: l.id, objektart: l.kind ?? '6m Strasse', belagsart: 'Hart', kunstbaute: l.structure ?? 'Keine', richtungsgetrennt: l.divided ? 'Wahr' : 'Falsch', kreisel: l.ring ? 'Wahr' : 'Falsch', verkehrsbedeutung: null, geom: gpkgLine(l.at.map(([e, n]) => [E + e, N + n, l.height ?? 400])) });
 
 const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
 
@@ -127,6 +128,11 @@ test('a carriageway ends where a road beside it begins, also without a gap', () 
   assert.equal(beside({ kind: '2m Weg' }), '10 most', 'a path is a part of the road');
   assert.equal(beside({ kind: '3m Strasse', structure: 'Bruecke' }), '10 most', 'nor does a bridge over it count');
   assert.equal(beside({ kind: '3m Strasse', at: [[100, -100], [100, -5]] }), '10 most', 'nor a side street');
+  // a street that comes near for 30 m only: at another height the carriageway would hang over it
+  const short = { kind: '3m Strasse', at: [[80, -10], [110, -10]] as XY[] };
+  assert.equal(beside(short), '10 most');
+  assert.equal(beside({ ...short, height: 398 }), '8.3 most');
+  assert.equal(beside({ ...short, at: [[80, -7], [110, -7]], height: 398 }), '7 most', 'but as wide as its class');
 });
 
 test('a carriageway and a two-way road give each other no width', () => {
