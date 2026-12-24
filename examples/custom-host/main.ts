@@ -6,7 +6,7 @@
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
- * same one as a preview (`extraObjects`).
+ * same one as a preview (`extraObjects`). Players can drop an object of their own on the game (`tryObjectPlugin`).
  */
 import {
   controlText,
@@ -21,6 +21,7 @@ import {
   raceTable,
   readKeyboardLayout,
   startGame,
+  tryObjectPlugin,
   type GameHandle,
   type GamePlugin,
   type HouseSource,
@@ -248,7 +249,8 @@ const handle = await startGame({
   ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
-  plugins: [examplePlugin],
+  // with a file of their own, players see how it looks in the map (it stays in their browser)
+  plugins: [examplePlugin, tryObjectPlugin()],
   loading: loadingScreen(),
 });
 // for the console and test scripts

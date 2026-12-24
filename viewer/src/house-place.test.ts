@@ -7,7 +7,7 @@ import type { Manifest } from '../../tools/house/types.ts';
 import { FileStore } from '../user-storage.ts';
 import { defaultBindings, keyActions, padChips } from './bindings.ts';
 import { PadMapper } from './gamepad.ts';
-import { broughtTo, checkHousePlace, distanceBetween, grounded, HoldSteps, houseId, moved, PlaceHistory, placeDoc, placeOf, raised, samePlace, turned, withPlace } from './house-place.ts';
+import { broughtTo, checkHousePlace, distanceBetween, fromObjectPlace, grounded, HoldSteps, houseId, moved, PlaceHistory, placeDoc, placeOf, raised, samePlace, toObjectPlace, turned, withPlace } from './house-place.ts';
 import { placeHouse } from './placement.ts';
 import { MemoryUserStore } from './user-store.ts';
 
@@ -132,5 +132,14 @@ describe('the keys and buttons of placing', () => {
     const off = m.update(pad([4]), 'fly', 6);
     assert.equal(off.intent.climb, -1);
     assert.equal(off.intent.place, undefined);
+  });
+});
+
+describe('the place of an object', () => {
+  it('turns with the compass, a house against it', () => {
+    const place = { map: 'lv95' as const, at: [2_600_000, 1_200_000] as [number, number], heading: 90 };
+    assert.equal(fromObjectPlace(place).rotation_deg, 270);
+    assert.deepEqual(toObjectPlace(fromObjectPlace(place)), place);
+    assert.equal(toObjectPlace(fromObjectPlace({ ...place, heading: 0 })).heading, 0);
   });
 });

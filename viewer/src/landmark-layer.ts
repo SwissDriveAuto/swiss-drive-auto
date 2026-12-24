@@ -9,7 +9,8 @@
  * nothing solid is ever invisible.
  *
  * Extra objects can be many: their areas come and go with the player, and only the nearest are drawn, as many as
- * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races).
+ * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races). The player's own objects
+ * (`setOwn`, the plugin of try-object.ts) are previews too.
  *
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
@@ -69,6 +70,8 @@ export const BUDGET: Readonly<ModelCost> = { objects: 100, triangles: 600_000, p
 const EXTRA_LOADS = 3;
 /** In the console. */
 const EXTRA = 'extra objects';
+/** The area of the player's own objects (no area of a host has this name). */
+const OWN = 'own';
 /** The extra objects are chosen again when the player has moved this far, m. */
 const CHOOSE = 20;
 /** One that is drawn counts as this much nearer than it is, so that two do not take turns. */
@@ -132,6 +135,8 @@ export class LandmarkLayer {
   private pitches: readonly BuildingBox[] = [];
   private items: Item[] = [];
   private readonly areas: ObjectAreas | undefined;
+  /** The player's own objects that `setOwn` gave, until they are taken over. */
+  private nextOwn: readonly ExtraObject[] | undefined;
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
   /** Ids that came twice: told once. */
@@ -212,6 +217,62 @@ export class LandmarkLayer {
     });
   }
 
+  /**
+   * The objects of the player's own, all as previews, in place of those given before. One whose model is the same stays
+   * loaded, also when it stands somewhere else now.
+   */
+  setOwn(objects: readonly ExtraObject[]): void {
+    this.nextOwn = objects;
+  }
+
+  /** (once the list is there: a landmark wins over an own object with its id) */
+  private takeOwn(): void {
+    const next = new Map((this.nextOwn ?? []).map((entry) => [entry.id, { ...entry, state: 'preview' as const }]));
+    this.nextOwn = undefined;
+    this.items = this.items.filter((item) => {
+      if (item.extra?.area !== OWN) return true;
+      const entry = next.get(item.id);
+      if (entry && entry.sha256 === item.extra.entry.sha256) {
+        next.delete(item.id);
+        this.putOwn(item, entry);
+        return true;
+      }
+      this.forget(item);
+      return false;
+    });
+    this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
+  }
+
+  /** Puts an own object somewhere else, at once; false: there is none with this id. */
+  moveOwn(id: string, place: ExtraObject['place']): boolean {
+    const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
+    if (item) this.putOwn(item, { ...item.extra!.entry, place });
+    return !!item;
+  }
+
+  /** The model of an own object, once it is drawn. */
+  ownRoot(id: string): Group | undefined {
+    const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
+    return item && isModel(item.state) ? item.state.root : undefined;
+  }
+
+  private putOwn(item: Item, entry: ExtraObject): void {
+    const { at, heading, height } = entry.place;
+    item.extra!.entry = entry;
+    Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
+    this.chosen = undefined;
+    if (isModel(item.state)) this.turnTo(item.state.root, entry.place);
+  }
+
+  /** Puts the root of a model over its place; its height comes in `stand`. */
+  private turnTo(root: Group, place: ExtraObject['place']): void {
+    const { e0, n0 } = this.o.origin;
+    root.position.x = place.at[0] - e0;
+    root.position.z = n0 - place.at[1];
+    root.rotation.y = turnOf(place.heading);
+    root.updateMatrixWorld(true);
+  }
+
   private removeExtras(area: string): void {
     for (const item of this.items) if (item.extra?.area === area) this.forget(item);
     this.items = this.items.filter((i) => i.extra?.area !== area);
@@ -244,12 +305,13 @@ export class LandmarkLayer {
     const near = radius + LANDMARK_AHEAD;
     // (after the list: a landmark wins over an extra object with its id)
     if (this.known) this.areas?.update(x, z, near);
-    const chosen = this.areas && this.choose(x, z, near);
+    if (this.known && this.nextOwn) this.takeOwn();
+    const chosen = this.choose(x, z, near);
     let next: { item: Item; d: number } | undefined;
     for (const item of this.items) {
       const d = Math.hypot(item.x - x, item.z - z);
       if (item.extra) {
-        if (!chosen?.has(item)) this.letGo(item);
+        if (!chosen.has(item)) this.letGo(item);
         this.stand(item, d <= Math.min(near, EXTRA_SHAPES));
         continue;
       }
@@ -257,7 +319,7 @@ export class LandmarkLayer {
       else if (d > near + KEEP) this.letGo(item);
       this.stand(item, d <= Math.max(near, SEEN * item.reach));
     }
-    for (const item of chosen ?? []) {
+    for (const item of chosen) {
       if (item.state) continue;
       if (this.loading(true) >= EXTRA_LOADS) break;
       this.load(item);
@@ -359,14 +421,14 @@ export class LandmarkLayer {
       if (!current()) return this.free(root);
       if (cost) item.extra!.cost = cost;
       this.chosen = undefined;
-      const { e0, n0 } = this.o.origin;
       root.name = `landmark ${item.id}`;
-      root.position.set(place.at[0] - e0, place.height ?? 0, n0 - place.at[1]);
-      root.rotation.y = turnOf(place.heading);
+      root.position.y = place.height ?? 0;
       root.visible = false;
-      root.updateMatrixWorld(true);
+      this.turnTo(root, place);
       await this.o.adopt(root);
       if (!current()) return this.free(root);
+      // (an own object can have been moved meanwhile)
+      if (item.extra) this.turnTo(root, item.extra.entry.place);
       this.root.add(root);
       const state = item.extra?.entry.state;
       const landmark: Landmark = { id: item.id, root, rank: state === 'preview' ? 0 : state ? 2 : 1, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
@@ -407,10 +469,10 @@ export class LandmarkLayer {
     return this.ready.filter((l) => l.root.visible).map((l) => l.id);
   }
 
-  /** The extra objects drawn now, the nearest to (x, z) first. */
-  extrasShown(x: number, z: number): ExtraObject[] {
+  /** The extra objects drawn now, the nearest to (x, z) first; `own`: with the player's own ones. */
+  extrasShown(x: number, z: number, own = false): ExtraObject[] {
     const far = (i: Item): number => Math.hypot(i.x - x, i.z - z);
-    return this.items.filter((i) => i.extra && isModel(i.state) && i.state.root.visible).sort((a, b) => far(a) - far(b)).map((i) => i.extra!.entry);
+    return this.items.filter((i) => i.extra && (own || i.extra.area !== OWN) && isModel(i.state) && i.state.root.visible).sort((a, b) => far(a) - far(b)).map((i) => i.extra!.entry);
   }
 
   dispose(): void {

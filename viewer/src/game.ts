@@ -31,8 +31,9 @@ import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { TerrainCut } from './terrain-cut.ts';
-import { checkHousePlace, houseId, placeOf, withPlace, type HousePlace } from './house-place.ts';
-import { HousePlacer } from './house-placer.ts';
+import { checkHousePlace, fromObjectPlace, houseId, placeDoc, placeOf, samePlace, toObjectPlace, withPlace, type HousePlace } from './house-place.ts';
+import { HousePlacer, type HousePlacerHost } from './house-placer.ts';
+import { rayGround } from './design-pick.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
 import { checkWorld, disposeObject, isWorldManifest, projectionOf, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
@@ -489,6 +490,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let removals: RemovalTool | undefined;
   /** Placing the house by hand (house-placer.ts); with a house, a world package and a user store only. */
   let housePlacer: HousePlacer | undefined;
+  /** The tool that places an object of a plugin's own, while it is open. */
+  let objectPlacer: HousePlacer | undefined;
+  /** The id of that object. */
+  let placedObject = '';
+  /** The objects of the plugins' own, by plugin. */
+  const ownObjects = new Map<object, readonly ExtraObject[]>();
   /** The settings page's "Removed objects" tab (filled once a world package is loaded). */
   const removedTab = Object.assign(document.createElement('div'), { textContent: t('game.removed.none') });
   /** The plugins: their events and slots (plugins.ts). */
@@ -1100,14 +1107,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
-  function shownExtraObjects(): ExtraObject[] {
+  /** `own`: with those that plugins show. */
+  function shownExtraObjects(own = false): ExtraObject[] {
     const p = driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position);
-    return worldPkg?.landmarks?.extrasShown(p.x, p.z) ?? [];
+    return worldPkg?.landmarks?.extrasShown(p.x, p.z, own) ?? [];
   }
 
   /** Says on the screen that an object that nobody has reviewed is drawn: the nearest one. */
   function markPreview(): void {
-    const name = shownExtraObjects().find((o) => o.state === 'preview')?.name;
+    const name = shownExtraObjects(true).find((o) => o.state === 'preview')?.name;
     const text = name === undefined ? '' : t('game.preview', { name });
     if (previewEl.textContent !== text) previewEl.textContent = text;
     previewEl.hidden = !text;
@@ -1178,10 +1186,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const egid = houseManifest?.building?.egid;
       const t0 = performance.now();
       const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
+      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ownObjects: !!options.plugins?.length, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
       // (where the package puts the house: the building it replaces stands there also when the player moved the house)
       if (typeof egid === 'number') w.hideEgids([egid], footprint && outlineInWorld(footprint, placeHouse(housePackage!, m.origin, () => undefined)));
       scenery = worldPkg = w;
+      void showOwnObjects();
       const wo = effectiveOptions(settings, urlSettings);
       w.treeCollisions = wo.treeCollisions;
       w.setObstacles(obstacleRules('free', wo));
@@ -1566,48 +1575,71 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The distance from the house's middle to its farthest corner, m. */
   const houseReach = (): number => (footprint && housePackage ? Math.max(...footprint.outline.map(([x, z]) => Math.hypot(x - housePackage!.anchor.local[0], z - housePackage!.anchor.local[1]))) : 8);
 
-  function makeHousePlacer(store: UserStore, saved: HousePlace): HousePlacer {
+  /** The ray through a point of the window (CSS pixels). */
+  function rayAt(x: number, y: number): Raycaster {
+    const rect = renderer.domElement.getBoundingClientRect();
     const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1), camera);
+    return ray;
+  }
+
+  /** A point (LV95) in front of the player, clear of something that reaches `reach` m; the view looks at it. */
+  function aheadOf(reach: number): { e: number; n: number } {
+    // from high up further ahead, so that the ground there is in view
+    const p = driving?.active ? driving.vehicle.position : walker!.position;
+    const { yaw } = driving?.active ? driving.vehicle : desktop;
+    const high = Math.max(0, p.y - (worldPkg!.terrainHeightAt(p.x, p.z) ?? p.y));
+    const far = Math.max(reach + 8, high);
+    desktop.pitch = -Math.atan2(high, far);
+    return lv95Of(worldPkg!.origin, p.x - Math.sin(yaw) * far, p.z - Math.cos(yaw) * far);
+  }
+
+  /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
+  const viewCovered = (): boolean => inputHold.held || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+
+  /** What the tool needs of the view and the controls, whatever it places. */
+  function placerView(): Pick<HousePlacerHost, 'parent' | 'view' | 'camera' | 'held' | 'keys' | 'pad' | 'padActive' | 'covered' | 'confirm' | 'note'> {
+    return {
+      parent: container,
+      view: app,
+      camera: () => ({ yaw: desktop.yaw, pitch: desktop.pitch, pixel: (2 * Math.tan((camera.fov * Math.PI) / 360)) / renderer.domElement.clientHeight }),
+      held() {
+        const pad = gamepad.intent.place;
+        return {
+          forward: desktop.value('place-forward') + (pad?.forward ?? 0),
+          side: desktop.value('place-side') + (pad?.side ?? 0),
+          turn: desktop.value('place-turn') + (pad?.turn ?? 0),
+          raise: desktop.value('place-raise') + (pad?.raise ?? 0),
+          fine: desktop.held('place-fine') || !!pad?.fine,
+        };
+      },
+      // the first keys of an action are enough here (the settings list them all)
+      keys: (id) => keyChips(settings.bindings, id, keyLayout)[0]?.join(' ') ?? '',
+      pad: (id) => padChips(settings.bindings, id),
+      padActive: () => gamepad.active,
+      covered: viewCovered,
+      confirm: askConfirm,
+      note: (text) => hud.setNote(text),
+    };
+  }
+
+  function makeHousePlacer(store: UserStore, saved: HousePlace): HousePlacer {
     return new HousePlacer(
       {
-        parent: container,
-        view: app,
-        store,
-        id: houseId(housePackage!),
+        ...placerView(),
+        kind: 'house',
+        title: t('edit.house.open'),
+        async save(place) {
+          const id = houseId(housePackage!);
+          if (samePlace(place, placeOf(housePackage!))) await store.remove('houses', id);
+          else await store.put('houses', id, placeDoc(id, place));
+          hud.setNote(t('edit.house.saved'));
+        },
         own: placeOf(housePackage!),
         show: showHouse,
         settle: settleHouse,
-        camera: () => ({ yaw: desktop.yaw, pitch: desktop.pitch, pixel: (2 * Math.tan((camera.fov * Math.PI) / 360)) / renderer.domElement.clientHeight }),
-        hit(x, y) {
-          const rect = renderer.domElement.getBoundingClientRect();
-          ray.setFromCamera(new Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1), camera);
-          return house && ray.intersectObject(house, true)[0]?.distance;
-        },
-        ahead() {
-          // from high up further ahead, so that the ground there is in view, and looking at it
-          const p = walker!.position;
-          const high = Math.max(0, p.y - (worldPkg!.terrainHeightAt(p.x, p.z) ?? p.y));
-          const far = Math.max(houseReach() + 8, high);
-          desktop.pitch = -Math.atan2(high, far);
-          return lv95Of(worldPkg!.origin, p.x - Math.sin(desktop.yaw) * far, p.z - Math.cos(desktop.yaw) * far);
-        },
-        held() {
-          const pad = gamepad.intent.place;
-          return {
-            forward: desktop.value('place-forward') + (pad?.forward ?? 0),
-            side: desktop.value('place-side') + (pad?.side ?? 0),
-            turn: desktop.value('place-turn') + (pad?.turn ?? 0),
-            raise: desktop.value('place-raise') + (pad?.raise ?? 0),
-            fine: desktop.held('place-fine') || !!pad?.fine,
-          };
-        },
-        // the first keys of an action are enough here (the settings list them all)
-        keys: (id) => keyChips(settings.bindings, id, keyLayout)[0]?.join(' ') ?? '',
-        pad: (id) => padChips(settings.bindings, id),
-        padActive: () => gamepad.active,
-        covered: () => inputHold.held || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen,
-        confirm: askConfirm,
-        note: (text) => hud.setNote(text),
+        hit: (x, y) => house && rayAt(x, y).intersectObject(house, true)[0]?.distance,
+        ahead: () => aheadOf(houseReach()),
       },
       saved,
     );
@@ -1615,7 +1647,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The "Your house" entry of the "Edit map" menu: to the house, flying beside it, with the tool on. A house that stands off the map comes to the player. */
   async function openHousePlacer(placer: HousePlacer): Promise<void> {
-    if (placer.on || !walker || renderer.xr.isPresenting) return;
+    if (placing() || !walker || renderer.xr.isPresenting) return;
     if (nav?.mapOpen) nav.toggleMap();
     if (driving?.active) leaveCar();
     ride = undefined;
@@ -1633,11 +1665,115 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placer.open();
   }
 
-  /** While the house is placed: says that this must end first. */
+  const placing = (): boolean => !!objectPlacer || !!housePlacer?.on;
+
+  /** While the house or an object is placed: says that this must end first. */
   function placingHouse(): boolean {
-    if (!housePlacer?.on) return false;
-    hud.setNote(t('edit.house.first'));
+    if (!placing()) return false;
+    hud.setNote(t(objectPlacer ? 'edit.own.first' : 'edit.house.first'));
     return true;
+  }
+
+  // ---------------------------------------------------------------- objects of the plugins' own (try-object.ts)
+
+  /** Hands what the plugins show to the world. */
+  async function showOwnObjects(): Promise<void> {
+    if (!worldPkg?.landmarks) return;
+    const all = [...ownObjects.values()].flat();
+    // only now: without such objects the check is never loaded
+    const { checkExtraObject } = all.length ? await import('./extra-object-file.ts') : {};
+    if (disposed || !worldPkg?.landmarks) return;
+    // (a newer list has come meanwhile, and its own call shows it)
+    const now = [...ownObjects.values()].flat();
+    if (now.length !== all.length || now.some((o, i) => o !== all[i])) return;
+    worldPkg.landmarks.setOwn(
+      all.flatMap((raw) => {
+        const checked = checkExtraObject!(raw);
+        if (typeof checked !== 'string') return [checked.entry];
+        console.warn(`own objects: ${checked}`);
+        return [];
+      }),
+    );
+  }
+
+  function groundPlace(at?: { x: number; y: number }, reach = 0): ExtraObject['place'] | undefined {
+    const w = worldPkg;
+    if (!w?.landmarks || !walker) return undefined;
+    const terrain = (x: number, z: number): number | undefined => w.terrainHeightAt(x, z);
+    const ray = at && !viewCovered() ? rayAt(at.x, at.y).ray : undefined;
+    const hit = ray && rayGround(ray.origin, ray.direction, terrain, 500);
+    const p = driving?.active ? driving.vehicle.position : walker.position;
+    // (a large object is put as far away as it needs)
+    const far = hit ? Math.hypot(hit.x - p.x, hit.z - p.z) : 0;
+    const away = far > 0.1 ? Math.max(1, (reach + 3) / far) : 1;
+    const { e, n } = hit && far > 0.1 ? lv95Of(w.origin, p.x + (hit.x - p.x) * away, p.z + (hit.z - p.z) * away) : aheadOf(reach);
+    // (its front looks at the player)
+    return { map: 'lv95', at: [Math.round(e * 1000) / 1000, Math.round(n * 1000) / 1000], heading: (headingOf(driving?.active ? driving.vehicle.yaw : desktop.yaw) + 180) % 360 };
+  }
+
+  /** Opens the tool for an object that is shown: `PluginObjects.move`. */
+  async function moveOwnObject(id: string, save: (place: ExtraObject['place']) => Promise<void>): Promise<boolean> {
+    const find = (): ExtraObject | undefined => [...ownObjects.values()].flat().find((o) => o.id === id);
+    const object = find();
+    const w = worldPkg;
+    if (!object || !w?.landmarks || !walker || renderer.xr.isPresenting || placingHouse()) return false;
+    if (races?.racing) {
+      hud.setNote(t('edit.own.racing', { keys: keys('race-abort') }));
+      return false;
+    }
+    menu.close(false);
+    if (settingsPage.isOpen) settingsPage.close();
+    boardDialog.close();
+    playersDialog?.close();
+    if (designer?.on) await designer.toggle(false);
+    if (disposed || designer?.on) return false;
+    if (nav?.mapOpen) nav.toggleMap();
+    if (driving?.active) leaveCar();
+    ride = undefined;
+    const x = object.place.at[0] - w.origin.e0;
+    const z = w.origin.n0 - object.place.at[1];
+    const reach = Math.hypot(object.size.width, object.size.length) / 2;
+    const p = walker.position;
+    const high = p.y - (w.terrainHeightAt(x, z) ?? p.y);
+    // too far away to see how it stands: the player goes near, also down from high up
+    if (Math.hypot(p.x - x, p.z - z, high) > reach * 6 + 40) {
+      const above = object.size.height * 0.7 + 2;
+      if (!(await teleportGo(x, z + reach + 6, { yaw: 0, above, label: object.name })) || disposed || placing() || !find()) return false;
+      desktop.pitch = walker.fly ? -Math.atan2(above - object.size.height / 2, reach + 6) : 0;
+    }
+    // near, but not in view: the player turns to it
+    const yaw = Math.atan2(p.x - x, p.z - z);
+    if (Math.cos(yaw - desktop.yaw) < 0.8) desktop.yaw = yaw;
+    const layer = w.landmarks;
+    return new Promise<boolean>((resolve) => {
+      const placer = new HousePlacer(
+        {
+          ...placerView(),
+          kind: 'own',
+          title: object.name,
+          async save(place) {
+            await save(toObjectPlace(place));
+            hud.setNote(t('edit.own.saved'));
+          },
+          show: (place) => void layer.moveOwn(id, toObjectPlace(place)),
+          settle: () => undefined,
+          hit(px, py) {
+            const root = layer.ownRoot(id);
+            return root && rayAt(px, py).intersectObject(root, true)[0]?.distance;
+          },
+          ahead: () => aheadOf(reach),
+          closed() {
+            objectPlacer = undefined;
+            placer.dispose();
+            resolve(true);
+          },
+        },
+        fromObjectPlace(object.place),
+      );
+      objectPlacer = placer;
+      placedObject = id;
+      placer.open();
+    });
   }
 
   // ---------------------------------------------------------------- teleport (teleport.ts)
@@ -2133,7 +2269,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return;
     }
     if (a.startsWith('place-')) {
-      housePlacer?.action(a as ActionId);
+      (objectPlacer ?? housePlacer)?.action(a as ActionId);
       return;
     }
     switch (a) {
@@ -2827,7 +2963,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function pollGamepad(held: boolean): void {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
-    desktop.layer = designer?.on ? 'design' : housePlacer?.on ? 'place' : undefined;
+    desktop.layer = designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen;
     const change = gamepad.poll(mode, covered, desktop.layer);
     const run = races?.run?.run;
@@ -3152,14 +3288,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         }
       }
     }
-    if (!paused && !held && !dialogOpen) housePlacer?.update(performance.now());
+    if (!paused && !held && !dialogOpen) (objectPlacer ?? housePlacer)?.update(performance.now());
     if (scenery?.update) {
       if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
-    if (options.extraObjects) markPreview();
+    // (also once more after the last one is gone)
+    if (options.extraObjects || ownObjects.size || !previewEl.hidden) markPreview();
     if (worldPkg && (objectScene || mappedPitches)) {
       camera.getWorldPosition(camPos);
       objectScene?.update(camPos, worldPkg);
@@ -3287,6 +3424,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       note: (text) => hud.setNote(text),
       openMenuPage,
       holdInput,
+      objects: {
+        get available() {
+          return !!worldPkg?.landmarks;
+        },
+        show(objects, owner) {
+          if (objects.length) ownObjects.set(owner, [...objects]);
+          else ownObjects.delete(owner);
+          if (objectPlacer && ![...ownObjects.values()].flat().some((o) => o.id === placedObject)) objectPlacer.drop();
+          void showOwnObjects();
+        },
+        ground: groundPlace,
+        move: moveOwnObject,
+      },
       locale,
       signal,
     });
@@ -3342,6 +3492,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     nav?.dispose();
     designer?.dispose();
     housePlacer?.dispose();
+    objectPlacer?.dispose();
     engineSound.dispose();
     worldPkg?.dispose();
     objectScene?.dispose();
@@ -3360,7 +3511,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     dispose,
     benchmark: startBenchmark,
     holdInput,
-    shownExtraObjects,
+    shownExtraObjects: () => shownExtraObjects(),
     debug: {
       ready,
       dispose,
@@ -3399,6 +3550,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** Placing the house by hand (tests). */
       get housePlacer() {
         return housePlacer;
+      },
+      /** Placing an object of a plugin's own (tests). */
+      get objectPlacer() {
+        return objectPlacer;
       },
       get buildingStyle() {
         return scenery?.buildingStyle;

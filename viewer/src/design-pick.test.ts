@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
+import { pickNearest, rampBox, rayBox, rayGate, rayGround, type XYZ } from './design-pick.ts';
 import { DEFAULT_RAMP, type Ramp } from './ramp.ts';
 
 const down = { x: 0, y: -1, z: 0 };
@@ -38,5 +38,19 @@ describe('picking the designer objects along a ray', () => {
     const fwd = { x: 0, y: 0, z: -1 };
     assert.equal(pickNearest(eye, fwd, items, 100)?.item, 'near');
     assert.equal(pickNearest(eye, fwd, items, 5), undefined);
+  });
+});
+
+describe('the ground under a ray', () => {
+  const s = Math.SQRT1_2;
+  it('is found near and far, on a slope, and not beyond the range or where there is none', () => {
+    const near = rayGround({ x: 0, y: 12, z: 0 }, { x: 0, y: -s, z: -s }, () => 10, 500)!;
+    assert.ok(Math.abs(near.z + 2) < 0.01 && Math.abs(near.y - 10) < 0.01);
+    // a hill that rises as fast as one goes: the ray looks straight ahead
+    const hill = rayGround({ x: 0, y: 50, z: 0 }, { x: 1, y: 0, z: 0 }, (x) => x / 2, 500)!;
+    assert.ok(Math.abs(hill.x - 100) < 0.01);
+    assert.equal(rayGround({ x: 0, y: 50, z: 0 }, { x: 1, y: 0, z: 0 }, (x) => x / 2, 90), undefined);
+    assert.equal(rayGround({ x: 0, y: 12, z: 0 }, { x: 0, y: 1, z: 0 }, () => 10, 500), undefined, 'the sky');
+    assert.equal(rayGround({ x: 0, y: 12, z: 0 }, { x: 0, y: -1, z: 0 }, () => undefined, 500), undefined);
   });
 });

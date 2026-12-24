@@ -11,7 +11,7 @@
 import { checkModel, type ModelFacts } from './model.ts';
 import { checkObjectJson } from './object-json.ts';
 import { bytesText, Findings, isObj, type Finding } from './report.ts';
-import { isKind, isVehicleType, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, PACKAGE_LIMITS, SOURCE_DIR, type ObjectFile, type ObjectSize } from './standard.ts';
+import { isKind, isVehicleType, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, PACKAGE_LIMITS, SOURCE_DIR, type ModelLimits, type ObjectFile, type ObjectSize } from './standard.ts';
 import { checkVehicle, type VehicleParts } from './vehicle.ts';
 import { isSafePath, isSystemFile, unpackZip } from './unpack.ts';
 
@@ -28,6 +28,8 @@ export interface ObjectReport {
   /** Only without problems. */
   object?: ObjectFile;
   model?: ModelFacts;
+  /** What the model may have: of the kind that object.json names, else of `other`. */
+  limits?: ModelLimits;
   /** Of a vehicle: where its parts are; only without problems. */
   vehicle?: VehicleParts;
   /** The files that belong to the object, by their path in its folder; only without problems. */
@@ -65,10 +67,11 @@ function check(all: ReadonlyMap<string, Uint8Array>, folder: string | undefined,
   // with a wrong field, the model is checked as far as the others allow
   const fields = isObj(json) ? json : {};
   const size = isObj(fields.size) && ['width', 'length', 'height'].every((k) => Number.isFinite((fields.size as Record<string, unknown>)[k])) ? (fields.size as unknown as ObjectSize) : undefined;
-  const model = glb && checkModel(glb, KINDS[isKind(fields.kind) ? fields.kind : 'other'], size, out);
+  const limits = KINDS[isKind(fields.kind) ? fields.kind : 'other'];
+  const model = glb && checkModel(glb, limits, size, out);
   const vehicle = model && fields.kind === 'vehicle' && isVehicleType(fields.vehicle) ? checkVehicle(model, fields.vehicle, out) : undefined;
   const { problems, notes } = out;
-  return { problems, notes, ...(model ? { model: model.facts } : {}), ...(problems.length || !object ? {} : { object, files, ...(vehicle ? { vehicle } : {}) }) };
+  return { problems, notes, limits, ...(model ? { model: model.facts } : {}), ...(problems.length || !object ? {} : { object, files, ...(vehicle ? { vehicle } : {}) }) };
 }
 
 function checkNames(files: ReadonlyMap<string, Uint8Array>, out: Findings): void {
