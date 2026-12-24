@@ -37,9 +37,11 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { colourChoice } from './colour-choice.ts';
 import { decimal } from './route.ts';
 import { closeButton, iconButton } from './ui-buttons.ts';
 import { modelPaint, type PaintOption } from './vehicle-paint.ts';
+import { colourCode } from './web-colours.ts';
 import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
@@ -186,8 +188,6 @@ function optionChoices(key: keyof Options): string[] | undefined {
   if (DETAIL_OPTIONS.has(key) && typeof range !== 'string') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
   return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
 }
-/** A colour as the browser's colour picker has it. */
-const hexColour = (v: number): string => `#${v.toString(16).padStart(6, '0')}`;
 /**
  * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
  * the language's way, and its unit.
@@ -196,7 +196,7 @@ export function formatOption(key: keyof Options, v: number): string {
   const { percent, unit } = OPTION_META[key];
   if (percent) return `${Math.round(v * 100)} %`;
   const range = OPTION_RANGES[key];
-  if (range === 'colour') return v < 0 ? t('settings.colour.model') : hexColour(v);
+  if (range === 'colour') return v < 0 ? t('settings.colour.model') : colourCode(v);
   const digits = typeof range === 'string' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
@@ -290,6 +290,8 @@ export class SettingsPage {
   private tab: Tab = 'driving';
   /** The key groups unfolded on the keyboard and gamepad pages. */
   private readonly unfolded = new Set<string>(OPEN_GROUPS.flatMap((g) => [`keys:${g}`, `pad:${g}`]));
+  /** The colour options that show all web colours (remembered while the page lives). */
+  private readonly allColours = new Set<keyof Options>();
   private capture: Capture | undefined;
   private dialog: { root: HTMLElement; cancel: () => void } | undefined;
   private padView: { name: HTMLElement; buttons: HTMLElement; axes: HTMLElement; preview: HTMLElement } | undefined;
@@ -874,15 +876,19 @@ export class SettingsPage {
         cell.append(box);
       } else if (range === 'colour') {
         const model = this.host.modelPaint?.(key as PaintOption) ?? modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
-        const picker = el('input', { type: 'color', id, value: hexColour((value as number) < 0 ? model : (value as number)), disabled: fromUrl });
-        picker.dataset.key = id;
-        picker.addEventListener('input', () => commit(parseInt(picker.value.slice(1), 16)));
-        const reset = iconButton('restore', t('settings.colour.reset'), () => {
-          commit(MODEL_COLOUR);
-          this.render();
-        }, fromUrl);
-        reset.dataset.key = `${id}:d`;
-        cell.append(picker, reset);
+        const chosen = value as number;
+        cell.append(
+          colourChoice({
+            id,
+            label,
+            value: chosen < 0 ? undefined : chosen,
+            own: model,
+            disabled: fromUrl,
+            all: this.allColours.has(key),
+            onAll: (all) => void (all ? this.allColours.add(key) : this.allColours.delete(key)),
+            choose: (colour) => commit(colour ?? MODEL_COLOUR),
+          }),
+        );
       } else if (range !== 'id') {
         const out = el('output', { className: 'option-value' }, format(value as number));
         const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });
