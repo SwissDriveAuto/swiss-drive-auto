@@ -11,11 +11,11 @@
  */
 import { Landmark } from './building.mjs';
 
-const BOARDS = [0x86664e, 0x7a5c46, 0x90705a];
+const BOARDS = [0x72594a, 0x685145, 0x7a6252];
 const POST = 0x5f4939;
-const INSIDE = 0x9c7850;
-const BRIDGE_ROOF = 0xb0956c;
-const TOWER_ROOF = 0x8a6250;
+const INSIDE = 0x8d745a;
+const BRIDGE_ROOF = 0x9d8c73;
+const TOWER_ROOF = 0x7d6358;
 const STONE = 0xb5aa94;
 const LEAVES = 0x6d8c4c;
 const FLOWERS = 0xcb4038;

@@ -12,11 +12,11 @@
 import { Landmark } from './building.mjs';
 
 const GRANITE = [0xa9a9a4, 0xb3b2ac, 0x9f9f9b];
-const PAINTED = [0xb8604f, 0xc79a4a, 0x77777a];
+const PAINTED = [0xb27767, 0xbb9a66, 0x868687];
 const SAND = [0xcbb385, 0xc3ab7e, 0xd0b98c];
 const PLASTER = 0xcdb48c;
 const CORNICE = 0x6f6a62;
-const RED = 0x9c3b34;
+const RED = 0x924c44;
 const SLATE = 0x3f454d;
 const LEAD = 0x4b5258;
 
