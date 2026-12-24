@@ -354,6 +354,8 @@ describe('ground tile from swissTLM3D', () => {
           // drawn from N + 39.5 to 50.5, on the right of its line
           { objektart, richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Hochleistungsstrasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] },
           { objektart: '8m Strasse', points: [[E - 100, N + 86, 500], [E + 200, N + 86, 500]] },
+          // a connector that ties a ramp to the line, over the paved strip between the carriageways
+          { objektart: 'Verbindung', belagsart: 'k_W', points: [[E + 50, N + 50, 500], [E + 50, N + 56, 500]] },
         ]);
         // what swissTLM3D has paved between the carriageways
         writeTable(file, 'tlm_areale_verkehrsareal', [{ objektart: 'Verkehrsflaeche', e0: -50, n0: 52, e1: 150, n1: 55 }]);

@@ -605,16 +605,19 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       return lines.filter((l) => !l.tunnel);
     };
     let drawn: RoadLine[] | undefined;
+    /** Whether a connector ties a road to a motorway: it is no road itself, so it has the ground of the one nearest to its middle. */
+    let ofMotorway = (_: readonly number[]): boolean => false;
     if (survey && cover.length) {
       const near = roadsNear(pad(qc, MOTORWAY_AREA_REACH));
       drawn = near.filter((l) => rectsOverlap(pointsBox(l.points), qc));
       const decks = src.pavements?.decks ?? [];
       const places = roadPlaces(
-        near.flatMap(({ points, width, surface, carried, motorway = false }) =>
+        near.filter((l) => !l.connector).flatMap(({ points, width, surface, carried, motorway = false }) =>
           (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved', motorway }])),
         ),
         survey.built,
       );
+      ofMotorway = (p) => places.tarmac((p[0]! + p[p.length - 3]!) / 2, (p[1]! + p[p.length - 2]!) / 2);
       const water = (e: number, n: number): boolean => raster.classAt(e, n) === 'water';
       const paint = (wanted: CoverKind, cls: (p: Polygon) => GroundClass, not: (e: number, n: number) => boolean): void => {
         for (const { kind, polygon } of cover) if (kind === wanted) raster.fillPolygon(flatRings(polygon), cls(polygon), undefined, not);
@@ -649,9 +652,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
       const divided: { points: number[]; width: number }[] = [];
-      for (const { points, width, surface, leftEdge, carried, motorway } of drawn ?? roadsNear(qc)) {
+      for (const { points, width, surface, leftEdge, carried, motorway, connector } of drawn ?? roadsNear(qc)) {
         if (leftEdge && !carried) divided.push({ points, width });
-        roads.push({ width, cls: surface !== 'paved' ? 'gravel' : drawn && motorway ? 'tarmac' : 'asphalt', points });
+        roads.push({ width, cls: surface !== 'paved' ? 'gravel' : drawn && (motorway || (connector && ofMotorway(points))) ? 'tarmac' : 'asphalt', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
       // tracks and paths first, so paved roads win where they meet
