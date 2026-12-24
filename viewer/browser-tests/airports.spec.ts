@@ -19,5 +19,5 @@ test('a runway of the map is painted, an aircraft stands on its stand, and its g
   await game.page.route('**/objects/*_*.json*', (route) => route.fulfill({ json: { format: 'yourmap-objects', version: 1, objects: OBJECTS.filter((o) => o.kind === 'runway' || !route.request().url().includes('objects/1_')) } }));
   await game.open({ x: 395, y: 20 });
   await game.until('the paint is laid and the aircraft stands', (vt) => vt.airports.count.lines >= 3 && vt.airports.count.standing >= 1 && vt.airports.count.waiting === 0);
-  expect(await game.vt((vt) => [vt.worldStreamer.roads.surfaceAt(420, 60), vt.worldStreamer.roads.surfaceAt(450, 60)]), 'on the runway, and beside it').toEqual(['paved', 'off']);
+  expect(await game.vt((vt) => [vt.worldStreamer.network.surfaceAt(420, 60), vt.worldStreamer.network.surfaceAt(450, 60)]), 'on the runway, and beside it').toEqual(['paved', 'off']);
 });
