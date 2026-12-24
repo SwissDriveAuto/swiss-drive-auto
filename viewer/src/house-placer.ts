@@ -212,7 +212,7 @@ export class HousePlacer {
         await this.host.save(place);
         this.history.saved = place;
       } catch (err) {
-        this.host.note(t('edit.house.saveFailed', { error: message(err) }));
+        this.host.note(t(`edit.${this.host.kind}.saveFailed`, { error: message(err) }));
         return;
       } finally {
         this.saving = false;

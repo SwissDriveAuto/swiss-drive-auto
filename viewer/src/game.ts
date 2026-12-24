@@ -1696,13 +1696,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     );
   }
 
-  function groundPlace(at?: { x: number; y: number }): ExtraObject['place'] | undefined {
+  function groundPlace(at?: { x: number; y: number }, reach = 0): ExtraObject['place'] | undefined {
     const w = worldPkg;
     if (!w?.landmarks || !walker) return undefined;
     const terrain = (x: number, z: number): number | undefined => w.terrainHeightAt(x, z);
     const ray = at && !viewCovered() ? rayAt(at.x, at.y).ray : undefined;
     const hit = ray && rayGround(ray.origin, ray.direction, terrain, 500);
-    const { e, n } = hit ? lv95Of(w.origin, hit.x, hit.z) : aheadOf(2);
+    const p = driving?.active ? driving.vehicle.position : walker.position;
+    // (a large object is put as far away as it needs)
+    const far = hit ? Math.hypot(hit.x - p.x, hit.z - p.z) : 0;
+    const away = far > 0.1 ? Math.max(1, (reach + 3) / far) : 1;
+    const { e, n } = hit && far > 0.1 ? lv95Of(w.origin, p.x + (hit.x - p.x) * away, p.z + (hit.z - p.z) * away) : aheadOf(reach);
     // (its front looks at the player)
     return { map: 'lv95', at: [Math.round(e * 1000) / 1000, Math.round(n * 1000) / 1000], heading: (headingOf(driving?.active ? driving.vehicle.yaw : desktop.yaw) + 180) % 360 };
   }
@@ -1714,7 +1718,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const w = worldPkg;
     if (!object || !w?.landmarks || !walker || renderer.xr.isPresenting || placingHouse()) return false;
     if (races?.racing) {
-      hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
+      hud.setNote(t('edit.own.racing', { keys: keys('race-abort') }));
       return false;
     }
     menu.close(false);
@@ -1743,7 +1747,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           ...placerView(),
           kind: 'own',
           title: object.name,
-          save: (place) => save(toObjectPlace(place)),
+          async save(place) {
+            await save(toObjectPlace(place));
+            hud.setNote(t('edit.own.saved'));
+          },
           show: (place) => void layer.moveOwn(id, toObjectPlace(place)),
           settle: () => undefined,
           hit(px, py) {

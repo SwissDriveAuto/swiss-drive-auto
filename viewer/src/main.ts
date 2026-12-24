@@ -21,6 +21,7 @@ import { baseUrlResolver } from './published-source.ts';
 import { PublishedWorld, type Release } from './published-world.ts';
 import { SavedMaps } from './saved-maps.ts';
 import { savedMapsPlugin } from './saved-maps-page.ts';
+import { tryObjectPlugin } from './try-object.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 import { landmarkFolder } from './landmark-layer.ts';
 import { vehicleFolder } from './vehicle-list.ts';
@@ -148,7 +149,7 @@ export async function boot(): Promise<GameHandle> {
       ground: params.get('ground'),
     },
     loading: splash,
-    plugins: [blockPickerPlugin(BLOCK_PICKER_URL), ...(saved ? [savedMapsPlugin(saved)] : [])],
+    plugins: [blockPickerPlugin(BLOCK_PICKER_URL), tryObjectPlugin(), ...(saved ? [savedMapsPlugin(saved)] : [])],
   });
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;

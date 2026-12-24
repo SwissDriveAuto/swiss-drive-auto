@@ -170,7 +170,8 @@ export function tryObjectPlugin(store: OwnObjectStore = browserOwnObjects()): Ga
         keep(object, failed === undefined);
         show();
         say([...(failed === undefined ? [] : [t('edit.own.storeFailed', { name: object.name, error: failed })]), ...(read.landmark ? [t('edit.own.landmark', { name: object.name })] : [])]);
-        await move(object.id);
+        // (not waited for: another file may come while the player places this one)
+        void move(object.id);
       };
 
       /** One file after the other. */

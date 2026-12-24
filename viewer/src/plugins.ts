@@ -369,8 +369,12 @@ export interface PluginObjects {
    * good is left out with a note in the console. One with the same id and hash keeps its model. Works from `setup` on.
    */
   show(objects: readonly ExtraObject[]): void;
-  /** The ground under a point of the window (CSS pixels), else in front of the player: a place whose front looks at the player. Undefined while there is none. */
-  ground(at?: { x: number; y: number }): ExtraObject['place'] | undefined;
+  /**
+   * The ground under a point of the window (CSS pixels), else in front of the player, for an object that reaches `reach` m
+   * around its middle: never so near that the player would stand in it. Its front looks at the player. Undefined while
+   * there is no ground.
+   */
+  ground(at?: { x: number; y: number }, reach?: number): ExtraObject['place'] | undefined;
   /**
    * Lets the player move and turn an object that is shown, with the tool that places the house; what covers the view
    * closes first, and the player goes there when it is far away. `save` is called when the player saves; when it rejects
@@ -476,7 +480,7 @@ export class PluginHost<Handle = unknown> {
                 get available() {
                   return objects.available;
                 },
-                ground: (at) => objects.ground(at),
+                ground: (at, reach) => objects.ground(at, reach),
                 move: async (id, save) => live && objects.move(id, save),
                 show: (list) => {
                   if (!live) return void refused('objects');

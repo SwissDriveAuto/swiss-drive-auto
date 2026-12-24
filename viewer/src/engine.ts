@@ -27,6 +27,7 @@ export type {
   GamePlugin,
   PluginContext,
   PluginSettings,
+  PluginObjects,
   GameEvents,
   GameEventName,
   Listener,
@@ -69,6 +70,8 @@ export type { StitchRunner, StitchJob } from './stitch-jobs.ts';
 export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects, unreferenced, formatBytes } from './saved-maps.ts';
 export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
 export { savedMapsPlugin, savedMapsNotes } from './saved-maps-page.ts';
+export { tryObjectPlugin } from './try-object.ts';
+export type { OwnObject, OwnObjectStore } from './try-object.ts';
 export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
 export { raceCorridor, CORRIDOR_MARGIN } from './race-corridor.ts';
 export type { PreloadArea, PreloadKind } from './area-files.ts';

@@ -663,6 +663,27 @@ kbd {
   gap: 8px;
   margin: 8px 0;
 }
+.own-objects ul {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.own-objects li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-top: 1px solid #2a313d;
+}
+.own-objects li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.own-objects li small {
+  display: block;
+  opacity: 0.85;
+}
 .settings-bottom {
   position: sticky;
   bottom: -12px;
