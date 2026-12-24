@@ -232,6 +232,9 @@ const placed = (place: Json, more: Json = {}): Json => ({ ...LANDMARK, ...more, 
 test('object.json: a landmark in the place of buildings', () => {
   passes(checkFiles(folder(LANDMARK)));
   passes(checkFiles(folder({ ...LANDMARK, licence: 'CC-BY-4.0', sources: [SWISSTOPO] })));
+  // on free ground: the shapes are in the list of the game, so they must be known without the model
+  passes(checkFiles(folder({ ...LANDMARK, place: PLACE, collision: [{ shape: 'cylinder', at: [0, 0], radius: 0.5, height: 1 }] })));
+  passes(checkFiles(folder({ ...LANDMARK, place: { ...PLACE, height: 400 }, collision: 'none' })));
   const one = LANDMARK.place.replaces[0]!;
   const [e, n] = PLACE.at as [number, number];
   for (const [name, rule, o, problem] of [
@@ -245,6 +248,7 @@ test('object.json: a landmark in the place of buildings', () => {
     ['a building far away', 'place', placed({ replaces: [{ ...one, at: [e + 400, n + 400] }] }), /far/],
     ['a bench that replaces a building', 'place', { ...LANDMARK, kind: 'bench' }, /landmark/],
     ['another collision', 'collision', { ...LANDMARK, collision: 'box' }, /collision/],
+    ['the box of a model that may not be there', 'collision', { ...LANDMARK, place: PLACE, collision: 'box' }, /shapes/],
     ['the collision of nothing', 'collision', { ...LANDMARK, place: PLACE }, /replaces no building/],
     ['the terms of open data for a model', 'licence', { ...LANDMARK, licence: 'LicenseRef-swisstopo', sources: [SWISSTOPO] }, /./],
   ] as const) {

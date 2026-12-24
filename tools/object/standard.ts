@@ -172,6 +172,18 @@ export type CollisionShape =
   | { shape: 'cylinder'; at: readonly [x: number, z: number]; radius: number; height: number };
 export const MAX_SHAPES = 16;
 
+/** Browser code reads shapes from lists of others too, so this is here and not with the rules. */
+export function isCollisionShape(v: unknown): v is CollisionShape {
+  const s = (v ?? {}) as Record<string, unknown>;
+  const num = (n: unknown, min: number, max: number): boolean => typeof n === 'number' && n >= min && n <= max;
+  const length = (n: unknown): boolean => num(n, 0.01, MAX_SIDE);
+  if (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every((n) => num(n, -MAX_SIDE, MAX_SIDE)) || !length(s.height)) return false;
+  return s.shape === 'box' ? length(s.width) && length(s.length) : s.shape === 'cylinder' && length(s.radius);
+}
+
+/** The heights above the sea that `place.height` can have, m. */
+export const HEIGHTS: readonly [min: number, max: number] = [-500, 5000];
+
 /** Where the one real object stands, in the fields of a placed object (viewer/src/object-doc.ts). */
 export interface ObjectPlace {
   /** The system of the coordinates: `lv95` for all of Switzerland. */
