@@ -85,6 +85,8 @@ test('a playground knows how many items it has, also of the kinds that nobody dr
     { points: block(80, 0, 100, 20), tags: { ...play, access: 'private' } },
     { points: [[90, 5]], tags: { playground: 'swing' } },
     { points: block(120, 0, 140, 20), tags: { ...play, surface: 'sand' } },
+    // a point beside an area and beside another point is the same playground
+    { points: [[146, 10]], tags: play }, { points: [[-53, 4]], tags: play },
     // a point in an area that is mapped too, one alone, one in a house
     { points: [[10, 10]], tags: play }, { points: [[-50, 0]], tags: play }, { points: [[-90, 0]], tags: { ...play, indoor: 'yes' } },
   ]);

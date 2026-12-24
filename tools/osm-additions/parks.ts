@@ -7,7 +7,7 @@
 import { pointInPolygon } from '../house/geometry.ts';
 import { boxOf } from '../lib/box.ts';
 import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../lib/geometry.ts';
-import { distance, type P } from '../lib/polyline.ts';
+import { distance, footOf, type P } from '../lib/polyline.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { Tags } from '../osm-import/pbf.ts';
 import type { PlayItem } from '../map/world/objects-format.ts';
@@ -194,7 +194,7 @@ export function parksOf(map: LocalMap, tlm: readonly { uuid: string; objektart: 
   for (const x of map.osm.nodes) {
     if (x.tags.leisure !== 'playground' || !isThere(x.tags)) continue;
     const at = map.at(x.id);
-    if (!at || !near(at) || inPlayground.at(at).length) continue;
+    if (!at || !near(at) || inPlayground.at(at).length || areas.some((a) => a.polygons.some(([outer]) => footOf(outer!, at).d < SAME_PLAYGROUND)) || playgrounds.some((p) => p.at && distance(p.at, at) < SAME_PLAYGROUND)) continue;
     if (isShut(x.tags, at)) {
       if (inside(at)) shut++;
       continue;
@@ -239,3 +239,5 @@ export function parksOf(map: LocalMap, tlm: readonly { uuid: string; objektart: 
 
 /** The items this near to a playground that is mapped as a point are its own, m. */
 const AROUND_POINT = 25;
+/** A playground that is mapped as a point this near to another one is the same, m. */
+const SAME_PLAYGROUND = 10;
