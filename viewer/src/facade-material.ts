@@ -586,7 +586,8 @@ const WALL_FRAGMENT_BODY = `
     vtGlass = glass * detail;
     vtRoom = room;
     vtPw = pw;
-    vtHomes = mat == 5 ? 0.0 : 1.0;
+    // (the rows of a terminal stay rows from afar, not the points of homes)
+    vtHomes = airport ? -1.0 : mat == 5 ? 0.0 : 1.0;
   }
 `;
 
@@ -594,7 +595,7 @@ const WALL_FRAGMENT_BODY = `
 const WALL_REFLECTION = `
   if (vtWindowLight.r > 0.0) {
     vec3 n = (vec4(normal, 0.0) * viewMatrix).xyz;
-    vec3 afar = vtHomes * vtTownLights(n, vtTownPlace(vtWorldPos, n), max(vtPw, 0.4));
+    vec3 afar = vtHomes < 0.0 ? vtRoom : vtHomes * vtTownLights(n, vtTownPlace(vtWorldPos, n), max(vtPw, 0.4));
     totalEmissiveRadiance += mix(vtRoom, afar, smoothstep(0.55, 1.2, vtPw));
   }
 #ifndef VT_FACADE_LOW

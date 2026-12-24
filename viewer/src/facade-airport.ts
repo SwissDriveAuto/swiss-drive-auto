@@ -46,7 +46,7 @@ void vtAirport(int look, float more, float seed, vec2 p, float L, float top, flo
     hall *= mix(0.55, 1.0, smoothstep(0.0, 0.35, min(at, down - 1.0)));
     col = mix(wall, mix(hall, metal * 0.75, bars), row);
     glass = row * (1.0 - bars);
-    room = vtRoomColour(0.45 + 0.4 * bay) * (row * (1.0 - bars) * (bay < 0.12 ? 0.1 : 0.5) * (1.0 - 0.5 * at / high));
+    room = vtRoomColour(0.45 + 0.4 * bay) * (row * (1.0 - bars) * (bay < 0.12 ? 0.08 : 0.34) * (1.0 - 0.5 * at / high));
     // the rows are seen from much farther away than their bars
     vec3 rows = mix(metal, pane * 1.8, row * 0.88);
     vec3 mean = mix(metal, pane * 1.8, 0.88 * high / storey * ends);
@@ -97,7 +97,7 @@ void vtAirport(int look, float more, float seed, vec2 p, float L, float top, flo
       vec3 inner = mix(vec3(0.02, 0.045, 0.05), vec3(0.10, 0.12, 0.12), smoothstep(1.2, 0.3, down + eye.y));
       col = mix(vec3(0.60, 0.61, 0.61), mix(inner, vec3(0.12), post), band);
       glass = band * (1.0 - post);
-      room = vtRoomColour(0.1) * (0.16 * glass);
+      room = vtRoomColour(0.1) * (0.05 * glass);
       far = mix(vec3(0.60, 0.61, 0.61), vec3(0.03, 0.06, 0.065), vtBox(down, 0.45, high - 0.7, min(pw, 3.0)));
     }
   } else {
