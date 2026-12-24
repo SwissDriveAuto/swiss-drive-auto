@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gamepad</strong> (nume Xbox; PlayStation: <kbd>A</kbd> = Cruce, <kbd>B</kbd> = Cerc, <kbd>X</kbd> = Pătrat, <kbd>Y</kbd> = Triunghi, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ține apăsat <kbd>Menu</kbd> pentru setări.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copiază poziția',
   'game.stats.copy.title': 'Copiază poziția (coordonatele hărții, altitudine, direcție și un link care deschide vizualizatorul aici)',
   'game.stats.noPosition': 'încă nicio poziție',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

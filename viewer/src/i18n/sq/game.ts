@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Leva e lojës</strong> (emrat e Xbox; PlayStation: <kbd>A</kbd> = Kryq, <kbd>B</kbd> = Rreth, <kbd>X</kbd> = Katror, <kbd>Y</kbd> = Trekëndësh, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Mbaj shtypur <kbd>Menu</kbd> për cilësimet.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopjo pozicionin',
   'game.stats.copy.title': 'Kopjo pozicionin (koordinatat e hartës, lartësia, drejtimi dhe një lidhje që hap shikuesin këtu)',
   'game.stats.noPosition': 'ende pa pozicion',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

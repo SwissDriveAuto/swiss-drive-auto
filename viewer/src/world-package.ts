@@ -2886,7 +2886,14 @@ export class WorldStreamer implements Scenery {
 
   stats(): string[] {
     const i = this.info();
-    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)${i.imagery ? `  img ${i.imagery}` : ''}  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
+// short lines: the frame-rate box does not wrap them
+    return [
+      `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB`,
+      ...(i.tau > this.budget.tau * 1.01 ? ['detail cut: budget'] : []),
+      `tiles ${i.terrain.join('/')} (${i.shown} shown)${i.imagery ? `  img ${i.imagery}` : ''}`,
+      `bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}`,
+      ...(i.look === 'game' ? [`ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far`] : []),
+    ];
   }
 }
 

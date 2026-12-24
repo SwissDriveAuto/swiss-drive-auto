@@ -15,7 +15,6 @@ export const game = {
   'game.help.pad': '<strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Hold <kbd>Menu</kbd> for the settings.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copy position',
   'game.stats.copy.title': 'Copy the position (map coordinates, height, heading and a link that opens the viewer here)',
   'game.stats.noPosition': 'no position yet',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

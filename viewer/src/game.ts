@@ -3100,7 +3100,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return p && { x: p.x, y: p.y, z: p.z, yaw: car ? car.yaw : desktop.yaw };
   }
 
-  // the frame-rate box's Copy button: the position with a link that opens the viewer there
+  // the copy icons after the coordinates: the position with a link that opens the viewer there
   hud.copyText = () => {
     const p = playerPosition();
     if (!p || !scenery) return t('game.stats.noPosition');
@@ -3350,18 +3350,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       lastHud = time;
       const s = frames.summary();
       const p = walker?.position;
-      hud.setStats([
+      const q = scenery && playerPosition();
+      const { e, n } = q ? lv95Of(scenery!.origin, q.x, q.z) : { e: 0, n: 0 };
+      const top = [
         t('game.stats.frame', { fps: s.avgFps.toFixed(0), ms: s.avgFrameMs.toFixed(1), cpu: cpuMs.toFixed(1) }),
         t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: lastRender.calls, tris: (lastRender.triangles / 1000).toFixed(1), quality: t(`game.quality.${graphics.quality}`) }),
         p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}` : t('game.stats.loading'),
-        ...(scenery && playerPosition() ? [(() => {
-          const q = playerPosition()!;
-          const { e, n } = lv95Of(scenery.origin, q.x, q.z);
-          return t('game.stats.position', { e, n, height: Math.round(q.y), heading: headingOf(q.yaw) });
-        })()] : []),
-        ...(scenery?.stats?.() ?? []),
-        measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : '',
-      ]);
+      ];
+      // numbers of a fixed width: the icon after the position must not jump
+      if (q) top.push(t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }));
+      const measured = measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : undefined;
+      // the VR panel has room for seven lines: the details of the map come last
+      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? [])], q ? top.length - 1 : -1);
     }
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)

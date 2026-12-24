@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Mando</strong> (nombres de Xbox; PlayStation: <kbd>A</kbd> = Equis, <kbd>B</kbd> = Círculo, <kbd>X</kbd> = Cuadrado, <kbd>Y</kbd> = Triángulo, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Mantén pulsado <kbd>Menu</kbd> para los ajustes.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copiar posición',
   'game.stats.copy.title': 'Copiar la posición (coordenadas del mapa, altura, rumbo y un enlace que abre el visor aquí)',
   'game.stats.noPosition': 'aún sin posición',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',

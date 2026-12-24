@@ -66,7 +66,7 @@ body {
 #stats {
   margin: 0;
   font: 13px/1.35 ui-monospace, monospace;
-  white-space: pre-wrap;
+  white-space: pre;
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
@@ -82,19 +82,28 @@ body {
   cursor: pointer;
   pointer-events: auto;
 }
-/* the frame-rate box's Copy position button: takes clicks like the close button */
-#stats-copy {
+/* the icon after the coordinates, in the frame-rate box and in the location panel: takes clicks, and makes its line no higher */
+.icon-button.position-copy {
+  width: 20px;
+  height: 18px;
+  margin: -2px 0 -2px 6px;
+  vertical-align: middle;
   pointer-events: auto;
-  margin-top: 4px;
-  padding: 2px 8px;
-  font: 12px system-ui, sans-serif;
   color: #dde6ec;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 4px;
   cursor: pointer;
 }
-#stats-copy:hover {
+.icon-button.position-copy[hidden],
+#stats-box:not([hidden]) ~ #location .position-copy {
+  display: none;
+}
+.icon-button.position-copy svg {
+  width: 13px;
+  height: 13px;
+}
+.icon-button.position-copy:hover {
   background: rgba(255, 255, 255, 0.18);
 }
 #stats-close:hover {
@@ -103,7 +112,7 @@ body {
 }
 #location {
   font: 15px/1.35 system-ui, sans-serif;
-  max-width: min(60ch, 100%);
+  max-width: min(70ch, 100%);
 }
 #preview-mark {
   font-weight: 600;
@@ -113,10 +122,33 @@ body {
 #location-coords {
   font: 12px/1.35 ui-monospace, monospace;
   color: #c9d4db;
+  white-space: pre;
 }
 #location-address:empty,
-#location-coords:empty {
+#location-coords[hidden] {
   display: none;
+}
+/* where the column is narrower than the coordinates: degrees above, grid and height below */
+@media (max-width: 1500px) {
+  #location-coords > .coords-separator {
+    display: block;
+    height: 0;
+    overflow: hidden;
+  }
+}
+/* the column between the edge and the compass is narrower than the frame-rate box: it begins below the compass, and the box may be wider */
+@media (max-width: 1200px) {
+  #stats {
+    font-size: 12px;
+  }
+}
+@media (min-width: 961px) and (max-width: 1200px) {
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #hud-left {
+    top: 58px;
+  }
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) :is(#hud-tl, #stats-box) {
+    max-width: none;
+  }
 }
 #message {
   top: 10px;
