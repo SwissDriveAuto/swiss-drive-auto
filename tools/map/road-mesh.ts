@@ -305,7 +305,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const openCode = styleCode(line.markings === 'motorway' ? 'opening-motorway' : 'opening', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
     const sideColour = colour.map((c) => c * 0.6);
-    // a ramp beside its gore lies on its carriageway, and its left edge line is the border of the gore: drawn after both
+    // a ramp beside its gore lies on its carriageway, and one of its edge lines is the border of the gore: drawn after both
     useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.gore ? RAMP_ON_TOP : line.width);
     const from = line.trim[0];
     const to = line.length - line.trim[1];
@@ -324,12 +324,12 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
         const hw = line.hw + flare;
         const ext = line.ext + flare;
         // (a ramp beside its gore has no verge there)
-        const left = line.gore ? hw : ext;
+        const [left, right] = [line.gore === 1 ? hw : ext, line.gore === -1 ? hw : ext];
         const l = [st.c[0] + st.off[0] * left, st.c[1] + st.off[1] * left] as P2;
-        const r = [st.c[0] - st.off[0] * ext, st.c[1] - st.off[1] * ext] as P2;
+        const r = [st.c[0] - st.off[0] * right, st.c[1] - st.off[1] * right] as P2;
         const hl = h + bank * left;
-        const hr = h - bank * ext;
-        const next: [number, number] = [vertex(l, hl, left, s, hw, code, colour), vertex(r, hr, -ext, s, hw, code, colour)];
+        const hr = h - bank * right;
+        const next: [number, number] = [vertex(l, hl, left, s, hw, code, colour), vertex(r, hr, -right, s, hw, code, colour)];
         if (prev) {
           tri(prev[0], prev[1], next[1]);
           tri(prev[0], next[1], next[0]);

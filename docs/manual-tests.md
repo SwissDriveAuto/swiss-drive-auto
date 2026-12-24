@@ -127,6 +127,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
+| M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
 
 ## R: Races
 
@@ -283,6 +284,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J71 | Drive against the guardrail at a small angle, at 120 and at 300 km/h. | The car slides along it. It does not stop dead, jump over it or get stuck, also where a bridge begins. |
 | J72 | Drive on a motorway at 120 km/h, by day and at night, and look at the guardrails far ahead. | They look like steel on posts. They do not flicker, and the picture stays smooth. |
 | J73 | Look at a noise barrier and a guardrail beside a normal road that you know. | They have the right place and a believable height, and leave every side road open. |
+| J80 | Drive towards a place where a motorway parts into two, at 120 km/h. Take the left way, then do it again and take the right one. | You see early which lane goes where. Your lane runs straight on past the barred area, and you feel no step. |
+| J81 | Drive where two motorways become one, once from each side. | The barred area ends softly between the two. No lane ends without a sign of it, and nothing pulls the car aside. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
