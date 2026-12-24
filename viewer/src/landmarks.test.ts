@@ -369,7 +369,8 @@ for (const [name, more] of [['other shapes', { collision: SHAPES.slice(1) }], ['
 test('a vehicle waits for the list, and drives on when it does not come', async (t) => {
   const { limit, pause } = LIST_TIMES;
   t.after(() => Object.assign(LIST_TIMES, { limit, pause }));
-  Object.assign(LIST_TIMES, { limit: 40, pause: 1 });
+  // no clock ends the wait for the list that comes, however slow the computer is
+  Object.assign(LIST_TIMES, { limit: 2 ** 30, pause: 1 });
   let give: (list: unknown) => void = () => undefined;
   const waits = world(t, { landmarks: [source({ json: column(), listed: () => new Promise((r) => (give = r)) })], ground: 20 });
   await waits.until(() => !!waits.w.terrainHeightAt(600, 600));
@@ -377,7 +378,8 @@ test('a vehicle waits for the list, and drives on when it does not come', async 
   give(listed());
   await waits.until(() => waits.w.drivableAt(600, 600).ok);
   assert.ok(waits.push(598.7, 600, 21), 'solid at once');
-  for (const [reason, never] of [[/in time/, () => new Promise<never>(() => undefined)], [/not there/, async () => { throw new Error('not there'); }]] as const) {
+  for (const [reason, limit, never] of [[/in time/, 1, () => new Promise<never>(() => undefined)], [/not there/, 2 ** 30, async () => { throw new Error('not there'); }]] as const) {
+    LIST_TIMES.limit = limit;
     let asked = 0;
     const { w, until, warnings } = world(t, { landmarks: [source({ listed: () => (asked++, never()) })], ground: 20 });
     await until(() => w.drivableAt(600, 600).ok);

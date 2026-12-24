@@ -194,6 +194,8 @@ Use the quality "High", if the test says nothing else.
 | L13 | Set the season of the trees to winter. Look at trees from near, and at a far forest. | Trees without leaves look natural. The far forest has a fitting colour. |
 | L14 | With a map that has aerial images: press Y two times. | Roads and houses fit the picture on the ground. |
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
+| L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
+| L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
 
 ## N: Snow and night
 
@@ -255,10 +257,19 @@ Choose places that you know. Compare with the real road or with an official map.
 | J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
 | J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
 | J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
+| J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
+| J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
+| J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
 | J53 | Drive through three short tunnels and an underpass. | They look as good as before. Nothing hides the road or stops you. |
+| J60 | With a map built with `--osm`: fly at about 300 m over an airport that you know. | The runways, their numbers and the yellow lines are sharp and in the right place. Aircraft stand on the stands, and nothing flickers. |
+| J61 | Drive from the grass onto a runway, along it at full speed, and over a taxiway to the aircraft. | You feel no step, and the car is as fast as on a road. The marks look like on a real runway. |
+| J62 | Look at a small airfield with a grass runway from the air and from its end. | You see at once where the runway is. Its white corners and marks lie on the grass. |
+| J63 | Set the night. Fly at about 200 m towards the runway of a large airport, then stand on it. | The runway and the taxiways are lines of small lights: white, green, red and blue. They do not flicker, and none is too bright. |
+| J64 | Look at the same place by day. | The lamps are small and do not disturb. The windsock looks real. |
+| J65 | Drive against the fence of an airport, then along a road that goes through it. | The fence stops the car, and you see it in time. The road is open. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

@@ -39,6 +39,7 @@ import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
 import { fromHex } from '../colours.ts';
 import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
+import { churchOf, churchRect, outlineName, outlinesOf, readChurchOutlines } from '../churches.ts';
 import { addFacades } from '../facades.ts';
 import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
@@ -62,12 +63,15 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
+import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
+import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
+import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
 import { buildWalls, WALLS_MARGIN } from '../walls.ts';
 import { wallFaces } from '../wall-faces.ts';
 import { closedRings } from '../road-rings.ts';
@@ -196,6 +200,13 @@ function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
 function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
   if (!ctx.lanes) return undefined;
   return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes, ctx.survey?.file));
+}
+
+/** The paved ground of airports of swissTLM3D that meets a rectangle. */
+async function pavingIn(ctx: JobContext, rect: Rect): Promise<Polygon[]> {
+  if (!ctx.roadsFile) return [];
+  const { runways, aprons } = pavedGround(featuresInRect(await extractFirstEntry(ctx.roadsFile.file), TLM_PAVED, ['objektart'], rect, 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })));
+  return [...runways, ...aprons];
 }
 
 /** The GeoPackage with the roads, read from now on with the newer roads of OpenStreetMap; the national network has none of them. */
@@ -899,6 +910,19 @@ function appendMesh(dst: Mesh, src: Mesh): [number, number] {
   return [first, src.indices.length / 3];
 }
 
+/** The churches of a building tile, for the build log. */
+export interface ChurchCounts {
+  churches: number;
+  chapels: number;
+  /** Tower outlines on them, the buildings with a clock, and their walls with one. */
+  towers: number;
+  clockTowers: number;
+  clocks: number;
+  /** Outlines of churches, chapels and towers in the tile, and those that lie on a church or chapel of it: by name, because one can lie on buildings of two tiles. */
+  outlines: string[];
+  matched: string[];
+}
+
 /** Collision groups per side of a building tile (group squares of tile / GROUPS m). */
 const GROUPS = 4;
 
@@ -934,6 +958,11 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   let coloured = 0;
   for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid, x.b)) coloured++;
   await roofReader.close();
+  // churches and chapels by the outlines of swissTLM3D
+  const gpkg = ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const outlines = gpkg ? readChurchOutlines(gpkg, churchRect(def.rect)) : [];
+  const counts: ChurchCounts = { churches: 0, chapels: 0, towers: 0, clockTowers: 0, clocks: 0, outlines: outlinesOf(outlines, def.rect).map(outlineName), matched: [] };
+  const matched = new Set<string>();
   // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
   const tones = new Map<SceneNode, Rgb>();
   for (const x of built) {
@@ -941,7 +970,16 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     const part = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
     const w = part('building-wall');
     if (!w || !be.colours) continue;
-    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor).tone);
+    const { church, on } = churchOf(x.b, outlines);
+    const towers = church?.towers.map((ring) => ring.map(([e, n]): [number, number] => [e - origin.e0, origin.n0 - n])) ?? [];
+    // (a chapel has no clock)
+    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' });
+    tones.set(x.node, tone);
+    if (church) counts[church.kind === 'church' ? 'churches' : 'chapels']++;
+    for (const o of on) matched.add(outlineName(o));
+    counts.towers += towers.length;
+    counts.clocks += clocks;
+    if (clocks) counts.clockTowers++;
   }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();
@@ -1011,6 +1049,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     coloured,
     withEgid: built.filter((x) => x.b.egids.length).length,
     ...(tunnelCuts ? { tunnelCuts } : {}),
+    ...(counts.outlines.length || matched.size ? { churches: { ...counts, matched: [...matched] } } : {}),
     triangles: walls.triangleCount + roofs.triangleCount,
     minY: Math.min(...b.map((x) => x.min[1])),
     maxY: Math.max(...b.map((x) => x.max[1])),
@@ -1045,7 +1084,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const unique = <T extends { osm: string }>(read: (file: string) => T[]): T[] => [...new Map(def.additions.flatMap((a) => read(a.file)).map((o) => [o.osm, o])).values()];
   const areas = unique((f) => readAreas(f, around)).filter((a) => a.kind === 'parking');
   const streets = unique((f) => readParkingStreets(f, around));
-  const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
+  const pitches = [...new Map(def.additions.flatMap((a) => readPitches(a.file, pad(def.rect, PITCH_REACH))).map((p) => [`${p.osm} ${p.ring[0]!.join()}`, p])).values()];
+  const gpkg = (objects.length || areas.length || pitches.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const widths = widthsOf(ctx);
   const lanes = lanesOf(ctx);
@@ -1069,14 +1109,34 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...cars.objects);
     parking = cars.counts;
   }
+  let fields: PitchCounts | undefined;
+  if (pitches.length) {
+    // (a pitch can reach into the next tile)
+    const around = pad(def.rect, PITCH_REACH);
+    const standing = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], around, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : [];
+    const placed = placePitches({ rect: def.rect, origin: ctx.origin, pitches, lines: (await loadShards(def.around)).lines, buildings: standing });
+    r.objects.push(...placed.objects);
+    fields = placed.counts;
+  }
+  let airports: AirportCounts | undefined;
+  // (the same runway or stand can be in the additions of two blocks)
+  const parts = [...new Map(def.additions.flatMap((a) => readAirports(a.file, pad(def.rect, AIRPORT_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.kind === 'runway' ? '' : p.line[0]!.join()}`, p])).values()];
+  const paving = await pavingIn(ctx, def.rect);
+  if (parts.length || paving.length) {
+    const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
+    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, paving, ...(parts.some((p) => p.kind === 'fence') ? { roads: (await loadShards(def.around)).lines } : {}), buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
+    r.objects.push(...placed.objects);
+    if (placed.objects.length) airports = placed.counts;
+  }
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
-    return { files: [], bytes: 0, objects: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
+    return { files: [], bytes: 0, objects: 0, counts: r.counts, ...more, dates };
   }
   const json = JSON.stringify({ format: OBJECTS_FORMAT, version: OBJECTS_VERSION, objects: r.objects } satisfies ObjectsFile);
   await put(path.join(ctx.out, file), json);
-  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
+  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...more, dates };
 }
 
 // ------------------------------------------------------------------ walls

@@ -569,6 +569,34 @@ describe('world build', () => {
     assert.deepEqual(await paved('world-town-strip', { open: { ...open, mixed: true } }), [false, true], 'the Swiss side of a strip across the border');
   });
 
+  it('makes the buildings that swissTLM3D calls churches look like churches, and counts them; a race stays the same', async () => {
+    const gpkg = path.join(fx.dataDir, 'churches.gpkg');
+    writeRoadsGpkg(gpkg, fixtureRoads());
+    // the fixture's building A is a church; a chapel where no building stands
+    writeFootprints(gpkg, [
+      { box: [c.e + 10, c.n + 10, c.e + 22, c.n + 20], objektart: 'Sakrales Gebaeude' },
+      { box: [c.e + 100, c.n + 100, c.e + 106, c.n + 106], objektart: 'Kapelle' },
+      { box: [c.e - 200, c.n - 150, c.e - 190, c.n - 140] },
+    ]);
+    const zip = path.join(fx.dataDir, 'churches.gpkg.zip');
+    await writeFile(zip, zipSync({ 'churches.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const roads = [{ entry: { ...opts.files.roads[0]!.entry, asset: 'churches.gpkg.zip' }, file: zip }];
+    const build = async (name: string, files: WorldBuildOptions['files']) => {
+      const lines: string[] = [];
+      const dir = path.join(fx.dataDir, name);
+      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files, layers: ['buildings', 'far'], log: (l) => lines.push(l) });
+      assert.deepEqual(run.failed, []);
+      return { m, line: lines.find((l) => l.startsWith('churches:')), files: await Promise.all(m.buildings!.tiles.map(([x, y]) => readFile(path.join(dir, `buildings/${x}_${y}.glb`)))) };
+    };
+    const plain = await build('world-no-churches', opts.files);
+    const churches = await build('world-churches', { ...opts.files, roads });
+    assert.equal(plain.line, undefined);
+    assert.equal(churches.line, 'churches: 1 churches, 0 chapels, 0 tower outlines on them; 0 clocks on the towers of 0 churches; 1 of 2 outlines on no building');
+    assert.equal(churches.files.filter((f, i) => !f.equals(plain.files[i]!)).length, 1, 'only the tile with the church');
+    assert.deepEqual(churches.m.raceBuild, plain.m.raceBuild);
+    assert.deepEqual([plain, churches].map((x) => x.m.sources.some((s) => s.dataset === 'swissTLM3D')), [false, true], 'the outlines are a source');
+  });
+
   it('paints no pavement under a street that the roads put on a deck, though the data does not mark a bridge', async () => {
     const gpkg = path.join(fx.dataDir, 'deck.gpkg');
     const g = (de: number, dn: number, up: number): [number, number, number] => [c.e + de, c.n + dn, fixtureHeight(c.e + de, c.n + dn) + up];

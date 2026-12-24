@@ -38,6 +38,8 @@ export interface GroundArea {
   colour: Rgb;
   /** A line painted on the areas. */
   line?: true;
+  /** The stripes of a mower across the area, m: the first one begins at `from` (z), and every second one is lighter. */
+  stripes?: { from: number; wide: number };
 }
 
 /** Where a standing part has its foot, in the object's own frame: each stands on the ground there. */
