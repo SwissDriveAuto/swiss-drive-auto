@@ -9,6 +9,7 @@ export class FakeEvent {
   target: FakeNode | undefined;
   relatedTarget: FakeNode | null = null;
   code = '';
+  key = '';
   ctrlKey = false;
   metaKey = false;
   shiftKey = false;
@@ -140,6 +141,10 @@ export class FakeNode extends FakeTarget {
       this.children.push(node);
     }
   }
+  /** Adds an option to a select. */
+  add(option: FakeNode): void {
+    this.append(option);
+  }
   remove(): void {
     if (this.contains(page.activeElement)) page.activeElement = page.body;
     if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
@@ -222,7 +227,8 @@ page.activeElement = page.body;
 export function fakePage() {
   // `instanceof` checks of the modules: a kind of element is its tag
   const kind = (tag: string) => class { static [Symbol.hasInstance](n: unknown) { return n instanceof FakeNode && n.tag === tag; } };
-  Object.assign(globalThis, { document: page, window: win, HTMLElement: FakeNode, HTMLInputElement: kind('input'), HTMLSelectElement: kind('select'), HTMLTextAreaElement: kind('textarea'), Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 }, SVGSVGElement: FakeNode });
+  const Option = function (textContent: string, value: string) { return Object.assign(new FakeNode('option'), { textContent, value }); };
+  Object.assign(globalThis, { Option, document: page, window: win, HTMLElement: FakeNode, HTMLInputElement: kind('input'), HTMLButtonElement: kind('button'), HTMLSelectElement: kind('select'), HTMLTextAreaElement: kind('textarea'), Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 }, SVGSVGElement: FakeNode });
   return {
     body: page.body,
     get focused() {
