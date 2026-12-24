@@ -96,7 +96,7 @@ export function ovalOf(ring: readonly P[]): Oval | undefined {
 }
 
 const roundOf = ({ straight, r }: Oval): number => 2 * straight + 2 * Math.PI * r;
-/** The inner edge of an oval, `width` m from the outer one, on the map. */
+/** The closed ring on the map with the straights of an oval and half circles of the radius `r`. */
 function edgeOf(o: Oval, r: number): [number, number][] {
   const [c, s] = [Math.cos(o.angle), Math.sin(o.angle)];
   return ovalRing(o.straight, r).map(([x, z]) => [o.at[0] - z * c + x * s, o.at[1] - z * s - x * c]);
@@ -115,7 +115,7 @@ interface Shape {
   lanes?: { count: number; oval: Oval } | { count: number; box: Box };
 }
 
-/** The lanes between the outer edge of an oval and its hole: beside the straights, where a field can lie nearer than at the ends. */
+/** From the outer edge of an oval to its hole, m: beside the straights, where a field can lie nearer than at the ends. */
 function widthTo(o: Oval, hole: readonly P[]): number {
   const [c, s] = [Math.cos(o.angle), Math.sin(o.angle)];
   const gaps = [-0.3, -0.15, 0, 0.15, 0.3].flatMap((t) => [-1, 1].map((side) => {
