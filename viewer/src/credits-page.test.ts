@@ -91,6 +91,13 @@ test('the page names the cantons of the map and no other, with the days of their
   assert.deepEqual(notices(local), ['Amtliche Vermessung, Kanton BE (2026-01-02)']);
 });
 
+test('a date stands only where it is that of the source', () => {
+  const [, osm, dem, , cover] = of(page({ sources: mapCredits(MAPS.border) }), 'credits-source').map((n) => texts(of(n, 'credits-date')));
+  assert.deepEqual(dem, ['Data from 2021']);
+  assert.deepEqual(cover, []); // the year is in its notice
+  assert.deepEqual(new Set(osm), new Set(['Data from 2026']));
+});
+
 test('nothing of an unknown source is lost: its notice, dataset and terms page; only web addresses are links', () => {
   const node = page({ sources: { attribution: '© swisstopo; © Somebody 2026', datasets: [{ dataset: 'Their heights', collection: 'x.y', dates: ['2026'] }], terms: ['https://a.test/terms', 'javascript:alert(1)', 'https://'] } });
   assert.deepEqual(notices(node), ['© swisstopo', '© Somebody 2026']);

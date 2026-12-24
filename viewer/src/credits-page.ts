@@ -4,6 +4,7 @@
  * others, the host's own sections and the software. The game shows it as a page of its menu; a host can put the same
  * content on a page of its own, without the game (`./credits`). It has no title: the panel or the page around it does.
  */
+import { termsOf } from '../../tools/lib/source-terms.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
 import { creditedSources, joinCredits, webAddress, webLink, type CreditDataset, type CreditedSource, type MapCredits } from './credits.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -113,8 +114,9 @@ function dateText(dates: readonly string[]): string {
   const days = new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeZone: 'UTC' });
   return [...new Set(dates)].map((d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? days.format(new Date(d)) : d)).join(', ');
 }
-const datesOf = (list: readonly CreditDataset[]): HTMLElement[] => {
-  const dates = dateText(list.flatMap((d) => d.dates));
+/** The dates of the source's data. Of a dataset made of several sources they are those of the first one. */
+const datesOf = (s: CreditedSource, list: readonly CreditDataset[] = s.datasets): HTMLElement[] => {
+  const dates = dateText(list.filter((d) => (termsOf(d)?.[0]?.id ?? s.id) === s.id).flatMap((d) => d.dates));
   return dates ? [el('span', 'credits-date', t('credits.date', { dates }))] : [];
 };
 
@@ -144,13 +146,13 @@ function sourceSection(s: CreditedSource): HTMLElement {
   const rows = text.datasets || s.id === 'other' ? s.datasets : [];
   const row = (d: CreditDataset) => {
     const key = datasetText(s.id, d);
-    return el('li', '', key ? t(key, { dataset: d.dataset }) : d.dataset, ' ', ...datesOf([d]));
+    return el('li', '', key ? t(key, { dataset: d.dataset }) : d.dataset, ' ', ...datesOf(s, [d]));
   };
   return el(
     'section',
     'credits-source',
     heading(text.title ? t(text.title) : text.name!, text.licence?.name),
-    el('p', '', t(text.intro), ...(rows.length ? [] : [' ', ...datesOf(s.datasets)])),
+    el('p', '', t(text.intro), ...(rows.length ? [] : [' ', ...datesOf(s)])),
     ...(rows.length ? [el('ul', 'credits-data', ...rows.map(row))] : []),
     // nothing is known about another source, also not what was changed
     ...(s.id === 'other' ? [] : [el('p', '', ...(text.licenceNote ? [t(text.licenceNote), ' '] : []), t('credits.changed'))]),
@@ -167,7 +169,7 @@ function surveySection(cantons: readonly CreditedSource[]): HTMLElement {
     'credits-source',
     heading(t(text.title!)),
     el('p', '', t(text.intro), ' ', t('credits.changed')),
-    ...cantons.map((s) => el('div', 'credits-canton', el('h5', '', CANTONS[s.canton ?? ''] ?? s.canton ?? '', ' ', ...datesOf(s.datasets)), ...noticesOf(s), ...linksOf(text, s.terms))),
+    ...cantons.map((s) => el('div', 'credits-canton', el('h5', '', CANTONS[s.canton ?? ''] ?? s.canton ?? '', ' ', ...datesOf(s)), ...noticesOf(s), ...linksOf(text, s.terms))),
   );
 }
 
