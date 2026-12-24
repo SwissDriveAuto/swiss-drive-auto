@@ -65,9 +65,10 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
-import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitchFences, readPitches, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readFlowerBeds, readObjects, readParkingStreets, readParkPaths, readPitches, readPitchFences, readPlaygrounds, readPlayItems, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
-import { groundTile } from './ground.ts';
+import { groundTile, LAND_COVER } from './ground.ts';
+import { PARK_REACH, placeParks, type ParkCounts } from './park-objects.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { AirportBuildings, BUILDINGS_REACH } from './airport-buildings.ts';
 import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
@@ -147,7 +148,7 @@ export type JobDef =
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
   | { kind: 'walls'; id: string; rect: Rect; /** The shards of the tile and those around it. */ shards: string[]; /** The OpenStreetMap additions with the barriers. */ additions?: string[] }
-  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[] };
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[]; /** The public parks in it. */ parks?: Polygon[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -1134,6 +1135,30 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
       running = round.counts;
     }
   }
+  let green: ParkCounts | undefined;
+  {
+    const around = pad(def.rect, PARK_REACH);
+    const each = <T>(read: (f: string) => T[], key: (o: T) => string): T[] => [...new Map(def.additions.flatMap((a) => read(a.file)).map((o) => [key(o), o])).values()];
+    const paths = each((f) => readParkPaths(f, around), (p) => `${p.osm} ${p.line[0]!.join()}`);
+    const beds = each((f) => readFlowerBeds(f, around), (b) => b.osm);
+    const playgrounds = each((f) => readPlaygrounds(f, around), (p) => p.osm);
+    const items = each((f) => readPlayItems(f, around), (i) => i.osm);
+    if (paths.length || beds.length || playgrounds.length || items.length) {
+      const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
+      const shapes = (table: string, columns: string[] = []) => (tlm ? featuresInRect(tlm, table, columns, around, 'geom', { optional: true }) : []).flatMap((r) => (r.geom instanceof Uint8Array ? [{ row: r as Record<string, unknown>, ...parseGpkg(r.geom) }] : []));
+      const placed = placeParks({
+        rect: def.rect, origin: ctx.origin, paths, beds, playgrounds, items,
+        lines: (await loadShards(def.around)).lines,
+        buildings: shapes('tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
+        water: shapes('tlm_bb_bodenbedeckung', ['objektart']).filter((g) => LAND_COVER[g.row.objektart as string] === 'water').flatMap((g) => g.polygons),
+        streams: shapes('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf']).filter((g) => g.row.objektart === 'Fliessgewaesser' && g.row.verlauf === 'Oberirdisch').flatMap((g) => g.lines.map((l) => sourceLine(l).pts)),
+        courts: [...pitches.map((p) => [p.ring]), ...tracks.map((t) => t.polygon)],
+        standing: [...shapes('tlm_bb_einzelbaum').flatMap((g) => g.points.map(([e, n]) => [e!, n!] as const)), ...each((f) => readObjects(f, around), (o) => `${o.kind} ${o.osm} ${o.e} ${o.n}`).map((o) => [o.e, o.n] as const)],
+      });
+      r.objects.push(...placed.objects);
+      green = placed.counts;
+    }
+  }
   let airports: AirportCounts | undefined;
   // (the same runway or stand can be in the additions of two blocks)
   const parts = [...new Map(def.additions.flatMap((a) => readAirports(a.file, pad(def.rect, AIRPORT_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.kind === 'runway' ? '' : p.line[0]!.join()}`, p])).values()];
@@ -1144,7 +1169,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...placed.objects);
     if (placed.objects.length) airports = placed.counts;
   }
-  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(running ? { tracks: running } : {}), ...(airports ? { airports } : {}) };
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(running ? { tracks: running } : {}), ...(green ? { parks: green } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
@@ -1455,7 +1480,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
   const areas = [...new Map((def.additions ?? []).flatMap((f) => readAreas(f, pad(def.rect, 20))).map((a) => [`${a.kind} ${a.osm}`, a])).values()];
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), ...(def.parks ? { parks: def.parks } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

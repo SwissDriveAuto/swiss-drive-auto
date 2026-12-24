@@ -17,7 +17,7 @@
  */
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, Vector3, type Material, type Texture } from 'three';
 import type { Detail, Quality } from './graphics.ts';
-import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL, SNOW_GLSL, SNOW_LIE_GLSL } from './ground-material.ts';
+import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL, LAWN_TINT_GLSL, SNOW_GLSL, SNOW_LIE_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 
 /** How far the grass stands, m, and tufts per square metre, by detail level (`detailLevel`). */
@@ -41,12 +41,14 @@ export interface GrassGround {
   forest: number;
   clear: number;
   y: number;
+  /** The mown grass of a park. */
+  lawn?: true;
 }
 
 /** Ground without any grass, as on the ballast of a track: with its height, which `Grass` asks for under the camera. */
 export const bareGround = (y: number): GrassGround => ({ grass: 0, forest: 0, clear: 0, y });
 
-/** The tufts of patch (i, j): x, y, z and a seed each (0 … 1, one more on a forest's floor); `complete` is false when some of its ground was not loaded. */
+/** The tufts of patch (i, j): x, y, z and a seed each (0 … 1, one more on a forest's floor, two more on a mown lawn); `complete` is false when some of its ground was not loaded. */
 export function plantPatch(i: number, j: number, density: number, ground: (x: number, z: number) => GrassGround | undefined): { tufts: Float32Array; complete: boolean } {
   const side = Math.round(PATCH * Math.sqrt(density));
   const step = PATCH / side;
@@ -66,7 +68,7 @@ export function plantPatch(i: number, j: number, density: number, ground: (x: nu
       const seed = hash(gx, gz, 1207);
       // the lawn thins out where the land cover changes
       if (g.clear < 0.35 || g.grass + 0.9 * g.forest < 0.45 + 0.4 * seed) continue;
-      out.push(x, g.y, z, g.forest > g.grass ? seed + 1 : seed);
+      out.push(x, g.y, z, g.forest > g.grass ? seed + 1 : g.lawn ? seed + 2 : seed);
     }
   return { tufts: new Float32Array(out), complete };
 }
@@ -105,6 +107,7 @@ uniform float vtSnow;
 uniform sampler2D vtDetB;
 varying vec3 vtBlade;
 ${GRASS_TINT_GLSL}
+${LAWN_TINT_GLSL}
 ${SNOW_LIE_GLSL}`;
 
 const VERTEX_BODY = /* glsl */ `
@@ -113,6 +116,8 @@ const VERTEX_BODY = /* glsl */ `
     float a = s * 251.3;
     float dist = distance(vtTuft.xz, cameraPosition.xz);
     float size = (0.11 + 0.13 * fract(s * 17.0)) * (1.0 - smoothstep(vtGrassReach.x * 0.55, vtGrassReach.x, dist));
+    bool lawn = vtTuft.w >= 2.0;
+    if (lawn) size *= 0.5;
     // the snow at the tuft, from the ground's own noise
     float lie = 0.0;
     if (vtSnow > 0.0) {
@@ -126,7 +131,8 @@ const VERTEX_BODY = /* glsl */ `
     float gust = sin(vtTime * 1.7 + vtTuft.x * 0.35 + vtTuft.z * 0.21) + 0.5 * sin(vtTime * 4.3 + s * 40.0);
     q.xz += vec2(0.8, 0.5) * gust * 0.12 * size * position.y * position.y;
     transformed = vtTuft.xyz + q;
-    vec3 tint = vtTuft.w >= 1.0 ? ${FOREST_FLOOR_GLSL} : vtGrassTint(vtTuft.xz, vtTuft.y, 0.0);
+    vec3 tint = vtTuft.w >= 1.0 && !lawn ? ${FOREST_FLOOR_GLSL} : vtGrassTint(vtTuft.xz, vtTuft.y, 0.0);
+    if (lawn) tint = vtLawnTint(tint);
     // a few blades are dry
     tint = mix(tint, vec3(0.17, 0.16, 0.08), step(0.94, fract(s * 91.0)) * 0.4);
     vtBlade = tint * mix(0.62, 1.5, position.y) * (0.82 + 0.36 * fract(s * 53.0));

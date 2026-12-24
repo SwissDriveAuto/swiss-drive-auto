@@ -57,8 +57,10 @@ export interface Place {
   bare?: number;
   /** Something round other places: whether a point of its own frame is on it (`PlotType.on`). */
   on?(x: number, z: number): boolean;
-  /** How far away its painted lines and its standing parts are drawn, m, when they are larger than usual. */
-  reach?: { lines?: number; standing?: number };
+  /** How far away its ground, its painted lines and its standing parts are drawn, m, when that is not as usual. */
+  reach?: { ground?: number; lines?: number; standing?: number };
+  /** One of many small things: how far it is drawn follows the graphics quality (`ObjectScene.detail`). */
+  small?: boolean;
   parts(): ObjectParts;
 }
 
@@ -78,6 +80,7 @@ interface Entry {
   /** `bare`: no grass grows on the plot, nor this far beside it, m; undefined: the grass stays. */
   what: { plot: Plot; bare?: number | undefined; on?: Place['on'] | undefined; build(): ObjectParts } | { stretch: Stretch; parts: StripParts };
   reach?: Place['reach'] | undefined;
+  small?: boolean | undefined;
   /** Made when the object comes near. */
   parts?: ObjectParts;
   /** Where its standing parts are, on the terrain with this `drawnVersion`. */
@@ -237,6 +240,7 @@ export class ObjectScene {
   private readonly last = { x: Infinity, z: 0, drawn: -1 };
   private stale = true;
   private visible = true;
+  private far = 1;
   /** Grows when the places that `bare` tells change. */
   version = 0;
 
@@ -257,7 +261,7 @@ export class ObjectScene {
 
   /** The places to draw, instead of a document. The same ones keep their meshes. */
   setPlaces(places: readonly Place[]): void {
-    this.renew(places, ({ name, plot, bare, on, reach, parts }) => [{ ...this.plotEntry(name, plot, bare, parts, on), reach }]);
+    this.renew(places, ({ name, plot, bare, on, reach, small, parts }) => [{ ...this.plotEntry(name, plot, bare, parts, on), reach, small }]);
   }
 
   /** Takes these things in the place of those of before; the answer: what cannot be drawn. */
@@ -333,6 +337,20 @@ export class ObjectScene {
     this.version++;
   }
 
+  /** The distances of the small things, as a share of the usual ones. */
+  get detail(): number {
+    return this.far;
+  }
+  set detail(share: number) {
+    if (share === this.far) return;
+    this.far = share;
+    this.stale = true;
+  }
+  /** How far away a part of an entry is drawn, m. */
+  private reachOf({ reach, small }: Entry, part: keyof typeof REACH): number {
+    return (reach?.[part] ?? REACH[part]) * (small ? this.far : 1);
+  }
+
   /** Whether a placed object keeps the grass off (x, z). */
   bare(x: number, z: number): boolean {
     if (!this.visible) return false;
@@ -358,7 +376,7 @@ export class ObjectScene {
       this.stale = false;
       this.last.x = eye.x;
       this.last.z = eye.z;
-      const near = new Set(this.entries.filter((e) => away(e) < REACH.ground));
+      const near = new Set(this.entries.filter((e) => away(e) < this.reachOf(e, 'ground')));
       for (const e of this.near) if (!near.has(e)) this.drop(e);
       this.near = [...near].sort((a, b) => away(a) - away(b));
     }
@@ -366,7 +384,7 @@ export class ObjectScene {
       this.last.drawn = ground.drawnVersion;
       this.plan(ground, away);
       // (in the order of the document: a square whose objects stay the same is not written again)
-      this.stand(ground, this.entries.filter((e) => away(e) < (e.reach?.standing ?? REACH.standing)));
+      this.stand(ground, this.entries.filter((e) => away(e) < this.reachOf(e, 'standing')));
     }
     this.lay();
   }
@@ -389,7 +407,7 @@ export class ObjectScene {
     for (const entry of this.near) {
       const wanted: Layer[] = [];
       for (const layer of this.layersOf(entry))
-        if (away(entry) < (layer === 'lines' ? (entry.reach?.lines ?? REACH.lines) : LAYER_REACH[layer]) + (entry.laid[layer] ? KEEP : 0)) wanted.push(layer);
+        if (away(entry) < (layer === 'lines' ? this.reachOf(entry, 'lines') : LAYER_REACH[layer]) + (entry.laid[layer] ? KEEP : 0)) wanted.push(layer);
         else this.take(entry, layer);
       if (!wanted.length) continue;
       const tiles = ground.drawnGround(entry.box);

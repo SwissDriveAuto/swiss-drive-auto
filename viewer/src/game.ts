@@ -3163,7 +3163,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg && (objectScene || mappedPitches)) {
       camera.getWorldPosition(camPos);
       objectScene?.update(camPos, worldPkg);
-      mappedPitches?.update(camPos, worldPkg, objectScene);
+      mappedPitches?.update(camPos, worldPkg, objectScene, graphics.quality);
       mappedAirports?.update(camPos, worldPkg, graphics.dark ? graphics.quality : undefined);
     }
     if (races && walker) {
