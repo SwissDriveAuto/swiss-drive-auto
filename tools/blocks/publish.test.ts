@@ -449,6 +449,24 @@ test('cadastral survey: the credits with the full date and the terms of each can
   assert.deepEqual((await planBlock(mapDir, BLOCK, ['terrain'])).index.credits.datasets.map((d) => d.dataset).filter((d) => d.startsWith('Cad')), ['Cadastral survey GE']);
 });
 
+test('cadastral survey: each canton that allows it gets the credit in its own words, also in a block built before its terms were read', async () => {
+  const { mapDir } = setup();
+  const forms: Record<string, string> = {
+    UR: 'Quelle: Lisag AG (amtliche Vermessung Kanton Uri, 2026-01-02, bearbeitet)',
+    ZG: 'Quelle: GIS Kanton Zug (amtliche Vermessung, 2026-01-02, bearbeitet)',
+  };
+  for (const [canton, credit] of Object.entries(forms)) {
+    editManifest(mapDir, (m) => {
+      m.survey = { roads: [{ canton, date: '2026-01-02' }] };
+      m.attribution = `Amtliche Vermessung, Kanton ${canton} (2026-01-02); © swisstopo`;
+    });
+    const { credits } = (await planBlock(mapDir, BLOCK)).index;
+    assert.equal(credits.attribution, `${credit}; © swisstopo`);
+    // the terms of swisstopo and of the canton, and the page of the dataset, as a link to it is asked for
+    assert.equal(credits.terms.length, 3, canton);
+  }
+});
+
 test('cadastral survey: a canton without read terms stops the publish; a malformed record is refused', async () => {
   const { mapDir, store } = setup();
   editManifest(mapDir, (m) => (m.survey = { roads: [{ canton: 'SG', date: '2026-01-02' }] }));
