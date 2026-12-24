@@ -193,10 +193,12 @@ export interface GameFeatures {
   addresses?: boolean;
   /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept: turn it on only for a store that stays on the player's computer. Off: one player, no names. Optional (added in 0.3.0, default off). */
   localPlayers?: boolean;
+  /** Saving the settings to a file and loading them ("Export settings" and "Import settings" on the settings page). Optional (added in 0.3.0, default on). */
+  settingsFile?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -766,6 +768,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
+    noFile: !features.settingsFile,
     credits: works,
     objectCredits: () => objectCredits(shownExtraObjects()),
     settings: () => settings,
@@ -826,9 +829,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   void engineSound.loadPacks();
   void vehicles.load();
   container.appendChild(settingsPage.root);
-  /** The button at the top right: the gear, or the menu with the plugins' pages. */
+  /** The button at the top right: the gear, or the menu with the plugins' pages and actions. */
   const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
     pages: () => plugins.slots.get('menu.pages'),
+    actions: () => plugins.slots.get('menu.actions'),
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
@@ -3366,9 +3370,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
-    else if (slot === 'menu.pages') {
+    else if (slot === 'menu.pages' || slot === 'menu.actions') {
       menu.refresh();
-      settingsPage.refreshPage(plugins.slots.get(slot));
+      settingsPage.refreshPage(plugins.slots.get('menu.pages'));
     }
     else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();

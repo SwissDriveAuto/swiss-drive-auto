@@ -1,7 +1,7 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
+ * menu page (a profile, beside "Settings" in the menu at the top right), an entry below "Settings" that opens the card again, a settings page, a button per race, a line in
  * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
@@ -123,6 +123,9 @@ const examplePlugin: GamePlugin<GameHandle> = {
       ctx.note(`Hello ${playerName}`);
     });
     ctx.slot('menu.pages', { id: 'example-profile', title: 'Profile', content: profile, onShow: () => (nameInput.value = playerName) });
+
+    // an entry of the menu that runs something: it stands below "Settings"
+    ctx.slot('menu.actions', { id: 'example-how-to', title: 'How to play', run: showHowTo });
 
     // made-up stats and leaderboards, the same for a race on every visit (a host's server gives real ones)
     ctx.slot('races.stats', { load: async (ids) => Object.fromEntries(ids.map((id) => [id, madeUpStats(id)])) });
@@ -247,8 +250,8 @@ const handle = await startGame({
   // a list; a host with many objects gives a function, which is asked for the areas around the player
   ...(middle ? { extraObjects: extraObjects(middle) } : {}),
   ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
-  // settings last for the visit only; no imagery and no removals, as a hosted game might run
-  features: { imagery: false, removals: false, xr: false, addresses: true },
+  // settings last for the visit only; no imagery, no removals and no file of the settings, as a hosted game might run
+  features: { imagery: false, removals: false, xr: false, addresses: true, settingsFile: false },
   // with a file of their own, players see how it looks in the map (it stays in their browser)
   plugins: [examplePlugin, tryObjectPlugin()],
   loading: loadingScreen(),
