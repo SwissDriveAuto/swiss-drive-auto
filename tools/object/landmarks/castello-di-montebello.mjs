@@ -76,12 +76,12 @@ for (const { points, free } of crowned.sort((a, b) => length(b.points) - length(
   const round = h > 322;
   const swallow = !round && !(h > 319 && e < 6 && n > 20);
   const front = inside ? crest : m.overhang(crest, { under: 1.25, colour: WALL, brackets: e < -45 ? false : {} });
-  m.battlements(front, { height: MERLON + (round ? 0.1 : 0), colour: WALL, swallow, depth: inside ? 0.5 : 0.75, width: 1.3, gap: 1 });
+  m.battlements(front, { height: MERLON + (round ? 0.1 : 0), colour: WALL, swallow, deep: 0.55, depth: inside ? 0.5 : 0.75, width: 1.3, gap: 1 });
 }
 for (const { corners, top, swallow } of flatTops) {
   const rim = [...corners, corners[0]].map(([e, n]) => [e, n, top + 0.75]);
   const front = m.overhang(rim, { under: 1.5, back: 0.35, colour: TOWER });
-  m.battlements(front, { height: 1.2, colour: TOWER, swallow, depth: 0.75, width: 1.25, gap: 0.8 });
+  m.battlements(front, { height: 1.2, colour: TOWER, swallow, deep: 0.55, depth: 0.75, width: 1.25, gap: 0.8 });
 }
 
 // ---------------------------------------------------------------- helpers for the houses and the towers
@@ -155,12 +155,13 @@ const at = (wall, e, n) => (e - wall.from[0]) * wall.along[0] + (n - wall.from[1
   for (const u of [over - 0.95, over + 0.95]) m.opening(room, u, 317.1, 0.32, 1.9, { colour: 0x1d1b19 });
   for (const u of [over - 1.5, over + 1.1]) m.opening(room, u, 319.4, 0.7, 1, { colour: DARK });
   eaves(room, room.top, 0.3);
-  // the planks over the ditch
-  m.box(outer, middle - 1.2, 309.95, 2.4, 0.16, [0, 4.2], 0x6d5a45);
+  // the bridge over the ditch (the ground under it stays what people walk on)
+  m.box(outer, middle - 1.2, 310.02, 2.4, 0.16, [0, 5.6], 0x6d5a45);
   for (const u of [middle - 1.2, middle + 1.12]) {
-    for (const out of [0.3, 2.1, 3.9]) m.box(outer, u, 310.1, 0.08, 0.95, [out, out + 0.08], WOOD);
-    m.box(outer, u, 311, 0.08, 0.08, [0.3, 4], WOOD);
+    for (const out of [0.4, 2.1, 3.8, 5.4]) m.box(outer, u, 310.18, 0.08, 0.95, [out, out + 0.08], WOOD);
+    m.box(outer, u, 311.1, 0.08, 0.08, [0.4, 5.48], WOOD);
   }
+  for (const u of [middle - 1, middle + 0.8]) m.box(outer, u, 308.2, 0.2, 1.82, [2.4, 2.6], WOOD);
 }
 // its side to the yard: deep arches, and the way out
 const yard = m.wall(WALLS, 184, [49.5, 17.9]);

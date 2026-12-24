@@ -208,12 +208,12 @@ export class Landmark {
     this.piece('plain', this.outline(u, h, width, height, round).map(([a, b]) => wall.at(a, b, out + (frame === undefined ? 0 : 0.03))), colour);
   }
 
-  /** Merlons along the top of a wall: `swallow` with the two points of Lombard castles. Their tops are at `height` over the crest. */
-  merlons(wall, { height, width = 1.25, gap = 0.95, depth = 0.45, swallow = true, colour, from = 0, to = wall.length, crest = () => wall.top }) {
+  /** Merlons along the top of a wall: `swallow` with the two points of Lombard castles, `deep` metres deep. Their tops are at `height` over the crest. */
+  merlons(wall, { height, width = 1.25, gap = 0.95, depth = 0.45, swallow = true, deep = 0.4, colour, from = 0, to = wall.length, crest = () => wall.top }) {
     const count = Math.max(1, Math.round((to - from + gap) / (width + gap)));
     const step = (to - from + gap) / count;
     const w = step - gap;
-    const notch = swallow ? Math.min(0.4, height * 0.35) : 0;
+    const notch = swallow ? Math.min(deep, height * 0.42) : 0;
     for (let i = 0; i < count; i++) {
       const u = from + i * step;
       const foot = crest(u + w / 2) - 0.08;
