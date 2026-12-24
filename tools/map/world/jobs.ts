@@ -39,6 +39,7 @@ import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
 import { fromHex } from '../colours.ts';
 import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
+import { churchOf, churchRect, outlinesOf, readChurchOutlines } from '../churches.ts';
 import { addFacades } from '../facades.ts';
 import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
@@ -899,6 +900,19 @@ function appendMesh(dst: Mesh, src: Mesh): [number, number] {
   return [first, src.indices.length / 3];
 }
 
+/** The churches of a building tile, for the build log. */
+export interface ChurchCounts {
+  churches: number;
+  chapels: number;
+  /** Tower outlines on them, the buildings with a clock, and their walls with one. */
+  towers: number;
+  clockTowers: number;
+  clocks: number;
+  /** Outlines of churches, chapels and towers in the tile, and those that lie on a church or chapel of it. */
+  outlines: number;
+  matched: number;
+}
+
 /** Collision groups per side of a building tile (group squares of tile / GROUPS m). */
 const GROUPS = 4;
 
@@ -940,6 +954,10 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   let coloured = 0;
   for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid, x.b)) coloured++;
   await roofReader.close();
+  // churches and chapels by the outlines of swissTLM3D
+  const gpkg = ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const outlines = gpkg ? readChurchOutlines(gpkg, churchRect(def.rect)) : [];
+  const counts: ChurchCounts = { churches: 0, chapels: 0, towers: 0, clockTowers: 0, clocks: 0, outlines: outlinesOf(outlines, def.rect).length, matched: 0 };
   // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
   const tones = new Map<SceneNode, Rgb>();
   for (const x of built) {
@@ -947,7 +965,16 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     const part = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
     const w = part('building-wall');
     if (!w || !be.colours) continue;
-    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor).tone);
+    const { church, on } = churchOf(x.b, outlines);
+    const towers = church?.towers.map((ring) => ring.map(([e, n]): [number, number] => [e - origin.e0, origin.n0 - n])) ?? [];
+    // (a chapel has no clock)
+    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' });
+    tones.set(x.node, tone);
+    if (church) counts[church.kind === 'church' ? 'churches' : 'chapels']++;
+    counts.matched += on.length;
+    counts.towers += towers.length;
+    counts.clocks += clocks;
+    if (clocks) counts.clockTowers++;
   }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();
@@ -1017,6 +1044,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     coloured,
     withEgid: built.filter((x) => x.b.egids.length).length,
     ...(tunnelCuts ? { tunnelCuts } : {}),
+    ...(counts.outlines || counts.matched ? { churches: counts } : {}),
     triangles: walls.triangleCount + roofs.triangleCount,
     minY: Math.min(...b.map((x) => x.min[1])),
     maxY: Math.max(...b.map((x) => x.max[1])),

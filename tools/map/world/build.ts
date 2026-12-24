@@ -14,7 +14,7 @@ import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type ChurchCounts, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
@@ -44,7 +44,7 @@ import { parkingLine, type ParkingCounts } from './parking.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 24, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 9, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 22, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 24, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 9, objects: 10, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 22, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -545,7 +545,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `buildings:${c.id}`,
         kind: 'buildings',
-        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}`,
+        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tlm ? `:churches=${fingerprint(tlm)}` : ''}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}`,
         deps: tunnels ? [...deps, 'roads'] : deps,
         priority: c.priority + 0.5,
         def: (result) => ({
@@ -813,6 +813,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
   const parked = layers.has('objects') ? parkingLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.parking as ParkingCounts | undefined) ?? [])) : undefined;
   if (parked) log(parked);
+  if (layers.has('buildings')) {
+    const tiles = plan.cells.flatMap((c) => (state.jobs[`buildings:${c.id}`]?.result.churches as ChurchCounts | undefined) ?? []);
+    const n = (k: keyof ChurchCounts) => tiles.reduce((s, r) => s + r[k], 0);
+    if (tiles.length) log(`churches: ${n('churches')} churches, ${n('chapels')} chapels, ${n('towers')} tower outlines on them; ${n('clocks')} clocks on the towers of ${n('clockTowers')} churches; ${n('outlines') - n('matched')} of ${n('outlines')} outlines on no building`);
+  }
   if (layers.has('walls')) {
     const tiles = plan.cells.flatMap((c) => state.jobs[`walls:${c.id}`]?.result ?? []);
     const total = (k: string, of = (r: JobResult) => r) => tiles.reduce((s, r) => s + ((of(r)?.[k] as number | undefined) ?? 0), 0);
