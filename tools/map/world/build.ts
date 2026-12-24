@@ -9,7 +9,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
+import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
@@ -41,11 +43,12 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
+import { airportsLine, type AirportCounts } from './airports.ts';
 import { pitchesLine, type PitchCounts } from './pitches.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 11, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 13, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -61,6 +64,8 @@ const PAVEMENTS_VERSION = 2;
 const COVER_VERSION = 5;
 /** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
 const AREAS_VERSION = 1;
+/** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
+const TARMAC_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -639,6 +644,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
     }
   // ---- ground (land cover) per terrain tile: from swissTLM3D and the buildings' plan rectangles (the far boxes' cache)
+  // (a root tile reaches over the edge of the package)
+  const tarmac = layers.has('ground') && tlm ? Object.values(pavedGround(featuresInRect(await extractFirstEntry(tlm.file, log), TLM_PAVED, ['objektart'], pad(plan.extent, 16_000), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })))).flat().map((p) => boundingRect([p])) : [];
   if (layers.has('ground') && tlm)
     for (const t of plan.terrain.values()) {
       if (opts.levels && !opts.levels.includes(t.t.level)) continue;
@@ -653,7 +660,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
@@ -670,7 +677,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}+${a.tables.pitch}+${a.tables.airport}`).join(',')}${widthsKey}${rowsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
@@ -876,6 +883,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (parked) log(parked);
   const pitched = layers.has('objects') ? pitchesLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.pitches as PitchCounts | undefined) ?? [])) : undefined;
   if (pitched) log(pitched);
+  const flown = layers.has('objects') ? airportsLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.airports as AirportCounts | undefined) ?? [])) : undefined;
+  if (flown) log(flown);
   if (layers.has('walls')) {
     const tiles = plan.cells.flatMap((c) => state.jobs[`walls:${c.id}`]?.result ?? []);
     const total = (k: string, of = (r: JobResult) => r) => tiles.reduce((s, r) => s + ((of(r)?.[k] as number | undefined) ?? 0), 0);

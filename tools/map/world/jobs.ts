@@ -62,10 +62,12 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
+import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
+import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
 import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
@@ -197,6 +199,13 @@ function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
 function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
   if (!ctx.lanes) return undefined;
   return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes, ctx.survey?.file));
+}
+
+/** The paved ground of airports of swissTLM3D that meets a rectangle. */
+async function pavingIn(ctx: JobContext, rect: Rect): Promise<Polygon[]> {
+  if (!ctx.roadsFile) return [];
+  const { runways, aprons } = pavedGround(featuresInRect(await extractFirstEntry(ctx.roadsFile.file), TLM_PAVED, ['objektart'], rect, 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })));
+  return [...runways, ...aprons];
 }
 
 /** The GeoPackage with the roads, read from now on with the newer roads of OpenStreetMap; the national network has none of them. */
@@ -1080,7 +1089,17 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...placed.objects);
     fields = placed.counts;
   }
-  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}) };
+  let airports: AirportCounts | undefined;
+  // (the same runway or stand can be in the additions of two blocks)
+  const parts = [...new Map(def.additions.flatMap((a) => readAirports(a.file, pad(def.rect, AIRPORT_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.kind === 'runway' ? '' : p.line[0]!.join()}`, p])).values()];
+  const paving = await pavingIn(ctx, def.rect);
+  if (parts.length || paving.length) {
+    const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
+    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, paving, ...(parts.some((p) => p.kind === 'fence') ? { roads: (await loadShards(def.around)).lines } : {}), buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
+    r.objects.push(...placed.objects);
+    if (placed.objects.length) airports = placed.counts;
+  }
+  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
