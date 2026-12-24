@@ -54,7 +54,7 @@ const squareOf = ([e, n]: readonly [number, number]): string => `${Math.floor(e 
 /** What is on the disk, ready to be served. */
 interface Shown {
   objects: number;
-  /** By their square, sorted by id. */
+  /** By their square, in the order of the release. */
   squares: ReadonlyMap<string, readonly ExtraObject[]>;
   hidden: Partial<Record<HiddenReason, number>>;
   notes: NoteGroup[];

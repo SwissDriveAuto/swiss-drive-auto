@@ -1447,6 +1447,47 @@ kbd {
   color: #a9b3c4;
   padding-left: 18px;
 }
+/* the workshop objects (workshop-page.ts): what is there on the left, its buttons on the right */
+.workshop-row,
+.workshop-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.workshop-row > span:first-child {
+  flex: 1 1 12em;
+}
+.workshop-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.workshop-ask {
+  padding: 8px 10px;
+  border: 1px solid #ffd23f;
+  border-radius: 6px;
+}
+.workshop-ask > span {
+  flex: 1 1 14em;
+}
+.workshop-objects progress {
+  display: block;
+  width: 100%;
+  accent-color: #ffd23f;
+}
+.workshop-facts {
+  padding-left: 18px;
+}
+.workshop-licence {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* (over the display of the rules above) */
+.workshop-objects [hidden] {
+  display: none;
+}
 
 /* the × that closes a panel or box, at its top right (race-map.ts `closeButton`) */
 .panel-close {
