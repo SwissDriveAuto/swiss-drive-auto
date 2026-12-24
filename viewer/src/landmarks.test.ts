@@ -1,15 +1,21 @@
-/** Landmarks in the place of plain buildings, with an invented model and invented buildings. Without a GPU. */
+/** Landmarks in the place of plain buildings, and the extra objects of a host, with an invented model and invented buildings. Without a GPU. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { checkExtraObject } from './extra-object-file.ts';
+import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea } from './extra-objects.ts';
+import { encodeGhost, GhostRecorder } from './ghost.ts';
+import { BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { LIST_TIMES } from './model-folder.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
+import { Vehicle } from './vehicle.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -127,7 +133,7 @@ function source(o: { json?: object; glb?: () => Promise<Response>; list?: unknow
   };
 }
 
-function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; egid?: Record<string, number>; more?: object; ground?: number } = {}) {
+function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?: LandmarkSource[]; extraObjects?: ExtraObjects; egid?: Record<string, number>; more?: object; ground?: number } = {}) {
   const tiles = o.tiles ?? [[TOWER, HALL, NEIGHBOUR]];
   const warn = t.mock.method(console, 'warn', () => undefined);
   const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
@@ -150,6 +156,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
     },
     quality: () => 'low',
     ...(o.landmarks ? { landmarks: o.landmarks } : {}),
+    ...(o.extraObjects ? { extraObjects: o.extraObjects } : {}),
   });
   if (o.egid) w.hideEgids(Object.values(o.egid));
   const at = new Vector3(500, 10, 500);
@@ -183,7 +190,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
   };
   t.after(() => w.dispose());
   const push = (x: number, z: number, y = 1) => solid.pushOut(new Vector3(x, y, z), new Vector3(x, y + 1, z), 0.4);
-  return { w, at, frames, until, push, shown: () => w.landmarks?.shown ?? [], plain: () => [TOWER, HALL, NEIGHBOUR].map((b) => drawn(w, b.id)), warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => m.startsWith('landmarks')) };
+  return { w, at, frames, until, push, shown: () => w.landmarks?.shown ?? [], plain: () => [TOWER, HALL, NEIGHBOUR].map((b) => drawn(w, b.id)), warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => /^(landmarks|extra objects)/.test(m)), solid };
 }
 const PLAIN = [WHOLE, WHOLE, WHOLE];
 const SWAPPED = [0, 0, WHOLE];
@@ -400,4 +407,185 @@ test('a folder on a web server gives the list and the files', async (t) => {
   assert.deepEqual(await folder.list(signal), [{ id: ID, at: [E0, N0] }]);
   await folder.fetch(ID, 'model.glb', signal);
   assert.deepEqual(asked, ['https://example.org/landmarks/index.json', `https://example.org/landmarks/${ID}/model.glb`]);
+});
+
+// ---------------------------------------------------------------- extra objects of a host
+
+const GLB = model();
+const hash = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+/** A well at (600, 600), 4 m wide from north to south. */
+const extra = (more: Partial<ExtraObject> = {}): ExtraObject => ({
+  id: 'well', kind: 'fountain', name: 'Well', size: { width: 4, length: 2, height: 6 }, author: 'A test', licence: 'CC-BY-4.0', sources: [], collision: 'box', model: 'https://example.org/well.glb', sha256: hash(GLB),
+  place: { map: 'lv95', at: AT, heading: 90 }, ...more,
+});
+const placed = (x: number, z: number) => ({ map: 'lv95', at: [E0 + x, N0 - z] as const, heading: 90 });
+/** The web server of the models; returns what was asked. */
+function web(t: TestContext, give: (url: string) => Response | Promise<Response> = () => answer(GLB)): string[] {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => (asked.push(url), give(url)));
+  return asked;
+}
+const names = (w: WorldStreamer) => w.landmarks!.extrasShown(500, 500).map((o) => o.id);
+
+test('extra objects: a normal one is solid, a preview is not and is hidden for a race', async (t) => {
+  const asked = web(t);
+  const { w, frames, until, push } = world(t, { extraObjects: [extra(), extra({ id: 'new-well', state: 'preview', place: placed(700, 600) }), extra({ id: 'abroad', place: { map: 'local', at: [0, 0], heading: 0 } })], ground: 20 });
+  await until(() => names(w).length === 2);
+  assert.deepEqual([names(w), asked.length], [['well', 'new-well'], 2]);
+  const b = new Box3().setFromObject(w.landmarks!.root.children[0]!);
+  assert.deepEqual([b.min.y, b.max.y].map(Math.round), [20, 26], 'on the ground');
+  assert.deepEqual([push(598.7, 600, 21), push(698.7, 600, 21), push(700, 600, 21)].map((p) => !!p), [true, false, false]);
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual(names(w), ['well']);
+  w.landmarks!.previews = true;
+  await frames(1);
+  assert.deepEqual([names(w).length, asked.length], [2, 2], 'back without loading again');
+});
+
+const mill = (more: Partial<ExtraObject> = {}, replaces = [TOWER, HALL]): ExtraObject =>
+  extra({ id: 'new-mill', kind: 'landmark', collision: 'replaced', place: { ...placed(460, 450), height: 5, replaces: replaces.map(replaced) as never }, ...more });
+
+test('a preview in the place of buildings: they stay solid, and are drawn again during a race', async (t) => {
+  web(t);
+  const { w, frames, until, push, plain } = world(t, { extraObjects: [mill({ state: 'preview' })] });
+  await until(() => plain()[0] === WHOLE);
+  const before = [push(444.8, 450), push(484.8, 446), push(462, 430)];
+  assert.ok(before[0] && before[1] && !before[2]);
+  await until(() => names(w).length === 1);
+  assert.deepEqual([plain(), [push(444.8, 450), push(484.8, 446), push(462, 430)]], [SWAPPED, before]);
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual([names(w), plain()], [[], PLAIN]);
+});
+
+test('two models for one building: a preview is drawn before a landmark, a landmark before an extra object', async (t) => {
+  web(t);
+  const { w, frames, until, shown } = world(t, { landmarks: [source()], extraObjects: [mill({}, [TOWER]), mill({ id: 'newer-mill', state: 'preview' })] });
+  await until(() => w.landmarks!.ready.length === 3);
+  await frames();
+  assert.deepEqual(shown(), ['newer-mill']);
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual(shown(), [ID]);
+});
+
+const linked = (): Uint8Array => {
+  const text = JSON.stringify({ asset: { version: '2.0' }, buffers: [{ byteLength: 0, uri: 'https://example.org/x.bin' }] });
+  const json = enc.encode(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const out = new Uint8Array(20 + json.length);
+  new Uint32Array(out.buffer, 0, 5).set([0x46546c67, 2, out.length, json.length, 0x4e4f534a]);
+  out.set(json, 20);
+  return out;
+};
+for (const [name, bytes, sha, problem] of [
+  ['another file than the list says', GLB, 'a'.repeat(64), /SHA-256/],
+  ['a file that is too large', new Uint8Array(2 * 1024 * 1024 + 1), undefined, /more than/],
+  ['a file that is no model', enc.encode('<html>'), undefined, /not a GLB/],
+  ['a model with an outside link', linked(), undefined, /links to another file/],
+] as const)
+  test(`extra objects: ${name} is left out with one note, and its shapes stay solid`, async (t) => {
+    const asked = web(t, () => answer(bytes));
+    const { w, at, until, frames, push, warnings } = world(t, { extraObjects: [extra({ sha256: sha ?? hash(bytes) })], ground: 20 });
+    await until(() => warnings().length > 0);
+    at.set(9000, 10, 500);
+    await frames();
+    at.set(500, 10, 500);
+    await until(() => drawnShapes(w) === 1);
+    await frames();
+    assert.match(warnings()[0]!, problem);
+    assert.deepEqual([names(w), warnings().length, asked.length], [[], 1, 1]);
+    assert.ok(push(598.7, 600, 21));
+  });
+
+test('extra objects: entries that are not good are left out, each with a note', async (t) => {
+  web(t);
+  const bad: unknown[] = [null, {}, extra({ id: '../x' }), extra({ id: 'a', model: 'javascript:alert(1)' }), extra({ id: 'b', sha256: 'x' }), extra({ id: 'c', kind: 'vehicle' }), extra({ id: 'd', licence: 'CC-BY-NC-4.0' }), extra({ id: 'e', state: 'live' as never }), { ...extra({ id: 'f' }), place: undefined }, extra()];
+  const { w, until, warnings } = world(t, { extraObjects: [extra(), ...bad] as ExtraObject[], ground: 20 });
+  await until(() => names(w).length > 0);
+  assert.deepEqual([names(w), warnings().length], [['well'], bad.length]);
+});
+
+test('extra objects: only the areas around the player are asked for, and a vehicle waits for its own', async (t) => {
+  web(t);
+  const asked: ObjectArea[] = [];
+  let give: () => void = () => undefined;
+  const ready = new Promise<void>((r) => (give = r));
+  const { w, at, until, frames, push } = world(t, { extraObjects: async (area) => (asked.push(area), await ready, [extra()]), ground: 20 });
+  await until(() => !!w.terrainHeightAt(600, 600) && asked.length > 0);
+  assert.equal(w.drivableAt(600, 600).ok, false);
+  give();
+  await until(() => w.drivableAt(600, 600).ok);
+  assert.ok(push(598.7, 600, 21), 'solid at once');
+  await until(() => names(w).length === 1);
+  assert.ok(asked.length <= 4, `${asked.length} areas`);
+  for (const a of asked) assert.deepEqual([a.minE % OBJECT_AREA, a.minN % OBJECT_AREA, a.maxE - a.minE, a.maxN - a.minN], [0, 0, OBJECT_AREA, OBJECT_AREA]);
+  at.set(20_000, 10, 500);
+  await frames();
+  assert.deepEqual([names(w), push(598.7, 600, 21)], [[], undefined], 'far away it is forgotten');
+});
+
+test('extra objects: a vehicle drives on when the host does not answer', async (t) => {
+  const { limit, pause } = LIST_TIMES;
+  t.after(() => Object.assign(LIST_TIMES, { limit, pause }));
+  Object.assign(LIST_TIMES, { limit: 2 ** 30, pause: 1 });
+  let asked = 0;
+  const { w, until, warnings } = world(t, { extraObjects: () => { asked++; throw new Error('no server'); }, ground: 20 });
+  await until(() => w.drivableAt(600, 600).ok);
+  assert.equal(asked % 3, 0, 'each area three times');
+  assert.deepEqual(warnings(), ['extra objects: the objects of an area did not come: no server']);
+});
+
+test('extra objects: of thousands only the nearest are loaded, within the budget', async (t) => {
+  web(t);
+  const many = Array.from({ length: 4000 }, (_, i) => extra({ id: `bench-${i}`, kind: 'bench', collision: 'none', place: placed(100 + i * 5, 500) }));
+  const { w, at, until, frames } = world(t, { extraObjects: many, ground: 20 });
+  at.set(100, 10, 500);
+  await until(() => names(w).length === BUDGET.objects);
+  await frames();
+  assert.deepEqual(w.landmarks!.extrasShown(100, 500).map((o) => o.id), many.slice(0, BUDGET.objects).map((o) => o.id));
+  at.set(600, 10, 500);
+  await until(() => w.landmarks!.extrasShown(600, 500).some((o) => o.id === 'bench-130'));
+  await frames(40);
+  assert.ok(names(w).length <= BUDGET.objects);
+});
+
+test('a race time and a ghost are the same with and without a preview object on the course', async (t) => {
+  web(t);
+  /** A run from west to east through the place of the object: its time and its ghost. */
+  const run = async (extraObjects?: ExtraObjects) => {
+    const { w, until, solid } = world(t, { ...(extraObjects ? { extraObjects } : {}), ground: 20 });
+    await until(() => w.drivableAt(600, 600).ok && names2(w) === (extraObjects ? 1 : 0));
+    if (w.landmarks) w.landmarks.previews = false;
+    const v = new Vehicle({ groundAt: (x, z) => w.terrainHeightAt(x, z), surfaceAt: () => 'paved', obstacles: solid } as ConstructorParameters<typeof Vehicle>[0]);
+    v.place(540, 600, -Math.PI / 2);
+    const ghost = new GhostRecorder();
+    let time = 0;
+    for (; time < 20 && v.position.x < 700; time += 1 / 60) {
+      v.update(1 / 60, { throttle: 1, steer: 0, handbrake: false });
+      ghost.push(time, { x: v.position.x, y: v.position.y, z: v.position.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll });
+    }
+    return { time, ghost: encodeGhost(ghost.samples) };
+  };
+  const names2 = (w: WorldStreamer): number => (w.landmarks ? names(w).length : 0);
+  const plain = await run();
+  assert.ok(plain.time < 20, 'it arrives');
+  assert.deepEqual(await run([extra({ state: 'preview' })]), plain);
+  assert.notDeepEqual(await run([extra()]), plain, 'a normal one stands in the way');
+});
+
+test('the credits of extra objects: each work once, with the works that are in it', () => {
+  const sources = [{ use: 'measure', title: 'My photos' }, { use: 'model', title: 'Old well', author: 'Somebody', url: 'https://example.org/old', licence: 'CC-BY-4.0' }] as const;
+  assert.deepEqual(objectCredits([extra({ sources }), extra({ id: 'well-2', sources })]), [
+    { title: 'Well', author: 'A test', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html' },
+    { title: 'Old well', author: 'Somebody', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html', url: 'https://example.org/old' },
+  ]);
+});
+
+test('the object of the example host is good, and its hash is that of its file', () => {
+  const examples = new URL('../../examples/', import.meta.url);
+  const object = JSON.parse(readFileSync(new URL('objects/wooden-fountain/object.json', examples), 'utf8')) as ExtraObject;
+  const { sha256 } = JSON.parse(readFileSync(new URL('custom-host/fountain-hash.json', examples), 'utf8')) as { sha256: string };
+  assert.equal(hash(readFileSync(new URL('objects/wooden-fountain/model.glb', examples))), sha256);
+  assert.equal(typeof checkExtraObject({ ...object, place: placed(0, 0), model: 'model.glb', sha256 }), 'object');
 });
