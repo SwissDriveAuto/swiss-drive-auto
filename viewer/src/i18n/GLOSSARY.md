@@ -64,6 +64,19 @@ The game's terms in every language. Use these words in every namespace so the sa
 | skatepark | skatepark | skatepark | Skatepark | skatepark | skatepark | skatepark | skatepark | скейт-парк | park skejtimi | skejt park | riedlenčių parkas | kaykay parkı |
 | running track | pista di atletica | piste d’athlétisme | Laufbahn | pista de atletismo | pista de atletismo | pistă de atletism | pista da currer | беговая дорожка | pistë vrapimi | atletska staza | bėgimo takas | koşu pisti |
 | sprint track | pista per sprint | piste de sprint | Sprintbahn | pista de velocidad | pista de velocidade | pistă de sprint | pista da sprint | спринтерская дорожка | pistë sprinti | staza za sprint | sprinto takas | sprint pisti |
+| playground | parco giochi | place de jeux | Spielplatz | parque infantil | parque infantil | loc de joacă | plazza da giug | детская площадка | shesh lojërash | igralište | žaidimų aikštelė | oyun alanı |
+| swing | altalena | balançoire | Schaukel | columpio | baloiço | leagăn | ballantschina | качели | shilarëse | ljuljaška | sūpynės | salıncak |
+| basket swing | altalena a cesto | balançoire nid | Nestschaukel | columpio nido | baloiço cesto | leagăn tip cuib | ballantschina cun chanaster | качели-гнездо | shilarëse kosh | ljuljaška gnezdo | sūpynės-krepšys | sepet salıncak |
+| slide | scivolo | toboggan | Rutschbahn | tobogán | escorrega | tobogan | glischnera | горка | rrëshqitëse | tobogan | čiuožykla | kaydırak |
+| play tower | torre da gioco | tour de jeu | Spielturm | torre de juegos | torre de brincar | turn de joacă | tur da giug | игровая башня | kullë lojërash | kula za igru | žaidimų bokštas | oyun kulesi |
+| climbing pyramid | piramide di corde | pyramide de cordes | Kletterpyramide | pirámide de cuerdas | pirâmide de cordas | piramidă de cățărat | piramida da raiver | канатная пирамида | piramidë ngjitjeje | piramida za penjanje | laipiojimo piramidė | tırmanma piramidi |
+| sandpit | sabbiera | bac à sable | Sandkasten | arenero | caixa de areia | groapă cu nisip | chascha da sablun | песочница | kuti me rërë | peščanik | smėlio dėžė | kum havuzu |
+| seesaw | bilico | balançoire à bascule | Wippe | balancín | sobe e desce | balansoar | ballantschina dubla | качели-балансир | kolovajzë | klackalica | svyruoklės | tahterevalli |
+| spring rider | gioco a molla | jeu à ressort | Federtier | muelle infantil | brinquedo de mola | figurină pe arc | animal sin resort | качалка на пружине | lodër me sustë | njihalica na opruzi | spyruoklinis žaislas | yaylı oyuncak |
+| roundabout (playground) | giostra | tourniquet | Karussell | carrusel | carrossel | carusel | carussel | карусель | karusel | vrteška | karuselė | atlıkarınca |
+| playhouse | casetta | maisonnette | Spielhaus | casita | casinha | căsuță de joacă | chasetta da giug | игровой домик | shtëpizë lojërash | kućica za igru | žaidimų namelis | oyun evi |
+| balance beam | trave di equilibrio | poutre d’équilibre | Balancierbalken | barra de equilibrio | trave de equilíbrio | bârnă de echilibru | trav d’equiliber | балансировочное бревно | tra ekuilibri | greda za ravnotežu | pusiausvyros buomas | denge kirişi |
+| trampoline | trampolino | trampoline | Trampolin | cama elástica | trampolim | trambulină | trampolin | батут | trampolinë | trambolina | batutas | trambolin |
 | goal (football) | porta | but | Tor | portería | baliza | poartă | gol | ворота | portë | gol | vartai | kale |
 | zebra crossing | strisce pedonali | passage piéton | Zebrastreifen | paso de peatones | passadeira | trecere de pietoni | strivlas da zebra | пешеходный переход | vijat e bardha | pešački prelaz | pėsčiųjų perėja | yaya geçidi |
 | fence (placed on the map) | recinzione | clôture | Zaun | valla | cerca | gard | saiv | забор | gardh | ograda | tvora | çit |

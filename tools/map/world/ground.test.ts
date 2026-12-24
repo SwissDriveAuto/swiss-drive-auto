@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { gpkgLine, gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenMedians, widenRect, type ClearLine, type GroundSources } from './ground.ts';
-import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
+import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, withoutLawn, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
 import type { AreaKind, MappedArea } from '../../osm-additions/format.ts';
 import type { Polygon } from '../../lib/geometry.ts';
@@ -90,6 +90,32 @@ describe('ground raster', () => {
     const tile = { size, a: new Uint8Array(16), b: new Uint8Array(16), trees: Uint16Array.from([5, 6]), clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
     assert.deepEqual(decodeGround(encodeGround(tile)), tile);
     assert.equal(decodeGround(encodeGround({ ...tile, clearance: undefined })).clearance, undefined);
+  });
+
+  it('has its lawn at the end, where a reader that does not know it does not look', () => {
+    const plain = { size: 2, a: new Uint8Array(16).fill(7), b: new Uint8Array(16).fill(9), trees: Uint16Array.from([5, 6]) };
+    for (const tile of [plain, { ...plain, clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) }]) {
+      const [without, file] = [encodeGround(tile), encodeGround({ ...tile, lawn: Uint8Array.from([0, 255, 3, 4]) })];
+      assert.deepEqual(decodeGround(file), { ...tile, lawn: Uint8Array.from([0, 255, 3, 4]) });
+      assert.deepEqual(decodeGround(without), tile);
+      // the same bytes but for one bit of the flags at 12, then the plane
+      assert.deepEqual([[...file.keys()].filter((i) => i < without.length && file[i] !== without[i]), file[12]! ^ without[12]!, [...file.slice(without.length)]], [[12], 2, [0, 255, 3, 4]]);
+      assert.deepEqual(withoutLawn(file), without);
+      assert.equal(withoutLawn(without), without);
+    }
+    // the reader of the viewers before the lawn: it takes the parts one after the other and does not mind bytes after them
+    const older = (bytes: Uint8Array): Record<string, unknown> => {
+      const dv = new DataView(bytes.buffer);
+      const [size, trees, clear] = [dv.getUint16(4, true), dv.getUint32(8, true), dv.getUint32(12, true) & 1];
+      let at = 16;
+      const take = (n: number): Uint8Array => bytes.slice(at, (at += n));
+      const [a, b, t] = [take(size * size * 4), take(size * size * 4), take(trees * 4)];
+      assert.ok(bytes.byteLength >= at + clear * size * size * 2, 'not truncated');
+      return { size, a, b, trees: new Uint16Array(t.buffer), ...(clear ? { clearance: take(size * size * 2) } : {}) };
+    };
+    const full = { ...plain, clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+    for (const tile of [plain, full]) assert.deepEqual(older(encodeGround({ ...tile, lawn: new Uint8Array(4).fill(200) })), tile);
+    assert.throws(() => encodeGround({ ...plain, lawn: new Uint8Array(3) }), /lawn size/);
   });
 });
 
@@ -277,6 +303,24 @@ describe('ground tile from swissTLM3D', () => {
       for (let n = 0; n < 99; n++) assert.ok(Math.abs(big(99, n) - (town(99, n) + town(99, n + 0.5) + town(99.5, n) + town(99.5, n + 0.5)) / 4) <= 0.26, `${n}`);
       const east = at({ minE: E + 100, minN: N, maxE: E + 200, maxN: N + 100 }, { pavements: { built } });
       for (let n = 0.25; n < 100; n += 0.5) assert.equal(east(0.2, n), town(99.8, n), `at the edge, ${n}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('mows only the grass of a park: no road, square or pitch in it, and nothing else of the tile changes', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      writeRoadsGpkg(file, [{ objektart: '4m Strasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] }]);
+      const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
+      const areas: MappedArea[] = [{ kind: 'square', osm: 'w1', polygons: [box(60, 60, 80, 80)], gravel: false, orientation: null, capacity: null }];
+      const of = (parks?: Polygon[]) => groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, areas, ...(parks ? { parks } : {}) }).tile;
+      const { lawn, ...rest } = of([box(20, 20, 90, 90)]);
+      const at = (e: number, n: number) => lawn![(199 - n * 2) * 200 + e * 2];
+      assert.deepEqual([at(30, 30), at(30, 80), at(30, 50), at(70, 70), at(10, 30)], [255, 255, 0, 0, 0], 'two places of the park, its road, its square, beside it');
+      assert.deepEqual(rest, of());
+      assert.equal(of([box(62, 62, 70, 70)]).lawn, undefined, 'a park that is all paved');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

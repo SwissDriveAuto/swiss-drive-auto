@@ -6,6 +6,7 @@
  */
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry } from 'three';
 import { boxOf } from '../../tools/lib/box.ts';
+import { chances } from '../../tools/lib/chances.ts';
 import { signedArea } from '../../tools/lib/geometry.ts';
 import { pointInPolygon } from '../../tools/house/geometry.ts';
 import type { Foot, Rgb, StandingPart } from './object-catalog.ts';
@@ -72,16 +73,6 @@ const MIDDLE: readonly Ramp[] = [
   { size: [0.6, 3], make: () => shape('ledge', () => [coloured(new BoxGeometry(0.6, 0.4 + FOOT, 3).translate(0, (0.4 - FOOT) / 2, 0), CONCRETE), ...[-0.3, 0.3].map((x) => rail(3, 0.4, 0, true).translate(x, 0, 0))]) },
   { size: [0.3, 4], make: () => shape('rail', () => [rail(4, 0.42, 0, true), ...[-1.8, 1.8].map((z) => coloured(new CylinderGeometry(0.03, 0.03, 0.42 + FOOT, 6).translate(0, (0.42 - FOOT) / 2, z), STEEL))]) },
 ];
-
-/** Numbers of 0 … 1 that are the same for the same `seed` every time. */
-function* chances(seed: number): Generator<number, never> {
-  for (let a = seed >>> 0; ; ) {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    yield ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  }
-}
 
 /** Between two rows of ramps in the middle, m. */
 const ROW = 9;
