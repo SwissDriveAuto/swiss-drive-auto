@@ -775,12 +775,72 @@ kbd {
   width: 56px;
   height: 26px;
   padding: 2px;
-  margin-right: 6px;
-  vertical-align: middle;
   cursor: pointer;
 }
-.settings-table input[type='color'] + .icon-button {
-  vertical-align: middle;
+/* a colour option (colour-choice.ts) */
+.colour-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  min-width: 0;
+}
+.colour-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.colour-default[aria-pressed='true'] {
+  outline: 2px solid #ffd75e;
+}
+.colour-sample {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 3px;
+}
+.colour-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 24px);
+  gap: 4px;
+  width: 100%;
+  max-width: 332px;
+}
+.colour-grid input[type='radio'] {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+/* a dark ring inside a light one: it shows on every colour */
+.colour-grid input[type='radio']:checked {
+  outline: 2px solid #ffd75e;
+  box-shadow: inset 0 0 0 2px #11151c;
+}
+.colour-grid input[type='radio']:focus-visible {
+  outline: 3px solid #fff;
+}
+.colour-own {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-panel .colour-code {
+  width: 16ch;
+  padding: 4px 6px;
+  font: 13px ui-monospace, monospace;
+  color: #f3f3f3;
+  background: #1c222c;
+  border: 1px solid #4a5568;
+  border-radius: 6px;
+}
+.settings-table tr:has(.colour-choice) td:first-child {
+  vertical-align: top;
+  padding-top: 10px;
 }
 .option-value {
   display: inline-block;
