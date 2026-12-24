@@ -118,6 +118,9 @@ for (const viewport of [{ width: 400, height: 844 }, { width: 360, height: 640 }
 
       await game.openMap(530, 100, 1);
       await fits(game, '#map-screen', 'the map');
+      await page.locator('#map-screen .credit-line button').click();
+      await fits(game, '.settings-panel', 'the credits');
+      await game.press('Escape');
       await editMap(text('edit.road.open'));
       await game.clickMap(520, 20);
       await game.clickMap(600, 20);
