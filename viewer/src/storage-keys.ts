@@ -20,6 +20,9 @@ export const LEGACY_SETTINGS_KEY = 'vt.settings.v1';
 /** The language the player chose (a `Locale` of i18n.ts); none: the browser's. Read by hosts too, before the game starts. */
 export const LANGUAGE_KEY = `${KEY_PREFIX}language`;
 
+/** The local app's last place (last-place.ts), saved with `?lastplace=1`. */
+export const LAST_PLACE_KEY = `${KEY_PREFIX}last-place`;
+
 /**
  * The value under `key`; when there is none and `legacyKey` has one, that
  * value is copied to `key` and `legacyKey` is removed. Where the copy fails

@@ -50,7 +50,8 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `userStore` | A `UserStore` for races, results, ghosts, drafts, removals and the place of the house: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. A store can also give summaries of the races, so that the game does not read them all ([below](#summaries-of-races)). Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`; a device whose primary pointer is a finger starts without the key help and the frame-rate box. |
 | `features` | `{ imagery, removals, xr, addresses, localPlayers }`, all on by default except `localPlayers` (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing trees for good, WebXR, the package's address layer (location line, building addresses as map destinations), several players on one computer (the driver in the race start panel, the "Players" dialog, results per player; the names are kept in the user store's `players` collection, so turn it on only for a store that stays on the player's computer). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
-| `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. |
+| `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. Also a last place from `readLastPlace` ([below](#the-last-place)). |
+| `lastPlace` | `{ storage, key }`: where the game saves the player's place while they play, so that the next visit can start there ([below](#the-last-place)). Undefined: nowhere. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
 | `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
@@ -139,6 +140,25 @@ await startGame({
 - **CSP and CORS.** The page's content security policy must allow the origin of the URLs in `connect-src` (and `blob:` in `img-src` and `connect-src` for models with textures). The storage must allow `GET` from the page's origin by CORS, also on error answers.
 
 `house: { url }` works as before, without these checks: use it for files of your own server.
+
+## The last place
+
+A reload can bring the player back to where they were. The option `lastPlace` saves the place, and `readLastPlace` reads it for the `start` of the next visit. The host decides if the place counts:
+
+```ts
+import { readLastPlace, startGame } from 'your-map-your-rules/engine';
+
+const lastPlace = { storage: localStorage, key: 'my-game.last-place' };
+const asked = pointFromTheAddress(); // the host's own links win
+await startGame({ container, source, lastPlace, start: asked ?? readLastPlace(lastPlace) });
+```
+
+- **What is saved:** position and height, direction, and how the player moved (`mode`: `car`, `bike`, `walk` or `fly`), as a short JSON text with a version number. On foot and flying also the view up or down. Not: the speed, the camera of the vehicle, and a vehicle that was left standing.
+- **When:** about every two seconds when something changed, and when the page is hidden, closed or loaded again. Not in a race, on a train, in an editor, during a benchmark, in VR, in the air with a vehicle, in a fall or a crash, or while the map there loads: the last good place stays. The place where a visit begins is not written, so a visit without a move changes nothing.
+- **Coming back:** the map around the place loads first. The vehicle stands there at rest, also beside a road, on a bridge or in a tunnel. The ground is the one of the map now: when a new map has it at another height, the player stands on the new one. A vehicle inside a building goes to the nearest road. A place outside the map is the default start.
+- **`key`** can be a function, which is asked each time: for a host that knows only after the sign-in who plays. It returns undefined while nothing shall be saved. Give each player of a shared browser a key, and delete the text at the sign-out, after the function has begun to return undefined.
+- **A published map:** read the place before you open the world, and open it on the block that holds the place (`PublishedWorld.open({ start })`). When that fails, because the block is not published any more, open it as usual and give no last place.
+- **No errors:** a damaged text, another version and a storage that throws count as no place.
 
 ## Published maps
 
