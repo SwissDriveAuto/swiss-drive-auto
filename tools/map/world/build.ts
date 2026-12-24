@@ -133,7 +133,6 @@ function* cellKeys(r: Rect): Generator<string> {
   for (let e = Math.floor(r.minE / 1000); e < Math.ceil(r.maxE / 1000); e++) for (let n = Math.floor(r.minN / 1000); n < Math.ceil(r.maxN / 1000); n++) yield `${e},${n}`;
 }
 
-
 /** A national road tile: a 1 km cell of the layer grid outside the region of detail with national roads near it. */
 interface NationalCell {
   t: { level: number; x: number; y: number };
