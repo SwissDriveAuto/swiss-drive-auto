@@ -207,13 +207,17 @@ export function plotsOf(v: Vineyard, dividers: readonly Divider[], taken: readon
   const marks: { e: number; n: number; angle: number; length: number; half: number }[] = [];
   const heights: [number, number, number][] = [];
   for (const { points: p, half } of edges)
-    for (let i = 0; i + 2 < p.length; i += 3) {
-      if (Number.isFinite(p[i + 2]!)) heights.push([p[i]!, p[i + 1]!, p[i + 2]!]);
-      if (i + 5 >= p.length) continue;
+    for (let i = 0; i + 5 < p.length; i += 3) {
       const [de, dn] = [p[i + 3]! - p[i]!, p[i + 4]! - p[i + 1]!];
       const l = Math.hypot(de, dn);
       const parts = Math.max(1, Math.round(l / 5));
-      for (let k = 0; k < parts; k++) marks.push({ e: p[i]! + (de * (k + 0.5)) / parts, n: p[i + 1]! + (dn * (k + 0.5)) / parts, angle: (((Math.atan2(dn, de) * 180) / Math.PI) + 180) % 180, length: l / parts, half });
+      const angle = ((Math.atan2(dn, de) * 180) / Math.PI + 180) % 180;
+      for (let k = 0; k < parts; k++) {
+        const t = (k + 0.5) / parts;
+        const [e, n, h] = [p[i]! + de * t, p[i + 1]! + dn * t, p[i + 2]! + (p[i + 5]! - p[i + 2]!) * t];
+        marks.push({ e, n, angle, length: l / parts, half });
+        if (Number.isFinite(h)) heights.push([e, n, h]);
+      }
     }
   const direction = [0];
   const divide = (piece: Int32Array, whole: number | undefined): void => {

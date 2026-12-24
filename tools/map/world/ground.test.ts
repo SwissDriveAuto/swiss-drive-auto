@@ -92,7 +92,7 @@ describe('ground raster', () => {
     assert.equal(decodeGround(encodeGround({ ...tile, clearance: undefined })).clearance, undefined);
   });
 
-  it('has its lawn at the end, where a reader that does not know it does not look', () => {
+  it('has its lawn and its vineyards at the end, where the readers that do not know them do not look', () => {
     const plain = { size: 2, a: new Uint8Array(16).fill(7), b: new Uint8Array(16).fill(9), trees: Uint16Array.from([5, 6]) };
     for (const tile of [plain, { ...plain, clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) }]) {
       const [without, file] = [encodeGround(tile), encodeGround({ ...tile, lawn: Uint8Array.from([0, 255, 3, 4]) })];
@@ -113,8 +113,31 @@ describe('ground raster', () => {
       assert.ok(bytes.byteLength >= at + clear * size * size * 2, 'not truncated');
       return { size, a, b, trees: new Uint16Array(t.buffer), ...(clear ? { clearance: take(size * size * 2) } : {}) };
     };
-    const full = { ...plain, clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
-    for (const tile of [plain, full]) assert.deepEqual(older(encodeGround({ ...tile, lawn: new Uint8Array(4).fill(200) })), tile);
+    // the reader with the lawn and without the vineyards
+    const lawnReader = (bytes: Uint8Array): Record<string, unknown> => {
+      const flags = new DataView(bytes.buffer).getUint32(12, true);
+      const tile = older(bytes);
+      if (!(flags & 2)) return tile;
+      const at = 16 + 32 + (tile.trees as Uint16Array).byteLength + (flags & 1 ? 8 : 0);
+      assert.ok(bytes.byteLength >= at + 4, 'not truncated');
+      return { ...tile, lawn: bytes.slice(at, at + 4) };
+    };
+    const extras = { clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]), lawn: Uint8Array.from([0, 255, 3, 4]), vines: Uint8Array.from([255, 0, 9, 1, 70, 0, 71, 72]) };
+    for (let flags = 0; flags < 8; flags++) {
+      const has = (['clearance', 'lawn', 'vines'] as const).filter((_, i) => flags & (1 << i));
+      const tile = { ...plain, ...Object.fromEntries(has.map((k) => [k, extras[k]])) };
+      const file = encodeGround(tile);
+      assert.equal(file[12], flags);
+      assert.deepEqual(decodeGround(file), tile);
+      const { vines, ...lawned } = tile as typeof plain & Partial<typeof extras>;
+      const { lawn, ...first } = lawned;
+      assert.deepEqual(lawnReader(file), lawned, 'as the reader before the vineyards sees it');
+      assert.deepEqual(older(file), first, 'as the reader before the lawn sees it');
+      assert.deepEqual(withoutLooks(file), encodeGround(first));
+      // each part that is there must be there to its last byte
+      for (let cut = 1; cut <= (vines?.length ?? 0) + (lawn?.length ?? 0) + 1; cut++) assert.throws(() => decodeGround(file.slice(0, file.length - cut)), /truncated/, `flags ${flags}, ${cut} bytes short`);
+    }
+    assert.throws(() => encodeGround({ ...plain, vines: new Uint8Array(4) }), /vineyard size/);
     assert.throws(() => encodeGround({ ...plain, lawn: new Uint8Array(3) }), /lawn size/);
   });
 });
