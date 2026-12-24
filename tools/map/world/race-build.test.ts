@@ -85,6 +85,14 @@ describe('race build', () => {
     assert.equal((await withObjects(lamp, { ...stop, kind: 'windmill' })).objects, (await withObjects(lamp)).objects, 'a kind that nothing knows does not');
   });
 
+  it('counts the paved ground of an airport, on which a car drives as on a road, but not its paint and aircraft', async () => {
+    const { objects: id } = await withObjects(lamp);
+    const paving = { kind: 'paving', x: 125, z: 125, paths: [[0, 0, 9, 0, 9, 9]] };
+    const paint = [{ kind: 'runway', osm: 'w1', x: 1, z: 1, heading: 0, length: 900, width: 30 }, { kind: 'taxi-lines', x: 1, z: 1, paths: [[0, 0, 9, 9]] }, { kind: 'aircraft', x: 1, z: 1, heading: 0, size: 'small' }];
+    assert.equal((await withObjects(lamp, ...paint)).objects, id);
+    assert.equal(new Set([id, (await withObjects(lamp, paving)).objects, (await withObjects(lamp, { ...paving, paths: [[0, 0, 9, 0, 9, 8]] })).objects]).size, 3);
+  });
+
   it('names the block, what it covers and an id per group', async () => {
     const b = await raceBuildOf(dir, manifest);
     assert.equal(b.id, '2592-1200');

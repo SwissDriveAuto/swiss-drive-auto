@@ -156,7 +156,7 @@ describe('ground tile from swissTLM3D', () => {
     db.close();
   };
 
-  it('paints paved runways, taxiways and aprons, and railway platforms, as asphalt over the land cover; grass runways stay grass', async () => {
+  it('paints paved runways, taxiways and aprons, and railway platforms, over the land cover, those of airports as asphalt without slabs; grass runways stay grass', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {
       const file = path.join(dir, 'tlm.gpkg');
@@ -177,9 +177,11 @@ describe('ground tile from swissTLM3D', () => {
       const px = (e: number, n: number) => [Math.floor(e / 4), Math.floor((100 - n) / 4)] as const;
       const share = (channel: GroundChannel, e: number, n: number) => groundShare(tile, channel, ...px(e, n));
       const grass = (e: number, n: number) => 1 - GROUND_CHANNELS.reduce((s, c) => s + share(c, e, n), 0);
-      assert.equal(share('asphalt', 50, 50), 1, 'paved runway');
-      assert.equal(share('asphalt', 10, 10), 1, 'paved apron');
-      assert.equal(share('asphalt', 18, 10), 1, 'the apron under the copse');
+      // (a little of the channel of the wetlands tells it from the paving of a village)
+      const tarmac = (e: number, n: number) => [share('asphalt', e, n), share('wetland', e, n)].map((v) => Math.round(v * 20) / 20);
+      assert.deepEqual(tarmac(50, 50), [0.85, 0.15], 'paved runway');
+      assert.deepEqual(tarmac(10, 10), [0.85, 0.15], 'paved apron');
+      assert.deepEqual(tarmac(18, 10), [0.85, 0.15], 'the apron under the copse');
       assert.ok(share('forest', 26, 10) > 0, 'the copse beside the apron');
       assert.equal(grass(30, 73), 1, 'grass runway');
       assert.equal(grass(50, 30), 1, 'the airport area between the runways');
