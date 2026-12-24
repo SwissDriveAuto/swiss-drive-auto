@@ -7,7 +7,8 @@
  *
  * - reads the tile's two land-cover planes (share of forest, rock, scree,
  *   snow, water, wetland, gravel and asphalt per 2 m at the finest level;
- *   grass is the rest), with the lookup wobbled by noise and the shares
+ *   grass is the rest; in a tile with a public park a third one says which of it
+ *   is mown), with the lookup wobbled by noise and the shares
  *   sharpened near the camera, so borders are soft but not blurred;
  * - adds rock on steep faces (more than about 45°) and alpine grass and snow
  *   with height;
@@ -30,7 +31,7 @@
  * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
  * the land cover as it maps the aerial image.
  */
-import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RGBAFormat, UnsignedByteType, type BufferGeometry, type Texture } from 'three';
+import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RedFormat, RGBAFormat, UnsignedByteType, type PixelFormat, type BufferGeometry, type Texture } from 'three';
 import type { GroundTile } from '../../tools/map/world/ground-format.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
@@ -160,6 +161,8 @@ const PALETTE = {
   grass: [0.092, 0.11, 0.048],
   grassDry: [0.134, 0.144, 0.064],
   grassAlpine: [0.15, 0.14, 0.07],
+  /** The mown grass of a park. */
+  lawn: [0.062, 0.108, 0.026],
   broadleaf: [0.03, 0.062, 0.016],
   broadleafBare: [0.075, 0.064, 0.052],
   conifer: [0.018, 0.04, 0.02],
@@ -219,6 +222,12 @@ vec3 vtGrassTint(vec2 p, float y, float k) {
   return mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
 }`;
 
+/** `vtLawnTint(gc)`: the mown grass of a park where the meadow would be `gc`: greener and more even. Shared with the blades of grass.ts. */
+export const LAWN_TINT_GLSL = /* glsl */ `
+vec3 vtLawnTint(vec3 gc) {
+  return mix(gc, ${vec3(PALETTE.lawn)}, 0.72);
+}`;
+
 const VERTEX_HEAD = /* glsl */ `
 varying vec3 vtGP;
 varying vec3 vtGN;
@@ -236,6 +245,9 @@ uniform sampler2D vtDetA;
 uniform sampler2D vtDetB;
 uniform float vtLcTexel;
 uniform float vtBare;
+#ifdef VT_LAWN
+uniform sampler2D vtLawn;
+#endif
 varying vec3 vtGP;
 varying vec3 vtGN;
 varying vec2 vtGUv;
@@ -246,6 +258,7 @@ float vtSharp(float w, float n, float width, float k) {
   return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
 }
 ${GRASS_TINT_GLSL}
+${LAWN_TINT_GLSL}
 ${SNOW_LIE_GLSL}
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
@@ -295,7 +308,13 @@ vec3 vtGroundColour() {
   // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
   float gf = texture2D(vtDetA, mat2(0.6, 0.8, -0.8, 0.6) * p * (1.0 / 0.8) + 0.71).r;
   gd = mix(mix(gd, gf, 0.6), gd, smoothstep(15.0, 60.0, dist));
+#ifdef VT_LAWN
+  // (what people laid out keeps its edges)
+  float mown = smoothstep(0.2, 0.8, texture2D(vtLawn, vtGUv).r);
+  gc = mix(gc * (0.55 + 0.9 * gd), vtLawnTint(gc) * (0.74 + 0.52 * gd), mown);
+#else
   gc *= 0.55 + 0.9 * gd;
+#endif
   // forest seen from above: crowns, darker for conifers high up
   float conifers = smoothstep(900.0, 1500.0, h);
   vec3 fc = mix(mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.broadleafBare)}, vtBare), ${vec3(PALETTE.conifer)}, conifers);
@@ -384,10 +403,11 @@ export class GroundLook {
     this.ms = performance.now() - t0;
   }
 
-  /** The material of one terrain tile, from its land cover textures. */
-  material(lcA: Texture, lcB: Texture, size: number): MeshLambertMaterial {
+  /** The material of one terrain tile, from its land cover textures; `lawn`: of one with a park. */
+  material(lcA: Texture, lcB: Texture, size: number, lawn?: Texture): MeshLambertMaterial {
     const m = new MeshLambertMaterial({ color: 0xffffff });
     m.name = 'ground';
+    if (lawn) m.defines = { VT_LAWN: 1 };
     m.onBeforeCompile = (shader) => {
       shader.uniforms.vtLcA = { value: lcA };
       shader.uniforms.vtLcB = { value: lcB };
@@ -395,6 +415,7 @@ export class GroundLook {
       shader.uniforms.vtDetB = { value: this.detailB };
       shader.uniforms.vtLcTexel = { value: 1 / size };
       shader.uniforms.vtBare = this.bare;
+      if (lawn) shader.uniforms.vtLawn = { value: lawn };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)
@@ -412,10 +433,10 @@ export class GroundLook {
   }
 }
 
-/** The two land-cover textures of a decoded ground tile (linear, mipmapped, clamped at the tile edge). */
-export function groundTextures(tile: GroundTile, anisotropy = 1): [DataTexture, DataTexture] {
-  const make = (data: Uint8Array) => {
-    const t = new DataTexture(data, tile.size, tile.size, RGBAFormat, UnsignedByteType);
+/** The two land-cover textures of a decoded ground tile, and that of its lawns if it has some (linear, mipmapped, clamped at the tile edge). */
+export function groundTextures(tile: GroundTile, anisotropy = 1): DataTexture[] {
+  const make = (data: Uint8Array, format: PixelFormat = RGBAFormat) => {
+    const t = new DataTexture(data, tile.size, tile.size, format, UnsignedByteType);
     t.magFilter = LinearFilter;
     t.minFilter = LinearMipmapLinearFilter;
     t.generateMipmaps = true;
@@ -424,7 +445,7 @@ export function groundTextures(tile: GroundTile, anisotropy = 1): [DataTexture, 
     t.needsUpdate = true;
     return t;
   };
-  return [make(tile.a), make(tile.b)];
+  return [make(tile.a), make(tile.b), ...(tile.lawn ? [make(tile.lawn, RedFormat)] : [])];
 }
 
 /**

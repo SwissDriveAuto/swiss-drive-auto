@@ -20,6 +20,12 @@ test('a lawn is planted evenly, always the same way', () => {
   assert.deepEqual(plantPatch(3, -2, 6, () => lawn).tufts, tufts);
 });
 
+test('the tufts of a mown lawn are marked, and stand where they would stand unmown', () => {
+  const [wild, mown] = [undefined, true as const].map((l) => plantPatch(3, -2, 6, () => (l ? { ...lawn, lawn: l } : lawn)).tufts);
+  assert.ok(mown!.length > 0);
+  assert.deepEqual([...mown!].map((v, i) => (i % 4 === 3 ? Math.floor(v) : Math.round(v * 100))), [...wild!].map((v, i) => (i % 4 === 3 ? 2 : Math.round(v * 100))));
+});
+
 test('no grass on paving and at walls, shaded grass under trees, and a patch without its ground is not complete', () => {
   assert.equal(plantPatch(0, 0, 6, () => ({ ...lawn, grass: 0 })).tufts.length, 0);
   assert.equal(plantPatch(0, 0, 6, () => ({ ...lawn, clear: 0.1 })).tufts.length, 0);
