@@ -18,7 +18,7 @@ import { readLaneReport } from '../map/road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
-import { decodeGround, withoutLawn } from '../map/world/ground-format.ts';
+import { decodeGround, withoutLooks } from '../map/world/ground-format.ts';
 import { sourcesOf } from '../map/world/jobs.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
@@ -686,7 +686,7 @@ test('the parks and playgrounds of a block: only the ground tiles with a park ar
     const names = (await readdir(out, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.relative(out, path.join(f.parentPath, f.name))).filter((f) => f.includes('/') && !/^(objects|cache|\.)/.test(f)).sort();
     return Object.fromEntries(names.map((f) => {
       const bytes = readFileSync(path.join(out, f));
-      return [f, createHash('sha256').update(f.startsWith('ground/') ? withoutLawn(new Uint8Array(gunzipSync(bytes))) : bytes).digest('hex')];
+      return [f, createHash('sha256').update(f.startsWith('ground/') ? withoutLooks(new Uint8Array(gunzipSync(bytes))) : bytes).digest('hex')];
     }));
   };
   const build = async (files: Awaited<ReturnType<typeof read>>) => {

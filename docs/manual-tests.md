@@ -302,6 +302,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J83 | Walk through a car park. Look at the lines and the cars from near. | The lines lie flat on the ground and do not flicker. The cars stand between them, in several shapes and colours. |
 | J84 | Fly over a large, a small and an oddly shaped car park that you know. | The rows look believable for the shape. No car is on a road, a path or the grass beside it. |
 | J85 | Drive a race past a car park, once as an arcade race and once as a realistic one. | Arcade: the car park has its lines and no cars. Realistic: the cars are there and stop you. |
+| J90 | On a map built with this version: drive along a vineyard on a slope, then walk into it. | The rows are straight, stand on the ground and leave roads, paths and houses free. They look like vines. |
+| J91 | Fly away from a vineyard, up to 1 km, and slowly around it. | You see no line where the vines end and the bands of the ground begin. Nothing flickers, and the plots look natural. |
+| J92 | Look at the same vineyard in winter, with "Xmas Edition" and at night. | Each picture fits: bare vines on their wires, snow between the rows, dark at night. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

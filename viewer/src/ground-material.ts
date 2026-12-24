@@ -31,8 +31,9 @@
  * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
  * the land cover as it maps the aerial image.
  */
-import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RedFormat, RGBAFormat, UnsignedByteType, type PixelFormat, type BufferGeometry, type Texture } from 'three';
+import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RedFormat, RGFormat, RGBAFormat, UnsignedByteType, type PixelFormat, type BufferGeometry, type Texture } from 'three';
 import type { GroundTile } from '../../tools/map/world/ground-format.ts';
+import { rowTexels, vineBandsGlsl } from './vine-rows.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
 /** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */
@@ -248,6 +249,12 @@ uniform float vtBare;
 #ifdef VT_LAWN
 uniform sampler2D vtLawn;
 #endif
+#ifdef VT_VINES
+uniform sampler2D vtVines;
+uniform sampler2D vtRows;
+uniform float vtSide;
+${vineBandsGlsl(SNOW_GLSL)}
+#endif
 varying vec3 vtGP;
 varying vec3 vtGN;
 varying vec2 vtGUv;
@@ -357,6 +364,12 @@ vec3 vtGroundColour() {
     forest *= 1.0 - lieForest;
   }
   vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
+#ifdef VT_VINES
+  // (over the snow: the vines stand out of it)
+  float planted = smoothstep(0.35, 0.65, texture2D(vtVines, vtGUv).r);
+  vec2 rows = texture2D(vtRows, vtGUv).rg;
+  col = mix(col, vtVineBands(col, vtGUv * vtSide, rows, dFdx(p), dFdy(p), normalize(vtGP - cameraPosition), dist, n, vtBare, vtDirectSun * smoothstep(0.02, 0.2, vtSunDir.y), vtSnow, (0.6 + 0.8 * dA2.r) * (0.75 + 0.5 * mid)), planted);
+#endif
 
   // water: the sky reflected in small waves (Fresnel), which smooth out with distance, and the sun's glints
   vtWater = water;
@@ -392,6 +405,8 @@ export class GroundLook {
   readonly detailB: DataTexture;
   /** 1 where the broadleaf forest stands without leaves, 0 with them; read by every tile's material. */
   readonly bare = { value: 0 };
+  /** How far the vines of vines.ts stand now, m; beyond, the ground shows their rows. */
+  vineReach = { value: 0 };
   /** Time spent making the detail textures, ms. */
   readonly ms: number;
 
@@ -403,11 +418,11 @@ export class GroundLook {
     this.ms = performance.now() - t0;
   }
 
-  /** The material of one terrain tile, from its land cover textures; `lawn`: of one with a park. */
-  material(lcA: Texture, lcB: Texture, size: number, lawn?: Texture): MeshLambertMaterial {
+  /** The material of one terrain tile, `side` m wide, from its land cover textures. */
+  material({ a: lcA, b: lcB, lawn, vines, rows }: GroundTextures, size: number, side: number): MeshLambertMaterial {
     const m = new MeshLambertMaterial({ color: 0xffffff });
     m.name = 'ground';
-    if (lawn) m.defines = { VT_LAWN: 1 };
+    if (lawn || vines) m.defines = { ...(lawn ? { VT_LAWN: 1 } : {}), ...(vines ? { VT_VINES: 1 } : {}) };
     m.onBeforeCompile = (shader) => {
       shader.uniforms.vtLcA = { value: lcA };
       shader.uniforms.vtLcB = { value: lcB };
@@ -416,6 +431,7 @@ export class GroundLook {
       shader.uniforms.vtLcTexel = { value: 1 / size };
       shader.uniforms.vtBare = this.bare;
       if (lawn) shader.uniforms.vtLawn = { value: lawn };
+      if (vines) Object.assign(shader.uniforms, { vtVines: { value: vines }, vtRows: { value: rows }, vtSide: { value: side }, vtVineReach: this.vineReach });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)
@@ -433,19 +449,37 @@ export class GroundLook {
   }
 }
 
-/** The two land-cover textures of a decoded ground tile, and that of its lawns if it has some (linear, mipmapped, clamped at the tile edge). */
-export function groundTextures(tile: GroundTile, anisotropy = 1): DataTexture[] {
-  const make = (data: Uint8Array, format: PixelFormat = RGBAFormat) => {
+/** The textures of a tile's land cover: its two planes, that of its lawns, and of its vineyards the planted share and the rows (`rowTexels`), where it has some. */
+export interface GroundTextures {
+  a: DataTexture;
+  b: DataTexture;
+  lawn?: DataTexture;
+  vines?: DataTexture;
+  rows?: DataTexture;
+}
+
+/** The land-cover textures of a decoded ground tile (linear, mipmapped, clamped at the tile edge; the rows as they are). `corner`: its north-west corner in the national grid. */
+export function groundTextures(tile: GroundTile, corner: { e0: number; n0: number }, anisotropy = 1): GroundTextures {
+  const plain = (data: Uint8Array, format: PixelFormat) => {
     const t = new DataTexture(data, tile.size, tile.size, format, UnsignedByteType);
-    t.magFilter = LinearFilter;
-    t.minFilter = LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
-    t.anisotropy = Math.min(anisotropy, 4);
     t.colorSpace = NoColorSpace;
     t.needsUpdate = true;
     return t;
   };
-  return [make(tile.a), make(tile.b), ...(tile.lawn ? [make(tile.lawn, RedFormat)] : [])];
+  const make = (data: Uint8Array, format: PixelFormat = RGBAFormat) => {
+    const t = plain(data, format);
+    t.magFilter = LinearFilter;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = Math.min(anisotropy, 4);
+    return t;
+  };
+  return {
+    a: make(tile.a),
+    b: make(tile.b),
+    ...(tile.lawn ? { lawn: make(tile.lawn, RedFormat) } : {}),
+    ...(tile.vines ? { vines: make(tile.vines.subarray(0, tile.size ** 2), RedFormat), rows: plain(rowTexels(tile, corner), RGFormat) } : {}),
+  };
 }
 
 /**
