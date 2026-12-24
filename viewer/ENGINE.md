@@ -23,7 +23,9 @@ await handle.ready;
 
 A server that stores user data for players (races, drafts, results, ghosts) imports the formats from `your-map-your-rules/user-data` (`src/user-data.ts`: `COLLECTIONS`, `validateDoc`, `checkRace`, `checkResult`, `playerResults`, `checkPlayers`, `playable`, `isSlug`, `runGates`, `RACE_RULES_VERSION`, `LIMITS`, …): the same validators the game uses, without browser code. `HttpUserStore` reads an error's message from `{ error: "text" }` (the local server) or `{ error: { code, message } }`.
 
-Only what `src/engine.ts` and `src/user-data.ts` export is the API; other modules may change at any time. The page also needs:
+A host that keeps the player's settings itself (for example on a server, for each account) imports their format from `your-map-your-rules/settings` (`src/settings-data.ts`: `fromStored`, `toStored`, `DEFAULT_OPTIONS`, `SETTINGS_VERSION`; no browser code). `fromStored(raw)` reads anything and never throws: what the game cannot read stays at its default and is listed in `warnings`. `toStored(settings)` gives the differences from the defaults, the form that the game saves under its key in `settingsStorage`. A plugin puts settings into the game with `ctx.settings.apply`, also before the world loads (in a `beforeStart` screen, after the sign-in).
+
+Only what `src/engine.ts`, `src/user-data.ts` and `src/settings-data.ts` export is the API; other modules may change at any time. The page also needs:
 
 - the engine's sounds at `./sounds/` relative to the page (`viewer/public/sounds/`, for Vite as the `publicDir`: see the example's `vite.config.ts`); without them the game is silent;
 - the parked aircraft of the airports at `./models/aircraft.glb` relative to the page (`viewer/public/models/`), when a map has some; without the file the stands are empty;

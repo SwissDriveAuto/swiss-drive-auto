@@ -659,7 +659,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const first = storedBuilding < 0;
       storedBuilding = o.buildingLook;
       const look = BUILDING_LOOKS[o.buildingLook];
-      if (!first && scenery?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = scenery.setBuildingStyle(look);
+      if (!first && look && look !== buildingStyle) {
+        // before the world is loaded (a plugin's settings at the start): the load puts it on
+        if (!scenery) buildingStyle = look;
+        else if (scenery.hasBuildingColours) buildingStyle = scenery.setBuildingStyle(look);
+      }
     }
     gamepad.mapper.bindings = s.bindings;
     Object.assign(gamepad.mapper.options, padOptions(o));
