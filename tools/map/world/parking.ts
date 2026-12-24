@@ -36,16 +36,16 @@ const STREET_REACH = 15;
 /** Lines that turn away from each other by less run the same way. */
 const SAME_WAY = Math.cos((30 * Math.PI) / 180);
 /** A car keeps this far from another road, m. */
-const ROAD_CLEAR = 0.3;
+export const ROAD_CLEAR = 0.3;
 /** No car this far along the street from a bus stop on its side, m. */
 const STOP_CLEAR = 8;
 /** What it touches by less is not in its way: of a wall, and of the edge of a gap in the area (a tree or a bed between the places), m. */
-const TOUCH = 0.05;
+export const TOUCH = 0.05;
 const GAP_TOUCH = 0.2;
 /** Two places farther apart have nothing to do with each other: more than a car, `GAP_ALONG` and the width of a street, m. */
 const PAIR_REACH = 30;
 /** A trunk needs this much, m. */
-const TRUNK = 0.4;
+export const TRUNK = 0.4;
 /** The pieces of a street with mapped parking are at most this long, m. */
 export const STREET_PIECE = 40;
 
@@ -74,17 +74,17 @@ export interface ParkingSources {
 }
 
 /** Whether any of a car is nearer than `r` to a line. */
-const isBy = (car: Box, pts: readonly P[], r: number): boolean => {
+export const isBy = (car: Box, pts: readonly P[], r: number): boolean => {
   const corners = [-1, 1].flatMap((i) => [-1, 1].map((k) => plus(car.at, car.dir, i * car.half[0], left(car.dir), k * car.half[1])));
   const toCar = (p: P): number => Math.hypot(...inFrame(car, p).map((v, i) => Math.max(0, Math.abs(v) - car.half[i]!)));
   return pts.slice(1).some((b, i) => crosses(car, pts[i]!, b) || corners.some((c) => footOn(c, pts[i]!, b).d < r) || toCar(pts[i]!) < r || toCar(b) < r);
 };
 /** Whether any of a car is on an area, by more than `touch`. */
-const meets = (car: Box, p: Polygon, touch: number): boolean => p.some((ring) => ring.some((q, i) => crosses(car, q, ring[(i + 1) % ring.length]!, -touch))) || inArea(car.at, p);
-const inArea = (p: P, [outer, ...holes]: Polygon): boolean => pointInPolygon([...p], outer!) && !holes.some((h) => pointInPolygon([...p], h));
+export const meets = (car: Box, p: Polygon, touch: number): boolean => p.some((ring) => ring.some((q, i) => crosses(car, q, ring[(i + 1) % ring.length]!, -touch))) || inArea(car.at, p);
+export const inArea = (p: P, [outer, ...holes]: Polygon): boolean => pointInPolygon([...p], outer!) && !holes.some((h) => pointInPolygon([...p], h));
 
 /** Things by the place that they take. */
-class Cells<T> {
+export class Cells<T> {
   private static readonly SIZE = 40;
   private readonly cells = new Map<string, T[]>();
   add(item: T, box: Rect): void {
@@ -100,7 +100,7 @@ class Cells<T> {
     for (let x = Math.floor(b.minE / Cells.SIZE); x <= Math.floor(b.maxE / Cells.SIZE); x++) for (let y = Math.floor(b.minN / Cells.SIZE); y <= Math.floor(b.maxN / Cells.SIZE); y++) yield `${x},${y}`;
   }
 }
-const pointRect = ([e, n]: P): Rect => ({ minE: e, minN: n, maxE: e, maxN: n });
+export const pointRect = ([e, n]: P): Rect => ({ minE: e, minN: n, maxE: e, maxN: n });
 
 /** What is near a place. */
 interface Around {

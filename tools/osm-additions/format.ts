@@ -14,7 +14,7 @@ import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 17;
+export const ADDITIONS_VERSION = 19;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 

@@ -31,6 +31,8 @@ export const isCalming = (kind: string): kind is CalmingKind => Object.hasOwn(CA
  * car, a `parking-street` a piece of a street whose parking is mapped, so none is guessed there.
  */
 export const PARKING_KINDS = ['parking-space', 'parking-street'] as const;
+/** A place in a car park (car-parks.ts) that says no size of its own, m. */
+export const PLACE = { length: 5, width: 2.5 } as const;
 /** A mapped sports pitch of any sports (pitches.ts), after the others. */
 export const PITCH_KIND = 'pitch';
 /** A fence of wire at sports courts: only a picture. */
@@ -94,6 +96,8 @@ export interface MapObject {
   /** A speed table and the like: how wide it is across the road, and how high, m. A pitch: its width between its lines. */
   width?: number;
   height?: number;
+  /** A parking space in a car park: which of its two long sides have a white line, seen along its `heading`; the place beside it has the other one. Absent: none. Its `length` and `width`, where they are not those of `PLACE`. */
+  lines?: 'left' | 'right' | 'both';
   /** A pitch: its sports as OpenStreetMap names them (`soccer`, `basketball`); absent when it does not. */
   sports?: string[];
   /** A pitch: absent when nobody knows it, or when it lies on another one; then the ground stays as it is. */
@@ -124,8 +128,8 @@ export interface MapObject {
   raised?: true;
   /** An aircraft, or the one at a boarding bridge. */
   size?: AircraftSize;
-  /** The parts of a mapped object that the data do not have and the build made up. */
-  guessed?: ('length' | 'width' | 'height' | 'surface')[];
+  /** The parts of a mapped object that the data do not have and the build made up. `place`: a parking space that a rule laid into its car park (`osm`, when that is mapped there); it must never go to OpenStreetMap. */
+  guessed?: ('length' | 'width' | 'height' | 'surface' | 'place')[];
 }
 
 export interface ObjectsFile {

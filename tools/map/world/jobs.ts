@@ -34,7 +34,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { boundingRect, pad, pointsBox, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, rectToPolygon, strips, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
@@ -65,6 +65,7 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
+import { readCarParkLanes, readCarParks } from '../../osm-additions/car-parks.ts';
 import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitchFences, readPitches, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
@@ -72,6 +73,7 @@ import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { AirportBuildings, BUILDINGS_REACH } from './airport-buildings.ts';
 import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
+import { placeCarParks, type CarParkCounts } from './car-parks.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
 import { placePitches, PITCH_REACH, type PitchCounts } from './pitches.ts';
 import { placeTracks, type TrackCounts } from './tracks.ts';
@@ -1117,6 +1119,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...cars.objects);
     parking = cars.counts;
   }
+  const carParks = await carParksIn(def, ctx, areas.flatMap((a) => a.polygons));
+  if (carParks) r.objects.push(...carParks.objects);
   let fields: PitchCounts | undefined;
   const fences = unique((f) => readPitchFences(f, pad(def.rect, PITCH_REACH)));
   let running: TrackCounts | undefined;
@@ -1144,7 +1148,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     r.objects.push(...placed.objects);
     if (placed.objects.length) airports = placed.counts;
   }
-  const more = { ...(parking ? { parking } : {}), ...(fields ? { pitches: fields } : {}), ...(running ? { tracks: running } : {}), ...(airports ? { airports } : {}) };
+  const more = { ...(parking ? { parking } : {}), ...(carParks?.counts.parks ? { carParks: carParks.counts } : {}), ...(fields ? { pitches: fields } : {}), ...(running ? { tracks: running } : {}), ...(airports ? { airports } : {}) };
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
@@ -1155,8 +1159,38 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...more, dates };
 }
 
+/** What is read around a car park, m: more than its way to the street. */
+const CAR_PARK_REACH = 40;
+
+/** The places in the car parks that reach into a tile, each car park looked at as a whole. `besides`: the parking beside the streets. */
+async function carParksIn(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobContext, besides: readonly Polygon[]): Promise<ReturnType<typeof placeCarParks> | undefined> {
+  const once = <T>(list: readonly T[]): T[] => [...new Map(list.map((x) => [JSON.stringify(x), x])).values()];
+  const found = once(def.additions.flatMap((a) => readCarParks(a.file, def.rect)));
+  if (!found.length || !ctx.roadsFile) return undefined;
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
+  const reach = pad(boundingRect([...found.flatMap((p) => p.polygons), rectToPolygon(def.rect)[0]!]), CAR_PARK_REACH);
+  const parks = once(def.additions.flatMap((a) => readCarParks(a.file, reach)));
+  const lanes = once(def.additions.flatMap((a) => readCarParkLanes(a.file, reach)));
+  const shapes = (source: string, table: string) => featuresInRect(source, table, [], reach, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
+  const strip = (width: number) => (l: ArrayLike<number>): Polygon[] => strips(Array.from({ length: l.length / 3 }, (_, i): P2 => [l[i * 3]!, l[i * 3 + 1]!]), width);
+  const survey = ctx.survey?.file;
+  const solid = [
+    ...shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
+    ...(coverOf(ctx, gpkg)?.areas(reach) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])),
+    ...roundaboutIslands(gpkg, reach, widthsOf(ctx)),
+    ...shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.flatMap(strip(TLM_WALL))),
+    ...(survey ? [...shapes(survey, 'wall_area').flatMap((g) => g.polygons), ...shapes(survey, 'wall_line').flatMap((g) => g.lines.flatMap(strip(LINE_WALL)))] : []),
+    ...def.additions.flatMap((a) => readBarriers(a.file, reach)).flatMap((b) => strips(b.line, BARRIER)),
+    ...besides,
+  ];
+  const trees = shapes(gpkg, 'tlm_bb_einzelbaum').flatMap((g) => g.points.map(([e, n]): P2 => [e!, n!]));
+  return placeCarParks({ rect: def.rect, origin: ctx.origin, parks, lanes, roads: (await loadShards(def.around)).lines, solid, trees });
+}
+
 // ------------------------------------------------------------------ walls
 
+/** The room of a guardrail or a fence that has only a line, m. */
+const BARRIER = 0.6;
 /** The thickness of a wall that a source has as a line only, m: of the survey, and of swissTLM3D (large walls). */
 const LINE_WALL = 0.3;
 const TLM_WALL = 0.5;
