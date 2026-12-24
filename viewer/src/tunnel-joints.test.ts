@@ -178,6 +178,19 @@ describe('the ground over a tunnel', () => {
   });
 });
 
+describe('the ground where a tunnel splits', () => {
+  it('is opened up to the walls of the wide tube that reaches on', () => {
+    const file = fileOf([arm({ w: 9, deg: 180 }), arm({ w: 7, deg: 10 }), arm({ w: 7, deg: 350 })]);
+    const tunnels = new Tunnels(RoadNetwork.fromFile(file), () => DECK + 2);
+    tunnels.addTile('t', file);
+    tunnels.update(0, 0);
+    const [wide] = joinTubes(file.lines);
+    const past = Math.max(...wide!.past);
+    assert.ok(past > 2);
+    for (let z = 10; z > 0.5 - past; z -= 0.5) for (const u of [-1, 1]) assert.ok(tunnels.hidesTerrain(u * wide!.sec.halfWidth * 0.98, DECK + 2, z), `open at ${u}, ${z}`);
+  });
+});
+
 describe('a head wall', () => {
   it('has no slit around its mouth', () => {
     for (const roof of [undefined, 2.4])

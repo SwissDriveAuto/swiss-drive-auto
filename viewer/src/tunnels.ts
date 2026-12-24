@@ -235,11 +235,14 @@ export class Tunnels {
     for (const p of this.portals) if (!p.closed && Math.abs(p.x - (minX + maxX) / 2) < (maxX - minX) / 2 + MAX_OPEN && Math.abs(p.z - (minZ + maxZ) / 2) < (maxZ - minZ) / 2 + MAX_OPEN) boxes.push(...p.openings);
     tile.open = boxes;
     tile.stretches = tile.tubes.flatMap((t) => {
-      const length = t.stations.at(-1)!.s - t.past[1] - t.stations[0]!.s - t.past[0];
+      // (with what a joint adds past its nodes)
+      const start = -t.past[0];
+      const length = t.stations.at(-1)!.s - t.stations[0]!.s;
       const n = Math.ceil(length / STRETCH);
+      const at = (i: number) => start + (i * length) / n;
       return Array.from({ length: n }, (_, i) => {
-        const { x, z } = pointAt(t, 0, ((i + 0.5) * length) / n);
-        return { t, from: (i * length) / n, to: ((i + 1) * length) / n, x, z, boxes: [], age: 0 };
+        const { x, z } = pointAt(t, 0, at(i + 0.5));
+        return { t, from: at(i), to: at(i + 1), x, z, boxes: [], age: 0 };
       });
     });
     tile.build = tubeSteps(tile.tubes, collars);
