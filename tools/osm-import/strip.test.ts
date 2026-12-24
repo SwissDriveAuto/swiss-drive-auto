@@ -6,13 +6,15 @@ import { test } from 'node:test';
 import { fromArrayBuffer } from 'geotiff';
 import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import { surveyEntries } from '../survey/source.ts';
+import type { ManifestEntry } from '../swisstopo-download/manifest.ts';
 import type { Tables } from './features.ts';
 import { crossesEdge } from './edges.ts';
 import { MAX_GRADE } from './grades.ts';
 import { lv95Area } from './area.ts';
 import { hasOldImportLines } from '../map/roads.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells, swissRoads } from './strip.ts';
+import { Border, entriesFrom, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells, swissRoads } from './strip.ts';
 
 /** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
 const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
@@ -226,4 +228,11 @@ test('a bridge to nowhere stays only where it goes on from a Swiss bridge that w
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('a strip lists the survey files of the Swiss data folder from its own, still as survey files', () => {
+  const survey = { canton: 'TI', md5: '0', downloaded: '2026-01-02', terms: 'https://example.org/terms' };
+  const entry: ManifestEntry = { dataset: 'survey', collection: 'ch.geodienste.av', item: 'av-TI', itemDate: '2026-01-01T00:00:00Z', asset: 'av.gpkg.zip', size: 1, path: 'ch.geodienste.av/TI/av.gpkg.zip', href: '', survey };
+  const [listed] = surveyEntries(entriesFrom([entry], '/maps/strip/swisstopo', '/data/swisstopo'));
+  assert.deepEqual(listed, { ...entry, path: '../../../data/swisstopo/ch.geodienste.av/TI/av.gpkg.zip' });
 });

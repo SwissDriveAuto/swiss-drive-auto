@@ -172,6 +172,13 @@ describe('where the lanes change', () => {
       }
     });
 
+    it('also with a crumb of another width between the two, as a cut at a border leaves one', () => {
+      const net = build([piece(14, 0, 100), piece(11, 100, 100.2), piece(7, 100.2, 200)]);
+      const reach = (from: number, s: number): number => of(net, from).hw + wideningAt(of(net, from), s);
+      assert.ok(Math.abs(reach(0, 30) - 7) < 0.02 && Math.abs(reach(0, 65) - 5.25) < 0.05, `${reach(0, 30)} ${reach(0, 65)}`);
+      for (const at of [reach(0, 100), reach(100, 0), reach(100, 0.2)]) assert.ok(Math.abs(at - 3.5) < 0.01, `${at}`);
+    });
+
     it('but not for a path', () => {
       assert.equal(deckOf(build([piece(11, 0, 100), piece(2, 100, 200)])).widening, undefined);
     });

@@ -410,16 +410,91 @@ Markings fit the existing width, with a warning for narrow loaded roads. Filtere
 
 ### Objects
 
-**Edit map → Objects** places objects of a catalogue on the map: a football pitch for now, more types and categories later. Choose the object (type to search, arrow down, Enter), then click the map: once for a preset size, or on two opposite corners with **Draw two corners**, with the size shown while you move the mouse. The new object stays picked: drag it to move it, a corner to resize it, the yellow handle to turn it (with Shift in steps of 15°), or write its name, width, length and direction. A pitch can stand without its goals. Every change is saved at once; Undo, Redo, Ctrl+Z and Ctrl+Y work for the visit, and the bin or Delete removes the object after a question. Numbers take a comma or a point. While the object is small on the screen it has no handles and a drag only moves it: zoom in to resize or turn it. A second click takes the object under the picked one. The size presets (100 × 64, 55 × 37 and 37 × 27 m) are examples, not official Swiss sizes. The code is in `src/object-*.ts`; the pitch is in `src/object-sports.ts`.
+**Edit map → Objects** places objects of a catalogue on the map: a football pitch, a fence, a hedge, a bench and a post for now, more types and categories later. Choose the object (type to search, arrow down, Enter), then click the map: once for a preset size, or on two opposite corners with **Draw two corners**, with the size shown while you move the mouse. The new object stays picked: drag it to move it, a corner to resize it, the yellow handle to turn it (with Shift in steps of 15°), or write its name, width, length and direction. A pitch can stand without its goals, and the other things have a choice of colours. The button with two sheets places the same thing once more beside it. Every change is saved at once; Undo, Redo, Ctrl+Z and Ctrl+Y work for the visit, and the bin or Delete removes the object after a question. Numbers take a comma or a point. While the object is small on the screen it has no handles and a drag only moves it: zoom in to resize or turn it. A second click takes the object under the picked one. The size presets (100 × 64, 55 × 37 and 37 × 27 m) are examples, not official Swiss sizes. The code is in `src/object-*.ts`; the pitch is in `src/object-sports.ts`, the other things in `src/object-outdoor.ts`.
+
+**A line:** a fence and a hedge go along a line, and benches and posts can stand in a row (**Placement: A row along a line**). A pitch cannot: the type says what it allows.
+
+| To | Do |
+|---|---|
+| Draw | Click each point. The map shows the line, its length and the number of objects before the click |
+| Take back the last point | Undo, Ctrl+Z, Backspace or Delete |
+| Finish | Click the last point again (so a double click works too), or press Enter |
+| Close it to a ring | Click the first point (from three points on) |
+| Cancel | Escape. It leaves one thing at a time: the half-drawn line, the picked point, the picked thing or the chosen type, the tool, the map |
+| Change | A finished line is one thing. Drag it to move it, drag a point to move that point, drag the small white handle between two points to add one |
+| Remove a point | Click it (it turns yellow), then Delete or the bin. A line keeps two points |
+| Height, spacing, direction, colour, name | In the panel. **Turn with the line** counts the direction of the objects from the line; without it all look the same way |
+
+A line has at most 200 points, 5 km and 1000 objects (`LINE_LIMITS` in `src/object-doc.ts`); the panel says when a change would go over a limit, and leaves the line as it was. The spacing and the height have limits for each type. The first object stands on the first point; the others follow at the spacing along the line, around the corners too.
 
 - **Only a picture.** A placed object is never an obstacle (it is not in `src/obstacles.ts`): you walk and drive through it. **Races hide all placed objects**, from the start line to the finish, so a race looks the same to everybody. The terrain, the roads and the race build do not change.
 - **On a slope** a pitch is laid on the ground, not levelled: its areas and lines are cut along the triangles of the terrain that is drawn there (`src/object-drape.ts`) and lie 2 and 3 cm above it, so nothing floats or sinks, and removing the pitch shows the ground as it was. They are laid again when coarser or finer terrain is drawn. Each goal stands upright on the ground at its own place.
+- **A continuous piece** (`src/object-strip.ts`) stays upright and follows the height of the ground under its middle line: a hedge at every edge of the terrain's triangles (dents under 2 cm are left out), a fence at its posts, with straight rails between them. Corners up to 90° are mitred; at a sharper one, or next to a part shorter than the piece is wide, the two parts run into each other. Hedge and posts go on below the ground, so there is no gap on a slope across the line. It is made again when other terrain is drawn there.
+- **In a row** each object stands upright on the ground at its own foot.
 - **Grass:** no blades grow on a pitch (`WorldStreamer.grassMask`, only the picture). The trees of the map stay, also on a pitch; remove them with the tool for trees.
-- **Drawn** within 1.5 km, painted lines within 500 m (farther away they would only flicker), standing parts within 450 m and as instances.
+- **Drawn** within 1.5 km, painted lines within 500 m (farther away they would only flicker), continuous pieces and standing parts within 450 m. Equal standing parts are instances, one mesh for each square of 150 m, so those out of sight are not drawn. A long line is cut into stretches of about 60 m, which are built a little in each frame. A change builds only the changed thing again, and in a frame without a change nothing is built. Measured on a notebook's built-in graphics card (AMD Renoir, 1280 × 720, quality high, a 20 s flight around a meadow, three runs each): 26.4 ms per frame without objects and 27.8 ms with a made-up layout of 1000 benches, 1000 posts and 5 km of fences and hedges in sight, so about 1.3 ms more, with 215 more draw calls and 0.4 million more triangles (shadows included).
 
-They are saved in the user folder as `objects/lv95.json` (collection `objects`; a map with a projection of its own has its own document): `{ format: "yourmap-objects", version: 1, id, revision, replaces?, items: [{ id, kind: "object", type, at: [e, n], heading, size: [width, length], options?, name? }] }`. `at` is the middle in LV95 without a height, `heading` in degrees clockwise from grid north, sizes in metres. Items of another `kind`, unknown types, options and fields are kept in the file and not drawn, so later rows, areas and groups need no new version. Each save names in `replaces` the revision it was made from; the server refuses it (409) when another tab saved meanwhile, and the tool then says that the last change was not saved and asks to reload. A save that failed is tried again after 5 s, 15 s and then every minute, at once when the browser is back online and when the tool opens; a message over the game and the map says so until it is saved. A document that cannot be read is left alone.
+They are saved in the user folder as `objects/lv95.json` (collection `objects`; a map with a projection of its own has its own document): `{ format: "yourmap-objects", version: 1, id, revision, replaces?, items: [{ id, kind: "object", type, at: [e, n], heading, size: [width, length], options?, name? }, { id, kind: "line", type, points: [[e, n], …], closed?, height?, every?, size?, heading?, along?, options?, name? }] }`. `at` is the middle in LV95 without a height, `heading` in degrees clockwise from grid north, sizes in metres. Of a line, `closed` leads the last point back to the first, `height` is that of a continuous piece, `every` the spacing of a row, and with `along` its `heading` counts from the direction of the line. A colour is saved by its id (`options: { "colour": "white" }`); an id that the type does not have shows the standard colour and is kept. Items of another `kind`, unknown types, options and fields are kept in the file and not drawn, so later areas and groups need no new version. That is also why lines are a new kind and the version is still 1: an older copy of the game shows the other objects, keeps the lines when it saves and draws none of them wrongly; a new version would lock it out of the whole document, and lines saved as `object` would look like single things to it. A line with values that make no sense, or over a limit, is kept and not drawn either. Each save names in `replaces` the revision it was made from; the server refuses it (409) when another tab saved meanwhile, and the tool then says that the last change was not saved and asks to reload. A save that failed is tried again after 5 s, 15 s and then every minute, at once when the browser is back online and when the tool opens; a message over the game and the map says so until it is saved. A document that cannot be read is left alone.
 
-**A new type** is an `ObjectType` in the file of its category (id, name, icon, preset sizes, limits, options, builder) and its name in every language; a new category is one more file and a line in `CATEGORIES` (`src/object-catalog.ts`). A `code` builder makes the parts from the size and the options. A `file` builder names a model file; its loader is not built yet, and a plain box stands in.
+**A new type** is an `ObjectType` in the file of its category and its name in every language (`edit.object.type.…`); a new category is one more file, a line in `CATEGORIES` (`src/object-catalog.ts`) and its name (`edit.object.group.…`). What the type has decides how it can be placed:
+
+- A `PlotType` stands on a plot (preset sizes, limits, builder). A `code` builder makes the parts from the size and the options. A `file` builder names a model file; its loader is not built yet, and a plain box stands in. With `row` it can also stand along a line.
+- A `StripType` is a continuous piece along a line, and nothing else: the outline of each bar that runs along it, and optional posts.
+
+An example, a made-up category "Beach" with a parasol, alone or in a row, and a windbreak, `src/object-beach.ts`:
+
+```ts
+import { CylinderGeometry, ConeGeometry } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { ColourOption, ObjectCategory, PlotType, StripType } from './object-catalog.ts';
+import { coloured } from './street-furniture.ts';
+import { lineDrawing } from './ui-buttons.ts';
+
+// made once: equal parts with the same geometry object are drawn as instances
+const PARASOL = mergeGeometries([
+  coloured(new CylinderGeometry(0.03, 0.03, 2.6, 6).translate(0, 0.9, 0), [0.6, 0.6, 0.6]), // 0.4 m of it in the ground
+  coloured(new ConeGeometry(1.2, 0.5, 10).translate(0, 2.2, 0), [0.6, 0.2, 0.05]),
+])!;
+const parasol: PlotType = {
+  id: 'parasol', // saved with every object: never change it
+  name: 'edit.object.type.parasol',
+  icon: lineDrawing('<path d="M12 4v16M4 11a8 7 0 0 1 16 0z"/>'),
+  presets: [[2.4, 2.4]],
+  options: [],
+  builder: { sort: 'code', build: () => ({ standing: [{ geometry: PARASOL, material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] }) },
+  // it can stand in a row: 4 m apart, from 2.5 to 50 m, turned like the line
+  row: { every: { standard: 4, range: [2.5, 50] }, turn: 0 },
+};
+
+const COLOURS: ColourOption = {
+  sort: 'colour',
+  id: 'colour',
+  name: 'edit.object.option.colour',
+  standard: 'white',
+  colours: [
+    { id: 'white', name: 'edit.object.colour.white', rgb: [0.68, 0.68, 0.65] }, // linear, not sRGB
+    { id: 'green', name: 'edit.object.colour.green', rgb: [0.05, 0.105, 0.026] },
+  ],
+};
+const windbreak: StripType = {
+  id: 'windbreak',
+  name: 'edit.object.type.windbreak',
+  icon: lineDrawing('<path d="M4 5v15M20 5v15M4 7h16v9H4"/>'),
+  width: 0.1,
+  height: { standard: 1, range: [0.5, 1.5] },
+  options: [COLOURS],
+  strip(height, options) {
+    const { rgb } = COLOURS.colours.find((c) => c.id === options.colour)!;
+    return {
+      material: 'solid',
+      // [m to the right of the line, m above the ground], convex
+      bars: [{ outline: [[-0.01, 0.05], [0.01, 0.05], [0.01, height], [-0.01, height]], colour: rgb }],
+      posts: { every: 2, half: 0.02, from: -0.4, to: height, colour: [0.3, 0.2, 0.1] },
+    };
+  },
+};
+export const BEACH: ObjectCategory = { id: 'beach', name: 'edit.object.group.beach', types: [parasol, windbreak] };
+```
 
 ## Driving
 
