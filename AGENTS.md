@@ -36,7 +36,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
 | `tools/survey/` | yes | Cadastral survey: downloads the canton files and cuts them into one file per block (commands of `tools/blocks/`). See `tools/blocks/README.md`. |
-| `tools/osm-additions/` | yes | Crossings, street lamps, traffic lights, benches, fountains, bus stops, speed tables, sports pitches, running tracks and airports of OpenStreetMap for the Swiss maps: matches them with the roads and cuts them into one file per block (`osm-cut` of `tools/blocks/`). See `tools/map/README.md`. |
+| `tools/osm-additions/` | yes | Crossings, street lamps, traffic lights, benches, fountains, bus stops, speed tables, sports pitches, running tracks, car parks and airports of OpenStreetMap for the Swiss maps: matches them with the roads and cuts them into one file per block (`osm-cut` of `tools/blocks/`). See `tools/map/README.md`. |
 | `tools/object/` | yes | The check of 3D objects that people make for the map, and a page that shows one (`check`, `show`); the scripts that make the vehicles (`vehicles/`) and the landmarks (`landmarks/`) of the game. See `docs/make-an-object.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
