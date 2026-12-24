@@ -73,7 +73,7 @@ test('aircraft: large ones only beside a long runway, none over each other, a ta
 test('nothing where there is no airport, and the counts in words', () => {
   assert.deepEqual(place([]).objects, []);
   assert.equal(airportsLine([]), undefined);
-  assert.equal(airportsLine([{ runways: 1, lines: 1000, holdings: 2, aircraft: 3, lights: 5, windsocks: 1, fence: 1200 }, { runways: 0, lines: 500, holdings: 0, aircraft: 1, lights: 0, windsocks: 0, fence: 0 }]), 'objects: 1 runways, 1.5 km of yellow lines, 2 holding lines, 4 parked aircraft, 5 lights, 1 windsocks, 1.2 km of fence');
+  assert.equal(airportsLine([{ runways: 1, lines: 1000, holdings: 2, aircraft: 3, bridges: 2, lights: 5, windsocks: 1, fence: 1200 }, { runways: 0, lines: 500, holdings: 0, aircraft: 1, bridges: 0, lights: 0, windsocks: 0, fence: 0 }]), 'objects: 1 runways, 1.5 km of yellow lines, 2 holding lines, 4 parked aircraft, 2 boarding bridges, 5 lights, 1 windsocks, 1.2 km of fence');
 });
 
 const light = (osm: string, x: number, y: number, detail: string, beam?: XY): MappedAirport => ({ kind: 'light', osm, line: at([[x, y], [x + (beam?.[0] ?? 0), y + (beam?.[1] ?? 0)]]), detail });

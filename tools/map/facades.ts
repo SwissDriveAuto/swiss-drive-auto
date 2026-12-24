@@ -15,6 +15,7 @@
  * (no window may poke above the real top edge).
  */
 import type { Mesh } from '../house/mesh.ts';
+import { packAirport, type AirportStyle } from './airport-style.ts';
 import { hash32 } from './colours.ts';
 import { chooseMaterial, FACADE_UNIT, facadeTone, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
 
@@ -241,6 +242,9 @@ export function flatRoofShare(roofs: Mesh | undefined): number {
   return all > 0 ? flat / all : 1;
 }
 
+/** Looks of their own for single walls of a building, after its facades are found; `middleOf` gives the middle of one in the plan, LV95. */
+export type FacadeLook = (found: { facades: readonly Facade[]; middleOf: (f: Facade) => readonly [number, number] }) => (f: Facade) => AirportStyle | undefined;
+
 export interface BuildingFacades {
   material: FacadeMaterial;
   /** The packed style written to the walls. */
@@ -255,9 +259,11 @@ export interface BuildingFacades {
  * wall mesh and returns its style. `plaster` is its wall colour, `roof` its
  * sampled roof colour (sRGB) if any; `known` its material where the source says it,
  * `floor` the height of its ground floor (of the mesh's frame): the storeys count
- * from there, and what the walls reach below it is a plain plinth.
+ * from there, and what the walls reach below it is a plain plinth. `airport`: the walls
+ * that have the look of an airport, and the origin of the mesh; the tone from afar stays
+ * that of the building without them.
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number): BuildingFacades {
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }): BuildingFacades {
   const { facades, base, eave } = findFacades(walls, floor);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
@@ -271,7 +277,18 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   const P = walls.positions;
   const I = walls.indices;
   const done = new Uint8Array(count);
+  const lookOf = airport?.look({
+    facades,
+    middleOf: (f) => {
+      const at = f.triangles.map((t) => I[t * 3]! * 3).reduce((m, i) => [m[0]! + P[i]! / f.triangles.length, m[1]! + P[i + 2]! / f.triangles.length], [0, 0]);
+      // (the middle along the wall, in its plane)
+      const off = f.u0 + f.length / 2 - (at[0]! * f.dir[0] + at[1]! * f.dir[1]);
+      return [airport.origin.e0 + at[0]! + off * f.dir[0], airport.origin.n0 - at[1]! - off * f.dir[1]];
+    },
+  });
   for (const f of facades) {
+    const own = lookOf?.(f);
+    const code = own ? packAirport(own, seed) : style;
     const real = f.length >= MIN_LENGTH && f.eave > 0;
     for (const t of f.triangles)
       for (let k = 0; k < 3; k++) {
@@ -287,7 +304,7 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
         s[o] = q(f.eave);
         s[o + 1] = q(f.ridgeU);
         s[o + 2] = q(f.ridge);
-        s[o + 3] = style;
+        s[o + 3] = code;
       }
   }
   // vertices of triangles in no facade (sloped bits): no windows, but the building's style and height

@@ -63,10 +63,11 @@ import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
-import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
+import { AirportBuildings, BUILDINGS_REACH } from './airport-buildings.ts';
 import { AIRPORT_REACH, placeAirports, type AirportCounts } from './airports.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
@@ -132,7 +133,7 @@ export type JobDef =
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
-  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number; shards?: string[] }
+  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number; shards?: string[]; /** What the additions have of the buildings of airports here. */ airport?: MappedAirport[] }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
@@ -952,12 +953,14 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   await roofReader.close();
   // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
   const tones = new Map<SceneNode, Rgb>();
+  const airport = def.airport?.length ? new AirportBuildings(def.airport, def.airport.some((p) => p.kind === 'hangar') ? await pavingIn(ctx, pad(def.rect, BUILDINGS_REACH)) : []) : undefined;
   for (const x of built) {
     const be = x.node.extras as unknown as BuildingExtras;
     const part = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
     const w = part('building-wall');
     if (!w || !be.colours) continue;
-    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor).tone);
+    const look = airport?.lookOf(x.b, buildingRect(x.b));
+    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, look && { look, origin }).tone);
   }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();
