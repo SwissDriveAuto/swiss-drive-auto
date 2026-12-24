@@ -11,7 +11,7 @@ import { pointInPolygon } from '../../house/geometry.ts';
 import { boxOf, left, plus, ringOf, type Box, type V } from '../../lib/box.ts';
 import { chances } from '../../lib/chances.ts';
 import { middleOfPiece, pieceArea, PieceIndex, stripOf, trianglesOf, type Piece } from '../../lib/convex.ts';
-import { boundingRect, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, type P } from '../../lib/polyline.ts';
 import type { MappedFlowerBed, MappedParkPath, MappedPlayground, MappedPlayItem } from '../../osm-additions/format.ts';
 import type { NetLine } from '../road-network.ts';
@@ -118,10 +118,12 @@ export function placeParks(src: ParkSources): { objects: MapObject[]; counts: Pa
   const { rect, origin } = src;
   const inside = ([e, n]: P): boolean => e >= rect.minE && e < rect.maxE && n >= rect.minN && n < rect.maxN;
   const counts: ParkCounts = { paths: 0, soft: 0, beds: 0, items: 0, guessed: 0, guessedOn: 0, left: {} };
+  if (![src.paths, src.beds, src.playgrounds, src.items].some((l) => l.length)) return { objects: [], counts };
+  const reach = pad(rect, PARK_REACH);
   const strips = (pts: readonly P[], half: number): Piece[] => pts.slice(1).flatMap((b, i) => (distance(pts[i]!, b) > 1e-3 ? [stripOf(pts[i]!, b, half, half / 2)] : []));
-  const roads = new PieceIndex(src.lines.filter((l) => !l.tunnel && !l.carried).flatMap((l) => strips(l.pts.map((p): P => [p[0], p[1]]), l.hw + ROAD_CLEAR)));
-  const buildings = new PieceIndex(src.buildings.flatMap(trianglesOf));
-  const water = new PieceIndex([...src.water.flatMap(trianglesOf), ...src.streams.flatMap((l) => strips(l, STREAM / 2))]);
+  const roads = new PieceIndex(src.lines.filter((l) => !l.tunnel && !l.carried).flatMap((l) => strips(l.pts.map((p): P => [p[0], p[1]]), l.hw + ROAD_CLEAR)), reach);
+  const buildings = new PieceIndex(src.buildings.flatMap(trianglesOf), reach);
+  const water = new PieceIndex([...src.water.flatMap(trianglesOf), ...src.streams.flatMap((l) => strips(l, STREAM / 2))], reach);
   const off = [roads, buildings, water];
   const cut = (pieces: readonly Piece[], by: readonly PieceIndex[]): Piece[] => by.reduce((rest, index) => rest.flatMap((p) => index.cut(p)), [...pieces]);
 

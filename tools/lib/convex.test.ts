@@ -22,6 +22,12 @@ test('what stays of a piece where another one lies, whichever way it turns', () 
   assert.deepEqual(without(square(0, 0, 2), apart), [square(0, 0, 2)], 'one that only touches');
 });
 
+test('an index of a place knows of a lake only what lies there', () => {
+  const lake = square(-1e6, -1e6, 2e6);
+  const index = new PieceIndex([lake], { minE: 0, minN: 0, maxE: 100, maxN: 100 });
+  assert.deepEqual([index.near(square(50, 50, 5)), index.near(square(500, 50, 5))], [[lake], []]);
+});
+
 test('an index cuts by all that lie near', () => {
   const index = new PieceIndex([stripOf([-50, 5], [90, 5], 1), stripOf([5, -50], [5, 90], 1)]);
   assert.ok(Math.abs(total(index.cut(square(0, 0, 10))) - 64) < 1e-9);

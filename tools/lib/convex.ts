@@ -1,7 +1,7 @@
 /** Ground in convex pieces (pure): polygons cut into them, and what stays of them where something else lies. */
 import earcut, { flatten } from 'earcut';
 import { clipHalfPlane } from '../house/geometry.ts';
-import { signedArea, type Polygon } from './geometry.ts';
+import { signedArea, type Polygon, type Rect } from './geometry.ts';
 import type { P } from './polyline.ts';
 
 /** A convex ring, not closed. */
@@ -66,16 +66,27 @@ export function without(piece: Piece, other: Piece): Piece[] {
 export class PieceIndex {
   private readonly cells = new Map<string, Piece[]>();
   private readonly side: number;
-  constructor(pieces: Iterable<Piece> = [], side = 32) {
+  /** The cells to keep: large ones (a lake) reach far beyond the places that somebody asks for. */
+  private readonly within: readonly [number, number, number, number];
+  constructor(pieces: Iterable<Piece> = [], within?: Rect, side = 32) {
     this.side = side;
+    this.within = within ? [Math.floor(within.minE / side), Math.floor(within.minN / side), Math.floor(within.maxE / side), Math.floor(within.maxN / side)] : [-Infinity, -Infinity, Infinity, Infinity];
     for (const p of pieces) this.add(p);
   }
   private *keys(p: Piece): Generator<string> {
-    const [xs, ys] = [p.map((q) => q[0]), p.map((q) => q[1])];
-    for (let x = Math.floor(Math.min(...xs) / this.side); x <= Math.floor(Math.max(...xs) / this.side); x++) for (let y = Math.floor(Math.min(...ys) / this.side); y <= Math.floor(Math.max(...ys) / this.side); y++) yield `${x} ${y}`;
+    const cells = (i: 0 | 1): [number, number] => {
+      const v = p.map((q) => q[i]);
+      return [Math.max(this.within[i], Math.floor(Math.min(...v) / this.side)), Math.min(this.within[i + 2]!, Math.floor(Math.max(...v) / this.side))];
+    };
+    const [[x0, x1], [y0, y1]] = [cells(0), cells(1)];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) yield `${x} ${y}`;
   }
   add(p: Piece): void {
-    for (const k of this.keys(p)) this.cells.set(k, [...(this.cells.get(k) ?? []), p]);
+    for (const k of this.keys(p)) {
+      const cell = this.cells.get(k);
+      if (cell) cell.push(p);
+      else this.cells.set(k, [p]);
+    }
   }
   /** Those that may share ground with a piece, in the order in which they came. */
   near(p: Piece): Piece[] {
