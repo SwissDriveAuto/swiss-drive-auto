@@ -46,6 +46,18 @@ const HALLS = new Set(['industrial', 'warehouse', 'hangar', 'supermarket', 'reta
 const HOMES = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin', 'farm', 'hut', 'villa']);
 const SHEDS = new Set(['garage', 'garages', 'shed', 'carport', 'kiosk', 'service', 'barn', 'stable', 'sty', 'cowshed', 'farm_auxiliary', 'greenhouse', 'construction']);
 const SACRED = new Set(['church', 'chapel', 'cathedral', 'monastery', 'synagogue', 'temple']);
+const isSacred = (t: Tags): boolean => SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship' || isBellTower(t);
+/** Bell towers, also those that are not mapped as a building. */
+const isBellTower = (t: Tags): boolean => t.building === 'bell_tower' || t.building === 'campanile' || (t.man_made === 'tower' && t['tower:type'] === 'bell_tower');
+/** Whether an area of the map is a building. */
+export const isBuilding = (t: Tags): boolean => !!t.building || isBellTower(t);
+/** The kind of the building's outline in the words of swissTLM3D: by it the map build gives churches, chapels and bell towers their look (`tools/map/churches.ts`). */
+export function outlineKind(t: Tags): string {
+  if (isBellTower(t)) return 'Sakraler Turm';
+  if (t.religion && t.religion !== 'christian') return 'Gebaeude';
+  if (t.building === 'chapel') return 'Kapelle';
+  return t.building === 'church' || t.building === 'cathedral' || (t.amenity === 'place_of_worship' && t.religion === 'christian') ? 'Sakrales Gebaeude' : 'Gebaeude';
+}
 
 /** The height of the eaves over the ground, m, and whether it is an estimate. `urban`: 0 between gardens … 1 in closed streets (see `urbanity`). */
 export function eaveHeight(t: Tags, area: number, seed: number, urban = 0): { eave: number; estimated: boolean } {
@@ -57,6 +69,8 @@ export function eaveHeight(t: Tags, area: number, seed: number, urban = 0): { ea
   const count = levels ?? (kind === 'apartments' && height ? height : undefined);
   if (count) return { eave: count * STOREY + 0.6, estimated: false };
   const r = (seed % 1000) / 1000;
+  // five times as high as wide
+  if (isBellTower(t)) return { eave: Math.min(40, Math.max(12, 5 * Math.sqrt(area))), estimated: true };
   const of = (storeysHere: number): { eave: number; estimated: boolean } => ({ eave: storeysHere * STOREY + 0.6, estimated: true });
   if (SACRED.has(kind)) return { eave: kind === 'chapel' || area < 120 ? 5 : 10, estimated: true };
   if (kind === 'greenhouse') return { eave: 3.2, estimated: true };
@@ -80,7 +94,7 @@ const PITCHED = new Set(['gabled', 'hipped', 'half-hipped', 'pyramidal', 'gambre
 export function isPitched(t: Tags, area: number, eave: number, urban = 0): boolean {
   if (t['roof:shape']) return PITCHED.has(t['roof:shape']);
   const kind = t.building ?? 'yes';
-  if (SACRED.has(kind)) return true;
+  if (SACRED.has(kind) || isBellTower(t)) return true;
   if (HALLS.has(kind) || kind === 'roof' || kind === 'garages' || kind === 'construction') return false;
   return eave <= 3 * STOREY + 1 && area >= 18 && area < (urban > 0.4 ? 20000 : 1500);
 }
@@ -174,6 +188,8 @@ export function facadeOf(t: Tags, area: number, eave: number, urban: number, see
   const kind = t.building ?? 'yes';
   const mapped = /^#[\da-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour']!.toLowerCase() : undefined;
   const of = (facade: FacadeMaterial, palette: readonly string[]): { facade: FacadeMaterial; wallColour: string } => ({ facade, wallColour: mapped ?? palette[(seed >>> 15) % palette.length]! });
+  // plaster shows a mapped colour; without one the map build chooses plaster or stone
+  if (outlineKind(t) !== 'Gebaeude') return mapped ? { facade: 'plaster', wallColour: mapped } : {};
   if (SHEDS.has(kind) || area < 30 || eave < 2.6) return {};
   if (SACRED.has(kind) || t.amenity === 'place_of_worship') return of('town', TOWN);
   if (HALLS.has(kind)) return urban > 0.6 && area < 1500 ? of('town', TOWN) : { facade: 'industrial' };
@@ -452,9 +468,9 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
     const on = holes.length || open ? undefined : roofStructures(outer, [], false, eave, z, seed);
     return { id, walls: [...walls, ...(on?.walls ?? [])], roofs: [[up(outer, z), ...holes.map((h) => up([...h].reverse(), z))], ...(on?.roofs ?? []).map((r) => [r])], roofColour: colour, ...look, estimated };
   }
-  const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
+  const sacred = isSacred(t);
   // two in five of the houses without a mapped shape are hipped
-  const roof = pitchedRoof(outer, z, t['roof:shape'] ?? (!sacred && (seed >>> 5) % 5 < 2 ? 'hipped' : 'gabled'), sacred ? 1.5 : 1);
+  const roof = pitchedRoof(outer, z, t['roof:shape'] ?? (isBellTower(t) ? 'pyramidal' : !sacred && (seed >>> 5) % 5 < 2 ? 'hipped' : 'gabled'), sacred ? 1.5 : 1);
   const on = sacred || area < 45 ? { walls: [], roofs: [] } : roofStructures(outer, roof.roofs, true, eave, z, seed);
   return { id, walls: [...walls, ...roof.gables, ...on.walls], roofs: [...roof.roofs, ...on.roofs].map((r) => [r]), roofColour: colour, ...look, estimated };
 }
@@ -473,7 +489,7 @@ const HALL_AREA = 500;
  * more roofs are flat. What is mapped stays, and churches keep their own look.
  */
 export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0, passage?: Passage): ReturnType<typeof buildingModel> {
-  const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
+  const sacred = isSacred(t);
   const flat = !sacred && !t['roof:shape'] && hash32(`flat:${id}`) % 100 < SWISS_FLAT;
   const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban, passage);
   if (!model) return undefined;
@@ -539,7 +555,7 @@ export function buildings(map: LocalMap, ground: (e: number, n: number) => numbe
   const plans: Plan[] = [];
   let estimated = 0;
   const skip = (t: Tags): boolean => t.location === 'underground' || t.building === 'no' || t.building === 'ruins' || Number(t.layer ?? 0) < 0;
-  const areas = [...map.areas((t) => !!t.building && !skip(t))];
+  const areas = [...map.areas((t) => isBuilding(t) && !skip(t))];
   const urban = urbanity(areas.flatMap((a) => a.polygons));
   for (const a of areas)
     a.polygons.forEach((polygon, i) => {

@@ -12,14 +12,17 @@ import { parseBlockId } from '../lib/blocks.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import { blocksOfCells, LN02_OFFSET, lv95Area, parseCells, squareArea } from './area.ts';
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
-import { signedArea } from '../lib/geometry.ts';
+import { boundingRect, signedArea } from '../lib/geometry.ts';
+import { buildingNode } from '../map/buildings.ts';
+import { churchOf } from '../map/churches.ts';
 import { parseMember } from '../map/citygml.ts';
+import { addFacades } from '../map/facades.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, hasOldImportLines, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { readRoads } from '../map/road-rows.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, isBuilding, outlineKind, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
 import { builtCover, checkOutput, namedScene, readAround, readBlock, run } from './main.ts';
@@ -252,6 +255,43 @@ test('closed streets get town houses, blocks their own facade', () => {
   assert.deepEqual(facadeOf({ building: 'garage' }, 20, 2.6, 1, 7), {});
 });
 
+test('churches, chapels and bell towers get the outlines by which the map build knows them, other sacred buildings do not', () => {
+  const kinds: [Record<string, string>, string][] = [
+    [{ building: 'church' }, 'Sakrales Gebaeude'],
+    [{ building: 'yes', amenity: 'place_of_worship', religion: 'christian' }, 'Sakrales Gebaeude'],
+    [{ building: 'chapel' }, 'Kapelle'],
+    [{ building: 'campanile' }, 'Sakraler Turm'],
+    [{ man_made: 'tower', 'tower:type': 'bell_tower' }, 'Sakraler Turm'],
+    [{ building: 'yes', amenity: 'place_of_worship', religion: 'muslim' }, 'Gebaeude'],
+    [{ building: 'yes', amenity: 'place_of_worship' }, 'Gebaeude'],
+    [{ building: 'house' }, 'Gebaeude'],
+  ];
+  for (const [tags, kind] of kinds) assert.equal(outlineKind(tags), kind, JSON.stringify(tags));
+  assert.ok(isBuilding({ man_made: 'tower', 'tower:type': 'bell_tower' }));
+  assert.ok(!isBuilding({ man_made: 'tower', 'tower:type': 'communication' }));
+  // the map build chooses plaster or stone; a mapped colour stays, and plaster shows it
+  assert.deepEqual(facadeOf({ building: 'church' }, 400, 10, 1, 7), {});
+  assert.deepEqual(facadeOf({ building: 'church', 'building:colour': '#AABBCC' }, 400, 10, 1, 7), { facade: 'plaster', wallColour: '#aabbcc' });
+});
+
+test('a bell tower is tall also without a mapped height, with a pointed roof', () => {
+  const tower = (tags: Record<string, string>) => buildingModel('osm-w5', { building: 'bell_tower', ...tags }, [square(5, 5)], () => 100)!;
+  const [guess, mapped] = [tower({}), tower({ height: '31' })];
+  assert.deepEqual([guess.estimated, mapped.estimated], [true, false]);
+  assert.equal(Math.max(...guess.walls.flat().map((p) => p[2])), 125);
+  assert.equal(Math.max(...mapped.walls.flat().map((p) => p[2])), 131);
+  assert.ok(Math.max(...guess.roofs.flat(2).map((p) => p[2])) > 126);
+  // the map build finds the tower by its outline and puts a clock on each side
+  const xml = cityGml([guess]);
+  const b = parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!;
+  const polygon = [square(5, 5)];
+  const { church } = churchOf(b, [{ kind: 'tower', polygon, rect: boundingRect([polygon]) }]);
+  assert.equal(church?.kind, 'church');
+  const { node } = buildingNode(b, { e0: 0, n0: 0 })!;
+  const walls = node.children!.find((c) => c.extras?.kind === 'building-wall')!.mesh!;
+  assert.equal(addFacades(b.id, walls, undefined, [230, 225, 214], undefined, b.facade, b.floor, { towers: church!.towers.map((r) => r.map(([e, n]) => [e, -n])), clock: true }).clocks, 4);
+});
+
 test('beside Swiss buildings the roofs are grey and brown and the map build chooses the walls, what is mapped stays', () => {
   const ground = () => 130;
   const make = (tags: Record<string, string>, id = 'osm-w3') => swissModel(id, tags, [square(12, 8)], ground, 1)!;
@@ -262,7 +302,6 @@ test('beside Swiss buildings the roofs are grey and brown and the map build choo
   assert.equal(mapped.roofColour, '#a4453a');
   assert.equal(mapped.wallColour, '#aabbcc');
   assert.equal(mapped.facade, 'plaster', 'a material that shows the mapped colour');
-  assert.equal(make({ building: 'church' }).facade, 'town');
   assert.equal(make({ building: 'church' }, 'osm-w1').roofColour, buildingModel('osm-w1', { building: 'church' }, [square(12, 8)], ground, 1)!.roofColour, 'a church keeps its roof');
   const big = (tags: Record<string, string>) => swissModel('osm-w4', { 'roof:shape': 'gabled', ...tags }, [square(40, 20)], ground, 1)!;
   assert.equal(big({ building: 'yes' }).facade, 'plaster', 'a large house is no hall');

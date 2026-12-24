@@ -17,6 +17,11 @@
  *   linearly from E at both ends to R at Ur (a rectangle when R = E, a gable,
  *   or a mono-pitch when Ur is at an end). L = 0 marks a wall without facade
  *   (too small, sloped, or not a plain wall).
+ *
+ * A wall of a church or chapel has its length negated: L < 0 (one unit where a
+ * house has 0). Its material is plaster or stone, and it has no storeys: the
+ * storey code says what the wall is (CHURCH_WALL). The viewers of before the
+ * churches draw a wall with L < 0 plain, without windows and doors.
  */
 
 export type Rgb = [number, number, number];
@@ -83,6 +88,16 @@ export const WINDOW_AVERAGE: Rgb = [70, 78, 86];
 
 /** The share of the wall that is window, per material, as the shader draws it on average (for the distance fade and the far boxes). */
 export const WINDOW_SHARE: Readonly<Record<FacadeMaterial, number>> = { plaster: 0.14, stone: 0.06, wood: 0.05, industrial: 0.1, modern: 0.24, shed: 0, block: 0.24, town: 0.17 };
+
+/** The same share of a church's walls: a few tall windows, and much wall on its tower. */
+export const CHURCH_WINDOW_SHARE = 0.07;
+
+/** The storey code of a church's walls: a wall of the church itself, of its tower, and of its tower with a clock. */
+export const CHURCH_WALL = { plain: 0, tower: 1, clock: 2 } as const;
+
+/** The clock on a wall of a church tower: its radius as a share of the wall's length, at least and at most, m; and the wall left above it up to the eaves and at least below it, m. */
+export const CLOCK = { share: 0.29, least: 0.5, most: 1.4, above: 0.45, below: 0.4 } as const;
+export const clockRadius = (length: number): number => Math.min(CLOCK.most, Math.max(CLOCK.least, CLOCK.share * length));
 
 /** Darkening of the roof colour by the roof pattern on average (joints and shading). */
 export const ROOF_PATTERN_AVERAGE = 0.93;
@@ -216,9 +231,11 @@ export function baseColour(material: FacadeMaterial, seed: number, plaster: Rgb)
   return p[seed % p.length]!;
 }
 
-/** The average tone of a facade from afar (sRGB): its base colour mixed with the windows' share, in linear light as the shader does. */
-export function facadeTone(material: FacadeMaterial, seed: number, plaster: Rgb): Rgb {
+/** The wall material of a church from its height above sea level, m, and a random number in [0, 1). */
+export const churchMaterial = (altitude: number, r: number): FacadeMaterial => (r < (altitude > 700 ? 0.25 : 0.12) ? 'stone' : 'plaster');
+
+/** The average tone of a facade from afar (sRGB): its base colour mixed with the share `k` of the windows, in linear light as the shader does. */
+export function facadeTone(material: FacadeMaterial, seed: number, plaster: Rgb, k = WINDOW_SHARE[material]): Rgb {
   const base = baseColour(material, seed, plaster);
-  const k = WINDOW_SHARE[material];
   return base.map((v, i) => Math.round(toSrgb(toLinear(v) * (1 - k) + toLinear(WINDOW_AVERAGE[i]!) * k))) as Rgb;
 }
