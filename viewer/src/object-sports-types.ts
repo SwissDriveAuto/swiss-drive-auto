@@ -28,6 +28,9 @@ const [NARROWEST, WIDE] = [30, 80];
 const roundTrack = (size: Size): Track => ({ size, lanes: size[0] >= WIDE ? 6 : 4, round: true });
 const standardWidth = 2 * (STANDARD_TRACK.radius + 6 * LANE);
 
+/** The ramps of a placed skatepark: a number that gives different ones. */
+const SEED = 7;
+
 export const SPORTS: ObjectCategory = {
   id: 'sports',
   name: 'edit.object.group.sports',
@@ -52,7 +55,7 @@ export const SPORTS: ObjectCategory = {
         sort: 'code',
         build: ([w, l]) => {
           const ring = [[-w / 2, -l / 2], [w / 2, -l / 2], [w / 2, l / 2], [-w / 2, l / 2]] as const;
-          return { ground: [sportsGround(ring, 'concrete')], standing: skateRamps(ring, 1) };
+          return { ground: [sportsGround(ring, 'concrete')], standing: skateRamps(ring, SEED) };
         },
       },
     },
