@@ -42,7 +42,7 @@ The build overwrites files in the block folder. To keep the map that you use, co
 
 ```sh
 mkdir data/ch-new-roads
-cp -aL data/ch/2592-1200 data/ch/2608-1200 data/ch-new-roads/   # with the hidden .cache folders; check the free disk space first (du -shL)
+cp -aL data/ch/2592-1200 data/ch/2608-1200 data/ch-new-roads/   # with the hidden .cache folders (saves time); check the free disk space first (du -shL)
 npm run blocks -- build --blocks 2592-1200,2608-1200 --layers roads,terrain,map,ground,address --map-dir data/ch-new-roads         # dry run
 npm run blocks -- build --blocks 2592-1200,2608-1200 --layers roads,terrain,map,ground,address --map-dir data/ch-new-roads --yes
 MAP_DIR=data/ch-new-roads MAP_START=2592-1200 npm run viewer:dev   # look at it
@@ -51,6 +51,7 @@ MAP_DIR=data/ch-new-roads MAP_START=2592-1200 npm run viewer:dev   # look at it
 - **Layers:** `terrain`, `imagery`, `buildings`, `roads`, `far`, `map`, `ground`, `address`, `objects` (only with `--osm`), `rails`, `walls` (with `--survey`). An unknown name stops the command. `imagery` also turns the aerial imagery on, as `--aerial` does.
 - **What stays:** the other layers, the cells of the block (the selection only picks the blocks) and the `sources` in its manifest, so saved races do not show "made on other data" for them. When the downloaded data is of another year or dataset than the earlier build, the build says so and still keeps the `sources`; build all layers to name the new data. Open data that was not named before is always added, because its licence needs it. The race build (`raceBuild`) does change with the roads.
 - **What belongs together:** the terrain is fitted to the roads, and the ground, the map and the addresses follow them, so rebuild these five together, and `walls` where the block has them. Add `buildings` where a tunnel changed. The command warns about layers that no longer fit. A build of `terrain` also builds the road tiles again where the road network changed.
+- **Without the `.cache` folder:** a build makes the files it needs from there again, so it takes longer and gives the same map. It stops with a message when the downloaded data, the options or the program changed since the block was built: build the layers that it names too. It also stops when a sheet with buildings of the block is not on this computer any more: download the block again (`download --blocks <id>`).
 - **Not built yet:** such a block is skipped and named at the end. Build it once without `--layers`.
 - Rebuild neighbouring blocks together, so the roads fit at the edge.
 
