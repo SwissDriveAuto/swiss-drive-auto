@@ -77,6 +77,7 @@ import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput, VehicleKind } from './vehicle.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
+import type { LandmarkSource } from './landmark-layer.ts';
 import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
@@ -241,6 +242,12 @@ export interface GameOptions {
    * engine's own `models/vehicles/`. Undefined: the built-in vehicles only.
    */
   vehicles?: readonly VehicleSource[];
+  /**
+   * Where the landmarks come from: models that take the place of plain buildings on a map in Swiss coordinates
+   * (viewer/ENGINE.md, "Landmarks"); the first source that has an id wins. `landmarkFolder(url)` reads a folder of a
+   * web server, such as the engine's own `models/landmarks/`. Undefined: every building is plain.
+   */
+  landmarks?: readonly LandmarkSource[];
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -1144,7 +1151,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const egid = houseManifest?.building?.egid;
       const t0 = performance.now();
       const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
+      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
       // (where the package puts the house: the building it replaces stands there also when the player moved the house)
       if (typeof egid === 'number') w.hideEgids([egid], footprint && outlineInWorld(footprint, placeHouse(housePackage!, m.origin, () => undefined)));
       scenery = worldPkg = w;
