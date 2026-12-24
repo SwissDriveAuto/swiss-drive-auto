@@ -217,14 +217,15 @@ const served = (await fetch('./packages.json')
   .then((r) => r.json())
   .catch(() => ({}))) as { house?: boolean; interior?: string | false; map?: boolean };
 
+/** The middle of the map; undefined without one. */
+const middle = served.map ? ((await (await fetch('./map/manifest.json')).json()) as { origin: { e0: number; n0: number } }).origin : undefined;
+
 /**
  * The host's own objects in the map: the fields of `object.json`, and where each stands. This host puts them in front of
  * the start, north of the middle of the map; a real one reads them from its server, or from its copy of an object
- * release, for the area that it is asked for.
+ * release.
  */
-async function extraObjects(): Promise<ExtraObject[]> {
-  if (!served.map) return [];
-  const { origin } = (await (await fetch('./map/manifest.json')).json()) as { origin: { e0: number; n0: number } };
+function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
   const object = { ...(fountain as unknown as ExtraObject), model: fountainModel, sha256: fountainHash.sha256 };
   const at = (east: number, north: number) => ({ map: 'lv95', at: [origin.e0 + east, origin.n0 + north] as const, heading: 180 });
   return [
@@ -242,8 +243,9 @@ const handle = await startGame({
   userStore: store,
   // "Edit map", "Objects" on the map: what the player places lasts for the visit only, too
   placedObjects: { store },
-  // asked for each area of 4 × 4 km near the player; what lies outside of the area is ignored
-  extraObjects,
+  // a list; a host with many objects gives a function, which is asked for the areas around the player
+  ...(middle ? { extraObjects: extraObjects(middle) } : {}),
+  ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
   plugins: [examplePlugin],

@@ -1,8 +1,8 @@
 /**
  * The landmarks and the extra objects of a host (extra-objects.ts): models in the place of plain buildings of the map,
- * or on free ground. This part reads the list, loads the model of a landmark when the player comes near, and holds it. When a model in the place of buildings is shown,
- * and which buildings are not drawn then, is decided by the world, which has the buildings (world-package.ts
- * `showLandmarks`).
+ * or on free ground. This part reads the list, loads the model of a landmark when the player comes near, and holds it.
+ * When a model in the place of buildings is shown, and which buildings are not drawn then, is decided by the world,
+ * which has the buildings (world-package.ts `showLandmarks`).
  *
  * A landmark that replaces nothing is solid from the moment that the list is there, by the shapes in the list
  * (landmark-solid.ts). Vehicles wait for the list (`known`). While its model is not there, the same shapes are drawn:

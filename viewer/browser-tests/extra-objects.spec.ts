@@ -32,8 +32,6 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await open();
     const mark = page.locator('#preview-mark');
     await expect(mark).toHaveText(text('game.preview', { name: 'New wooden fountain' }));
-    await vt((v) => v.walker.position.set(0, v.walker.position.y - 16, 4));
-    await page.waitForTimeout(500);
     await page.screenshot({ path: info.outputPath('extra-objects.png') });
 
     // its author and its licence are on the page of the credits
@@ -45,7 +43,8 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
     await page.evaluate(async (doc) => {
       const { races, startRace } = (window as unknown as { example: Vt }).example.handle.debug;
-      await startRace(await races.addShared(doc));
+      await races.addShared(doc);
+      await startRace(doc.id);
     }, race);
     await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
     await expect.poll(shown, { timeout }).toEqual(['fountain']);
