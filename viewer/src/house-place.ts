@@ -10,6 +10,7 @@
  * `manifest.json` (docs/house-schema.md).
  */
 import type { Manifest } from '../../tools/house/types.ts';
+import type { ObjectPlace } from '../../tools/object/standard.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 
 export const HOUSE_PLACE_FORMAT = formatId('house-place');
@@ -97,6 +98,10 @@ export const grounded = (p: HousePlace): HousePlace => ({ ...p, anchor: { ...p.a
 /** On the ground at an LV95 point. */
 export const broughtTo = (p: HousePlace, e: number, n: number): HousePlace => grounded({ ...p, anchor: { ...p.anchor, lv95_e: mm(e), lv95_n: mm(n) } });
 export const distanceBetween = (a: HousePlace, b: HousePlace): number => Math.hypot(a.anchor.lv95_e - b.anchor.lv95_e, a.anchor.lv95_n - b.anchor.lv95_n);
+
+/** The place of an object on the ground as a place of this tool, and back. */
+export const fromObjectPlace = ({ at, heading }: Pick<ObjectPlace, 'at' | 'heading'>): HousePlace => ({ anchor: { lv95_e: at[0], lv95_n: at[1], height_ln02: null, height_offset: 0 }, rotation_deg: turn(-heading) });
+export const toObjectPlace = ({ anchor, rotation_deg }: HousePlace): Pick<ObjectPlace, 'map' | 'at' | 'heading'> => ({ map: 'lv95', at: [anchor.lv95_e, anchor.lv95_n], heading: turn(-rotation_deg) });
 
 /** One step of each kind, and with the fine key held: m, degrees, m. */
 export const STEPS = { move: 0.5, turn: 5, raise: 0.1 } as const;

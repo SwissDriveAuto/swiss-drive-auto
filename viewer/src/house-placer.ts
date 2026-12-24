@@ -1,6 +1,7 @@
 /**
- * Placing the player's house by hand, over walking and flying: the tool of the
- * map's "Edit map" menu. The mouse, the keys and the gamepad (bindings.ts,
+ * Placing something by hand, over walking and flying: the player's house (the
+ * tool of the map's "Edit map" menu), or an object of the player's own
+ * (try-object.ts), which only stands on the ground. The mouse, the keys and the gamepad (bindings.ts,
  * group `place`) move, turn and raise the house in small steps; a panel at the
  * right names them, with the fields for the direction and the height. Nothing
  * is kept before Save: closing the tool puts the house back. The place itself
@@ -9,21 +10,23 @@
  */
 import type { ActionId } from './bindings.ts';
 import type { PlaceIntent } from './gamepad.ts';
-import { broughtTo, distanceBetween, FINE_STEPS, grounded, HoldSteps, moved, OFFSET_LIMIT, PlaceHistory, placeDoc, raised, samePlace, STEPS, turned, type HousePlace } from './house-place.ts';
+import { broughtTo, distanceBetween, FINE_STEPS, grounded, HoldSteps, moved, OFFSET_LIMIT, PlaceHistory, raised, samePlace, STEPS, turned, type HousePlace } from './house-place.ts';
 import { t } from './locale.ts';
 import { button, el, numberField } from './race-map.ts';
 import { shortcutLetter } from './race-editor.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
-import type { UserStore } from './user-store.ts';
 
 export interface HousePlacerHost {
   /** The element the panel is added to (the game's container), and the one with the 3D view. */
   parent: HTMLElement;
   view: HTMLElement;
-  store: UserStore;
-  /** The id of the package's document, and the package's own place. */
-  id: string;
-  own: HousePlace;
+  /** What is placed: its texts are `edit.<kind>.…`. An own object stands on the ground: it is not raised. */
+  kind: 'house' | 'own';
+  title: string;
+  /** Keeps a place; rejects when it could not. */
+  save(place: HousePlace): Promise<void>;
+  /** The place that the house's package gives it. */
+  own?: HousePlace;
   /** Shows the house at a place at once; `settle` once it stands still (walls, trees). */
   show(place: HousePlace): void;
   settle(): void;
@@ -42,12 +45,18 @@ export interface HousePlacerHost {
   covered(): boolean;
   confirm(question: string, onYes: () => void): void;
   note(text: string): void;
+  /** The tool was closed. */
+  closed?(): void;
 }
 
 /** The house stands still this long before the walls and the trees follow, ms. */
 const SETTLE_MS = 250;
 /** Turns of the wheel closer together than this are undone together, ms. */
 const WHEEL_GESTURE_MS = 600;
+const away = (a: HousePlace, b: HousePlace): string => {
+  const metres = distanceBetween(a, b);
+  return metres.toFixed(metres < 100 ? 1 : 0);
+};
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export class HousePlacer {
@@ -71,7 +80,7 @@ export class HousePlacer {
   constructor(host: HousePlacerHost, saved: HousePlace) {
     this.host = host;
     this.history = new PlaceHistory(saved);
-    this.panel = el('div', { id: 'house-place', className: 'panel', hidden: true });
+    this.panel = el('div', { id: host.kind === 'house' ? 'house-place' : 'object-place', className: 'panel', hidden: true });
     this.panel.addEventListener('pointerdown', (e) => e.stopPropagation());
     host.parent.appendChild(this.panel);
     const { signal } = this.listening;
@@ -87,6 +96,10 @@ export class HousePlacer {
   dispose(): void {
     this.listening.abort();
     this.panel.remove();
+  }
+
+  private get raises(): boolean {
+    return this.host.kind === 'house';
   }
 
   get place(): HousePlace {
@@ -107,8 +120,15 @@ export class HousePlacer {
       if (back) this.shown();
       this.end();
     };
-    if (this.history.dirty) this.host.confirm(t('edit.house.discard'), leave);
+    if (this.history.dirty) this.host.confirm(t(`edit.${this.host.kind}.discard`), leave);
     else leave();
+  }
+
+  /** Closes the tool without a question: what it places is gone. */
+  drop(): void {
+    if (!this.on) return;
+    this.history.reset();
+    this.end();
   }
 
   /** A button action of the group `place`. */
@@ -130,8 +150,8 @@ export class HousePlacer {
     if (this.on && !this.saving) {
       const h = this.host.held();
       const step = h.fine ? FINE_STEPS : STEPS;
-      const by = { forward: this.steps.forward.update(h.forward, now), side: this.steps.side.update(h.side, now), turn: this.steps.turn.update(h.turn, now), raise: this.steps.raise.update(h.raise, now) };
-      if (!h.forward && !h.side && !h.turn && !h.raise) this.holding = undefined;
+      const by = { forward: this.steps.forward.update(h.forward, now), side: this.steps.side.update(h.side, now), turn: this.steps.turn.update(h.turn, now), raise: this.steps.raise.update(this.raises ? h.raise : 0, now) };
+      if (!h.forward && !h.side && !h.turn && !(this.raises && h.raise)) this.holding = undefined;
       if (by.forward || by.side || by.turn || by.raise) {
         const { yaw } = this.host.camera();
         let next = this.along(this.place, yaw, by.side * step.move, by.forward * step.move);
@@ -179,20 +199,18 @@ export class HousePlacer {
     this.drag = this.holding = undefined;
     this.settle();
     this.render();
+    this.host.closed?.();
   }
 
   /** Keeps the place (the package's own: nothing is kept) and closes the tool. */
   private async save(): Promise<void> {
-    const { store, id, own } = this.host;
     if (this.history.dirty) {
       this.saving = true;
       this.render();
       try {
         const place = this.place;
-        if (samePlace(place, own)) await store.remove('houses', id);
-        else await store.put('houses', id, placeDoc(id, place));
+        await this.host.save(place);
         this.history.saved = place;
-        this.host.note(t('edit.house.saved'));
       } catch (err) {
         this.host.note(t('edit.house.saveFailed', { error: message(err) }));
         return;
@@ -208,7 +226,7 @@ export class HousePlacer {
   // ---------------------------------------------------------------- mouse and keys
 
   private down(e: PointerEvent): void {
-    if (!this.on || this.saving || this.drag || this.host.covered() || (e.button !== 0 && e.button !== 2) || document.pointerLockElement) return;
+    if (!this.on || this.saving || this.drag || this.host.covered() || (e.button !== 0 && !(this.raises && e.button === 2)) || document.pointerLockElement) return;
     const distance = this.host.hit(e.clientX, e.clientY);
     if (distance === undefined) return;
     e.stopPropagation();
@@ -280,31 +298,34 @@ export class HousePlacer {
     this.panel.hidden = !this.on;
     if (!this.on) return;
     const { host } = this;
-    const { own } = host;
+    const { own, kind } = host;
     const p = this.place;
     const { dirty } = this.history;
     this.padShown = host.padActive();
-    const away = distanceBetween(p, own);
     const k = (id: ActionId) => (this.padShown ? host.pad(id) : host.keys(id));
     const words = { move: `${k('place-forward')} ${k('place-side')}`, turn: k('place-turn'), raise: k('place-raise'), fine: k('place-fine') };
     this.panel.replaceChildren(
-      titleRow(`${t('edit.house.open')}${dirty ? ' *' : ''}`, closeButton(t('edit.house.close'), () => this.close())),
-      el('div', { textContent: samePlace(p, own) ? t('edit.house.atOwn') : t('edit.house.moved', { metres: away.toFixed(away < 100 ? 1 : 0) }) }),
-      el('div', { textContent: p.anchor.height_ln02 === null ? t('edit.house.onGround') : t('edit.house.fixed') }),
+      titleRow(`${host.title}${dirty ? ' *' : ''}`, closeButton(t(`edit.${kind}.close`), () => this.close())),
+      ...(own
+        ? [
+            el('div', { textContent: samePlace(p, own) ? t('edit.house.atOwn') : t('edit.house.moved', { metres: away(p, own) }) }),
+            el('div', { textContent: p.anchor.height_ln02 === null ? t('edit.house.onGround') : t('edit.house.fixed') }),
+          ]
+        : []),
       numberField(t('edit.house.direction'), (360 - p.rotation_deg) % 360, { min: 0, max: 359.5, step: FINE_STEPS.turn, unit: '°' }, (v) => this.change({ ...p, rotation_deg: turned({ ...p, rotation_deg: 0 }, v).rotation_deg })),
-      numberField(t('edit.house.height'), p.anchor.height_offset, { min: -OFFSET_LIMIT, max: OFFSET_LIMIT, step: 0.05, unit: 'm' }, (v) => this.change(raised(p, v - p.anchor.height_offset))),
+      ...(this.raises ? [numberField(t('edit.house.height'), p.anchor.height_offset, { min: -OFFSET_LIMIT, max: OFFSET_LIMIT, step: 0.05, unit: 'm' }, (v) => this.change(raised(p, v - p.anchor.height_offset)))] : []),
       el(
         'div',
         { className: 'map-buttons' },
-        button(t('edit.house.ground'), t('edit.house.groundTip', { key: k('place-ground') }), () => this.action('place-ground')),
-        button(t('edit.house.here'), t('edit.house.hereTip', { key: k('place-here') }), () => this.action('place-here')),
-        button(t('edit.house.own'), t('edit.house.ownTip'), () => this.change(own), samePlace(p, own)),
+        ...(this.raises ? [button(t('edit.house.ground'), t('edit.house.groundTip', { key: k('place-ground') }), () => this.action('place-ground'))] : []),
+        button(t('edit.house.here'), t(`edit.${kind}.hereTip`, { key: k('place-here') }), () => this.action('place-here')),
+        ...(own ? [button(t('edit.house.own'), t('edit.house.ownTip'), () => this.change(own), samePlace(p, own))] : []),
         button(t('edit.house.save'), t('edit.house.saveTip', { key: k('place-save') }), () => void this.save(), !dirty || this.saving),
       ),
-      el('small', { className: 'race-keys', textContent: t('edit.house.mouse') }),
+      el('small', { className: 'race-keys', textContent: t(`edit.${kind}.mouse`) }),
       el('small', {
         className: 'race-keys',
-        textContent: this.padShown ? t('edit.house.pad', { ...words, ground: k('place-ground'), here: k('place-here'), undo: k('place-undo'), save: k('place-save') }) : t('edit.house.keys', words),
+        textContent: this.padShown ? t(`edit.${kind}.pad`, { ...words, ground: k('place-ground'), here: k('place-here'), undo: k('place-undo'), save: k('place-save') }) : t(`edit.${kind}.keys`, words),
       }),
     );
   }

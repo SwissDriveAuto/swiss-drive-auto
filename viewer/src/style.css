@@ -998,11 +998,11 @@ kbd {
 }
 #race-prompt[hidden],
 #race-design[hidden],
-#house-place[hidden] {
+:is(#house-place, #object-place)[hidden] {
   display: none;
 }
 #race-design,
-#house-place {
+:is(#house-place, #object-place) {
   top: 50px;
   right: 10px;
   width: 300px;
@@ -1014,11 +1014,11 @@ kbd {
   background: rgba(12, 17, 22, 0.86);
 }
 #race-design button,
-#house-place button,
+:is(#house-place, #object-place) button,
 #race-design select,
-#house-place select,
+:is(#house-place, #object-place) select,
 #race-design input,
-#house-place input {
+:is(#house-place, #object-place) input {
   font: inherit;
   color: inherit;
   background: #26343d;
@@ -1027,7 +1027,7 @@ kbd {
   padding: 3px 7px;
 }
 #race-design .map-buttons,
-#house-place .map-buttons {
+:is(#house-place, #object-place) .map-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -1830,7 +1830,7 @@ kbd {
     max-height: calc(100dvh - 40px);
   }
   /* the race designer's and the house's panel: over the boxes of the left column and a race's box, which would hide them */
-  .yourmap-game :is(#race-design, #house-place) {
+  .yourmap-game :is(#race-design, #house-place, #object-place) {
     z-index: 7;
     top: 60px;
     max-height: calc(100dvh - 70px);
@@ -1849,7 +1849,7 @@ kbd {
 }
 /* a phone held upright: those panels take the width, and leave the lower half to look at and to drag */
 @media (max-width: 599px) {
-  .yourmap-game :is(#race-design, #house-place) {
+  .yourmap-game :is(#race-design, #house-place, #object-place) {
     left: 10px;
     width: auto;
     max-height: 45dvh;

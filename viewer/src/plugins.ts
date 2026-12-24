@@ -9,6 +9,7 @@
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
 import type { BenchmarkReport } from './benchmark-format.ts';
+import type { ExtraObject } from './extra-objects.ts';
 import type { Locale } from './i18n.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
@@ -358,6 +359,26 @@ export interface PluginRaces {
   refreshList?(): void;
 }
 
+/** What a plugin can do with 3D objects of its own (`PluginContext.objects`). */
+export interface PluginObjects {
+  /** Whether this map can show them: only one in Swiss coordinates can. Known from `worldReady` on. */
+  readonly available: boolean;
+  /**
+   * Shows these objects, in place of those that this plugin gave before. They are always previews: they stop nobody, the
+   * screen says so, and they are gone during a race. Each is checked like an extra object of the host; one that is not
+   * good is left out with a note in the console. One with the same id and hash keeps its model. Works from `setup` on.
+   */
+  show(objects: readonly ExtraObject[]): void;
+  /** The ground under a point of the window (CSS pixels), else in front of the player: a place whose front looks at the player. Undefined while there is none. */
+  ground(at?: { x: number; y: number }): ExtraObject['place'] | undefined;
+  /**
+   * Lets the player move and turn an object that is shown, with the tool that places the house; what covers the view
+   * closes first, and the player goes there when it is far away. `save` is called when the player saves; when it rejects
+   * the tool stays open and says why. Resolves when the tool was closed; false when it did not open (a race, for example).
+   */
+  move(id: string, save: (place: ExtraObject['place']) => Promise<void>): Promise<boolean>;
+}
+
 /** What `setup` gets. */
 export interface PluginContext<Handle = unknown> {
   /** The game's handle (`ready`, `dispose`, `debug`). */
@@ -379,6 +400,8 @@ export interface PluginContext<Handle = unknown> {
    */
   beforeRun(hook: BeforeRunHook): () => void;
   readonly settings: PluginSettings;
+  /** 3D objects of the plugin's own. The engine always sets it; it is optional so that a host's own test doubles of `PluginContext` stay valid. */
+  readonly objects?: PluginObjects;
   /** Shows a note at the top of the screen (the engine's own notes). */
   note(text: string): void;
   /**
@@ -407,8 +430,11 @@ export interface GamePlugin<Handle = unknown> {
   setup(ctx: PluginContext<Handle>): void | (() => void) | Promise<void | (() => void)>;
 }
 
-/** The base of each plugin's context (the host adds the per-plugin `on` and `slot`). */
-export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot' | 'beforeRun'>;
+/** The base of each plugin's context (the host adds the per-plugin `on`, `slot`, `beforeRun` and `objects.show`). */
+export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot' | 'beforeRun' | 'objects'> & {
+  /** `show` is told whose objects they are. */
+  readonly objects?: Omit<PluginObjects, 'show'> & { show(objects: readonly ExtraObject[], owner: object): void };
+};
 
 const defaultLog = (message: string, err: unknown): void => console.error(`[plugins] ${message}`, err);
 
@@ -434,14 +460,33 @@ export class PluginHost<Handle = unknown> {
       const undo: (() => void)[] = [];
       /** False once the plugin is left out or disposed: what it registers later (a late callback) is refused. */
       let live = true;
+      let shows = false;
       const refused = (what: string): (() => void) => {
         this.log(`plugin "${plugin.name}" registered ${what} after it was left out or disposed; ignored`, undefined);
         return () => undefined;
       };
       undo.push(() => (live = false));
       const hold = base.holdInput;
+      const { objects, ...rest } = base;
       const ctx: PluginContext<Handle> = {
-        ...base,
+        ...rest,
+        ...(objects
+          ? {
+              objects: {
+                get available() {
+                  return objects.available;
+                },
+                ground: (at) => objects.ground(at),
+                move: async (id, save) => live && objects.move(id, save),
+                show: (list) => {
+                  if (!live) return void refused('objects');
+                  if (!shows) undo.push(() => objects.show([], plugin));
+                  shows = true;
+                  objects.show(list, plugin);
+                },
+              },
+            }
+          : {}),
         ...(hold
           ? {
               holdInput: () => {
