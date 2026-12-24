@@ -268,6 +268,8 @@ export const test = base.extend<{ game: Game }>({
   game: async ({ page }, use, info) => {
     // every test starts with an empty user folder and an empty browser
     rmSync(userFolder(info.parallelIndex), { recursive: true, force: true });
+    // the browser sees the real gamepads of this computer: whoever plays on it meanwhile would move the player of the test
+    await page.addInitScript(() => void (navigator.getGamepads = () => [null, null, null, null]));
     const game = new Game(page, info.parallelIndex);
     await use(game);
     if (info.status === 'passed') expect(game.unexpectedErrors(), 'the page has no errors').toEqual([]);
