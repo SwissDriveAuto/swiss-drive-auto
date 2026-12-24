@@ -24,7 +24,7 @@ import { classifyRoad, ROAD_COLUMNS, sourceOf, type RoadAttributes, type RoadLin
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
-import { islandClass, ROAD_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
+import { islandClass, MOTORWAY_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
@@ -62,12 +62,12 @@ export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>
 /**
  * Paved traffic structures (`tlm_bauten_verkehrsbaute_ply`), painted after the land cover, so a copse,
  * wetland or forest polygon reaching over their edge does not put grass or trees on the pavement: the
- * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports and the railway
- * platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
+ * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports, without the slabs of
+ * a pavement, and the railway platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
  * the lawns between the runways, and so do grass runways and taxiways.
  */
 export const PAVED_STRUCTURES: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
-  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'asphalt', 'Rollfeld Hartbelag': 'asphalt', Perron: 'asphalt' },
+  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'tarmac', 'Rollfeld Hartbelag': 'tarmac', Perron: 'asphalt' },
 };
 
 /** Paint order of the land-cover classes (later over earlier). */
@@ -240,7 +240,7 @@ export function widenMedians(raster: ClassRaster, roads: Iterable<{ points: read
           const [pe, pn] = [e + le * u, n + ln * u];
           if (!inside(pe, pn)) break;
           const cls = raster.classAt(pe, pn);
-          const paved = cls === 'asphalt' || cls === 'gravel';
+          const paved = cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
           if (from === undefined && !paved) from = u;
           else if (from !== undefined && paved) {
             to = u;
@@ -605,22 +605,34 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       return lines.filter((l) => !l.tunnel);
     };
     let drawn: RoadLine[] | undefined;
+    /** Whether a connector ties a road to a motorway: it is no road itself, so it has the ground of the one nearest to its middle. */
+    let ofMotorway = (_: readonly number[]): boolean => false;
     if (survey && cover.length) {
-      const near = roadsNear(pad(qc, ROAD_AREA_REACH));
+      const near = roadsNear(pad(qc, MOTORWAY_AREA_REACH));
       drawn = near.filter((l) => rectsOverlap(pointsBox(l.points), qc));
       const decks = src.pavements?.decks ?? [];
       const places = roadPlaces(
-        near.flatMap(({ points, width, surface, carried }) =>
-          (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved' }])),
+        near.filter((l) => !l.connector).flatMap(({ points, width, surface, carried, motorway = false }) =>
+          (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved', motorway }])),
         ),
         survey.built,
       );
+      ofMotorway = (p) => places.tarmac((p[0]! + p[p.length - 3]!) / 2, (p[1]! + p[p.length - 2]!) / 2);
       const water = (e: number, n: number): boolean => raster.classAt(e, n) === 'water';
+      // (the survey has the runways and aprons of an airport as roads: they stay what they are)
+      const airport = (e: number, n: number): boolean => raster.classAt(e, n) === 'tarmac';
       const paint = (wanted: CoverKind, cls: (p: Polygon) => GroundClass, not: (e: number, n: number) => boolean): void => {
         for (const { kind, polygon } of cover) if (kind === wanted) raster.fillPolygon(flatRings(polygon), cls(polygon), undefined, not);
       };
-      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n));
-      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n));
+      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n) || airport(e, n));
+      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n) || airport(e, n));
+      // beside a motorway all of it is the asphalt of the road, also what counts as a yard or comes from swissTLM3D
+      const slabs = (e: number, n: number): boolean => ['asphalt', 'gravel'].includes(raster.classAt(e, n)) && places.tarmac(e, n);
+      for (const kind of ['road', 'pavement', 'paved'] as const) paint(kind, () => 'tarmac', (e, n) => !slabs(e, n));
+      if (near.some((l) => l.motorway)) {
+        const { minE, minN, maxE, maxN } = raster.rect;
+        raster.fillPolygon([[minE, minN, maxE, minN, maxE, maxN, minE, maxN]], 'tarmac', undefined, (e, n) => raster.classAt(e, n) !== 'asphalt' || !places.tarmac(e, n));
+      }
       paint('island', islandClass, water);
       if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts: places.asphalt } : { polygon });
     }
@@ -629,7 +641,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     // (what is wider than the stream itself takes nothing from paving, yards and tracks beside it)
     const laidOut = (e: number, n: number): boolean => {
       const cls = raster.classAt(e, n);
-      return cls === 'asphalt' || cls === 'gravel';
+      return cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
     };
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;
@@ -642,18 +654,19 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
       const divided: { points: number[]; width: number }[] = [];
-      for (const { points, width, surface, leftEdge, carried } of drawn ?? roadsNear(qc)) {
+      for (const { points, width, surface, leftEdge, carried, motorway, connector } of drawn ?? roadsNear(qc)) {
         if (leftEdge && !carried) divided.push({ points, width });
-        roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
+        roads.push({ width, cls: surface !== 'paved' ? 'gravel' : drawn && (motorway || (connector && ofMotorway(points))) ? 'tarmac' : 'asphalt', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
       // tracks and paths first, so paved roads win where they meet
-      for (const r of roads.sort((a, b) => (a.cls === b.cls ? 0 : a.cls === 'gravel' ? -1 : 1))) {
+      const last = ({ cls }: { cls: GroundClass }): number => Number(cls !== 'gravel');
+      for (const r of roads.sort((a, b) => last(a) - last(b))) {
         raster.strokeLine(r.points, 3, r.width, r.cls, r.cls === 'gravel' && r.width < PATH_WIDTH ? 'forestPath' : undefined);
         stats.lines++;
       }
       for (const ring of gores) {
-        raster.fillPolygon([ring.flat()], 'asphalt');
+        raster.fillPolygon([ring.flat()], drawn ? 'tarmac' : 'asphalt');
         if (withClearance) clearAreas.push({ polygon: [ring] });
       }
       // (only what is seen from close by: in a coarser image the strip would cover the lanes)

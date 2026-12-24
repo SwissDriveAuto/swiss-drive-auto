@@ -1,9 +1,10 @@
 /**
  * Reads the road table of a swissTLM3D GeoPackage as the build uses it: the
  * rings of roundabouts lie in the middle of their road (road-rings.ts), and
- * the roads that meet them end there. Everything that reads roads for a
- * package reads them here, so the road network, the map, the route graph, the
- * addresses and the ground layer have the same lines. The survey and the
+ * the roads that meet them end there; roads that are not open yet are left
+ * out. Everything that reads roads for a package reads them here, so the road
+ * network, the map, the route graph, the addresses and the ground layer have
+ * the same lines. The survey and the
  * matching with OpenStreetMap read the lines as they are.
  */
 import { statSync } from 'node:fs';
@@ -25,12 +26,50 @@ export const RINGS_VERSION = 4;
 type Row = Record<string, unknown>;
 type Widths = ReadonlyMap<string, RoadWidth>;
 
+/** The column with the day a road is to open. */
+const OPENING_DAY = 'eroeffnungsdatum';
+
 /** The rings are looked up in squares of this size, m. */
 const CELL = 500;
 const NOWHERE: Rect = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
 
-/** The rows of the road table, with the newer roads of OpenStreetMap that the build uses. */
-const tableRows = (gpkg: string, columns: readonly string[], rect: Rect, edits: RoadEdits | undefined, optional = false): Row[] => editedRows(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional }), edits, columns, rect);
+/** The rows of the road table that are open, with the newer roads of OpenStreetMap that the build uses. */
+const tableRows = (gpkg: string, columns: readonly string[], rect: Rect, edits: RoadEdits | undefined, optional = false): Row[] => editedRows(openRows(gpkg, featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional })), edits, columns, rect);
+
+/** By `fileKey`. */
+const plannedIn = new Map<string, ReadonlyMap<string, Rect>>();
+
+/** A file as it is now (it can be written again under the same name, by a test). */
+function fileKey(gpkg: string): string {
+  const { size, mtimeMs, ino } = statSync(gpkg);
+  return `${gpkg}:${size}:${mtimeMs}:${ino}`;
+}
+
+/** The roads that are planned or under construction, by `uuid`, with their bounds: swissTLM3D has them years ahead, with the day they are to open (`eroeffnungsdatum`). A road in use has none. */
+function planned(gpkg: string): ReadonlyMap<string, Rect> {
+  const key = fileKey(gpkg);
+  const known = plannedIn.get(key);
+  if (known) return known;
+  const out = new Map<string, Rect>();
+  const db = new DatabaseSync(gpkg, { readOnly: true });
+  try {
+    const have = new Set((db.prepare(`PRAGMA table_info(${ROADS_TABLE})`).all() as { name: string }[]).map((c) => c.name));
+    if (have.has('uuid') && have.has(OPENING_DAY)) for (const r of db.prepare(`SELECT uuid, geom FROM ${ROADS_TABLE} WHERE ${OPENING_DAY} <> ''`).all() as Row[]) if (typeof r.uuid === 'string' && r.geom instanceof Uint8Array) out.set(r.uuid, pointsBox(parseGpkgLines(r.geom).flat()));
+  } finally {
+    db.close();
+  }
+  plannedIn.set(key, out);
+  return out;
+}
+
+/** The planned roads (`uuid`) that meet a rectangle: part of the keys of the jobs that read roads there. */
+export const plannedRoads = (gpkg: string, rect: Rect): string[] => [...planned(gpkg)].filter(([, box]) => rectsOverlap(box, rect)).map(([id]) => id).sort();
+
+/** The rows without the planned roads. */
+function openRows(gpkg: string, rows: Row[]): Row[] {
+  const not = planned(gpkg);
+  return not.size ? rows.filter((r) => typeof r.uuid !== 'string' || !not.has(r.uuid)) : rows;
+}
 
 function ringLineOf(row: Row, widths?: Widths): RingLine | undefined {
   if (typeof row.uuid !== 'string' || !(row.geom instanceof Uint8Array)) return undefined;
@@ -87,7 +126,7 @@ class MovedRings {
       // (the whole table, some seconds for the country: the index does not know the roundabouts, and asking it square by square takes longer)
       const rows = db.prepare(`SELECT ${this.columns.join(', ')}, geom FROM ${ROADS_TABLE} WHERE kreisel = 'Wahr'`).all() as Row[];
       // (the ring of a road of OpenStreetMap is the middle of the road already)
-      const lines = editedRows(rows, edits && { ...edits, roads: [] }, this.columns, NOWHERE).flatMap((row) => (sourceOf(row.uuid).osm ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
+      const lines = editedRows(openRows(gpkg, rows), edits && { ...edits, roads: [] }, this.columns, NOWHERE).flatMap((row) => (sourceOf(row.uuid).osm ? [] : (ringLineOf(row, widths) ?? []))).filter((l) => l.width > 0);
       for (const ring of closedRings(lines)) for (const k of squares(zoneOf(ring))) (this.rings.get(k) ?? this.rings.set(k, new Set()).get(k)!).add(ring);
     } finally {
       db.close();
@@ -164,9 +203,7 @@ class MovedRings {
 const cache = new Map<string, { widths: Widths | undefined; edits: RoadEdits | undefined; rings: MovedRings }[]>();
 
 function ringsOf(gpkg: string, widths?: Widths): MovedRings {
-  // (a file can be written again under the same name, by a test)
-  const { size, mtimeMs, ino } = statSync(gpkg);
-  const key = `${gpkg}:${size}:${mtimeMs}:${ino}`;
+  const key = fileKey(gpkg);
   const list = cache.get(key) ?? cache.set(key, []).get(key)!;
   const edits = editsInUse(gpkg);
   let known = list.find((x) => x.widths === widths && x.edits === edits);
@@ -192,7 +229,7 @@ export function hasMovedRings(gpkg: string): boolean {
 }
 
 /** The same for rows that are read already (with `uuid` and `geom`). */
-export const movedRows = (gpkg: string, rows: readonly Row[], { widths, graph }: { widths?: Widths; graph?: boolean } = {}): Row[] => ringsOf(gpkg, widths).apply(rows, graph);
+export const movedRows = (gpkg: string, rows: readonly Row[], { widths, graph }: { widths?: Widths; graph?: boolean } = {}): Row[] => ringsOf(gpkg, widths).apply(openRows(gpkg, [...rows]), graph);
 
 /** Road rows (with `ROAD_COLUMNS`, `uuid` and `geom`) that `read` finds in a rectangle, with their lines where the streets are drawn: a carriageway in its middle, and the roads that meet it (street-shift.ts). The carriageways of motorways stay on their lines. */
 export function centredRows(read: (r: Rect) => readonly Row[], rect: Rect, opts: ClassifyOptions = {}): { row: Row; lines: Polyline3[] }[] {

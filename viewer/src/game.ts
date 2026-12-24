@@ -88,6 +88,8 @@ import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
 import { ObjectEditor } from './object-editor.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
+import { MappedAirports } from './mapped-airports.ts';
+import { MappedPitches } from './mapped-pitches.ts';
 import { ObjectScene } from './object-scene.ts';
 import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
@@ -468,9 +470,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
-  /** The objects placed on the map: their tool there, and what is drawn of them. */
+  /** The objects placed on the map: their tool there, and what is drawn of them; and the pitches that the map has. */
   let objectEditor: ObjectEditor | undefined;
   let objectScene: ObjectScene | undefined;
+  let mappedPitches: MappedPitches | undefined;
+  let mappedAirports: MappedAirports | undefined;
   let designer: Designer3d | undefined;
   /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
@@ -1243,6 +1247,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
+    if (worldPkg?.manifest.objects) drawMapped(worldPkg);
     if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg && userStore && houseManifest) housePlacer = makeHousePlacer(userStore, placeOf(houseManifest));
@@ -1465,6 +1470,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
   }
 
+  /** The sports pitches and the airports of the map; no grass grows on them nor on the placed objects. */
+  function drawMapped(w: WorldStreamer): void {
+    const { scene: drawn } = (mappedPitches = new MappedPitches((m) => graphics.fadeAtEdge(m)));
+    const { scene: airports } = (mappedAirports = new MappedAirports((m) => graphics.fadeAtEdge(m)));
+    scene.add(drawn.root, airports.root);
+    w.grassMask = {
+      bare: (x, z) => drawn.bare(x, z) || airports.bare(x, z) || !!objectScene?.bare(x, z),
+      get version() {
+        return drawn.version + airports.version + (objectScene?.version ?? 0);
+      },
+    };
+  }
+
   /** The objects placed on the map: read, drawn and changed with the tool "Objects". */
   async function setupObjects(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
     const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
@@ -1472,7 +1490,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m));
     objectScene = drawn;
     scene.add(drawn.root);
-    w.grassMask = drawn;
+    w.grassMask ??= drawn;
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,
@@ -3116,7 +3134,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
-    if (objectScene && worldPkg) objectScene.update(camera.getWorldPosition(camPos), worldPkg);
+    if (worldPkg && (objectScene || mappedPitches)) {
+      camera.getWorldPosition(camPos);
+      objectScene?.update(camPos, worldPkg);
+      mappedPitches?.update(camPos, worldPkg, objectScene);
+      mappedAirports?.update(camPos, worldPkg, graphics.dark ? graphics.quality : undefined);
+    }
     if (races && walker) {
       camera.getWorldPosition(camPos);
       races.update(time / 1000, camPos.x, camPos.z, camPos.y);
@@ -3296,6 +3319,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.dispose();
     worldPkg?.dispose();
     objectScene?.dispose();
+    mappedPitches?.scene.dispose();
+    mappedAirports?.dispose();
     scene.traverse((o) => (o as Light).isLight && (o as Light).dispose());
     disposeObject(scene);
     renderer.dispose();
@@ -3456,6 +3481,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** What is drawn of the placed objects (tests). */
       get objects() {
         return objectScene;
+      },
+      /** What is drawn of the sports pitches of the map (tests). */
+      get pitches() {
+        return mappedPitches?.scene;
+      },
+      /** What is drawn of the airports of the map (tests). */
+      get airports() {
+        return mappedAirports?.scene;
+      },
+      get airportLights() {
+        return mappedAirports?.lights;
       },
       /** The world package's streamer (tests). */
       get worldStreamer() {

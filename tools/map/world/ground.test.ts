@@ -156,7 +156,7 @@ describe('ground tile from swissTLM3D', () => {
     db.close();
   };
 
-  it('paints paved runways, taxiways and aprons, and railway platforms, as asphalt over the land cover; grass runways stay grass', async () => {
+  it('paints paved runways, taxiways and aprons, and railway platforms, over the land cover, those of airports as asphalt without slabs; grass runways stay grass', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {
       const file = path.join(dir, 'tlm.gpkg');
@@ -177,9 +177,11 @@ describe('ground tile from swissTLM3D', () => {
       const px = (e: number, n: number) => [Math.floor(e / 4), Math.floor((100 - n) / 4)] as const;
       const share = (channel: GroundChannel, e: number, n: number) => groundShare(tile, channel, ...px(e, n));
       const grass = (e: number, n: number) => 1 - GROUND_CHANNELS.reduce((s, c) => s + share(c, e, n), 0);
-      assert.equal(share('asphalt', 50, 50), 1, 'paved runway');
-      assert.equal(share('asphalt', 10, 10), 1, 'paved apron');
-      assert.equal(share('asphalt', 18, 10), 1, 'the apron under the copse');
+      // (a little of the channel of the wetlands tells it from the paving of a village)
+      const tarmac = (e: number, n: number) => [share('asphalt', e, n), share('wetland', e, n)].map((v) => Math.round(v * 20) / 20);
+      assert.deepEqual(tarmac(50, 50), [0.85, 0.15], 'paved runway');
+      assert.deepEqual(tarmac(10, 10), [0.85, 0.15], 'paved apron');
+      assert.deepEqual(tarmac(18, 10), [0.85, 0.15], 'the apron under the copse');
       assert.ok(share('forest', 26, 10) > 0, 'the copse beside the apron');
       assert.equal(grass(30, 73), 1, 'grass runway');
       assert.equal(grass(50, 30), 1, 'the airport area between the runways');
@@ -338,6 +340,33 @@ describe('ground tile from swissTLM3D', () => {
       for (let n = 0.25; n < 100; n += 0.5) assert.deepEqual([east.asphalt(40.25, n), east.gravel(40.25, n), east.clear(40.25, n)], [town.asphalt(40.25, n), town.gravel(40.25, n), town.clear(40.25, n)], `another tile, ${n}`);
       const empty = at(0.2, []);
       assert.deepEqual([empty.asphalt(15, 46), empty.asphalt(15, 54)], [0, 0], 'the survey says that there is nothing');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('makes all paved ground beside a motorway asphalt of the road, without the slabs of a pavement', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const box = (n0: number, n1: number): Polygon => [[[E - 50, N + n0], [E + 150, N + n0], [E + 150, N + n1], [E - 50, N + n1], [E - 50, N + n0]]];
+      const cover: CoverArea[] = [{ kind: 'road', polygon: box(35, 50) }, { kind: 'paved', polygon: box(32, 35) }, { kind: 'pavement', polygon: box(82, 84) }, { kind: 'paved', polygon: box(10, 14) }];
+      const marks = (objektart: string): number[][] => {
+        const file = path.join(dir, `${objektart}.gpkg`);
+        writeRoadsGpkg(file, [
+          // drawn from N + 39.5 to 50.5, on the right of its line
+          { objektart, richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Hochleistungsstrasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] },
+          { objektart: '8m Strasse', points: [[E - 100, N + 86, 500], [E + 200, N + 86, 500]] },
+          // a connector that ties a ramp to the line, over the paved strip between the carriageways
+          { objektart: 'Verbindung', belagsart: 'k_W', points: [[E + 50, N + 50, 500], [E + 50, N + 56, 500]] },
+        ]);
+        // what swissTLM3D has paved between the carriageways
+        writeTable(file, 'tlm_areale_verkehrsareal', [{ objektart: 'Verkehrsflaeche', e0: -50, n0: 52, e1: 150, n1: 55 }]);
+        const { tile } = groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, survey: { areas: () => cover, covered: () => true, built: () => 0.01 } });
+        return [37, 33, 45, 53, 83, 12].map((n) => (['asphalt', 'wetland', 'gravel'] as const).map((c) => Math.round(groundShare(tile, c, 100, 199 - n * 2) * 100) / 100));
+      };
+      const [tarmac, slabs, gravel] = [[0.85, 0.15, 0], [1, 0, 0], [0, 0, 1]];
+      assert.deepEqual(marks('Autobahn'), [tarmac, tarmac, tarmac, tarmac, slabs, gravel], 'the road area, the yard beside it, under the road, a paved area of swissTLM3D, the pavement of a street, a yard far from it');
+      assert.deepEqual(marks('8m Strasse').slice(0, 2), [slabs, gravel], 'not beside a street');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

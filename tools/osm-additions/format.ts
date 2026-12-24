@@ -8,11 +8,12 @@ import { formatId } from '../lib/format-id.ts';
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import type { PointKind } from '../map/world/objects-format.ts';
+import type { LightColour, PointKind } from '../map/world/objects-format.ts';
+import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 7;
+export const ADDITIONS_VERSION = 11;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -65,6 +66,8 @@ export interface RoadAttributes {
   way: number;
   /** A carriageway of a motorway whose lanes change along the line: how many from which arc length on (the first from 0), m. */
   runs?: LaneRuns;
+  /** The same carriageway in the cadastral survey: how far its paved ground reaches beside the line. Not in the file of the additions: the build adds it. */
+  paved?: PavedReach;
 }
 
 /** Lane counts along a line: from each arc length up to the next one, m. */
@@ -124,8 +127,8 @@ const readTable = <T>(file: string, sql: string, optional?: string): T[] => {
 /** The places of an additions file where the two sources have other roads. */
 export const readRoadGroups = (file: string): RoadGroup[] => readTable<RoadGroup>(file, 'SELECT e, n, size, added, gone, tlm, osm, kept FROM road_group ORDER BY e, n');
 
-/** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. */
-export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
+/** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. `survey`: the cut whose paved ground beside the motorways is added. */
+export function readRoadAttributes(files: readonly string[], survey?: string): Map<string, RoadAttributes> {
   const out = new Map<string, RoadAttributes>();
   for (const file of files) {
     const runs = new Map<string, [number, number][]>();
@@ -134,6 +137,10 @@ export function readRoadAttributes(files: readonly string[]): Map<string, RoadAt
       const known = out.get(r.uuid);
       if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1, ...(runs.has(r.uuid) ? { runs: runs.get(r.uuid)! } : {}) });
     }
+  }
+  for (const [uuid, paved] of survey ? readPaved(survey) : []) {
+    const known = out.get(uuid);
+    if (known) known.paved = paved;
   }
   return out;
 }
@@ -186,4 +193,73 @@ export function readAreas(file: string, rect: Rect): MappedArea[] {
 /** The streets with mapped parking of an additions file whose box meets a rectangle. */
 export function readParkingStreets(file: string, rect: Rect): MappedStreet[] {
   return (featuresInRect(file, 'parking_street', ['osm'], rect) as { osm: string; geom: Uint8Array }[]).flatMap(({ osm, geom }) => parseGpkg(geom).lines.map((l) => ({ osm, pts: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]) })));
+}
+
+/** The columns of the table `pitch`, besides `id` and `geom` (a polygon). */
+export const PITCH_COLUMNS = ['osm TEXT NOT NULL', 'sports TEXT NOT NULL', 'surface TEXT', 'shape TEXT NOT NULL'] as const;
+
+/** A sports pitch, of whatever sports. */
+export interface MappedPitch {
+  osm: string;
+  /** As tagged (`soccer`, `basketball`), each once; empty where OpenStreetMap does not say it. */
+  sports: string[];
+  /** As tagged. */
+  surface: string | null;
+  /** `lines`: a rectangle of swissTLM3D, the painted lines. `area`: as OpenStreetMap has it, with the edge around the lines. */
+  shape: 'lines' | 'area';
+  /** Closed. */
+  ring: [number, number][];
+}
+
+/** The pitches of an additions file whose box meets a rectangle. */
+export function readPitches(file: string, rect: Rect): MappedPitch[] {
+  return (featuresInRect(file, 'pitch', ['osm', 'sports', 'surface', 'shape'], rect) as { osm: string; sports: string; surface: string | null; shape: MappedPitch['shape']; geom: Uint8Array }[]).map(({ osm, sports, surface, shape, geom }) => ({ osm, sports: sports ? sports.split(';') : [], surface, shape, ring: parseGpkg(geom).polygons[0]![0]! }));
+}
+
+/** The columns of the table `airport`, besides `id` and `geom` (a line). */
+export const AIRPORT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'detail TEXT', 'names TEXT', 'width REAL', 'displaced_a REAL', 'displaced_b REAL', 'stopway_a REAL', 'stopway_b REAL', 'height REAL'] as const;
+
+/** Before a runway, before a runway in bad weather (farther away), or before another taxiway. */
+export type HoldingKind = 'runway' | 'ils' | 'intermediate';
+
+/**
+ * What a light is for: at the edges of a runway (red ones at its end), at the threshold, on the centre line, in the
+ * touchdown zone, before the runway (`approach`), at the edges and on the centre line of a taxiway, before a runway.
+ */
+export type LightKind = 'edge' | 'threshold' | 'centre' | 'touchdown' | 'approach' | 'taxiway-edge' | 'taxiway-centre' | 'stop-bar' | 'guard';
+
+export type { LightColour };
+
+/** Something of an airport. */
+export interface MappedAirport {
+  /**
+   * A `runway` from one end of its paving to the other, the middle line of a `taxiway`, a `holding` line across one (its
+   * runway is on the left), a `stand`, whose line ends at the nose of the aircraft, a `light`, whose line goes from it 1 m
+   * along its beam (both points are the same when it shines all round), a `windsock` (both points the same), or a `fence`.
+   */
+  kind: 'runway' | 'taxiway' | 'holding' | 'stand' | 'light' | 'windsock' | 'fence';
+  osm: string;
+  line: P[];
+  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. A light: its `LightKind` and its colour (`edge white`). */
+  detail?: string;
+  /** The rest only for a runway. Its names, first the one at the first point (`14/32`). */
+  names?: string;
+  width?: number;
+  /** At its two ends: from the end to the threshold, and the paving for emergencies beyond the end, m. */
+  displaced?: [number, number];
+  stopway?: [number, number];
+  /** A fence, m. */
+  height?: number;
+}
+
+/** What an additions file has of airports, where its box meets a rectangle. */
+export function readAirports(file: string, rect: Rect): MappedAirport[] {
+  type Row = { kind: MappedAirport['kind']; osm: string; detail: string | null; names: string | null; width: number | null; displaced_a: number; displaced_b: number; stopway_a: number; stopway_b: number; height: number | null; geom: Uint8Array };
+  return (featuresInRect(file, 'airport', AIRPORT_COLUMNS.map((c) => c.split(' ')[0]!), rect) as unknown as Row[]).flatMap(({ geom, ...r }) =>
+    parseGpkg(geom).lines.map((l): MappedAirport => ({
+      kind: r.kind, osm: r.osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(r.detail === null ? {} : { detail: r.detail }),
+      ...(r.kind === 'runway' ? { names: r.names!, width: r.width!, displaced: [r.displaced_a, r.displaced_b], stopway: [r.stopway_a, r.stopway_b] } : {}),
+      ...(r.height === null ? {} : { height: r.height }),
+    })),
+  );
 }

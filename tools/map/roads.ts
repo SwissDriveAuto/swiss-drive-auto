@@ -9,7 +9,7 @@
  * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
 import type { LaneRuns, RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
-import type { RoadWidth, WidthSource } from '../survey/format.ts';
+import type { PavedReach, RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
@@ -158,6 +158,8 @@ export interface RoadLine {
   ring?: boolean;
   /** One carriageway of a motorway: its lanes where they change along the line, as OpenStreetMap has them. */
   laneRuns?: LaneRuns;
+  /** And how far the survey has paved ground beside its line (hard-shoulders.ts). */
+  paved?: PavedReach;
   /** Its last lanes are slip lanes (slip-lanes.ts). */
   slip?: Slip;
   /** Where the width changes at its start, for a slip lane: past the node or before it. */
@@ -259,6 +261,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
     const lanes = lanesThatFit(mapped, line.width, line.markings);
     if (lanes) line.lanes = lanes;
     if (mapped.runs && line.markings === 'motorway') line.laneRuns = mapped.runs;
+    if (mapped.paved && line.markings === 'motorway') line.paved = mapped.paved;
     line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
   }
   if (a.kreisel === 'Wahr') line.ring = true;
