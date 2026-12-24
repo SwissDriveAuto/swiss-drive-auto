@@ -31,25 +31,37 @@ The workshop describes the format in its README ("Object releases"). The readers
 
 ## What an update does
 
-1. It reads the list of the releases, the index and the places, and compares them with the folder. When a release is named by its whole id, it does not need the list.
-2. It checks the fields of each object, and the size that the index gives. A bad object is not downloaded.
-3. It downloads the files that are missing, four at a time, and compares the size (while it reads) and the SHA-256. A file gets its name only when it is complete and right.
-4. It checks every object with the [object standard](../../docs/make-an-object.md) (`tools/object`), also those that were there before.
-5. It replaces `objects.json` in one step. Only then it deletes the files that no object needs any more.
+1. It reads `withdrawn.json`, the list of the models that the workshop has withdrawn, also when a release is named by its whole id. It deletes the own copies of these models at once (see [Withdrawn objects](#withdrawn-objects)).
+2. It reads the list of the releases, the index and the places, and compares them with the folder. When a release is named by its whole id, it does not need the list of the releases.
+3. It checks the fields of each object, and the size that the index gives. A bad object is not downloaded.
+4. It downloads the files that are missing, four at a time, and compares the size (while it reads) and the SHA-256. A file gets its name only when it is complete and right.
+5. It checks every object with the [object standard](../../docs/make-an-object.md) (`tools/object`), also those that were there before.
+6. It replaces `objects.json` in one step. Only then it deletes the files that no object needs any more.
 
 | What goes wrong | What happens |
 |---|---|
 | A file of an object is missing, too large or has another hash; an object does not pass the standard | A note. The object is left out and the others go on. When an earlier version of it is there, that one stays (`kept`) |
-| The index, the places or the list of the releases is wrong; no answer from the server (after three tries); the choice is over the limits; the caller stops it | An error. The objects from before stay as they are. Files that came completely are not downloaded again |
+| The list of the withdrawn models cannot be read or is not valid | An error. Nothing changes and nothing is downloaded |
+| The index, the places or the list of the releases is wrong; no answer from the server (after three tries); the choice is over the limits; the caller stops it | An error. The objects from before stay as they are, without the withdrawn ones. Files that came completely are not downloaded again |
 | Another update of the same folder runs | An error (`busy`), at once |
 
 The limits of a choice are 10,000 objects and 1 GB; a caller can set others.
+
+### Withdrawn objects
+
+The workshop can withdraw a model from all releases. A release never changes, so its index still names the model. The list `withdrawn.json` next to `releases.json` says which models are withdrawn, by their SHA-256.
+
+- "Not found" (404 or 410) means that nothing is withdrawn. Any other error never counts as "nothing is withdrawn".
+- An object with a withdrawn model is left out, with a note (`withdrawn`). It is not downloaded, does not count for the limits, and never stays as the version from before. A new version of the object has another hash and is taken as usual.
+- Own copies are deleted before the release is opened. So they are gone also when the rest of the update fails.
+- `objects.json` keeps the hashes, and an update only adds to them. So a withdrawn object stays away without a connection, and also when the list gets shorter later. `remove` forgets the hashes; the next update reads the list first.
+- A reason that this version does not know is no error. The reasons are never shown.
 
 ## The folder
 
 | File | Contents |
 |---|---|
-| `objects.json` | The release, the objects with their fields, the notes, and the record of the files that this code wrote |
+| `objects.json` | The release, the objects with their fields, the notes, the record of the files that this code wrote, and the hashes of the withdrawn models (`withdrawn`, only when there is one) |
 | `<sha256>.glb`, `<sha256>.txt` | Models and licence texts |
 | `update.lock` | While an update runs |
 
@@ -75,6 +87,7 @@ const now = await updateObjects({
 - Both give `release`, `objects`, `notes` and `credits`; an update also gives `changes` and `downloaded`. An object has its fields (`object`, as in its `object.json`, with `place` when it stands somewhere), `country`, and the path, SHA-256 and size of `model` and `licenceText`.
 - `readObjects` looks at the size of each file, not at its hash. Compare the SHA-256 when you load a model.
 - After an update, files of objects that are gone are deleted: give the new objects to whoever shows them.
+- A host that reads releases itself (`openRelease`, `verified`) must call `listWithdrawn(source)` first, before every release. When it throws, take nothing new. Leave out each object whose `files['model.glb'].sha256` is on the list, delete your copy, and remember the hashes: only add to them.
 - Errors are a `WorkshopError` with a `code`, and notes have a `kind`. Both stay the same, so translate by them; the texts are English. Errors of the disk come as they are.
 - Names, authors and titles are words of strangers. Show them, the notes and the credits as text, never as HTML.
 - The credits name the file with the text of a licence. Show that text too where the licence asks for it.
