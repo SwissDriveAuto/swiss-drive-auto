@@ -32,7 +32,8 @@ const seen = (game: Game) =>
 for (const realistic of [false, true])
   test(`a car park has its lines and its cars; ${realistic ? 'a realistic race keeps both' : 'an arcade race has only the lines'}`, async ({ game }) => {
     game.addRace({ id: 'park', name: 'Past the car park', start: gate(400), checkpoints: [gate(500)], finish: gate(600) });
-    await game.open({ x: 395, y: 20 });
+    // (the lines are detail of medium and high)
+    await game.open({ x: 395, y: 20 }, { quality: 'medium' });
     // each row has a line more than places, and each line two pieces
     await expect.poll(async () => (await seen(game)).lines).toBe(2 * (OBJECTS.length + 2));
     await expect.poll(async () => (await seen(game)).cars).toBeGreaterThan(OBJECTS.length / 3);
