@@ -1,0 +1,46 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "tell-monument-tower",
+  "kind": "landmark",
+  "name": "Tower of the Tell monument",
+  "size": {
+    "width": 9.53,
+    "length": 9.53,
+    "height": 31
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1192-11, 2025 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "swissSURFACE3D of swisstopo, for the top of the spire"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the colours, the painting and the windows"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2691873, 1192998.5],
+    "heading": 180,
+    "height": 458.4,
+    "replaces": [
+      {
+        "id": "ID_9E5B46E0-D715-474E-9FDC-748FD496B02D",
+        "at": [2691873, 1192998.5],
+        "size": [8.68, 8.64]
+      }
+    ]
+  },
+  "collision": "replaced"
+}

@@ -1,0 +1,47 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "kapellbruecke",
+  "kind": "landmark",
+  "name": "Kapellbrücke and Wasserturm",
+  "size": {
+    "width": 123.27,
+    "length": 160.14,
+    "height": 34.3
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1150-41, 2024 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the sides, the legs, the flowers, the windows and the colours"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2666009, 1211545],
+    "heading": 180,
+    "height": 433.4,
+    "replaces": [
+      {
+        "id": "ID_4CDF289D-5C73-4781-A97A-B169126FF729",
+        "at": [2666011.24, 1211543.65],
+        "size": [123.27, 160.14]
+      },
+      {
+        "id": "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5",
+        "at": [2666003.22, 1211500.89],
+        "size": [15.32, 15.31]
+      }
+    ]
+  },
+  "collision": "replaced"
+}

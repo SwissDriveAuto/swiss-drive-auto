@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { parseGpkgLines } from './geopackage.ts';
 import { classifyRoad, clipPolyline, coverBuried, markingStyle, roadSurface, type RoadLine } from './roads.ts';
-import { readRoads } from './road-rows.ts';
+import { plannedRoads, readRoads } from './road-rows.ts';
 import { gpkgLine, writeRoadsGpkg } from './test-helpers.ts';
 import { extractFirstEntry } from './zip.ts';
 
@@ -136,7 +136,23 @@ describe('roads', () => {
       assert.equal(Object.keys(read.lines[0]!).includes('name'), false);
     });
 
-    it('extracts the GeoPackage from its zip once', async () => {
+    it('leaves out the roads that are not open yet', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'roads-'));
+    try {
+      const file = path.join(dir, 'roads.gpkg');
+      writeRoadsGpkg(file, [
+        { objektart: '4m Strasse', points: [[E + 10, N + 10, 500], [E + 90, N + 10, 501]] },
+        { objektart: 'Autostrasse', kunstbaute: 'Tunnel', opens: '2030-12-31', uuid: '{PLANNED}', points: [[E + 10, N + 40, 480], [E + 90, N + 40, 480]] },
+      ]);
+      assert.deepEqual(readRoads(file, rect, { tunnels: true }).lines.map((l) => l.kind), ['4m Strasse']);
+      assert.deepEqual(plannedRoads(file, rect), ['{PLANNED}'], 'the jobs know which');
+      assert.deepEqual(plannedRoads(file, { minE: E + 500, minN: N, maxE: E + 600, maxN: N + 100 }), [], 'and the ones elsewhere have nothing to do again');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('extracts the GeoPackage from its zip once', async () => {
       const zip = path.join(dir, 'tlm.gpkg.zip');
       await writeFile(zip, zipSync({ 'inner/TLM.gpkg': new TextEncoder().encode('sqlite bytes') }));
       const file = await extractFirstEntry(zip);

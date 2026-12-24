@@ -3,11 +3,11 @@
  * and the look of the chosen one. A file is read only when its vehicle is chosen, checked before anything else sees it
  * (vehicle-file.ts), and never stops the game: what cannot be shown leaves the built-in vehicle in its place.
  */
-import { KINDS, MODEL_GLB, OBJECT_JSON, PACKAGE_LIMITS } from '../../tools/object/standard.ts';
+import { KINDS } from '../../tools/object/standard.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 import type { BikeDesign } from './bike-model.ts';
 import type { CarDesign } from './car.ts';
-import { readLimited } from './read-limited.ts';
+import { fetchModel, listModels, messageOf, modelFolder, type ModelSource } from './model-folder.ts';
 import { BIKE_LOOKS, CAR_LOOKS } from './settings.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { VehicleLook } from './vehicle-file.ts';
@@ -20,32 +20,10 @@ export interface VehicleEntry {
 }
 
 /** Where vehicles come from. */
-export interface VehicleSource {
-  list(signal: AbortSignal): Promise<readonly VehicleEntry[]>;
-  /** One of the two files of a vehicle. */
-  fetch(id: string, file: typeof OBJECT_JSON | typeof MODEL_GLB, signal: AbortSignal): Promise<Response>;
-}
-
-/** The list of a folder of vehicles, beside their folders. */
-export const VEHICLES_INDEX = 'index.json';
-/** The largest list that is read, bytes, and the most vehicles of one source. */
-const INDEX_BYTES = 256 * 1024;
-const MOST = 500;
+export type VehicleSource = ModelSource<VehicleEntry>;
 
 /** Vehicles in a folder of any web server: `index.json` (a list of `VehicleEntry`), and `<id>/object.json` and `<id>/model.glb` for each. */
-export function vehicleFolder(baseUrl: string): VehicleSource {
-  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  return {
-    async list(signal) {
-      const res = await fetch(base + VEHICLES_INDEX, { signal, cache: 'no-cache' });
-      if (!res.ok) throw new Error(`${base}${VEHICLES_INDEX}: HTTP ${res.status}`);
-      const bytes = await readLimited(res, INDEX_BYTES);
-      if (!bytes) throw new Error(`${base}${VEHICLES_INDEX}: too large`);
-      return JSON.parse(new TextDecoder().decode(bytes)) as VehicleEntry[];
-    },
-    fetch: (id, file, signal) => fetch(`${base}${id}/${file}`, { signal, cache: 'no-cache' }),
-  };
-}
+export const vehicleFolder = (baseUrl: string): VehicleSource => modelFolder(baseUrl);
 
 /** The ids of the vehicles that the game has itself. */
 const BUILT_IN: ReadonlySet<string> = new Set([...CAR_LOOKS, ...BIKE_LOOKS]);
@@ -83,27 +61,9 @@ export class VehicleList {
   /** Reads the lists of all sources; one that fails has no vehicles. */
   async load(): Promise<void> {
     const { sources, signal } = this.o;
-    const lists = await Promise.all(
-      sources.map(async (source) => {
-        try {
-          const list: unknown = await source.list(signal);
-          if (!Array.isArray(list)) throw new Error('the list is not a list');
-          return list.slice(0, MOST) as unknown[];
-        } catch (err) {
-          if (!signal.aborted) this.log(messageOf(err));
-          return [];
-        }
-      }),
-    );
+    const list = await listModels(sources, entryOf, signal, (m) => this.log(m), BUILT_IN);
     if (signal.aborted) return;
-    lists.forEach((list, i) => {
-      for (const raw of list) {
-        const e = entryOf(raw);
-        if (!e) this.log('an entry of a list is not valid');
-        else if (BUILT_IN.has(e.id) || this.items.has(e.id)) this.log(`"${e.id}" is there twice; the first one is used`);
-        else this.items.set(e.id, { ...e, source: sources[i]! });
-      }
-    });
+    for (const item of list) this.items.set(item.id, item);
     this.listed = true;
     this.o.onChange();
   }
@@ -140,15 +100,7 @@ export class VehicleList {
   }
 
   private async read({ id, kind, source }: Item): Promise<VehicleLook> {
-    const { signal } = this.o;
-    const file = async (name: typeof OBJECT_JSON | typeof MODEL_GLB, max: number): Promise<Uint8Array> => {
-      const res = await source.fetch(id, name, signal);
-      if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-      const bytes = await readLimited(res, max);
-      if (!bytes) throw new Error(`${name}: more than ${max} bytes`);
-      return bytes;
-    };
-    const [json, glb] = await Promise.all([file(OBJECT_JSON, PACKAGE_LIMITS.json), file(MODEL_GLB, KINDS.vehicle.bytes)]);
+    const [json, glb] = await fetchModel(source, id, KINDS.vehicle.bytes, this.o.signal);
     // only now: a player who keeps the built-in vehicles never loads the check
     const { readVehicle } = await import('./vehicle-file.ts');
     const { look } = await readVehicle(json, glb);
@@ -165,8 +117,6 @@ export class VehicleList {
     return item?.name ?? id;
   }
 }
-
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function entryOf(raw: unknown): VehicleEntry | undefined {
   const { id, kind, name } = (raw ?? {}) as Partial<Record<keyof VehicleEntry, unknown>>;

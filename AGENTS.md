@@ -37,7 +37,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
 | `tools/survey/` | yes | Cadastral survey: downloads the canton files and cuts them into one file per block (commands of `tools/blocks/`). See `tools/blocks/README.md`. |
 | `tools/osm-additions/` | yes | Crossings, street lamps, traffic lights, benches, fountains, bus stops and speed tables of OpenStreetMap for the Swiss maps: matches them with the roads and cuts them into one file per block (`osm-cut` of `tools/blocks/`). See `tools/map/README.md`. |
-| `tools/object/` | yes | The check of 3D objects that people make for the map, and a page that shows one (`check`, `show`); the scripts that make the vehicles of the game (`vehicles/`). See `docs/make-an-object.md`. |
+| `tools/object/` | yes | The check of 3D objects that people make for the map, and a page that shows one (`check`, `show`); the scripts that make the vehicles (`vehicles/`) and the landmarks (`landmarks/`) of the game. See `docs/make-an-object.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
 | `tools/benchmark/` | yes | `npm run benchmark`: runs the game's benchmark headless on the graphics card and prints or compares frame reports. See `viewer/README.md`, "Measuring the frame rate". |

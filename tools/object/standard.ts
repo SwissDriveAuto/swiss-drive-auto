@@ -126,6 +126,8 @@ export interface Licence {
   shareAlike?: true;
   /** Its text must be with the files. */
   text?: true;
+  /** The terms of open data: a source can have it, a model cannot. */
+  data?: true;
 }
 /** The open licences that fit (AGENTS.md, "3D models and textures"), by SPDX id. */
 export const LICENCES: Readonly<Record<string, Licence>> = {
@@ -139,6 +141,8 @@ export const LICENCES: Readonly<Record<string, Licence>> = {
   'BSD-2-Clause': { name: 'BSD 2-Clause', credit: true, text: true },
   'BSD-3-Clause': { name: 'BSD 3-Clause', credit: true, text: true },
   'Apache-2.0': { name: 'Apache 2.0', credit: true, text: true },
+  // https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices: use, change and pass on, and name the source
+  'LicenseRef-swisstopo': { name: 'swisstopo open data', credit: true, data: true },
 };
 /** For a model that is all the author's own work. */
 export const OWN_WORK: readonly string[] = ['CC0-1.0', 'CC-BY-4.0'];
@@ -168,6 +172,18 @@ export type CollisionShape =
   | { shape: 'cylinder'; at: readonly [x: number, z: number]; radius: number; height: number };
 export const MAX_SHAPES = 16;
 
+/** Browser code reads shapes from lists of others too, so this is here and not with the rules. */
+export function isCollisionShape(v: unknown): v is CollisionShape {
+  const s = (v ?? {}) as Record<string, unknown>;
+  const num = (n: unknown, min: number, max: number): boolean => typeof n === 'number' && n >= min && n <= max;
+  const length = (n: unknown): boolean => num(n, 0.01, MAX_SIDE);
+  if (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every((n) => num(n, -MAX_SIDE, MAX_SIDE)) || !length(s.height)) return false;
+  return s.shape === 'box' ? length(s.width) && length(s.length) : s.shape === 'cylinder' && length(s.radius);
+}
+
+/** The heights above the sea that `place.height` can have, m. */
+export const HEIGHTS: readonly [min: number, max: number] = [-500, 5000];
+
 /** Where the one real object stands, in the fields of a placed object (viewer/src/object-doc.ts). */
 export interface ObjectPlace {
   /** The system of the coordinates: `lv95` for all of Switzerland. */
@@ -176,7 +192,21 @@ export interface ObjectPlace {
   at: readonly [east: number, north: number];
   /** Where its front looks: degrees clockwise from grid north. */
   heading: number;
+  /** The height above the sea (LN02) of the model's height 0, m. Without it the model stands on the ground at `at`. */
+  height?: number;
+  /** The plain buildings of the map that this one stands for: they are not drawn where it is. Only for a landmark. */
+  replaces?: readonly ReplacedBuilding[];
 }
+
+/** A building of the map as swissBUILDINGS3D has it. Its number finds it; when a new map has other numbers, its place and size do. */
+export interface ReplacedBuilding {
+  id: string;
+  /** The middle of its box: east and north, m. */
+  at: readonly [east: number, north: number];
+  /** Its box: from west to east and from south to north, m. */
+  size: readonly [width: number, depth: number];
+}
+export const MAX_REPLACED = 32;
 /** Where LV95 coordinates can be. */
 export const LV95 = { e: [2_480_000, 2_840_000], n: [1_070_000, 1_300_000] } as const;
 
@@ -197,8 +227,8 @@ export interface ObjectFile {
   real: boolean;
   /** Only for an object that exists once. */
   place?: ObjectPlace;
-  /** `none`: one can go through it. `box`: a box of the object's size. */
-  collision: 'none' | 'box' | readonly CollisionShape[];
+  /** `none`: one can go through it. `box`: a box of the object's size. `replaced`: what it replaces stops people and vehicles, as before. */
+  collision: 'none' | 'box' | 'replaced' | readonly CollisionShape[];
   /** Only for the kind `vehicle`, and necessary there. */
   vehicle?: VehicleType;
 }

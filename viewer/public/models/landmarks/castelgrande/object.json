@@ -1,0 +1,102 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "castelgrande",
+  "kind": "landmark",
+  "name": "Castelgrande",
+  "size": {
+    "width": 387.01,
+    "length": 233.33,
+    "height": 79.22
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1313-24, 2024 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the colours, the windows and the merlons"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2721989, 1116941],
+    "heading": 180,
+    "height": 230,
+    "replaces": [
+      {
+        "id": "ID_1A2695E0-F730-4E34-B6F1-3E126F9369E2",
+        "at": [2722274.66, 1116968.11],
+        "size": [16.75, 10.73]
+      },
+      {
+        "id": "ID_ED619D2D-2DE4-4A3F-91D5-1BCA348FAEDA",
+        "at": [2722226.88, 1116958.25],
+        "size": [2.13, 4.66]
+      },
+      {
+        "id": "ID_61730362-A309-4477-9EA8-23A6FE5BD959",
+        "at": [2722238.09, 1116919.62],
+        "size": [66.82, 61.16]
+      },
+      {
+        "id": "ID_3003CA22-0504-4F89-85A1-20583C0DE312",
+        "at": [2722278.76, 1116921.4],
+        "size": [53.35, 106.02]
+      },
+      {
+        "id": "ID_C6C9EACC-8022-4020-AE53-1938A39A4DC5",
+        "at": [2722256.13, 1116977.59],
+        "size": [52.44, 27.74]
+      },
+      {
+        "id": "ID_478DE4C1-00E4-42D5-8325-F8D3217DD356",
+        "at": [2722224.39, 1116950.45],
+        "size": [2.3, 5.15]
+      },
+      {
+        "id": "ID_FF121ABE-40B5-48E5-B234-49401CB1C031",
+        "at": [2722242.58, 1116834.22],
+        "size": [57.93, 54.97]
+      },
+      {
+        "id": "ID_FEA651F2-34B9-4D3A-90EA-9A345FFD5A12",
+        "at": [2722270.09, 1116973.95],
+        "size": [6.7, 6.72]
+      },
+      {
+        "id": "ID_D0A17061-A91B-4607-9F3F-BFBEFC8E7ECA",
+        "at": [2722222.02, 1116971],
+        "size": [7.37, 9.69]
+      },
+      {
+        "id": "ID_0752DA81-0C6C-4D38-BF2F-20A13408C303",
+        "at": [2722179.15, 1116851.81],
+        "size": [55.69, 92.87]
+      },
+      {
+        "id": "ID_4FB694B8-2582-4CA4-A2C9-A7673FE58546",
+        "at": [2722227.82, 1116963.71],
+        "size": [11.21, 8.64]
+      },
+      {
+        "id": "ID_52AC7C42-E1C9-4925-B77D-2A26489C53EC",
+        "at": [2722123.62, 1116958.8],
+        "size": [387.01, 159.8]
+      },
+      {
+        "id": "ID_7F76B87B-8D3F-4189-812B-EE291286E9BE",
+        "at": [2722249.32, 1116881.17],
+        "size": [33.52, 30.7]
+      }
+    ]
+  },
+  "collision": "replaced"
+}

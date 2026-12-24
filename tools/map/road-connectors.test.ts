@@ -385,4 +385,26 @@ describe('swissTLM3D connectors', () => {
       await rm(dir, { recursive: true });
     }
   });
+
+  it('leave a road that splits where it is, and bring its two halves to it', () => {
+    // the halves end 1.4 m beside it
+    const halves = (over: Partial<RoadFeature>): RoadFeature[] => [
+      feature('Autostrasse', [[-250, 0], [0, 0]], over),
+      connector([[0, 0], [0, -1.4]]),
+      connector([[0, 1.4], [0, 0]]),
+      feature('Autostrasse', [[0, -1.4], [60, -5], [250, -5]], over),
+      feature('Autostrasse', [[0, 1.4], [60, 5], [250, 5]], over),
+    ];
+    const road = mergeConnectors(halves({}).map(lineOf));
+    assert.deepEqual(road.lines[0]!.points.slice(-3, -1), [E, N]);
+    assert.equal(road.tapers.length, 2, 'both halves begin on it');
+    const [whole, a, b, ...more] = mergeConnectors(halves({ kunstbaute: 'Tunnel' }).map(lineOf)).lines;
+    assert.equal(more.length, 0);
+    assert.deepEqual(whole!.points.slice(-3, -1), [E, N]);
+    for (const l of [a!, b!]) {
+      assert.deepEqual(l.points.slice(0, 2), [E, N]);
+      // over a long way: no bend for who drives fast
+      assert.ok(Math.abs(Math.atan2(l.points[4]! - N, l.points[3]! - E)) < (8 * Math.PI) / 180);
+    }
+  });
 });

@@ -1,7 +1,7 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
-import { isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
+import { HEIGHTS, isCollisionShape, isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v);
@@ -56,8 +56,9 @@ type Bad = (rule: Rule, field: string, problem: string, fix: string) => void;
 
 function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: Bad): void {
   const licenceOf = (v: unknown) => (typeof v === 'string' && Object.hasOwn(LICENCES, v) ? LICENCES[v] : undefined);
+  const forModels = (id: string): boolean => !LICENCES[id]!.data;
   const mine = licenceOf(o.licence);
-  if (!mine) bad('licence', 'licence', `"${textOf(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES))}. Others (non-commercial, no changes, no licence) do not fit.`);
+  if (!mine || mine.data) bad('licence', 'licence', `"${textOf(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES).filter(forModels))}. Others (non-commercial, no changes, no licence) do not fit.`);
   if (!Array.isArray(o.sources) || o.sources.length > 50) return bad('sources', 'sources', 'not a list of at most 50', 'Write [] when you used no source.');
   const taken: string[] = [];
   let whole = true;
@@ -96,25 +97,43 @@ function checkVehicleFields(o: Record<string, unknown>, bad: Bad): void {
   if (o.place !== undefined) bad('place', 'place', 'a vehicle has no place', 'Remove "place".');
 }
 
+const inLv95 = (at: readonly number[]): boolean => isNum(at[0], ...LV95.e) && isNum(at[1], ...LV95.n);
+
 function checkPlace(o: Record<string, unknown>, bad: Bad): void {
   const p = o.place;
   if (o.real !== true) return bad('place', 'place', 'an invented object has no place', 'Remove "place", or write "real": true.');
   if (!isObj(p) || typeof p.map !== 'string' || !isSlug(p.map) || !isPair(p.at) || !isNum(p.heading, 0, 360)) return bad('place', 'place', 'not a place', 'Write { "map": "lv95", "at": [east, north], "heading": 0 }: Swiss coordinates in metres, and the direction of its front in degrees from north, clockwise.');
-  if (p.map === 'lv95' && !(isNum(p.at[0], ...LV95.e) && isNum(p.at[1], ...LV95.n))) bad('place', 'place.at', 'not in Switzerland', 'Write first east (it starts with 2), then north (it starts with 1), both with seven digits.');
+  if (p.map === 'lv95' && !inLv95(p.at)) bad('place', 'place.at', 'not in Switzerland', 'Write first east (it starts with 2), then north (it starts with 1), both with seven digits.');
+  if (p.height !== undefined && !isNum(p.height, ...HEIGHTS)) bad('place', 'place.height', 'not a height', 'Write the metres above the sea of the height 0 of the model, or leave it out: then it stands on the ground.');
+  if (p.replaces === undefined) return;
+  if (o.kind !== 'landmark') return bad('place', 'place.replaces', 'only a landmark replaces buildings', 'Remove it, or write "kind": "landmark".');
+  // (the ground of the map is not the same at every distance, but the plain buildings stay where they are)
+  if (p.height === undefined) bad('place', 'place.height', 'a landmark that replaces buildings needs its height', 'Write the metres above the sea (LN02) of the height 0 of the model.');
+  if (!Array.isArray(p.replaces) || !p.replaces.length || p.replaces.length > MAX_REPLACED) return bad('place', 'place.replaces', `not a list of 1 to ${MAX_REPLACED}`, 'Name each building of the map that the model stands for, and no other.');
+  p.replaces.forEach((r: unknown, i) => {
+    const good = isObj(r) && isText(r.id, 80) && isPair(r.at) && (p.map !== 'lv95' || inLv95(r.at)) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
+    if (!good) return bad('place', `place.replaces[${i}]`, 'not a building', 'Write { "id": "…", "at": [east, north], "size": [width, depth] }: its number in the map, the middle of its box and the size of its box, in metres.');
+    const [from, to] = [p.at as number[], r.at as number[]];
+    if (Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!) > MAX_SIDE) bad('place', `place.replaces[${i}]`, 'it is far from the landmark', 'Look at the coordinates: a landmark replaces only what stands where it is.');
+  });
 }
 
 function checkCollision(o: Record<string, unknown>, bad: Bad): void {
   const c = o.collision;
+  const replaces = isObj(o.place) && o.place.replaces !== undefined;
+  // (the same for everybody, also while the model loads)
+  if ((c === 'replaced') !== replaces) return bad('collision', 'collision', replaces ? 'a landmark that replaces buildings has their collision' : 'it replaces no building', replaces ? 'Write "collision": "replaced".' : 'Use another collision, or name the buildings in "place".');
+  if (c === 'replaced') return;
+  // (the box of a model is only known when the model is there)
+  if (c === 'box' && o.kind === 'landmark' && o.place !== undefined) return bad('collision', 'collision', 'a landmark with a place needs its shapes', 'Write a list of shapes, or "none". It is solid for everybody, also while the model loads.');
   if (c === 'none' || c === 'box') return;
   if (!Array.isArray(c) || !c.length || c.length > MAX_SHAPES) return bad('collision', 'collision', 'not a collision', `Write "none", "box" (a box of its whole size), or a list of at most ${MAX_SHAPES} shapes.`);
   const sides = isObj(o.size) ? [o.size.width, o.size.length, o.size.height] : [];
   const size = sides.length && sides.every((v) => isNum(v)) ? Math.max(...(sides as number[])) : 0;
   c.forEach((s: unknown, i) => {
-    const length = (v: unknown): boolean => isNum(v, 0.01, MAX_SIDE);
-    const good = isObj(s) && isPair(s.at) && length(s.height) && (s.shape === 'box' ? length(s.width) && length(s.length) : s.shape === 'cylinder' && length(s.radius));
-    if (!good) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 } or { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }, in metres.');
-    const far = Math.max(...(s.at as number[]).map(Math.abs)) + (s.shape === 'box' ? Math.max(s.width as number, s.length as number) / 2 : (s.radius as number));
+    if (!isCollisionShape(s)) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 } or { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }, in metres.');
+    const far = Math.max(...s.at.map(Math.abs)) + (s.shape === 'box' ? Math.max(s.width, s.length) / 2 : s.radius);
     // (an arm can hang over to one side only, so the whole size counts on each)
-    if (size && (far > size * 1.05 || (s.height as number) > size * 1.05)) bad('collision', `collision[${i}]`, 'it is larger than the object', 'Use the numbers of the model, in metres.');
+    if (size && (far > size * 1.05 || s.height > size * 1.05)) bad('collision', `collision[${i}]`, 'it is larger than the object', 'Use the numbers of the model, in metres.');
   });
 }
