@@ -67,6 +67,38 @@ test.describe('driving', () => {
     expect(await game.vt((vt) => vt.walker.position.x), 'not through the wall').toBeGreaterThan(694.2);
   });
 
+  test('a guardrail beside the road holds the car as a wall does, and not with the setting off', async ({ game }) => {
+    // (the test map has no additions of OpenStreetMap: its wall comes as a barrier)
+    let barriers = 0;
+    await game.page.route('**/walls/*.glb*', async (route) => {
+      const glb = await (await route.fetch()).body();
+      const end = 20 + glb.readUInt32LE(12);
+      const json = glb.subarray(20, end).toString().trimEnd();
+      const other = json.replaceAll('"walls":"wall"', '"walls":"barrier"');
+      if (other !== json) barriers++;
+      const text = Buffer.from(other.padEnd(Math.ceil(other.length / 4) * 4));
+      const head = Buffer.from(glb.subarray(0, 20));
+      head.writeUInt32LE(20 + text.length + glb.length - end, 8);
+      head.writeUInt32LE(text.length, 12);
+      await route.fulfill({ body: Buffer.concat([head, text, glb.subarray(end)]), contentType: 'model/gltf-binary' });
+    });
+    await game.open({ x: 698, y: -510 });
+    await game.drive({ x: 698, y: -510, heading: -20 });
+    await game.page.keyboard.down('KeyW');
+    await game.until('the car touches the guardrail', (vt) => vt.driving.hit);
+    await game.page.keyboard.up('KeyW');
+    expect(barriers).toBeGreaterThan(0);
+    expect(await game.vt((vt) => vt.driving.x), 'on the side of the road').toBeGreaterThan(694.5);
+
+    const settings = await game.settings('Driving and sound');
+    await settings.locator('#opt-guardrails').uncheck();
+    await game.page.keyboard.press('Escape');
+    await game.drive({ x: 698, y: -510, heading: -20 });
+    await game.page.keyboard.down('KeyW');
+    await game.until('the car is through', (vt) => vt.driving.x < 692);
+    await game.page.keyboard.up('KeyW');
+  });
+
   test('a house stops the car', async ({ game }) => {
     await game.open({ x: 16, y: -10 });
     // straight north to the house at (10, 10) to (22, 20)
