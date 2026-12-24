@@ -1143,10 +1143,13 @@ kbd {
   flex: none;
   gap: 3px;
 }
-.removal-list .icon-button {
+/* (over the padding of the buttons in the settings) */
+.removal-list .icon-button,
+.workshop-actions .icon-button {
   padding: 0;
 }
-.removal-list .icon-button svg {
+.removal-list .icon-button svg,
+.workshop-actions .icon-button svg {
   flex: none;
 }
 .removal-row.restored .race-title {
