@@ -35,9 +35,10 @@ import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './packag
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
+import { surveyEntries } from '../survey/source.ts';
 import { swissBuildings } from './swiss-buildings.ts';
 import { GROUND_GSD, joinHeights, lakeAt, measureOffsets, OFFSET_MARGIN, stillWater, SwissGround, treeShare, type Seam } from './seam.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells, swissRoads } from './strip.ts';
+import { Border, entriesFrom, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells, swissRoads } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -426,7 +427,9 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
   await mkdir(sources, { recursive: true });
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
-  const entries = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
+  // (with the cadastral survey, so that `blocks -- survey-cut` measures the joined roads)
+  const used = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(dir, file) }));
+  const entries = entriesFrom([...used, ...surveyEntries((await readManifest(dir))?.entries)], from, to);
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, aroundTiles: around, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 
