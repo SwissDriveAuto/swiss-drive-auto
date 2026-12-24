@@ -160,7 +160,7 @@ interface WorldUniforms extends NightUniforms {
   vtMirrorHigh: { value: Vector3 };
   vtMirrorCloud: { value: Vector3 };
   vtMirrorLand: { value: Vector3 };
-  /** The lamps of the tunnels on the road in them, by night (road-material.ts). */
+  /** The lamps of the tunnels on the road in them, the same by day and at night (road-material.ts). */
   vtTunnelLight: { value: Vector3 };
 }
 
@@ -383,6 +383,9 @@ export interface FrameState {
   /** Whether that vehicle is in a tunnel. */
   inTunnel?: boolean;
 }
+
+/** The light of the tunnels' lamps on the road: that of the walls, which are the same by day and at night (tunnel-mesh.ts). */
+const TUNNEL_ROADS = [1.4, 1.36, 1.26] as const;
 
 /** Whose light a thing gets at night besides the moon's and the headlights': the rooms' lamps, the tunnels' (vehicles), or always one of its own (what must be found). */
 export type NightLamps = 'rooms' | 'vehicle' | 'marks';
@@ -819,7 +822,7 @@ export class Graphics {
     u.vtUnlit.value.set(...(night?.unlit ?? [1, 1, 1]));
     u.vtStreetLight.value.set(...(night?.street ?? [0, 0, 0]));
     u.vtWindowLight.value.set(...(night?.windows ?? [0, 0, 0]));
-    u.vtTunnelLight.value.set(...(night?.tunnels ?? [0, 0, 0]));
+    u.vtTunnelLight.value.set(...TUNNEL_ROADS);
     this.dim();
     this.lamps.marks.light.value.set(...(night?.marks ?? [0, 0, 0]));
     if (!night) for (const { light } of [this.lamps.rooms, this.lamps.vehicle]) light.value.set(0, 0, 0);
