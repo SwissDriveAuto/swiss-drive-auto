@@ -1,24 +1,27 @@
 /**
- * The button at the top right. While no plugin has a page in the `menu.pages`
- * slot it is the gear that opens the settings. With at least one page it is a
- * menu button (three lines) with a small menu under it: the plugins' pages in
- * the order they were added, then the settings. The pages open in the settings
- * page's panel (settings-page.ts `openPage`). The menu works with the mouse,
+ * The button at the top right. While no plugin has an entry in the `menu.pages`
+ * or `menu.actions` slot it is the gear that opens the settings. With at least
+ * one it is a menu button (three lines) with a small menu under it: the
+ * plugins' pages in the order they were added, the settings, then the plugins'
+ * actions. The pages open in the settings page's panel (settings-page.ts
+ * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B); the viewer's own input is paused while it is open.
  */
 import { inputHeld } from './input-hold.ts';
 import { BUTTON, choosePad, padInputsDown, type PadState } from './gamepad.ts';
 import { t } from './locale.ts';
-import type { PluginPage } from './plugins.ts';
+import type { PluginAction, PluginPage } from './plugins.ts';
 import { iconSvg } from './ui-buttons.ts';
 
 export interface GameMenuHost {
   /** The plugins' pages, in the order they were added. */
   pages(): readonly PluginPage[];
+  /** The plugins' actions, in the order they were added. */
+  actions(): readonly PluginAction[];
   openPage(page: PluginPage): void;
   openSettings(): void;
-  /** The gear, without pages: opens the settings, or closes them. */
+  /** The gear, without a plugin's entry: opens the settings, or closes them. */
   toggleSettings(): void;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
@@ -30,9 +33,9 @@ export interface GameMenuHost {
   pads?(): readonly (PadState | null)[];
 }
 
-/** An entry of the menu; without a page it is the settings. */
+/** An entry of the menu; `of`: the plugin's page or action, none for the settings. */
 interface Entry {
-  page?: PluginPage;
+  of?: PluginPage | PluginAction;
   button: HTMLButtonElement;
 }
 
@@ -106,12 +109,12 @@ export class GameMenu {
     return !this.root.hidden;
   }
 
-  /** Whether there is a menu at all; without pages the button is the gear. */
+  /** Whether there is a menu at all; without a page or an action the button is the gear. */
   get hasPages(): boolean {
-    return this.host.pages().length > 0;
+    return this.host.pages().length + this.host.actions().length > 0;
   }
 
-  /** The pages changed: the button and, while it is open, the entries follow; without a page left the menu closes. */
+  /** The pages or actions changed: the button and, while it is open, the entries follow; without one left the menu closes. */
   refresh(): void {
     const menu = this.hasPages;
     if (menu !== this.button.hasAttribute('aria-haspopup')) {
@@ -194,29 +197,37 @@ export class GameMenu {
     const at = this.focused();
     const before = this.entries[at];
     this.entries = [
-      ...this.host.pages().map((page) => this.entry(page.title, page.title, () => this.host.openPage(page), page)),
-      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), () => this.host.openSettings()),
+      ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page)),
+      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings())),
+      ...this.host.actions().map((action) => this.entry(action.title, action.title, () => {
+        this.close();
+        action.run();
+      }, action)),
     ];
     this.root.replaceChildren(...this.entries.map((e) => e.button));
-    const same = before ? this.entries.findIndex((e) => e.page === before.page) : 0;
+    const same = before ? this.entries.findIndex((e) => e.of === before.of) : 0;
     this.entries[same >= 0 ? same : Math.min(at, this.entries.length - 1)]!.button.focus();
   }
 
-  private entry(text: string, title: string, run: () => void, page?: PluginPage): Entry {
+  private entry(text: string, title: string, run: () => void, of?: Entry['of']): Entry {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = text;
     button.title = title;
     button.tabIndex = -1;
     button.setAttribute('role', 'menuitem');
-    button.addEventListener('click', () => {
-      // what it opens takes the focus, and gives it back when it closes (`returnFocus`)
+    button.addEventListener('click', run);
+    return { button, ...(of ? { of } : {}) };
+  }
+
+  /** Closes the menu for a panel: it takes the focus, and gives it back when it closes (`returnFocus`). */
+  private opens(open: () => void): () => void {
+    return () => {
       const byKeyboard = this.byKeyboard;
       this.close(false);
       this.byKeyboard = byKeyboard;
-      run();
-    });
-    return { button, ...(page ? { page } : {}) };
+      open();
+    };
   }
 
   private focused(): number {

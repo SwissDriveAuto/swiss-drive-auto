@@ -41,6 +41,7 @@ export type {
   SlotSpecs,
   SlotName,
   PluginPage,
+  PluginAction,
   PluginButton,
   RaceRef,
   PluginRaces,

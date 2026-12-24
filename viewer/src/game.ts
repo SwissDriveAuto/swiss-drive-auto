@@ -825,9 +825,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   void engineSound.loadPacks();
   void vehicles.load();
   container.appendChild(settingsPage.root);
-  /** The button at the top right: the gear, or the menu with the plugins' pages. */
+  /** The button at the top right: the gear, or the menu with the plugins' pages and actions. */
   const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
     pages: () => plugins.slots.get('menu.pages'),
+    actions: () => plugins.slots.get('menu.actions'),
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
@@ -3365,9 +3366,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
-    else if (slot === 'menu.pages') {
+    else if (slot === 'menu.pages' || slot === 'menu.actions') {
       menu.refresh();
-      settingsPage.refreshPage(plugins.slots.get(slot));
+      settingsPage.refreshPage(plugins.slots.get('menu.pages'));
     }
     else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
