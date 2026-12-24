@@ -257,6 +257,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J22 | Drive ten minutes on motorways and look at the right edge of the road. | The hard shoulder is wide on some roads, narrow or missing on others. It changes slowly, and you feel no step on it. |
 | J23 | Drive on a motorway where it gets one lane more and one lane less, on the right lane at 120 km/h. | The new lane opens softly. The left edge runs straight on, and nothing pulls the car to the side. |
 | J24 | Stop at an exit and look at the ground right of the road and of the ramp. | It is asphalt like the road. You see no paving stones beside the motorway. |
+| J25 | Drive through a town on wide streets with a strip or an island in the middle, in both directions. | Each half of the street is as wide as the asphalt that you see around it. No lane lies on the strip or on the pavement. |
+| J26 | Drive past a short traffic island, slowly and then at 60 km/h. | The two halves go around the island and do not lie on each other. The road has no step, and the way around the island feels soft. |
+| J27 | Look from above at a place where a street splits into two halves, and at one where a half gets one lane more. | The edges run on in smooth curves. You see no sharp corner and no paving stones on the lanes. |
 | J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
 | J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |

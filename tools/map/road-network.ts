@@ -181,6 +181,8 @@ export interface NetLine {
   widthSource?: 'survey' | 'osm';
   /** The road comes from OpenStreetMap (roads.ts). */
   osm?: boolean;
+  /** One carriageway of a divided street, drawn from its line to the right (street-shift.ts). */
+  leftEdge?: true;
   /** The lanes that are painted, where OpenStreetMap counts them. */
   lanes?: Lanes;
   markings: MarkingStyle;
@@ -242,6 +244,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     ...(src.walkway !== undefined ? { walkway: src.walkway } : {}),
     ...(src.widthSource === 'lanes' || src.widthSource === 'tagged' ? { mapped: true, widthSource: 'osm' as const } : src.widthSource ? { widthSource: 'survey' as const } : {}),
     ...(src.osm ? { osm: true } : {}),
+    ...(src.leftEdge ? { leftEdge: true } : {}),
     ...(src.lanes ? { lanes: src.lanes } : {}),
     ...(src.slip ? { slip: src.slip } : {}),
     ...(src.change ? { change: src.change } : {}),

@@ -11,7 +11,7 @@ import type { SurveyCut } from '../swisstopo-download/manifest.ts';
 
 export const CUT_FORMAT = formatId('survey-cut');
 /** Raise it when the tables or what goes into them change: the blocks are then cut again. */
-export const CUT_VERSION = 7;
+export const CUT_VERSION = 8;
 export const CUT_COLLECTION = 'ch.geodienste.av.cut';
 /** How far a cut reaches over the edge of its block, m. */
 export const CUT_MARGIN = 100;
@@ -22,8 +22,8 @@ export type CoverKind = (typeof COVER_KINDS)[keyof typeof COVER_KINDS];
 
 /**
  * The classes that are measured. Motorways, expressways, ramps, access roads
- * and squares never are, nor are divided carriageways: their line runs along
- * the inner edge of the carriageway. A roundabout has a rule of its own.
+ * and squares never are. One carriageway of a divided road and a roundabout
+ * have rules of their own, as their lines run along the inner edge.
  */
 export const MEASURED_CLASSES: ReadonlySet<string> = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse']);
 
@@ -38,6 +38,8 @@ export interface RoadWidth {
   /** Share of the stations that were valid. */
   share: number;
   source: WidthSource;
+  /** Share of the line's own valid stations whose width differs from `width` by at most 0.5 m; only where the line has some. */
+  close?: number;
 }
 
 /**
@@ -61,8 +63,8 @@ export interface CutFile {
 export function readRoadWidths(file: string): Map<string, RoadWidth> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const rows = db.prepare('SELECT uuid, width, share, source FROM road_width').all() as unknown as RoadWidth[];
-    return new Map(rows.map((r) => [r.uuid, { ...r }]));
+    const rows = db.prepare('SELECT uuid, width, share, source, close FROM road_width').all() as unknown as (Omit<RoadWidth, 'close'> & { close: number | null })[];
+    return new Map(rows.map(({ close, ...r }) => [r.uuid, { ...r, ...(close === null ? {} : { close }) }]));
   } finally {
     db.close();
   }
