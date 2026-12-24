@@ -233,7 +233,8 @@ test('object.json: a landmark in the place of buildings', () => {
   passes(checkFiles(folder(LANDMARK)));
   passes(checkFiles(folder({ ...LANDMARK, licence: 'CC-BY-4.0', sources: [SWISSTOPO] })));
   // on free ground: the shapes are in the list of the game, so they must be known without the model
-  passes(checkFiles(folder({ ...LANDMARK, place: PLACE, collision: [{ shape: 'cylinder', at: [0, 0], radius: 0.5, height: 1 }] })));
+  passes(checkFiles(folder({ ...LANDMARK, place: PLACE, collision: [{ shape: 'cylinder', at: [0, 0], radius: 0.5, height: 1 }, { shape: 'ramp', at: [0, 0], width: 1, length: 1, low: 0, height: 1, up: '-z' }] })));
+  passes(checkFiles(folder({ ...LANDMARK, place: { ...LANDMARK.place, clears: { buildings: LANDMARK.place.replaces, pitches: [{ at: PLACE.at, size: [5, 5] }] } } })));
   passes(checkFiles(folder({ ...LANDMARK, place: { ...PLACE, height: 400 }, collision: 'none' })));
   const one = LANDMARK.place.replaces[0]!;
   const [e, n] = PLACE.at as [number, number];
@@ -247,6 +248,10 @@ test('object.json: a landmark in the place of buildings', () => {
     ['a building outside Switzerland', 'place', placed({ replaces: [{ ...one, at: [0, 0] }] }), /not a building/],
     ['a building far away', 'place', placed({ replaces: [{ ...one, at: [e + 400, n + 400] }] }), /far/],
     ['a bench that replaces a building', 'place', { ...LANDMARK, kind: 'bench' }, /landmark/],
+    ['nothing that is gone', 'place', { ...LANDMARK, place: { ...LANDMARK.place, clears: {} } }, /what is gone/],
+    ['a building that is gone, without its number', 'place', { ...LANDMARK, place: { ...LANDMARK.place, clears: { buildings: [{ at: PLACE.at, size: [5, 5] }] } } }, /not a building/],
+    ['a pitch that is gone, far off', 'place', { ...LANDMARK, place: { ...LANDMARK.place, clears: { pitches: [{ at: [e + 3000, n], size: [5, 5] }] } } }, /far from/],
+    ['a ramp that goes nowhere', 'collision', { ...LANDMARK, place: PLACE, collision: [{ shape: 'ramp', at: [0, 0], width: 1, length: 1, low: 0, height: 1, up: 'north' }] }, /not a shape/],
     ['another collision', 'collision', { ...LANDMARK, collision: 'box' }, /collision/],
     ['the box of a model that may not be there', 'collision', { ...LANDMARK, place: PLACE, collision: 'box' }, /shapes/],
     ['the collision of nothing', 'collision', { ...LANDMARK, place: PLACE }, /replaces no building/],

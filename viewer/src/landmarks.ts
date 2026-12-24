@@ -20,7 +20,7 @@ export interface BuildingBox {
 /** How far the middle and each side of a building may be off, m: with its number, and without. */
 export const REPLACED_TOLERANCE = { number: 10, place: 3 } as const;
 
-export const inWorld = (r: ReplacedBuilding, origin: { e0: number; n0: number }): BuildingBox => ({ ref: r.id, x: r.at[0] - origin.e0, z: origin.n0 - r.at[1], w: r.size[0], d: r.size[1] });
+export const inWorld = (r: Pick<ReplacedBuilding, 'at' | 'size'> & { id?: string }, origin: { e0: number; n0: number }): BuildingBox => ({ ...(r.id ? { ref: r.id } : {}), x: r.at[0] - origin.e0, z: origin.n0 - r.at[1], w: r.size[0], d: r.size[1] });
 
 /** For each wanted building the index of the one it is, or -1. No building is taken twice. */
 export function matchReplaced(wanted: readonly BuildingBox[], there: readonly BuildingBox[]): number[] {

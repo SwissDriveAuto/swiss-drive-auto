@@ -104,7 +104,7 @@ import { WallBarriers, wallExtras } from './walls.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
 import { highest } from './teleport.ts';
-import { matchReplaced } from './landmarks.ts';
+import { matchReplaced, type BuildingBox } from './landmarks.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
@@ -436,6 +436,9 @@ export interface HiddenBuilding {
   d: number;
 }
 
+/** Those of the buildings that can be in a tile. */
+const near = <T extends { x: number; z: number }>(box: Box3Like, list: readonly T[]): T[] => list.filter((h) => nearBox(box, h.x, h.z, REMOVAL_MARGIN));
+
 /** A building of a loaded tile found by a ray or a point. */
 export interface PickedBuilding {
   tile: string;
@@ -727,8 +730,13 @@ export class WorldStreamer implements Scenery {
   /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
   private obstaclesAwaited = false;
   /** The mapped sports pitches of the tiles that are loaded, and the count of their changes. */
-  pitches: readonly MapObject[] = [];
+  private allPitches: readonly MapObject[] = [];
   pitchesVersion = 0;
+  /** Those that are still there: a landmark can stand where one was. */
+  get pitches(): readonly MapObject[] {
+    return this.allPitches.filter((o) => !this.landmarks?.clearsPitch(o.x, o.z));
+  }
+
   /** The airports of the tiles that are loaded: what is drawn of them, and their paved ground. */
   readonly airports = new AirportGround();
   private readonly fences = new AirportFences((x, z) => this.terrainHeightAt(x, z));
@@ -835,7 +843,8 @@ export class WorldStreamer implements Scenery {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
             if (material.map) material.map.anisotropy = opts.renderer.capabilities.getMaxAnisotropy();
-            opts.graphics.snowOn(material);
+            if (!material.userData.sheltered) opts.graphics.snowOn(material);
+            opts.graphics.glowAtNight(material);
           }
           opts.graphics.adoptBuildings(root);
           // (the shaders beside the game, where the browser can: they would hold the first frame with it)
@@ -844,6 +853,11 @@ export class WorldStreamer implements Scenery {
         release: (root) => {
           opts.graphics.release(root);
           disposeObject(root);
+        },
+        onList: () => {
+          for (const it of this.items.values()) if (it.object && (it.state === 'ready' || it.state === 'parsed')) this.hide(it, this.landmarks!.cleared);
+          this.showLandmarks();
+          this.pitchesVersion++;
         },
       });
       this.root.add(this.landmarks.root);
@@ -1444,16 +1458,15 @@ export class WorldStreamer implements Scenery {
     const changed = [...list.filter((h) => !before.has(h.key) || (!same(h, before.get(h.key)) && !(before.get(h.key)!.ref === undefined && h.ref !== undefined))), ...this.buildingRemovals.filter((h) => !after.has(h.key))];
     this.buildingRemovals = [...list];
     if (!changed.length) return;
-    for (const it of this.items.values()) {
-      if (!it.object || (it.state !== 'ready' && it.state !== 'parsed') || !changed.some((h) => nearBox(it.box, h.x, h.z, REMOVAL_MARGIN))) continue;
-      if (it.kind === 'buildings') this.hideBuildings(it);
-      else if (it.kind === 'far') this.hideFarBoxes(it);
-    }
+    for (const it of this.items.values()) if (it.object && (it.state === 'ready' || it.state === 'parsed')) this.hide(it, changed);
     this.showLandmarks();
   }
 
-  private removalsNear(box: Box3Like): HiddenBuilding[] {
-    return this.buildingRemovals.filter((h) => nearBox(box, h.x, h.z, REMOVAL_MARGIN));
+  /** Hides again what is not shown of a tile of buildings, when one of the `changed` ones is near it. */
+  private hide(it: Item, changed: readonly { x: number; z: number }[]): void {
+    if (!near(it.box, changed).length) return;
+    if (it.kind === 'buildings') this.hideBuildings(it);
+    else if (it.kind === 'far') this.hideFarBoxes(it);
   }
 
   /** The boxes of a building tile's buildings (measured once, before anything of it is hidden as removed). */
@@ -1482,9 +1495,10 @@ export class WorldStreamer implements Scenery {
     const roofs = it.roofs?.geometry;
     const geometries = [walls, roofs].filter((g): g is BufferGeometry => !!g?.index);
     this.leaveOut(it, []);
-    const wanted = this.removalsNear(it.box);
-    this.resetIndices(it, geometries, wanted.length > 0);
-    const removed = new Set<number>();
+    const wanted = near(it.box, this.buildingRemovals);
+    const cleared = near(it.box, this.landmarks?.cleared ?? []);
+    this.resetIndices(it, geometries, wanted.length + cleared.length > 0);
+    const removed = new Set<number>(cleared.length ? matchReplaced(cleared, this.boxList(it)).filter((j) => j >= 0) : []);
     if (wanted.length) {
       const boxes = this.boxesOf(it);
       const found = matchObjects(
@@ -1563,16 +1577,18 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready') this.leaveOut(it, out.get(it) ?? []);
   }
 
+  /** The buildings of a tile with their places and sizes. */
+  private boxList(it: Item): BuildingBox[] {
+    const boxes = this.boxesOf(it);
+    return it.extras!.buildings.map((b, i) => ({ ref: b.id, ...boxCentre(boxes, i), w: boxes[i * BOX_STRIDE + 3]! - boxes[i * BOX_STRIDE]!, d: boxes[i * BOX_STRIDE + 5]! - boxes[i * BOX_STRIDE + 2]! }));
+  }
+
   /** For each building that a landmark stands for its index in the tile, or -1. */
   private landmarkIn(it: Item, l: Landmark): number[] {
     it.landmarks ??= new Map();
     let list = it.landmarks.get(l.id);
     if (!list) {
-      const boxes = this.boxesOf(it);
-      list = matchReplaced(
-        l.replaces,
-        it.extras!.buildings.map((b, i) => ({ ref: b.id, ...boxCentre(boxes, i), w: boxes[i * BOX_STRIDE + 3]! - boxes[i * BOX_STRIDE]!, d: boxes[i * BOX_STRIDE + 5]! - boxes[i * BOX_STRIDE + 2]! })),
-      );
+      list = matchReplaced(l.replaces, this.boxList(it));
       it.landmarks.set(l.id, list);
     }
     return list;
@@ -1609,7 +1625,7 @@ export class WorldStreamer implements Scenery {
     });
     const g = geometries[0];
     if (!g) return;
-    const wanted = this.removalsNear(it.box);
+    const wanted = near(it.box, [...this.buildingRemovals, ...(this.landmarks?.cleared ?? [])]);
     const rings = this.houseRings(it.box);
     if (!wanted.length && !rings.length && !it.base) return;
     this.resetIndices(it, [g], wanted.length > 0 || rings.length > 0);
@@ -2292,7 +2308,7 @@ export class WorldStreamer implements Scenery {
         this.fences.addTile(it.id, it.objects);
         const pitches = it.objects.filter(isPitch);
         if (pitches.length) {
-          this.pitches = [...this.pitches, ...pitches];
+          this.allPitches = [...this.allPitches, ...pitches];
           this.pitchesVersion++;
         }
       }
@@ -2562,7 +2578,7 @@ export class WorldStreamer implements Scenery {
       this.fences.removeTile(it.id);
       const gone = new Set(it.objects?.filter(isPitch));
       if (gone.size) {
-        this.pitches = this.pitches.filter((o) => !gone.has(o));
+        this.allPitches = this.allPitches.filter((o) => !gone.has(o));
         this.pitchesVersion++;
       }
       this.linesVersion++;
