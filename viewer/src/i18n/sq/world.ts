@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Punishtja nuk ka asnjë objekt të kësaj liste.',
   'world.workshop.note.file': 'U lanë jashtë, sepse një skedar nuk mbërriti siç duhet: {objects}.',
   'world.workshop.note.standard': 'U lanë jashtë, sepse nuk i ndjekin rregullat për objektet: {objects}.',
+  'world.workshop.note.withdrawn': 'U lanë jashtë, sepse punishtja i tërhoqi: {objects}.',
   'world.workshop.note.blocked': 'U lanë jashtë, sepse një skedar tjetër e zë vendin e tyre në dosjen “workshop”: {objects}.',
   'world.workshop.note.gone': 'Në këtë kompjuter mungojnë skedarë. Një përditësim i shkarkon përsëri: {objects}.',
   'world.workshop.note.kept': 'Versioni i ri nuk është i mirë, prandaj mbetet ai i mëparshmi: {objects}.',

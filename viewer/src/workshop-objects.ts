@@ -13,7 +13,7 @@ export const WORKSHOP_API = 'api/workshop/';
 export const HIDDEN_REASONS = ['noPlace', 'clears', 'otherMap', 'landmark', 'crowded'] as const;
 export type HiddenReason = (typeof HIDDEN_REASONS)[number];
 
-export const NOTE_KINDS = ['unknown', 'nothing', 'file', 'standard', 'blocked', 'gone', 'kept'] as const;
+export const NOTE_KINDS = ['withdrawn', 'unknown', 'nothing', 'file', 'standard', 'blocked', 'gone', 'kept'] as const;
 /** What an update had to say about objects. `kept`: the new version is not good, the one from before stays. */
 export interface NoteGroup {
   kind: (typeof NOTE_KINDS)[number];

@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'El taller no tiene ningún objeto de esta lista.',
   'world.workshop.note.file': 'Omitidos porque un archivo no llegó como debía: {objects}.',
   'world.workshop.note.standard': 'Omitidos porque no cumplen las reglas de los objetos: {objects}.',
+  'world.workshop.note.withdrawn': 'Omitidos porque el taller los ha retirado: {objects}.',
   'world.workshop.note.blocked': 'Omitidos porque otro archivo ocupa su lugar en la carpeta «workshop»: {objects}.',
   'world.workshop.note.gone': 'Faltan archivos en este ordenador. Una actualización los descarga otra vez: {objects}.',
   'world.workshop.note.kept': 'La versión nueva no es buena, así que se queda la de antes: {objects}.',

@@ -198,6 +198,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Radionica nema nijedan objekat sa ove liste.',
   'world.workshop.note.file': 'Izostavljeno jer datoteka nije stigla kako treba: {objects}.',
   'world.workshop.note.standard': 'Izostavljeno jer krši pravila za objekte: {objects}.',
+  'world.workshop.note.withdrawn': 'Izostavljeno jer je radionica to povukla: {objects}.',
   'world.workshop.note.blocked': 'Izostavljeno jer druga datoteka zauzima to mesto u fascikli „workshop“: {objects}.',
   'world.workshop.note.gone': 'Na ovom računaru nedostaju datoteke. Ažuriranje ih ponovo preuzima: {objects}.',
   'world.workshop.note.kept': 'Nova verzija nije dobra, zato ostaje ranija: {objects}.',

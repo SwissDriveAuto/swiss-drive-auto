@@ -1,6 +1,6 @@
 /** Workshop objects, from a small release (test-release.ts) that is served on this computer. */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -9,8 +9,8 @@ import { testFolder } from '../lib/test-folder.ts';
 import { readObjects, removeObjects } from './folder.ts';
 import { ALL, checkChoice, chooser, LIST_LIMITS, parseList } from './list.ts';
 import { run } from './main.ts';
-import { creditsText } from './release-format.ts';
-import { sha256, webSource, type Source } from './source.ts';
+import { creditsText, parseWithdrawn, RELEASE_LIMITS } from './release-format.ts';
+import { listWithdrawn, sha256, webSource, type Source } from './source.ts';
 import { FIELDS, GLB, LICENCE, model, modelKey, PLACE, Site, type Json, type Made } from './test-release.ts';
 import { updateObjects, type Progress, type UpdateOptions } from './update.ts';
 
@@ -119,8 +119,8 @@ test('a second update without a change asks for no model and writes nothing', as
   const written = files(dir).map((f) => statSync(path.join(dir, f)).mtimeMs);
   site.asked.length = 0;
   const again = await update();
-  // the list of releases, the index and the places
-  assert.equal(site.asked.length, 3);
+  // the list of the withdrawn models, the list of releases, the index and the places
+  assert.deepEqual([site.asked.length, site.asked[0]], [4, 'withdrawn.json']);
   assert.equal(site.models, 0);
   assert.deepEqual([again.downloaded, again.changes], [{ files: 0, bytes: 0 }, { new: [], changed: [], removed: [] }]);
   assert.deepEqual(files(dir).map((f) => statSync(path.join(dir, f)).mtimeMs), written);
@@ -272,6 +272,225 @@ test('a choice over the limits is refused before anything is downloaded', async 
   await assert.rejects(update({ limits: { objects: 2 } }), code('limit', /3 object\(s\).*At most 2/));
   await assert.rejects(update({ limits: { bytes: 5000 } }), code('limit', /choose fewer/));
   assert.equal(site.models, 0);
+});
+
+// ---- withdrawn by the workshop ----
+
+const hash = (name: string): string => sha256(model(name));
+const glb = (name: string): string => `${hash(name)}.glb`;
+const saved = (dir: string): Json => JSON.parse(readFileSync(path.join(dir, 'objects.json'), 'utf8')) as Json;
+const notesOf = (now: { notes: { kind: string; id?: string }[] } | undefined) => now?.notes.map(({ kind, id }) => [kind, id]);
+
+test('the list of the withdrawn models: strict, but a reason that is not known is fine', async () => {
+  const entry = { sha256: 'a'.repeat(64), objects: ['a-bench'], date: '2026-01-31', reason: 'a reason of tomorrow' };
+  const listOf = (...entries: unknown[]) => bytesOf({ format: 'ymyr-object-withdrawn', version: 1, files: entries });
+  assert.deepEqual(parseWithdrawn(listOf(entry, { ...entry, sha256: 'b'.repeat(64), reason: 'ä'.repeat(200), more: 1 })), [entry, { ...entry, sha256: 'b'.repeat(64), reason: 'ä'.repeat(200) }]);
+  const cases: [unknown, RegExp][] = [
+    ['{', /withdrawn\.json is not valid: it is not JSON/],
+    [{ format: 'ymyr-object-withdrawn', version: 2, files: [] }, /newer program/],
+    [{ format: 'ymyr-object-releases', version: 1, files: [] }, /it is not "ymyr-object-withdrawn"/],
+    [{ format: 'ymyr-object-withdrawn', version: 1 }, /"files" is not a list/],
+    [listOf(...Array.from({ length: RELEASE_LIMITS.withdrawn + 1 }, () => entry)), /at most 10000/],
+    [listOf('x'), /file 1 is not a list of fields/],
+    [listOf({ ...entry, sha256: '../x' }), /not a SHA-256/],
+    [listOf(entry, entry), /in it twice/],
+    [listOf({ ...entry, objects: [] }), /"objects" is empty/],
+    [listOf({ ...entry, objects: ['../x'] }), /"id" is not an id/],
+    [listOf({ ...entry, date: '2026-02-31' }), /"date"/],
+    [listOf({ ...entry, reason: 'x'.repeat(201) }), /"reason"/],
+    [listOf({ ...entry, reason: 'two\nlines' }), /"reason"/],
+    [listOf({ ...entry, reason: undefined }), /"reason"/],
+  ];
+  for (const [bad, reason] of cases) assert.throws(() => parseWithdrawn(bad instanceof Uint8Array ? bad : bytesOf(bad)), code('release', reason));
+
+  const { site, source } = await setup();
+  assert.deepEqual(await listWithdrawn(source), [], 'no such file');
+  site.withdraw(hash('a-fountain'));
+  assert.deepEqual((await listWithdrawn(source)).map((f) => f.sha256), [hash('a-fountain')]);
+});
+
+test('a list of the withdrawn models that cannot be read: nothing changes and nothing is downloaded', async () => {
+  const { site, first, dir, update } = await setup();
+  await update();
+  const before = [files(dir), saved(dir)];
+  site.release({ 'd-new': {} });
+  const answers = (status: number) => (_req: unknown, res: ServerResponse) => res.writeHead(status, { location: 'https://example.test/' }).end();
+  const cases: [Parameters<typeof site.files.set>[1], string, RegExp][] = [
+    [answers(403), 'release', /withdrawn\.json: the server answered 403/],
+    [answers(301), 'release', /leads to another address/],
+    [answers(500), 'connection', /did not come/],
+    [(_req, res) => res.destroy(), 'connection', /did not come/],
+    [enc.encode('<html>'), 'release', /not JSON/],
+    [new Uint8Array(RELEASE_LIMITS.bytes + 1), 'release', /larger than/],
+  ];
+  for (const [answer, kind, message] of cases) {
+    site.files.set('withdrawn.json', answer);
+    for (const release of [undefined, first]) {
+      site.asked.length = 0;
+      await assert.rejects(update({ release }), code(kind, message));
+      assert.ok(site.asked.every((key) => key === 'withdrawn.json'));
+      assert.deepEqual([files(dir), saved(dir)], before);
+    }
+  }
+  site.files.delete('withdrawn.json');
+  assert.deepEqual(ids(await update()), ['d-new']);
+});
+
+test('a withdrawn object goes, with the newest release and with a fixed one, and stays away without a connection', async () => {
+  for (const fixed of [false, true]) {
+    const { site, first, dir, update } = await setup();
+    const release = fixed ? first : undefined;
+    await update({ release });
+    site.withdraw(hash('b-tower'));
+    site.files.delete(modelKey('b-tower'));
+    const now = await update({ release });
+    assert.deepEqual([ids(now), notesOf(now), now.changes.removed], [['a-fountain', 'c-bench'], [['withdrawn', 'b-tower']], ['b-tower']]);
+    assert.ok(!files(dir).includes(glb('b-tower')));
+    assert.doesNotMatch(now.credits, /b-tower/);
+    // only the hash is kept, and a second update writes nothing
+    assert.deepEqual(saved(dir).withdrawn, [hash('b-tower')]);
+    assert.doesNotMatch(JSON.stringify(saved(dir)), /an-object|removed on request/);
+    const { mtimeMs } = statSync(path.join(dir, 'objects.json'));
+    assert.deepEqual(notesOf(await update({ release })), [['withdrawn', 'b-tower']]);
+    assert.equal(statSync(path.join(dir, 'objects.json')).mtimeMs, mtimeMs);
+    site.close();
+    await assert.rejects(update({ release }), code('connection', /./));
+    assert.deepEqual([ids(await readObjects(dir)), notesOf(await readObjects(dir))], [['a-fountain', 'c-bench'], [['withdrawn', 'b-tower']]]);
+  }
+});
+
+test('a withdrawn model is not asked for and does not count for the limits', async () => {
+  const { site, dir, update } = await setup();
+  site.withdraw(hash('b-tower'));
+  const now = await update({ limits: { objects: 2 } });
+  assert.deepEqual([ids(now), notesOf(now)], [['a-fountain', 'c-bench'], [['withdrawn', 'b-tower']]]);
+  assert.ok(!site.asked.includes(modelKey('b-tower')));
+  assert.ok(!files(dir).includes(glb('b-tower')));
+});
+
+test('a withdrawn model never stays as the version from before, and a new one is taken', async () => {
+  const { site, dir, update } = await setup({ 'a-one': {}, 'a-two': {} });
+  await update();
+  const better = model('better');
+  site.release({ 'a-one': { glb: better }, 'a-two': {} });
+  site.withdraw(hash('a-one'));
+  site.files.delete(fileKey(sha256(better), 'model.glb'));
+  const now = await update();
+  // one note for the object
+  assert.deepEqual([ids(now), notesOf(now), files(dir).includes(glb('a-one'))], [['a-two'], [['withdrawn', 'a-one']], false]);
+  assert.deepEqual(notesOf(await update()), [['file', 'a-one']]);
+  site.files.set(fileKey(sha256(better), 'model.glb'), better);
+  const taken = await update();
+  assert.deepEqual([ids(taken), taken.notes, taken.objects[0]!.model.sha256], [['a-one', 'a-two'], [], sha256(better)]);
+});
+
+test('a new version comes in the same update as the withdrawal: no note', async () => {
+  const { site, dir, update } = await setup({ 'a-one': {} });
+  await update();
+  site.release({ 'a-one': { glb: model('better') } });
+  site.withdraw(hash('a-one'));
+  const now = await update();
+  assert.deepEqual([ids(now), now.notes, now.changes.changed, files(dir)], [['a-one'], [], ['a-one'], ['objects.json', glb('better')].sort()]);
+});
+
+test('a withdrawal counts also when the rest of the update fails or is stopped', async () => {
+  const { site, dir, update } = await setup();
+  await update();
+  site.release({ ...OBJECTS, 'd-new': {} });
+  site.withdraw(hash('a-fountain'));
+  const releases = site.files.get('releases.json')!;
+  site.files.set('releases.json', enc.encode('<html>'));
+  await assert.rejects(update(), code('release', /not JSON/));
+  const isGone = async (kind: string, id: string, left: string[]): Promise<void> => {
+    const there = await readObjects(dir);
+    assert.deepEqual([ids(there), notesOf(there)?.at(-1)], [left, [kind, id]]);
+    assert.ok(!files(dir).includes(glb(id)));
+  };
+  await isGone('withdrawn', 'a-fountain', ['b-tower', 'c-bench']);
+
+  // stopped while a new model comes, and the list has lost an entry since
+  site.files.set('releases.json', releases);
+  site.withdraw(hash('b-tower'));
+  const stop = new AbortController();
+  site.files.set(modelKey('d-new'), (_req, res) => {
+    res.writeHead(200).write('glTF');
+    stop.abort();
+  });
+  await assert.rejects(update({ signal: stop.signal }), code('stopped', /./));
+  await isGone('withdrawn', 'b-tower', ['c-bench']);
+  site.files.set(modelKey('d-new'), model('d-new'));
+  site.files.delete('withdrawn.json');
+  const now = await update();
+  assert.deepEqual([ids(now), notesOf(now)], [['c-bench', 'd-new'], [['withdrawn', 'a-fountain'], ['withdrawn', 'b-tower']]]);
+  assert.deepEqual(saved(dir).withdrawn, [hash('a-fountain'), hash('b-tower')].sort());
+});
+
+test('killed after the state was written and before the file was deleted: the next update deletes it', async () => {
+  const { site, dir, update } = await setup();
+  await update();
+  // (as the first write leaves it; the object is still in it, so that the reader has to look at the list itself)
+  writeFileSync(path.join(dir, 'objects.json'), JSON.stringify({ ...saved(dir), withdrawn: [hash('b-tower')] }));
+  writeFileSync(path.join(dir, `${glb('b-tower')}.123.tmp`), model('b-tower'));
+  assert.deepEqual(ids(await readObjects(dir)), ['a-fountain', 'c-bench']);
+  site.files.set('releases.json', enc.encode('<html>'));
+  await assert.rejects(update(), code('release', /not JSON/));
+  assert.deepEqual(files(dir).filter((f) => f.startsWith(hash('b-tower'))), []);
+});
+
+test('a file of somebody else, a link or a folder with the name of a withdrawn model stays', async () => {
+  const { site, dir, update } = await setup();
+  const outside = path.join(testFolder('ymyr-outside-'), 'precious.glb');
+  writeFileSync(outside, 'precious');
+  mkdirSync(dir);
+  // right, but not written by this code
+  writeFileSync(path.join(dir, glb('a-fountain')), model('a-fountain'));
+  await update();
+  // the withdrawn file is still there, and the new version is bad: also then it does not stay as the one from before
+  site.release({ ...OBJECTS, 'a-fountain': { glb: enc.encode('broken') } });
+  site.withdraw(hash('a-fountain'));
+  assert.deepEqual(ids(await update()), ['b-tower', 'c-bench']);
+  site.release(OBJECTS);
+  for (const name of ['b-tower', 'c-bench']) rmSync(path.join(dir, glb(name)));
+  symlinkSync(outside, path.join(dir, glb('b-tower')));
+  mkdirSync(path.join(dir, glb('c-bench')));
+  site.withdraw(...['a-fountain', 'b-tower', 'c-bench', 'never-here'].map(hash));
+  const now = await update();
+  assert.deepEqual([ids(now), notesOf(now)], [[], ['a-fountain', 'b-tower', 'c-bench'].map((id) => ['withdrawn', id])]);
+  assert.deepEqual(files(dir), ['objects.json', ...['a-fountain', 'b-tower', 'c-bench'].map(glb)].sort());
+  assert.ok(lstatSync(path.join(dir, glb('b-tower'))).isSymbolicLink());
+  assert.deepEqual([readFileSync(outside, 'utf8'), new Uint8Array(readFileSync(path.join(dir, glb('a-fountain'))))], ['precious', model('a-fountain')]);
+});
+
+test('everything of the list is withdrawn: no error and no wrong word', async () => {
+  const { site, dir, update } = await setup();
+  const choice = checkChoice({ objects: ['a-fountain'] });
+  site.withdraw(hash('a-fountain'));
+  const never = await update({ choice });
+  assert.deepEqual([ids(never), notesOf(never), never.credits], [[], [['withdrawn', 'a-fountain']], '']);
+  // it was there, and the newest release does not name it any more: one note, and "nothing" is true
+  site.withdraw(hash('b-tower'));
+  await removeObjects(dir);
+  await update({ choice });
+  site.release({ 'c-bench': OBJECTS['c-bench']! });
+  site.withdraw(hash('a-fountain'));
+  assert.deepEqual(notesOf(await update({ choice })), [['nothing', undefined], ['withdrawn', 'a-fountain']]);
+});
+
+test('an objects.json from before has no list; a wrong one is refused; removing forgets it', async () => {
+  const { site, dir, update } = await setup();
+  await update();
+  const old = saved(dir);
+  assert.ok(!('withdrawn' in old));
+  for (const withdrawn of ['x', ['../x'], [1], {}, null]) {
+    writeFileSync(path.join(dir, 'objects.json'), JSON.stringify({ ...old, withdrawn }));
+    await assert.rejects(readObjects(dir), code('folder', /Use another folder/));
+    await assert.rejects(update(), code('folder', /Use another folder/));
+  }
+  writeFileSync(path.join(dir, 'objects.json'), JSON.stringify(old));
+  site.withdraw(hash('a-fountain'));
+  assert.equal((await update()).objects.length, 2);
+  await removeObjects(dir);
+  assert.deepEqual(files(dir), []);
 });
 
 // ---- the connection ----
@@ -435,7 +654,7 @@ Where the objects stand: Contains community map data from Your Map, Your Rules, 
 });
 
 test('the command', async () => {
-  const { address, dir } = await setup();
+  const { site, address, dir } = await setup();
   const command = async (env: NodeJS.ProcessEnv, ...argv: string[]): Promise<[number, string]> => {
     const lines: string[] = [];
     return [await run(argv, (line) => lines.push(line), env), lines.join('\n')];
@@ -454,6 +673,8 @@ test('the command', async () => {
   assert.match((await command({ WORKSHOP_URL: address }, 'update', dir, '--list', list))[1], /^Error: the list file is not valid: it has an address/);
   assert.equal((await command({}, 'remove', dir))[0], 0);
   assert.deepEqual(files(dir), []);
+  site.withdraw(sha256(model('a-fountain')));
+  assert.match((await command({}, 'update', dir, '--from', address))[1], /note {2}a-fountain: the workshop has withdrawn it\n2 object\(s\)/);
   assert.equal((await command({}, 'x', dir))[0], 1);
   assert.equal((await command({}, '--help'))[0], 0);
 });

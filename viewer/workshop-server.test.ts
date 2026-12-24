@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { testFolder } from '../tools/lib/test-folder.ts';
-import { webSource } from '../tools/workshop/source.ts';
+import { sha256, webSource } from '../tools/workshop/source.ts';
 import { LICENCE, model, modelKey, PLACE, Site, type Made } from '../tools/workshop/test-release.ts';
 import type { ExtraObject } from './src/extra-objects.ts';
 import { checkExtraObject } from './src/extra-object-file.ts';
@@ -113,6 +113,33 @@ test('the page learns that it shows other objects than those that are there now'
   const again = await start(address, userDir);
   await again.page.inArea(SQUARE, never);
   assert.equal(again.page.isOld(await again.page.state()), false);
+});
+
+test('a withdrawn object is gone and said, also when the rest of the update fails', async () => {
+  const { page, done, site, ask, userDir, address } = await setup();
+  await page.choose(list(ALL));
+  await done();
+  await page.inArea(SQUARE, never);
+  const hash = sha256(model('a-fountain'));
+  const releases = site.files.get('releases.json')!;
+  site.withdraw(hash);
+  site.files.set('releases.json', (_req, res) => res.writeHead(403).end());
+  await page.update();
+  const failed = await done();
+  const notes = [{ kind: 'withdrawn', count: 1, ids: ['a-fountain'] }];
+  assert.deepEqual([failed.problem, failed.objects, failed.notes, page.isOld(failed)], ['release', 3, notes, true]);
+  assert.deepEqual([ids(await page.inArea(SQUARE, never)), (await ask(`models/${hash}`)).status], [['b-bench'], 404]);
+  site.files.set('releases.json', releases);
+  await page.update();
+  assert.deepEqual(((s) => [s.problem, s.objects, s.notes])(await done()), [undefined, 3, notes]);
+
+  // a list that cannot be read: said, and nothing new comes
+  site.release({ ...OBJECTS, 'a-new': standing() });
+  site.files.set('withdrawn.json', (_req, res) => res.writeHead(403).end());
+  await page.update();
+  assert.deepEqual(((s) => [s.problem, s.objects])(await done()), ['release', 3]);
+  site.close();
+  assert.deepEqual(ids(await (await start(address, userDir)).page.inArea(SQUARE, never)), ['b-bench']);
 });
 
 test('objects that the game cannot show are counted with the reason', async () => {

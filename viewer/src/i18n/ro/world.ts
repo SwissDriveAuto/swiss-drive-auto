@@ -198,6 +198,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Atelierul nu are niciun obiect din această listă.',
   'world.workshop.note.file': 'Lăsate deoparte, pentru că un fișier nu a ajuns cum trebuie: {objects}.',
   'world.workshop.note.standard': 'Lăsate deoparte, pentru că nu respectă regulile pentru obiecte: {objects}.',
+  'world.workshop.note.withdrawn': 'Lăsate deoparte, pentru că atelierul le-a retras: {objects}.',
   'world.workshop.note.blocked': 'Lăsate deoparte, pentru că alt fișier le ocupă locul în dosarul „workshop”: {objects}.',
   'world.workshop.note.gone': 'Pe acest computer lipsesc fișiere. O actualizare le descarcă din nou: {objects}.',
   'world.workshop.note.kept': 'Versiunea nouă nu este bună, așa că rămâne cea dinainte: {objects}.',

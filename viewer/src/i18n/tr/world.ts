@@ -183,6 +183,7 @@ export const world: Messages<typeof en> = {
   'world.workshop.note.nothing': 'Atölyede bu listeden hiçbir nesne yok.',
   'world.workshop.note.file': 'Bir dosya düzgün gelmediği için atlandı: {objects}.',
   'world.workshop.note.standard': 'Nesne kurallarına uymadığı için atlandı: {objects}.',
+  'world.workshop.note.withdrawn': 'Atölye geri çektiği için atlandı: {objects}.',
   'world.workshop.note.blocked': '“workshop” klasöründe yerinde başka bir dosya olduğu için atlandı: {objects}.',
   'world.workshop.note.gone': 'Bu bilgisayarda dosyalar eksik. Bir güncelleme onları yeniden indirir: {objects}.',
   'world.workshop.note.kept': 'Yeni sürüm iyi değil, bu yüzden önceki kalıyor: {objects}.',
