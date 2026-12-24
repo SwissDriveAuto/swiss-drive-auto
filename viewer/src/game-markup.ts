@@ -25,7 +25,7 @@ export const gameMarkup = (): string => `
     </div>
     <div id="message" class="panel" hidden></div>
     <div id="help" class="panel">
-      <strong id="help-title">Your Map, Your Rules</strong>
+      <strong id="help-title">Swiss Drive Auto</strong>
       <p id="status">${t('game.help.loading')}</p>
       <p>${t('game.help.look')} <span id="help-lock"></span></p>
       <table id="help-keys"></table>

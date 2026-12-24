@@ -198,7 +198,7 @@ Use the quality "High", if the test says nothing else.
 | L9 | Look at the sky and at the shadows of the clouds for one minute. | The clouds move slowly. It looks like a fine day. |
 | L10 | Walk through a town. Look at parked cars, lamps, kerbs and crossings. | They stand at sensible places, not in the road or in a wall. |
 | L11 | Press O until you saw all four qualities. Drive a little with each. | Each step looks good for its speed. "Lowest" is still nice to play. |
-| L12 | Settings, "World and display": set the render resolution to 50 %. | The picture is softer, but you can still play with it. |
+| L12 | Settings, "Graphics": set the render resolution to 50 %. | The picture is softer, but you can still play with it. |
 | L13 | Set the season of the trees to winter. Look at trees from near, and at a far forest. | Trees without leaves look natural. The far forest has a fitting colour. |
 | L14 | With a map that has aerial images: press Y two times. | Roads and houses fit the picture on the ground. |
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
@@ -207,7 +207,7 @@ Use the quality "High", if the test says nothing else.
 
 ## N: Snow and night
 
-All switches are in the settings, "World and display".
+All switches are in the settings, "World".
 
 | No. | Do | You must see |
 |---|---|---|
@@ -371,7 +371,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 
 | No. | Do | You must see |
 |---|---|---|
-| I1 | Settings, "World and display", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
+| I1 | Settings, "World", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
 | I2 | In this language, use the map, the race editor and drive a race. | The same. Also the short messages are clear. |
 | I3 | Press H three times, on foot and in the car. Scroll the full help with the wheel. | You find a key quickly. The boxes do not hide what you need. |
 | I4 | Read the messages at the top right while you play. | You have time to read them. They do not disturb you. |

@@ -29,6 +29,7 @@ Every breaking change is here, and every other point where a host, its server or
 - **Licences:** the settings page has the tab "Credits" with the works by others that the engine ships. Keep it reachable for your players, or show the list of `await worksCredits()` on a page of your own: licences such as CC BY ask for the credit. Add your own works with the option `credits`. The engine reads `CREDITS.md` with an import that ends in `?raw`, so the bundler must know it, as Vite does.
 - **Credits of the map:** they are those of every block of a world now, and change when a block joins. A host that shows them itself reads `PublishedWorld.credits` again in a `watch` listener. Show the whole text of `attribution`: it can name cantons, OpenStreetMap, Copernicus and ESA.
 - **Phones:** add `viewport-fit=cover` to the viewport meta tag to use the whole screen of a phone with a notch. Put nothing of your own in the lower corners of a touch screen while the player plays ([viewer/ENGINE.md](viewer/ENGINE.md#phones-and-tablets)). A phone starts on the graphics quality `lowest`; a host that wants another one passes `visit.quality` (fixed for the visit), or writes `{"version":1,"options":{"quality":3}}` under the key `yourmap.settings.v1` of the settings storage (the player can change it).
+- **The name in the help** is "Swiss Drive Auto" now (before: "Your Map, Your Rules"). Set `gameName` when the help has to show your own name.
 - **Your own stylesheet:** check rules for `#help`, `#help-pad` and `#drive-keys` (they are in the new left column `#hud-left`, and `#drive-keys` is no longer inside `#drive`), for the × of the settings page (its classes are `panel-close settings-close`), and for the engine's fields and buttons on small screens.
 - **Tests that click through the game:** the race list opens from the button "Races" (before: "Show races"), the road styles from the menu "Edit map".
 
@@ -75,7 +76,7 @@ Without the option, slot or call, nothing changes, if the entry says nothing els
 - `house: { resolve, interior, manifestSha256? }` (type `HouseSource`): the host gives the URL of each file of the house, for example a signed one. The files are checked, and the game starts without the house when one fails ([viewer/ENGINE.md](viewer/ENGINE.md#a-house-from-your-own-storage)). `interior` can also be the name of the file; `true` means `interior.glb`, or `furniture.glb` when the manifest lists only that one. `npm run house -- checksums <dir>` writes the sizes and hashes into the manifest of the house.
 - `features.localPlayers`: several players on one computer. The start panel names the driver, a click on the name opens the dialog "Players" (choose, add, rename, merge), and P picks the next player. Each player has their own best times. The ghost of a race is the fastest run of all of them. It needs a user store.
 - `credits`: the host's own works on the tab "Credits" of the settings (type `WorkCredit`, export `worksCredits()`).
-- `gameName`: the name at the top of the help (default "Your Map, Your Rules"). Without a house the help names no house keys.
+- `gameName`: the name at the top of the help (default "Swiss Drive Auto"). Without a house the help names no house keys.
 - `dataMessage`: the host's own text for the messages while map data is on its way (types `DataMessage` and `DataMessageKind`).
 
 **Plugins and slots**
