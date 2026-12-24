@@ -135,8 +135,11 @@ test('no cars where none can come: behind a wall, far from a street, or in a bui
   assert.deepEqual([shut.objects.length, shut.counts.left], [0, { 'no-way': 1 }]);
   const far = lay([park(block(0, 60, 60, 100))]);
   assert.deepEqual([far.objects.length, far.counts.left], [0, { 'no-way': 1 }]);
-  // a mapped way leads there
-  assert.ok(lay([park(block(0, 60, 60, 100))], { lanes: [lane([30, -20], [30, 90])] }).objects.length > 30);
+  // a mapped way leads there, past a path that the map draws; without any road there, it is a car park beyond the border
+  const lanes = [lane([30, -20], [30, 90])];
+  const path = row('path', [[-20, 50], [80, 50]], { objektart: '1m Weg' });
+  assert.ok(lay([park(block(0, 60, 60, 100))], { lanes }, [STREET, path]).objects.length > 30);
+  assert.equal(lay([park(block(0, 60, 60, 100))], { lanes }).objects.length, 0);
   const roof = lay([park(block(0, 0, 60, 40))], { solid: [block(0, 0, 45, 40)] });
   assert.deepEqual([roof.objects.length, roof.counts.left], [0, { 'built-over': 1 }]);
 });

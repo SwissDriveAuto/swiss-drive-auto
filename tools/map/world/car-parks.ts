@@ -15,7 +15,7 @@ import type { MappedCarPark, MappedLane } from '../../osm-additions/car-parks.ts
 import { projectOnLine, type NetLine } from '../road-network.ts';
 import { simplify } from './navmap.ts';
 import { PLACE, type MapObject } from './objects-format.ts';
-import { CAR, Cells, isBy, meets, pointRect, ROAD_CLEAR, TOUCH, TRUNK } from './parking.ts';
+import { CAR, Cells, isBy, meets, pointRect, ROAD_CLEAR, TRUNK } from './parking.ts';
 
 /** The free width between two rows: a car turns into its place from there, m. The narrower one only where more places are mapped than fit with the usual one, or along a mapped way. */
 const AISLES = [6, 5] as const;
@@ -31,6 +31,8 @@ const ENTRANCE_HALF = 2.75;
 const ENTRANCE_DEPTHS = [6.5, 11.5] as const;
 /** What the outline may cut off at the ends and the sides of a place, m: outlines are drawn by hand. */
 const EDGE = 0.35;
+/** The room between a car and a wall, m: walls are drawn a little thicker than their line. */
+const WALL_CLEAR = 0.15;
 /** Half the width that stays free on a mapped way, m. */
 const LANE_HALF = 2.5;
 /** A drawn street this near to a mapped way that runs along with it is the same way, m. */
@@ -232,7 +234,8 @@ class Site {
     let [ground, built] = [0, 0];
     for (const f of field.flags) if (f & INSIDE) (ground++, (built += f & SOLID ? 1 : 0));
     this.builtOver = built > BUILT_OVER * ground;
-    this.open = this.reaches(mapped) || this.connect(streets, mapped);
+    // (beyond the border the map draws no roads: cars on their own in the fields say nothing)
+    this.open = roads.some((l) => !l.carried) && (this.reaches(mapped) || this.connect(streets, mapped));
   }
 
   /** The parts of a segment in the car park, those long enough for a place. */
@@ -586,7 +589,7 @@ function layPark(park: MappedCarPark, src: CarParkSources, spaces: readonly Mapp
     const car = carIn(p);
     const near = pad(pointRect(car.at), CAR.length);
     const road = src.roads.some((l) => !l.tunnel && rectsOverlap(pad(boundingRect([[l.pts as [number, number][]]]), l.ext + CAR.length), near) && isBy(car, l.pts, Math.max(l.ext, l.hw + ROAD_CLEAR)));
-    const solid = !road && (src.solid.some((s) => rectsOverlap(boundingRect([s]), near) && meets(car, s, TOUCH)) || src.trees.some((t) => covers(car, t, TRUNK)));
+    const solid = !road && (src.solid.some((s) => rectsOverlap(boundingRect([s]), near) && meets(car, s, -WALL_CLEAR)) || src.trees.some((t) => covers(car, t, TRUNK)));
     if (road || solid) lose(road ? 'on-road' : 'solid');
     return !road && !solid;
   });

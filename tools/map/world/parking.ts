@@ -40,7 +40,7 @@ export const ROAD_CLEAR = 0.3;
 /** No car this far along the street from a bus stop on its side, m. */
 const STOP_CLEAR = 8;
 /** What it touches by less is not in its way: of a wall, and of the edge of a gap in the area (a tree or a bed between the places), m. */
-export const TOUCH = 0.05;
+const TOUCH = 0.05;
 const GAP_TOUCH = 0.2;
 /** Two places farther apart have nothing to do with each other: more than a car, `GAP_ALONG` and the width of a street, m. */
 const PAIR_REACH = 30;
