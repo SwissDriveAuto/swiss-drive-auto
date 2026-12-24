@@ -67,6 +67,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | W7 | Press L. Look around with the mouse for one minute. | It is comfortable. The speed of the view is right. |
 | W8 | Fly in a circle. Look at the compass and at the minimap. | Both are easy to read and turn the right way. |
 | W9 | Fly to the end of the built map. | A striped curtain shows that the map ends here. It does not disturb the view from far. |
+| W10 | Add `?lastplace=1` to the address (without `?at=`). Drive into a tunnel or onto a bridge, stop, and load the page again. | You sit in the same vehicle at the same place. You see at once where you are, and the picture has no holes. |
 
 ## D: Drive the car
 
@@ -89,6 +90,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D15 | Do D14 with both motorbikes. | The painted parts change together. The rider, the tyres and the metal stay as they are. |
 | D16 | Settings, "Driving and sound": choose the car "Marmotta". Drive it and look at it from all sides, in the sun and in the shade. | It looks as good as the game's own car. The wheels turn and steer, and stand on the road. |
 | D17 | Do D16 at night, and brake. | The headlights light the road. The rear lights shine, and shine more when you brake. |
+| D18 | Settings, "Driving and sound": find a colour for the car that you like, without help. Open "More colours" too. Go back to the first colour. Do it on a phone too. | You find a colour fast, and see at once which one is chosen. The way back to the first colour is easy to see. |
 
 ## B: Motorbike
 
