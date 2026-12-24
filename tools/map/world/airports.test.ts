@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { Polygon } from '../../lib/geometry.ts';
 import type { MappedAirport } from '../../osm-additions/format.ts';
 import type { NetLine } from '../road-network.ts';
+import { DOOR } from './objects-format.ts';
 import { airportsLine, placeAirports, type AirportSources } from './airports.ts';
 
 type XY = readonly [number, number];
@@ -68,6 +69,28 @@ test('aircraft: large ones only beside a long runway, none over each other, a ta
   assert.deepEqual(sizes([long, stand('w10', line(300, 60)), stand('w13', line(320, 59))]).map((o) => o[0]), ['w10']);
   assert.deepEqual(sizes([long, stand('w10', line(300, 60)), { kind: 'taxiway', osm: 'w20', line: at([[200, 140], [400, 140]]) }]), []);
   assert.deepEqual(sizes([long, stand('w10', line(300, 60))], { buildings: () => [block(310, 130, 330, 150)] }), []);
+});
+
+test('a boarding bridge goes from the front left door of an airliner to the nearest free gate of the upper floor', () => {
+  const long = runway('w1', [[-800, 900], [1800, 900]]);
+  // the nose is at (300, 160) and looks north; its door is in the west
+  const parked = [long, stand('w10', [[300, 100], [300, 160]])];
+  const gate = (osm: string, x: number, y: number, detail: string | undefined = 'upper'): MappedAirport => ({ kind: 'gate', osm, line: at([[x, y], [x, y]]), ...(detail ? { detail } : {}) });
+  const bridges = (parts: MappedAirport[], more: Partial<AirportSources> = {}) => place([...parked, ...parts], [0, 0], more).objects.filter((o) => o.kind === 'boarding-bridge');
+  const [bridge, ...rest] = bridges([gate('n1', 280, 180), gate('n2', 270, 200)]);
+  assert.equal(rest.length, 0);
+  const { x, z, heading, length, size } = bridge!;
+  const { behind, beside } = DOOR.medium;
+  assert.deepEqual([x, z, size], [300 - beside, 840 + behind, 'medium']);
+  // to the gate
+  assert.ok(Math.hypot(x + Math.sin(heading!) * length! - 280, z - Math.cos(heading!) * length! - 820) < 0.1);
+  // a gate at the ground, one too far away, and one on the other side of the aircraft
+  assert.deepEqual([bridges([gate('n1', 280, 180, '')]), bridges([gate('n1', 280, 230)]), bridges([gate('n1', 325, 150)])], [[], [], []]);
+  // a gate on the far side of a pier
+  assert.deepEqual(bridges([gate('n1', 280, 185)], { buildings: () => [block(200, 165, 400, 187)] }), []);
+  // one gate serves one aircraft
+const both = [stand('w14', [[340, 100], [340, 160]]), gate('n1', 304, 168)];
+  assert.deepEqual([place([long, ...both]), place([...parked, ...both])].map((t) => [t.counts.aircraft, t.counts.bridges]), [[1, 1], [2, 1]]);
 });
 
 test('nothing where there is no airport, and the counts in words', () => {
