@@ -177,6 +177,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Tai trunka ilgiau nei įprastai. Transporto priemonė laukia; žemėlapis toliau įkeliamas savaime.',
   'game.dataWait.offline': 'Nutrūko ryšys? Transporto priemonė laukia; žemėlapis bus įkeliamas toliau, kai tik ryšys atsinaujins.',
   'game.dataWait.missing': 'Čia trūksta žemėlapio dalies. Gali važiuoti toliau.',
+  'game.preview': 'Peržiūra: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'žaidimų pultas',

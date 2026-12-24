@@ -176,6 +176,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Ovo traje duže nego obično. Vozilo čeka; mapa se i dalje sama učitava.',
   'game.dataWait.offline': 'Prekinuta veza? Vozilo čeka; mapa nastavlja da se učitava čim se veza vrati.',
   'game.dataWait.missing': 'Ovde nedostaje deo mape. Možeš da voziš dalje.',
+  'game.preview': 'Pregled: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'gejmped',

@@ -86,6 +86,8 @@ export interface SettingsHost {
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
   /** The works by others the game uses (works-credits.ts): the "Credits" tab; none: no tab. */
   credits?: readonly WorkCredit[];
+  /** After them those of the host's objects that are drawn now. */
+  objectCredits?(): readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
   /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
@@ -525,7 +527,7 @@ export class SettingsPage {
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
-    else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList(this.host.credits ?? []));
+    else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList([...(this.host.credits ?? []), ...(this.host.objectCredits?.() ?? [])]));
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'graphics') this.body.replaceChildren(...this.graphicsTab(s));
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));

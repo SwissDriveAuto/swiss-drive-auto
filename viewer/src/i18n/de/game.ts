@@ -175,6 +175,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Das dauert länger als sonst. Das Fahrzeug wartet; die Karte lädt von selbst weiter.',
   'game.dataWait.offline': 'Verbindung verloren? Das Fahrzeug wartet; die Karte lädt weiter, sobald die Verbindung wieder da ist.',
   'game.dataWait.missing': 'Hier fehlt ein Teil der Karte. Du kannst weiterfahren.',
+  'game.preview': 'Vorschau: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'Gamepad',
