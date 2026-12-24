@@ -33,8 +33,8 @@ export const isCalming = (kind: string): kind is CalmingKind => Object.hasOwn(CA
 export const PARKING_KINDS = ['parking-space', 'parking-street'] as const;
 /** A mapped sports pitch of any sports (pitches.ts), after the others. */
 export const PITCH_KIND = 'pitch';
-/** What an airport has (airports.ts), after the others: only a picture. */
-export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'holding-line', 'aircraft'] as const;
+/** What an airport has (airports.ts), after the others: only a picture, but for the `paving`, where a car drives as on a road. */
+export const AIRPORT_KINDS = ['runway', 'taxi-lines', 'paving', 'holding-line', 'aircraft'] as const;
 export type AirportKind = (typeof AIRPORT_KINDS)[number];
 export const isAirport = (kind: string): kind is AirportKind => (AIRPORT_KINDS as readonly string[]).includes(kind);
 export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number] | typeof PITCH_KIND | AirportKind;
@@ -98,7 +98,7 @@ export interface MapObject {
   stopway?: [number, number];
   /** A runway: where a longer one crosses it, from and to, m from its middle. */
   gaps?: [number, number][];
-  /** Yellow lines: each `[x, z, x, z, …]`, m from its place along the axes of the world. */
+  /** Yellow lines: each `[x, z, x, z, …]`, m from its place along the axes of the world. Paving: its rings in the same way, not closed; a hole is a ring too (even–odd). */
   paths?: number[][];
   /** A holding line: what it is before. */
   holding?: 'runway' | 'ils' | 'intermediate';

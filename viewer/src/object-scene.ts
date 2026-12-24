@@ -55,6 +55,8 @@ export interface Place {
   plot: Plot;
   /** No grass grows on it, nor this far beside it, m; undefined: the grass stays. */
   bare?: number;
+  /** How far away its painted lines and its standing parts are drawn, m, when they are larger than usual. */
+  reach?: { lines?: number; standing?: number };
   parts(): ObjectParts;
 }
 
@@ -73,6 +75,7 @@ interface Entry {
   box: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** `bare`: no grass grows on the plot, nor this far beside it, m; undefined: the grass stays. */
   what: { plot: Plot; bare?: number | undefined; build(): ObjectParts } | { stretch: Stretch; parts: StripParts };
+  reach?: Place['reach'] | undefined;
   /** Made when the object comes near. */
   parts?: ObjectParts;
   /** Where its standing parts are, on the terrain with this `drawnVersion`. */
@@ -250,7 +253,7 @@ export class ObjectScene {
 
   /** The places to draw, instead of a document. The same ones keep their meshes. */
   setPlaces(places: readonly Place[]): void {
-    this.renew(places, ({ name, plot, bare, parts }) => [this.plotEntry(name, plot, bare, parts)]);
+    this.renew(places, ({ name, plot, bare, reach, parts }) => [{ ...this.plotEntry(name, plot, bare, parts), reach }]);
   }
 
   /** Takes these things in the place of those of before; the answer: what cannot be drawn. */
@@ -359,7 +362,7 @@ export class ObjectScene {
       this.last.drawn = ground.drawnVersion;
       this.plan(ground, away);
       // (in the order of the document: a square whose objects stay the same is not written again)
-      this.stand(ground, this.entries.filter((e) => away(e) < REACH.standing));
+      this.stand(ground, this.entries.filter((e) => away(e) < (e.reach?.standing ?? REACH.standing)));
     }
     this.lay();
   }
@@ -381,7 +384,7 @@ export class ObjectScene {
     for (const entry of this.near) {
       const wanted: Layer[] = [];
       for (const layer of this.layersOf(entry))
-        if (away(entry) < LAYER_REACH[layer] + (entry.laid[layer] ? KEEP : 0)) wanted.push(layer);
+        if (away(entry) < (layer === 'lines' ? (entry.reach?.lines ?? REACH.lines) : LAYER_REACH[layer]) + (entry.laid[layer] ? KEEP : 0)) wanted.push(layer);
         else this.take(entry, layer);
       if (!wanted.length) continue;
       const tiles = ground.drawnGround(entry.box);

@@ -240,7 +240,7 @@ export function widenMedians(raster: ClassRaster, roads: Iterable<{ points: read
           const [pe, pn] = [e + le * u, n + ln * u];
           if (!inside(pe, pn)) break;
           const cls = raster.classAt(pe, pn);
-          const paved = cls === 'asphalt' || cls === 'gravel';
+          const paved = cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
           if (from === undefined && !paved) from = u;
           else if (from !== undefined && paved) {
             to = u;
@@ -616,11 +616,13 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         survey.built,
       );
       const water = (e: number, n: number): boolean => raster.classAt(e, n) === 'water';
+      // (the survey has the runways and aprons of an airport as roads: they stay what they are)
+      const airport = (e: number, n: number): boolean => raster.classAt(e, n) === 'tarmac';
       const paint = (wanted: CoverKind, cls: (p: Polygon) => GroundClass, not: (e: number, n: number) => boolean): void => {
         for (const { kind, polygon } of cover) if (kind === wanted) raster.fillPolygon(flatRings(polygon), cls(polygon), undefined, not);
       };
-      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n));
-      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n));
+      paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n) || airport(e, n));
+      paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n) || airport(e, n));
       paint('island', islandClass, water);
       if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts: places.asphalt } : { polygon });
     }
@@ -629,7 +631,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     // (what is wider than the stream itself takes nothing from paving, yards and tracks beside it)
     const laidOut = (e: number, n: number): boolean => {
       const cls = raster.classAt(e, n);
-      return cls === 'asphalt' || cls === 'gravel';
+      return cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
     };
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;

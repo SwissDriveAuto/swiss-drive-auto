@@ -1,13 +1,13 @@
 /**
  * The mapped airports (tools/osm-additions/airports.ts) on the drawn map: each runway with what its markings need, the
- * yellow lines of the taxiways in squares, the holding lines, and parked aircraft on the stands. See
- * tools/map/README.md, "Airports".
+ * yellow lines of the taxiways and the paved ground in squares, the holding lines, and parked aircraft on the stands.
+ * See tools/map/README.md, "Airports".
  *
- * Everything lies on the terrain as it is: no height changes.
+ * Everything lies on the terrain as it is: no height changes. The paved ground only says where a car drives as on a road.
  */
-import { pointInPolygon } from '../../house/geometry.ts';
+import { clipHalfPlane, pointInPolygon } from '../../house/geometry.ts';
 import { crosses, inFrame, left, overlap, plus, ringOf, type Box, type V } from '../../lib/box.ts';
-import { boundingRect, pad, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, footOf, type P } from '../../lib/polyline.ts';
 import { noseOf } from '../../osm-additions/airports.ts';
 import type { HoldingKind, MappedAirport } from '../../osm-additions/format.ts';
@@ -40,6 +40,8 @@ export interface AirportSources {
   origin: { e0: number; n0: number };
   /** What the additions have in the tile and `AIRPORT_REACH` around it. */
   parts: readonly MappedAirport[];
+  /** The paved ground of swissTLM3D (runways, taxiways and aprons) that meets the tile. */
+  paving?: readonly Polygon[];
   /** The buildings around a place where an aircraft may stand. */
   buildings: (around: Rect) => readonly Polygon[];
 }
@@ -99,6 +101,13 @@ function inSquares(lines: readonly { osm: string; pts: readonly P[] }[]): Map<st
     }
   }
   return out;
+}
+
+/** The part of a closed ring in the square with this south-west corner, closed again; empty when nothing is. */
+function ringIn(ring: readonly [number, number][], e: number, n: number): [number, number][] {
+  let rest = ring.slice(0, -1);
+  for (const f of [(p: readonly [number, number]) => p[0] - e, (p: readonly [number, number]) => e + SQUARE - p[0], (p: readonly [number, number]) => p[1] - n, (p: readonly [number, number]) => n + SQUARE - p[1]]) if (rest.length) rest = clipHalfPlane(rest, f);
+  return rest.length > 2 && Math.abs(signedArea([...rest, rest[0]!])) > 0.1 ? rest : [];
 }
 
 /** The place of an aircraft whose nose is on the end of the line of its stand. */
@@ -170,6 +179,18 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
     counts.lines += pieces.reduce((s, p) => s + lengthOf(p.pts), 0);
     objects.push({ kind: 'taxi-lines', osm: pieces[0]!.osm, ...place([e, n]), paths: pieces.map((p) => p.pts.flatMap((q) => [cm(q[0] - e), cm(n - q[1])])) });
   }
+  // (the rings of a square together, holes too: a place is on it when it is in an odd number of them)
+  const paved = (src.paving ?? []).map((p) => ({ p, r: boundingRect([p]) })).filter(({ r }) => rectsOverlap(r, rect));
+  if (paved.length)
+    for (let e = rect.minE; e < rect.maxE; e += SQUARE)
+      for (let n = rect.minN; n < rect.maxN; n += SQUARE) {
+        const square = { minE: e, minN: n, maxE: e + SQUARE, maxN: n + SQUARE };
+        for (const { p } of paved.filter(({ r }) => rectsOverlap(r, square))) {
+          const rings = p.map((ring) => ringIn(ring, e, n)).filter((r) => r.length);
+          const at: P = [e + SQUARE / 2, n + SQUARE / 2];
+          if (rings.length) objects.push({ kind: 'paving', ...place(at), paths: rings.map((r) => r.flatMap((q) => [cm(q[0] - at[0]), cm(at[1] - q[1])])) });
+        }
+      }
   for (const { osm, line, detail } of parts.filter((p) => p.kind === 'holding')) {
     const [a, b] = line as [P, P];
     const at: P = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];

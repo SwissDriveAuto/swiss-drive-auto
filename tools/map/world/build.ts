@@ -9,7 +9,9 @@ import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
+import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
@@ -62,6 +64,8 @@ const PAVEMENTS_VERSION = 2;
 const COVER_VERSION = 2;
 /** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
 const AREAS_VERSION = 1;
+/** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
+const TARMAC_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -587,6 +591,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
     }
   // ---- ground (land cover) per terrain tile: from swissTLM3D and the buildings' plan rectangles (the far boxes' cache)
+  // (a root tile reaches over the edge of the package)
+  const tarmac = layers.has('ground') && tlm ? Object.values(pavedGround(featuresInRect(await extractFirstEntry(tlm.file, log), TLM_PAVED, ['objektart'], pad(plan.extent, 16_000), 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })))).flat().map((p) => boundingRect([p])) : [];
   if (layers.has('ground') && tlm)
     for (const t of plan.terrain.values()) {
       if (opts.levels && !opts.levels.includes(t.t.level)) continue;
@@ -601,7 +607,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,

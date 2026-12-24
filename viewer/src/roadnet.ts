@@ -220,6 +220,8 @@ export class RoadNetwork {
   changes = 0;
   /** What lies on the roads and lifts who is on them (speed-tables.ts): how much at (x, z), where the ground without it is at `y`, m. */
   lift: ((x: number, z: number, y: number) => number) | undefined;
+  /** Whether a place is paved without being a road: a runway or an apron (airport-ground.ts). */
+  paved: ((x: number, z: number) => boolean) | undefined;
   private profiled = 0;
   /** Segments of low tunnels with a flat roof. */
   private boxes = 0;
@@ -591,7 +593,7 @@ export class RoadNetwork {
     return { segment: s, x: px, z: pz, t, distance: Math.hypot(x - px, z - pz), yaw: yawOf(dx, dz) };
   }
 
-  /** The surface at (x, z): the best road ribbon covering it, else open ground. */
+  /** The surface at (x, z): the best road ribbon covering it, else the paved ground of an airport or open ground. */
   surfaceAt(x: number, z: number): Surface {
     let best: RoadSurface | undefined;
     this.forEachNear(x, z, 0, (s) => {
@@ -599,7 +601,7 @@ export class RoadNetwork {
       const { t, distance } = RoadNetwork.project(s, x, z);
       if (distance <= s.half + this.widerAt(s, t)) best = s.surface;
     });
-    return best ?? 'off';
+    return best !== 'paved' && this.paved?.(x, z) ? 'paved' : (best ?? 'off');
   }
 
   /**

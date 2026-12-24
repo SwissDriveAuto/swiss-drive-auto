@@ -44,6 +44,7 @@
  * package's area. That is the hook for streaming swisstopo data beyond the
  * downloaded area later; this version has no such source.
  */
+import { AirportGround } from './airport-ground.ts';
 import {
   BackSide,
   Box3,
@@ -713,6 +714,8 @@ export class WorldStreamer implements Scenery {
   /** The mapped sports pitches of the tiles that are loaded, and the count of their changes. */
   pitches: readonly MapObject[] = [];
   pitchesVersion = 0;
+  /** The airports of the tiles that are loaded: what is drawn of them, and their paved ground. */
+  readonly airports = new AirportGround();
   /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
   drawnVersion = 0;
   /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
@@ -787,6 +790,7 @@ export class WorldStreamer implements Scenery {
     this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat), opts.graphics.night.vtStreetLight);
     this.root.add(this.street.root);
     this.speedTables = new SpeedTables(this.network);
+    this.network.paved = (x, z) => this.airports.pavedAt(x, z);
     this.speedTableLayer = new SpeedTableLayer(this.speedTables, this.network, this.roadMats.textured, (mat) => opts.graphics.fadeAtEdge(mat));
     // (it can be drawn before the first road, whose material it has)
     opts.graphics.adoptTerrain(this.speedTableLayer.root);
@@ -2155,6 +2159,7 @@ export class WorldStreamer implements Scenery {
       if (it.objects) {
         this.streetObjects.addTile(it.id, it.box, it.objects);
         this.speedTables.addTile(it.id, it.objects);
+        this.airports.addTile(it.id, it.objects);
         const pitches = it.objects.filter((o) => o.kind === PITCH_KIND);
         if (pitches.length) {
           this.pitches = [...this.pitches, ...pitches];
@@ -2422,6 +2427,7 @@ export class WorldStreamer implements Scenery {
     } else if (it.kind === 'objects') {
       this.streetObjects.removeTile(it.id);
       this.speedTables.removeTile(it.id);
+      this.airports.removeTile(it.id);
       const gone = new Set(it.objects?.filter((o) => o.kind === PITCH_KIND));
       if (gone.size) {
         this.pitches = this.pitches.filter((o) => !gone.has(o));

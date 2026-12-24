@@ -62,6 +62,7 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
+import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { ADDITIONS_MARGIN, readAirports, readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
@@ -198,6 +199,13 @@ function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
 function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
   if (!ctx.lanes) return undefined;
   return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes));
+}
+
+/** The paved ground of airports of swissTLM3D that meets a rectangle. */
+async function pavingIn(ctx: JobContext, rect: Rect): Promise<Polygon[]> {
+  if (!ctx.roadsFile) return [];
+  const { runways, aprons } = pavedGround(featuresInRect(await extractFirstEntry(ctx.roadsFile.file), TLM_PAVED, ['objektart'], rect, 'geom', { optional: true }).map((r) => ({ objektart: r.objektart, polygons: parseGpkg(r.geom as Uint8Array).polygons })));
+  return [...runways, ...aprons];
 }
 
 /** The GeoPackage with the roads, read from now on with the newer roads of OpenStreetMap; the national network has none of them. */
@@ -1090,9 +1098,10 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   let airports: AirportCounts | undefined;
   // (the same runway or stand can be in the additions of two blocks)
   const parts = [...new Map(def.additions.flatMap((a) => readAirports(a.file, pad(def.rect, AIRPORT_REACH))).map((p) => [`${p.kind} ${p.osm} ${p.kind === 'runway' ? '' : p.line[0]!.join()}`, p])).values()];
-  if (parts.length) {
+  const paving = await pavingIn(ctx, def.rect);
+  if (parts.length || paving.length) {
     const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
-    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
+    const placed = placeAirports({ rect: def.rect, origin: ctx.origin, parts, paving, buildings: (r) => (tlm ? featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true }).flatMap((b) => parseGpkg(b.geom as Uint8Array).polygons) : []) });
     r.objects.push(...placed.objects);
     if (placed.objects.length) airports = placed.counts;
   }
