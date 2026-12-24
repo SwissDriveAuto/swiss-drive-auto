@@ -8,7 +8,7 @@ import type { OsmRecord, SurveyRecord } from '../map/world/types.ts';
  * that hold it. The import writes the credits (tools/osm-import), the
  * publisher checks them and names the terms (tools/blocks/publish.ts).
  *
- * The pages were read on 2026-12-23, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
+ * The pages were read on 2026-12-23 and 24, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
  */
 
 export interface SourceTerms {
@@ -109,8 +109,14 @@ const survey = (name: string, terms: readonly string[], credit: (date: string) =
 
 /** How the credit of a canton is written, with the full date of the extract. */
 const SURVEY_CREDITS: Readonly<Record<string, (date: string) => string>> = {
+  // terms of use, 3: the note of the product's metadata. The product of geodienste.ch has none, so this is written as the notes of the canton's other survey products
+  BE: (date) => `Amtliche Vermessung © Amt für Geoinformation des Kantons Bern (${date}, bearbeitet)`,
   // general conditions, 5.3.1: this form at least, with the date; 5.3.2: say that the data was changed
   GE: (date) => `Source : Portail des données SITG (État de Genève), extrait en date du ${date}, données modifiées`,
+  // terms of use: a credit in a suitable form
+  GL: (date) => `Amtliche Vermessung, Kanton Glarus (${date}, bearbeitet)`,
+  // terms of use, 4: the words "Amtliche Vermessung Schweiz"
+  SZ: (date) => `Quelle: Amtliche Vermessung Schweiz (Kanton Schwyz, ${date}, bearbeitet)`,
   // the page and the general conditions, 3: at least the text up to "Canton Ticino"
   TI: (date) => `Fonte: Amministrazione cantonale - Canton Ticino (misurazione ufficiale, ${date}, dati modificati)`,
   // terms of use, 2: this text (the canton recommends it, geodienste.ch asks for a credit)
@@ -121,16 +127,21 @@ const SURVEY_CREDITS: Readonly<Record<string, (date: string) => string>> = {
   ZH: (date) => `Amtliche Vermessung, Kanton Zürich (${date}, bearbeitet)`,
 };
 
+/** The page of the dataset. geodienste.ch says "Freie Nutzung. Quellenangabe ist Pflicht." for some cantons, which asks for a link to it (https://opendata.swiss/de/terms-of-use). */
+const SURVEY_DATASET = 'https://www.geodienste.ch/services/av';
+
 /**
- * The cantons whose terms were read and allow a published map with a credit. Others stop the publish. Not SG: its
- * terms (18, read on 2026-12-23) allow the display in one's own free applications, but the data may be passed on only
- * with the canton's permission, and a published block passes it on.
+ * The cantons whose terms were read and allow a published map with a credit. Others stop the publish: AG, GR and VS are
+ * not clear, LU, NW, OW and SG ask for a permission. The reasons are in tools/blocks/README.md, "Data sources and credits".
  */
 const SURVEY_TERMS: Readonly<Record<string, SourceTerms>> = {
+  BE: survey('BE', ['https://geofiles.be.ch/internet/geo/geodaten/agi-dv-nutzungsbedingungen-de.pdf', SURVEY_DATASET], SURVEY_CREDITS.BE!),
   GE: survey('GE', ['https://sitg.ge.ch/ressources/conditions-utilisation-donnees'], SURVEY_CREDITS.GE!),
+  GL: survey('GL', ['https://geodienste.ch/pdfs/GL/av/data/ktgl-ogd-geo-20180601.pdf'], SURVEY_CREDITS.GL!),
+  SZ: survey('SZ', ['https://geodienste.ch/pdfs/SZ/av/data/Nutzungsbestimmungen_Geodaten_Kanton%20SZ%20AV.pdf', SURVEY_DATASET], SURVEY_CREDITS.SZ!),
   TI: survey('TI', ['https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/'], SURVEY_CREDITS.TI!),
-  UR: survey('UR', ['https://www.lisag.ch/nutzungsbestimmungen-gis-uri'], SURVEY_CREDITS.UR!),
-  ZG: survey('ZG', ['https://zg.ch/de/planen-bauen/geoinformation/geoinformationen-nutzen/nutzungsbedingungen'], SURVEY_CREDITS.ZG!),
+  UR: survey('UR', ['https://www.lisag.ch/nutzungsbestimmungen-gis-uri', SURVEY_DATASET], SURVEY_CREDITS.UR!),
+  ZG: survey('ZG', ['https://zg.ch/de/planen-bauen/geoinformation/geoinformationen-nutzen/nutzungsbedingungen', SURVEY_DATASET], SURVEY_CREDITS.ZG!),
   ZH: survey('ZH', ['https://geo.zh.ch/terms-of-use'], SURVEY_CREDITS.ZH!),
 };
 

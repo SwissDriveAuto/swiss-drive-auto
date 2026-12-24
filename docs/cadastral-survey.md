@@ -8,7 +8,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI and ZH. The publish stops for every other canton until its terms are read and added (`tools/lib/source-terms.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
+| 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is BE, GE, GL, SZ, TI, UR, ZG and ZH. The publish stops for every other canton until its terms are read and added (`tools/lib/source-terms.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
 | 2 | Is the survey on by default? | No. It is an option of the blocks tools (`--survey`) until you approve a test block. After that it is on by default for local builds. |
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
 | 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task (#144). |
@@ -33,7 +33,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 - **Service list and catalogue:** `https://www.geodienste.ch/info/services.json?base_topics=av&language=en` and the STAC catalogue `https://www.geodienste.ch/stac/collections/av`.
 - **Downloads:** the GeoPackage of three cantons, one per language region: ZH (German), GE (French) and TI (Italian). Each file was downloaded once, as the rules of the platform ask. The WFS was not used.
 - **Sample squares:** in each canton three squares of 2 km: a dense centre (A), a smaller town or suburb (B) and a village (C). One more square in TI lies in a part with provisional data (P). A throw-away script painted the survey into a grid of 0.25 m and walked along the paved roads of swissTLM3D 2026 (3 m and wider) with a station every 5 m. The script is not in the repository.
-- **Terms:** the terms of the platform and of GE, TI and ZH were read. For the other free cantons this document only lists where the terms are.
+- **Terms:** the terms of the platform and of 14 cantons were read ("Terms and credits" below). For the other free cantons this document only lists where the terms are.
 
 ## What the survey holds
 
@@ -132,9 +132,11 @@ What the numbers say:
 
 - GE has a second level, A* (private use only). The platform says "free use, source required" for the survey, which fits level A. The survey's own page in the Geneva catalogue was not found.
 - A published block mixes swisstopo data, survey data and, later, OpenStreetMap and community data under the ODbL. The cantons ask for a credit only, which the ODbL also passes on. No lawyer has checked this mix.
-- The terms of the other 16 free cantons were not read. The publish must stop for them until they are.
+- The terms of some free cantons were not read yet (see below). The publish stops for them until they are.
 
 **Read later (#144, 2026-12-23):** the general conditions of GE and TI (both PDFs) confirm the table. **SG** allows the display of its data in one's own application, when that is internal or free for the public (general conditions, 18b), but the data may be passed on only with the permission of the canton. A published block passes it on, so SG stays local only.
+
+**Read later (#324, 2026-12-24):** BE, GL, SZ, UR and ZG allow it with a credit. AG, GR and VS are not clear, and LU, NW and OW ask for a permission, so their data stays local only. The terms, the credits and the reasons are in [tools/blocks/README.md](../tools/blocks/README.md#data-sources-and-credits). BE, GL and SZ also ask that the same duties hold for those who get the data: a published block passes on the credits and the links to the terms.
 
 **Where the terms of the 20 free cantons are** (from the service list of 2026-12-22):
 
