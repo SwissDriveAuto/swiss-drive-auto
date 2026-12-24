@@ -41,7 +41,7 @@ test('the surface: as mapped, grass on a large football pitch without one, else 
     const [o] = place([pitch('w1', r, more)]).objects;
     return [o!.surface, o!.guessed];
   };
-  assert.deepEqual(surface({ surface: 'concrete' }), ['asphalt', undefined]);
+  assert.deepEqual(surface({ surface: 'concrete' }), ['concrete', undefined]);
   assert.deepEqual(surface({ surface: null }), ['grass', ['surface']]);
   assert.deepEqual(surface({ surface: null }, block(0, 0, 30, 18)), [undefined, undefined]);
   assert.deepEqual(surface({ surface: null, sports: [] }), [undefined, undefined]);

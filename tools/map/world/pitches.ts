@@ -15,7 +15,7 @@ import type { MappedPitch, MappedPitchFence } from '../../osm-additions/format.t
 import { RECTANGLE } from '../../osm-additions/pitches.ts';
 import type { NetLine } from '../road-network.ts';
 import { fencePieces } from './airport-fence.ts';
-import { FIXED_COURTS, groundOf, MULTI, type FixedCourt, type Ground } from './courts.ts';
+import { FIELD_HOCKEY, FIXED_COURTS, groundOf, isRinkSport, isSkatepark, LARGEST_RINK, MULTI, type FixedCourt, type Ground } from './courts.ts';
 import { FOOTBALL, FOOTBALL_FIELD, PITCH_FENCE_KIND, PITCH_KIND, type MapObject, type PitchSurface } from './objects-format.ts';
 
 /** Two pitches farther apart have nothing to do with each other, m: more than the diagonal of the largest one. */
@@ -43,11 +43,15 @@ const FENCE_HEIGHT = 4;
 
 const SURFACES: Readonly<Record<string, PitchSurface>> = {
   grass: 'grass', artificial_turf: 'artificial',
-  asphalt: 'asphalt', concrete: 'asphalt', 'concrete:plates': 'asphalt', paved: 'asphalt', paving_stones: 'asphalt',
+  asphalt: 'asphalt', concrete: 'concrete', 'concrete:plates': 'concrete', paved: 'asphalt', paving_stones: 'asphalt',
   tartan: 'tartan', rubber: 'tartan', acrylic: 'tartan', plastic: 'tartan', hard: 'tartan', synthetic: 'tartan', green_set: 'tartan',
   clay: 'clay', sand: 'sand',
+  ice: 'ice',
   gravel: 'gravel', fine_gravel: 'gravel', compacted: 'gravel', ground: 'gravel', dirt: 'gravel', earth: 'gravel', unpaved: 'gravel',
 };
+
+/** What a tag `surface` means here, if anything. */
+export const surfaceOfTag = (tag: string): PitchSurface | undefined => SURFACES[tag];
 
 /** Why a pitch is not on the map. */
 type NoPitch = 'on-road' | 'in-building' | 'double';
@@ -101,6 +105,7 @@ function surfaceOf({ sports, surface }: MappedPitch, length: number, width: numb
     if (sports.includes(FOOTBALL) && width >= GRASS_WIDTH) return 'grass';
     if (sports.includes('beachvolleyball')) return 'sand';
     if (sports.includes('handball')) return 'tartan';
+    if (sports.some(isRinkSport) || (sports.includes(FIELD_HOCKEY) && length <= LARGEST_RINK.length + 5) || isSkatepark(sports)) return 'asphalt';
     if (sports.includes('basketball') || (sports.includes(MULTI) && length <= HARD_SIZE.length && width <= HARD_SIZE.width)) return 'asphalt';
     return sports.includes('tennis') ? 'clay' : undefined;
   })();
@@ -122,12 +127,14 @@ function shapeOf(pitch: MappedPitch): Shape | undefined {
   const share = Math.min(EDGE.most, 2 * w * EDGE.share);
   const ground = groundOf(pitch.sports, surface, 2 * (w - (pitch.shape === 'area' ? share : 0)));
   const atLines = courtAtLines(ground, round.half);
-  const edge = ground.sort !== 'other' && pitch.shape === 'area' && !atLines ? share : 0;
+  // (a rink is mapped along its boards)
+  const rink = ground.sort === 'court' && ground.courts[0] === 'hockey';
+  const edge = ground.sort !== 'other' && pitch.shape === 'area' && !atLines && !rink ? share : 0;
   const box: Box = { ...round, half: [l - edge, w - edge] };
   const fills = pitch.shape === 'lines' || Math.abs(signedArea(pitch.ring)) >= RECTANGLE * 4 * l * w;
   const base = { pitch, ground, surface, guessed: guess ? (['surface'] as const).slice() : [] };
   if (!fills || (ground.sort === 'pitch' && !isField(box))) return { ...base, box: round, border: 0, most: false, area: true };
-  const border = ground.sort === 'pitch' ? FOOTBALL_FIELD.border : ground.sort === 'other' ? 0 : edge || (atLines?.free ?? COURT_BORDER);
+  const border = ground.sort === 'pitch' ? FOOTBALL_FIELD.border : ground.sort === 'other' || rink ? 0 : edge || (atLines?.free ?? COURT_BORDER);
   return { ...base, guessed: [...(edge ? (['length', 'width'] as const) : []), ...base.guessed], box, border, most: ground.sort === 'court' && !edge, area: false };
 }
 

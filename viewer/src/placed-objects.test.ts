@@ -105,7 +105,7 @@ describe('the catalogue', () => {
     for (const type of types) {
       assert.match(type.id, /^[a-z0-9-]+$/);
       if (isStrip(type)) continue;
-      for (const [w, l] of type.presets) if (type.limits) assert.ok(w >= type.limits.width[0] && w <= type.limits.width[1] && l >= type.limits.length[0] && l <= type.limits.length[1]);
+      for (const [w, l] of type.presets) if (type.limits) assert.ok(w >= type.limits.width[0] && w <= type.limits.width[1] && l >= type.limits.length[0] && l <= type.limits.length[1], type.id);
       for (const size of [...type.presets, ...(type.limits ? [[type.limits.width[0], type.limits.length[0]] as const] : [])]) {
         const parts = partsOf(type, size, undefined);
         assert.ok(parts.ground?.length || parts.standing?.length);

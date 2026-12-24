@@ -24,11 +24,13 @@ export interface Laid {
   ring: readonly Point[];
   colour: Rgb;
   line?: boolean;
+  /** Below all others, its lines too. */
+  under?: boolean;
   /** The stripe of a mower at a place: a·x + b·z + c, a whole number where one begins. */
   stripes?: readonly [a: number, b: number, c: number];
 }
 
-/** Triangles with their corners; positions are relative to `(cx, 0, cz)`. `paint`: two numbers for each corner, 1 on a painted line (else 0) and the stripe of the mower (`NO_STRIPE` without them). */
+/** Triangles with their corners; positions are relative to `(cx, 0, cz)`. `paint`: two numbers for each corner, its level (−1 an area under the others, −0.5 a line on that, 0 an area, 1 a painted line) and the stripe of the mower (`NO_STRIPE` without them). */
 export interface Draped {
   position: Float32Array;
   normal: Float32Array;
@@ -109,7 +111,7 @@ export function drape(...args: Parameters<typeof drapeSteps>): Draped {
 }
 
 /** As `drape`, but it pauses after each row of cells, so that the caller can go on in the next frame. */
-export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[], cx: number, cz: number, lift: { area: number; line: number }): Generator<undefined, Draped> {
+export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[], cx: number, cz: number, lift: { under?: number; underLine?: number; area: number; line: number }): Generator<undefined, Draped> {
   // (typed lists that double when they are full: a large object has some ten thousand corners)
   let [position, normal, colour, paint] = [3, 3, 3, 2].map((n) => new Float32Array(n * 1024)) as [Float32Array, Float32Array, Float32Array, Float32Array];
   let count = 0;
@@ -130,7 +132,7 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
     colour[i] = c[0];
     colour[i + 1] = c[1];
     colour[i + 2] = c[2];
-    paint[k] = area.line ? 1 : 0;
+    paint[k] = area.under ? (area.line ? -0.5 : -1) : area.line ? 1 : 0;
     paint[k + 1] = area.stripes ? area.stripes[0] * x + area.stripes[1] * z + area.stripes[2] : NO_STRIPE;
   };
   /** The slopes at the posts of each tile, which many pieces share. */
@@ -138,7 +140,7 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
   for (const area of areas) {
     // one way round, so that every triangle looks up
     const ring = area2(area.ring) > 0 ? [...area.ring].reverse() : area.ring;
-    const up = area.line ? lift.line : lift.area;
+    const up = area.under ? ((area.line ? lift.underLine : lift.under) ?? 0) : area.line ? lift.line : lift.area;
     for (const [index, t] of tiles.entries()) {
       const slopes = posts[index]!;
       const post = (i: number, j: number): readonly [number, number] => {
