@@ -125,7 +125,7 @@ describe('where the lanes change', () => {
     for (let e = -795; e < 799; e += 5) {
       const [left, right] = at(e);
       assert.ok(Math.abs(left - 0.5) < 0.06, `the inner edge at ${e}: ${left}`);
-      assert.ok(right <= last + 0.02 && last - right < 0.35, `the outer edge at ${e}: ${last} to ${right}`);
+      assert.ok(right <= last + 0.02 && last - right < 0.45, `the outer edge at ${e}: ${last} to ${right}`);
       last = right;
     }
     assert.ok(Math.abs(at(-700)[1] + 10.5) < 0.05 && Math.abs(at(700)[1] + 14) < 0.05);

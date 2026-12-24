@@ -51,6 +51,9 @@ export function yardClass(p: Polygon, built: BuiltShare): 'gravel' | 'asphalt' {
   return built((e0 + e1) / 2, (n0 + n1) / 2) < TOWN ? 'gravel' : 'asphalt';
 }
 
+/** The same for the paved ground beside a motorway: from its line over five lanes and as far again beside them, m. */
+export const MOTORWAY_AREA_REACH = 25;
+
 const CELL = 16;
 /** What the survey shows this near to the edge of a bridge, m, is the bridge's (its pavement, its real width), unless a paved road on the ground is as near. */
 const BRIDGE_BESIDE = 4;
@@ -61,11 +64,15 @@ export interface NearRoad {
   half: number;
   /** `above`: a paved road on a bridge or a deck. The others lie on the ground. */
   kind: 'paved' | 'unpaved' | 'above';
+  /** A carriageway or a ramp of a motorway. */
+  motorway?: boolean;
 }
 
 export interface RoadPlaces {
   /** Whether the area of a road in the survey is asphalt here. */
   asphalt: (e: number, n: number) => boolean;
+  /** Whether the paved ground here is that of a motorway: it is the paved road on the ground whose edge is nearest. */
+  tarmac: (e: number, n: number) => boolean;
   /** Whether a pavement of the survey here is that of a bridge: not on the ground. */
   above: (e: number, n: number) => boolean;
 }
@@ -77,27 +84,32 @@ export interface RoadPlaces {
  * belongs to a bridge is not on the ground.
  */
 export function roadPlaces(roads: Iterable<NearRoad>, built: BuiltShare): RoadPlaces {
-  type Piece = readonly [ae: number, an: number, be: number, bn: number, half: number, kind: NearRoad['kind']];
+  type Piece = readonly [ae: number, an: number, be: number, bn: number, half: number, kind: NearRoad['kind'], motorway: boolean];
   const cells = new Map<string, Piece[]>();
-  for (const { points: l, half, kind } of roads)
+  const reachOf = (motorway: boolean): number => (motorway ? MOTORWAY_AREA_REACH : ROAD_AREA_REACH);
+  for (const { points: l, half, kind, motorway = false } of roads) {
+    const reach = reachOf(motorway);
     for (let i = 0; i + 5 < l.length; i += 3) {
-      const s: Piece = [l[i]!, l[i + 1]!, l[i + 3]!, l[i + 4]!, half, kind];
-      for (let x = Math.floor((Math.min(s[0], s[2]) - ROAD_AREA_REACH) / CELL); x <= Math.floor((Math.max(s[0], s[2]) + ROAD_AREA_REACH) / CELL); x++)
-        for (let y = Math.floor((Math.min(s[1], s[3]) - ROAD_AREA_REACH) / CELL); y <= Math.floor((Math.max(s[1], s[3]) + ROAD_AREA_REACH) / CELL); y++) {
+      const s: Piece = [l[i]!, l[i + 1]!, l[i + 3]!, l[i + 4]!, half, kind, motorway];
+      for (let x = Math.floor((Math.min(s[0], s[2]) - reach) / CELL); x <= Math.floor((Math.max(s[0], s[2]) + reach) / CELL); x++)
+        for (let y = Math.floor((Math.min(s[1], s[3]) - reach) / CELL); y <= Math.floor((Math.max(s[1], s[3]) + reach) / CELL); y++) {
           const list = cells.get(`${x},${y}`);
           if (list) list.push(s);
           else cells.set(`${x},${y}`, [s]);
         }
     }
+  }
   /** The distance to the nearest edge of each kind whose line is near, m; negative on the road. */
-  const nearest = (e: number, n: number): Record<NearRoad['kind'], number> => {
-    const out = { paved: Infinity, unpaved: Infinity, above: Infinity };
-    for (const [ae, an, be, bn, half, kind] of cells.get(`${Math.floor(e / CELL)},${Math.floor(n / CELL)}`) ?? []) {
+  const nearest = (e: number, n: number): Record<NearRoad['kind'] | 'motorway', number> => {
+    const out = { paved: Infinity, unpaved: Infinity, above: Infinity, motorway: Infinity };
+    for (const [ae, an, be, bn, half, kind, motorway] of cells.get(`${Math.floor(e / CELL)},${Math.floor(n / CELL)}`) ?? []) {
       const [de, dn] = [be - ae, bn - an];
       const l2 = de * de + dn * dn;
       const t = l2 > 0 ? Math.max(0, Math.min(1, ((e - ae) * de + (n - an) * dn) / l2)) : 0;
       const d = Math.hypot(e - ae - t * de, n - an - t * dn);
-      if (d <= ROAD_AREA_REACH) out[kind] = Math.min(out[kind], d - half);
+      if (d > reachOf(motorway)) continue;
+      out[kind] = Math.min(out[kind], d - half);
+      if (motorway && kind === 'paved') out.motorway = Math.min(out.motorway, d - half);
     }
     return out;
   };
@@ -114,6 +126,10 @@ export function roadPlaces(roads: Iterable<NearRoad>, built: BuiltShare): RoadPl
       const near = nearest(e, n);
       if (ofBridge(near)) return false;
       return near.paved < Infinity || near.unpaved < Infinity ? near.paved <= near.unpaved : inTown(e, n);
+    },
+    tarmac: (e, n) => {
+      const near = nearest(e, n);
+      return near.motorway < Infinity && near.motorway <= Math.min(near.paved, near.unpaved) && !ofBridge(near);
     },
     above: (e, n) => ofBridge(nearest(e, n)),
   };

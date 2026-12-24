@@ -142,6 +142,47 @@ for (const mirrored of [false, true]) describe(mirrored ? 'an entry as it is bui
   });
 });
 
+describe('the hard shoulder that the survey has', () => {
+  /** A straight carriageway of so many lanes with paved ground so far to its right. */
+  const paved = (reach: number | null, lanes = 2): RoadLine => ({ ...road('Autobahn', [[-600, 0], [600, 0]], lanes), paved: Array<number | null>(120).fill(reach) });
+  const shoulder = (l: RoadLine, lanes = 2): number => l.width - 0.6 - 3.75 * lanes;
+
+  it('is as wide as the paved ground beside the lanes, and never wider than that of the class', () => {
+    for (const [reach, want] of [[7.7, 0.25], [9.1, 1.5], [10.1, 2.5], [20, 2.9]] as const) {
+      const { lines } = laySlipLanes([paved(reach)]);
+      assert.equal(lines.length, 1);
+      assert.ok(Math.abs(shoulder(lines[0]!) - want) < 0.01, `${reach}: ${shoulder(lines[0]!)}`);
+      assert.ok(Math.abs(lines[0]!.axisOffset - lines[0]!.width / 2 + 0.5) < 0.01, 'the inner edge stays');
+      assert.equal(lines[0]!.paved, undefined);
+    }
+  });
+
+  it('is the one of the class without the survey', () => {
+    assert.equal(laySlipLanes([paved(null)]).lines[0]!.width, 11);
+  });
+
+  it('two blocks that share a line give it the same, whatever else they read', () => {
+    const before = { ...road('Autobahn', [[-1070, 0], [-600, 0]], 2), paved: Array<number>(47).fill(10.1) };
+    const own = { ...paved(9.1), paved: [...Array<number>(60).fill(9.1), ...Array<number>(60).fill(7.7)] };
+    const pieces = (lines: RoadLine[]): number[][] => laySlipLanes(lines).lines.filter((l) => l.points[0]! >= E - 600.1).map((l) => [Math.round(l.points[0]! - E), l.width]);
+    assert.deepEqual(pieces([before, own]), pieces([own]));
+    assert.equal(pieces([own]).length, 2);
+  });
+});
+
+describe('lanes beside a road at another height', () => {
+  const lower = (points: readonly XY[]): RoadLine => { const l = road('4m Strasse', points, undefined, undefined, { richtungsgetrennt: 'Falsch' }); return { ...l, points: l.points.map((v, i) => (i % 3 === 2 ? v - 2 : v)) }; };
+  const lanesBeside = (other: RoadLine): number => laySlipLanes([road('Autobahn', [[-600, 0], [600, 0]], 3), other]).lines[0]!.lanes![0];
+
+  it('one that runs along it takes the shoulder, then a lane; one that crosses it takes nothing', () => {
+    const along = (y: number) => lower([[-300, -y], [300, -y]]);
+    assert.equal(lanesBeside(along(11)), 2);
+    const beside = laySlipLanes([road('Autobahn', [[-600, 0], [600, 0]], 3), along(15.5)]).lines[0]!;
+    assert.deepEqual([beside.lanes![0], beside.width], [3, 12.1]);
+    assert.equal(lanesBeside(lower([[0, -80], [30, 80]])), 3);
+  });
+});
+
 it('a ramp of two lanes takes over two', () => {
   const { lines } = laySlipLanes(junction({ rampLanes: 2, runs: [[0, 2], [800, 4], [1150, 2]] }));
   assert.deepEqual(lines.find((l) => l.slip)!.slip, { at: 'exit', lanes: 2 });

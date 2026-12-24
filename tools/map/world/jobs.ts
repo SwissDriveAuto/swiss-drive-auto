@@ -193,10 +193,10 @@ function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
   return (worker(ctx).widths ??= readRoadWidths(ctx.survey.file));
 }
 
-/** The lanes, widths and directions of the roads from OpenStreetMap, in a build with them. */
+/** The lanes, widths and directions of the roads from OpenStreetMap, in a build with them; with the survey also the paved ground beside the motorways. */
 function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
   if (!ctx.lanes) return undefined;
-  return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes));
+  return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes, ctx.survey?.file));
 }
 
 /** The GeoPackage with the roads, read from now on with the newer roads of OpenStreetMap; the national network has none of them. */
