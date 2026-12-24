@@ -167,7 +167,7 @@ function runwaysOf(map: LocalMap, paved: PavedGround): MappedAirport[] {
 }
 
 /** The parts of a line where `on` says so, looked at every 2 m. */
-export function partsWhere(pts: readonly P[], on: (p: P) => boolean): P[][] {
+function partsWhere(pts: readonly P[], on: (p: P) => boolean): P[][] {
   const out: P[][] = [];
   let part: P[] | undefined;
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -262,7 +262,7 @@ const windsocksOf = (map: LocalMap): MappedAirport[] =>
   });
 
 /** A fence of an airport is one that runs along its outline, at most this far from it, or in it, m; most of its points do. */
-const FENCE = { near: 30, share: 0.6, shortest: 60, height: 2.5 } as const;
+const FENCE = { near: 30, share: 0.6, shortest: 60, height: 2.5, same: 1.5 } as const;
 /** Fences around something else than the airport. */
 const OTHER_FENCES = new Set(['wood', 'post_and_rail', 'split_rail', 'railing', 'hedge', 'electric', 'pole']);
 
@@ -271,7 +271,7 @@ function fencesOf(map: LocalMap): MappedAirport[] {
   if (!grounds.length) return [];
   const belongs = (p: P): boolean =>
     grounds.some(({ polygon: [outer], rect: r }) => p[0] >= r.minE && p[0] <= r.maxE && p[1] >= r.minN && p[1] <= r.maxN && (pointInPolygon([p[0], p[1]], outer!) || footOf(outer!, p).d <= FENCE.near));
-  return [...map.osm.ways.values()].flatMap((w): MappedAirport[] => {
+  const found = [...map.osm.ways.values()].flatMap((w): MappedAirport[] => {
     const t = w.tags;
     if (t.barrier !== 'fence' || t.power || Number(t.layer) || Number(t.level) || OTHER_FENCES.has(t.fence_type ?? '') || /blast/i.test(t.description ?? '')) return [];
     const line = map.points(w.refs);
@@ -279,6 +279,11 @@ function fencesOf(map: LocalMap): MappedAirport[] {
     if (line.length < 2 || height < 1.5 || lengthOf(line) < FENCE.shortest || line.filter(belongs).length < FENCE.share * line.length) return [];
     return [{ kind: 'fence', osm: `w${w.id}`, line, height }];
   });
+  // (some are mapped twice, one over the other)
+  const kept: MappedAirport[] = [];
+  for (const f of found.sort((a, b) => lengthOf(b.line) - lengthOf(a.line) || Number(a.osm.slice(1)) - Number(b.osm.slice(1))))
+    if (!kept.some((k) => f.line.filter((p) => footOf(k.line, p).d < FENCE.same).length > 0.8 * f.line.length)) kept.push(f);
+  return kept;
 }
 
 /** What reaches into `rect` or a margin round it, in a fixed order. */

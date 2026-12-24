@@ -120,7 +120,7 @@ test('blue lights where the paving ends beside a taxiway of such a runway', () =
 });
 
 test('a windsock is in one tile, and a fence is open where a road goes through it, but not over a tunnel', () => {
-  const road = (x: number, more = {}): NetLine => ({ pts: [[E + x, N], [E + x, N + 500]], cum: [0, 500], ext: 4, ...more }) as unknown as NetLine;
+  const road = (x: number, more = {}): NetLine => ({ pts: [[E + x, N], [E + x, N + 500]], cum: [0, 500], hw: 3, ext: 4, ...more }) as unknown as NetLine;
   const parts: MappedAirport[] = [{ kind: 'windsock', osm: 'n7', line: at([[600, 600], [600, 600]]) }, { kind: 'fence', osm: 'w8', line: at([[10, 100], [240, 100]]), height: 3 }];
   const { objects, counts } = place(parts, [0, 0], { roads: [road(100), road(200, { tunnel: true })] });
   assert.deepEqual(objects[0], { kind: 'windsock', osm: 'n7', x: 600, z: 400 });
@@ -130,4 +130,15 @@ test('a windsock is in one tile, and a fence is open where a road goes through i
   assert.ok(a[0] === -115 && Math.abs(a[2]! + 30) < 1.1 && Math.abs(b[0]! + 20) < 1.1 && b[2] === 115, JSON.stringify([a, b]));
   assert.ok(Math.abs(counts.fence - 220) < 2.1, `${counts.fence}`);
   assert.equal(place(parts, [1, 0]).objects.length, 0);
+});
+
+test('a fence at the edge of a road along it stands beside the road, and does not go over it', () => {
+  const road = { pts: [[E, N + 100], [E + 240, N + 100]], cum: [0, 240], hw: 3, ext: 4 } as unknown as NetLine;
+  const paths = (line: XY[]) => place([{ kind: 'fence', osm: 'w8', line: at(line), height: 3 }], [0, 0], { roads: [road] }).objects.flatMap((o) => o.paths!.map((p) => p.map((v, i) => Math.round((i % 2 ? 1000 - (o.z + v) : o.x + v) * 10) / 10)));
+  assert.deepEqual(paths([[10, 102], [230, 102]]), [[10, 103.4, 230, 103.4]]);
+  assert.deepEqual(paths([[10, 98], [230, 98]]), [[10, 96.6, 230, 96.6]]);
+  // from one side to the other at a small angle: two pieces
+  const pieces = paths([[10, 90], [230, 110]]);
+  assert.equal(pieces.length, 2);
+  assert.ok(pieces[0]!.every((v, i) => !(i % 2) || v <= 96.7) && pieces[1]!.every((v, i) => !(i % 2) || v >= 103.3), JSON.stringify(pieces));
 });

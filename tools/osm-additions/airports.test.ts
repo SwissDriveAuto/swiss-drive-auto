@@ -109,10 +109,12 @@ test('lights with their colour and beam, windsocks, and the fence along the outl
     [2, [5, 6], { barrier: 'fence', fence_type: 'wire', height: '4' }],
     [3, [7, 8], { barrier: 'fence', fence_type: 'wire', height: '4' }],
     [4, [5, 6], { barrier: 'fence', fence_type: 'wood' }],
+    // (the second one is the first once more)
     [5, [6, 5], { barrier: 'fence' }],
+    [6, [2, 3], { barrier: 'fence' }],
   ]);
   const found = find(map);
   assert.deepEqual(found.filter((o) => o.kind === 'light').map((o) => [o.osm, o.detail, o.line[1]![0]! - o.line[0]![0]!]), [['n11', 'edge red', 0], ['n12', 'taxiway-centre green', 0], ['n13', 'approach white', 1], ['n15', 'stop-bar red', 0]]);
   assert.deepEqual(found.filter((o) => o.kind === 'windsock').map((o) => o.osm), ['n16']);
-  assert.deepEqual(found.filter((o) => o.kind === 'fence').map((o) => [o.osm, o.height]), [['w2', 4], ['w5', 2.5]]);
+  assert.deepEqual(found.filter((o) => o.kind === 'fence').map((o) => [o.osm, o.height]), [['w2', 4], ['w6', 2.5]]);
 });

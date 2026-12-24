@@ -11,9 +11,10 @@ import { clipHalfPlane, pointInPolygon } from '../../house/geometry.ts';
 import { crosses, inFrame, left, overlap, plus, ringOf, type Box, type V } from '../../lib/box.ts';
 import { boundingRect, pad, rectsOverlap, signedArea, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { distance, footOf, type P } from '../../lib/polyline.ts';
-import { noseOf, partsWhere } from '../../osm-additions/airports.ts';
+import { noseOf } from '../../osm-additions/airports.ts';
 import type { HoldingKind, LightKind, MappedAirport } from '../../osm-additions/format.ts';
-import { projectOnLine, type NetLine } from '../road-network.ts';
+import type { NetLine } from '../road-network.ts';
+import { fencePieces } from './airport-fence.ts';
 import { AIRCRAFT, type AircraftSize, type LightColour, type MapObject } from './objects-format.ts';
 
 /** How far around a tile the airports are read, m: a whole airport, as its aircraft make room for each other. */
@@ -28,8 +29,6 @@ const STAND_LINE = { medium: 45, large: 100 } as const;
 const CLEAR = 2;
 /** Half the bar across the end of the yellow line of a stand, m. */
 const STOP_BAR = 1.5;
-/** A fence keeps this far from the drawn edge of a road that goes through it, m. */
-const GATE = 1;
 
 /**
  * The lights that are made up where none are mapped, at the spacing of ICAO Annex 14 (volume I, chapter 5.3), m: along
@@ -331,11 +330,9 @@ export function placeAirports(src: AirportSources): { objects: MapObject[]; coun
   }
   // ---- the fence: open where a road goes through
   const beside = pad(rect, 2);
-  const roads = (src.roads ?? []).filter((r) => !r.tunnel && !r.carried);
-  const closed = ([e, n]: P): boolean => e >= beside.minE && e <= beside.maxE && n >= beside.minN && n <= beside.maxN && !roads.some((r) => projectOnLine(r, [e, n]).d < r.ext + GATE);
   const byHeight = new Map<number, { osm: string; pts: P[] }[]>();
   for (const { osm, line, height } of parts.filter((p) => p.kind === 'fence' && rectsOverlap(boundingRect([[p.line.map(([e, n]): [number, number] => [e, n])]]), beside)))
-    byHeight.set(height!, [...(byHeight.get(height!) ?? []), ...partsWhere(line, closed).map((pts) => ({ osm, pts }))]);
+    byHeight.set(height!, [...(byHeight.get(height!) ?? []), ...fencePieces(line, src.roads ?? [], beside).map((pts) => ({ osm, pts }))]);
   for (const [height, pieces] of [...byHeight].sort(([a], [b]) => a - b))
     for (const [key, own] of [...inSquares(pieces)].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const [e, n] = key.split(',').map((v) => Number(v) + SQUARE / 2) as [number, number];
