@@ -142,7 +142,7 @@ function checkCollision(o: Record<string, unknown>, bad: Bad): void {
   const sides = isObj(o.size) ? [o.size.width, o.size.length, o.size.height] : [];
   const size = sides.length && sides.every((v) => isNum(v)) ? Math.max(...(sides as number[])) : 0;
   c.forEach((s: unknown, i) => {
-    if (!isCollisionShape(s)) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 } { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 } or { "shape": "ramp", "at": [x, z], "width": 1, "length": 3, "low": 0, "height": 1, "up": "-z" }, in metres.');
+    if (!isCollisionShape(s)) return bad('collision', `collision[${i}]`, 'not a shape', 'Write { "shape": "box", "at": [x, z], "width": 1, "length": 1, "height": 1 }, { "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 } or { "shape": "ramp", "at": [x, z], "width": 1, "length": 3, "low": 0, "height": 1, "up": "-z" }, in metres.');
     const far = Math.max(...s.at.map(Math.abs)) + (s.shape === 'cylinder' ? s.radius : Math.max(s.width, s.length) / 2);
     // (an arm can hang over to one side only, so the whole size counts on each)
     if (size && (far > size * 1.05 || s.height > size * 1.05)) bad('collision', `collision[${i}]`, 'it is larger than the object', 'Use the numbers of the model, in metres.');
