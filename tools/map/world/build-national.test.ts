@@ -6,7 +6,7 @@
  * road tiles of its motorway.
  */
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, readdir, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
@@ -100,6 +100,21 @@ describe('world build with the national base', () => {
     assert.equal(manifest.area.maxZ, 4000);
     const ids = new Set(manifest.terrain.tiles.map(([l, x, y]) => `${l}/${x}_${y}`));
     for (const [l, x, y] of first.manifest.terrain.tiles) assert.ok(ids.has(`${l}/${x}_${y}`));
+  });
+
+  it('builds the same without its cache: the national heights, the fill and the correction are made again', async () => {
+    const copy = path.join(fx.dataDir, 'world-no-cache');
+    await cp(out, copy, { recursive: true });
+    for (const d of ['.cache', 'terrain', 'roads']) await rm(path.join(copy, d), { recursive: true });
+    const again = await buildWorld({ files, origin: { e0: c.e, n0: c.n }, area, out: copy, shape, jobs: 1, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), national, layers: ['terrain', 'roads'] });
+    assert.deepEqual(again.run.failed, []);
+    for (const k of ['dhm25', 'fill', 'heights', 'roads', 'roads-national']) assert.equal(again.run.perKind[k]!.built > 0, true, k);
+    for (const d of ['terrain', 'roads'])
+      for (const e of await readdir(path.join(out, d), { recursive: true, withFileTypes: true })) {
+        if (!e.isFile()) continue;
+        const f = path.relative(out, path.join(e.parentPath, e.name));
+        assert.ok((await readFile(path.join(copy, f))).equals(await readFile(path.join(out, f))), f);
+      }
   });
 
   it('skips the area tiles that do not change', () => {

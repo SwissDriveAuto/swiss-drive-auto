@@ -1,7 +1,7 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
 import { copyFileSync } from 'node:fs';
-import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -567,9 +567,11 @@ test('cut, build, build again without it', async (t) => {
   // the layer alone: on the roads of the package only
   const alone = { ...opts, layers: ['objects' as const] };
   assert.deepEqual((await buildWorld(alone)).manifest.objects, m.objects);
-  await rename(path.join(base.out, '.cache', 'roads'), path.join(base.out, '.cache', 'roads-away'));
-  await assert.rejects(buildWorld(alone), /the objects need the current roads/);
-  await rename(path.join(base.out, '.cache', 'roads-away'), path.join(base.out, '.cache', 'roads'));
+  // its roads are made again when they are not in the cache
+  await rm(path.join(base.out, '.cache', 'roads'), { recursive: true });
+  await rm(path.join(base.out, 'objects'), { recursive: true });
+  const remade = await buildWorld(alone);
+  assert.deepEqual([remade.run.failed, remade.run.perKind.roads!.built, remade.manifest.objects], [[], 1, m.objects]);
   await assert.rejects(buildWorld({ ...alone, out: path.join(fx.dataDir, 'no-roads') }), /the objects need the current roads/);
   // the network was made again for the terrain, the drawn roads are older
   const stateFile = path.join(base.out, STATE_FILE);

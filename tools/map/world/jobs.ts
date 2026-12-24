@@ -168,9 +168,9 @@ async function put(file: string, data: Uint8Array | string): Promise<void> {
   await rename(tmp, file);
 }
 
-const fillFile = (ctx: JobContext) => path.join(ctx.cache, 'fill.bin');
+export const fillFile = (ctx: Pick<JobContext, 'cache'>) => path.join(ctx.cache, 'fill.bin');
 export const dhm25File = (ctx: Pick<JobContext, 'cache'>) => path.join(ctx.cache, 'dhm25.bin');
-const correctionFile = (ctx: JobContext) => path.join(ctx.cache, 'correction.bin');
+export const correctionFile = (ctx: Pick<JobContext, 'cache'>) => path.join(ctx.cache, 'correction.bin');
 export const shardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads', `${id}.v8`);
 /** The shards of the national roads (their own network, line ids apart from the region's). */
 export const nationalShardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads-national', `${id}.v8`);
@@ -918,13 +918,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   const seen = new Set<string>();
   const list: CityBuilding[] = [];
   for (const f of def.parts) {
-    let part: CityBuilding[];
-    try {
-      part = deserialize(await readFile(f)) as CityBuilding[];
-    } catch {
-      continue;
-    }
-    for (const b of part) {
+    for (const b of deserialize(await readFile(f)) as CityBuilding[]) {
       if (seen.has(b.id)) continue;
       seen.add(b.id);
       list.push(b);
@@ -1248,12 +1242,7 @@ async function farJob(def: Extract<JobDef, { kind: 'far' }>, ctx: JobContext): P
   const mesh = new Mesh();
   let count = 0;
   for (const c of def.cells) {
-    let boxes: FarBox[];
-    try {
-      boxes = deserialize(await readFile(c.file)) as FarBox[];
-    } catch {
-      continue;
-    }
+    const boxes = deserialize(await readFile(c.file)) as FarBox[];
     for (const b of boxes) addBox(mesh, b, ctx.origin, c.index);
     count += boxes.length;
   }
@@ -1401,13 +1390,7 @@ async function imageryJob(def: Extract<JobDef, { kind: 'imagery' }>, ctx: JobCon
 async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobContext): Promise<JobResult> {
   const gpkg = ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const buildings: FarBox[] = [];
-  for (const f of def.boxes) {
-    try {
-      buildings.push(...(deserialize(await readFile(f)) as FarBox[]));
-    } catch {
-      // a cell without buildings has no boxes
-    }
-  }
+  for (const f of def.boxes) buildings.push(...(deserialize(await readFile(f)) as FarBox[]));
   const widths = widthsOf(ctx);
   const lanes = lanesOf(ctx);
   const survey = gpkg ? coverOf(ctx, gpkg) : undefined;
