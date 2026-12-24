@@ -161,6 +161,23 @@ describe('the ground at a node close to a mouth', () => {
   });
 });
 
+describe('the ground over a tunnel', () => {
+  it('is opened far from the mouths where a valley lies lower than the roof', () => {
+    // no mouth near; the valley crosses the tunnel 400 m from its start
+    const ground = (_x: number, z: number) => DECK + Math.min(40, 2 + Math.abs(z + 400) / 5);
+    const file = fileOf([arm({ w: 9, deg: 0, length: 900 })]);
+    const tunnels = new Tunnels(RoadNetwork.fromFile(file), ground);
+    tunnels.addTile('t', file);
+    tunnels.update(0, -380);
+    tunnels.update(0, -380);
+    const hidden = (x: number, z: number) => tunnels.hidesTerrain(x, ground(x, z), z);
+    const { height } = tubeSection(9, 0.4);
+    for (let z = -400 - 5 * (height - 2.3); z < -400 + 5 * (height - 2.3); z += 1) assert.ok(hidden(0, z), `open at ${z}`);
+    for (const z of [-340, -460, -100, -800]) assert.ok(!hidden(0, z), `under the hill at ${z}`);
+    assert.ok(!hidden(8, -400), 'nor beside the tube');
+  });
+});
+
 describe('a head wall', () => {
   it('has no slit around its mouth', () => {
     for (const roof of [undefined, 2.4])

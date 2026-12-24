@@ -14,7 +14,7 @@
  * The mesh (tunnel-mesh.ts), the collision (tunnels.ts) and the deck under
  * the wheels (roadnet.ts) all use this, so what is drawn is what stops.
  */
-import { COLLAR_IN, collarOf, insideOpening, MAX_OPEN, OPENING_BELOW, portalLocal, portalSection, sectionOutline, tubeSection, type OpeningBox, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { COLLAR_IN, collarOf, insideOpening, OPENING_BELOW, portalLocal, portalSection, sectionOutline, tubeSection, type OpeningBox, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { Extent } from './roadnet.ts';
 import { isFitted } from './tunnel-fittings.ts';
@@ -508,44 +508,53 @@ export function pointAt(t: Tube, k: 0 | 1, s: number): Station {
   return { x: mix(a.x, b.x), y: mix(a.y, b.y), z: mix(a.z, b.z), nx: mix(a.nx, b.nx), nz: mix(a.nz, b.nz), s: at };
 }
 
-/** A piece of an opening, m, and how far beside the walls it reaches. */
+/** Openings along a tube closer than this are one, m; how far they reach beside its walls. */
 const PIECE = 10;
 const BESIDE = 0.3;
+/** They are pieces of at most this length, m, halved where they would reach this far beside a bend. */
+const LONG_PIECE = 2 * PIECE;
+const PIECE_BEND = 0.25;
 
-/** Whether the opening of a mouth (one of `boxes`) ends at the node where a tube starts, though the tube goes on. */
-export function opensAt(t: Tube, k: 0 | 1, boxes: readonly OpeningBox[]): boolean {
-  if (!t.joint[k]) return false;
-  const inside = (s: number) => {
-    const p = pointAt(t, k, s);
-    return boxes.some((b) => insideOpening(b, p.x, p.y + 1, p.z));
-  };
-  return (inside(0) || inside(1)) && !inside(PIECE / 2);
-}
-
-/** The openings along a tube from its start or its end on, as far as the ground runs through its bore. */
-export function openingsAlong(t: Tube, k: 0 | 1, groundAt: (x: number, z: number) => number | undefined): OpeningBox[] {
+/**
+ * The openings where the ground runs through a tube, between two distances
+ * from its start: behind the opening of a mouth, or far inside where a valley
+ * lies lower than the roof. `open`: the openings that the mouths have already.
+ */
+export function openingsAlong(t: Tube, from: number, to: number, groundAt: (x: number, z: number) => number | undefined, open: readonly OpeningBox[] = []): OpeningBox[] {
   const roof = drawnRoof(t.sec);
   const hw = t.sec.halfWidth;
   const cut = (s: number) => {
-    const p = pointAt(t, k, s);
+    const p = pointAt(t, 0, s);
+    if (open.some((b) => insideOpening(b, p.x, p.y + 1, p.z))) return false;
     return [-0.95, -0.5, 0, 0.5, 0.95].some((q) => {
       const g = groundAt(p.x + p.nx * hw * q, p.z + p.nz * hw * q);
       return g !== undefined && g > p.y && g < p.y + roof(hw * q);
     });
   };
-  const length = Math.min(MAX_OPEN, t.stations.at(-1)!.s - t.past[1] - t.stations[0]!.s - t.past[0]);
-  let end = 0;
-  for (let s = 0; s <= length && s - end <= PIECE; s += 2) if (cut(s)) end = Math.min(length, s + 2);
+  const runs: [number, number][] = [];
+  for (let s = from; s <= to; s += 2) {
+    if (!cut(s)) continue;
+    const last = runs.at(-1);
+    if (last && s - last[1] <= PIECE) last[1] = Math.min(to, s + 2);
+    else runs.push([Math.max(from, s - 2), Math.min(to, s + 2)]);
+  }
   const out: OpeningBox[] = [];
-  const pieces = Math.ceil(end / PIECE);
-  for (let i = 0; i < pieces; i++) {
-    const [a, m, b] = [i, i + 0.5, i + 1].map((q) => pointAt(t, k, (end * q) / pieces)) as [Station, Station, Station];
+  const add = (from: number, to: number): void => {
+    const mid = (from + to) / 2;
+    const [a, m, b] = [from, mid, to].map((q) => pointAt(t, 0, q)) as [Station, Station, Station];
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     const [dx, dz] = [(b.x - a.x) / l, (b.z - a.z) / l];
     const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
     // a bend widens the piece
     const bend = Math.abs((m.x - x) * dz - (m.z - z) * dx);
-    out.push([x, z, dx, dz, l / 2, hw + BESIDE + bend, (a.y + b.y) / 2, (b.y - a.y) / l, OPENING_BELOW, t.sec.height]);
+    if (bend > PIECE_BEND && to - from > PIECE) {
+      add(from, mid);
+      add(mid, to);
+    } else out.push([x, z, dx, dz, l / 2, hw + BESIDE + bend, (a.y + b.y) / 2, (b.y - a.y) / l, OPENING_BELOW, t.sec.height]);
+  };
+  for (const [a, b] of runs) {
+    const pieces = Math.max(1, Math.ceil((b - a) / LONG_PIECE));
+    for (let i = 0; i < pieces; i++) add(a + ((b - a) * i) / pieces, a + ((b - a) * (i + 1)) / pieces);
   }
   return out;
 }
