@@ -25,7 +25,8 @@ import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
 import { islandClass, MOTORWAY_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
-import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
+import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, DIRECTIONS, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
+import { rowsAt, type PlotMap } from './vineyards.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
 export const LAND_COVER: Readonly<Record<string, GroundClass>> = {
@@ -200,6 +201,41 @@ export class ClassRaster {
     return lawn.some(Boolean) ? lawn : undefined;
   }
 
+  /**
+   * Per pixel of `size / factor`, the share of its samples that are grass in one of these vineyards and not marked in
+   * `off`, then the direction of the rows that most of them have (ground-format.ts); undefined for none.
+   */
+  vines(maps: readonly PlotMap[], off: ClassRaster, factor: number): Uint8Array | undefined {
+    const out = this.size / factor;
+    const vines = new Uint8Array(2 * out * out);
+    const grass = CLASS_INDEX.get('grass')!;
+    const count = new Uint8Array(DIRECTIONS);
+    const { rect, step } = this;
+    const side = step * factor;
+    const boxes = maps.map((m) => ({ m, x0: (m.minE - rect.minE) / side - 1, x1: (m.minE + m.cols - rect.minE) / side, y0: (rect.maxN - m.maxN) / side - 1, y1: (rect.maxN - m.maxN + m.rows) / side }));
+    for (let py = 0; py < out; py++)
+      for (let px = 0; px < out; px++) {
+        const here = boxes.filter((b) => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1);
+        if (!here.length) continue;
+        let [all, most, best] = [0, 0, 0];
+        for (let sy = 0; sy < factor; sy++)
+          for (let sx = 0; sx < factor; sx++) {
+            const [r, c] = [py * factor + sy, px * factor + sx];
+            const k = r * this.size + c;
+            if (this.data[k] !== grass || off.data[k]) continue;
+            let q: number | undefined;
+            for (const { m } of here) if ((q = rowsAt(m, rect.minE + (c + 0.5) * step, rect.maxN - (r + 0.5) * step)) !== undefined) break;
+            if (q === undefined) continue;
+            all++;
+            if (++count[q]! > most) [most, best] = [count[q]!, q];
+          }
+        count.fill(0);
+        vines[py * out + px] = Math.round((all / factor ** 2) * 255);
+        vines[out * out + py * out + px] = best;
+      }
+    return vines.some(Boolean) ? vines : undefined;
+  }
+
   /** The image: per pixel of `size / factor`, the share of each channel among its samples, as planes A and B. */
   shares(factor: number): { a: Uint8Array; b: Uint8Array } {
     const out = this.size / factor;
@@ -334,6 +370,8 @@ export interface GroundSources {
   areas?: readonly MappedArea[];
   /** The ground of the public parks: its grass is a lawn. */
   parks?: readonly Polygon[];
+  /** The plots of the vineyards in it. */
+  vineyards?: readonly PlotMap[];
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
@@ -350,6 +388,8 @@ export interface GroundStats {
   dropped: number;
 }
 
+/** Vines keep this far from a building and from the shoulder of a road or a path, m. */
+export const VINES_OFF = 1;
 /** Roads narrower than this are paths: trees keep only their trunk off them (the canopy may close over a footpath), m. */
 export const NARROW_PATH = 2;
 
@@ -712,6 +752,14 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   if (lawn) {
     tile.lawn = lawn;
     stats.osm = (stats.osm ?? 0) + 1;
+  }
+  if (src.vineyards?.length) {
+    // no vine stands at a building, or beside what is drawn as a road or a path
+    const off = new ClassRaster(rect, size * SUPERSAMPLE);
+    for (const b of src.buildings) off.fillPolygon([widenRect(b.c, VINES_OFF)], 'asphalt');
+    for (const l of clearLines) off.strokeLine(l.points, 3, 2 * (l.ext + VINES_OFF), 'asphalt');
+    const vines = raster.vines(src.vineyards, off, SUPERSAMPLE);
+    if (vines) tile.vines = vines;
   }
   if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings, clearAreas);
   return { tile, stats };

@@ -484,7 +484,7 @@ const LEAF_SIZE = 128;
 const LEAF_METRES = 5;
 
 /** R: clusters of leaves (light in the middle, dark gaps); G, B: noise that turns the normals. */
-function leafTexture(): DataTexture {
+export function leafTexture(): DataTexture {
   const n = LEAF_SIZE;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++)
@@ -503,7 +503,7 @@ function leafTexture(): DataTexture {
 }
 
 /** A twig's leaves on a card. R: light and shade of the single leaves; G, B: how they turn; A: where there is a leaf. */
-function twigTexture(): DataTexture {
+export function twigTexture(): DataTexture {
   const n = LEAF_SIZE;
   const data = new Uint8Array(n * n * 4);
   for (let i = 0; i < n * n; i++) data.set([110, 128, 128, 0], i * 4);
