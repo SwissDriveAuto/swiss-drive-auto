@@ -114,6 +114,11 @@ export class Hud {
     this.redraw();
   }
 
+  /** Shows `text` in the place of `note`, unless another note has taken it already. */
+  replaceNote(note: string, text: string): void {
+    if (this.note === note) this.setNote(text);
+  }
+
   private redraw(): void {
     const c = this.ctx;
     c.clearRect(0, 0, 512, 256);

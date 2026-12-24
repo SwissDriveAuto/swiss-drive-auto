@@ -334,6 +334,13 @@ describe('the defaults of a touch screen', () => {
   });
 });
 
+describe('the key help', () => {
+  it('is closed at the first start, and a saved full help stays', () => {
+    assert.equal(defaultOptions().helpLevel, 1);
+    assert.equal(fromStored({ version: 1, options: { helpLevel: 2 } }).settings.options.helpLevel, 2);
+  });
+});
+
 describe('nextHelpLevel', () => {
   it('steps full, driving keys only, none and back while driving', () => {
     assert.deepEqual([2, 1, 0].map((l) => nextHelpLevel(l, true)), [1, 0, 2]);

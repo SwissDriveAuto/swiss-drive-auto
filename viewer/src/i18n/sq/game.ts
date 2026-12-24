@@ -110,6 +110,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Fluturimi / no-clip aktiv',
   'game.fly.off': 'Fluturimi joaktiv: në këmbë',
   'game.fly.speed': 'Shpejtësia e fluturimit {kmh} km/h (me tastin e vrapimit deri në {max} km/h)',
+  'game.hint.help': 'Shtyp {key} për të parë të gjitha tastet',
   'game.hint.flying': 'Fluturim: {fly} për t’u ulur dhe për të ecur, {first}…{last} për të hyrë në shtëpi',
   'game.hint.flyingNoHouse': 'Fluturim: {fly} për t’u ulur dhe për të ecur',
   'game.house.failed': 'Shtëpia nuk u ngarkua dot. Loja vazhdon pa të.',

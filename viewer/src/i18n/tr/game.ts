@@ -110,6 +110,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Uçuş / no-clip açık',
   'game.fly.off': 'Uçuş kapalı: yürüyorsun',
   'game.fly.speed': 'Uçuş hızı {kmh} km/h (koşma tuşuyla en fazla {max} km/h)',
+  'game.hint.help': 'Tüm tuşları görmek için {key} tuşuna bas',
   'game.hint.flying': 'Uçuyorsun: inip yürümek için {fly}, eve girmek için {first}…{last}',
   'game.hint.flyingNoHouse': 'Uçuyorsun: inip yürümek için {fly}',
   'game.house.failed': 'Ev yüklenemedi. Oyun onsuz devam ediyor.',

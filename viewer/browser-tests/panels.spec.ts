@@ -127,11 +127,32 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
       await expect(game.page.locator('#drive-keys')).toBeVisible();
       await expect.poll(() => covered(game), { message: 'in the car' }).toEqual([]);
       const help = game.page.locator('#help');
+      await expect(help, 'closed at the start').toBeHidden();
+      // from the driving keys: none, then the full help
+      await game.press('KeyH');
+      await game.press('KeyH');
+      await expect(help).toBeVisible();
+      await expect.poll(() => covered(game), { message: 'with the full help' }).toEqual([]);
       await help.hover();
       await game.page.mouse.wheel(0, 5000);
       await expect.poll(() => help.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight)), { message: 'the wheel reaches the end of the help' }).toBeLessThanOrEqual(1);
     });
   });
+
+test('the first start: no box with keys, one note about the help key, once; H opens the help on foot at once', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  const note = game.page.locator('#message');
+  await expect(note).toHaveText(text('game.hint.help').replace('{key}', 'H'));
+  await expect(game.page.locator('#help')).toBeHidden();
+  await expect(note, 'it goes away by itself').not.toHaveText(text('game.hint.help').replace('{key}', 'H'), { timeout: 30_000 });
+  await game.press('KeyH');
+  await expect(game.page.locator('#help')).toBeVisible();
+  await game.reload();
+  await expect(game.page.locator('#help'), 'the choice is kept').toBeVisible();
+  await game.press('KeyH');
+  await game.reload();
+  await expect(note, 'told once').not.toHaveText(text('game.hint.help').replace('{key}', 'H'));
+});
 
 /** Lines of the position boxes that are cut or wrapped, and copy icons that are not on their line. */
 const positionFaults = (game: Game) =>
