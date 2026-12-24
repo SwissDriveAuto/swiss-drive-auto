@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { GameMenu, menuStep } from './game-menu.ts';
 import type { PadState } from './gamepad.ts';
-import { SlotRegistry, type PluginPage } from './plugins.ts';
+import { SlotRegistry, type PluginAction, type PluginPage } from './plugins.ts';
 import { SettingsPage, type SettingsHost } from './settings-page.ts';
 import { defaultSettings } from './settings.ts';
 import { FakeEvent, fakePage, FakeNode } from './test-dom.ts';
@@ -45,6 +45,7 @@ function game() {
   Object.assign(settings, { show: (tab: string) => void tabs.push(tab) });
   const menu: GameMenu = new GameMenu(gear as unknown as HTMLButtonElement, {
     pages: () => slots.get('menu.pages'),
+    actions: () => slots.get('menu.actions'),
     openPage: (p) => settings.openPage(p),
     openSettings: () => settings.open(),
     panelOpen: () => settings.isOpen,
@@ -195,6 +196,45 @@ test('an entry removed while the menu is open goes; the focus stays in the menu;
   assert.equal(h.root.children.length, 0);
   assert.equal(h.paused, false);
   assert.equal(h.gear.textContent, '⚙');
+});
+
+test('actions stand below the settings, stay there when pages come and go, and run once the menu is closed', () => {
+  const g = game();
+  const ran: string[] = [];
+  const action = (id: string): PluginAction => ({ id, title: `Do ${id}`, run: () => ran.push(`${id}, menu ${g.menu.isOpen}, paused ${g.paused}, focus ${dom.focused === g.gear}`) });
+  // one action is enough for the menu
+  const offX = g.slots.add('menu.actions', action('x'));
+  assert.equal(g.gear.getAttribute('aria-haspopup'), 'menu');
+  g.gear.click();
+  assert.deepEqual(g.labels(), ['Settings', 'Do x']);
+  dom.press('End');
+  const offA = g.slots.add('menu.pages', g.page('a'));
+  g.slots.add('menu.actions', action('y'));
+  assert.deepEqual(g.labels(), ['Page a', 'Settings', 'Do x', 'Do y']);
+  assert.equal(dom.focused.textContent, 'Do x', 'the focus stays on its entry');
+  offA();
+  assert.deepEqual(g.labels(), ['Settings', 'Do x', 'Do y']);
+  // the mouse
+  g.root.children[1]!.click();
+  assert.deepEqual(ran.splice(0), ['x, menu false, paused false, focus false']);
+  assert.equal(g.settings.isOpen, false);
+  // the keyboard: the focus is back on the button before the action runs
+  g.gear.focus();
+  dom.press('Enter');
+  dom.press('ArrowUp');
+  dom.press('Enter');
+  assert.deepEqual(ran.splice(0), ['y, menu false, paused false, focus true']);
+  // the gamepad
+  g.gear.blur();
+  g.menu.open();
+  dom.press('End');
+  pad = hold(0);
+  g.menu.update();
+  g.menu.update();
+  assert.deepEqual(ran.splice(0), ['y, menu false, paused false, focus false']);
+  g.menu.open();
+  offX();
+  assert.deepEqual(g.labels(), ['Settings', 'Do y']);
 });
 
 test('a page removed while it is open closes and leaves nothing behind; another page or the settings stay', () => {

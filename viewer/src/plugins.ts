@@ -229,6 +229,16 @@ export interface PluginPage {
   first?: boolean;
 }
 
+/** An entry of the menu that runs something of the host's instead of opening a page. */
+export interface PluginAction {
+  /** Unique within the slot. */
+  id: string;
+  /** The entry's text. */
+  title: string;
+  /** Called when the player chooses the entry; the menu is closed by then. */
+  run(): void;
+}
+
 /** What each slot takes. */
 export interface SlotSpecs {
   /**
@@ -244,6 +254,11 @@ export interface SlotSpecs {
    * title in the title row; `PluginContext.openMenuPage` opens it from code.
    */
   'menu.pages': PluginPage;
+  /**
+   * An entry of the menu at the top right that runs something, below the settings, in the order they were added. One
+   * entry is enough for the gear button to be a menu button, as with `menu.pages`.
+   */
+  'menu.actions': PluginAction;
   /** An extra tab of the map's races list, beside "My races". */
   'races.tabs': PluginPage;
   /** Extra buttons in each row of the races list and in the box of a picked start flag. */
@@ -270,7 +285,7 @@ export interface SlotSpecs {
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {
