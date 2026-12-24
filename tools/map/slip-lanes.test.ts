@@ -188,3 +188,102 @@ it('a ramp of two lanes takes over two', () => {
   assert.deepEqual(lines.find((l) => l.slip)!.slip, { at: 'exit', lanes: 2 });
   assert.equal(lines.find((l) => l.gore)!.gore![0]!.across, laneRight(3));
 });
+
+/** An eastbound motorway of three lanes whose right one goes on as a carriageway of its own from the centre; `mirrored`: two carriageways become one. */
+const TAIL: XY[] = [[0, -13], [100, -16], [300, -32], [600, -80]];
+function fork({ mirrored = false, tail = 2 } = {}): RoadLine[] {
+  const m = (p: readonly XY[]): XY[] => (mirrored ? p.map(([x, y]) => [-x, y] as const).reverse() : [...p]);
+  return [road('Autobahn', m([[-1200, 0], [0, 0]]), 3, mirrored ? [[0, 2], [100, 3]] : [[0, 3], [1100, 2]]), road('Autobahn', m([[0, 0], [1200, 0]]), 2), tie([0, 0], [0, -13]), road('Autobahn', m(TAIL), tail)];
+}
+
+/** The largest step between the surfaces from the left edge line to `to(x)` m right of the motorway's line. */
+function worstStep(net: RoadNetwork, at: (x: number, y: number) => P2, from: number, until: number, to: (x: number) => number): number {
+  let worst = 0;
+  for (let x = from; x < until; x += 2.5) for (let y = 0; y <= to(x); y += 0.5) {
+    const hs = heightsAt(net, at(x, -y));
+    assert.ok(hs.length, `a hole at ${x}, ${-y}`);
+    worst = Math.max(worst, Math.max(...hs) - Math.min(...hs));
+  }
+  return worst;
+}
+
+for (const mirrored of [false, true]) describe(mirrored ? 'two carriageways that become one' : 'a carriageway that parts into two', () => {
+  const plan = laySlipLanes(fork({ mirrored }));
+  const net = build(fork({ mirrored }));
+  const at = (x: number, y: number): P2 => [E + (mirrored ? -x : x), N + y];
+  const gored = plan.lines.find((l) => l.gore)!;
+  const shape = gored.gore![mirrored ? 1 : 0]!;
+
+  it('has a gore on the right of the lanes that go on, and the other one takes over the lane', () => {
+    assert.deepEqual([plan.slips, plan.none, gored.kind, shape.lanes], [1, 0, 'Autobahn', 1]);
+    assert.ok(shape.length >= 20 && shape.length <= 220 && shape.across > 0);
+    const gores = net.nodes.filter((n) => n.kind === 'gore');
+    assert.ok(gores.length > 3);
+    for (const n of gores) assert.ok(n.p[1] - N < -7 && n.p[1] - N > -13.5, `${n.p[1] - N}`);
+  });
+
+  it('has no hole and no step from the left lane to the lane that leaves', () => {
+    const worst = worstStep(net, at, -499, -0.5, (x) => (x < -shape.length - 70 ? 10 : 11));
+    assert.ok(worst < 0.05, `${worst.toFixed(3)} m`);
+  });
+
+  it('keeps the left edge straight, and the lanes of the one that leaves run on without a jump', () => {
+    for (const l of net.lines.filter((l) => l.kind === 'Autobahn' && Math.abs(l.pts[0]![1] - N) < 7 && Math.abs(l.pts[l.pts.length - 1]![1] - N) < 7 && !l.gore)) for (let s = 0; s <= l.length; s += 5) {
+      const p = pointAt(l, s);
+      if (Math.abs(p[0] - E) < 1000) assert.ok(Math.abs(p[1] - N + l.hw + wideningAt(l, s) - 0.5) < 0.05, `${p[1]} at ${p[0] - E}`);
+    }
+    // the left edge line of the second carriageway: from the right end of the two lanes that go on to its own place
+    const edges = net.lines.filter((l) => l.gore).flatMap((l) => Array.from({ length: Math.floor(l.length / 5) + 1 }, (_, k): XY => {
+      const p = pointAt(l, k * 5);
+      return [mirrored ? E - p[0] : p[0] - E, p[1] - N + l.hw + wideningAt(l, k * 5) - 0.6];
+    })).sort((a, b) => a[0] - b[0]);
+    assert.ok(Math.abs(edges[0]![1] - (0.5 - 0.6 - 2 * 3.75)) < 0.3, `begins at ${edges[0]![1]}`);
+    for (const [i, [x, y]] of edges.entries()) if (i) assert.ok(Math.abs(y - edges[i - 1]![1]) < 0.12 * Math.max(5, x - edges[i - 1]![0]), `jumps at ${x}`);
+  });
+});
+
+it('a carriageway tied on the left gets no gore', () => {
+  const lines = fork().map((l, i) => (i < 2 ? l : { ...l, points: l.points.map((v, k) => (k % 3 === 1 ? 2 * N - v : v)) }));
+  assert.ok(laySlipLanes(lines).lines.every((l) => !l.gore));
+});
+
+for (const mirrored of [false, true]) describe(mirrored ? 'an entry on the left' : 'an exit on the left', () => {
+  const lines = junction({ mirrored }).map((l, i) => (i < 2 ? l : { ...l, points: l.points.map((v, k) => (k % 3 === 1 ? 2 * N - v : v)) }));
+  const net = build(lines);
+  const plan = laySlipLanes(lines);
+
+  it('has a gore on the left of the lanes, which stay as they are', () => {
+    const gore = plan.lines.find((l) => l.gore)!.gore![mirrored ? 1 : 0]!;
+    assert.ok(gore.length >= 20);
+    assert.ok(plan.lines.filter((l) => l.kind === 'Autobahn').every((l) => l.lanes![0] === 2 && !l.slip));
+    const patches = net.nodes.filter((n) => n.kind === 'gore');
+    assert.ok(patches.length > 3);
+    // between the left edge of the carriageway and the ramp
+    for (const n of patches) assert.ok(n.p[1] - N > -0.5 && n.p[1] - N < ramp, `${n.p[1] - N}`);
+  });
+
+  it('has no hole and no step from the right lane to the ramp', () => {
+    const { length } = plan.lines.find((l) => l.gore)!.gore!.find((g) => g)!;
+    let worst = 0;
+    for (let x = -length + 1; x < -0.5; x += 2.5) for (let y = -7; ; y += 0.5) {
+      const p: P2 = [E + (mirrored ? -x : x), N + y];
+      const beside = net.lines.filter((l) => l.gore).map((l) => projectOnLine(l, p)).filter((q) => q.s > 0 && q.d < 0.5);
+      const hs = heightsAt(net, p);
+      assert.ok(hs.length, `a hole at ${x}, ${y}`);
+      worst = Math.max(worst, Math.max(...hs) - Math.min(...hs));
+      if (beside.length || y > ramp) break;
+    }
+    assert.ok(worst < 0.04, `${worst.toFixed(3)} m`);
+  });
+});
+
+it('two forks after each other: the lanes of the second go through beside the gore of the first', () => {
+  const lines = [
+    road('Autobahn', [[-1500, 0], [0, 0]], 4, [[0, 4], [1420, 3]]), road('Autobahn', [[0, 0], [260, 0]], 3, [[0, 3], [180, 2]]), road('Autobahn', [[260, 0], [1200, 0]], 2),
+    tie([0, 0], [0, -17]), road('Autobahn', [[0, -17], [100, -21], [400, -70]], 1),
+    tie([260, 0], [260, -13]), road('Autobahn', [[260, -13], [360, -17], [660, -60]], 1),
+  ];
+  const { lines: laid, none } = laySlipLanes(lines);
+  assert.equal(none, 0);
+  assert.deepEqual(laid.filter((l) => l.gore).map((l) => Math.round((l.gore![0]!.across - 3.6) / 3.75)), [3, 2]);
+});
