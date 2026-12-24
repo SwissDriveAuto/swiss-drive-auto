@@ -54,7 +54,7 @@ function walkways(sec: TubeSection, road: number): { ring: [number, number][]; e
   if (road + 2 * KERB > sec.halfWidth) return undefined;
   const side: [number, number][] = [[road, 0], [road, KERB_UP], [road + KERB, KERB_UP], [road + KERB, 0], [sec.halfWidth, 0]];
   const n = side.length;
-  return { ring: [...side.map(([u, h]): [number, number] => [-u, h]), ...side], edges: side.slice(1).flatMap((_, k): [number, number][] => [[k + 1, k], [n + k, n + k + 1]]) };
+  return { ring: [...side.map(([u, h]): [number, number] => [-u, h]), ...side], edges: side.slice(1).flatMap((_, k): [number, number][] => [[k, k + 1], [n + k + 1, n + k]]) };
 }
 
 /** The outside of a low tunnel's box, from the foot of its left wall over the roof slab to the right one. The steps in the walls are the inside's floor and roof: what stands in another tunnel's tube is not drawn. */

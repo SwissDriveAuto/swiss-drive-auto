@@ -1,7 +1,7 @@
 /** Emergency exits, cabins and signs in the road tunnels, on made-up tunnels. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { BufferGeometry } from 'three';
+import { FrontSide, Mesh, MeshBasicMaterial, Raycaster, Vector3, type BufferGeometry } from 'three';
 import { tubeSection } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { distanceCell, EXIT_SPACING, fittingsAlong, isFitted, SIGN, SIGN_SPACING, type TunnelEnd } from './tunnel-fittings.ts';
@@ -67,6 +67,20 @@ describe('the fittings of a tunnel', () => {
       // (a lit sign may reach over the kerb, above every car)
       assert.ok(Math.abs(x) >= road || y - DECK >= 2.9, `${x} m beside, ${y - DECK} m up`);
     }
+  });
+
+  it('is seen from inside: the walkways from above, the panels from the road', () => {
+    const mesh = new Mesh(geometry(tunnel(1000)), new MeshBasicMaterial({ side: FrontSide }));
+    const kind = mesh.geometry.getAttribute('vtTube');
+    const seen = (from: Vector3, to: Vector3) => new Raycaster(from, to.clone().sub(from).normalize()).intersectObject(mesh)[0]!;
+    const walk = 9 / 2 + 0.45 + 0.6;
+    for (const side of [-1, 1]) {
+      const hit = seen(new Vector3(0, DECK + 2, -20), new Vector3(side * walk, DECK, -20));
+      assert.ok(Math.abs(hit.point.y - DECK) < 0.02 && Math.abs(hit.point.x - side * walk) < 0.05, `${side}: ${hit.point.toArray()}`);
+    }
+    // the first of four exits, on the right (the tunnel goes on at both ends)
+    const exit = seen(new Vector3(0, DECK + 1.5, -115), new Vector3(5.8, DECK + 1.5, -125));
+    assert.equal(kind.getW(exit.face!.a), TUBE_KIND.exit);
   });
 
   it('has its exits on the right in a tunnel for both directions, on the left in a bore', () => {
