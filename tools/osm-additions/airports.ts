@@ -9,6 +9,7 @@ import { boundingRect, pad, rectsOverlap, type Polygon, type Rect } from '../lib
 import { distance, footOf, placeOn, type P } from '../lib/polyline.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { OsmWay, Tags } from '../osm-import/pbf.ts';
+import { isWireFence, lengthOf, metresOf, onceEach } from './fences.ts';
 import type { HoldingKind, LightColour, LightKind, MappedAirport } from './format.ts';
 
 /** The table of swissTLM3D with the paved ground of airports, and its kinds. */
@@ -54,16 +55,11 @@ export function runwayNames(ref: string | undefined, direction: number): [string
   return off(a, guess[0]) <= off(b, guess[0]) ? [a, b] : [b, a];
 }
 
-const number = (v: string | undefined, least: number, most: number): number | undefined => {
-  const n = Number(/^(\d+(?:[.,]\d+)?)\s*m?$/.exec(v?.trim() ?? '')?.[1]?.replace(',', '.'));
-  return n >= least && n <= most ? n : undefined;
-};
 const unit = (a: P, b: P): P => {
   const l = distance(a, b) || 1;
   return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
 };
 const along = (p: P, d: P, s: number): P => [p[0] + d[0] * s, p[1] + d[1] * s];
-const lengthOf = (pts: readonly P[]): number => pts.reduce((s, p, i) => (i ? s + distance(pts[i - 1]!, p) : 0), 0);
 const middle = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1]!;
 const onGround = (t: Tags): boolean => !(Number(t.layer) < 0) && (!t.tunnel || t.tunnel === 'no') && t.area !== 'yes' && !t.construction && !t.abandoned && !t.disused;
 
@@ -149,7 +145,7 @@ function runwaysOf(map: LocalMap, paved: PavedGround): MappedAirport[] {
     const grass = surface ? GRASS.has(surface) : !paving;
     // without the ground of a paved runway its paint would lie on a meadow
     if (!grass && !paving && !hard.empty) return [];
-    let width = number(tag('width'), 8, 90);
+    let width = metresOf(tag('width'), 8, 90);
     if (!grass && paving) {
       const [l, r] = [middle(paving.map((s) => s[0])), middle(paving.map((s) => s[1]))];
       const shift = (l - r) / 2;
@@ -262,9 +258,7 @@ const windsocksOf = (map: LocalMap): MappedAirport[] =>
   });
 
 /** A fence of an airport is one that runs along its outline, at most this far from it, or in it, m; most of its points do. */
-const FENCE = { near: 30, share: 0.6, shortest: 60, height: 2.5, same: 1.5 } as const;
-/** Fences around something else than the airport. */
-const OTHER_FENCES = new Set(['wood', 'post_and_rail', 'split_rail', 'railing', 'hedge', 'electric', 'pole']);
+const FENCE = { near: 30, share: 0.6, shortest: 60, height: 2.5 } as const;
 
 function fencesOf(map: LocalMap): MappedAirport[] {
   const grounds = [...map.areas((t) => t.aeroway === 'aerodrome')].flatMap((a) => a.polygons).map((polygon) => ({ polygon, rect: pad(boundingRect([polygon]), FENCE.near) }));
@@ -273,17 +267,13 @@ function fencesOf(map: LocalMap): MappedAirport[] {
     grounds.some(({ polygon: [outer], rect: r }) => p[0] >= r.minE && p[0] <= r.maxE && p[1] >= r.minN && p[1] <= r.maxN && (pointInPolygon([p[0], p[1]], outer!) || footOf(outer!, p).d <= FENCE.near));
   const found = [...map.osm.ways.values()].flatMap((w): MappedAirport[] => {
     const t = w.tags;
-    if (t.barrier !== 'fence' || t.power || Number(t.layer) || Number(t.level) || OTHER_FENCES.has(t.fence_type ?? '') || /blast/i.test(t.description ?? '')) return [];
+    if (!isWireFence(t) || /blast/i.test(t.description ?? '')) return [];
     const line = map.points(w.refs);
-    const height = number(t.height, 0.5, 6) ?? FENCE.height;
+    const height = metresOf(t.height, 0.5, 6) ?? FENCE.height;
     if (line.length < 2 || height < 1.5 || lengthOf(line) < FENCE.shortest || line.filter(belongs).length < FENCE.share * line.length) return [];
     return [{ kind: 'fence', osm: `w${w.id}`, line, height }];
   });
-  // (some are mapped twice, one over the other)
-  const kept: MappedAirport[] = [];
-  for (const f of found.sort((a, b) => lengthOf(b.line) - lengthOf(a.line) || Number(a.osm.slice(1)) - Number(b.osm.slice(1))))
-    if (!kept.some((k) => f.line.filter((p) => footOf(k.line, p).d < FENCE.same).length > 0.8 * f.line.length)) kept.push(f);
-  return kept;
+  return onceEach(found);
 }
 
 /** What reaches into `rect` or a margin round it, in a fixed order. */

@@ -14,7 +14,7 @@ const row = (uuid: string, points: readonly XY[], more: Record<string, unknown> 
 const linesOf = (rows: Record<string, unknown>[]) => buildRoadNetwork(roadsOf(rows, { tunnels: true }).lines, { minE: E - 400, minN: N - 400, maxE: E + 400, maxN: N + 400 }, { heightAt: (e: number, n: number) => fixtureHeight(e, n) } as unknown as Parameters<typeof buildRoadNetwork>[2]).lines;
 const ring = (points: readonly XY[]): [number, number][] => [...points, points[0]!].map(([x, y]) => [E + x, N + y]);
 const block = (x0: number, y0: number, x1: number, y1: number): [number, number][] => ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
-const pitch = (osm: string, r: [number, number][], more: Partial<MappedPitch> = {}): MappedPitch => ({ osm, sports: ['soccer'], surface: 'grass', shape: 'lines', ring: r, ...more });
+const pitch = (osm: string, r: [number, number][], more: Partial<MappedPitch> = {}): MappedPitch => ({ osm, sports: ['soccer'], surface: 'grass', shape: 'lines', hoops: null, ring: r, ...more });
 const place = (pitches: MappedPitch[], more: Partial<PitchSources> = {}, rows: Record<string, unknown>[] = []) => placePitches({ rect: { minE: E - 200, minN: N - 200, maxE: E + 200, maxN: N + 200 }, origin: { e0: E, n0: N }, pitches, lines: rows.length ? linesOf(rows) : [], buildings: [] as Polygon[], ...more });
 const half = linesOf([row('a', [[-100, 0], [100, 0]])])[0]!.hw;
 

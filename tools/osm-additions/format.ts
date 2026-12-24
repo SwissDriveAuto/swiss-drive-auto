@@ -13,7 +13,7 @@ import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 11;
+export const ADDITIONS_VERSION = 14;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -114,6 +114,9 @@ export interface RoadGroup {
   kept: string | null;
 }
 
+/** The points of a line in a package: E, N and height, one after the other. */
+const pointsOf = (l: ArrayLike<number>): P[] => Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]);
+
 const readTable = <T>(file: string, sql: string, optional?: string): T[] => {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -192,11 +195,11 @@ export function readAreas(file: string, rect: Rect): MappedArea[] {
 
 /** The streets with mapped parking of an additions file whose box meets a rectangle. */
 export function readParkingStreets(file: string, rect: Rect): MappedStreet[] {
-  return (featuresInRect(file, 'parking_street', ['osm'], rect) as { osm: string; geom: Uint8Array }[]).flatMap(({ osm, geom }) => parseGpkg(geom).lines.map((l) => ({ osm, pts: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]) })));
+  return (featuresInRect(file, 'parking_street', ['osm'], rect) as { osm: string; geom: Uint8Array }[]).flatMap(({ osm, geom }) => parseGpkg(geom).lines.map((l) => ({ osm, pts: pointsOf(l) })));
 }
 
 /** The columns of the table `pitch`, besides `id` and `geom` (a polygon). */
-export const PITCH_COLUMNS = ['osm TEXT NOT NULL', 'sports TEXT NOT NULL', 'surface TEXT', 'shape TEXT NOT NULL'] as const;
+export const PITCH_COLUMNS = ['osm TEXT NOT NULL', 'sports TEXT NOT NULL', 'surface TEXT', 'shape TEXT NOT NULL', 'hoops INTEGER'] as const;
 
 /** A sports pitch, of whatever sports. */
 export interface MappedPitch {
@@ -207,13 +210,31 @@ export interface MappedPitch {
   surface: string | null;
   /** `lines`: a rectangle of swissTLM3D, the painted lines. `area`: as OpenStreetMap has it, with the edge around the lines. */
   shape: 'lines' | 'area';
+  /** How many baskets it has, as tagged; null where OpenStreetMap does not say it. */
+  hoops: number | null;
   /** Closed. */
   ring: [number, number][];
 }
 
 /** The pitches of an additions file whose box meets a rectangle. */
 export function readPitches(file: string, rect: Rect): MappedPitch[] {
-  return (featuresInRect(file, 'pitch', ['osm', 'sports', 'surface', 'shape'], rect) as { osm: string; sports: string; surface: string | null; shape: MappedPitch['shape']; geom: Uint8Array }[]).map(({ osm, sports, surface, shape, geom }) => ({ osm, sports: sports ? sports.split(';') : [], surface, shape, ring: parseGpkg(geom).polygons[0]![0]! }));
+  return (featuresInRect(file, 'pitch', ['osm', 'sports', 'surface', 'shape', 'hoops'], rect) as (Omit<MappedPitch, 'sports' | 'ring'> & { sports: string; geom: Uint8Array })[]).map(({ sports, geom, ...r }) => ({ ...r, sports: sports ? sports.split(';') : [], ring: parseGpkg(geom).polygons[0]![0]! }));
+}
+
+/** The columns of the table `pitch_fence`, besides `id` and `geom` (a line). */
+export const PITCH_FENCE_COLUMNS = ['osm TEXT NOT NULL', 'height REAL'] as const;
+
+/** A fence of wire around or beside sports courts. */
+export interface MappedPitchFence {
+  osm: string;
+  /** As tagged, m. */
+  height: number | null;
+  line: P[];
+}
+
+/** The fences of courts of an additions file whose box meets a rectangle. */
+export function readPitchFences(file: string, rect: Rect): MappedPitchFence[] {
+  return (featuresInRect(file, 'pitch_fence', ['osm', 'height'], rect) as { osm: string; height: number | null; geom: Uint8Array }[]).flatMap(({ geom, ...r }) => parseGpkg(geom).lines.map((l) => ({ ...r, line: pointsOf(l) })));
 }
 
 /** The columns of the table `airport`, besides `id` and `geom` (a line). */
@@ -257,7 +278,7 @@ export function readAirports(file: string, rect: Rect): MappedAirport[] {
   type Row = { kind: MappedAirport['kind']; osm: string; detail: string | null; names: string | null; width: number | null; displaced_a: number; displaced_b: number; stopway_a: number; stopway_b: number; height: number | null; geom: Uint8Array };
   return (featuresInRect(file, 'airport', AIRPORT_COLUMNS.map((c) => c.split(' ')[0]!), rect) as unknown as Row[]).flatMap(({ geom, ...r }) =>
     parseGpkg(geom).lines.map((l): MappedAirport => ({
-      kind: r.kind, osm: r.osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(r.detail === null ? {} : { detail: r.detail }),
+      kind: r.kind, osm: r.osm, line: pointsOf(l), ...(r.detail === null ? {} : { detail: r.detail }),
       ...(r.kind === 'runway' ? { names: r.names!, width: r.width!, displaced: [r.displaced_a, r.displaced_b], stopway: [r.stopway_a, r.stopway_b] } : {}),
       ...(r.height === null ? {} : { height: r.height }),
     })),
