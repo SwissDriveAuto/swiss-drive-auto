@@ -19,11 +19,10 @@ afterEach(() => {
   pad = undefined;
 });
 
-/** The gear, the menu and the settings page put together as game.ts does; `paused` is what the vehicle's input gets. */
+/** The menu button, the menu and the settings page put together as game.ts does; `paused` is what the vehicle's input gets. */
 function game() {
   const slots = new SlotRegistry();
-  const gear = Object.assign(new FakeNode('button'), { textContent: '⚙', title: 'Settings: keys' });
-  gear.setAttribute('aria-label', 'Settings');
+  const gear = new FakeNode('button');
   let paused = false;
   const pause = () => (paused = menu.isOpen || settings.isOpen);
   const view = new FakeNode('canvas');
@@ -38,24 +37,25 @@ function game() {
       pause();
       menu.returnFocus();
     },
-    menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
+    menu: { open: () => menu.open() },
   } satisfies SettingsHost);
   // the settings' own pages are not drawn here (tables): only that they are shown
   const tabs: string[] = [];
   Object.assign(settings, { show: (tab: string) => void tabs.push(tab) });
+  const credits: PluginPage = { id: 'credits', title: 'Credits', content: new FakeNode('div') as unknown as HTMLElement };
   const menu: GameMenu = new GameMenu(gear as unknown as HTMLButtonElement, {
     pages: () => slots.get('menu.pages'),
     actions: () => slots.get('menu.actions'),
     openPage: (p) => settings.openPage(p),
     openSettings: () => settings.open(),
     panelOpen: () => settings.isOpen,
-    toggleSettings: () => settings.toggle(),
+    openCredits: () => settings.openPage(credits),
     view: view as unknown as Node,
     onToggle: pause,
   });
   slots.watch(() => {
     menu.refresh();
-    settings.refreshPage(slots.get('menu.pages'));
+    settings.refreshPage([credits, ...slots.get('menu.pages')]);
   });
   const root = menu.root as unknown as FakeNode;
   const panel = settings.root as unknown as FakeNode;
@@ -71,26 +71,21 @@ function game() {
 }
 const holds = (g: { panel: FakeNode }, p: PluginPage) => g.panel.contains(p.content as unknown as FakeNode);
 
-test('without a menu page the button is the gear, as before', () => {
+test('without anything of a host the menu has the settings and the credits', () => {
   const g = game();
-  const before = [g.gear.textContent, g.gear.title, [...g.gear.attributes]];
-  g.gear.focus();
-  const e = dom.press('Enter');
-  assert.equal(e.stopped || e.defaultPrevented, false, 'its keys are left alone');
-  g.gear.click();
-  assert.equal(g.menu.isOpen, false);
-  assert.equal(g.settings.isOpen, true);
-  assert.equal(g.title(), 'Settings');
-  assert.match(g.panel.all().find((n) => n.className.includes('settings-close'))!.title, /B or Menu/);
-  pad = hold(9);
-  g.settings.update(1);
-  assert.equal(g.settings.isOpen, false, 'the pad’s Menu closes them');
-  assert.equal(g.menu.isOpen, false);
-  // the last page gone, the gear is the same again
-  const off = g.slots.add('menu.pages', g.page('a'));
   assert.equal(g.gear.getAttribute('aria-haspopup'), 'menu');
-  off();
-  assert.deepEqual([g.gear.textContent, g.gear.title, [...g.gear.attributes]], before);
+  assert.equal(g.gear.title, 'Menu');
+  g.gear.click();
+  assert.deepEqual(g.labels(), ['Settings', 'Credits']);
+  g.root.children[1]!.click();
+  assert.equal(g.menu.isOpen, false);
+  assert.equal(g.title(), 'Credits');
+  // pages of a host come and go: the engine's own page stays
+  g.slots.add('menu.pages', g.page('a'))();
+  assert.equal(g.settings.isOpen, true);
+  dom.press('Escape');
+  assert.equal(g.settings.isOpen, false);
+  assert.equal(g.paused, false);
 });
 
 test('the menu lists the pages in the order they were added, then the settings', () => {
@@ -100,7 +95,7 @@ test('the menu lists the pages in the order they were added, then the settings',
   assert.equal(g.gear.getAttribute('aria-label'), 'Menu');
   assert.equal(g.gear.getAttribute('aria-expanded'), 'false');
   g.gear.click();
-  assert.deepEqual(g.labels(), ['Page b', 'Page a', 'Settings']);
+  assert.deepEqual(g.labels(), ['Page b', 'Page a', 'Settings', 'Credits']);
   assert.equal(g.gear.getAttribute('aria-expanded'), 'true');
   assert.equal(g.paused, true);
   g.root.children[2]!.click();
@@ -120,7 +115,7 @@ test('the keyboard: open, move, choose, Escape closes the topmost first and the 
   assert.equal(e.stopped && e.defaultPrevented, true, 'the viewer does not get the key');
   assert.equal(dom.focused.textContent, 'Page a');
   dom.press('ArrowUp');
-  assert.equal(dom.focused.textContent, 'Settings');
+  assert.equal(dom.focused.textContent, 'Credits');
   dom.press('ArrowDown');
   assert.equal(dom.press('KeyW').stopped, true, 'the vehicle gets no key');
   dom.press('Enter');
@@ -171,7 +166,7 @@ test('the comma key opens the settings from the menu and from a page', () => {
   assert.equal(g.settings.isOpen, true);
 });
 
-test('an entry removed while the menu is open goes; the focus stays in the menu; the last one closes it', () => {
+test('an entry removed while the menu is open goes; the focus stays in the menu; without one the engine\'s own stay', () => {
   const g = game();
   const offA = g.slots.add('menu.pages', g.page('a'));
   const offB = g.slots.add('menu.pages', g.page('b'));
@@ -179,43 +174,39 @@ test('an entry removed while the menu is open goes; the focus stays in the menu;
   dom.press('ArrowDown');
   assert.equal(dom.focused.textContent, 'Page b');
   offA();
-  assert.deepEqual(g.labels(), ['Page b', 'Settings']);
+  assert.deepEqual(g.labels(), ['Page b', 'Settings', 'Credits']);
   assert.equal(dom.focused.textContent, 'Page b', 'the focus stays on its entry');
   g.slots.add('menu.pages', g.page('c'));
   offB();
-  assert.deepEqual(g.labels(), ['Page c', 'Settings']);
+  assert.deepEqual(g.labels(), ['Page c', 'Settings', 'Credits']);
   assert.equal(dom.focused.textContent, 'Page c', 'the next entry takes the focus of the one that went');
   dom.press('Escape');
 
   const h = game();
   const off = h.slots.add('menu.pages', h.page('a'));
   h.menu.open();
-  assert.equal(h.paused, true);
   off();
-  assert.equal(h.menu.isOpen, false);
-  assert.equal(h.root.children.length, 0);
-  assert.equal(h.paused, false);
-  assert.equal(h.gear.textContent, '⚙');
+  assert.equal(h.menu.isOpen, true);
+  assert.deepEqual(h.labels(), ['Settings', 'Credits']);
 });
 
-test('actions stand below the settings, stay there when pages come and go, and run once the menu is closed', () => {
+test('actions stand below the settings and the credits, stay there when pages come and go, and run once the menu is closed', () => {
   const g = game();
   const ran: string[] = [];
   const action = (id: string): PluginAction => ({ id, title: `Do ${id}`, run: () => ran.push(`${id}, menu ${g.menu.isOpen}, paused ${g.paused}, focus ${dom.focused === g.gear}`) });
-  // one action is enough for the menu
   const offX = g.slots.add('menu.actions', action('x'));
   assert.equal(g.gear.getAttribute('aria-haspopup'), 'menu');
   g.gear.click();
-  assert.deepEqual(g.labels(), ['Settings', 'Do x']);
+  assert.deepEqual(g.labels(), ['Settings', 'Credits', 'Do x']);
   dom.press('End');
   const offA = g.slots.add('menu.pages', g.page('a'));
   g.slots.add('menu.actions', action('y'));
-  assert.deepEqual(g.labels(), ['Page a', 'Settings', 'Do x', 'Do y']);
+  assert.deepEqual(g.labels(), ['Page a', 'Settings', 'Credits', 'Do x', 'Do y']);
   assert.equal(dom.focused.textContent, 'Do x', 'the focus stays on its entry');
   offA();
-  assert.deepEqual(g.labels(), ['Settings', 'Do x', 'Do y']);
+  assert.deepEqual(g.labels(), ['Settings', 'Credits', 'Do x', 'Do y']);
   // the mouse
-  g.root.children[1]!.click();
+  g.root.children[2]!.click();
   assert.deepEqual(ran.splice(0), ['x, menu false, paused false, focus false']);
   assert.equal(g.settings.isOpen, false);
   // the keyboard: the focus is back on the button before the action runs
@@ -234,7 +225,7 @@ test('actions stand below the settings, stay there when pages come and go, and r
   assert.deepEqual(ran.splice(0), ['y, menu false, paused false, focus false']);
   g.menu.open();
   offX();
-  assert.deepEqual(g.labels(), ['Settings', 'Do y']);
+  assert.deepEqual(g.labels(), ['Settings', 'Credits', 'Do y']);
 });
 
 test('a page removed while it is open closes and leaves nothing behind; another page or the settings stay', () => {

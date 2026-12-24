@@ -2,7 +2,7 @@
 
 Works and data from others that this project uses. Thank you to everyone who shares their work.
 
-**When you add something from others, add it here in the same change** (rules: "3D models and textures: reuse first" in [AGENTS.md](AGENTS.md)). Write the title, the author, the source link, the licence and what we changed. List CC0 works too: they need no credit, but it shows where they come from. The game shows the two tables below (settings, "Credits"), and a test asks for a row for every sound, model and texture file: keep the columns, one row per work, the files in backticks (a folder ends in `/`). MIT, BSD and Apache works also need their copyright and licence text in a file next to them. A share-alike work (CC BY-SA, Free Art License) stays in its own file.
+**When you add something from others, add it here in the same change** (rules: "3D models and textures: reuse first" in [AGENTS.md](AGENTS.md)). Write the title, the author, the source link, the licence and what we changed. List CC0 works too: they need no credit, but it shows where they come from. The game shows the tables below on its page "Credits" (menu), and a test asks for a row for every sound, model and texture file, and for every library that the game loads: keep the columns, one row per work, the files in backticks (a folder ends in `/`). MIT, BSD and Apache works also need their copyright and licence text in a file next to them. A share-alike work (CC BY-SA, Free Art License) stays in its own file.
 
 ## Models and textures
 
@@ -38,12 +38,18 @@ How the loops were made is in [viewer/public/sounds/README.md](viewer/public/sou
 
 ## Map data
 
-Not in this repository: the tools download it, and each built map names its sources. Whoever publishes a map must show these credits with it.
+Not in this repository: the tools download it, and each built map names its sources. Whoever publishes a map must show these credits with it: the short line "© swisstopo · © OpenStreetMap contributors · Credits" on the map, and all notices one click behind it ([LICENSE-DATA.md](LICENSE-DATA.md)).
 
 - **Swiss maps:** © swisstopo, under the [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
-- **Maps made with OpenStreetMap:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The other sources of these maps (heights, aerial look, tree cover) are in [tools/osm-import/README.md](tools/osm-import/README.md); the map carries the exact credit lines and the game shows them.
+- **Maps made with OpenStreetMap:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The other sources of these maps (heights, aerial look, tree cover) are in [tools/osm-import/README.md](tools/osm-import/README.md); the map carries the exact notices and the game shows them on its page "Credits".
 - **Community map data:** see [LICENSE-DATA.md](LICENSE-DATA.md).
 
 ## Software
 
-The libraries are listed in [package.json](package.json). Each has its own licence in its package.
+The libraries that the game loads. The tools use more: [package.json](package.json) lists them, and each has its own licence in its package.
+
+| Title | Author | Files | Licence | Changes |
+|---|---|---|---|---|
+| [three.js](https://threejs.org/) | three.js authors | `three` | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE) | |
+| [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) | Garrett Johnson | `three-mesh-bvh` | [MIT](https://github.com/gkjohnson/three-mesh-bvh/blob/master/LICENSE) | |
+| [fflate](https://github.com/101arrowz/fflate) | Arjun Barrett | `fflate` | [MIT](https://github.com/101arrowz/fflate/blob/master/LICENSE) | |

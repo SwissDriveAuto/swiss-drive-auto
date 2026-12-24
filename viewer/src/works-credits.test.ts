@@ -22,7 +22,7 @@ describe('credits of works by others', () => {
       assert.ok(c.title && c.author && c.licence, `incomplete row: ${c.title}`);
       assert.match(c.url ?? '', /^https:\/\//, c.title);
       assert.ok(c.files.length, `no files: ${c.title}`);
-      for (const f of c.files) assert.ok(existsSync(new URL(f, root)), `${c.title}: ${f} is not there`);
+      if (c.kind !== 'software') for (const f of c.files) assert.ok(existsSync(new URL(f, root)), `${c.title}: ${f} is not there`);
     }
   });
 
@@ -36,12 +36,28 @@ describe('credits of works by others', () => {
     for (const p of packs) for (const l of p.loops) assert.ok(credited(`viewer/public/sounds/${l.file}`), `no row in CREDITS.md for the pack "${p.name}" (${l.file})`);
   });
 
+  it('has a credit for every library that the game loads', () => {
+    const seen = new Set<string>();
+    const packages = new Set<string>();
+    const visit = (url: URL): void => {
+      if (seen.has(url.href)) return;
+      seen.add(url.href);
+      for (const m of readFileSync(url, 'utf8').matchAll(/(?:^(?:import|export) (?!type )[^;]*? from |import\()'([^'?]+\.ts|[^.'][^']*)'/gm)) {
+        if (m[1]!.startsWith('.')) visit(new URL(m[1]!, url));
+        else if (!m[1]!.startsWith('node:')) packages.add(m[1]!.split('/')[0]!);
+      }
+    };
+    visit(new URL('./main.ts', import.meta.url));
+    const software = credits.filter((c) => c.kind === 'software').flatMap((c) => c.files);
+    assert.deepEqual([...packages].sort(), [...software].sort());
+  });
+
   it('lets plain node import the engine, as the tests of a host do', async () => {
     assert.equal(typeof (await import('./engine.ts')).worksCredits, 'function');
   });
 
   it('keeps only links, names and changes of a row', () => {
-    const rows = parseCredits('## Sounds\n\n| Title | Author | Files | Licence | Changes |\n|---|---|---|---|---|\n| [A](https://example.org/a) | [B](https://example.org/b) | `x/`, `y.wav` | CC0 | |\n\n## Software\n\n| a |\n|---|\n| b |\n');
-    assert.deepEqual(rows, [{ title: 'A', author: 'B', licence: 'CC0', files: ['x/', 'y.wav'], url: 'https://example.org/a' }]);
+    const rows = parseCredits('## Sounds\n\n| Title | Author | Files | Licence | Changes |\n|---|---|---|---|---|\n| [A](https://example.org/a) | [B](https://example.org/b) | `x/`, `y.wav` | CC0 | |\n\n## Map data\n\n| a |\n|---|\n| b |\n');
+    assert.deepEqual(rows, [{ title: 'A', author: 'B', licence: 'CC0', kind: 'sound', files: ['x/', 'y.wav'], url: 'https://example.org/a' }]);
   });
 });

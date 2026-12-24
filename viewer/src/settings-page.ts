@@ -42,7 +42,6 @@ import { decimal } from './route.ts';
 import { closeButton, iconButton } from './ui-buttons.ts';
 import { modelPaint, type PaintOption } from './vehicle-paint.ts';
 import { colourCode } from './web-colours.ts';
-import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -86,25 +85,21 @@ export interface SettingsHost {
   hiddenActions?: ReadonlySet<ActionId>;
   /** The language picker: the active language, the stored choice (undefined: the browser's) and choosing one (saves it and reloads the page); undefined: no picker (no storage). */
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
-  /** The works by others the game uses (works-credits.ts): the "Credits" tab; none: no tab. */
-  credits?: readonly WorkCredit[];
-  /** After them those of the host's objects that are drawn now. */
-  objectCredits?(): readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
   /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
   benchmark?: { running(): boolean; routes(): readonly string[]; run(opts: { kind: 'run' | 'sweep' } | { kind: 'route'; route: string }): void; stop(): void };
   /** Without the buttons that save the settings to a file and load them. */
   noFile?: boolean;
-  /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
-  menu?: { readonly hasPages: boolean; open(): void };
+  /** The menu that holds the pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
+  menu?: { open(): void };
 }
 
 /** What choosing a language led to: the page reloads, or nothing changed (the race draft or the choice could not be saved). */
 export type LanguageChange = 'reloading' | 'draft-failed' | 'not-saved';
 
 /** A page of the engine's own, or `plugin:<id>`. */
-type Tab = 'driving' | 'graphics' | 'world' | 'keys' | 'pad' | 'removed' | 'credits' | `plugin:${string}`;
+type Tab = 'driving' | 'graphics' | 'world' | 'keys' | 'pad' | 'removed' | `plugin:${string}`;
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -378,7 +373,6 @@ export class SettingsPage {
       ['keys', t('settings.tab.keys')],
       ['pad', t('settings.tab.pad')],
       ...(this.host.removed ? ([['removed', t('settings.tab.removed')]] as [Tab, string][]) : []),
-      ...(this.host.credits?.length ? ([['credits', t('settings.tab.credits')]] as [Tab, string][]) : []),
       ...pages.map((p): [Tab, string] => [`plugin:${p.id}`, p.title]),
     ];
     this.tabBar.replaceChildren(
@@ -454,7 +448,7 @@ export class SettingsPage {
     this.panel.classList.toggle('menu-page', !!page);
     this.tabBar.hidden = this.bottom.hidden = !!page;
     for (const edge of this.edges) edge.hidden = !page;
-    const menu = !!this.host.menu?.hasPages;
+    const menu = !!this.host.menu;
     this.menuHint.hidden = !menu;
     this.closeX.title = page ? t('settings.page.close.title', { name: title }) : t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
     this.closeX.setAttribute('aria-label', this.closeX.title);
@@ -535,7 +529,6 @@ export class SettingsPage {
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
-    else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList([...(this.host.credits ?? []), ...(this.host.objectCredits?.() ?? [])]));
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'graphics') this.body.replaceChildren(...this.graphicsTab(s));
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
@@ -1244,7 +1237,7 @@ export class SettingsPage {
         else this.close();
       } else if (x === 'b9' && !this.dialog) {
         this.close();
-        if (this.host.menu?.hasPages) this.host.menu.open();
+        if (this.host.menu) this.host.menu.open();
       } else if ((x === 'b4' || x === 'b5') && !this.dialog && !this.page) {
         const order = [...this.tabs.keys()];
         this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : order.length - 1)) % order.length]!);

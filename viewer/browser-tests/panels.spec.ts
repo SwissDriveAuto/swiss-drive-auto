@@ -102,7 +102,7 @@ test.describe('the language of the browser', () => {
     await expect(game.page.locator('html'), 'the page loads again in English').toHaveAttribute('lang', 'en');
     await game.ready();
     await game.reload();
-    await expect(game.page.locator('#settings-button')).toHaveAttribute('aria-label', text('game.settingsButton.label'));
+    await expect(game.page.locator('#settings-button')).toHaveAttribute('aria-label', text('game.menu.label'));
   });
 });
 

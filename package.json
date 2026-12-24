@@ -13,6 +13,8 @@
     "./tools/publish": "./tools/blocks/publish.ts",
     "./tools/publish-format": "./tools/blocks/publish-format.ts",
     "./user-data": "./viewer/src/user-data.ts",
+    "./credits": "./viewer/src/credits-entry.ts",
+    "./credits/style.css": "./viewer/src/credits.css",
     "./settings": "./viewer/src/settings-data.ts",
     "./i18n": "./viewer/src/i18n.ts",
     "./tools/storage": "./tools/storage/index.ts",

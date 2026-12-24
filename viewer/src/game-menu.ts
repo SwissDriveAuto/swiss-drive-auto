@@ -1,9 +1,7 @@
 /**
- * The button at the top right. While no plugin has an entry in the `menu.pages`
- * or `menu.actions` slot it is the gear that opens the settings. With at least
- * one it is a menu button (three lines) with a small menu under it: the
- * plugins' pages in the order they were added, the settings, then the plugins'
- * actions. The pages open in the settings page's panel (settings-page.ts
+ * The menu button at the top right (three lines) with a small menu under it:
+ * the plugins' pages in the order they were added, the settings, the credits,
+ * then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B); the viewer's own input is paused while it is open.
@@ -21,8 +19,7 @@ export interface GameMenuHost {
   actions(): readonly PluginAction[];
   openPage(page: PluginPage): void;
   openSettings(): void;
-  /** The gear, without a plugin's entry: opens the settings, or closes them. */
-  toggleSettings(): void;
+  openCredits(): void;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
   /** The 3D view: a press on it that closes the menu does nothing else there. */
@@ -33,9 +30,9 @@ export interface GameMenuHost {
   pads?(): readonly (PadState | null)[];
 }
 
-/** An entry of the menu; `of`: the plugin's page or action, none for the settings. */
+/** An entry of the menu; `of`: the plugin's page or action, or which of the engine's own. */
 interface Entry {
-  of?: PluginPage | PluginAction;
+  of: PluginPage | PluginAction | 'settings' | 'credits';
   button: HTMLButtonElement;
 }
 
@@ -55,8 +52,6 @@ export class GameMenu {
   private readonly button: HTMLButtonElement;
   private readonly host: GameMenuHost;
   private entries: Entry[] = [];
-  /** The gear as the markup made it: its icon, tooltip and name. */
-  private readonly gear: { text: string; title: string; label: string };
   /** Opened from the keyboard: the focus goes back to the button. Else nothing keeps it (the button would take Space or Enter meant for the vehicle). */
   private byKeyboard = false;
   private padHeld = new Set<string>();
@@ -66,19 +61,17 @@ export class GameMenu {
   constructor(button: HTMLButtonElement, host: GameMenuHost) {
     this.button = button;
     this.host = host;
-    this.gear = { text: button.textContent ?? '', title: button.title, label: button.getAttribute('aria-label') ?? '' };
     this.root.id = 'game-menu';
     this.root.hidden = true;
     this.root.setAttribute('role', 'menu');
     this.root.setAttribute('aria-label', t('game.menu.label'));
     const { signal } = this.listening;
     button.addEventListener('click', () => {
-      if (!this.hasPages) this.host.toggleSettings();
-      else if (this.isOpen) this.close();
+      if (this.isOpen) this.close();
       else this.open();
     }, { signal });
     button.addEventListener('keydown', (e) => {
-      if (!this.hasPages || this.isOpen || !['Enter', 'NumpadEnter', 'Space', 'ArrowDown'].includes(e.code)) return;
+      if (this.isOpen || !['Enter', 'NumpadEnter', 'Space', 'ArrowDown'].includes(e.code)) return;
       // the viewer would take the key (Space jumps, Enter starts a race) and the button would get no click
       e.preventDefault();
       e.stopPropagation();
@@ -96,7 +89,12 @@ export class GameMenu {
       const to = e.relatedTarget as Node | null;
       if (this.isOpen && to && !this.root.contains(to) && !this.button.contains(to)) this.close(false);
     }, { signal });
-    this.refresh();
+    button.replaceChildren(iconSvg('menu')!);
+    button.title = t('game.menu.label');
+    button.setAttribute('aria-label', t('game.menu.label'));
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-controls', this.root.id);
+    button.setAttribute('aria-expanded', 'false');
   }
 
   dispose(): void {
@@ -109,35 +107,13 @@ export class GameMenu {
     return !this.root.hidden;
   }
 
-  /** Whether there is a menu at all; without a page or an action the button is the gear. */
-  get hasPages(): boolean {
-    return this.host.pages().length + this.host.actions().length > 0;
-  }
-
-  /** The pages or actions changed: the button and, while it is open, the entries follow; without one left the menu closes. */
+  /** The pages or actions changed: the entries of an open menu follow. */
   refresh(): void {
-    const menu = this.hasPages;
-    if (menu !== this.button.hasAttribute('aria-haspopup')) {
-      if (menu) {
-        this.button.replaceChildren(iconSvg('menu')!);
-        this.button.title = t('game.menu.label');
-        this.button.setAttribute('aria-label', t('game.menu.label'));
-        this.button.setAttribute('aria-haspopup', 'menu');
-        this.button.setAttribute('aria-controls', this.root.id);
-        this.button.setAttribute('aria-expanded', 'false');
-      } else {
-        this.close();
-        this.button.textContent = this.gear.text;
-        this.button.title = this.gear.title;
-        this.button.setAttribute('aria-label', this.gear.label);
-        for (const name of ['aria-haspopup', 'aria-controls', 'aria-expanded']) this.button.removeAttribute(name);
-      }
-    }
     if (this.isOpen) this.render();
   }
 
   open(byKeyboard = false): void {
-    if (this.isOpen || !this.hasPages || this.host.panelOpen()) return;
+    if (this.isOpen || this.host.panelOpen()) return;
     this.byKeyboard = byKeyboard;
     this.root.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
@@ -198,7 +174,8 @@ export class GameMenu {
     const before = this.entries[at];
     this.entries = [
       ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page)),
-      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings())),
+      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings()), 'settings'),
+      this.entry(t('credits.title'), t('credits.open'), this.opens(() => this.host.openCredits()), 'credits'),
       ...this.host.actions().map((action) => this.entry(action.title, action.title, () => {
         this.close();
         action.run();
@@ -209,7 +186,7 @@ export class GameMenu {
     this.entries[same >= 0 ? same : Math.min(at, this.entries.length - 1)]!.button.focus();
   }
 
-  private entry(text: string, title: string, run: () => void, of?: Entry['of']): Entry {
+  private entry(text: string, title: string, run: () => void, of: Entry['of']): Entry {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = text;
@@ -217,7 +194,7 @@ export class GameMenu {
     button.tabIndex = -1;
     button.setAttribute('role', 'menuitem');
     button.addEventListener('click', run);
-    return { button, ...(of ? { of } : {}) };
+    return { button, of };
   }
 
   /** Closes the menu for a panel: it takes the focus, and gives it back when it closes (`returnFocus`). */

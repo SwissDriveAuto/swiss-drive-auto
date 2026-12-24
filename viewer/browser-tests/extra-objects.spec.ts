@@ -37,19 +37,21 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.screenshot({ path: info.outputPath('extra-objects.png') });
 
     // its author and its licence are on the page of the credits
+    const menuButton = page.locator('#settings-button');
+    const entries = page.locator('#game-menu').getByRole('menuitem');
+    await menuButton.click();
+    await entries.filter({ hasText: text('credits.title') }).click();
+    await expect(page.locator('.credits-works', { hasText: text('credits.works.objects') }).locator('li').last()).toContainText('New wooden fountain');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Comma');
-    await page.locator('.settings-tabs').getByRole('tab', { name: text('settings.tab.credits') }).click();
-    await expect(page.locator('.credits-list li').last()).toContainText('New wooden fountain');
     // the host has the settings without export and import (`features.settingsFile`)
     await expect(page.locator('.settings-foot').getByRole('button')).toHaveText([text('settings.foot.resetAll')]);
     await page.keyboard.press('Escape');
 
     // the host's action is the last entry of the menu: it opens the card, with the mouse and the keyboard (`menu.actions`)
-    const menuButton = page.locator('#settings-button');
-    const entries = page.locator('#game-menu').getByRole('menuitem');
     const card = page.locator('dialog', { hasText: 'example host' });
     await menuButton.click();
-    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), 'How to play']);
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
     await page.screenshot({ path: info.outputPath('menu.png') });
     await entries.last().click();
     await expect(card).toBeVisible();
