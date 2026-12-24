@@ -67,6 +67,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | W7 | Press L. Look around with the mouse for one minute. | It is comfortable. The speed of the view is right. |
 | W8 | Fly in a circle. Look at the compass and at the minimap. | Both are easy to read and turn the right way. |
 | W9 | Fly to the end of the built map. | A striped curtain shows that the map ends here. It does not disturb the view from far. |
+| W10 | Add `?lastplace=1` to the address (without `?at=`). Drive into a tunnel or onto a bridge, stop, and load the page again. | You sit in the same vehicle at the same place. You see at once where you are, and the picture has no holes. |
 
 ## D: Drive the car
 

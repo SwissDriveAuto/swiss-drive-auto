@@ -117,6 +117,7 @@ import { AddressTiles, describeLocation, headingOf, lv95Of, positionText, yawOf 
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
+import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
 import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
@@ -149,6 +150,9 @@ export interface HouseOptions {
   url: string;
   interior: boolean | string;
 }
+
+/** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
+const PLACE_WAIT_MS = 30_000;
 
 /** A start over an LV95 point instead of over the house or the site centre. */
 export interface StartPoint {
@@ -265,9 +269,15 @@ export interface GameOptions {
   /**
    * Where to start; undefined: over the house or the site centre. A function is called once, when the world's manifest
    * has been read (a source that opens on its first read has opened by then), so a host can decide from what it learned
-   * while opening; it returns the point, or undefined for the default.
+   * while opening; it returns the point, or undefined for the default. A last place (`readLastPlace`) puts the player
+   * back there: in the same vehicle at rest, on foot or flying; one outside the map is the default.
    */
-  start?: StartPoint | (() => StartPoint | undefined);
+  start?: StartPoint | LastPlace | (() => StartPoint | LastPlace | undefined);
+  /**
+   * Where the player's place is saved while they play (last-place.ts), for the `start` of the next visit; undefined:
+   * nowhere. Races, trains, teleports on their way, falls and editors are left out: the last good place stays.
+   */
+  lastPlace?: LastPlaceStore;
   visit?: VisitOptions;
   /** The loading screen to report progress to; undefined: none. */
   loading?: LoadingScreen;
@@ -328,7 +338,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The address layer of a package as this game uses it (none without the feature). */
   const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
   /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
-  let atParam: StartPoint | undefined = typeof options.start === 'function' ? undefined : options.start;
+  let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
   const houseUrl = options.house && 'url' in options.house ? options.house.url : '';
   /** The host gives the URL of each file of the house instead. */
@@ -1227,6 +1237,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.updateProjectionMatrix();
       flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
       showCredits(w);
+      if (atParam && 'mode' in atParam && w.outside(atParam.e - w.origin.e0, w.origin.n0 - atParam.n, 0)) atParam = undefined;
       // the tiles under the house (or the site centre) first: the house stands on them
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
@@ -1336,7 +1347,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const back = Math.min(400, (e.maxZ - e.minZ) / 8);
       walker.respawnTo.set(c.x, ground + 2, c.z);
       walker.fly = true;
-      if (atParam) {
+      if (atParam && 'mode' in atParam) await placeBack(atParam, c.x, c.z);
+      else if (atParam) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
         teleport(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
@@ -1344,7 +1356,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      if (walker.fly) showHint(touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
       if (houseError) hud.setNote(t('game.house.failed'));
     } else {
       const start = spawns[0]!;
@@ -2489,7 +2501,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return d;
   }
 
-  async function toggleDriving(): Promise<void> {
+  /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
+  async function toggleDriving(back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
     if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
     if (driving?.active) return leaveCar();
@@ -2515,7 +2528,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     usePhysics(effectiveOptions(settings, urlSettings));
     useVehicleLooks(effectiveOptions(settings, urlSettings));
     useVehicleOptions(d, effectiveOptions(settings, urlSettings));
-    const msg = d.enter(walker, desktop.yaw);
+    const msg = d.enter(walker, desktop.yaw, back);
     if (msg) {
       hud.setNote(msg);
       return;
@@ -3188,6 +3201,67 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
+  // ---------------------------------------------------------------- the last place (last-place.ts)
+
+  /** Puts the player back where an earlier visit ended: (x, z) in the world, at the level of the saved height. */
+  async function placeBack(last: LastPlace, x: number, z: number): Promise<void> {
+    const w = worldPkg!;
+    const yaw = yawOf(last.heading);
+    teleport(x, last.y, z, yaw);
+    desktop.pitch = (last.pitch * Math.PI) / 180;
+    if (last.mode === 'fly') return;
+    // what the player stands on: the finest ground, the bridges and the tunnels
+    const ready = () => w.readyAt(x, z, true) && w.drivableAt(x, z).ok;
+    for (const until = performance.now() + PLACE_WAIT_MS; !ready() && performance.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    alive();
+    const ground = w.terrainHeightAt(x, z);
+    // (nothing to stand on: the player stays in the air there)
+    if (ground === undefined || !ready()) return;
+    if (last.mode !== 'walk') {
+      const vehicle = VEHICLE_CHOICES.indexOf(last.mode);
+      if (settings.options.vehicle !== vehicle) applySettings({ ...settings, options: { ...settings.options, vehicle } });
+      return toggleDriving({ x, y: last.y, z, yaw });
+    }
+    walker!.fly = false;
+    walker!.teleport(x, last.y, z);
+    // the floor there moved: the tunnel at about that height, else the ground (nobody stands on a bridge on foot: its deck carries vehicles only)
+    if (!walker!.onGround) walker!.teleport(x, (w.network.tunnelAt(x, z, last.y, ground, 3)?.deck ?? ground) + 0.05, z);
+    rig.position.copy(walker!.position);
+    showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
+  }
+
+  /** The place of the player now, if they can start there again: undefined in a race, on a train, in an editor, falling, or while the map there loads. */
+  function goodPlace(): LastPlace | undefined {
+    const w = worldPkg;
+    const p = playerPosition();
+    if (!w || !walker || !p || !loaded || renderer.xr.isPresenting) return undefined;
+    if (races?.racing || ride || bench.running || teleportHold || teleporter?.holding || designer?.on || placing()) return undefined;
+    if (w.outside(p.x, p.z, 0) || !w.drivableAt(p.x, p.z).ok) return undefined;
+    const d = driving?.active ? driving : undefined;
+    if (d ? !d.vehicle.grounded || (d.kind === 'bike' && !!d.bike.crash) : !walker.fly && !walker.onGround) return undefined;
+    // under the ground, and neither in a tunnel nor in the cellar
+    const ground = w.terrainHeightAt(p.x, p.z);
+    if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
+    const { origin } = w;
+    const degrees = (rad: number) => (rad * 180) / Math.PI;
+    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? d.kind : walker.fly ? 'fly' : 'walk' };
+  }
+
+  /** Not at every frame; and when the page is hidden, closed or loaded again. */
+  const SAVE_PLACE_MS = 2000;
+  const placeSaver = options.lastPlace && new LastPlaceSaver(options.lastPlace);
+  let placeSaved = -Infinity;
+  function savePlace(): void {
+    const place = placeSaver && goodPlace();
+    if (!place) return;
+    placeSaved = performance.now();
+    placeSaver.save(place);
+  }
+  if (placeSaver) {
+    window.addEventListener('pagehide', savePlace, { signal });
+    document.addEventListener('visibilitychange', () => document.hidden && savePlace(), { signal });
+  }
+
   // ---------------------------------------------------------------- waiting for map data
 
   /** A block that is being opened is named to a driver within this distance of it, m. */
@@ -3325,6 +3399,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
+    if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
     const jsMs = performance.now() - t0;
     cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };

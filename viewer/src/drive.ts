@@ -48,6 +48,8 @@ export interface CameraPose {
 
 /** How far from the walker a road is looked for, m. */
 export const ROAD_REACH = 500;
+/** The ground of a newer map may lie this far above or below the saved height of a vehicle; more is another level, m. */
+const GROUND_MOVED = 3;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
@@ -215,6 +217,22 @@ export class Driving {
   /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
   placeClear(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
     this.placeAt(x, z, yaw, nearY, level);
+    this.outOfWalls();
+  }
+
+  /**
+   * Puts the vehicle at rest where it stood on an earlier visit, its wheels then at height `y`: on the ground, the
+   * bridge or the tunnel's deck that is there now. Where none is near that height any more (a newer map), as `placeClear`.
+   */
+  private placeBack(x: number, y: number, z: number, yaw: number): void {
+    this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
+    if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
+    // (the walls of a tunnel may come later than its road: until then all beside the mouths is rock)
+    if (this.vehicle.level !== 'tunnel') this.outOfWalls();
+  }
+
+  /** Back on the nearest road when the vehicle stands inside a building. */
+  private outOfWalls(): void {
     const p = this.vehicle.position;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
@@ -223,11 +241,13 @@ export class Driving {
 
   /**
    * Puts the car on the nearest drivable road to `walker`, facing along it
-   * the way closest to `yaw`. Returns a message when there is no road near.
+   * the way closest to `yaw`; with `back` where it stood on an earlier visit.
+   * Returns a message when there is no road near.
    */
-  enter(walker: Walker, yaw: number): string | undefined {
+  enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
     const p = walker.position;
-    if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
+    else if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
