@@ -21,7 +21,7 @@
  */
 import type { Polyline3 } from './geopackage.ts';
 import { smoothstep } from './road-shift.ts';
-import { goreWidth, laneRight, NO_GORE, type Gore } from './slip-lanes.ts';
+import { NO_GORE, type Gore } from './slip-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
 type P2 = [number, number];
@@ -33,7 +33,9 @@ export interface MergeLine {
   width: number;
   /** With lanes from OpenStreetMap: which of two roads is the larger one is still said by the class. */
   classWidth?: number;
-  lanes?: unknown;
+  lanes?: readonly [number, number];
+  markings?: string;
+  slip?: unknown;
   surface: RoadSurface;
   carried: boolean;
   tunnel?: boolean;
@@ -47,7 +49,13 @@ export interface GoreShape {
   stations: { middle: P2; out: P2; edge: number; carried: boolean }[];
   /** The width of the ramp, by its share of the way from the tip on, m. */
   widthAt: (share: number) => number;
+  /** The edge line of the ramp that borders the gore, from the edge of the ramp on, m. */
+  inset: number;
+  /** The side of the ramp that the gore is on, in the direction of travel. */
+  side: GoreSide;
 }
+/** 1: on the left of a ramp, which leaves its carriageway on the right; −1: on the right. */
+export type GoreSide = 1 | -1;
 
 export interface Taper<T> {
   /** Its pieces, one per stretch of host on the ground or on a bridge. */
@@ -61,8 +69,6 @@ export interface Taper<T> {
   gore?: GoreShape;
 }
 
-/** The middle of a ramp's edge line lies this far inside its edge, m (vtPaint, viewer/src/road-material.ts). */
-const EDGE_LINE = 0.25;
 /** A narrower gore is only its lines, m. */
 const GORE_LEAST = 0.3;
 /** Length of a piece of a gore, in stations of the taper. */
@@ -75,12 +81,12 @@ const GORE_PIECE = 2;
  */
 export function goreAreas(taper: Pick<Taper<unknown>, 'gore' | 'tailAtStart'>): { carried: boolean; corners: { p: P2; u: number; v: number; ramp: boolean }[] }[] {
   if (!taper.gore) return [];
-  const { stations, widthAt } = taper.gore;
+  const { stations, widthAt, inset } = taper.gore;
   const n = stations.length - 1;
   let from = 0;
   const across = stations.map(({ middle, out, edge }, k) => {
     if (k) from += Math.hypot(middle[0] - stations[k - 1]!.middle[0], middle[1] - stations[k - 1]!.middle[1]);
-    const near = widthAt(k / n) / 2 - EDGE_LINE;
+    const near = widthAt(k / n) / 2 - inset;
     const width = edge - near;
     const at = (d: number): P2 => [middle[0] - out[0] * d, middle[1] - out[1] * d];
     return { width, road: at(edge), ramp: at(near), v: taper.tailAtStart ? from : -from };
@@ -358,22 +364,24 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
       if (next === carried) continue;
       // in the direction of the tail
       const pts = tail.atStart ? run : [...run].reverse();
-      pieces.push({ ...t, carried, points: pts.flat() });
+      // (a carriageway has the lanes that it takes over up to its own start)
+      pieces.push({ ...t, carried, ...(gore && t.markings === 'motorway' ? { lanes: [gore.lanes, 0] as const, slip: undefined } : {}), points: pts.flat() });
       run = [p];
     }
     const first = at(0).p;
     square.push([first[0], first[1]]);
     if (host.length === 1) square.push([h[0], h[1]]);
     extra.push(...pieces);
-    const width = gore && goreWidth(gore.lanes);
     const shape: GoreShape | undefined = gore ? {
       stations: Array.from({ length: n + 1 }, (_, k) => {
         const { p, s } = k === n ? { p: end, s: -lon } : at(k / n);
         const { p: on, f } = hostPoint(s);
         const out: P2 = [-f[1] * side, f[0] * side];
-        return { middle: [p[0], p[1]], out, edge: dot([p[0] - on[0], p[1] - on[1]], out) - (gore.across - laneRight(gore.lanes / 2) + laneRight(0)), carried: carriedAt(s) };
+        return { middle: [p[0], p[1]], out, edge: dot([p[0] - on[0], p[1] - on[1]], out) - gore.edge, carried: carriedAt(s) };
       }),
-      widthAt: (share) => width! + (t.width - width!) * smoothstep(share),
+      widthAt: (share) => gore.width + (t.width - gore.width) * smoothstep(share),
+      inset: gore.inset,
+      side: (tail.atStart ? -side : side) as GoreSide,
     } : undefined;
     tapers.push({ ...(shape ? { gore: shape } : {}), pieces, hosts: [...(next ? [next.line] : []), ...arm.stops.map((s) => s.line)], tail: tail.line, tailAtStart: tail.atStart });
     return true;

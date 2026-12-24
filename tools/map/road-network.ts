@@ -54,7 +54,7 @@
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
-import { goreAreas, mergeConnectors, type Taper } from './road-connectors.ts';
+import { goreAreas, mergeConnectors, type GoreSide, type Taper } from './road-connectors.ts';
 import { taperLanes, type Widening } from './lane-tapers.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
@@ -173,8 +173,8 @@ export interface NetLine {
   slip?: Slip;
   /** Where the width changes at its start, for a slip lane: past the node or before it. */
   change?: 1 | -1;
-  /** A ramp beside its gore, on the surface of its carriageway. */
-  gore?: true;
+  /** A ramp beside its gore, on the surface of its carriageway: the side of the ramp that the gore is on. */
+  gore?: GoreSide;
   /** Its width is from OpenStreetMap: from its lanes, or a tagged one. */
   mapped?: true;
   /** Where its width comes from, when not from its class. */
@@ -571,7 +571,7 @@ function widenGores(net: RoadNetwork, tapers: readonly Taper<RoadLine>[], madeFr
     for (const i of pieces.flatMap((p) => madeFrom.get(p) ?? [])) {
       const l = net.lines[i]!;
       const n = Math.max(1, Math.ceil(l.length / 5));
-      l.gore = true;
+      l.gore = gore.side;
       l.widening = Array.from({ length: n + 1 }, (_, k): [number, number] => {
         const s = (l.length * k) / n;
         return [s, gore.widthAt(projectOnLine(line, pointAt(l, s)).s / line.cum[line.cum.length - 1]!) / 2 - l.hw];
