@@ -79,5 +79,8 @@ export const outlinesOf = (outlines: readonly ChurchOutline[], rect: Rect): Chur
     return e >= rect.minE && e < rect.maxE && n >= rect.minN && n < rect.maxN;
   });
 
+/** An outline's name in the counts: its box, in dm. */
+export const outlineName = ({ kind, rect }: ChurchOutline): string => [kind, ...[rect.minE, rect.minN, rect.maxE, rect.maxN].map((v) => Math.round(v * 10))].join();
+
 /** How far around a tile its buildings can reach, m: they belong to it by the middle of their box. */
 export const churchRect = (tile: Rect): Rect => pad(tile, 100);

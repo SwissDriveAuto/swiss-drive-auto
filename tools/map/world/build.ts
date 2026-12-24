@@ -815,8 +815,10 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (parked) log(parked);
   if (layers.has('buildings')) {
     const tiles = plan.cells.flatMap((c) => (state.jobs[`buildings:${c.id}`]?.result.churches as ChurchCounts | undefined) ?? []);
-    const n = (k: keyof ChurchCounts) => tiles.reduce((s, r) => s + r[k], 0);
-    if (tiles.length) log(`churches: ${n('churches')} churches, ${n('chapels')} chapels, ${n('towers')} tower outlines on them; ${n('clocks')} clocks on the towers of ${n('clockTowers')} churches; ${n('outlines') - n('matched')} of ${n('outlines')} outlines on no building`);
+    const n = (k: Exclude<keyof ChurchCounts, 'outlines' | 'matched'>) => tiles.reduce((s, r) => s + r[k], 0);
+    const outlines = tiles.flatMap((r) => r.outlines);
+    const matched = new Set(tiles.flatMap((r) => r.matched));
+    if (tiles.length) log(`churches: ${n('churches')} churches, ${n('chapels')} chapels, ${n('towers')} tower outlines on them; ${n('clocks')} clocks on the towers of ${n('clockTowers')} churches; ${outlines.filter((o) => !matched.has(o)).length} of ${outlines.length} outlines on no building`);
   }
   if (layers.has('walls')) {
     const tiles = plan.cells.flatMap((c) => state.jobs[`walls:${c.id}`]?.result ?? []);
