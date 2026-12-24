@@ -12,10 +12,11 @@ import type { AirportGround } from './airport-ground.ts';
 import { AirportLights } from './airport-lights.ts';
 import { holdingLines, runwayMarks, taxiLines } from './airport-markings.ts';
 import type { Quality } from './graphics.ts';
+import { fenceParts } from './fence-panels.ts';
 import type { Foot, GroundArea, Rgb } from './object-catalog.ts';
 import { toWorld } from './object-plot.ts';
 import { ObjectScene, type ObjectGround, type Place } from './object-scene.ts';
-import { netPiece } from './object-sports.ts';
+import { shape, tube } from './object-shapes.ts';
 import { coloured } from './street-furniture.ts';
 
 /** The marks of a runway are laid in pieces of about this length, m: only those near the camera are made. */
@@ -27,9 +28,6 @@ const AIRCRAFT_REACH: Readonly<Record<AircraftSize, number>> = { small: 600, med
 /** The same for the lamps, which are 40 cm high, and the fence. */
 const LAMP_REACH = 80;
 const FENCE_REACH = 250;
-/** The fence stands in panels of this length, m; it starts anew where it turns by more than this, degrees. */
-const PANEL = 3;
-const CORNER = 15;
 const MOWN: Rgb = [0.115, 0.17, 0.045];
 const AIRCRAFT_FILE = './models/aircraft.glb';
 
@@ -65,17 +63,7 @@ export function runwayPlaces(o: MapObject): Place[] {
   });
 }
 
-const STEEL: Rgb = [0.2, 0.21, 0.21];
 const LAMP_GLASS: Readonly<Record<LightColour, Rgb>> = { white: [0.75, 0.75, 0.7], green: [0.02, 0.3, 0.1], red: [0.45, 0.02, 0.02], blue: [0.02, 0.06, 0.5], yellow: [0.6, 0.35, 0.02] };
-
-/** Each shape is made once. */
-const shapes = new Map<string, BufferGeometry>();
-function shape(key: string, make: () => BufferGeometry[]): BufferGeometry {
-  let g = shapes.get(key);
-  if (!g) shapes.set(key, (g = mergeGeometries(make())!));
-  return g;
-}
-const tube = (top: number, foot: number, height: number, from: number, sides: number, rgb: Rgb): BufferGeometry => coloured(new CylinderGeometry(top, foot, height, sides).translate(0, from + height / 2, 0), rgb);
 
 /** A lamp beside a runway: a yellow foot with its glass on it. */
 const lamp = (colour: LightColour): BufferGeometry => shape(`lamp ${colour}`, () => [tube(0.05, 0.07, 0.45, -0.15, 5, [0.5, 0.3, 0.02]), tube(0.05, 0.08, 0.13, 0.3, 6, LAMP_GLASS[colour])]);
@@ -90,48 +78,6 @@ const windsock = (): BufferGeometry =>
     sock.push(coloured(new CylinderGeometry(wide * 0.92, wide * 0.92, 0.02, 10).translate(0, -0.005, 0), [0.03, 0.01, 0.01]));
     return [tube(0.05, 0.08, high + 0.8, -0.5, 8, [0.7, 0.7, 0.7]), ...sock.map((g) => g.rotateZ(-(Math.PI / 2 + 0.25)).translate(0.12, high, 0))];
   });
-
-/** A panel of the fence along x: a post in its middle, two wires on top and the mesh. */
-const panel = (height: number): { posts: BufferGeometry; net: BufferGeometry } => ({
-  posts: shape(`posts ${height}`, () => [
-    tube(0.035, 0.035, height + 0.5, -0.5, 5, STEEL),
-    ...[height - 0.02, height - 0.3].map((y) => coloured(new CylinderGeometry(0.012, 0.012, PANEL, 3).rotateZ(Math.PI / 2).translate(0, y, 0), STEEL)),
-  ]),
-  net: shape(`net ${height}`, () => [netPiece([[-PANEL / 2, height - 0.3, 0], [-PANEL / 2, -0.3, 0], [PANEL / 2, -0.3, 0], [PANEL / 2, height - 0.3, 0]], [[0, height], [0, 0], [PANEL, 0], [PANEL, height]])]),
-});
-
-/** Where the panels of a fence stand, relative to its place: along `[x, z, x, z, …]`. */
-export function panelsOf(path: readonly number[]): Foot[] {
-  const points = Array.from({ length: path.length / 2 }, (_, i) => [path[2 * i]!, path[2 * i + 1]!] as const);
-  const legs = points.slice(1).flatMap((b, i) => {
-    const a = points[i]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    return length > 0.01 ? [{ a, b, length }] : [];
-  });
-  const runs: (typeof legs)[] = [];
-  for (const leg of legs) {
-    const last = runs.at(-1)?.at(-1);
-    const straight = last && ((leg.b[0] - leg.a[0]) * (last.b[0] - last.a[0]) + (leg.b[1] - leg.a[1]) * (last.b[1] - last.a[1])) / (leg.length * last.length) > Math.cos((CORNER * Math.PI) / 180);
-    if (straight) runs.at(-1)!.push(leg);
-    else runs.push([leg]);
-  }
-  return runs.flatMap((run) => {
-    const length = run.reduce((s, l) => s + l.length, 0);
-    const at = (s: number): readonly [number, number] => {
-      let i = 0;
-      for (; i + 1 < run.length && s > run[i]!.length; i++) s -= run[i]!.length;
-      const { a, b, length: long } = run[i]!;
-      const t = Math.min(1, s / long);
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    };
-    // (they overlap a little, so that no gap is left)
-    const n = Math.ceil(length / PANEL - 0.05);
-    return Array.from({ length: Math.max(1, n) }, (_, k): Foot => {
-      const [p, q] = [at((k * length) / Math.max(1, n)), at(((k + 1) * length) / Math.max(1, n))];
-      return { x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2, turn: (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI };
-    });
-  });
-}
 
 /** What to draw of anything else that an airport has. */
 export function placeOfAirport(o: MapObject, models: AircraftModels = {}): Place | undefined {
@@ -150,10 +96,7 @@ export function placeOfAirport(o: MapObject, models: AircraftModels = {}): Place
       const { height } = o;
       return {
         name: 'airport-fence', plot, reach: { standing: FENCE_REACH },
-        parts: () => {
-          const [{ posts, net }, feet] = [panel(height), paths.flatMap(panelsOf)];
-          return { standing: [{ geometry: posts, material: 'solid', feet }, { geometry: net, material: 'net', feet }] };
-        },
+        parts: () => ({ standing: fenceParts(height, paths) }),
       };
     }
   }

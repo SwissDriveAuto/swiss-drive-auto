@@ -26,27 +26,31 @@ const GROUND: Readonly<Record<PitchSurface, Rgb>> = {
   sand: [0.46, 0.37, 0.23],
   gravel: [0.25, 0.215, 0.165],
 };
-const PAINT: Rgb = [0.62, 0.64, 0.6];
+export const PAINT: Rgb = [0.62, 0.64, 0.6];
 
 /** An upright rectangle between two corners. */
 const rect = (x0: number, z0: number, x1: number, z1: number, colour: Rgb): GroundArea => ({ ring: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], colour });
-const line = (x0: number, z0: number, x1: number, z1: number): GroundArea => ({ ...rect(x0, z0, x1, z1, PAINT), line: true });
-
-/** The four lines inside the edge of a rectangle. */
-const frame = (x0: number, z0: number, x1: number, z1: number): GroundArea[] => [line(x0, z0, x1, z0 + LINE), line(x0, z1 - LINE, x1, z1), line(x0, z0 + LINE, x0 + LINE, z1 - LINE), line(x1 - LINE, z0 + LINE, x1, z1 - LINE)];
-
-/** A painted arc of radius `r` (its outer edge) from the angle `a` to `b`. */
-function arc(cx: number, cz: number, r: number, a: number, b: number): GroundArea[] {
-  const steps = Math.max(3, Math.ceil((Math.abs(b - a) * Math.sqrt(r)) / 0.42));
-  const at = (i: number, radius: number): [number, number] => {
-    const t = a + ((b - a) * i) / steps;
-    return [cx + radius * Math.cos(t), cz + radius * Math.sin(t)];
+/** What paints lines `wide` m wide in one colour. */
+export function pen(wide: number, colour: Rgb) {
+  const line = (x0: number, z0: number, x1: number, z1: number): GroundArea => ({ ...rect(x0, z0, x1, z1, colour), line: true });
+  return {
+    line,
+    /** The four lines inside the edge of a rectangle. */
+    frame: (x0: number, z0: number, x1: number, z1: number): GroundArea[] => [line(x0, z0, x1, z0 + wide), line(x0, z1 - wide, x1, z1), line(x0, z0 + wide, x0 + wide, z1 - wide), line(x1 - wide, z0 + wide, x1, z1 - wide)],
+    /** A painted arc of radius `r` (its outer edge) from the angle `a` to `b`. */
+    arc(cx: number, cz: number, r: number, a: number, b: number): GroundArea[] {
+      const steps = Math.max(3, Math.ceil((Math.abs(b - a) * Math.sqrt(r)) / 0.42));
+      const at = (i: number, radius: number): [number, number] => {
+        const t = a + ((b - a) * i) / steps;
+        return [cx + radius * Math.cos(t), cz + radius * Math.sin(t)];
+      };
+      return Array.from({ length: steps }, (_, i) => ({ ring: [at(i, r - wide), at(i, r), at(i + 1, r), at(i + 1, r - wide)], colour, line: true as const }));
+    },
+    /** A painted spot. */
+    spot: (cx: number, cz: number): GroundArea => ({ ring: Array.from({ length: 8 }, (_, i) => [cx + wide * Math.cos((i * Math.PI) / 4), cz + wide * Math.sin((i * Math.PI) / 4)] as const), colour, line: true }),
   };
-  return Array.from({ length: steps }, (_, i) => ({ ring: [at(i, r - LINE), at(i, r), at(i + 1, r), at(i + 1, r - LINE)], colour: PAINT, line: true as const }));
 }
-
-/** A painted spot. */
-const spot = (cx: number, cz: number): GroundArea => ({ ring: Array.from({ length: 8 }, (_, i) => [cx + LINE * Math.cos((i * Math.PI) / 4), cz + LINE * Math.sin((i * Math.PI) / 4)] as const), colour: PAINT, line: true });
+const { line, frame, arc, spot } = pen(LINE, PAINT);
 
 /** The ground of a sports place in one piece; grass that is cut `along` a length has the stripes of the mower across it. */
 export const sportsGround = (ring: GroundArea['ring'], surface: PitchSurface, along?: number): GroundArea => {
@@ -84,8 +88,8 @@ function footballLines([w, l]: Size): GroundArea[] {
   return out;
 }
 
-/** How far the posts and the net go on below the ground, m: a goal can stand on a slope. */
-const FOOT = 1.2;
+/** How far the posts and the net go on below the ground, m: what stands there can be on a slope. */
+export const FOOT = 1.2;
 const WHITE: Rgb = [0.72, 0.73, 0.74];
 /** The meshes of the net, m. */
 export const NET_MESH = 0.14;
@@ -102,12 +106,12 @@ export function netPiece(corners: readonly (readonly [number, number, number])[]
 
 const goals = new Map<string, { frame: BufferGeometry; net: BufferGeometry }>();
 /** A goal `w` m wide and `h` m high inside: the ball comes from −z. The same shapes every time. */
-function goal(w: number, h: number): { frame: BufferGeometry; net: BufferGeometry } {
-  const key = `${w}x${h}`;
+export function goal(w: number, h: number, deep = h * 0.75): { frame: BufferGeometry; net: BufferGeometry } {
+  const key = `${w}x${h}x${deep}`;
   let g = goals.get(key);
   if (g) return g;
   const r = 0.06;
-  const [x, top, back] = [w / 2 + r, h * 0.33, h * 0.75];
+  const [x, top, back] = [w / 2 + r, deep * 0.44, deep];
   const post = (px: number, pz: number, height: number, radius: number): BufferGeometry => coloured(new CylinderGeometry(radius, radius, height + FOOT, 8).translate(px, (height - FOOT) / 2, pz), WHITE);
   const bar = (y: number, z: number, radius: number): BufferGeometry => coloured(new CylinderGeometry(radius, radius, 2 * (x + r), 8).rotateZ(Math.PI / 2).translate(0, y, z), WHITE);
   /** A thin tube from the front to the back at the side `s`. */

@@ -30,8 +30,8 @@ const ROAD_CLEAR = 0.4;
 const STEP = 0.5;
 /** An untagged football pitch at least this wide has grass (19 of 20 that say it are green; of the smaller ones only half), m. */
 const GRASS_WIDTH = 30;
-/** An untagged court for several sports at most this wide has a hard floor (8 of 10 that say it; the wider ones are mostly lawns), m. */
-const HARD_WIDTH = 31;
+/** An untagged court for several sports at most this large has a hard floor (more than 8 of 10 that say it; the larger ones are mostly lawns), m. */
+const HARD_SIZE = { length: 50, width: 31 } as const;
 /** The floor goes on beyond the lines of a court by this, m, where the rules or the map say nothing else. */
 const COURT_BORDER = 1.5;
 /** A place that is no more than this larger than the lines of its court is mapped along them, m. */
@@ -90,17 +90,18 @@ interface Shape {
   area: boolean;
 }
 
-/** What a pitch `width` m wide is made of, and whether that is a guess. */
-function surfaceOf({ sports, surface }: MappedPitch, width: number): { surface: PitchSurface | undefined; guess: boolean } {
+/** What a pitch of this size is made of, and whether that is a guess. */
+function surfaceOf({ sports, surface }: MappedPitch, length: number, width: number): { surface: PitchSurface | undefined; guess: boolean } {
   // ("sand" on a tennis court is the red clay, "Sandplatz" in German; bare earth is the same)
   const known = surface === null ? undefined : sports.includes('tennis') && ['sand', 'dirt', 'ground', 'earth'].includes(surface) ? 'clay' : SURFACES[surface];
   if (known || surface !== null) return { surface: known, guess: false };
-  // the most common one of those that say it, in the whole country
+  // the most common one of those that say it, in the whole country (courts for basketball or several sports are as often of
+  // asphalt as of red plastic: grey is the one that looks less wrong)
   const guess = ((): PitchSurface | undefined => {
     if (sports.includes(FOOTBALL) && width >= GRASS_WIDTH) return 'grass';
     if (sports.includes('beachvolleyball')) return 'sand';
-    if (sports.includes('handball') || (sports.includes(MULTI) && width <= HARD_WIDTH)) return 'tartan';
-    if (sports.includes('basketball')) return 'asphalt';
+    if (sports.includes('handball')) return 'tartan';
+    if (sports.includes('basketball') || (sports.includes(MULTI) && length <= HARD_SIZE.length && width <= HARD_SIZE.width)) return 'asphalt';
     return sports.includes('tennis') ? 'clay' : undefined;
   })();
   return { surface: guess, guess: !!guess };
@@ -117,7 +118,7 @@ function shapeOf(pitch: MappedPitch): Shape | undefined {
   const round = boxOf(pitch.ring);
   if (!round) return undefined;
   const [l, w] = round.half;
-  const { surface, guess } = surfaceOf(pitch, 2 * w);
+  const { surface, guess } = surfaceOf(pitch, 2 * l, 2 * w);
   const share = Math.min(EDGE.most, 2 * w * EDGE.share);
   const ground = groundOf(pitch.sports, surface, 2 * (w - (pitch.shape === 'area' ? share : 0)));
   const atLines = courtAtLines(ground, round.half);
