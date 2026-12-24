@@ -1159,6 +1159,9 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...more, dates };
 }
 
+/** The points of a line in plan. */
+const flat = (l: ArrayLike<number>): P2[] => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!]);
+
 /** What is read around a car park, m: more than its way to the street. */
 const CAR_PARK_REACH = 40;
 
@@ -1172,14 +1175,16 @@ async function carParksIn(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const parks = once(def.additions.flatMap((a) => readCarParks(a.file, reach)));
   const lanes = once(def.additions.flatMap((a) => readCarParkLanes(a.file, reach)));
   const shapes = (source: string, table: string) => featuresInRect(source, table, [], reach, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
-  const strip = (width: number) => (l: ArrayLike<number>): Polygon[] => strips(Array.from({ length: l.length / 3 }, (_, i): P2 => [l[i * 3]!, l[i * 3 + 1]!]), width);
+  const strip = (width: number) => (l: ArrayLike<number>): Polygon[] => strips(flat(l), width);
   const survey = ctx.survey?.file;
+  const wallLines = survey ? shapes(survey, 'wall_line').flatMap((g) => g.lines) : [];
   const solid = [
     ...shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
     ...(coverOf(ctx, gpkg)?.areas(reach) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])),
     ...roundaboutIslands(gpkg, reach, widthsOf(ctx)),
     ...shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.flatMap(strip(TLM_WALL))),
-    ...(survey ? [...shapes(survey, 'wall_area').flatMap((g) => g.polygons), ...shapes(survey, 'wall_line').flatMap((g) => g.lines.flatMap(strip(LINE_WALL)))] : []),
+    // (two lines close together are the faces of one wall)
+    ...(survey ? [...shapes(survey, 'wall_area').flatMap((g) => g.polygons), ...wallLines.flatMap(strip(LINE_WALL)), ...wallFaces(wallLines.map(flat)).areas] : []),
     ...def.additions.flatMap((a) => readBarriers(a.file, reach)).flatMap((b) => strips(b.line, BARRIER)),
     ...besides,
   ];
@@ -1223,7 +1228,6 @@ async function wallsJob(def: Extract<JobDef, { kind: 'walls' }>, ctx: JobContext
   const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
   const read = pad(def.rect, WALLS_MARGIN);
   const shapes = (source: string, table: string, rect = read) => featuresInRect(source, table, [], rect, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
-  const flat = (l: ArrayLike<number>): P2[] => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!]);
   const cover = coverOf(ctx, gpkg);
   // most lines of the survey are the edges of a wall (read further, so that two tiles find the same walls)
   const edges = ctx.survey ? wallFaces(shapes(ctx.survey.file, 'wall_line', pad(def.rect, WALL_EDGES)).flatMap((g) => g.lines.map(flat))) : undefined;
