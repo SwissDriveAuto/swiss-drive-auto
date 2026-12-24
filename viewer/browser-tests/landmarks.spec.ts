@@ -65,3 +65,19 @@ test('with ?landmarks=0 every building is plain and nothing is asked for', async
   expect(await game.vt((vt) => vt.worldStreamer.landmarks === undefined)).toBe(true);
   expect(asked).toEqual([]);
 });
+
+test('a landmark on free ground stops people also when its model cannot be read, and its shapes are seen', async ({ game }) => {
+  const at = [FIXTURE_CENTRE.e + 356, FIXTURE_CENTRE.n + 25];
+  await game.page.route('**/models/landmarks/**', (route) =>
+    route.request().url().endsWith('index.json')
+      ? route.fulfill({ json: [{ id: ID, at, heading: 180, collision: [{ shape: 'box', at: [0, 0], width: 3, length: 2, height: 5 }] }] })
+      : route.fulfill({ body: 'no model' }));
+  await game.open({ x: 356, y: 19 });
+  await game.until('its shapes are drawn', (vt) => vt.worldStreamer.landmarks?.root.children.some((c: { name: string; visible: boolean }) => c.name.startsWith('shapes') && c.visible) === true);
+  // to the north, into its south side at y = 24
+  await game.hold('KeyW', 'the player comes to it', (vt) => vt.walker.position.z < -23);
+  await game.page.keyboard.down('KeyW');
+  await game.page.waitForTimeout(700);
+  await game.page.keyboard.up('KeyW');
+  expect(await game.vt((vt) => vt.walker.position.z), 'and not through it').toBeGreaterThan(-24.2);
+});
