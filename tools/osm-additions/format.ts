@@ -12,7 +12,7 @@ import type { PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 9;
+export const ADDITIONS_VERSION = 10;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -207,4 +207,40 @@ export interface MappedPitch {
 /** The pitches of an additions file whose box meets a rectangle. */
 export function readPitches(file: string, rect: Rect): MappedPitch[] {
   return (featuresInRect(file, 'pitch', ['osm', 'sports', 'surface', 'shape'], rect) as { osm: string; sports: string; surface: string | null; shape: MappedPitch['shape']; geom: Uint8Array }[]).map(({ osm, sports, surface, shape, geom }) => ({ osm, sports: sports ? sports.split(';') : [], surface, shape, ring: parseGpkg(geom).polygons[0]![0]! }));
+}
+
+/** The columns of the table `airport`, besides `id` and `geom` (a line). */
+export const AIRPORT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'detail TEXT', 'names TEXT', 'width REAL', 'displaced_a REAL', 'displaced_b REAL', 'stopway_a REAL', 'stopway_b REAL'] as const;
+
+/** Before a runway, before a runway in bad weather (farther away), or before another taxiway. */
+export type HoldingKind = 'runway' | 'ils' | 'intermediate';
+
+/** Something of an airport. */
+export interface MappedAirport {
+  /**
+   * A `runway` from one end of its paving to the other, the middle line of a `taxiway`, a `holding` line across one (its
+   * runway is on the left), or a `stand`, whose line ends at the nose of the aircraft.
+   */
+  kind: 'runway' | 'taxiway' | 'holding' | 'stand';
+  osm: string;
+  line: P[];
+  /** A runway: `hard` or `grass`. A holding line: its `HoldingKind`. A stand: `line`, or `point` when only its place is mapped. */
+  detail?: string;
+  /** The rest only for a runway. Its names, first the one at the first point (`14/32`). */
+  names?: string;
+  width?: number;
+  /** At its two ends: from the end to the threshold, and the paving for emergencies beyond the end, m. */
+  displaced?: [number, number];
+  stopway?: [number, number];
+}
+
+/** What an additions file has of airports, where its box meets a rectangle. */
+export function readAirports(file: string, rect: Rect): MappedAirport[] {
+  type Row = { kind: MappedAirport['kind']; osm: string; detail: string | null; names: string | null; width: number | null; displaced_a: number; displaced_b: number; stopway_a: number; stopway_b: number; geom: Uint8Array };
+  return (featuresInRect(file, 'airport', AIRPORT_COLUMNS.map((c) => c.split(' ')[0]!), rect) as unknown as Row[]).flatMap(({ geom, ...r }) =>
+    parseGpkg(geom).lines.map((l): MappedAirport => ({
+      kind: r.kind, osm: r.osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(r.detail === null ? {} : { detail: r.detail }),
+      ...(r.kind === 'runway' ? { names: r.names!, width: r.width!, displaced: [r.displaced_a, r.displaced_b], stopway: [r.stopway_a, r.stopway_b] } : {}),
+    })),
+  );
 }
