@@ -127,8 +127,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
-| M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
 | M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
+| M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
 
 ## R: Races
 
