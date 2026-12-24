@@ -264,6 +264,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
 | J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
 | J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
+| J43 | With a map built with `--osm`: walk over a multi-use court that you know, then over a basketball court. | Size and direction are right. The multi-use court has goals and baskets, and you can tell the lines of the sports apart. |
+| J44 | Fly over a tennis ground and a beach volleyball court that you know. Then stand beside a net. | The number of courts, their places and the floor are right. The net has the right height. Fences stand only where there are some. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |
