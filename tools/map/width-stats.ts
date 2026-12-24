@@ -1,6 +1,6 @@
 /** How the measured road widths of a package differ from those of the classes: counts and lengths only, no places (road-report.ts prints them). */
 import { MEASURED_CLASSES } from '../survey/format.ts';
-import { classWidthOf, type RoadLine } from './roads.ts';
+import { classWidthOf, isSurveyed, type RoadLine } from './roads.ts';
 
 export interface WidthStats {
   /** The swissTLM3D class, and the width it has without the survey, m. */
@@ -31,7 +31,7 @@ export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'widt
     s.length += length;
     const divided = line.leftEdge ? (s.divided ??= { length: 0, known: 0, checked: 0, close: 0 }) : undefined;
     if (divided) divided.length += length;
-    if (!line.widthSource || line.widthSource === 'tagged' || line.widthSource === 'lanes') continue;
+    if (!isSurveyed(line)) continue;
     if (divided) {
       divided.known += length;
       if (line.widthClose !== undefined) {

@@ -174,6 +174,9 @@ export interface RoadLine {
 /** The width of a road's class: what it ranks by. */
 export const classWidthOf = (l: { width: number; classWidth?: number }): number => l.classWidth ?? l.width;
 
+/** Whether its width was measured in the cadastral survey. */
+export const isSurveyed = (l: { widthSource?: WidthSource | LaneWidthSource }): boolean => !!l.widthSource && l.widthSource !== 'tagged' && l.widthSource !== 'lanes';
+
 export interface RoadAttributes {
   /** The line's id; read only with measured widths or with lanes. */
   uuid?: string | null;

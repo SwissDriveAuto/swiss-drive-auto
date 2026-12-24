@@ -13,13 +13,17 @@
  *   (a street without separated directions, also over connectors of a metre or
  *   two, a motorway) and at a roundabout, in a smooth curve. Not for a newer
  *   road of OpenStreetMap that begins there: its line is the middle, so the
- *   two meet in the middle.
+ *   two meet in the middle. A street that the survey measured lies in the
+ *   middle of its real road, so where it is short it comes back over a
+ *   shorter way: else the two carriageways beside a traffic island of 50 m
+ *   would lie on each other.
  * - **Roads that meet it** come along: the node moves to where the moved
  *   carriageway crosses the other road, so a side street gets longer or
  *   shorter and keeps its direction.
  */
 import type { Polyline3 } from './geopackage.ts';
 import { smoothstep, splitFinder, type ShiftLine } from './road-shift.ts';
+import { isSurveyed, type RoadLine } from './roads.ts';
 
 type P2 = [number, number];
 
@@ -34,12 +38,17 @@ export interface StreetLine extends ShiftLine {
   /** A road of OpenStreetMap, also a newer one than that of swissTLM3D: it has its line in the middle, and is not moved by itself. */
   osm?: boolean;
   width: number;
+  /** How the width was found (roads.ts). */
+  widthSource?: RoadLine['widthSource'];
 }
 
 /** The speed the curve of a street that moves sideways is made for, km/h. */
 const DESIGN_SPEED = 60;
+/** And that of a short street that the survey measured: it comes back over a quarter of its length at each end, but no faster than for this speed. */
+const SHORT_SPEED = 30;
+const SHORT_SHARE = 1 / 4;
 /** Length of such a curve, m: V · √(way / 3), the rule of road-shift.ts. */
-export const curveFor = (way: number): number => DESIGN_SPEED * Math.sqrt(way / 3);
+export const curveFor = (way: number, speed = DESIGN_SPEED): number => speed * Math.sqrt(way / 3);
 /** A road that meets a moved one changes over at least so many metres per metre that its end moves along it. */
 const ALONG_RATE = 3;
 /** Two roads go on in each other when they turn less than this at their node. */
@@ -258,14 +267,15 @@ function offsetAlong({ lines: parts, length }: Chain, lines: readonly StreetLine
   const own = parts.map(({ line }) => lines[line]!.width / 2);
   const most = Math.max(...own);
   // as far as it gets within its length: the curve back is never tighter than for the design speed
-  const room = 3 * (length / (startsAtLine && endsAtLine ? 2 : 1) / DESIGN_SPEED) ** 2;
+  const speed = parts.some(({ line }) => isSurveyed(lines[line]!)) ? Math.max(SHORT_SPEED, Math.min(DESIGN_SPEED, (DESIGN_SPEED * length * SHORT_SHARE) / curveFor(most))) : DESIGN_SPEED;
+  const room = 3 * (length / (startsAtLine && endsAtLine ? 2 : 1) / speed) ** 2;
   const steps = parts.slice(1).map(({ from }, k) => {
     const by = own[k + 1]! - own[k]!;
     // (no longer than the shorter line beside it)
     const reach = Math.min(curveFor(Math.abs(by)), 2 * (from - parts[k]!.from), 2 * ((parts[k + 2]?.from ?? length) - from));
     return { from, by, reach };
   });
-  const curve = curveFor(Math.min(most, room));
+  const curve = curveFor(Math.min(most, room), speed);
   return (s) => {
     let o = own[0]!;
     for (const { from, by, reach } of steps) o += by * (reach > 0 ? smoothstep((s - from) / reach + 0.5) : Number(s >= from));
