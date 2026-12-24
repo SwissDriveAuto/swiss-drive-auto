@@ -48,6 +48,9 @@ export function rowTexels(g: GroundTile, corner: Origin): Uint8Array {
 export const vec3 = (c: readonly number[]): string => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
 export const f = (x: number): string => x.toFixed(4);
 
+/** The bands are averaged over this many pixels: with one, rows that are two pixels apart would crawl along the grid of pixels while the camera moves. */
+const SOFT = 1.7;
+
 /** From this share of the reach on the vines sink into the ground. */
 const SINK = 0.65;
 
@@ -61,7 +64,7 @@ float vtVineSink(float dist, float reach) {
  * `vtVineBands(gc, …)`: the ground of a vineyard, where the grass between the rows would be `gc`. `q`: the place from the
  * tile's north-west corner (m, east and south), `rows`: a texel of `rowTexels`, `fw`: how much a pixel sees along east and
  * south (m), `d`: from the eye to the place, `n`: the ground's normal. A band is everything that the wall of leaves of a
- * row hides, drawn by its exact share of the pixel, so it neither flickers nor beats against the grid of pixels. `grain`:
+ * row hides, drawn by its share of the pixel and a little around it, so it neither flickers nor beats against the grid of pixels. `grain`:
  * light and dark of the leaves, around 1; `white`: the colour of snow.
  */
 export const vineBandsGlsl = (white: string): string => /* glsl */ `
@@ -83,7 +86,7 @@ vec3 vtVineBands(vec3 gc, vec2 q, vec2 rows, vec2 dx, vec2 dy, vec3 d, float dis
   float angle = floor(rows.x * 255.0 + 0.5) * ${(Math.PI / DIRECTIONS).toPrecision(9)};
   vec2 across = vec2(-sin(angle), -cos(angle));
   float t = dot(q, across) / ${f(ROW_SPACING)} + rows.y * (255.0 / 256.0);
-  float fw = max((abs(dot(dx, across)) + abs(dot(dy, across))) / ${f(ROW_SPACING)}, 0.02);
+  float fw = max((abs(dot(dx, across)) + abs(dot(dy, across))) * ${f(SOFT / ROW_SPACING)}, 0.02);
   float up = 1.0 - vtVineSink(dist, vtVineReach);
   float w = ${f(VINE_WIDTH / 2 / ROW_SPACING)};
   // the soil under the row, kept open
