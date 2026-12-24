@@ -1,0 +1,62 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "castello-di-sasso-corbaro",
+  "kind": "landmark",
+  "name": "Castello di Sasso Corbaro",
+  "size": {
+    "width": 73.04,
+    "length": 50.24,
+    "height": 28.04
+  },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "swissBUILDINGS3D 3.0, sheet 1313-24, 2024 (the shapes)",
+      "author": "© swisstopo",
+      "url": "https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0",
+      "licence": "LicenseRef-swisstopo"
+    },
+    {
+      "use": "measure",
+      "title": "Openly licensed photos on Wikimedia Commons, to see the colours, the windows and the merlons"
+    }
+  ],
+  "real": true,
+  "place": {
+    "map": "lv95",
+    "at": [2722846, 1116434],
+    "heading": 180,
+    "height": 450.8,
+    "replaces": [
+      {
+        "id": "ID_A60BEDAB-78B8-446E-B6C8-7C5631829154",
+        "at": [2722843.6, 1116417.14],
+        "size": [41.85, 13.37]
+      },
+      {
+        "id": "ID_4AB49BA5-B86A-43D9-AE95-203A5AB41D37",
+        "at": [2722831.17, 1116444.23],
+        "size": [8.99, 8.74]
+      },
+      {
+        "id": "ID_64C54EA7-6690-489A-A489-09A6746B93BD",
+        "at": [2722882.56, 1116454.97],
+        "size": [26.3, 11.44]
+      },
+      {
+        "id": "ID_C70BE95C-971E-440B-ACDF-32F91EB84583",
+        "at": [2722851.47, 1116440.19],
+        "size": [35.13, 34.45]
+      },
+      {
+        "id": "ID_79D1FFB8-C39D-41E9-BEBF-E30DB3DBEB4B",
+        "at": [2722865.36, 1116434.47],
+        "size": [44.05, 36.16]
+      }
+    ]
+  },
+  "collision": "replaced"
+}
