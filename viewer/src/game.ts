@@ -3131,7 +3131,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.getWorldPosition(camPos);
       objectScene?.update(camPos, worldPkg);
       mappedPitches?.update(camPos, worldPkg, objectScene);
-      mappedAirports?.update(camPos, worldPkg);
+      mappedAirports?.update(camPos, worldPkg, graphics.dark ? graphics.quality : undefined);
     }
     if (races && walker) {
       camera.getWorldPosition(camPos);
@@ -3482,6 +3482,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** What is drawn of the airports of the map (tests). */
       get airports() {
         return mappedAirports?.scene;
+      },
+      get airportLights() {
+        return mappedAirports?.lights;
       },
       /** The world package's streamer (tests). */
       get worldStreamer() {

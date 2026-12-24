@@ -44,6 +44,7 @@
  * package's area. That is the hook for streaming swisstopo data beyond the
  * downloaded area later; this version has no such source.
  */
+import { AirportFences } from './airport-fences.ts';
 import { AirportGround } from './airport-ground.ts';
 import {
   BackSide,
@@ -716,6 +717,7 @@ export class WorldStreamer implements Scenery {
   pitchesVersion = 0;
   /** The airports of the tiles that are loaded: what is drawn of them, and their paved ground. */
   readonly airports = new AirportGround();
+  private readonly fences = new AirportFences((x, z) => this.terrainHeightAt(x, z));
   /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
   drawnVersion = 0;
   /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
@@ -802,6 +804,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
     opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
+    opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
@@ -1274,6 +1277,7 @@ export class WorldStreamer implements Scenery {
       this.linesVersion++;
     }
     this.barriers.setRule('wall', rules.walls);
+    this.fences.solid = rules.walls.solid;
     this.barriers.setRule('island', rules.islandWalls);
     for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
   }
@@ -2160,6 +2164,7 @@ export class WorldStreamer implements Scenery {
         this.streetObjects.addTile(it.id, it.box, it.objects);
         this.speedTables.addTile(it.id, it.objects);
         this.airports.addTile(it.id, it.objects);
+        this.fences.addTile(it.id, it.objects);
         const pitches = it.objects.filter((o) => o.kind === PITCH_KIND);
         if (pitches.length) {
           this.pitches = [...this.pitches, ...pitches];
@@ -2428,6 +2433,7 @@ export class WorldStreamer implements Scenery {
       this.streetObjects.removeTile(it.id);
       this.speedTables.removeTile(it.id);
       this.airports.removeTile(it.id);
+      this.fences.removeTile(it.id);
       const gone = new Set(it.objects?.filter((o) => o.kind === PITCH_KIND));
       if (gone.size) {
         this.pitches = this.pitches.filter((o) => !gone.has(o));
@@ -2497,7 +2503,7 @@ export class WorldStreamer implements Scenery {
     if (!this.lineTiles.length) return t('world.drive.noRoads');
     return {
       roads: this.network,
-      barriers: this.barriers,
+      barriers: { push: (x, y, z, radius, dx, dz) => this.barriers.push(x, y, z, radius, dx, dz) ?? this.fences.push(x, y, z, radius, dx, dz) },
       around: (x, z) => this.linesAround(x, z),
       collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
     };

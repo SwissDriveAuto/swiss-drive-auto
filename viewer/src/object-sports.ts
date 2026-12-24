@@ -91,7 +91,7 @@ const WHITE: Rgb = [0.72, 0.73, 0.74];
 export const NET_MESH = 0.14;
 
 /** A flat piece of net; `uv` counts its meshes. */
-function netPiece(corners: readonly (readonly [number, number, number])[], uv: readonly (readonly [number, number])[]): BufferGeometry {
+export function netPiece(corners: readonly (readonly [number, number, number])[], uv: readonly (readonly [number, number])[]): BufferGeometry {
   const g = new BufferGeometry();
   const order = corners.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3];
   g.setAttribute('position', new BufferAttribute(new Float32Array(order.flatMap((i) => corners[i]!)), 3));
