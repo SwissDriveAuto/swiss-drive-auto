@@ -245,7 +245,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
   const endId = (e: End): string => `${e.line}:${e.atStart}`;
 
   /** The host's line from node `h` back along its arm that leaves against direction d, up to `reach` m, not into a tunnel or past a junction. */
-  const hostArm = (h: readonly End[], d: P2, reach: number, from: (e: End) => P3[]): { pts: P3[]; stops: { to: number; line: number }[] } | undefined => {
+  const hostArm = (h: readonly End[], d: P2, reach: number, from: (e: End) => P3[], gore: boolean): { pts: P3[]; stops: { to: number; line: number }[] } | undefined => {
     let arm: End | undefined;
     let best = TAPER_ANGLE;
     for (const e of h) {
@@ -265,7 +265,8 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
       if (stops[stops.length - 1]!.to >= reach) break;
       const p = lines[e.line]!.points;
       const i = e.atStart ? p.length - 3 : 0;
-      const next: End[] = ends.get(keyOf([p[i]!, p[i + 1]!]))!.filter((x) => x.line !== e!.line);
+      // (past a small road that meets a motorway, which runs straight on there: its gore needs the way)
+      const next: End[] = ends.get(keyOf([p[i]!, p[i + 1]!]))!.filter((x) => x.line !== e!.line && (!gore || out[x.line]!.markings === 'motorway'));
       const last = leaving([...own].reverse());
       const cont: End | undefined = next.length === 1 ? next[0] : undefined;
       // the next line must go on where this one was drawn to
@@ -295,7 +296,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     if (t.surface !== 'paved' || t.width < 3 || t.tunnel) return false;
     const end = own[0]!;
     const d = leaving(own);
-    const arm = hostArm(host, d, (gore?.length ?? TAPER_MAX) + CONNECTOR_REACH / 4, hostFrom);
+    const arm = hostArm(host, d, (gore?.length ?? TAPER_MAX) + CONNECTOR_REACH / 4, hostFrom, !!gore);
     if (!arm) return false;
     const h = arm.pts[0]!;
     const o = leaving(arm.pts);

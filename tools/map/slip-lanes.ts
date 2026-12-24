@@ -390,7 +390,11 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     return reach?.[Math.min(reach.length - 1, Math.floor(((s - own!.from) / own!.length) * reach.length))] ?? undefined;
   };
   const tunnels = road.lines.filter(({ line }) => lines[line]!.tunnel).map(({ from, length }) => [from, from + length] as const);
-  for (const ramp of ramps) {
+  // the first exit counts the lanes of the next one, and an entry those of the one before it
+  const inOrder = [...ramps].sort((a, b) => (a.slip === b.slip ? (a.at - b.at) * (a.slip === 'exit' ? -1 : 1) : a.slip === 'exit' ? -1 : 1));
+  /** The slip lanes so far, each with whether it is that of a fork. */
+  const laid: { slip: SlipAt; fork: boolean; stretch: Stretch }[] = [];
+  for (const ramp of inOrder) {
     const { kind } = lines[ramp.line]!;
     if (ramp.right < 0) {
       const gore = leftGore(ramp, kind);
@@ -404,7 +408,10 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     const inside = (s: number): boolean => s >= 0 && s <= road.length;
     // the lanes that go through: those past the ramp, where the lane has ended, and no more than there are before it
     const past = ramp.at - way * 30;
-    const after = lanesAt(inside(past) ? past : ramp.at);
+    const usual = lanesAt(inside(past) ? past : ramp.at);
+    /** Whether the slip lane of another ramp runs beside this gore, where one of the two is a fork. */
+    const runsOn = laid.filter((x) => x.slip === ramp.slip && (x.fork || ramp.fork !== undefined) && x.stretch.from <= ramp.at + (way > 0 ? GORE.least : 0) && x.stretch.to >= ramp.at - (way < 0 ? GORE.least : 0));
+    const after = Math.max(usual, ...runsOn.map((x) => x.stretch.lanes));
     let edge: number | undefined;
     for (let s = ramp.at; inside(s) && Math.abs(s - ramp.at) <= GORE.most + LOOK; s += way * STEP) if (lanesAt(s) > after) { edge = s; break; }
     let of = 1;
@@ -455,9 +462,13 @@ function plan(lines: readonly RoadLine[], road: Carriageway, ramps: readonly Ram
     }
     const change = ramp.slip === 'exit' ? 1 : -1;
     // (a longer one stays a lane of the motorway up to its last metres, as it is mapped; where two carriageways become one it is no slip lane at all, as it does not end)
-    const goesOn = isLong && ramp.fork !== undefined && ramp.slip === 'entry';
-    out.slips.push({ ...span(tip, isLong ? tip + way * MARKED : far), lanes: through + of, ...(goesOn ? { shoulder: BESIDE_SLIP } : { slip: ramp.slip, of }), change });
-    out.through.push({ ...span(tip, ramp.at), lanes: through });
+    // (nor where it is more than half of the road: the style code has no number for that, lanesCode in road-lanes.ts)
+    const goesOn = of > through || (isLong && ramp.fork !== undefined && ramp.slip === 'entry');
+    const stretch: Stretch = { ...span(tip, isLong ? tip + way * MARKED : far), lanes: through + of, ...(goesOn ? { shoulder: BESIDE_SLIP } : { slip: ramp.slip, of }), change };
+    out.slips.push(stretch);
+    laid.push({ slip: ramp.slip, fork: ramp.fork !== undefined, stretch });
+    // (a short gore of a fork is no wider than a hard shoulder: that begins behind it)
+    out.through.push({ ...span(tip, ramp.at), lanes: through, ...(ramp.fork === undefined ? {} : { shoulder: BESIDE_SLIP }) });
     out.gores.push({ ramp, gore: rightGore(length, through, of, ramp.fork !== undefined) });
   }
   return out;
@@ -507,15 +518,23 @@ function withShoulders(lines: readonly RoadLine[], road: Carriageway, base: read
   });
 }
 
-/** The first or the last metres of a carriageway behind its gore: it has the lanes that it takes over, where that is not what it has itself and there is room for the change. */
-function opening(road: Carriageway, base: readonly Stretch[], slip: SlipAt, lanes: number): Stretch[] {
-  const own = slip === 'exit' ? base[0]! : base[base.length - 1]!;
-  if (own.lanes === lanes || own.to - own.from < 2 * OPENING + SLIP_CHANGE) return [];
-  return [{ ...(slip === 'exit' ? { from: 0, to: OPENING } : { from: road.length - OPENING, to: road.length }), lanes }];
+/** The end of a carriageway behind its gore, where it parts from another one or joins it. */
+interface Arm {
+  slip: SlipAt;
+  /** Its first or last metres, where they do not have the lanes that it has itself. */
+  opening: Stretch | undefined;
 }
 
-/** The lines of a carriageway, cut where its lanes change; `first`: stretches that go before all others. */
-function cutLines(lines: readonly RoadLine[], road: Carriageway, base: readonly Stretch[], slips: readonly Stretch[], through: readonly Stretch[], first: readonly Stretch[]): Map<number, RoadLine[]> {
+/** The first or last metres of a carriageway behind its gore: it has the lanes that it takes over, where there is room for the change. */
+function openingOf(road: Carriageway, base: readonly Stretch[], slip: SlipAt, lanes: number): Stretch | undefined {
+  const own = slip === 'exit' ? base[0]! : base[base.length - 1]!;
+  if (own.lanes === lanes || own.to - own.from < 2 * OPENING + SLIP_CHANGE) return undefined;
+  return { ...(slip === 'exit' ? { from: 0, to: OPENING } : { from: road.length - OPENING, to: road.length }), lanes };
+}
+
+/** The lines of a carriageway, cut where its lanes change. `arms`: its ends behind a gore. */
+function cutLines(lines: readonly RoadLine[], road: Carriageway, base: readonly Stretch[], slips: readonly Stretch[], through: readonly Stretch[], arms: readonly Arm[]): Map<number, RoadLine[]> {
+  const first = arms.flatMap((x) => x.opening ?? []);
   const nodes = [0, ...road.lines.map((x) => x.from + x.length)];
   const snap = (s: number): number => nodes.find((n) => Math.abs(n - s) < SNAP) ?? s;
   const places = [...new Set([...base, ...slips, ...through, ...first].flatMap((x) => [snap(x.from), snap(x.to)]))].sort((a, b) => a - b);
@@ -528,10 +547,17 @@ function cutLines(lines: readonly RoadLine[], road: Carriageway, base: readonly 
     if (own.length) return { ...(own.find((x) => x.slip === 'exit') ?? own[0]!), lanes: Math.max(...own.map((x) => x.lanes)) };
     const under = through.filter((x) => covers(x, s));
     const known = base.find((x) => covers(x, s)) ?? base[base.length - 1]!;
-    return under.length ? { from: known.from, to: known.to, lanes: Math.min(...under.map((x) => x.lanes)) } : known;
+    const shoulder = under.find((x) => x.shoulder !== undefined)?.shoulder;
+    return under.length ? { from: known.from, to: known.to, lanes: Math.min(...under.map((x) => x.lanes)), ...(shoulder === undefined ? {} : { shoulder }) } : known;
   };
-  /** On which side of a place the width changes: as the slip lane that begins or ends there has it, else where the road is the wider one. */
-  const changeAt = (s: number, by = 0): 1 | -1 | undefined => slips.find((x) => snap(x.from) === s || snap(x.to) === s)?.change ?? (Math.abs(by) < 0.05 ? undefined : by > 0 ? 1 : -1);
+  /** On which side of a place the width changes: as the slip lane that begins or ends there has it, else where the road is the wider one, but never beside its gore. */
+  const changeAt = (s: number, by = 0): 1 | -1 | undefined => {
+    const slip = slips.find((x) => snap(x.from) === s || snap(x.to) === s)?.change;
+    if (slip || Math.abs(by) < 0.05) return slip;
+    if (arms.some((x) => x.slip === 'exit') && s < SLIP_CHANGE) return 1;
+    if (arms.some((x) => x.slip === 'entry') && s > road.length - SLIP_CHANGE) return -1;
+    return by > 0 ? 1 : -1;
+  };
   const out = new Map<number, RoadLine[]>();
   /** The width of the piece before; none behind a tunnel, whose own ends are not moved. */
   let before: number | undefined;
@@ -590,8 +616,8 @@ export function laySlipLanes(lines: readonly RoadLine[]): { lines: RoadLine[]; s
   out.slips = gores.length;
   const changed = new Map<number, RoadLine[]>();
   plans.forEach(({ road, base, slips, through }, i) => {
-    const first = gores.flatMap(({ ramp, gore }) => (ramp.fork === i ? opening(road, base, ramp.slip, gore.lanes) : []));
-    for (const [line, pieces] of cutLines(lines, road, withShoulders(lines, road, base, [...slips, ...through, ...first]), slips, through, first)) changed.set(line, pieces);
+    const arms = gores.flatMap(({ ramp, gore }) => (ramp.fork === i ? [{ slip: ramp.slip, opening: openingOf(road, base, ramp.slip, gore.lanes) }] : []));
+    for (const [line, pieces] of cutLines(lines, road, withShoulders(lines, road, base, [...slips, ...through, ...arms.flatMap((x) => x.opening ?? [])]), slips, through, arms)) changed.set(line, pieces);
   });
   for (const { ramp, gore } of gores) {
     const pieces = [...(changed.get(ramp.line) ?? [lines[ramp.line]!])];
