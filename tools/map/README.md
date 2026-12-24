@@ -110,7 +110,7 @@ data/world/
 ├── nav/graph.json                   # the road graph for routes
 ├── nav/places.json                  # the place index for the map's search (names: private, like the whole package)
 ├── nav/border.json                  # the national border for the minimap (only where it runs through the package)
-├── walls/<x>_<y>.glb                # the walls beside the roads of a 1 km tile (only with --survey)
+├── walls/<x>_<y>.glb                # the walls beside the roads of a 1 km tile (--survey), and the guardrails and other barriers (--osm)
 ├── objects/<x>_<y>.json             # crossings and street lamps of OpenStreetMap (only with --osm)
 ├── nav/address/<x>_<y>.json         # per 1 km tile: addresses, named and numbered roads, motorway exits, settlement areas (location line; private)
 ├── ground/<level>/<x>_<y>.bin       # the land cover of one terrain tile for the viewer's game look (gzip; see below)
@@ -172,7 +172,7 @@ data/world/
   | `buildings` | the walls and roofs, without colours and facades | every race |
   | `ground` | the land cover, which places the trees and the guessed parked cars and lamps | races with trees, realistic races |
   | `objects` | the mapped lamps and the painted crossings of the street objects: places and headings, not the OpenStreetMap ids | realistic races |
-  | `walls` | the upright sides of the walls beside the roads | every race |
+  | `walls` | the upright sides of the walls and barriers beside the roads | every race |
 
   - The ids are hashes of the contents of the files, made at the end of a build from the files on disk (about 5 to 10 s for a block). A build that writes equal files keeps them, whatever the job versions. The names of roads and tunnels, what a road line says about its lanes and sources, the way a JSON file is written, the road meshes, the map, the addresses, the imagery and the coarse terrain are not in them.
   - Known limit: an id covers the objects of its own block only, but a mapped lamp or crossing just across a block edge also keeps guessed lamps (up to 50 m) and parked cars away on this side; a change there does not mark the times of a race that stays in this block.
@@ -269,8 +269,30 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 - **Look:** rubble, cut stone or concrete and a tint, by a rule from the place of the wall, always the same (`lookOf`; more concrete in towns).
 - **Kinds:** a file has one mesh per kind (`WALL_KINDS` in `world/walls-format.ts`): `wall`, and `island` for a wall on a traffic island or in a roundabout, which counts as a part of the island. A viewer leaves out a kind that it does not know, so another barrier beside a road can join as a kind of its own. The format is described in that file: the triangles begin with the upright sides, which also are the collision.
 - **Tiles:** a wall is cut at the edge of the tile. Both tiles read the same walls around it, so they meet without a gap.
-- **Which build:** only one with the cut of a survey, or one that names the layer in `--layers`; else there is no layer, and one of an earlier build is taken out. `--layers walls` alone needs the roads of an earlier build in the package.
+- **Which build:** only one with the cut of a survey, one with `--osm`, or one that names the layer in `--layers`; else there is no layer, and one of an earlier build is taken out. `--layers walls` alone needs the roads of an earlier build in the package.
 - **Size:** in a dense block of 16 km, 980 km of walls: 2.7 million triangles, 150 MB (54 MB compressed), about 2 minutes with 5 threads.
+
+### Guardrails, fences and noise barriers
+
+With `--osm`, the same files also get the barriers beside the roads (`tools/map/road-barriers.ts`), with or without a survey. They come from the table `barrier` of the additions, and beside motorways from a rule: OpenStreetMap has a guardrail beside about 5% of the length of the motorways only, and nearly all of it has one. Without `--osm` a build gives the same files as before.
+
+- **Kinds:** each piece has its own kind (`BARRIER_KINDS` in `world/walls-format.ts`). The heights are over the road, where none is mapped.
+
+| Kind | From | Shape |
+|---|---|---|
+| `guardrail` | `barrier=guard_rail`, and the rule | A steel beam from 0.44 to 0.75 m on a post every 4 m. A free end goes down into the ground over 4 m |
+| `concrete` | `barrier=jersey_barrier` | 0.9 m high, 0.6 m wide at the foot and 0.2 m on the top |
+| `noise` | `wall=noise_barrier` on any wall, `barrier=noise_barrier` | 3 m high, or as mapped (at most 6 m), panels between posts |
+| `fence` | `barrier=fence` along a motorway | 1.8 m high, or as mapped, wires on posts |
+
+- **Meshes:** a file has a mesh `barrier`, and `island-barrier` for what is on a traffic island or in a roundabout. They are built like the walls, upright sides first. The extras have `pieces`: for each one its first side, its kind and its OpenStreetMap id (`osm`). **A piece without `osm` is guessed by the rule: it must never go to OpenStreetMap.** An older viewer does not draw these meshes.
+- **The rule for motorways:** both edges of each carriageway of a motorway or a divided expressway get a guardrail, or the kind that is mapped within 3 m of the edge, with its id. It stands at the drawn edge, outside the hard shoulder, and follows the edge where the width changes. The rails of a bridge and the walls of a tunnel stand on the same line, so it goes on in them; the bridge itself keeps the rails that the viewer draws.
+- **Openings:** the rule leaves an edge open where another road on the same level is within 1 m of it: at exits, entries, junctions and service roads. A piece under 12 m between two openings is left out, and so is one where a wall stands already.
+- **Between the two directions** there is one barrier in the middle when the drawn edges are less than 0.6 m apart, else one on each side. Where the soft verges of the two lie on each other, it stands on them, never on a carriageway. Where the drawn roads lie on each other by more than 0.8 m there is none.
+- **What is mapped beside other roads** stands where it is mapped: guardrails and concrete barriers up to 6 m from the edge of a drawn road, noise barriers up to 10 m. Where the road is drawn wider than it is, the barrier moves to the edge, by at most 4 m (`beside-roads.ts`, also for the fences of airports). It is open where a road goes through, and left out on a bridge, at a tunnel, in a building and where a wall of the survey stands.
+- **Wrong data:** a barrier that lies on a drawn road for more than half of its length is named in the log of the build, with the metres left out for each reason.
+- **Not here:** `barrier=wall` (the walls come from the survey) and all fences beside other roads: most of them are the edge of a private garden.
+- **Size:** a block of 16 km with 30 km of motorway carriageway on the ground gets 54 km of barriers: 13,000 triangles and 0.7 MB. One with 77 km of it gets 127 km: 45,000 triangles and 2.2 MB.
 
 ## OpenStreetMap additions
 
@@ -295,6 +317,7 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
 | `playground_point` | The same for a playground that is mapped as a point |
 | `play_item` | One point per piece of playground equipment: `osm`, `item` (the id in the object catalogue), `direction` (degrees clockwise from north, null when nobody knows it), `length`, `width` (m) and `seats`, only when mapped |
 | `airport` | What an airport has, one line each: `kind` and `osm`; a `runway` from one end of its paving to the other, with `detail` (`hard` or `grass`), `names` in the order of the line (`14/32`), `width`, and at each end the length of the runway before a displaced threshold and of the stopway beyond the end (`displaced_a`, `displaced_b`, `stopway_a`, `stopway_b`, m); the middle line of a `taxiway`; a `holding` line, with the runway on its left (`detail`: `runway`, `ils` or `intermediate`); a `stand`, whose line ends at the nose of the aircraft (`detail`: `line`, or `point` when only its place is mapped); a `light`, whose line goes 1 m along its beam and has two equal points when it shines all round (`detail`: what it is for and its colour, `edge white`); a `windsock` (two equal points); a `fence` with its `height`, m; the outline of a `terminal`, a `hangar` or a control `tower` (a closed line); a `gate` (two equal points, `detail` `upper` when it is above the ground floor) |
+| `barrier` | One line per barrier near a drawn road: `kind` (`guardrail`, `concrete`, `noise` or `fence`), `osm` and the mapped `height`, m |
 | `road_new` | One line per road that the build takes from OpenStreetMap instead of swissTLM3D ("Newer roads" below), with the columns of the road table: new roads (`uuid` is `osm`, the way and where on it the piece begins), connectors of new ramps, and the rests of old lines, which keep their `uuid` |
 | `road_old` | The lines of swissTLM3D that are not built: `uuid` and both ends |
 | `road_group` | For the report only: the places where the two sources have other roads (`e`, `n` the middle, `size`, `added` and `gone` in m, `tlm` and `osm` the month each source saw it last), and in `kept` why swissTLM3D stays; empty where OpenStreetMap is taken |
@@ -324,8 +347,9 @@ With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the wal
   - *Paths* are the ways for walkers in a park that run farther than 4 m from every line of swissTLM3D, from 6 m of length on. Bridges and tunnels are left out; stairs are drawn as a path.
   - *Flower beds* come from `landuse=flowerbed`; those in a garden that is not in a park are left out.
   - *Equipment* comes from `playground=*` on points, lines and areas. A thing that is mapped twice (the same kind within 1.5 m) is taken once, with the size of its line or area. So is a playground: a point in another playground or at most 10 m beside it is that one.
+- **Barriers** (`barriers.ts`) come from the tags in "Guardrails, fences and noise barriers" above: those up to 15 m from the edge of a drawn road, and fences of at least 100 m that run along a motorway (up to 25 m from its edge) for 60% of their length. What is on a bridge, in a tunnel, on another level or indoors is not in the file, nor is the fence of an airport.
 - **Squares and pedestrian areas** come from `place=square` and `highway=pedestrian` with `area=yes`, not from parks, and not on another floor, a bridge or in a tunnel.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area`, `parking_street`, `pitch`, `pitch_fence`, `track`, `airport`, `park_path`, `flower_bed`, `playground`, `playground_point` and `play_item`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area`, `parking_street`, `pitch`, `pitch_fence`, `track`, `airport`, `park_path`, `flower_bed`, `playground`, `playground_point` and `play_item`, the `walls` job `barrier`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.

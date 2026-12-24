@@ -1,6 +1,6 @@
 /**
- * Where the walls beside the roads (tools/map/README.md, "Walls") stop
- * somebody: read from the upright sides of their meshes, so what stops is
+ * Where the walls beside the roads (tools/map/README.md, "Walls") and the
+ * guardrails and other barriers in the same files stop somebody: read from the upright sides of their meshes, so what stops is
  * what one sees. A vehicle is pushed off along the ground and slides along,
  * as on the guardrails of a bridge (bridge.ts); so is somebody on foot. An
  * end or a corner of a wall is round.
@@ -36,6 +36,9 @@ export function wallExtras(o: Object3D): WallExtras | undefined {
   return e.kind === 'walls' && WALL_KINDS.includes(e.walls!) && Number.isInteger(e.sides) ? (e as WallExtras) : undefined;
 }
 
+/** Whether a kind is drawn as a barrier (barrier-material.ts), not as a wall. */
+export const isBarrier = (kind: WallKind): boolean => kind === 'barrier' || kind === 'island-barrier';
+
 /** The upright faces of a mesh, in the frame of its positions. */
 function readFaces(position: ArrayLike<number>, index: ArrayLike<number>, sides: number): Float32Array {
   const n = Math.min(sides, Math.floor(index.length / 6));
@@ -51,8 +54,8 @@ function readFaces(position: ArrayLike<number>, index: ArrayLike<number>, sides:
 export class WallBarriers implements CollisionWorld {
   private readonly tiles = new Map<string, WallTile[]>();
   /** Whether the walls of a kind stop a vehicle, and whether they are there at all (obstacles.ts). */
-  private readonly solid: Record<WallKind, boolean> = { wall: true, island: true };
-  private readonly shown: Record<WallKind, boolean> = { wall: true, island: true };
+  private readonly solid: Record<WallKind, boolean> = { wall: true, island: true, barrier: true, 'island-barrier': true };
+  private readonly shown: Record<WallKind, boolean> = { wall: true, island: true, barrier: true, 'island-barrier': true };
 
   setRule(kind: WallKind, rule: { share: number; solid: boolean }): void {
     this.shown[kind] = rule.share > 0;

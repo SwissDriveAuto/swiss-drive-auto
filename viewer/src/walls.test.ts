@@ -84,6 +84,17 @@ describe('the walls beside the roads', () => {
     assert.equal(w.push(10, 0, 1, 0.9), undefined);
   });
 
+  it('and the guardrails beside a road, 0.1 m thick, hold a fast vehicle on both sides', () => {
+    const g = wall(0.75);
+    const at = g.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setZ(i, Math.sign(at.getZ(i)) * 0.05);
+    const w = new WallBarriers();
+    w.addTile('0_0', [{ extras: { ...extrasOf('barrier'), pieces: [{ side: 0, kind: 'guardrail' }] }, mesh: new Mesh(g) }]);
+    for (const side of [1, -1]) assert.ok(side * (-side * 1 + w.push(20, 0, -side, 0.9, 0, -side * 2.5)!.z) > 0.9, `${side}`);
+    w.setRule('barrier', { share: 1, solid: false });
+    assert.equal(w.push(20, 0, 0.5, 0.9), undefined);
+  });
+
   it('leave out a kind of a later version', () => {
     const o = new Mesh();
     o.userData = extrasOf('wall');

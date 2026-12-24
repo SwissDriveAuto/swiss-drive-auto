@@ -38,11 +38,13 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 import { OPEN_DATA_COLLECTION, withOsmCredit, withSurveyCredits } from '../../lib/source-terms.ts';
 import { readMeta } from '../../lib/geopackage-write.ts';
-import { ADDITIONS_VERSION, readAirports, readMatching, readParks, PLAYGROUND_POINTS } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, ADDITIONS_VERSION, PLAYGROUND_POINTS, readAirports, readMatching, readParks } from '../../osm-additions/format.ts';
 import { LANES_VERSION } from '../road-lanes.ts';
 import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { WALLS_FILES } from './walls-format.ts';
+import { barriersLine, type BarrierCounts } from '../road-barriers.ts';
+import { WALLS_MARGIN } from '../walls.ts';
 import { parkingLine, type ParkingCounts } from './parking.ts';
 import { buildingParts, BUILDINGS_REACH } from './airport-buildings.ts';
 import { airportsLine, type AirportCounts } from './airports.ts';
@@ -53,7 +55,7 @@ import { tracksLine, type TrackCounts } from './tracks.ts';
 import { CUT_VERSION, PAVED_TABLE, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 17, address: 2, rails: 5, walls: 2, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 26, sheet: 1, terrain: 6, imagery: 1, buildings: 4, 'roads-tile': 8, far: 2, nav: 3, map: 4, border: 1, ground: 10, objects: 17, address: 2, rails: 5, walls: 3, dhm25: 1, 'roads-national': 24, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -139,7 +141,7 @@ export interface WorldBuildOptions {
   national?: { heights: SourceFile; boundaries: SourceFile };
   /** The area's cut of the cadastral survey (tools/survey): the roads get the widths measured in it. Without it, the width of their class. */
   survey?: CutFile;
-  /** Build the layer `walls` also without a cut of the survey: it then has the large walls of swissTLM3D only. Without it and without a cut there is no such layer, and one of an earlier build is taken out. */
+  /** Build the layer `walls` also without a cut of the survey: it then has the large walls of swissTLM3D only. Without it, without a cut and without `osm` (whose barriers beside the roads are in it) there is no such layer, and one of an earlier build is taken out. */
   walls?: boolean;
   /** Only report what a run would build and skip (per kind); nothing is run or written but the caches of the plan of a national base. */
   dryRun?: boolean;
@@ -414,7 +416,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (layers.has('objects') && !additions.length) layers.delete('objects');
   /** Whether this build says what the layer `objects` holds: without `--osm`, nothing. */
   const ownsObjects = (opts.layers ?? LAYERS).includes('objects');
-  if (!tlm || (!survey && !opts.walls)) layers.delete('walls');
+  // (the barriers beside the roads: with `--osm` the layer needs no survey)
+  const barriers = opts.osm && layers.has('walls') ? additions.filter((a) => a.tables.barrier) : [];
+  if (!tlm || (!survey && !opts.walls && !barriers.length)) layers.delete('walls');
   const ownsWalls = (opts.layers ?? LAYERS).includes('walls');
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
@@ -819,14 +823,16 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     const cut = opts.survey?.cut.tables;
     for (const c of plan.cells) {
       if (!selected(c.rect)) continue;
+      const own = barriers.filter((a) => rectsOverlap(pad(a.rect, ADDITIONS_MARGIN), pad(c.rect, WALLS_MARGIN)));
       jobs.push({
         id: `walls:${c.id}`,
         kind: 'walls',
-        key: `walls:${JOB_VERSIONS.walls}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(terrainKey(files.terrain, pad(c.rect, 50)))}:${network}${newerKey}:${cut ? [cut.wall_area, cut.wall_line, cut.cover, cut.coverage].join(',') : 'none'}`,
+        key: `walls:${JOB_VERSIONS.walls}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(terrainKey(files.terrain, pad(c.rect, 50)))}:${network}${newerKey}:${cut ? [cut.wall_area, cut.wall_line, cut.cover, cut.coverage].join(',') : 'none'}${own.length ? `:barriers=${own.map((a) => a.tables.barrier).join(',')}` : ''}`,
         deps: [],
         after: ['roads', 'fill'],
         priority: c.priority + 0.68,
-        def: () => ({ kind: 'walls', id: c.id, rect: c.rect, shards: shardsOver(pad(c.rect, 1)) }),
+        def: () => ({ kind: 'walls', id: c.id, rect: c.rect, shards: shardsOver(pad(c.rect, 1)), ...(own.length ? { additions: own.map((a) => a.file) } : {}) }),
+        ...(own.length ? { notes: { dates: [...new Set(own.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }
   }
@@ -864,7 +870,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   }
   const gone = ownsObjects && !layers.has('objects') ? await dropJobs(out, state, (id) => id.startsWith('objects:')) : [];
   const goneWalls = ownsWalls && !layers.has('walls') ? await dropJobs(out, state, (id) => id.startsWith('walls:')) : [];
-  if (goneWalls.length) log(`walls: ${goneWalls.length} tiles of an earlier build taken out (they need --survey)`);
+  if (goneWalls.length) log(`walls: ${goneWalls.length} tiles of an earlier build taken out (they need --survey or --osm)`);
   if (gone.length) log(`objects: ${gone.length} tiles of an earlier build taken out (they need --osm)`);
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
@@ -919,6 +925,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     const total = (k: string, of = (r: JobResult) => r) => tiles.reduce((s, r) => s + ((of(r)?.[k] as number | undefined) ?? 0), 0);
     const left = (k: string) => (total(k, (r) => r.counts as JobResult) / 1000).toFixed(1);
     log(`walls: ${(total('walls') / 1000).toFixed(1)} km, ${total('triangles')} triangles, ${(total('bytes') / 1e6).toFixed(1)} MB; thousands of places left out on a road ${left('onRoad')}, at a building ${left('building')}, at a bridge or a tunnel ${left('structure')}; moved off a road ${left('moved')}`);
+    const line = barriersLine(tiles.flatMap((r) => (r.barriers as BarrierCounts | undefined) ?? []));
+    if (line) log(line);
   }
   const rails = layers.has('rails') ? state.jobs.rails?.result : undefined;
   if (rails?.files.length) {
@@ -1171,7 +1179,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const lanes = lanesRecord(state);
   for (const layer of new Set(Object.values(LANE_LAYERS).flat())) {
     const own = lanes[layer] ?? [];
-    if (layer !== 'ground') declareOsm(manifest, plain, layer, own, true);
+    if (layer === 'walls') declareOsm(manifest, plain, layer, [...new Set([...(walls ? datesOf(plan.cells.map((c) => built(`walls:${c.id}`))) : []), ...own])].sort(), true);
+    else if (layer !== 'ground') declareOsm(manifest, plain, layer, own, true);
     else declareOsm(manifest, plain, layer, [...new Set([...osmGround, ...own])].sort(), groundTiles > 0);
   }
   // after every declareOsm: the layers declared get the additions files

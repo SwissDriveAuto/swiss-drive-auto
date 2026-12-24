@@ -22,6 +22,8 @@ import { decodeGround, withoutLawn } from '../map/world/ground-format.ts';
 import { sourcesOf } from '../map/world/jobs.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
+import type { WallExtras } from '../map/world/walls-format.ts';
+import { readGlbInfo } from '../house/gltf.ts';
 import { STATE_FILE } from '../map/world/schedule.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LocalMap } from '../osm-import/features.ts';
@@ -32,7 +34,7 @@ import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
 import { compassOf } from './compass.ts';
 import { additionsOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
-import { readAreas, readObjects, readParkingStreets, readAirports, readPitches, readPitchFences, readRoadAttributes, type MappedObject } from './format.ts';
+import { readAirports, readAreas, readBarriers, readObjects, readParkingStreets, readPitches, readPitchFences, readRoadAttributes, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -635,7 +637,7 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   const square = areaOf(101, [-250, 20, -200, 60], { place: 'square' });
   const entry = await cut([bay, square]);
   const file = path.join(fx.swisstopoDir, entry.path);
-  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'pitch_fence', 'track', 'park', 'park_path', 'flower_bed', 'playground', 'playground_point', 'play_item', 'airport']);
+  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch', 'pitch_fence', 'track', 'park', 'park_path', 'flower_bed', 'playground', 'playground_point', 'play_item', 'airport', 'barrier']);
   assert.deepEqual([readAreas(file, area).map((a) => [a.kind, a.osm, a.polygons[0]![0]!.length]), readParkingStreets(file, area)], [[['parking', 'w100', 5], ['square', 'w101', 5]], [{ osm: 'w20', pts: [[E - 300, N - 5], [E - 100, N - 5]] }]]);
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
@@ -869,6 +871,36 @@ test('the airport of a block: in the cut and on the map; its paving counts for a
   assert.deepEqual(with_.objects.filter((o) => o.kind !== 'runway'), without.objects);
   assert.ok(with_.log.some((l) => l.includes('1 runways')));
   assert.deepEqual(with_.manifest.raceBuild, without.manifest.raceBuild, 'paint decides nothing in a race');
+});
+
+test('the guardrail of a block: in the cut and in the layer of the walls, without a survey; a block without one stays the same', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const nodes = { 1: [-300, -5] as const, 2: [-100, -5] as const, 3: [-200, 3, LAMP] as const, 4: [-280, -11] as const, 5: [-160, -11] as const };
+  const build = async (name: string, barriers: { id: number; refs: number[]; tags: Tags }[]) => {
+    const map = osm(nodes, [street(20, [1, 2]), ...barriers]);
+    const entry = (await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} }))[0]!;
+    const out = path.join(fx.dataDir, name);
+    const log: string[] = [];
+    const { manifest } = await buildWorld({ files: await read(), origin: { e0: E, n0: N }, area, out, shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), osm: true, layers: ['terrain', 'roads', 'walls', 'objects'], log: (line) => log.push(line) });
+    return { file: path.join(fx.swisstopoDir, entry.path), out, manifest, log };
+  };
+  const [without, with_] = [await build('without', []), await build('with', [{ id: 30, refs: [4, 5], tags: { barrier: 'guard_rail' } }])];
+  assert.deepEqual([without.manifest.walls, without.manifest.osm], [undefined, { objects: ['2026-02-03'] }]);
+  assert.deepEqual(readBarriers(with_.file, area).map((b) => [b.kind, b.osm, b.height]), [['guardrail', 'w30', undefined]]);
+  const { walls, osm: from, raceBuild } = with_.manifest;
+  assert.deepEqual(from, { objects: ['2026-02-03'], walls: ['2026-02-03'] });
+  assert.ok(Math.abs(walls!.tiles.reduce((s, x) => s + x[4]!, 0) - 120) < 4, JSON.stringify(walls!.tiles));
+  const [x, y] = walls!.tiles[0]!;
+  const extras = readGlbInfo(new Uint8Array(await readFile(path.join(with_.out, `walls/${x}_${y}.glb`)))).json.nodes.map((n) => n.extras).find((e) => e?.kind === 'walls') as unknown as WallExtras;
+  assert.deepEqual([extras.walls, extras.pieces], ['barrier', [{ side: 0, kind: 'guardrail', osm: 'w30' }]]);
+  assert.ok(with_.log.some((l) => /barriers: mapped guardrail 1[12]\d m/.test(l)), with_.log.join('\n'));
+  // it stops a vehicle, so it counts for a race; the other layers are the same
+  const { walls: id, ...others } = raceBuild![0]!.groups;
+  assert.ok(id);
+  assert.deepEqual(others, without.manifest.raceBuild![0]!.groups);
 });
 
 test('a terminal: its walls are marked, no mesh and no race changes, and a build that makes a lost cache again keeps the marks', async (t) => {

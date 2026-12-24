@@ -9,6 +9,7 @@ import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { LightColour, PlayItem, PointKind } from '../map/world/objects-format.ts';
+import type { BarrierKind } from '../map/world/walls-format.ts';
 import { readPaved, type PavedReach } from '../survey/format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
@@ -400,4 +401,23 @@ export function readPlayItems(file: string, rect: Rect): MappedPlayItem[] {
     const [e, n] = parseGpkg(geom).points[0]!;
     return { ...r, e: e!, n: n! };
   });
+}
+
+/** The columns of the table `barrier`, besides `id` and `geom` (a line). */
+export const BARRIER_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'height REAL'] as const;
+
+/** A guardrail, a concrete or a noise barrier near a road, or a fence along a motorway, as mapped. */
+export interface MappedBarrier {
+  kind: BarrierKind;
+  osm: string;
+  line: P[];
+  /** As tagged, m. */
+  height?: number;
+}
+
+/** The barriers of an additions file whose box meets a rectangle. */
+export function readBarriers(file: string, rect: Rect): MappedBarrier[] {
+  return (featuresInRect(file, 'barrier', ['kind', 'osm', 'height'], rect) as { kind: BarrierKind; osm: string; height: number | null; geom: Uint8Array }[]).flatMap(({ kind, osm, height, geom }) =>
+    parseGpkg(geom).lines.map((l): MappedBarrier => ({ kind, osm, line: Array.from({ length: l.length / 3 }, (_, i): P => [l[i * 3]!, l[i * 3 + 1]!]), ...(height === null ? {} : { height }) })),
+  );
 }
