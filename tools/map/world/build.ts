@@ -818,7 +818,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const lost = await lostSheets(state, files.buildings, build, plan, out);
   if (lost.length) throw new Error(`the package has buildings of ${lost.length} files that are not on this computer, and this build would lose them: ${lost.join(', ')}. ${DOWNLOAD_AGAIN}, then build. Nothing was written.`);
   if (changed.length)
-    throw new Error(`this build needs files of ${cache} that are missing, and they cannot be made again as they were, because the downloaded data, the options or the program changed since (${changed.slice(0, 3).map((j) => j.id).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}). Build all layers (without --layers), or copy the package again with its .cache folder. Nothing was written.`);
+    throw new Error(`this build needs files of ${cache} that are missing, and they cannot be made again as they were, because the downloaded data, the options or the program changed since (${changed.slice(0, 3).map((j) => j.id).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}). Build ${[...new Set(changed.map((j) => j.spare))].join(', ')} too (or all, without --layers), or copy the package again with its .cache folder. Nothing was written.`);
   const preview = previewJobs(jobs, state, out);
   const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
   // (the names the import gives its files; swisstopo's have their own user_version)
