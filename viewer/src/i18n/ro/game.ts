@@ -47,7 +47,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'lume {width} × {height} km, {tiles} dale de teren pe {levels} niveluri, primele dale în {seconds} s',
   'game.status.house': '{floors} etaj(e), {surfaces} suprafețe',
   'game.status.houseRoof': '{floors} etaj(e) + acoperiș, {surfaces} suprafețe',
-  'game.credits.terms': 'condiții de utilizare',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Da',

@@ -46,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'mund {width} × {height} km, {tiles} quadrels da terren en {levels} nivels, emprims quadrels suenter {seconds} s',
   'game.status.house': '{floors} plaun(s), {surfaces} surfatschas',
   'game.status.houseRoof': '{floors} plaun(s) + tetg, {surfaces} surfatschas',
-  'game.credits.terms': 'cundiziuns d\'utilisaziun',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Gea',

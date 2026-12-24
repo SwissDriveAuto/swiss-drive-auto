@@ -47,7 +47,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'svet {width} × {height} km, pločica terena: {tiles}, nivoa: {levels}, prve pločice za {seconds} s',
   'game.status.house': 'spratova: {floors}, površina: {surfaces}',
   'game.status.houseRoof': 'spratova: {floors} + krov, površina: {surfaces}',
-  'game.credits.terms': 'uslovi korišćenja',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Da',

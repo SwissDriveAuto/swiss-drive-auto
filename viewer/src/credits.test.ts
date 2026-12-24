@@ -11,16 +11,17 @@ import { packageStamp } from './races.ts';
 
 const manifest = (attribution: string, sources: [string, string, string][]) => ({ attribution, map: {}, sources: sources.map(([dataset, collection, date]) => ({ dataset, collection, dates: [date], tiles: 1 })) }) as unknown as WorldManifest;
 
-test('one line per credit, word for word, then the datasets; what the source adds is said once; web links only', () => {
-  const m = manifest(`© swisstopo; ${OSM_CREDIT}; ${COPERNICUS_DEM_CREDIT}; ${WORLDCOVER_CREDIT}`, [['swissALTI3D', 'c', '2024'], ['Copernicus DEM GLO-30', 'open-data', '2021']]);
-  const c = mapCredits(m, { attribution: '© swisstopo; Survey 2026-01-02', terms: ['https://a.test/x', 'https://a.test/x', 'javascript:alert(1)', 'https://'] });
-  assert.deepEqual(c.lines, ['© swisstopo', OSM_CREDIT, COPERNICUS_DEM_CREDIT, WORLDCOVER_CREDIT, 'Survey 2026-01-02', 'Geodata: swissALTI3D 2024, Copernicus DEM GLO-30 2021; map, roads and names: swissTLM3D and OpenStreetMap']);
-  assert.deepEqual(c.terms, ['https://a.test/x']);
-});
-
-test('the map source: swissTLM3D, or OpenStreetMap when everything is open data', () => {
-  assert.match(mapCredits(manifest('A', [['x', 'c', '2024']])).lines.at(-1)!, /names: swissTLM3D$/);
-  assert.match(mapCredits(manifest('A', [['x', 'open-data', '2024']])).lines.at(-1)!, /names: OpenStreetMap$/);
+test('the credits of a map: its notices, its datasets with the survey and OpenStreetMap, and the pages of its source', () => {
+  const m = { ...manifest(`© swisstopo; ${OSM_CREDIT}`, [['swissALTI3D', TERRAIN_COLLECTION, '2024']]), survey: { roads: [{ canton: 'TI', date: '2026-01-02' }] }, osm: { objects: ['2026-01-03'] } };
+  assert.deepEqual(mapCredits(m, { attribution: '© swisstopo; Another source', terms: ['https://a.test/x'] }), {
+    attribution: `© swisstopo; ${OSM_CREDIT}; Another source`,
+    datasets: [
+      { dataset: 'swissALTI3D', collection: TERRAIN_COLLECTION, dates: ['2024'] },
+      { dataset: 'Cadastral survey TI', collection: 'ch.geodienste.av.TI', dates: ['2026-01-02'] },
+      { dataset: 'OpenStreetMap', collection: 'org.openstreetmap', dates: ['2026-01-03'] },
+    ],
+    terms: ['https://a.test/x'],
+  });
 });
 
 test('credits of joined blocks: every credit, date, terms page and licence once; one block alone is not changed', () => {
@@ -37,8 +38,8 @@ test('credits of joined blocks: every credit, date, terms page and licence once;
 test('a manifest without an attribution: the credit of the block index, alone and in joined blocks', () => {
   const none = manifest('x', [['swissALTI3D', 'c', '2024']]);
   delete (none as Partial<WorldManifest>).attribution;
-  assert.deepEqual(mapCredits(none, { attribution: '© swisstopo' }).lines.slice(0, -1), ['© swisstopo']);
-  assert.equal(mapCredits(none).lines.length, 1);
+  assert.equal(mapCredits(none, { attribution: '© swisstopo' }).attribution, '© swisstopo');
+  assert.equal(mapCredits(none).attribution, '');
   assert.equal(mergeAttributions([undefined, 'B']), 'B');
 });
 
@@ -49,21 +50,22 @@ const LAYERED: [string, string, string][] = [
   ['Sentinel-2', 'open-data', '2025'],
   ['OpenStreetMap addresses', 'open-data', '2026'],
 ];
-const geodata = (m: WorldManifest, features?: { imagery?: boolean; addresses?: boolean }) => mapCredits(m, undefined, features).lines.at(-1)!.split(';')[0]!;
-const ALL = 'Geodata: swissALTI3D 2024, SWISSIMAGE 2023, Building addresses 2026, Sentinel-2 2025, OpenStreetMap addresses 2026';
+const geodata = (m: WorldManifest, features?: { imagery?: boolean; addresses?: boolean }) => mapCredits(m, undefined, features).datasets!.map((d) => d.dataset);
 
 test('the datasets of the optional layers are named only when the map has the layer and the game loads it', () => {
   const full = { ...manifest('A', LAYERED), version: 2, imagery: {}, address: {} } as unknown as WorldManifest;
-  assert.equal(geodata(full), ALL);
-  assert.equal(geodata(full, { imagery: false, addresses: false }), 'Geodata: swissALTI3D 2024');
-  assert.equal(geodata({ ...manifest('A', LAYERED), version: 2 }), 'Geodata: swissALTI3D 2024');
+  assert.deepEqual(geodata(full), LAYERED.map(([dataset]) => dataset));
+  assert.deepEqual(geodata(full, { imagery: false, addresses: false }), ['swissALTI3D']);
+  assert.deepEqual(geodata({ ...manifest('A', LAYERED), version: 2 }), ['swissALTI3D']);
+  // the colours of the roofs are from the aerial images
+  assert.deepEqual(geodata({ ...full, buildings: {} } as unknown as WorldManifest, { imagery: false, addresses: false }), ['swissALTI3D', 'SWISSIMAGE']);
   // a version 1 package has the imagery inside its terrain tiles
-  assert.match(geodata({ ...manifest('A', LAYERED), version: 1 }, { imagery: false }), /SWISSIMAGE 2023, Sentinel-2 2025$/);
+  assert.deepEqual(geodata({ ...manifest('A', LAYERED), version: 1 }, { imagery: false }), ['swissALTI3D', 'SWISSIMAGE', 'Sentinel-2']);
 });
 
 test('a dataset whose layers are not known is always named', () => {
   const m = { ...manifest('A', [['Other images', 'open-data', '2020'], ['swissBUILDINGS3D 3.0 Beta', BUILDINGS_COLLECTION, '2025'], ['x', 'unknown.collection', '2021']]), version: 2 } as unknown as WorldManifest;
-  assert.equal(geodata(m, { imagery: false, addresses: false }), 'Geodata: Other images 2020, swissBUILDINGS3D 3.0 Beta 2025, x 2021');
+  assert.deepEqual(geodata(m, { imagery: false, addresses: false }), ['Other images', 'swissBUILDINGS3D 3.0 Beta', 'x']);
 });
 
 test('the datasets left out are ones the publisher knows, so a renamed one is noticed', () => {
@@ -79,10 +81,10 @@ test('a published map without imagery and addresses: not named, every credit kep
   };
   const { manifest: published } = sanitizeManifest(raw, DEFAULT_LAYERS);
   const before = JSON.stringify(published);
-  const { lines } = mapCredits(published);
+  const credits = mapCredits(published);
   assert.equal(JSON.stringify(published), before);
   assert.equal(JSON.stringify(published.sources), JSON.stringify(raw.sources));
   assert.deepEqual(packageStamp(published), packageStamp(raw));
-  assert.deepEqual(lines.slice(0, -1), creditsIn(attribution));
-  assert.doesNotMatch(lines.at(-1)!, /SWISSIMAGE|addresses|Sentinel-2 2025/i);
+  assert.deepEqual(creditsIn(credits.attribution!), creditsIn(attribution));
+  assert.deepEqual(credits.datasets!.map((d) => d.dataset), ['swissALTI3D']);
 });

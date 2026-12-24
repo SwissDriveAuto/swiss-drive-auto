@@ -6,5 +6,6 @@ import { races } from './races.ts';
 import { map } from './map.ts';
 import { edit } from './edit.ts';
 import { world } from './world.ts';
+import { credits } from './credits.ts';
 
-export const messages = { ...game, ...settings, ...bindings, ...races, ...map, ...edit, ...world } as const;
+export const messages = { ...game, ...settings, ...bindings, ...races, ...map, ...edit, ...world, ...credits } as const;
