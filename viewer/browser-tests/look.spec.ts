@@ -59,6 +59,34 @@ test.describe('pictures', () => {
     await expect.poll(width, { message: 'half of the resolution' }).toBe(full / 2);
   });
 
+  test('the curtain at the end of the map shows near it, and not as stripes at the horizon', async ({ game }) => {
+    /** Pixels that the curtain changes in the view to the east; the map ends at x = 1000. */
+    const curtain = async (x: number) => {
+      await game.open({ x, y: 0, up: 50, heading: 90 }, { quality: 'low' });
+      await game.until('the world is loaded', (vt) => vt.world.loading === 0);
+      return game.vt(async (vt) => {
+        await new Promise(requestAnimationFrame);
+        const edge = vt.scene.getObjectByName('world-edge');
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const c = canvas.getContext('2d', { willReadFrequently: true })!;
+        // the first pictures after the start still settle, also without a curtain: compare the last two
+        const [, , shown, hidden] = [true, true, true, false].map((visible) => {
+          edge.visible = visible;
+          vt.renderer.render(vt.scene, vt.camera);
+          c.drawImage(vt.renderer.domElement, 0, 0, 320, 180);
+          return c.getImageData(0, 0, 320, 180).data;
+        });
+        edge.visible = true;
+        // two pictures of the same moment differ by a step or two of a colour
+        return shown!.filter((v, i) => Math.abs(v - hidden![i]!) > 4).length;
+      });
+    };
+    expect(await curtain(800), '200 m before the end').toBeGreaterThan(1000);
+    expect(await curtain(-700), '1.7 km before the end').toBe(0);
+  });
+
   test('the number of draw calls and triangles stays below a limit', async ({ game }) => {
     await settings(game, { quality: 3 });
     await game.open({ x: 300, y: -40, up: 30, heading: 60 }, { quality: 'high' });
