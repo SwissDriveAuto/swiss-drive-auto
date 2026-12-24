@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { gpkgLine, gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenMedians, widenRect, type ClearLine, type GroundSources } from './ground.ts';
-import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, withoutLawn, type GroundChannel } from './ground-format.ts';
+import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, withoutLooks, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
 import type { AreaKind, MappedArea } from '../../osm-additions/format.ts';
 import type { Polygon } from '../../lib/geometry.ts';
@@ -100,8 +100,8 @@ describe('ground raster', () => {
       assert.deepEqual(decodeGround(without), tile);
       // the same bytes but for one bit of the flags at 12, then the plane
       assert.deepEqual([[...file.keys()].filter((i) => i < without.length && file[i] !== without[i]), file[12]! ^ without[12]!, [...file.slice(without.length)]], [[12], 2, [0, 255, 3, 4]]);
-      assert.deepEqual(withoutLawn(file), without);
-      assert.equal(withoutLawn(without), without);
+      assert.deepEqual(withoutLooks(file), without);
+      assert.equal(withoutLooks(without), without);
     }
     // the reader of the viewers before the lawn: it takes the parts one after the other and does not mind bytes after them
     const older = (bytes: Uint8Array): Record<string, unknown> => {
