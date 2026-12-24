@@ -175,6 +175,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Ci vuole più del solito. Il veicolo attende; la mappa continua a caricarsi da sola.',
   'game.dataWait.offline': 'Connessione persa? Il veicolo attende; la mappa riprende a caricarsi appena torna la connessione.',
   'game.dataWait.missing': 'Qui manca una parte della mappa. Puoi continuare a guidare.',
+  'game.preview': 'Anteprima: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

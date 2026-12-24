@@ -176,6 +176,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.slow': 'Durează mai mult decât de obicei. Vehiculul așteaptă; harta se încarcă în continuare singură.',
   'game.dataWait.offline': 'Conexiune pierdută? Vehiculul așteaptă; harta se încarcă în continuare imediat ce revine conexiunea.',
   'game.dataWait.missing': 'Aici lipsește o parte din hartă. Poți conduce mai departe.',
+  'game.preview': 'Previzualizare: {name}',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

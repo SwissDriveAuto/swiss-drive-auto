@@ -1,23 +1,27 @@
 /**
- * The landmarks: models in the place of plain buildings of the map, or on free ground. This part reads the list, loads
- * the model of a landmark when the player comes near, and holds it. When a model in the place of buildings is shown,
- * and which buildings are not drawn then, is decided by the world, which has the buildings (world-package.ts
- * `showLandmarks`).
+ * The landmarks and the extra objects of a host (extra-objects.ts): models in the place of plain buildings of the map,
+ * or on free ground. This part reads the list, loads the model of a landmark when the player comes near, and holds it.
+ * When a model in the place of buildings is shown, and which buildings are not drawn then, is decided by the world,
+ * which has the buildings (world-package.ts `showLandmarks`).
  *
  * A landmark that replaces nothing is solid from the moment that the list is there, by the shapes in the list
  * (landmark-solid.ts). Vehicles wait for the list (`known`). While its model is not there, the same shapes are drawn:
  * nothing solid is ever invisible.
+ *
+ * Extra objects can be many: their areas come and go with the player, and only the nearest are drawn, as many as
+ * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races).
  *
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
  */
 import { Group, Mesh, MeshLambertMaterial } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
-import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile } from '../../tools/object/standard.ts';
+import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
 import { LandmarkSolid, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
-import { fetchModel, listModels, messageOf, modelFolder, type ModelSource } from './model-folder.ts';
-import type { CompositeWorld } from './world.ts';
+import { fetchModel, listModels, messageOf, modelFolder, patiently, type ModelSource } from './model-folder.ts';
+import { CompositeWorld, type WorldPart } from './world.ts';
 
 /**
  * A landmark in the list: its id, and where it stands (LV95 east and north), so that only what is near is loaded.
@@ -45,13 +49,30 @@ export const LANDMARK_AHEAD = 600;
 const KEEP = 1500;
 /** The list may be off by this much from the file, m; not when it says what is solid. */
 const LIST_OFF = 50;
-/** A list that does not come is asked for this many times: each gets so long, and so long is waited before the next, ms. */
-const LIST_TRIES = 3;
-export const LIST_TIMES = { limit: 5000, pause: 1000 };
 /** The shapes of a large landmark are drawn as far as this many times its reach, m: where its model is not loaded, it stands for itself, as nothing of the map does. */
 const SEEN = 40;
 /** The simple shapes, until the model is there: a dull stone grey. */
 const SHAPES_COLOUR = 0x9a968e;
+/** Those of extra objects are drawn up to this far away, m: there can be hundreds. */
+const EXTRA_SHAPES = 400;
+
+/** What a model costs to draw: `parts` are its draw calls, `pixels` those of its images. */
+export interface ModelCost {
+  objects: number;
+  triangles: number;
+  parts: number;
+  pixels: number;
+}
+/** The most that all extra objects around the player cost together (measured values: tools/object/standard.ts). The nearest come first. */
+export const BUDGET: Readonly<ModelCost> = { objects: 100, triangles: 600_000, parts: 300, pixels: 40 * 1024 * 1024 };
+/** Extra objects that load at the same time; landmarks load one after the other. */
+const EXTRA_LOADS = 3;
+/** In the console. */
+const EXTRA = 'extra objects';
+/** The extra objects are chosen again when the player has moved this far, m. */
+const CHOOSE = 20;
+/** One that is drawn counts as this much nearer than it is, so that two do not take turns. */
+const STAY = 0.8;
 
 /** A landmark whose model is there. */
 export interface Landmark {
@@ -59,14 +80,19 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
+  /** When two want the same building, the lower one has it: a preview, a landmark, an extra object. */
+  rank: number;
 }
 
 interface Item extends LandmarkEntry {
-  source: LandmarkSource;
   x: number;
   z: number;
   /** How far what is solid of it goes from its origin, m. */
   reach: number;
+  /** Loads its model and where it stands. */
+  read(signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost?: ModelCost }>;
+  /** An extra object: its entry, its area, the most it can cost, and what it costs (once it was read). */
+  extra?: { entry: ExtraObject; area: string; most: ModelCost; cost?: ModelCost };
   /** Undefined: far away. `failed` stays. */
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
@@ -77,6 +103,8 @@ interface Item extends LandmarkEntry {
 
 export interface LandmarkLayerOptions {
   sources: readonly LandmarkSource[];
+  /** The extra objects of the host. */
+  extras?: ExtraObjects;
   origin: { e0: number; n0: number };
   /** Where the solid shapes go. */
   world: CompositeWorld;
@@ -97,24 +125,33 @@ export class LandmarkLayer {
   ready: readonly Landmark[] = [];
   /** The list is there, or it will not come: until then nobody knows what is solid. */
   known = false;
+  /** Whether previews are shown. */
+  previews = true;
   /** The buildings of the map that are gone, whether the model is there or not. */
   cleared: readonly BuildingBox[] = [];
   private pitches: readonly BuildingBox[] = [];
   private items: Item[] = [];
+  private readonly areas: ObjectAreas | undefined;
+  /** The extra objects whose model could not be shown: not asked for again. */
+  private readonly failed = new Set<string>();
+  /** Ids that came twice: told once. */
+  private readonly twice = new Set<string>();
+  /** The extra objects within the budget, and where and for which distance they were chosen. */
+  private chosen: { items: ReadonlySet<Item>; x: number; z: number; near: number } | undefined;
   private readonly closed = new AbortController();
   private readonly o: LandmarkLayerOptions;
 
   constructor(o: LandmarkLayerOptions) {
     this.o = o;
     this.root.name = 'landmarks';
+    this.areas = o.extras && new ObjectAreas({ objects: o.extras, origin: o.origin, add: (area, objects) => this.addExtras(area, objects), remove: (area) => this.removeExtras(area), log: (m) => this.log(m, EXTRA) });
     void listModels(o.sources.map(patient), entryOf, this.closed.signal, (m) => this.log(m)).then((list) => {
       if (this.closed.signal.aborted) return;
-      this.items = list.map((e) => {
-        const x = e.at[0] - o.origin.e0;
-        const z = o.origin.n0 - e.at[1];
-        return { ...e, x, z, reach: Math.max(0, ...(e.collision ?? []).map(reach)), base: () => e.height ?? o.ground(x, z) };
-      });
-      for (const item of this.items) this.makeSolid(item);
+      this.items = list.map(({ source, ...e }) => ({ ...e, ...this.standing(e), read: (signal) => this.readLandmark(e, source, signal) }));
+      for (const item of this.items) {
+        const part = this.solidPart(item);
+        if (part) o.world.add(part);
+      }
       const gone = (which: 'buildings' | 'pitches'): BuildingBox[] => list.flatMap((e) => (e.clears?.[which] ?? []).map((r) => inWorld(r, o.origin)));
       this.cleared = gone('buildings');
       this.pitches = gone('pitches');
@@ -128,13 +165,63 @@ export class LandmarkLayer {
     return this.pitches.some((p) => Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2);
   }
 
-  private makeSolid(item: Item): void {
-    if (!item.collision) return;
-    const geometry = shapesGeometry(item.collision, item.x, item.z, item.heading!);
-    geometry.computeBoundingBox();
-    const { min, max } = geometry.boundingBox!;
+  private standing({ at, height, collision }: Pick<LandmarkEntry, 'at' | 'height' | 'collision'>): Pick<Item, 'x' | 'z' | 'reach' | 'base'> {
+    const x = at[0] - this.o.origin.e0;
+    const z = this.o.origin.n0 - at[1];
+    return { x, z, reach: Math.max(0, ...(collision ?? []).map(reach)), base: () => height ?? this.o.ground(x, z) };
+  }
+
+  /** What is solid of a landmark, for the collision world. */
+  private solidPart(item: Item): WorldPart | undefined {
+    const { collision, reach: r, x, z } = item;
+    if (!collision) return undefined;
     // (its height is that of the ground, which comes later)
-    this.o.world.add({ name: partOf(item.id), box: { min: { x: min.x, y: -1e9, z: min.z }, max: { x: max.x, y: 1e9, z: max.z } }, make: () => new LandmarkSolid(geometry, item.base) });
+    return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), item.base) };
+  }
+
+  private addExtras(area: string, objects: readonly CheckedObject[]): void {
+    const taken = new Set(this.items.map((i) => i.id));
+    const items: Item[] = [];
+    for (const { entry, solid } of objects) {
+      const { id, place } = entry;
+      if (taken.has(id)) {
+        if (!this.twice.has(id)) this.log(`"${id}" is there twice; the first one is used`, EXTRA);
+        this.twice.add(id);
+        continue;
+      }
+      taken.add(id);
+      const { triangles, materials, images, imageSide } = KINDS[entry.kind];
+      const listed: LandmarkEntry = { id, at: place.at, heading: place.heading, ...(place.height === undefined ? {} : { height: place.height }), ...(solid ? { collision: solid } : {}) };
+      items.push({
+        ...listed, ...this.standing(listed),
+        read: (signal) => readExtra(entry, signal),
+        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 } },
+        ...(this.failed.has(id) ? { state: 'failed' } : {}),
+      });
+    }
+    this.items = [...this.items, ...items];
+    this.chosen = undefined;
+    // one part for the whole area: who is far away asks only once
+    const parts = items.flatMap((i) => this.solidPart(i) ?? []);
+    if (!parts.length) return;
+    const side = (pick: (...v: number[]) => number, end: 'min' | 'max', axis: 'x' | 'z'): number => parts.reduce((v, p) => pick(v, p.box[end][axis]), parts[0]!.box[end][axis]);
+    this.o.world.add({
+      name: partOf(areaPart(area)),
+      box: { min: { x: side(Math.min, 'min', 'x'), y: -1e9, z: side(Math.min, 'min', 'z') }, max: { x: side(Math.max, 'max', 'x'), y: 1e9, z: side(Math.max, 'max', 'z') } },
+      make: () => new CompositeWorld(parts),
+    });
+  }
+
+  private removeExtras(area: string): void {
+    for (const item of this.items) if (item.extra?.area === area) this.forget(item);
+    this.items = this.items.filter((i) => i.extra?.area !== area);
+    this.chosen = undefined;
+    this.o.world.remove(partOf(areaPart(area)));
+  }
+
+  /** Whether everything that can be solid at (x, z) is known, or will not come. */
+  knownAt(x: number, z: number): boolean {
+    return this.known && (this.areas?.knownAt(x, z) ?? true);
   }
 
   /** The highest point of what is solid here at (x, z), when `ground` is the highest ground there can be. */
@@ -148,34 +235,91 @@ export class LandmarkLayer {
     return top;
   }
 
-  private log(message: string): void {
-    (this.o.log ?? ((m: string) => console.warn(m)))(`landmarks: ${message}`);
+  private log(message: string, about = 'landmarks'): void {
+    (this.o.log ?? ((m: string) => console.warn(m)))(`${about}: ${message}`);
   }
 
   /** Loads what is near (x, z) and lets go what is far; `radius`: how far the detailed buildings are shown, m. */
   update(x: number, z: number, radius: number): void {
     const near = radius + LANDMARK_AHEAD;
+    // (after the list: a landmark wins over an extra object with its id)
+    if (this.known) this.areas?.update(x, z, near);
+    const chosen = this.areas && this.choose(x, z, near);
     let next: { item: Item; d: number } | undefined;
     for (const item of this.items) {
       const d = Math.hypot(item.x - x, item.z - z);
-      if (!item.state && d <= near && d < (next?.d ?? Infinity)) next = { item, d };
-      else if (item.state && item.state !== 'failed' && d > near + KEEP) {
-        if (item.state instanceof AbortController) item.state.abort();
-        else this.drop(item.state);
-        item.state = undefined;
+      if (item.extra) {
+        if (!chosen?.has(item)) this.letGo(item);
+        this.stand(item, d <= Math.min(near, EXTRA_SHAPES));
+        continue;
       }
+      if (!item.state && d <= near && d < (next?.d ?? Infinity)) next = { item, d };
+      else if (d > near + KEEP) this.letGo(item);
       this.stand(item, d <= Math.max(near, SEEN * item.reach));
     }
+    for (const item of chosen ?? []) {
+      if (item.state) continue;
+      if (this.loading(true) >= EXTRA_LOADS) break;
+      this.load(item);
+    }
     // one after the other, the nearest first: each costs a part of a frame when it is read and when it is first drawn
-    if (next && !this.items.some((i) => i.state instanceof AbortController)) this.load(next.item);
+    if (next && !this.loading(false)) this.load(next.item);
+  }
+
+  private loading(extra: boolean): number {
+    return this.items.filter((i) => i.state instanceof AbortController && !!i.extra === extra).length;
+  }
+
+  /**
+   * The extra objects that are drawn or may load now, the nearest first: together they stay within the budget.
+   * What one costs is known once it was read; until then it only loads when there is room for the most that its kind allows.
+   */
+  private choose(x: number, z: number, near: number): ReadonlySet<Item> {
+    const c = this.chosen;
+    if (c && c.near === near && Math.hypot(c.x - x, c.z - z) < CHOOSE) return c.items;
+    const items = new Set<Item>();
+    const sum = { objects: 0, triangles: 0, parts: 0, pixels: 0 };
+    const keys = Object.keys(sum) as (keyof ModelCost)[];
+    const byDistance = this.items
+      .filter((i) => i.extra && i.state !== 'failed')
+      .map((item) => ({ item, d: Math.hypot(item.x - x, item.z - z) * (item.state ? STAY : 1) }))
+      .filter(({ d }) => d <= near)
+      .sort((a, b) => a.d - b.d);
+    for (const { item } of byDistance) {
+      const { cost, most } = item.extra!;
+      if (keys.some((k) => sum[k] + (cost ?? most)[k] > BUDGET[k])) continue;
+      items.add(item);
+      if (cost) for (const k of keys) sum[k] += cost[k];
+      // (one that loads counts as one object at least)
+      else sum.objects++;
+    }
+    this.chosen = { items, x, z, near };
+    return items;
+  }
+
+  /** The model goes; its shapes, and that it failed, stay. */
+  private letGo(item: Item): void {
+    if (!item.state || item.state === 'failed') return;
+    if (item.state instanceof AbortController) item.state.abort();
+    else this.drop(item.state);
+    item.state = undefined;
+  }
+
+  private forget(item: Item): void {
+    this.letGo(item);
+    this.dropShapes(item);
+  }
+
+  private hidden(item: Item): boolean {
+    return !this.previews && item.extra?.entry.state === 'preview';
   }
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */
   private stand(item: Item, near: boolean): void {
-    const model = item.state && item.state !== 'failed' && !(item.state instanceof AbortController) && !item.state.replaces.length ? item.state.root : undefined;
+    const model = isModel(item.state) && !item.state.replaces.length ? item.state.root : undefined;
     if (!model && !item.shapes && !(near && item.collision)) return;
     const y = item.base();
-    if (model) this.place(model, y);
+    if (model) this.place(model, this.hidden(item) ? undefined : y);
     if (model || !near) this.dropShapes(item);
     else {
       item.shapes ??= this.drawShapes(item);
@@ -211,16 +355,10 @@ export class LandmarkLayer {
     item.state = abort;
     const current = (): boolean => item.state === abort && !this.closed.signal.aborted;
     void (async () => {
-      const [json, glb] = await fetchModel(item.source, item.id, KINDS.landmark.bytes, AbortSignal.any([abort.signal, this.closed.signal]));
-      // only now: who never comes near a landmark never loads the check
-      const { readLandmark } = await import('./landmark-file.ts');
-      if (!current()) return;
-      const { object, place, root } = await readLandmark(json, glb);
+      const { place, root, cost } = await item.read(AbortSignal.any([abort.signal, this.closed.signal]));
       if (!current()) return this.free(root);
-      if (object.id !== item.id || !agrees(item, object)) {
-        this.free(root);
-        throw new Error('the list and the file do not agree');
-      }
+      if (cost) item.extra!.cost = cost;
+      this.chosen = undefined;
       const { e0, n0 } = this.o.origin;
       root.name = `landmark ${item.id}`;
       root.position.set(place.at[0] - e0, place.height ?? 0, n0 - place.at[1]);
@@ -230,14 +368,28 @@ export class LandmarkLayer {
       await this.o.adopt(root);
       if (!current()) return this.free(root);
       this.root.add(root);
-      const landmark: Landmark = { id: item.id, root, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
+      const state = item.extra?.entry.state;
+      const landmark: Landmark = { id: item.id, root, rank: state === 'preview' ? 0 : state ? 2 : 1, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
-      this.ready = [...this.ready, landmark];
+      this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
     })().catch((err: unknown) => {
       if (!current()) return;
       item.state = 'failed';
-      this.log(`"${item.id}" is not shown, ${item.collision ? 'its simple shapes are' : 'what the map has there is'}: ${messageOf(err)}`);
+      if (item.extra) this.failed.add(item.id);
+      this.chosen = undefined;
+      this.log(`"${item.id}" is not shown, ${item.collision ? 'its simple shapes are' : 'what the map has there is'}: ${messageOf(err)}`, item.extra && EXTRA);
     });
+  }
+
+  private async readLandmark(entry: LandmarkEntry, source: LandmarkSource, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group }> {
+    const [json, glb] = await fetchModel(source, entry.id, KINDS.landmark.bytes, signal);
+    // only now: who never comes near a landmark never loads the check
+    const { readLandmark } = await import('./landmark-file.ts');
+    signal.throwIfAborted();
+    const { object, place, root } = await readLandmark(json, glb);
+    if (object.id === entry.id && agrees(entry, object)) return { place, root };
+    this.free(root);
+    throw new Error('the list and the file do not agree');
   }
 
   private drop(landmark: Landmark): void {
@@ -255,39 +407,45 @@ export class LandmarkLayer {
     return this.ready.filter((l) => l.root.visible).map((l) => l.id);
   }
 
+  /** The extra objects drawn now, the nearest to (x, z) first. */
+  extrasShown(x: number, z: number): ExtraObject[] {
+    const far = (i: Item): number => Math.hypot(i.x - x, i.z - z);
+    return this.items.filter((i) => i.extra && isModel(i.state) && i.state.root.visible).sort((a, b) => far(a) - far(b)).map((i) => i.extra!.entry);
+  }
+
   dispose(): void {
     this.closed.abort();
-    for (const l of this.ready) this.drop(l);
+    this.areas?.dispose();
     for (const item of this.items) {
-      this.dropShapes(item);
-      if (item.collision) this.o.world.remove(partOf(item.id));
+      this.forget(item);
+      this.o.world.remove(partOf(item.extra ? areaPart(item.extra.area) : item.id));
     }
     this.items = [];
     this.root.removeFromParent();
   }
 }
 
+const isModel = (state: Item['state']): state is Landmark => !!state && state !== 'failed' && !(state instanceof AbortController);
+
+async function readExtra(entry: ExtraObject, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost: ModelCost }> {
+  const glb = await fetchExtraModel(entry, signal);
+  const { readExtraModel } = await import('./extra-object-file.ts');
+  signal.throwIfAborted();
+  return { place: entry.place, ...(await readExtraModel(entry, glb)) };
+}
+
 /** The name of its part of the collision world: as solid as a building, for whoever asks for the buildings. */
 const partOf = (id: string): string => `buildings/landmark/${id}`;
+/** In its place for the extra objects of an area (no id has a slash). */
+const areaPart = (area: string): string => `area/${area}`;
 
 /** How far a shape goes from the origin of the model at most, m. */
 const reach = (s: CollisionShape): number => Math.hypot(...s.at) + (s.shape === 'cylinder' ? s.radius : Math.hypot(s.width, s.length) / 2);
 
-/** The same source, but a list that does not come is asked for again a few times: a vehicle waits for it, though not for ever. */
+/** The same source, but a list that does not come is asked for again a few times. */
 const patient = (source: LandmarkSource): LandmarkSource => ({
   fetch: (id, file, signal) => source.fetch(id, file, signal),
-  async list(signal) {
-    for (let n = 1; ; n++) {
-      const limit = AbortSignal.timeout(LIST_TIMES.limit);
-      const late = new Promise<never>((_, no) => limit.addEventListener('abort', () => no(new Error('the list did not come in time'))));
-      try {
-        return await Promise.race([source.list(AbortSignal.any([signal, limit])), late]);
-      } catch (err) {
-        if (signal.aborted || n === LIST_TRIES) throw err;
-        await new Promise((r) => setTimeout(r, LIST_TIMES.pause));
-      }
-    }
-  },
+  list: (signal) => patiently((s) => source.list(s), signal),
 });
 
 /** What is solid by a list or a file, to compare them. */

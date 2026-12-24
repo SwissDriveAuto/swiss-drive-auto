@@ -20,6 +20,7 @@ export const gameMarkup = (): string => `
         <pre id="stats"></pre>
       </div>
       <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
+      <div id="preview-mark" class="panel" role="status" hidden></div>
       <div id="hud-plugins"></div>
     </div>
     <div id="message" class="panel" hidden></div>

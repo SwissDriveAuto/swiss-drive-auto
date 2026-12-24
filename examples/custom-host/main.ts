@@ -5,10 +5,12 @@
  * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
- * URLs that a function of this host gives (`houseUrls`).
+ * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
+ * same one as a preview (`extraObjects`).
  */
 import {
   controlText,
+  type ExtraObject,
   FIRST_PLAYER,
   memoryLeaderboard,
   MemoryUserStore,
@@ -30,6 +32,9 @@ import {
 } from 'your-map-your-rules/engine';
 import 'your-map-your-rules/engine/style.css';
 import 'your-map-your-rules/engine/map.css';
+import fountainModel from '../objects/wooden-fountain/model.glb?url&no-inline';
+import fountain from '../objects/wooden-fountain/object.json';
+import fountainHash from './fountain-hash.json';
 
 /** Every finish this visit (the plugin's page lists them; test scripts read them). */
 const finishes: RaceFinishedEvent[] = [];
@@ -210,7 +215,24 @@ const houseUrls: HouseSource['resolve'] = async (files, _signal, opts) => {
 /** Whether the dev server serves a house (the sample house without MAP_DIR, or the one of HOUSE_DIR). */
 const served = (await fetch('./packages.json')
   .then((r) => r.json())
-  .catch(() => ({}))) as { house?: boolean; interior?: string | false };
+  .catch(() => ({}))) as { house?: boolean; interior?: string | false; map?: boolean };
+
+/** The middle of the map; undefined without one. */
+const middle = served.map ? ((await (await fetch('./map/manifest.json')).json()) as { origin: { e0: number; n0: number } }).origin : undefined;
+
+/**
+ * The host's own objects in the map: the fields of `object.json`, and where each stands. This host puts them in front of
+ * the start, north of the middle of the map; a real one reads them from its server, or from its copy of an object
+ * release.
+ */
+function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
+  const object = { ...(fountain as unknown as ExtraObject), model: fountainModel, sha256: fountainHash.sha256 };
+  const at = (east: number, north: number) => ({ map: 'lv95', at: [origin.e0 + east, origin.n0 + north] as const, heading: 180 });
+  return [
+    { ...object, id: 'fountain', place: at(-3, 12) },
+    { ...object, id: 'fountain-preview', name: 'New wooden fountain', place: at(3, 12), state: 'preview' },
+  ];
+}
 
 const store = new MemoryUserStore();
 const handle = await startGame({
@@ -221,6 +243,9 @@ const handle = await startGame({
   userStore: store,
   // "Edit map", "Objects" on the map: what the player places lasts for the visit only, too
   placedObjects: { store },
+  // a list; a host with many objects gives a function, which is asked for the areas around the player
+  ...(middle ? { extraObjects: extraObjects(middle) } : {}),
+  ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
   plugins: [examplePlugin],

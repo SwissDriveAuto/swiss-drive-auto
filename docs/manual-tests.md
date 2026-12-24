@@ -129,6 +129,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
 | M23 | Fly around the landmark that is a castle with two drawbridges and a ring wall. Walk through its two gates into the inner yard. | A person who knows it says its name at once. The merlons follow the walls, also on slopes and round towers. Both gates are open. |
 | M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
+| M25 | Run `npm run example:dev` with a map, as in U7. Add `MAP_START=<block>` for a block with open grass in its middle, because the start is there. Look at the two fountains in front of the start, from near and from 100 m. | They look alike, stand well on the ground and fit the place. |
+| M26 | Read the text "Preview" at the top left. Walk into both fountains. | You understand that one fountain is not final. It lets you through, the other one stops you where you see it. |
+| M27 | Open the settings, "Credits". Go to the end of the list. | You understand who made the fountains and what the licence is. |
 
 ## R: Races
 
