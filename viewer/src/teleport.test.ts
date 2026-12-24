@@ -170,6 +170,21 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying behind a loading screen: the altitude settles as soon as all is finished', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    t.update(0);
+    assert.equal(t.rising, true, 'the screen must wait for the last altitude');
+    loaded = true;
+    t.update(20);
+    assert.equal(t.rising, true);
+    t.update(40, true);
+    assert.equal(me.y, 135);
+    assert.equal(t.rising, false);
+  });
+
   it('flying: the correction goes on when the edge of the world pushes the player a little inwards', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
@@ -332,6 +347,19 @@ describe('teleporter', () => {
     assert.equal(await done, false);
     assert.deepEqual([me.x, me.z], [1000, 1000]);
     assert.match(log.notes.at(-1)!, /could not be loaded/);
+  });
+
+  it('a far point whose block could not be opened: back at once', async () => {
+    const { h, me } = farHost('walk');
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0);
+    assert.equal(t.far, true);
+    t.update(0);
+    t.update(1000);
+    h.reaches = () => false;
+    t.update(2000);
+    assert.equal(await done, false);
+    assert.deepEqual([me.x, me.z], [1000, 1000]);
   });
 
   it('a far teleport that replaces a far one still waiting: back where the player was before both', async () => {

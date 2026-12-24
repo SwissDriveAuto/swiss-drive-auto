@@ -1826,6 +1826,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
   const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => splash.jump!(label), holdInput });
+  /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
+  let opens = false;
+  const OPENING_SHARE = 0.25;
   /** The picture near the player was finished behind the screen, at the last frame. */
   let pictureReady = false;
 
@@ -1865,8 +1868,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!jumpWait.waiting) return void (pictureReady = false);
     const { ready, done, total } = pictureNear();
     pictureReady = ready;
-    // (while its block opens, nothing there is known yet)
-    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, worldPkg.outside(p.x, p.z) || !total ? 0 : done / total);
+    // (while its block opens, its files are not known yet)
+    const { e, n } = lv95Of(worldPkg.origin, p.x, p.z);
+    const opened = opens ? (options.source?.openShare?.(e, n) ?? 1) : 1;
+    const files = opened < 1 || !total || worldPkg.outside(p.x, p.z) ? 0 : done / total;
+    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
   }
 
   function moveMode(): MoveMode {
@@ -1958,7 +1964,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // (a refused one takes the player nowhere)
     if (taken) {
       // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
-      jumpWait?.begin(opts?.label ?? '', performance.now(), teleporter.far ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs);
+      opens = teleporter.far;
+      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs);
       lastNear = -Infinity;
     }
     const ok = await going;

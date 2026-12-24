@@ -134,10 +134,16 @@ test('the world grows without a restart: the start block alone first, the neighb
     // near the corner: all three join (metadata only: their indexes and manifests)
     const before = log.length;
     assert.equal(w.joining(CORNER.e + 200, CORNER.n - 200, 1000), undefined);
+    const share = () => w.openShare(CORNER.e - 200, CORNER.n - 200);
+    assert.equal(share(), 0);
+    w.near(CORNER.e + 200, CORNER.n - 200, 0);
+    assert.equal(w.blocks.length, 1, 'only what is this near, for now');
     w.near(CORNER.e + 200, CORNER.n - 200);
+    assert.ok(share() > 0 && share() < 1, 'the opening block has a part of the progress');
     assert.ok(['2592-1184', '2608-1200'].includes(w.joining(CORNER.e + 200, CORNER.n - 200, 1000)!), 'the nearest block on its way is named');
     assert.equal(w.joining(CORNER.e + 2000, CORNER.n - 2000, 1000), undefined);
     await grow(w);
+    assert.equal(share(), 1);
     assert.equal(w.joining(CORNER.e + 200, CORNER.n - 200, 1000), undefined);
     assert.equal(heard.length, 3);
     const readAhead = log.slice(before);

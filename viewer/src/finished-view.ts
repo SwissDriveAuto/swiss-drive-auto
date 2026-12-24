@@ -15,8 +15,10 @@ export const FINISHED_VIEW = {
   around: 250,
   /** Farther away, in view, the ground may be coarser than it will be, up to this many screen pixels for one of its image's. */
   error: 6,
-  /** Roads and the walls beside them in view this far away are drawn, m. */
+  /** Roads in view this far away are drawn, m. */
   roads: 800,
+  /** So are the walls, m. */
+  walls: 400,
   /** So are buildings, m. */
   buildings: 600,
   /** The land cover for the trees in view this far away is there, m. */
@@ -64,7 +66,7 @@ export function neededForView(q: ViewQuery): Set<string> {
       const t = q.tile(w.id);
       if (t) terrain.push(t);
     } else if (w.kind === 'roads' || w.kind === 'walls') {
-      if (!seen(w.box, F.roads)) continue;
+      if (!seen(w.box, w.kind === 'roads' ? F.roads : F.walls)) continue;
       needed.add(key);
       roads.push(w.box);
     } else if (w.kind === 'buildings' ? seen(w.box, F.buildings) : w.kind === 'lines' ? distance(w.box) <= F.lines : w.kind === 'objects' ? distance(w.box) <= F.around : w.kind === 'ground' && !q.tile(w.id)?.children.length && seen(w.box, F.trees)) needed.add(key);

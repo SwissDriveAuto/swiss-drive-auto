@@ -90,7 +90,7 @@ import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTex
 import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource } from './grass.ts';
+import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource, PATCHES_KEPT } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
@@ -166,6 +166,8 @@ export interface TileSource {
    * engine searches them with the loaded area's own index. Undefined when there are none.
    */
   overviewPlaces?(signal?: AbortSignal): Promise<PlacesFile | undefined>;
+  /** How far the block at (e, n) (LV95) is opened, 0…1 (1: its files can be read): a part of the loading screen's progress after a jump there. */
+  openShare?(e: number, n: number): number;
   /** The areas loaded now (LV95 rectangles, a published map's open blocks): the map draws its country outline elsewhere. */
   loadedAreas?(): { minE: number; minN: number; maxE: number; maxN: number }[];
 }
@@ -746,6 +748,7 @@ export class WorldStreamer implements Scenery {
   private readonly clearedOfTrees = new Set<Ring>();
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
+  private grassVersion = 0;
   /** Counts the changes of where nothing may grow besides what the land cover says: the ballast of the tracks, the tunnels and the ground of the house. */
   private closedVersion = 0;
   /** Counts the road and street object files loaded. */
@@ -861,7 +864,7 @@ export class WorldStreamer implements Scenery {
       blockedVersion: () => this.closedVersion + (this.grassMask?.version ?? 0),
       origin: m.origin,
     };
-    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
+    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.grassVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
     opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
     opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
@@ -996,7 +999,7 @@ export class WorldStreamer implements Scenery {
       this.tracks.grow(this.rails);
       this.trains.setNet(this.rails);
       // the grass and the vines keep off the ballast
-      this.loadVersion++;
+      this.groundChanged();
       this.closedVersion++;
     });
   }
@@ -1022,7 +1025,7 @@ export class WorldStreamer implements Scenery {
       this.clearGrowth([...this.clearedOfTrees].map(({ box }) => ({ box })));
       this.clearedOfTrees.clear();
     } else this.clearGrowth(this.islands.rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
-    this.loadVersion++;
+    this.groundChanged();
   }
 
   /** Finds the posts of a terrain tile on the islands of `rings`, and levels them where the islands are clear. */
@@ -1106,6 +1109,13 @@ export class WorldStreamer implements Scenery {
     let n = 0;
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready' && it.object?.visible) n += it.count ?? 0;
     return n;
+  }
+
+  /** Terrain or land cover came or went (`box`), or what stands on it changed. */
+  private groundChanged(box?: Box3Like): void {
+    this.loadVersion++;
+    // the grass is planted again only for the ground near the camera
+    if (!box || boxDistanceXz(box, this.camPos.x, this.camPos.z) <= PATCHES_KEPT + 10) this.grassVersion++;
   }
 
   // ---------------------------------------------------------------- queries
@@ -1248,7 +1258,7 @@ export class WorldStreamer implements Scenery {
       this.cards.replant(box);
     }
     // the grass, the vines, the lamps and the parked cars look at the ground again
-    this.loadVersion++;
+    this.groundChanged();
     this.closedVersion++;
     for (const it of this.items.values()) if (it.kind === 'far' && it.object) this.hideFarBoxes(it);
   }
@@ -2040,8 +2050,9 @@ export class WorldStreamer implements Scenery {
       }
     }
 
-    // behind a screen: first all that the picture near the player needs
+    // behind a screen: first all that the picture near the player needs, and nothing else beside it
     const needed = this.covered ? neededForView({ wanted, tile: (id) => this.tree.byId.get(id), refined: this.refined, view, fittedLevel: this.fittedLevel, looks: (t) => this.looksOf(t) }) : undefined;
+    const first = needed && !this.picture.whole ? needed : undefined;
     if (needed) for (const [key, w] of wanted) if (!needed.has(key)) w.priority += LATER;
 
     // a failed load whose wait is over is forgotten, so it starts again below if still wanted
@@ -2055,7 +2066,7 @@ export class WorldStreamer implements Scenery {
       }
     }
     if (this.loading < b.maxLoads || this.objectsLoading < OBJECT_LOADS) {
-      const todo = [...wanted.entries()].filter(([k]) => !this.items.has(k)).sort((a, z) => a[1].priority - z[1].priority);
+      const todo = [...wanted.entries()].filter(([k]) => !this.items.has(k) && (!first || first.has(k))).sort((a, z) => a[1].priority - z[1].priority);
       for (const [key, w] of todo) if (w.kind === 'objects' ? this.objectsLoading < OBJECT_LOADS : this.loading < b.maxLoads) this.startLoad(key, w);
     }
     // a load that is no longer wanted is cancelled
@@ -2380,7 +2391,7 @@ export class WorldStreamer implements Scenery {
         for (const t of rings.length ? this.items.values() : []) if (t.kind === 'terrain' && t.state === 'ready') this.addIslands(t, rings);
         if (rings.length && !this.islandsStand) {
           this.clearGrowth(rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
-          this.loadVersion++;
+          this.groundChanged();
         }
       }
       if (it.objects) {
@@ -2400,7 +2411,7 @@ export class WorldStreamer implements Scenery {
       return;
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
-    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
+    if (it.kind === 'ground' || it.kind === 'terrain') this.groundChanged(it.box);
     if (it.kind === 'terrain') {
       this.addIslands(it, this.islands.rings);
       this.pendingRoots.delete(it.id);
@@ -2647,7 +2658,7 @@ export class WorldStreamer implements Scenery {
     const it = this.items.get(key);
     if (!it) return;
     this.items.delete(key);
-    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
+    if (it.kind === 'ground' || it.kind === 'terrain') this.groundChanged(it.box);
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
       this.islands.removeTile(it.id);
