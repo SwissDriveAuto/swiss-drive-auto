@@ -273,6 +273,8 @@ export class RoadMeasure {
   private readonly sources: WidthSources;
   private readonly loaded: Rect;
   private readonly roads = new Map<string, Road>();
+  /** Those read at once: all in `loaded`. */
+  private readonly first: { road: Road; box: Rect }[] = [];
   private readonly nodes = new Map<string, End[]>();
   private readonly stationsOf = new Map<Road, Station[]>();
   private readonly firsts = new Map<Road, Found | undefined>();
@@ -285,6 +287,7 @@ export class RoadMeasure {
     for (const row of sources.rows(this.loaded)) {
       const road = this.know(row);
       if (!road) continue;
+      this.first.push({ road, box: pointsBox(road.points) });
       for (const atStart of [true, false]) {
         const p = endPoint({ road, atStart });
         // (the nodes outside are looked up one by one, with all their roads)
@@ -386,10 +389,10 @@ export class RoadMeasure {
 
   /** The roads for cars that can run beside a carriageway, on the same level. */
   private besides(road: Road, reach: number): Road[] {
-    return this.sources.rows(pad(pointsBox(road.points), reach + road.own)).flatMap((row) => {
-      const o = this.know(row);
-      return o && o !== road && o.paved && !o.ring && o.own >= RULE.beside.width && o.structure === road.structure ? [o] : [];
-    });
+    const near = pad(pointsBox(road.points), reach + road.own);
+    const whole = this.inside([near.minE, near.minN]) && this.inside([near.maxE, near.maxN]);
+    const roads = whole ? this.first.flatMap((x) => (rectsOverlap(x.box, near) ? [x.road] : [])) : this.sources.rows(near).flatMap((row) => this.know(row) ?? []);
+    return roads.filter((o) => o !== road && o.paved && !o.ring && o.own >= RULE.beside.width && o.structure === road.structure);
   }
 
   /** The stations of a road and of the like roads it goes on in, up to RULE.along from its ends; those on a structure do not count, but the road goes on over them. */
