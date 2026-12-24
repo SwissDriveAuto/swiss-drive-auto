@@ -9,6 +9,8 @@
  * `&release=<id>:<revision>,…`: those revisions only), without the house; without the local server (a static copy of
  * the built viewer) races are kept for the visit only.
  *
+ * `?lastplace=1` starts where the last visit with it ended (`GameOptions.lastPlace`), unless `?at=` names a place.
+ *
  * `?benchmark=run` (or `1`), `?benchmark=sweep` or `?benchmark=route:<id>` runs the benchmark once the game is ready
  * (game.ts `GameHandle.benchmark`, viewer/README.md "Measuring the frame rate").
  */
@@ -30,6 +32,8 @@ import { parsePosition } from './location.ts';
 import { WorkshopObjects } from './workshop-objects.ts';
 import { workshopPlugin } from './workshop-page.ts';
 import { gameLocale, t, useLocale } from './locale.ts';
+import { readLastPlace } from './last-place.ts';
+import { LAST_PLACE_KEY } from './storage-keys.ts';
 
 const HOUSE_URL = './house/';
 const MAP_URL = './map/';
@@ -122,6 +126,7 @@ export async function boot(): Promise<GameHandle> {
   const storage = localStore();
   // the races, the road styles and the placed objects
   const userStore = localServer ? new HttpUserStore() : new MemoryUserStore();
+  const lastPlace = storage && params.get('lastplace') === '1' ? { storage, key: LAST_PLACE_KEY } : undefined;
   const handle = await startGame({
     container: document.getElementById('game')!,
     ...(source ? { source } : {}),
@@ -141,7 +146,8 @@ export async function boot(): Promise<GameHandle> {
     ...(published ? {} : { roadStyles: { store: userStore, ...(storage ? { copyFrom: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}) }, placedObjects: { store: userStore } }),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does
     features: { imagery: params.get('imagery') !== '0', removals: localServer, xr: true, addresses: params.get('addresses') !== '0', localPlayers: true },
-    start: startPoint(params),
+    start: startPoint(params) ?? (lastPlace && readLastPlace(lastPlace)),
+    ...(lastPlace ? { lastPlace } : {}),
     visit: {
       settings: urlOptions(params),
       quality: params.get('quality'),

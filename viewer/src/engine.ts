@@ -59,6 +59,8 @@ export { PackageSource } from './world-package.ts';
 export type { TileSource, FetchOptions, SourceCredits } from './world-package.ts';
 export type { HouseSource } from './house-package.ts';
 export { LoadError } from './load-failure.ts';
+export { readLastPlace } from './last-place.ts';
+export type { LastPlace, LastPlaceStore, PlaceMode } from './last-place.ts';
 export type { LoadFailure, LoadFailureReason } from './load-failure.ts';
 export type { DataMessage, DataMessageKind } from './data-wait.ts';
 
