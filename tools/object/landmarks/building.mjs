@@ -44,9 +44,9 @@ class Wall {
 }
 
 export class Landmark {
+  /** `shapes`: the name of the file with the plain shapes; or the point (LV95) that is 0 / 0, for a landmark that replaces nothing. */
   constructor(shapes) {
-    const file = path.join(import.meta.dirname, 'shapes', `${shapes}.json`);
-    const { origin, bodies } = JSON.parse(readFileSync(file, 'utf8'));
+    const { origin, bodies } = typeof shapes === 'string' ? JSON.parse(readFileSync(path.join(import.meta.dirname, 'shapes', `${shapes}.json`), 'utf8')) : { origin: shapes, bodies: {} };
     this.origin = origin;
     this.bodies = new Map(
       Object.entries(bodies).map(([id, polygons]) => [
@@ -130,6 +130,44 @@ export class Landmark {
     const best = walls.filter((w) => w.length > 0.5).sort((p, q) => (near ? distance(p) - distance(q) : size(q) - size(p)))[0];
     if (!best) throw new Error(`${id}: no wall that looks to ${azimuth}`);
     return best;
+  }
+
+  /** The walls between the corners (east, north; against the clock from above) of an outline. */
+  walls(corners, bottom, top) {
+    return corners.map((a, i) => {
+      const b = corners[(i + 1) % corners.length];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return new Wall(a, [(b[1] - a[1]) / length, (a[0] - b[0]) / length], length, bottom, top);
+    });
+  }
+
+  /** The mantle from one outline up to another one with as many corners (or to a point), against the clock from above; `ends`: also its flat top and bottom. */
+  loft(kind, low, from, high, to, colour, { top = false, bottom = false } = {}) {
+    const up = (list, h) => list.map((p) => [p[0], p[1], h]);
+    const [a, b] = [up(low, from), up(high, to)];
+    a.forEach((p, i) => {
+      const j = (i + 1) % a.length;
+      if (b.length === 1) this.triangle(kind, [p, a[j], b[0]], colour);
+      else this.piece(kind, [p, a[j], b[j], b[i]], colour);
+    });
+    if (top && b.length > 2) this.piece(kind, b, colour);
+    if (bottom) this.piece(kind, [...a].reverse(), colour);
+  }
+
+  /** Cut stone on a wall: courses of blocks, whose colours `colour(u, h, course, block)` gives (undefined: no block there, `u` and `h` are its middle). */
+  courses(wall, from, to, height, length, colour, { out = 0, kind = 'plain' } = {}) {
+    const rows = Math.max(1, Math.round((to - from) / height));
+    const columns = Math.max(1, Math.round(wall.length / length));
+    const [h, w] = [(to - from) / rows, wall.length / columns];
+    for (let r = 0; r < rows; r++) {
+      // every second course starts with half a block
+      const edges = r % 2 ? [0, ...Array.from({ length: columns }, (_, i) => (i + 0.5) * w), wall.length] : Array.from({ length: columns + 1 }, (_, i) => i * w);
+      for (let i = 0; i + 1 < edges.length; i++) {
+        const [u, v, low] = [edges[i], edges[i + 1], from + r * h];
+        const c = colour((u + v) / 2, low + h / 2, r, i);
+        if (c !== undefined) this.piece(kind, [wall.at(u, low, out), wall.at(v, low, out), wall.at(v, low + h, out), wall.at(u, low + h, out)], c);
+      }
+    }
   }
 
   /** A box on a wall, from `out[0]` to `out[1]` metres in front of it. */
@@ -216,9 +254,10 @@ export class Landmark {
 
   /**
    * Writes the two files. `ground`: the height (LN02) that is 0 in the model; what lies deeper is its foot. The origin is
-   * the middle of what stands there, as the standard asks.
+   * the middle of what stands there, as the standard asks. A landmark that replaces nothing says where its front looks
+   * (`heading`; north here is its back) and what is solid (`collision`).
    */
-  write({ id, name, ground, sheet, notes = [] }, folder = path.join(MODELS, id)) {
+  write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced' }, folder = path.join(MODELS, id)) {
     const all = [...this.surfaces.values()].flat().flatMap((t) => t.points);
     const box = (points) => [0, 1, 2].map((k) => points.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])], [Infinity, -Infinity]));
     const height = box(all)[2][1] - ground;
@@ -275,21 +314,21 @@ export class Landmark {
       author: 'Your Map, Your Rules',
       licence: 'CC-BY-4.0',
       sources: [
-        { use: 'model', title: `swissBUILDINGS3D 3.0, sheet ${sheet}, 2024 (the shapes)`, author: '© swisstopo', url: 'https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0', licence: 'LicenseRef-swisstopo' },
+        ...(sheet ? [{ use: 'model', title: `swissBUILDINGS3D 3.0, sheet ${sheet}, ${year} (the shapes)`, author: '© swisstopo', url: 'https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0', licence: 'LicenseRef-swisstopo' }] : []),
         ...notes.map((title) => ({ use: 'measure', title })),
       ],
       real: true,
       place: {
         map: 'lv95',
         at: place(middle),
-        heading: 180,
+        heading,
         height: round(ground),
-        replaces: [...this.plain].map(([number, points]) => {
+        ...(this.plain.size ? { replaces: [...this.plain].map(([number, points]) => {
           const [e, n] = box(points);
           return { id: number, at: place([(e[0] + e[1]) / 2, (n[0] + n[1]) / 2]), size: [round(e[1] - e[0]), round(n[1] - n[0])] };
-        }),
+        }) } : {}),
       },
-      collision: 'replaced',
+      collision,
     };
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, 'model.glb'), writeGlb([node], materials, `${id}.mjs`));

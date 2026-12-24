@@ -1,5 +1,7 @@
 [
   { "id": "castelgrande", "at": [2721989, 1116941] },
   { "id": "castello-di-sasso-corbaro", "at": [2722846, 1116434] },
-  { "id": "madonna-del-sasso", "at": [2704635, 1114659] }
+  { "id": "madonna-del-sasso", "at": [2704635, 1114659] },
+  { "id": "tell-monument", "at": [2691868.87, 1193001.33], "heading": 304.3, "height": 458.4, "collision": [{ "shape": "box", "at": [0, 0], "width": 3.4, "length": 3.4, "height": 3.8 }] },
+  { "id": "tell-monument-tower", "at": [2691873, 1192998.5] }
 ]
