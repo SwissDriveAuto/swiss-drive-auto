@@ -42,7 +42,7 @@ const BUILT_OVER = 0.6;
 /** What a place in a car park can take of its ground, m²: a mapped number of places that says otherwise is not believed. */
 const PER_PLACE = [9, 80] as const;
 /** The mapped places are all there are from this share of the mapped number on, or of the ground when nobody counted. */
-const ALL_MAPPED = { counted: 0.5, ground: 0.25 } as const;
+const ALL_MAPPED = { counted: 0.8, ground: 0.38 } as const;
 /** Two lines nearer than this are one, m. */
 const SAME_LINE = 0.4;
 
@@ -172,8 +172,10 @@ const boxRect = (b: Box, more = 0): Rect => {
 };
 const placeBox = (at: V, dir: V, half: V = [PLACE.length / 2, PLACE.width / 2]): Box => ({ at, dir, half });
 const carIn = (b: Box): Box => ({ ...b, half: [CAR.length / 2, CAR.width / 2] });
-/** Whether two places share ground, not only an edge. */
-const clash = (a: Box, b: Box): boolean => distance(a.at, b.at) < 8 && overlap({ ...a, half: [a.half[0] - 0.05, a.half[1] - 0.05] }, b);
+/** Whether two places share ground, not only an edge or a strip of `slack` m along it. */
+const clash = (a: Box, b: Box, slack = 0.05): boolean => distance(a.at, b.at) < 8 && overlap({ ...a, half: [a.half[0] - slack, a.half[1] - slack] }, b);
+/** Places that are drawn by hand cover their neighbours by a little, m. */
+const BY_HAND = 0.35;
 /** Where a place is checked: from its middle to its ends and its sides. */
 const SPOTS = [-1, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1].flatMap((s) => [-1, -0.5, 0, 0.5, 1].map((t) => [s, t] as const));
 
@@ -501,16 +503,15 @@ function only(places: readonly Place[], count: number): Place[] {
   return out;
 }
 
-/** The outline of a mapped place as a rectangle. One that leans to the side, as in a row at an angle, is only as wide as it is across its long sides. */
+/** The outline of a mapped place as a rectangle. One that leans to the side, as in a row at an angle, is only as wide as it is across its long sides, and as long as they are. */
 function spaceBox(ring: readonly P[]): Box | undefined {
-  const box = boxOf(ring);
-  if (!box || ring.length !== 4) return box;
+  if (ring.length !== 4) return boxOf(ring);
   const [a, b, c, d] = ring as [P, P, P, P];
   const [p, q] = distance(a, b) + distance(c, d) > distance(b, c) + distance(d, a) ? [[a, b], [d, c]] as const : [[b, c], [a, d]] as const;
   const [e, n] = [p[1][0] - p[0][0] + q[1][0] - q[0][0], p[1][1] - p[0][1] + q[1][1] - q[0][1]];
   const l = Math.hypot(e, n) / 2;
+  if (l < 0.5) return undefined;
   const width = Math.abs(signedArea([...ring, a])) / l;
-  if (width > 1.8 * box.half[1]) return box;
   return { at: [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4], dir: [e / l / 2, n / l / 2], half: [l / 2, width / 2] };
 }
 
@@ -559,7 +560,7 @@ function layPark(park: MappedCarPark, src: CarParkSources, spaces: readonly Mapp
       return b && polygon.every((r, i) => pointInPolygon([b.at[0], b.at[1]], r) === (i === 0));
     });
     const mapped: Place[] = [];
-    for (const p of inIt.flatMap((s, i) => mappedPlaces(s, -1 - i))) if (!mapped.some((o) => clash(p, o))) mapped.push(p);
+    for (const p of inIt.flatMap((s, i) => mappedPlaces(s, -1 - i))) if (!mapped.some((o) => clash(p, o, BY_HAND))) mapped.push(p);
     const site = new Site(polygon, src, mapped);
     const own = site.open ? turned(site, mapped) : mapped;
     const share = capacity === undefined ? undefined : Math.max(1, Math.round((capacity * sizes[part]!) / size));
@@ -622,7 +623,7 @@ export function placeCarParks(src: CarParkSources): { objects: MapObject[]; coun
     const box = boundingRect(park.polygons);
     const laid = layPark(park, { ...src, solid: src.solid.filter((s) => rectsOverlap(boundingRect([s]), pad(box, STREET_REACH + 5))) }, spaces.filter((s) => rectsOverlap(boundingRect(s.polygons), box)));
     // (two car parks can lie on each other)
-    const places = laid.places.filter((p) => !others.some((o) => clash(p, o)));
+    const places = laid.places.filter((p) => !others.some((o) => clash(p, o, BY_HAND)));
     others.push(...places);
     if (inside(park.polygons[0]![0]![0]!)) {
       counts.parks++;

@@ -31,12 +31,12 @@ const corners = (o: MapObject): XY[] => {
   const [s, c] = [Math.sin(o.heading!), Math.cos(o.heading!)];
   return ([[-1, -1], [-1, 1], [1, 1], [1, -1]] as const).map(([l, w]) => [o.x + s * l * (o.length ?? 5) / 2 + c * w * (o.width ?? 2.5) / 2, -o.z + c * l * (o.length ?? 5) / 2 - s * w * (o.width ?? 2.5) / 2]);
 };
-/** Whether two places share ground (separating axis), with 10 cm to spare. */
-const share = (a: MapObject, b: MapObject): boolean =>
+/** Whether two places share ground (separating axis), with `spare` m to spare. */
+const share = (a: MapObject, b: MapObject, spare = 0.1): boolean =>
   [a.heading!, a.heading! + Math.PI / 2, b.heading!, b.heading! + Math.PI / 2].every((h) => {
     const on = (o: MapObject): number[] => corners(o).map(([x, y]) => x * Math.sin(h) + y * Math.cos(h));
     const [p, q] = [on(a), on(b)];
-    return Math.min(...p) < Math.max(...q) - 0.1 && Math.min(...q) < Math.max(...p) - 0.1;
+    return Math.min(...p) < Math.max(...q) - spare && Math.min(...q) < Math.max(...p) - spare;
   });
 const covers = (o: MapObject, [x, y]: XY, more = 0): boolean => {
   const [dx, dy, s, c] = [x - o.x, y + o.z, Math.sin(o.heading!), Math.cos(o.heading!)];
@@ -102,13 +102,13 @@ test('mapped places are taken as they are and need no guess beside them; a mappe
 
 test('mapped places that stand at an angle are as wide as they are drawn, and none covers the next', () => {
   // 5 m deep, 2.9 m of the lane each, and leaning 3 m to the side
-  const spaces = Array.from({ length: 10 }, (_, i) => area('space', ring([[2.9 * i, 0], [2.9 * i + 2.9, 0], [2.9 * i + 5.9, 5], [2.9 * i + 3, 5]])));
+  const spaces = Array.from({ length: 10 }, (_, i) => area('space', ring([[2.9 * i - 0.1, 0], [2.9 * i + 3, 0], [2.9 * i + 5.9, 5], [2.9 * i + 3, 5]])));
   const r = lay([park(block(0, 0, 45, 12)), ...spaces], { lanes: [lane([40, -20], [40, 9], [0, 9])] });
   const mapped = r.objects.filter((o) => !o.guessed);
   assert.equal(mapped.length, 10);
   for (const [i, o] of mapped.entries()) {
-    assert.ok(Math.abs(Math.abs(Math.tan(o.heading!)) - 3 / 5) < 0.02 && o.width! > 2.4 && o.width! < 2.6, JSON.stringify(o));
-    assert.ok(mapped.slice(i + 1).every((q) => !share(o, q)));
+    assert.ok(Math.abs(Math.abs(Math.tan(o.heading!)) - 3 / 5) < 0.02 && o.width! > 2.4 && o.width! < 2.7, JSON.stringify(o));
+    assert.ok(mapped.slice(i + 1).every((q) => !share(o, q, 0.3)));
   }
 });
 
