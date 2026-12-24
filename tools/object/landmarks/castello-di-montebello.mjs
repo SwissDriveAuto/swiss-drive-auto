@@ -103,7 +103,7 @@ const rod = (e, n, h, height = 1.8) => {
 /** The slots of a drawbridge with their beams: `us` on a wall, from the height `h` to `top`. */
 const slots = (wall, us, h, top) => {
   for (const u of us) {
-    m.opening(wall, u, h, 0.32, top - h, { colour: 0x1d1b19 });
+    m.opening(wall, u, h, 0.32, top - h, { colour: 0x1d1b19, out: 0.1 });
     m.box(wall, u - 0.13, h + 0.1, 0.26, 0.28, [0, 2.9], WOOD);
   }
   m.box(wall, us[0] - 0.3, h + 0.12, us[1] - us[0] + 0.6, 0.2, [2.6, 2.8], WOOD);
@@ -148,8 +148,13 @@ const at = (wall, e, n) => (e - wall.from[0]) * wall.along[0] + (n - wall.from[1
 {
   const middle = at(outer, 57, 20.6);
   m.arch(outer, middle, 309.5, 2.2, 5.4, FRAME);
-  slots(outer, [middle - 0.95, middle + 0.95], 315.6, 319.1);
-  for (const u of [middle - 0.8, middle + 1.3]) m.opening(outer, u, 319.5, 0.6, 1, { colour: DARK });
+  slots(outer, [middle - 0.95, middle + 0.95], 315.6, 317.1);
+  // the room over the gate stands out a little
+  const [room] = m.walls([[60.4, 20.7], [54.5, 21.1]], 317.1, 321.1);
+  const over = at(room, 57, 20.9);
+  for (const u of [over - 0.95, over + 0.95]) m.opening(room, u, 317.1, 0.32, 1.9, { colour: 0x1d1b19 });
+  for (const u of [over - 1.5, over + 1.1]) m.opening(room, u, 319.4, 0.7, 1, { colour: DARK });
+  eaves(room, room.top, 0.3);
   // the planks over the ditch
   m.box(outer, middle - 1.2, 309.95, 2.4, 0.16, [0, 4.2], 0x6d5a45);
   for (const u of [middle - 1.2, middle + 1.12]) {
@@ -159,9 +164,14 @@ const at = (wall, e, n) => (e - wall.from[0]) * wall.along[0] + (n - wall.from[1
 }
 // its side to the yard: deep arches, and the way out
 const yard = m.wall(WALLS, 184, [49.5, 17.9]);
-for (const u of [2.8, 6.2, 9.6, 13]) m.opening(yard, u, 310.4, 2.3, 3.5, { round: true, colour: NICHE });
+for (const u of [2.8, 6.2, 9.6, 13]) m.opening(yard, u, 310.4, 2.3, 3.5, { round: true, colour: NICHE, out: 0.15 });
 m.arch(yard, at(yard, 56.9, 17.4), 310, 2.2, 4.9, FRAME);
 m.opening(m.wall(WALLS, 184, [57.3, 18.7]), 2.9, 317.6, 0.9, 1.8, { colour: DARK });
+
+// the square tower between the ring wall and the outer gate, open under its roof
+m.overhang([[30.9, 16.4], [30.2, 22.2], [23.7, 21.3]].map(([e, n]) => [e, n, 320]), { out: 0.35, under: 2.6, colour: WALL });
+openings(m.wall(WALLS, 82, [30.5, 19.3]), 3, 318.8, { out: 0.4, width: 1, height: 1 });
+openings(m.wall(WALLS, 352, [27, 21.8]), 3, 318.8, { out: 0.4, width: 1, height: 1 });
 
 // ---------------------------------------------------------------- the pointed tower, the small towers of the walls
 
