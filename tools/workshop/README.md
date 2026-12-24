@@ -1,6 +1,6 @@
 # Workshop objects (`tools/workshop`)
 
-Downloads 3D objects of the [workshop](https://github.com/firepol-ai/ymyr-workshop) into a folder, checks them, and reads them there without a connection. It is a library for the game's server and for other hosts, with a small command for the terminal. The game does not show these objects yet.
+Downloads 3D objects of the [workshop](https://github.com/firepol-ai/ymyr-workshop) into a folder, checks them, and reads them there without a connection. It is a library for the game's server and for other hosts, with a small command for the terminal. The local app shows them in the game: page "Workshop objects" of the settings ([viewer/README.md](../../viewer/README.md#workshop-objects)).
 
 ```sh
 export WORKSHOP_URL=https://…                                     # or in .env; there is no default

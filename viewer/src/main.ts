@@ -27,6 +27,8 @@ import { landmarkFolder } from './landmark-layer.ts';
 import { vehicleFolder } from './vehicle-list.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
 import { parsePosition } from './location.ts';
+import { WorkshopObjects } from './workshop-objects.ts';
+import { workshopPlugin } from './workshop-page.ts';
 import { gameLocale, t, useLocale } from './locale.ts';
 
 const HOUSE_URL = './house/';
@@ -53,7 +55,7 @@ function localStore(): Storage | undefined {
 }
 
 /** Which packages the local server serves (undefined: a server that does not say). */
-async function served(): Promise<{ house?: boolean; map?: boolean; interior?: string | false } | undefined> {
+async function served(): Promise<{ house?: boolean; map?: boolean; interior?: string | false; workshop?: boolean } | undefined> {
   const res = await fetch('./packages.json', { cache: 'no-store' });
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`./packages.json: HTTP ${res.status}`);
@@ -115,6 +117,8 @@ export async function boot(): Promise<GameHandle> {
   const localServer = !published || packages !== undefined;
   /** A published map can be saved in the browser (settings, "Saved maps"). */
   const saved = published && new SavedMaps(published);
+  /** The objects of the workshop, where the local server has an address for them and there is a map to stand in. */
+  const workshop = source && packages?.workshop ? new WorkshopObjects() : undefined;
   const storage = localStore();
   // the races, the road styles and the placed objects
   const userStore = localServer ? new HttpUserStore() : new MemoryUserStore();
@@ -132,6 +136,7 @@ export async function boot(): Promise<GameHandle> {
     vehicles: [vehicleFolder('./models/vehicles/'), ...(localServer ? [vehicleFolder('./vehicles/')] : [])],
     // the landmarks that come with the game (`?landmarks=0`: every building plain, to compare)
     ...(params.get('landmarks') === '0' ? {} : { landmarks: [landmarkFolder('./models/landmarks/')] }),
+    ...(workshop ? { extraObjects: workshop.inArea } : {}),
     // earlier versions kept the road styles in the browser: those are copied into the user folder once
     ...(published ? {} : { roadStyles: { store: userStore, ...(storage ? { copyFrom: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}) }, placedObjects: { store: userStore } }),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does
@@ -149,10 +154,11 @@ export async function boot(): Promise<GameHandle> {
       ground: params.get('ground'),
     },
     loading: splash,
-    plugins: [blockPickerPlugin(BLOCK_PICKER_URL), tryObjectPlugin(), ...(saved ? [savedMapsPlugin(saved)] : [])],
+    plugins: [blockPickerPlugin(BLOCK_PICKER_URL), tryObjectPlugin(), ...(saved ? [savedMapsPlugin(saved)] : []), ...(workshop ? [workshopPlugin(workshop)] : [])],
   });
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;
+  debug.shownExtraObjects = handle.shownExtraObjects;
   // the published map's world: its counters, blocks and `preload` (console and test scripts)
   if (published) debug.published = published;
   if (saved) debug.saved = saved;
