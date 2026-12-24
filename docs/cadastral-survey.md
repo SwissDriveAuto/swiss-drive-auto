@@ -33,7 +33,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 - **Service list and catalogue:** `https://www.geodienste.ch/info/services.json?base_topics=av&language=en` and the STAC catalogue `https://www.geodienste.ch/stac/collections/av`.
 - **Downloads:** the GeoPackage of three cantons, one per language region: ZH (German), GE (French) and TI (Italian). Each file was downloaded once, as the rules of the platform ask. The WFS was not used.
 - **Sample squares:** in each canton three squares of 2 km: a dense centre (A), a smaller town or suburb (B) and a village (C). One more square in TI lies in a part with provisional data (P). A throw-away script painted the survey into a grid of 0.25 m and walked along the paved roads of swissTLM3D 2026 (3 m and wider) with a station every 5 m. The script is not in the repository.
-- **Terms:** the terms of the platform and of 14 cantons were read ("Terms and credits" below). For the other free cantons this document only lists where the terms are.
+- **Terms:** the terms of the platform and of 15 cantons were read ("Terms and credits" below). For the other free cantons this document only lists where the terms are.
 
 ## What the survey holds
 
