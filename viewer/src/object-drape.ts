@@ -30,9 +30,10 @@ export interface Laid {
   under?: boolean;
   /** The stripe of a mower at a place: a·x + b·z + c, a whole number where one begins. */
   stripes?: readonly [a: number, b: number, c: number];
+  water?: boolean;
 }
 
-/** Corners, and triangles as three of them each (`index`); positions are relative to `(cx, 0, cz)`. `paint`: two numbers for each corner, its level (−1 an area under the others, −0.5 a line on that, 0 an area, 1 a painted line) and the stripe of the mower (`NO_STRIPE` without them). */
+/** Corners, and triangles as three of them each (`index`); positions are relative to `(cx, 0, cz)`. `paint`: two numbers for each corner, its level (−1 an area under the others, −0.5 a line on that, 0 an area, 1 a painted line) and the stripe of the mower (`NO_STRIPE` without them, `WATER` for water). */
 export interface Draped {
   position: Float32Array;
   normal: Float32Array;
@@ -43,6 +44,8 @@ export interface Draped {
 
 /** In the middle of a stripe that is not lighter. */
 const NO_STRIPE = 0.5;
+/** In the place of a stripe: this is water. */
+export const WATER = -1000;
 
 /** The part of a convex ring where a·x + b·z ≤ c. */
 export function cutRing(ring: readonly Point[], a: number, b: number, c: number): readonly Point[] {
@@ -170,7 +173,7 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
     colour[i + 1] = c[1];
     colour[i + 2] = c[2];
     paint[k] = area.under ? (area.line ? -0.5 : -1) : area.line ? 1 : 0;
-    paint[k + 1] = area.stripes ? area.stripes[0] * x + area.stripes[1] * z + area.stripes[2] : NO_STRIPE;
+    paint[k + 1] = area.stripes ? area.stripes[0] * x + area.stripes[1] * z + area.stripes[2] : area.water ? WATER : NO_STRIPE;
     return count++;
   };
   const triangle = (a: number, b: number, c: number): void => {

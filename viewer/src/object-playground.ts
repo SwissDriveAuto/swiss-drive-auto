@@ -3,14 +3,13 @@
  * (mapped-parks.ts) alike. The sizes are usual ones of equipment for public playgrounds; the sizes of the plots are
  * those of the build (`PLAY_SIZES`). In its own frame each lies along z: a swing swings that way, a slide goes down to −z.
  */
-import { BoxGeometry, CylinderGeometry, IcosahedronGeometry, Quaternion, TorusGeometry, Vector3, type BufferGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, IcosahedronGeometry, TorusGeometry, type BufferGeometry } from 'three';
 import { swingWidth, type PlayItem } from '../../tools/map/world/objects-format.ts';
 import type { ObjectParts, Rgb } from './object-catalog.ts';
 import type { Size } from './object-doc.ts';
-import { shape } from './object-shapes.ts';
+import { bar, block, shape, type At } from './object-shapes.ts';
 import { BENCH_WOOD as WOOD, coloured } from './street-furniture.ts';
 
-type At = readonly [x: number, y: number, z: number];
 const STEEL: Rgb = [0.3, 0.31, 0.32];
 const DARK: Rgb = [0.025, 0.026, 0.028];
 const ROPE: Rgb = [0.09, 0.08, 0.065];
@@ -18,16 +17,6 @@ const SAND: Rgb = [0.5, 0.41, 0.27];
 /** How far the feet go on below the ground, for a slope, m. */
 const FOOT = 0.5;
 
-const UP = new Vector3(0, 1, 0);
-/** A round bar from one place to another. */
-function bar(from: At, to: At, r: number, rgb: Rgb, sides = 6): BufferGeometry {
-  const [a, b] = [new Vector3(...from), new Vector3(...to)];
-  const way = b.clone().sub(a);
-  const g = new CylinderGeometry(r, r, way.length(), sides, 1, sides < 6);
-  return coloured(g.applyQuaternion(new Quaternion().setFromUnitVectors(UP, way.normalize())).translate(...a.add(b).multiplyScalar(0.5).toArray()), rgb);
-}
-/** A box with its middle at a place, tilted about x: its −z end goes down when `tilt` is positive. */
-const block = (size: At, at: At, rgb: Rgb, tilt = 0): BufferGeometry => coloured(new BoxGeometry(...size).rotateX(-tilt).translate(...at), rgb);
 /** A post from below the ground. */
 const post = (x: number, z: number, top: number, half: number, rgb: Rgb): BufferGeometry => block([2 * half, top + FOOT, 2 * half], [x, (top - FOOT) / 2, z], rgb);
 const both = [-1, 1] as const;

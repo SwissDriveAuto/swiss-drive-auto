@@ -5,7 +5,7 @@ import { LOCALES } from './i18n.ts';
 import { mapDocId } from './map-doc.ts';
 import { CATEGORIES, isStrip, lineType, optionsOf, partsOf, plotType, searchObjects, type PlotType } from './object-catalog.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
-import { drape, drapeSteps, type GroundTile } from './object-drape.ts';
+import { area2, drape, drapeSteps, WATER, type GroundTile } from './object-drape.ts';
 import { ObjectLayer } from './object-layer.ts';
 import { cleanHeading, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toLocal, toWorld, type Plot } from './object-plot.ts';
 import { ObjectScene, type ObjectGround } from './object-scene.ts';
@@ -118,7 +118,7 @@ describe('the catalogue', () => {
     assert.ok(LOCALES.length > 1);
     const names = (key: string): string => ({ 'edit.object.type.footballPitch': 'Terrain de foot béni', 'edit.object.group.sports': 'Sport' })[key] ?? key;
     assert.deepEqual(searchObjects('BENI sport', names).flatMap((c) => c.types.map((x) => x.id)), ['football-pitch']);
-    assert.deepEqual(searchObjects('pool', names), []);
+    assert.deepEqual(searchObjects('zeppelin', names), []);
     assert.equal(searchObjects('', names).length, CATEGORIES.length);
   });
 
@@ -130,6 +130,29 @@ describe('the catalogue', () => {
     // equal goals are one shape, which is drawn as instances
     assert.equal(goals([64, 100])![0]!.geometry, goals([60, 90])![0]!.geometry);
     assert.deepEqual(optionsOf(FOOTBALL_PITCH, { goals: 'maybe' }), { goals: true });
+  });
+
+  it('has pools whose ladders can be taken away, with water that covers the size and an edge without grass beside it', () => {
+    for (const id of ['public-pool', 'private-pool'] as const) {
+      const type = plotType(id)!;
+      for (const size of type.presets) {
+        const { ground, standing } = partsOf(type, size, undefined);
+        const cover = (water: boolean): number => ground!.filter((a) => !a.line && !!a.water === water).reduce((sum, a) => sum + Math.abs(area2(a.ring)) / 2, 0);
+        const [w, l] = size;
+        near(cover(true), w * l);
+        near(cover(false), (w + 2 * type.bare!) * (l + 2 * type.bare!) - w * l);
+        const feet = (parts: typeof standing): number => (parts ?? []).reduce((n, p) => n + p.feet.length, 0);
+        assert.equal(feet(standing) - feet(partsOf(type, size, { ladders: false }).standing), id === 'public-pool' ? 4 : 1);
+      }
+    }
+    // a pool on the ground is its size, wherever its wall has posts
+    const frame = plotType('frame-pool')!;
+    for (const size of frame.presets) {
+      const { geometry } = partsOf(frame, size, { ladders: false }).standing![0]!;
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      assert.ok(Math.abs(max.x - min.x - size[0]) < 0.15 && Math.abs(max.z - min.z - size[1]) < 0.15, `${size}`);
+    }
   });
 
   it('has a pitch that cannot be a line, and a fence that cannot stand alone', () => {
@@ -216,6 +239,12 @@ describe('laying areas on the ground', () => {
     for (; !step.done; step = steps.next()) n++;
     assert.ok(n >= 3 && n <= 10, String(n));
     assert.deepEqual(step.value, drape([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift));
+  });
+
+  it('marks water, so that it gets another look than grass', () => {
+    const marks = (water: boolean): Set<number> => new Set(drape([{ ring, colour: [0, 0, 1], water }], [tile(0, 0, 2)], 0, 0, lift).paint.filter((_, i) => i % 2));
+    assert.deepEqual([...marks(true)], [WATER]);
+    assert.ok(!marks(false).has(WATER));
   });
 
   it('makes each corner between whole cells once, and adds lines to the areas that were laid before', () => {
