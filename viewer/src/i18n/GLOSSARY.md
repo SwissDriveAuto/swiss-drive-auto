@@ -80,9 +80,21 @@ The game's terms in every language. Use these words in every namespace so the sa
 | playhouse | casetta | maisonnette | Spielhaus | casita | casinha | căsuță de joacă | chasetta da giug | игровой домик | shtëpizë lojërash | kućica za igru | žaidimų namelis | oyun evi |
 | balance beam | trave di equilibrio | poutre d’équilibre | Balancierbalken | barra de equilibrio | trave de equilíbrio | bârnă de echilibru | trav d’equiliber | балансировочное бревно | tra ekuilibri | greda za ravnotežu | pusiausvyros buomas | denge kirişi |
 | trampoline | trampolino | trampoline | Trampolin | cama elástica | trampolim | trambulină | trampolin | батут | trampolinë | trambolina | batutas | trambolin |
+| table tennis table | tavolo da ping pong | table de ping-pong | Tischtennistisch | mesa de ping-pong | mesa de pingue-pongue | masă de tenis de masă | maisa da tennis da maisa | стол для настольного тенниса | tavolinë pingpongu | sto za stoni tenis | stalo teniso stalas | masa tenisi masası |
+| swimming pool | piscina pubblica | piscine publique | Schwimmbad | piscina pública | piscina pública | bazin de înot | bogn public | плавательный бассейн | pishinë publike | plivački bazen | plaukimo baseinas | yüzme havuzu |
+| garden pool | piscina da giardino | piscine de jardin | Gartenpool | piscina de jardín | piscina de jardim | piscină de grădină | bogn da curtin | садовый бассейн | pishinë kopshti | baštenski bazen | sodo baseinas | bahçe havuzu |
+| frame pool | piscina fuori terra | piscine hors sol | Aufstellpool | piscina desmontable | piscina desmontável | piscină cu cadru | bogn da metter si | каркасный бассейн | pishinë me skelet | montažni bazen | karkasinis baseinas | çerçeveli havuz |
 | goal (football) | porta | but | Tor | portería | baliza | poartă | gol | ворота | portë | gol | vartai | kale |
 | zebra crossing | strisce pedonali | passage piéton | Zebrastreifen | paso de peatones | passadeira | trecere de pietoni | strivlas da zebra | пешеходный переход | vijat e bardha | pešački prelaz | pėsčiųjų perėja | yaya geçidi |
 | fence (placed on the map) | recinzione | clôture | Zaun | valla | cerca | gard | saiv | забор | gardh | ograda | tvora | çit |
 | hedge | siepe | haie | Hecke | seto | sebe | gard viu | saiv viva | живая изгородь | gardh i gjelbër | živa ograda | gyvatvorė | çalı çiti |
 | line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
+| area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
+| disorder (of the objects in an area) | disordine | désordre | Unordnung | desorden | desordem | dezordine | dischurden | беспорядок | çrregullim | nered | netvarka | düzensizlik |
+| street furniture | arredo urbano | mobilier urbain | Strassenmöbel | mobiliario urbano | mobiliário urbano | mobilier stradal | mobiglias da via | уличная мебель | pajisje rruge | ulični mobilijar | gatvės įranga | sokak mobilyaları |
+| street lamp | lampione stradale | lampadaire | Strassenlampe | farola | candeeiro de rua | felinar stradal | lampa da via | уличный фонарь | llambë rruge | ulična lampa | gatvės žibintas | sokak lambası |
+| litter bin | cestino dei rifiuti | poubelle | Abfalleimer | papelera | papeleira | coș de gunoi | sadella da rument | урна | kosh mbeturinash | kanta za otpatke | šiukšliadėžė | çöp kutusu |
+| bollard | dissuasore | borne | Poller | bolardo | pilarete | bornă | pal da stradun | парковочный столбик | shtyllë pengese | zaštitni stubić | užtvarinis stulpelis | baba |
+| bus shelter | pensilina dell’autobus | abri de bus | Wartehäuschen | marquesina de autobús | abrigo de autocarro | refugiu de autobuz | chamona da spetga | остановочный павильон | strehë autobusi | autobusko stajalište sa nadstrešnicom | autobusų stotelės paviljonas | otobüs durağı kabini |
+| group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |

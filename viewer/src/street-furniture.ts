@@ -18,7 +18,7 @@
  *   objects, the roads and the land cover of the finest tiles, which are the same
  *   for all; the terrain is loaded at different levels, and only says how high.
  */
-import { BoxGeometry, BufferAttribute, CircleGeometry, CylinderGeometry, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, BufferAttribute, CircleGeometry, CylinderGeometry, type BufferGeometry, type Material, type Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import { hash } from './procedural.ts';
@@ -327,7 +327,7 @@ const SOUTH = [0, 1] as const;
 
 /** Upright cylinders: m to the right, m behind, radius, height. */
 type Post = readonly [number, number, number, number];
-const FOUNTAIN_RADIUS = 0.9;
+export const FOUNTAIN_RADIUS = 0.9;
 const WALL = 0.12;
 /** How far the walls of a shelter go down below its middle, m: it can stand on a slope. */
 const FOOT = 1.5;
@@ -366,7 +366,7 @@ export const coloured = (g: BufferGeometry, rgb: Rgb): BufferGeometry => {
 /** A box of this size with its middle at (x, y, z). All shapes look towards −z; their right (seen from inside) is +x. */
 const box = (size: Rgb, at: Rgb, rgb: Rgb): BufferGeometry => coloured(new BoxGeometry(...size).translate(...at), rgb);
 
-const STEEL: Rgb = [0.2, 0.205, 0.21];
+export const STEEL: Rgb = [0.2, 0.205, 0.21];
 const BLACK: Rgb = [0.02, 0.021, 0.023];
 export const BENCH_WOOD: Rgb = [0.21, 0.13, 0.07];
 const STONE: Rgb = [0.4, 0.385, 0.35];
@@ -431,8 +431,8 @@ export function benchGeometry(wood = BENCH_WOOD, foot = 0.2): BufferGeometry {
   ])!;
 }
 
-/** A stone fountain: a basin of eight sides with water, and a pillar with two spouts. */
-export function fountainGeometry(): BufferGeometry {
+/** A stone fountain: a basin of eight sides with water, and a pillar with two spouts. `foot`: how far it goes on below the ground, m. */
+export function fountainGeometry(foot = 0.2): BufferGeometry {
   const r = FOUNTAIN_RADIUS;
   const ring = (radius: number, height: number, y: number, open: boolean): BufferGeometry => new CylinderGeometry(radius, radius, height, 8, 1, open).translate(0, y, 0);
   const water = coloured(new CircleGeometry(r - 0.1, 8).rotateX(-Math.PI / 2).rotateY(Math.PI / 8).translate(0, 0.5, 0), [0.03, 0.06, 0.07]);
@@ -443,7 +443,7 @@ export function fountainGeometry(): BufferGeometry {
     rim.push(coloured(new BoxGeometry(side, 0.1, 0.12).translate(0, 0.59, r * Math.cos(Math.PI / 8) - 0.05).rotateY(((i + 0.5) * Math.PI) / 4), STONE));
   }
   return mergeGeometries([
-    coloured(ring(r - 0.03, 0.8, 0.2, true), STONE),
+    coloured(ring(r - 0.03, 0.6 + foot, (0.6 - foot) / 2, true), STONE),
     ...rim,
     water,
     box([0.28, 1.4, 0.28], [0, 0.7, 0], STONE),
@@ -481,4 +481,32 @@ export function shelterGeometry(): BufferGeometry {
     for (const z of [-d + 0.35, d]) parts.push(wall(0.07, 0.07, 2.4, x, z, STEEL));
   }
   return mergeGeometries(parts)!;
+}
+
+/** Where the head of a street lamp is, m from the foot of its post: out over the street and up. */
+export const LAMP_HEAD = { out: 2.15, up: 7.55 } as const;
+/** The glass of a lamp, the one bright part of it: no other colour of a lamp has so much red (`shineAtNight`). */
+export const LAMP_GLASS: Rgb = [0.8, 0.8, 0.74];
+
+/** Lets the glass of lamps shine at night, in this light. */
+export function shineAtNight(m: Material, light: { value: Vector3 }): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.vtLens = light;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 vtLens;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vtLens * (1.6 * step(0.5, vColor.r));');
+  };
+  m.customProgramCacheKey = () => 'vt-lamps';
+}
+
+/** A street lamp 7.5 m high at the origin, its arm towards +x. `foot`: how far it goes on below the ground, m. */
+export function lampGeometry(steel: Rgb = STEEL, foot = 0): BufferGeometry {
+  const arm = new CylinderGeometry(0.035, 0.05, 2, 5, 1, true).rotateZ(-Math.PI / 2 + 0.12).translate(0.98, 7.5, 0);
+  return mergeGeometries([
+    coloured(new CylinderGeometry(0.055, 0.1, 7.4, 6, 1, true).translate(0, 3.7, 0), steel),
+    coloured(new CylinderGeometry(0.13, 0.14, 0.9 + foot, 6).translate(0, (0.9 - foot) / 2, 0), steel),
+    coloured(arm, steel),
+    coloured(new BoxGeometry(0.75, 0.1, 0.24).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.08, 0), [0.12, 0.125, 0.13]),
+    coloured(new BoxGeometry(0.6, 0.03, 0.18).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.02, 0), LAMP_GLASS),
+  ])!;
 }

@@ -23,6 +23,8 @@ const AWAY = 0.1;
 /** The same mean on the walls from afar: the share of the cells of `CELL` m with a lit window. */
 const TOWN_LIT = 0.3;
 const CELL = 3;
+/** A wall whose lower edge is higher than this over the ground stands on a roof and lights no ground, m. */
+const ABOVE_GROUND = 2.5;
 
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
@@ -132,11 +134,11 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     let left = a;
     let right = a;
     let feet = 0;
-    let ground = Infinity;
+    let foot = Infinity;
     for (const v of [a, b, c]) {
       const lift = (facade[v * 4 + 1]! - facade[v * 4 + 2]!) * FACADE_UNIT;
       if (lift < 1) feet++;
-      ground = Math.min(ground, position[v * 3 + 1]! - lift);
+      foot = Math.min(foot, position[v * 3 + 1]! - lift);
       if (facade[v * 4]! < facade[left * 4]!) left = v;
       if (facade[v * 4]! > facade[right * 4]!) right = v;
     }
@@ -146,10 +148,12 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     const length = Math.hypot(bx - ax, bz - az);
     // (a sliver of a wall)
     if (length < 0.5) continue;
-    const line = Math.min(facade[a * 4 + 2]!, facade[b * 4 + 2]!, facade[c * 4 + 2]!);
-    if (!roomForWindows(code, facade[a * 4 + 3]! * FACADE_UNIT, shape[a * 4]! * FACADE_UNIT, shape[a * 4 + 2]! * FACADE_UNIT, line * FACADE_UNIT)) continue;
+    // the walls of swissBUILDINGS3D reach some metres into the ground: the light lies on the terrain
     const land = terrain((ax + bx) / 2, (az + bz) / 2);
-    if (land === undefined || Math.abs(land - ground) > 2.5) continue;
+    if (land === undefined || foot - land > ABOVE_GROUND) continue;
+    const ground = Math.max(foot, land);
+    const base = position[a * 3 + 1]! - facade[a * 4 + 1]! * FACADE_UNIT;
+    if (!roomForWindows(code, facade[a * 4 + 3]! * FACADE_UNIT, shape[a * 4]! * FACADE_UNIT, shape[a * 4 + 2]! * FACADE_UNIT, ground - base)) continue;
     // out of the wall: the triangles face outwards
     const e = [position[b * 3]! - position[a * 3]!, position[b * 3 + 1]! - position[a * 3 + 1]!, position[b * 3 + 2]! - position[a * 3 + 2]!] as const;
     const g = [position[c * 3]! - position[a * 3]!, position[c * 3 + 1]! - position[a * 3 + 1]!, position[c * 3 + 2]! - position[a * 3 + 2]!] as const;

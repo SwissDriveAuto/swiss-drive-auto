@@ -93,7 +93,7 @@ import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource, PATCHES_KEPT } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
-import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
+import { LIGHT_REACH, SPILL_REACH, StreetLights, type PlacedLamp, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
 import { STREET_REACH, crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
 import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
@@ -558,6 +558,11 @@ export class HeightField {
     return new HeightField(x0, z0, dx, dz, n, h);
   }
 
+  /** The height of the post in column i and row j, 0 … n. */
+  post(i: number, j: number): number {
+    return this.heights[j * (this.n + 1) + i]!;
+  }
+
   /** Height at (x, z) on the tile's triangles, or undefined outside it. */
   at(x: number, z: number): number | undefined {
     const fx = (x - this.x0) / this.dx;
@@ -784,6 +789,8 @@ export class WorldStreamer implements Scenery {
   private readonly fences = new AirportFences((x, z) => this.terrainHeightAt(x, z));
   /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
   drawnVersion = 0;
+  /** The lamps that the player placed. */
+  placedLamps: { readonly lamps: readonly PlacedLamp[] } | undefined;
   /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
   grassMask: { bare(x: number, z: number): boolean; readonly version: number } | undefined;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
@@ -2195,6 +2202,7 @@ export class WorldStreamer implements Scenery {
     this.speedTableLayer.update(this.camPos, STREET_REACH[this.opts.quality()], this.linesVersion);
     if (this.lampsShine) {
       this.lights.setSpills(this.spillsNear());
+      this.lights.setPlaced(this.placedLamps?.lamps ?? []);
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
     if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);

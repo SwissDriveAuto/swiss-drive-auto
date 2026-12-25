@@ -5,7 +5,8 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StreetObjects } from './street-objects.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
-import { CAR_OFFSET, farCarGeometry, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { lampGeometry } from './street-furniture.ts';
+import { CAR_OFFSET, farCarGeometry, furnish, keeps, ZEBRA, LAMP_OFFSET, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */

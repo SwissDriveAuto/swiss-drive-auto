@@ -7,6 +7,7 @@
  *   that knows where a lamp stands. They are asked for in squares of `CELL` m,
  *   the nearest first, a little per frame, and again when more of the map is
  *   loaded, so nothing depends on where the camera came from.
+ * - **Placed lamps** (`setPlaced`) are those of the player's objects (object-scene.ts): they shine in the same way, and no rule takes one away.
  * - **Light on surfaces:** painted into two maps (lamp-light.ts), again when the
  *   camera has moved or something new is lit; with it what the lit windows
  *   throw on the ground before the houses (town-lights.ts).
@@ -18,7 +19,8 @@
 import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector4, type Vector3 } from 'three';
 import type { Quality } from './graphics.ts';
 import { LightMap, type LampHead, type LampLightUniforms } from './lamp-light.ts';
-import { keeps, LAMP_HEAD, lampsNear, type Lamp, type StreetSource } from './street-life.ts';
+import { LAMP_HEAD } from './street-furniture.ts';
+import { keeps, lampsNear, type Lamp, type StreetSource } from './street-life.ts';
 
 /** How far the lamps shine, m: within the land cover that the trees load anyway (`TREE_BUDGETS`), which says where lamps stand. */
 export const LIGHT_REACH: Record<Quality, number> = { lowest: 300, low: 600, medium: 900, high: 1200 };
@@ -41,6 +43,12 @@ export const SPILL_REACH = 330;
 /** The light the windows of a building tile throw on the ground (`windowSpill`). */
 export interface TileSpill {
   spill: Float32Array;
+}
+
+/** A lamp that the player placed: the place of its head in plan, how high that is above the ground at its post, and how it shines (`LampHead`). */
+export interface PlacedLamp extends Omit<LampHead, 'y'> {
+  post: readonly [x: number, z: number];
+  up: number;
 }
 
 interface Cell {
@@ -66,7 +74,7 @@ interface Painted {
 const headOf = (l: Lamp): LampHead => ({ x: l.x + l.dx * LAMP_HEAD.out, y: l.y + LAMP_HEAD.up, z: l.z + l.dz * LAMP_HEAD.out, dx: l.dx, dz: l.dz });
 
 /** Whether two looks at a square found the same lamps. */
-const same = (a: readonly LampHead[], b: readonly LampHead[]): boolean => a.length === b.length && a.every((l, i) => l.x === b[i]!.x && l.z === b[i]!.z && Math.abs(l.y - b[i]!.y) < 0.05);
+const same = (a: readonly LampHead[], b: readonly LampHead[]): boolean => a.length === b.length && a.every((l, i) => l.x === b[i]!.x && l.z === b[i]!.z && l.round === b[i]!.round && Math.abs(l.y - b[i]!.y) < 0.05);
 
 /** How far a square of `CELL` m with the middle (c.x, c.z) is from a point, at least. */
 const away = (c: { x: number; z: number }, eye: Vector3): number => Math.hypot(Math.max(0, Math.abs(c.x - eye.x) - CELL / 2), Math.max(0, Math.abs(c.z - eye.z) - CELL / 2));
@@ -83,6 +91,9 @@ export class StreetLights {
   private quality: Quality | undefined;
   private spills: readonly TileSpill[] = [];
   private share = 1;
+  private placed: readonly PlacedLamp[] = [];
+  /** Those of them that are near, on the terrain as it is loaded. */
+  private placedHeads: readonly LampHead[] = [];
   /** Of the scene in the map, which `keeps` goes by. */
   private origin: StreetSource['origin'];
 
@@ -134,6 +145,13 @@ export class StreetLights {
     if (spills === this.spills) return;
     this.spills = spills;
     if (this.near) this.near.stale = true;
+  }
+
+  /** The lamps that the player placed; the same list while they did not change. */
+  setPlaced(lamps: readonly PlacedLamp[]): void {
+    if (lamps === this.placed) return;
+    this.placed = lamps;
+    this.listed.version = -1;
   }
 
   private changed(): void {
@@ -209,6 +227,12 @@ export class StreetLights {
           if (away(cell, eye) <= reach && this.cells.get(cell.key)?.version !== version) this.queue.push(cell);
         }
       this.queue.sort((a, b) => away(b, eye) - away(a, eye));
+      const placed = this.placed.flatMap((l): LampHead[] => {
+        const ground = Math.hypot(l.x - eye.x, l.z - eye.z) < reach + CELL ? src.terrain(...l.post) : undefined;
+        return ground === undefined ? [] : [{ x: l.x, y: ground + l.up, z: l.z, dx: l.dx, dz: l.dz, round: l.round }];
+      });
+      if (!same(this.placedHeads, placed)) this.changed();
+      this.placedHeads = placed;
     }
     const t0 = performance.now();
     while (this.queue.length && performance.now() - t0 < LOOK_UP_MS) {
@@ -224,6 +248,7 @@ export class StreetLights {
   private heads(eye: Vector3, reach: number): LampHead[] {
     const out: LampHead[] = [];
     for (const c of this.cells.values()) if (away(c, eye) <= reach) for (const l of c.lamps) if (keeps(l, this.share, this.origin)) out.push(l);
+    for (const l of this.placedHeads) if (Math.hypot(l.x - eye.x, l.z - eye.z) <= reach) out.push(l);
     return out;
   }
 

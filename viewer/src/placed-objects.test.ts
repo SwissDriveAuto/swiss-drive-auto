@@ -5,7 +5,7 @@ import { LOCALES } from './i18n.ts';
 import { mapDocId } from './map-doc.ts';
 import { CATEGORIES, isStrip, lineType, optionsOf, partsOf, plotType, searchObjects, type PlotType } from './object-catalog.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
-import { drape, drapeSteps, type GroundTile } from './object-drape.ts';
+import { area2, drape, drapeSteps, WATER, type GroundTile } from './object-drape.ts';
 import { ObjectLayer } from './object-layer.ts';
 import { cleanHeading, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toLocal, toWorld, type Plot } from './object-plot.ts';
 import { ObjectScene, type ObjectGround } from './object-scene.ts';
@@ -118,7 +118,7 @@ describe('the catalogue', () => {
     assert.ok(LOCALES.length > 1);
     const names = (key: string): string => ({ 'edit.object.type.footballPitch': 'Terrain de foot béni', 'edit.object.group.sports': 'Sport' })[key] ?? key;
     assert.deepEqual(searchObjects('BENI sport', names).flatMap((c) => c.types.map((x) => x.id)), ['football-pitch']);
-    assert.deepEqual(searchObjects('pool', names), []);
+    assert.deepEqual(searchObjects('zeppelin', names), []);
     assert.equal(searchObjects('', names).length, CATEGORIES.length);
   });
 
@@ -130,6 +130,29 @@ describe('the catalogue', () => {
     // equal goals are one shape, which is drawn as instances
     assert.equal(goals([64, 100])![0]!.geometry, goals([60, 90])![0]!.geometry);
     assert.deepEqual(optionsOf(FOOTBALL_PITCH, { goals: 'maybe' }), { goals: true });
+  });
+
+  it('has pools whose ladders can be taken away, with water that covers the size and an edge without grass beside it', () => {
+    for (const id of ['public-pool', 'private-pool'] as const) {
+      const type = plotType(id)!;
+      for (const size of type.presets) {
+        const { ground, standing } = partsOf(type, size, undefined);
+        const cover = (water: boolean): number => ground!.filter((a) => !a.line && !!a.water === water).reduce((sum, a) => sum + Math.abs(area2(a.ring)) / 2, 0);
+        const [w, l] = size;
+        near(cover(true), w * l);
+        near(cover(false), (w + 2 * type.bare!) * (l + 2 * type.bare!) - w * l);
+        const feet = (parts: typeof standing): number => (parts ?? []).reduce((n, p) => n + p.feet.length, 0);
+        assert.equal(feet(standing) - feet(partsOf(type, size, { ladders: false }).standing), id === 'public-pool' ? 4 : 1);
+      }
+    }
+    // a pool on the ground is its size, wherever its wall has posts
+    const frame = plotType('frame-pool')!;
+    for (const size of frame.presets) {
+      const { geometry } = partsOf(frame, size, { ladders: false }).standing![0]!;
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      assert.ok(Math.abs(max.x - min.x - size[0]) < 0.15 && Math.abs(max.z - min.z - size[1]) < 0.15, `${size}`);
+    }
   });
 
   it('has a pitch that cannot be a line, and a fence that cannot stand alone', () => {
@@ -154,6 +177,13 @@ describe('the catalogue', () => {
     assert.equal(shape('wood'), shape());
     assert.equal(shape('octarine'), shape());
     assert.notEqual(shape('white'), shape());
+  });
+
+  it('makes the parts of equal objects once, and others for another size or option', () => {
+    const parts = (size: readonly [number, number], options?: PlacedObject['options']) => partsOf(FOOTBALL_PITCH, size, options);
+    assert.equal(parts([64, 100]), parts([64, 100], { goals: true }));
+    assert.notEqual(parts([64, 100]), parts([64, 90]));
+    assert.notEqual(parts([64, 100]), parts([64, 100], { goals: false }));
   });
 
   it('shows a box for a type whose file is not there', () => {
@@ -188,10 +218,10 @@ describe('laying areas on the ground', () => {
 
   it('covers the area exactly, on the ground at every point, across tiles of different detail', () => {
     const tiles: GroundTile[] = [tile(0, 0, 2), tile(32, 0, 4)];
-    const { position: p, normal } = drape([{ ring, colour: [1, 1, 1] }], tiles, 20, 15, lift);
+    const { position: p, normal, index } = drape([{ ring, colour: [1, 1, 1] }], tiles, 20, 15, lift);
     let covered = 0;
-    for (let i = 0; i < p.length; i += 9) {
-      const [a, b, c] = [0, 3, 6].map((k) => [p[i + k]! + 20, p[i + k + 1]!, p[i + k + 2]! + 15] as const) as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => 3 * index[i + k]!).map((k) => [p[k]! + 20, p[k + 1]!, p[k + 2]! + 15] as const) as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
       const twice = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
       assert.ok(twice > 0, 'looks up');
       covered += twice / 2;
@@ -203,12 +233,32 @@ describe('laying areas on the ground', () => {
     for (let i = 0; i < normal.length; i += 3) assert.ok(normal[i + 1]! > 0.7 && Math.abs(Math.hypot(normal[i]!, normal[i + 1]!, normal[i + 2]!) - 1) < 1e-5);
   });
 
-  it('can be done in steps, about one for each row of cells', () => {
+  it('can be done in steps, each a few rows of cells', () => {
     const steps = drapeSteps([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift);
     let [n, step] = [0, steps.next()];
     for (; !step.done; step = steps.next()) n++;
-    assert.ok(n >= 20 && n <= 35, String(n));
+    assert.ok(n >= 3 && n <= 10, String(n));
     assert.deepEqual(step.value, drape([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift));
+  });
+
+  it('marks water, so that it gets another look than grass', () => {
+    const marks = (water: boolean): Set<number> => new Set(drape([{ ring, colour: [0, 0, 1], water }], [tile(0, 0, 2)], 0, 0, lift).paint.filter((_, i) => i % 2));
+    assert.deepEqual([...marks(true)], [WATER]);
+    assert.ok(!marks(false).has(WATER));
+  });
+
+  it('makes each corner between whole cells once, and adds lines to the areas that were laid before', () => {
+    const t = tile(0, 0, 1);
+    const turf = { ring: [[2, 2], [30, 2], [30, 30], [2, 30]], colour: [0, 1, 0] } as const;
+    const line = { ring: [[4, 15], [28, 15], [28, 15.2], [4, 15.2]], colour: [1, 1, 1], line: true } as const;
+    const laid = drape([turf], [t], 0, 0, lift);
+    assert.ok(laid.position.length / 3 < laid.index.length / 4, `${laid.position.length / 3} corners for ${laid.index.length / 3} triangles`);
+    const copy = structuredClone(laid);
+    const steps = drapeSteps([line], [t], 0, 0, lift, laid);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    assert.deepEqual(step.value, drape([turf, line], [t], 0, 0, lift));
+    assert.deepEqual(laid, copy);
   });
 
   it('is the same whichever way round the outline goes, and leaves out what has no ground', () => {
@@ -430,15 +480,34 @@ describe('drawing placed objects', () => {
     let now = 0;
     t.mock.method(performance, 'now', () => ++now);
     const s = make();
-    s.set([small], ORIGIN);
+    s.set([pitch('o-1', { at: small.at, heading: 0, size: [28, 28] })], ORIGIN);
     const eye = new Vector3(0, 500, 0);
     s.update(eye, ground());
     assert.ok(s.count.waiting > 0 && now < 10, `${now} steps in one frame`);
-    assert.ok(draw(s, eye, ground()) > 5);
+    assert.ok(draw(s, eye, ground()) > 2);
     const turf = s.root.getObjectByName('football-pitch areas');
     s.update(eye, { ...ground('b'), drawnVersion: 2 });
     assert.ok(s.count.waiting > 0);
     assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
+  });
+
+  it('lays more in each frame when the frames are slow, up to a limit, but not after a pause', (t) => {
+    /** The time laid in a frame that comes `gap` ms after the last one; each step takes 0.5 ms. */
+    const laidIn = (gap: number): number => {
+      let now = 1000;
+      const clock = t.mock.method(performance, 'now', () => (now += 0.5));
+      const s = make();
+      s.set(Array.from({ length: 40 }, (_, i) => pitch(`o-${i}`, { at: small.at, size: [28, 28] })), ORIGIN);
+      s.update(new Vector3(0, 500, 0), ground());
+      now += gap;
+      const from = now;
+      s.update(new Vector3(0, 500, 0), ground());
+      clock.mock.restore();
+      assert.ok(s.count.waiting > 0);
+      return now - from;
+    };
+    const [fast, slow, stuck, pause] = [laidIn(16), laidIn(60), laidIn(500), laidIn(5000)];
+    assert.ok(fast < 4.5 && slow > 7 && slow < 10 && stuck > 9 && stuck < 12 && pause < 4.5, `${fast} ${slow} ${stuck} ${pause}`);
   });
 
   it('does not lay the turf again when only the lines come or go', () => {
@@ -455,6 +524,38 @@ describe('drawing placed objects', () => {
     // (they stay a little longer than where they came)
     assert.deepEqual(at(550), [1, first]);
     assert.deepEqual(at(700), [0, first]);
+  });
+
+  it('stands thousands of small things over several frames, and again only where other terrain is drawn', (t) => {
+    let now = 0;
+    const clock = t.mock.method(performance, 'now', () => ++now);
+    const s = make();
+    // 40 × 50 benches over two squares of the map
+    s.set(Array.from({ length: 2000 }, (_, i) => pitch(`o-${i}`, { type: 'bench', size: [1.8, 0.6], at: [2_600_000 + 100 + (i % 40) * 2.5, 1_199_998 - Math.floor(i / 40) * 2] })), ORIGIN);
+    let asked = 0;
+    let west = 'a';
+    const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [{ id: minX < 0 ? west : 'east', heights: field }], drawnVersion: 1, terrainHeightAt: () => (asked++, 500) };
+    const eye = new Vector3(150, 500, 50);
+    s.update(eye, g);
+    assert.ok(asked > 0 && asked < 1000, `${asked} in the first frame`);
+    assert.ok(s.laying);
+    // (what waits does not hold up a race, which hides it)
+    s.shown = false;
+    assert.ok(!s.laying);
+    s.shown = true;
+    assert.ok(draw(s, eye, g) > 3);
+    assert.deepEqual([asked, s.count.standing, s.laying], [2000, 2000, false]);
+    // other terrain, but not here
+    g.drawnVersion++;
+    draw(s, eye, g);
+    assert.equal(asked, 2000);
+    west = 'b';
+    g.drawnVersion++;
+    draw(s, eye, g);
+    assert.equal(asked, 3000);
+    clock.mock.restore();
+    s.set([], ORIGIN);
+    assert.equal(s.root.children.length, 0);
   });
 
   it('asks only the objects near a point about the grass', () => {
@@ -496,7 +597,7 @@ describe('drawing placed objects', () => {
   it('gives every material to the look of the world', () => {
     const seen = new Set<unknown>();
     new ObjectScene((m) => seen.add(m));
-    assert.equal(seen.size, 4);
+    assert.equal(seen.size, 5);
     assert.ok([...seen].every((m) => m instanceof MeshLambertMaterial));
   });
 });
