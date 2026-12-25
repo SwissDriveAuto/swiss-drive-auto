@@ -62,6 +62,8 @@ import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameCredits } from './game-credits.ts';
+import type { GameState } from './game-state.ts';
+import { makeGameTeleport } from './game-teleport.ts';
 import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -121,9 +123,7 @@ import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
 import { FINISHED_VIEW } from './finished-view.ts';
-import { JUMP_WAIT, JumpWait, type JumpScreen } from './jump-wait.ts';
-import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
-import { teleportWorld } from './teleport-world.ts';
+import type { JumpScreen } from './jump-wait.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
 import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
@@ -528,6 +528,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let designer: Designer3d | undefined;
   /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
+  /** The running game, for the areas in files of their own. */
+  const game: GameState = {
+    get disposed() { return disposed; },
+    get loaded() { return loaded; },
+    get worldPkg() { return worldPkg; },
+    get scenery() { return scenery; },
+    get walker() { return walker; },
+    get driving() { return driving; },
+    get nav() { return nav; },
+    get races() { return races; },
+  };
   /** Placing the house by hand (house-placer.ts); with a house, a world package and a user store only. */
   let housePlacer: HousePlacer | undefined;
   /** The tool that places an object of a plugin's own, while it is open. */
@@ -864,10 +875,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage,
     world: () => worldPkg,
     extraObjects: () => shownExtraObjects(),
-    canTeleport: () => !!teleporter,
+    canTeleport: () => !!jumps.teleporter,
     hasMap,
     racing: () => !!races?.racing,
-    teleportTo,
+    teleportTo: (...at) => jumps.to(...at),
   });
   void engineSound.loadPacks();
   void vehicles.load();
@@ -1281,7 +1292,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
       statusEl.textContent = t('game.loading.tiles');
-      await pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
+      await jumps.pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
       alive();
       info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
       if (houseManifest) {
@@ -1314,7 +1325,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
     const addresses = addressLayer(worldPkg);
     if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
-    if (scenery) teleporter = makeTeleporter(scenery);
+    if (scenery) jumps.setup(scenery);
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
     if (worldPkg?.manifest.map && options.roadStyles) {
       const w = worldPkg;
@@ -1389,10 +1400,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (atParam && 'mode' in atParam) await placeBack(atParam, c.x, c.z);
       else if (atParam) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
-        teleport(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
+        jumps.put(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
       } else {
-        teleport(c.x, ground + 180, c.z + back, 0);
+        jumps.put(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
       const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
@@ -1408,7 +1419,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // is near the player is waited for longer
       lastNear = -Infinity;
       reportPosition(performance.now());
-      const near = pictureFinished(START_WAIT_MS, () => undefined);
+      const near = jumps.pictureFinished(START_WAIT_MS, () => undefined);
       await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
       await near;
       alive();
@@ -1472,7 +1483,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     lastNear = time;
     const { e, n } = lv95Of(scenery.origin, p.x, p.z);
     // (behind a screen only the blocks that the picture needs: the connection is for its files)
-    options.source.near(e, n, jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
+    options.source.near(e, n, jumps.jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
   }
 
   /** The size and haze the world started with (a world that grows keeps them). */
@@ -1549,10 +1560,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...mapOverlay(),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
-      teleport: teleportTo,
+      teleport: jumps.to,
       racing: () => !!races?.racing,
       mapAt,
-      held: () => !!teleporter?.holding,
+      held: () => !!jumps.teleporter?.holding,
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
@@ -1731,7 +1742,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const back = houseReach() + 14;
     if (Math.hypot(walker.position.x - placement.x, walker.position.z - placement.z) > back + 30) {
-      if (!(await teleportGo(placement.x, placement.z + back, { yaw: 0, above: 9, label: t('edit.house.open') })) || disposed) return;
+      if (!(await jumps.go(placement.x, placement.z + back, { yaw: 0, above: 9, label: t('edit.house.open') })) || disposed) return;
       desktop.pitch = -0.3;
     }
     placer.open();
@@ -1810,7 +1821,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // too far away to see how it stands: the player goes near, also down from high up
     if (Math.hypot(p.x - x, p.z - z, high) > reach * 6 + 40) {
       const above = object.size.height * 0.7 + 2;
-      if (!(await teleportGo(x, z + reach + 6, { yaw: 0, above, label: object.name })) || disposed || placing() || !find()) return false;
+      if (!(await jumps.go(x, z + reach + 6, { yaw: 0, above, label: object.name })) || disposed || placing() || !find()) return false;
       desktop.pitch = walker.fly ? -Math.atan2(above - object.size.height / 2, reach + 6) : 0;
     }
     // near, but not in view: the player turns to it
@@ -1852,187 +1863,38 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The address tiles for destination labels (a world package with the address layer). */
   let addressTiles: AddressTiles | undefined;
-  /** Where the player is held while the world loads after a teleport (no physics until then). */
-  let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
-  /** Where the last teleport put the player, and how they moved then. */
-  let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
-  /** The teleport asked for last took the player along: held over its point, or placed at once. */
-  let taken = false;
-  let teleporter: Teleporter | undefined;
-  /** The teleport on its way ended a race: its notes say so. */
-  let raceLeft = false;
-  let teleportQueries: PlaceQueries | undefined;
-
-  /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
-  const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => splash.jump!(label), holdInput });
-  /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
-  let opens = false;
-  const OPENING_SHARE = 0.25;
-  /** The picture near the player was finished behind the screen, at the last frame. */
-  let pictureReady = false;
-
-  /** What the engine draws of the placed and the mapped objects, near the ground. */
-  const drawnObjects = () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined);
-
-  /** A screen covers the game: the world makes the picture near the player first, and quickly. */
-  function coverWorld(): void {
-    const covered = !loaded || !!jumpWait?.waiting;
-    worldPkg?.coverView(covered);
-    for (const s of drawnObjects()) s.covered = covered;
-  }
-
-  /** Whether nothing near the player changes any more, after a jump and at the start, and how many of its files are there (finished-view.ts). */
-  function pictureNear(): { ready: boolean; done: number; total: number } {
-    const view = worldPkg!.view;
-    const p = playerPosition();
-    const at = p && lv95Of(worldPkg!.origin, p.x, p.z);
-    // a hill behind the place may belong to a block that is on its way
-    const joins = at && options.source?.joining?.(at.e, at.n, FINISHED_VIEW.blocks) !== undefined;
-    return { ...view, ready: view.ready && !joins && !drawnObjects().some((s) => s.laying) };
-  }
-
-  /** Resolves when the picture near the player is finished, or after `limitMs`. */
-  async function pictureFinished(limitMs: number, onProgress: (done: number, total: number) => void): Promise<void> {
-    for (const until = performance.now() + limitMs; performance.now() < until && !disposed; ) {
-      const { ready, done, total } = pictureNear();
-      onProgress(done, total);
-      if (ready) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-
-  /** Every frame, after the world has heard where the player is. */
-  function updateJump(now: number): void {
-    if (!jumpWait) return;
-    // there is no page to see in VR
-    if (renderer.xr.isPresenting) return jumpWait.end();
-    const p = playerPosition();
-    if (!p || !worldPkg) return jumpWait.update(now, !teleporter?.holding, 0);
-    if (!jumpWait.waiting) return void (pictureReady = false);
-    const { ready, done, total } = pictureNear();
-    pictureReady = ready;
-    // (while its block opens, its files are not known yet)
-    const { e, n } = lv95Of(worldPkg.origin, p.x, p.z);
-    const opened = opens ? (options.source?.openShare?.(e, n) ?? 1) : 1;
-    const files = opened < 1 || !total || worldPkg.outside(p.x, p.z) ? 0 : done / total;
-    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
-  }
-
-  function moveMode(): MoveMode {
-    return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
-  }
-
-  function makeTeleporter(v: Scenery): Teleporter {
-    const tw = teleportWorld({
-      world,
-      terrainAt: (x, z) => v.terrainHeightAt(x, z),
-      roads: () => driving?.world.roads ?? worldPkg?.network,
-      ...(worldPkg ? { trunksNear: (x: number, z: number, reach: number) => worldPkg!.trunksNear(x, z, reach), streamer: worldPkg } : {}),
-    });
-    teleportQueries = tw.queries;
-    return new Teleporter({
-      mode: moveMode,
-      player() {
-        const d = driving?.active ? driving.vehicle : undefined;
-        const p = d?.position ?? walker!.position;
-        return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw };
-      },
-      leave() {
-        if (!races?.racing) return;
-        races.abort('');
-        raceLeft = true;
-      },
-      extent: v.extent,
-      covers,
-      ...(options.source?.reaches ? { reaches: worldReaches } : {}),
-      ...tw,
-      hold(x, y, z, yaw) {
-        taken = true;
-        teleportHold = { x, y, z, yaw };
-        ride = undefined;
-        autopilot?.resolve(false);
-        autopilot = undefined;
-        walker!.position.set(x, y, z);
-        walker!.velocityY = 0;
-        // the streamer loads around the vehicle while driving: it waits at the point too
-        if (driving?.active) driving.vehicle.position.set(x, y, z);
-      },
-      place(p) {
-        taken = true;
-        teleportHold = undefined;
-        const w = walker!;
-        if (p.mode === 'drive' && driving?.active) {
-          driving.placeClear(p.x, p.z, p.yaw);
-          w.position.copy(driving.vehicle.position);
-          desktop.yaw = desktop.pitch = 0;
-        } else if (p.mode === 'fly') {
-          // over a building: the vehicle stays below, as when one gets out
-          if (driving?.active) leaveCar();
-          w.fly = true;
-          w.position.set(p.x, p.y!, p.z);
-          w.velocityY = 0;
-          desktop.yaw = p.yaw;
-          if (p.pitch !== undefined) desktop.pitch = p.pitch;
-        } else {
-          w.fly = false;
-          w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
-          desktop.yaw = p.yaw;
-          desktop.pitch = 0;
-        }
-        rig.position.copy(w.position);
-        if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
-        nav?.teleported();
-        xrRecentre = true;
-        // the `teleported` event reports this point, not where the player has moved by the time it is sent
-        const at = navPlayer();
-        placedAt = { x: at.x, z: at.z, mode: moveMode() };
-      },
-      setFlyY(y) {
-        walker!.position.y = y;
-        rig.position.y = y;
-      },
-      backKey: (mode) => boundKeys(mode === 'drive' ? 'drive' : 'fly'),
-      note: (text) => hud.setNote(raceLeft ? `${t('races.run.ended')} · ${text}` : text),
-    });
-  }
-
-  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. A race being driven ends, without a time. */
-  function teleportTo(x: number, z: number, label: string, arrival?: Arrival): void {
-    if (!teleporter) return;
-    if (nav?.mapOpen) nav.toggleMap();
-    void teleportGo(x, z, { ...arrival, label });
-  }
-
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
-  async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
-    if (!teleporter || !scenery) return false;
-    placedAt = undefined;
-    taken = false;
-    const from = playerPosition();
-    const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
-    const going = teleporter.go(x, z, opts);
-    // (a refused one takes the player nowhere)
-    if (taken) {
-      // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
-      opens = teleporter.far;
-      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
-      lastNear = -Infinity;
-    }
-    const ok = await going;
-    raceLeft = false;
-    if (ok && !disposed) {
-      const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
-      const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
-      await jumpWait?.over();
-    }
-    return ok;
-  }
+  const jumps = makeGameTeleport({
+    options,
+    // (the getters are read later, when the game has them)
+    game,
+    splash,
+    holdInput,
+    renderer,
+    rig,
+    desktop,
+    hud,
+    world,
+    plugins,
+    boundKeys,
+    covers,
+    worldReaches,
+    position: playerPosition,
+    place: navPlayer,
+    drawnObjects: () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined),
+    leaveCar,
+    leaveTrain: () => void (ride = undefined),
+    stopAutopilot() {
+      autopilot?.resolve(false);
+      autopilot = undefined;
+    },
+    recentreXr: () => void (xrRecentre = true),
+    reportSoon: () => void (lastNear = -Infinity),
+  });
 
   /** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
   async function startRace(id: string): Promise<void> {
     const r = races;
-    if (!r || !teleporter || placingHouse()) return;
+    if (!r || !jumps.teleporter || placingHouse()) return;
     const action = r.promptFor(id, 'drive')?.action?.id;
     if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? t('game.race.cannotStart'));
     if (nav?.mapOpen) nav.toggleMap();
@@ -2042,8 +1904,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     // (also while a teleport holds the player over its point: the race's own replaces it)
-    const far = teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
+    const far = jumps.teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
+    if (far && !(await jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
@@ -2098,10 +1960,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       async enterCar() {
         if (!driving?.active) await toggleDriving();
         // a run puts the car on its line: a teleport still waiting must not take it back to its point
-        if (driving?.active && teleporter?.holding) {
-          teleporter.cancel();
-          teleportHold = undefined;
-        }
+        if (driving?.active && jumps.teleporter?.holding) jumps.cancel();
         return driving?.active ? driving : t('game.race.noRoad');
       },
       leaveCar,
@@ -2220,7 +2079,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
       setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }),
       startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => teleportTo(x, z, label, { aim: 'ground' }),
+      teleport: (x, z, label) => jumps.to(x, z, label, { aim: 'ground' }),
       design3d() {
         if (nav?.mapOpen) nav.toggleMap();
         if (!placingHouse()) void designer?.toggle(true);
@@ -2285,7 +2144,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roadTool: () => !!roadEditor?.open,
       teleport(x, z, label) {
         settingsPage.close();
-        teleportTo(x, z, label);
+        jumps.to(x, z, label);
       },
       showOnMap(x, z) {
         settingsPage.close();
@@ -2326,27 +2185,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return best;
   }
 
-  function teleport(x: number, y: number, z: number, yaw?: number): void {
-    if (!walker) return;
-    ride = undefined;
-    if (walker.fly) walker.position.set(x, y, z);
-    else walker.teleport(x, y, z);
-    if (yaw !== undefined) {
-      desktop.yaw = yaw;
-      desktop.pitch = 0;
-      rig.rotation.y = yaw;
-    }
-    rig.position.copy(walker.position);
-    xrRecentre = true;
-  }
-
   function setLevel(i: number): void {
     const s = spawns[i];
     if (!s) return;
     autopilot = undefined;
     // over the map, jumping to a level means landing in the house
     if (scenery && walker) walker.fly = false;
-    teleport(s.x, s.y, s.z, s.yaw);
+    jumps.put(s.x, s.y, s.z, s.yaw);
     hud.setNote(t('game.level', { name: floors[i]!.name }));
   }
 
@@ -2443,7 +2288,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'map-teleport': {
         // outside the map: to the destination chosen on it
         const d = nav?.state.destination;
-        if (d) teleportTo(d.x, d.z, d.label, d.arrival);
+        if (d) jumps.to(d.x, d.z, d.label, d.arrival);
         else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
         break;
       }
@@ -2788,7 +2633,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const door = ride.door();
       if (!door) hud.setNote(t('game.train.noExit'));
       else {
-        teleport(door.x, door.y + 0.1, door.z, door.yaw);
+        jumps.put(door.x, door.y + 0.1, door.z, door.yaw);
         atTrain = true;
       }
       return true;
@@ -3346,9 +3191,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = walker!.position;
     if (!w.outside(p.x, p.z, 2)) return;
     // a joined block whose ground is still loading: a flyer, or a teleport waiting there, stays (a walker is held out)
-    if ((walker!.fly || teleportHold) && w.loadingAt(p.x, p.z)) return;
+    if ((walker!.fly || jumps.hold) && w.loadingAt(p.x, p.z)) return;
     // a teleport waiting over a block of the map that is still opening (teleport.ts holds it, or brings the player back)
-    if (teleportHold && worldReaches(p.x, p.z)) return;
+    if (jumps.hold && worldReaches(p.x, p.z)) return;
     const q = w.nearestInside(p.x, p.z, 2);
     p.x = q.x;
     p.z = q.z;
@@ -3366,7 +3211,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function placeBack(last: LastPlace, x: number, z: number): Promise<void> {
     const w = worldPkg!;
     const yaw = yawOf(last.heading);
-    teleport(x, last.y, z, yaw);
+    jumps.put(x, last.y, z, yaw);
     desktop.pitch = (last.pitch * Math.PI) / 180;
     if (last.mode === 'fly') return;
     // what the player stands on: the finest ground, the bridges and the tunnels
@@ -3394,7 +3239,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const w = worldPkg;
     const p = playerPosition();
     if (!w || !walker || !p || !loaded || renderer.xr.isPresenting) return undefined;
-    if (races?.racing || ride || bench.running || teleportHold || teleporter?.holding || designer?.on || placing()) return undefined;
+    if (races?.racing || ride || bench.running || jumps.hold || jumps.teleporter?.holding || designer?.on || placing()) return undefined;
     if (w.outside(p.x, p.z, 0) || !w.drivableAt(p.x, p.z).ok) return undefined;
     const d = driving?.active ? driving : undefined;
     if (d ? !d.vehicle.grounded || (d.kind === 'bike' && !!d.bike.crash) : !walker.fly && !walker.onGround) return undefined;
@@ -3500,17 +3345,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
-    const held = !!teleporter?.update(performance.now(), pictureReady) && !!teleportHold;
+    const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
     const benchPose = walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
     if (walker && !paused && benchPose) placeBenchCamera(benchPose);
     else if (walker && !paused && held) {
       // held over a teleport's point while the world there loads: nothing moves, the camera looks on
-      const h = teleportHold!;
+      const h = jumps.hold!;
       rig.position.set(h.x, h.y, h.z);
       // (behind a screen nobody looks round: what they will see is loaded)
-      rig.rotation.y = desktop.yaw = driving?.active || jumpWait ? h.yaw : desktop.yaw;
+      rig.rotation.y = desktop.yaw = driving?.active || jumps.jumpWait ? h.yaw : desktop.yaw;
       camera.position.y = EYE_HEIGHT;
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
@@ -3535,7 +3380,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
-      coverWorld();
+      jumps.coverWorld();
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
     // (also once more after the last one is gone)
@@ -3557,9 +3402,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
-    updateJump(performance.now());
+    jumps.updateJump(performance.now());
     // a jump that waits keeps the last picture until its screen is there
-    if ((!paused && !jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if ((!paused && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
     if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
@@ -3640,7 +3485,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const race = await races?.whole(id);
       if (!races || !race?.start) return false;
       if (nav?.mapOpen) nav.toggleMap();
-      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
+      return jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
     async courseLength(race) {
@@ -3739,8 +3584,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // what waits for frames that no longer come: a walk, a teleport
     autopilot?.resolve(false);
     autopilot = undefined;
-    teleporter?.cancel();
-    jumpWait?.end();
+    jumps.teleporter?.cancel();
+    jumps.jumpWait?.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);
@@ -3898,14 +3743,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return ride;
       },
       /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
-      teleportTo,
+      teleportTo: jumps.to,
       startRace,
       get teleporter() {
-        return teleporter;
+        return jumps.teleporter;
       },
       /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
       get teleportQueries() {
-        return teleportQueries;
+        return jumps.queries;
       },
       /** Races, the 3D designer and the map's race panel (tests). */
       get players() {
@@ -3951,7 +3796,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return floors.map((f) => ({ level: f.level, name: f.name }));
       },
       setLevel,
-      teleport,
+      teleport: jumps.put,
       walk,
       walkStairs,
       measure,

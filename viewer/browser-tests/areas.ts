@@ -71,6 +71,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   // the map
   ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts minimap.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'races', 'roads', 'objects', 'panels', 'hud'],
   ['teleport*.ts finished-view.ts jump-wait.ts', 'map', 'start', 'races', 'house', 'objects'],
+  ['game-teleport.ts', 'map', 'start', 'walk', 'drive', 'races', 'house', 'objects'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud', 'objects'],
   // settings, panels and phones
