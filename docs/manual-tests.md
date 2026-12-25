@@ -217,6 +217,8 @@ Use the quality "High", if the test says nothing else.
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
 | L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
 | L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
+| L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
+| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | Doors and windows do not jump or flicker when you come near. |
 
 ## N: Snow and night
 
