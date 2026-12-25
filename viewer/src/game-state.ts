@@ -13,6 +13,7 @@ import type { Races } from './races.ts';
 import type { RemovalTool } from './removal-tool.ts';
 import type { RoadEditor } from './road-editor.ts';
 import type { Scenery } from './scenery.ts';
+import type { TrainRide } from './train-ride.ts';
 import type { Walker } from './walker.ts';
 import type { WorldStreamer } from './world-package.ts';
 
@@ -38,4 +39,6 @@ export interface GameState {
   readonly objectScene: ObjectScene | undefined;
   /** The addresses of the map, when it has them. */
   readonly addressTiles: AddressTiles | undefined;
+  /** The train the player goes with. */
+  readonly ride: TrainRide | undefined;
 }

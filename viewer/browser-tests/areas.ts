@@ -67,6 +67,12 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
   // on foot
+  // (also the levels of the house, and what stops a walk)
+  ['game-walk.ts', 'walk', 'start', 'house', 'objects', 'map', 'phone', 'settings'],
+  // (every key, and the first note)
+  ['game-controls.ts', 'walk', 'drive', 'races', 'map', 'settings', 'panels', 'hud', 'phone', 'objects', 'house', 'start', 'look', 'buildings', 'roads', 'ground'],
+  // (the position of the player goes to the map, the races and the last place)
+  ['game-displays.ts', 'hud', 'walk', 'start', 'map', 'races', 'look', 'phone', 'panels'],
   ['walker.ts', 'walk', 'start'],
   // races
   ['race-*.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
