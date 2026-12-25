@@ -156,6 +156,13 @@ describe('the catalogue', () => {
     assert.notEqual(shape('white'), shape());
   });
 
+  it('makes the parts of equal objects once, and others for another size or option', () => {
+    const parts = (size: readonly [number, number], options?: PlacedObject['options']) => partsOf(FOOTBALL_PITCH, size, options);
+    assert.equal(parts([64, 100]), parts([64, 100], { goals: true }));
+    assert.notEqual(parts([64, 100]), parts([64, 90]));
+    assert.notEqual(parts([64, 100]), parts([64, 100], { goals: false }));
+  });
+
   it('shows a box for a type whose file is not there', () => {
     const type: PlotType = { ...FOOTBALL_PITCH, id: 'slide', builder: { sort: 'file', file: 'slide', height: 2 } };
     const [box] = partsOf(type, [1, 3], undefined).standing!;
@@ -188,10 +195,10 @@ describe('laying areas on the ground', () => {
 
   it('covers the area exactly, on the ground at every point, across tiles of different detail', () => {
     const tiles: GroundTile[] = [tile(0, 0, 2), tile(32, 0, 4)];
-    const { position: p, normal } = drape([{ ring, colour: [1, 1, 1] }], tiles, 20, 15, lift);
+    const { position: p, normal, index } = drape([{ ring, colour: [1, 1, 1] }], tiles, 20, 15, lift);
     let covered = 0;
-    for (let i = 0; i < p.length; i += 9) {
-      const [a, b, c] = [0, 3, 6].map((k) => [p[i + k]! + 20, p[i + k + 1]!, p[i + k + 2]! + 15] as const) as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => 3 * index[i + k]!).map((k) => [p[k]! + 20, p[k + 1]!, p[k + 2]! + 15] as const) as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
       const twice = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
       assert.ok(twice > 0, 'looks up');
       covered += twice / 2;
@@ -203,12 +210,26 @@ describe('laying areas on the ground', () => {
     for (let i = 0; i < normal.length; i += 3) assert.ok(normal[i + 1]! > 0.7 && Math.abs(Math.hypot(normal[i]!, normal[i + 1]!, normal[i + 2]!) - 1) < 1e-5);
   });
 
-  it('can be done in steps, about one for each row of cells', () => {
+  it('can be done in steps, each a few rows of cells', () => {
     const steps = drapeSteps([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift);
     let [n, step] = [0, steps.next()];
     for (; !step.done; step = steps.next()) n++;
-    assert.ok(n >= 20 && n <= 35, String(n));
+    assert.ok(n >= 3 && n <= 10, String(n));
     assert.deepEqual(step.value, drape([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift));
+  });
+
+  it('makes each corner between whole cells once, and adds lines to the areas that were laid before', () => {
+    const t = tile(0, 0, 1);
+    const turf = { ring: [[2, 2], [30, 2], [30, 30], [2, 30]], colour: [0, 1, 0] } as const;
+    const line = { ring: [[4, 15], [28, 15], [28, 15.2], [4, 15.2]], colour: [1, 1, 1], line: true } as const;
+    const laid = drape([turf], [t], 0, 0, lift);
+    assert.ok(laid.position.length / 3 < laid.index.length / 4, `${laid.position.length / 3} corners for ${laid.index.length / 3} triangles`);
+    const copy = structuredClone(laid);
+    const steps = drapeSteps([line], [t], 0, 0, lift, laid);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    assert.deepEqual(step.value, drape([turf, line], [t], 0, 0, lift));
+    assert.deepEqual(laid, copy);
   });
 
   it('is the same whichever way round the outline goes, and leaves out what has no ground', () => {
@@ -430,15 +451,34 @@ describe('drawing placed objects', () => {
     let now = 0;
     t.mock.method(performance, 'now', () => ++now);
     const s = make();
-    s.set([small], ORIGIN);
+    s.set([pitch('o-1', { at: small.at, heading: 0, size: [28, 28] })], ORIGIN);
     const eye = new Vector3(0, 500, 0);
     s.update(eye, ground());
     assert.ok(s.count.waiting > 0 && now < 10, `${now} steps in one frame`);
-    assert.ok(draw(s, eye, ground()) > 5);
+    assert.ok(draw(s, eye, ground()) > 2);
     const turf = s.root.getObjectByName('football-pitch areas');
     s.update(eye, { ...ground('b'), drawnVersion: 2 });
     assert.ok(s.count.waiting > 0);
     assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
+  });
+
+  it('lays more in each frame when the frames are slow, up to a limit', (t) => {
+    /** The time laid in a frame that comes `gap` ms after the last one; each step takes 0.5 ms. */
+    const laidIn = (gap: number): number => {
+      let now = 1000;
+      const clock = t.mock.method(performance, 'now', () => (now += 0.5));
+      const s = make();
+      s.set(Array.from({ length: 40 }, (_, i) => pitch(`o-${i}`, { at: small.at, size: [28, 28] })), ORIGIN);
+      s.update(new Vector3(0, 500, 0), ground());
+      now += gap;
+      const from = now;
+      s.update(new Vector3(0, 500, 0), ground());
+      clock.mock.restore();
+      assert.ok(s.count.waiting > 0);
+      return now - from;
+    };
+    const [fast, slow, stuck] = [laidIn(16), laidIn(60), laidIn(5000)];
+    assert.ok(fast < 4.5 && slow > 7 && slow < 10 && stuck > 9 && stuck < 12, `${fast} ${slow} ${stuck}`);
   });
 
   it('does not lay the turf again when only the lines come or go', () => {

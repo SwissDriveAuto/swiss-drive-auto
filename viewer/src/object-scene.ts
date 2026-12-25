@@ -28,10 +28,8 @@ import { snowOn } from './snow-cover.ts';
 const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
 /** The camera moves this far before the objects around it are chosen again, m. */
 const REFRESH = 20;
-/** Time to lay areas on the ground, per frame, ms. */
-const LAY_MS = 3;
-/** While a screen covers the game nobody sees the slower frames, ms. */
-const COVERED_LAY_MS = 10;
+/** Time to lay areas on the ground, per frame, ms: `least`, or this `share` of a slow frame (a smaller part of it than `least` is at 60 frames per second), never more than `most`. */
+const LAY_MS = { least: 3, share: 1 / 8, most: 10 } as const;
 /** Lines and stretches that are drawn stay until this much farther away, m: a player who moves to and fro there does not lay them each time. */
 const KEEP = 60;
 /** The side of the squares that tell which objects may be at a point (`bare`), m. */
@@ -87,8 +85,8 @@ interface Entry {
   parts?: ObjectParts;
   /** Where its standing parts are, on the terrain with this `drawnVersion`. */
   stood?: { on: number; heights: readonly (number | undefined)[]; parts: readonly Stood[] };
-  /** What is drawn, and the tiles that it was laid on. */
-  laid: Partial<Record<Layer, { on: string; mesh?: Mesh<BufferGeometry, Material> }>>;
+  /** What is drawn, the tiles that it was laid on, and the areas as they were laid. */
+  laid: Partial<Record<Layer, { on: string; mesh?: Mesh<BufferGeometry, Material>; draped?: Draped }>>;
 }
 
 interface Stood {
@@ -243,6 +241,8 @@ export class ObjectScene {
   private readonly cells = new Map<string, Entry[]>();
   private readonly last = { x: Infinity, z: 0, drawn: -1 };
   private stale = true;
+  /** When areas were last laid, ms. */
+  private layAt = 0;
   private visible = true;
   private far = 1;
   /** Grows when the places that `bare` tells change. */
@@ -279,7 +279,9 @@ export class ObjectScene {
       if (entries) this.items.set(item, entries);
       else unknown.push(item);
     }
-    for (const gone of before.values()) gone.forEach((e) => this.drop(e));
+    const gone = new Set([...before.values()].flat());
+    for (const e of gone) this.drop(e);
+    if (gone.size) this.jobs = this.jobs.filter((j) => !gone.has(j.entry));
     this.entries = [...this.items.values()].flat();
     this.cells.clear();
     for (const e of this.entries) {
@@ -430,7 +432,11 @@ export class ObjectScene {
 
   /** Goes on laying for as long as there is time in this frame. */
   private lay(): void {
-    const end = performance.now() + (this.covered ? COVERED_LAY_MS : LAY_MS);
+    const start = performance.now();
+    const frame = start - this.layAt;
+    this.layAt = start;
+    // (while a screen covers the game nobody sees the slower frames)
+    const end = start + (this.covered ? LAY_MS.most : Math.min(LAY_MS.most, Math.max(LAY_MS.least, frame * LAY_MS.share)));
     while (this.jobs.length && performance.now() < end) {
       const job = this.jobs[0]!;
       job.steps ??= this.steps(job);
@@ -442,12 +448,15 @@ export class ObjectScene {
     }
   }
 
-  private steps({ entry, layer, tiles }: Job): Generator<undefined, Draped | Solid> {
+  private steps({ entry, layer, on, tiles }: Job): Generator<undefined, Draped | Solid> {
     const { what, x, z } = entry;
     if ('stretch' in what) return stripSteps(what.stretch, what.parts, tiles);
-    // (near the camera one mesh has both: one draw less for each place)
-    const areas = (this.partsOf(entry).ground ?? []).filter((a) => layer === 'lines' || !a.line);
-    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT);
+    // (near the camera one mesh has both: one draw less for each place; what was laid already is copied)
+    const { areas: laid } = entry.laid;
+    const before = layer === 'lines' && laid?.on === on ? laid.draped : undefined;
+    const ground = this.partsOf(entry).ground ?? [];
+    const areas = [...(before ? [] : ground.filter((a) => !a.line)), ...(layer === 'lines' ? ground.filter((a) => a.line) : [])];
+    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT, before);
   }
 
   /** Draws what was laid, in the place of what was there. */
@@ -455,11 +464,15 @@ export class ObjectScene {
     this.take(entry, layer);
     entry.laid[layer] = { on };
     if (!d.position.length) return;
+    if (layer === 'areas' && 'paint' in d) entry.laid.areas!.draped = d;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
     g.setAttribute('color', new BufferAttribute(d.colour, 3));
-    if ('paint' in d) g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
+    if ('paint' in d) {
+      g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
+      g.setIndex(new BufferAttribute(d.index, 1));
+    }
     const mesh = new Mesh(g, this.materials['stretch' in entry.what ? entry.what.parts.material : 'ground']);
     mesh.name = `${entry.type} ${layer}`;
     mesh.position.set(entry.x, 0, entry.z);
@@ -492,7 +505,6 @@ export class ObjectScene {
     for (const layer of Object.keys(e.laid) as Layer[]) this.take(e, layer);
     delete e.parts;
     delete e.stood;
-    this.jobs = this.jobs.filter((j) => j.entry !== e);
   }
 
   /** Where the standing parts of an entry are on the terrain of now; the same list while their ground stays the same. */
@@ -576,6 +588,7 @@ export class ObjectScene {
 
   dispose(): void {
     for (const e of this.entries) this.drop(e);
+    this.jobs = [];
     for (const key of [...this.standing.keys()]) this.dropStanding(key);
     this.items.clear();
     this.entries = this.near = [];

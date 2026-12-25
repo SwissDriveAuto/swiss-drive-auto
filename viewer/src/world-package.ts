@@ -558,6 +558,11 @@ export class HeightField {
     return new HeightField(x0, z0, dx, dz, n, h);
   }
 
+  /** The height of the post in column i and row j, 0 … n. */
+  post(i: number, j: number): number {
+    return this.heights[j * (this.n + 1) + i]!;
+  }
+
   /** Height at (x, z) on the tile's triangles, or undefined outside it. */
   at(x: number, z: number): number | undefined {
     const fx = (x - this.x0) / this.dx;
