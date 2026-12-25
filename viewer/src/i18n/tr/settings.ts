@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Ağaç ayrıntısı',
   'settings.option.treeDetail.note': 'kaç 3D ağaç ve ağaç kartı çizileceği ve ne kadar uzağa; yakınındaki gövdeler her seviyede aynıdır',
   'settings.option.grassDetail.label': 'Çimen',
-  'settings.option.grassDetail.note': 'oyun görünümünde etrafındaki çimen yaprakları; daha düşük bir seviye daha az uzağa ulaşır ve daha seyrektir; grafik kalitesi gibi, yalnızca orta ve yüksekte çimen vardır; yakınındaki bağların asmaları da bu ayarı izler',
+  'settings.option.grassDetail.note': 'oyun görünümünde etrafındaki çimen yaprakları; daha düşük bir seviye daha az uzağa ulaşır ve daha seyrektir; grafik kalitesi gibi, yalnızca orta ve yüksekte çimen vardır; yakınındaki bağların asmaları ve virajlardaki çalılar da bu ayarı izler',
   'settings.option.sky.label': 'Bulutlar ve pus',
   'settings.option.sky.note': 'yalnızca orta ve yüksek; kapalı: bulut gölgeleri ve uzakta pus olmadan açık bir gökyüzü',
 };

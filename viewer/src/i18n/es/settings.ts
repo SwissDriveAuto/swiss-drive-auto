@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Detalle de los árboles',
   'settings.option.treeDetail.note': 'cuántos árboles 3D y árboles planos se dibujan, y hasta dónde; los troncos cerca de ti son los mismos en cada nivel',
   'settings.option.grassDetail.label': 'Hierba',
-  'settings.option.grassDetail.note': 'las briznas de hierba a tu alrededor con el aspecto del juego; un nivel más bajo llega menos lejos y es más ralo; como la calidad gráfica, solo media y alta tienen hierba; las vides de los viñedos cercanos también siguen este ajuste',
+  'settings.option.grassDetail.note': 'las briznas de hierba a tu alrededor con el aspecto del juego; un nivel más bajo llega menos lejos y es más ralo; como la calidad gráfica, solo media y alta tienen hierba; las vides de los viñedos y los arbustos de las curvas cercanos también siguen este ajuste',
   'settings.option.sky.label': 'Nubes y neblina',
   'settings.option.sky.note': 'solo media y alta; desactivado: un cielo despejado, sin sombras de nubes y sin neblina a lo lejos',
 };

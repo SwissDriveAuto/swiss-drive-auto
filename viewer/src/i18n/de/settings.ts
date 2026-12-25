@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Baumdetails',
   'settings.option.treeDetail.note': 'wie viele 3D-Bäume und Baumkarten gezeichnet werden und wie weit; die Stämme in deiner Nähe sind auf jeder Stufe gleich',
   'settings.option.grassDetail.label': 'Gras',
-  'settings.option.grassDetail.note': 'die Grashalme um dich herum in der Spielansicht; eine niedrigere Stufe reicht weniger weit und ist dünner; wie die Grafikqualität haben nur mittel und hoch Gras; auch die Reben der Weinberge in deiner Nähe richten sich danach',
+  'settings.option.grassDetail.note': 'die Grashalme um dich herum in der Spielansicht; eine niedrigere Stufe reicht weniger weit und ist dünner; wie die Grafikqualität haben nur mittel und hoch Gras; auch die Reben der Weinberge und die Sträucher an Kurven in deiner Nähe richten sich danach',
   'settings.option.sky.label': 'Wolken und Dunst',
   'settings.option.sky.note': 'nur mittel und hoch; aus: ein klarer Himmel ohne Wolkenschatten und ohne Dunst in der Ferne',
 };

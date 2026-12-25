@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Detagls da las plantas',
   'settings.option.treeDetail.note': 'quantas plantas 3D e cartas da plantas vegnan dissegnadas e fin nua; ils bists datiers da tai èn ils medems sin mintga nivel',
   'settings.option.grassDetail.label': 'Erva',
-  'settings.option.grassDetail.note': 'ils fils d’erva enturn tai en l’aspect dal gieu; in nivel pli bass tanscha main lunsch ed è pli rar; sco la qualitad grafica han mo mesauna ed auta erva; er las vits da las vignas en tia vischinanza suondan quai',
+  'settings.option.grassDetail.note': 'ils fils d’erva enturn tai en l’aspect dal gieu; in nivel pli bass tanscha main lunsch ed è pli rar; sco la qualitad grafica han mo mesauna ed auta erva; er las vits da las vignas e las chaglias da las curvas en tia vischinanza suondan quai',
   'settings.option.sky.label': 'Nivels e brentina',
   'settings.option.sky.note': 'mo mesauna ed auta; inactiv: in tschiel cler, senza sumbrivas da nivels e senza brentina en la distanza',
 };

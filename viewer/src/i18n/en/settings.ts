@@ -244,7 +244,7 @@ export const settings = {
   'settings.option.treeDetail.label': 'Tree detail',
   'settings.option.treeDetail.note': 'how many 3D trees and tree cards are drawn, and how far; the trunks near you are the same at every level',
   'settings.option.grassDetail.label': 'Grass',
-  'settings.option.grassDetail.note': 'the blades of grass around you in the game look; a lower level reaches less far and is thinner; as the graphics quality, only medium and high have grass; the vines of the vineyards near you follow it too',
+  'settings.option.grassDetail.note': 'the blades of grass around you in the game look; a lower level reaches less far and is thinner; as the graphics quality, only medium and high have grass; the vines of the vineyards and the shrubs at bends near you follow it too',
   'settings.option.sky.label': 'Clouds and haze',
   'settings.option.sky.note': 'medium and high only; off: a clear sky without cloud shadows and without haze in the distance',
 } as const;

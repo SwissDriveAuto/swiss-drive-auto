@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Detajet e pemëve',
   'settings.option.treeDetail.note': 'sa pemë 3D dhe karta pemësh vizatohen dhe deri ku; trungjet pranë teje janë të njëjtë në çdo nivel',
   'settings.option.grassDetail.label': 'Bari',
-  'settings.option.grassDetail.note': 'fijet e barit rreth teje në pamjen e lojës; një nivel më i ulët arrin më pak larg dhe është më i rrallë; si cilësia grafike, vetëm mesatare dhe e lartë kanë bar; edhe hardhitë e vreshtave pranë teje ndjekin këtë cilësim',
+  'settings.option.grassDetail.note': 'fijet e barit rreth teje në pamjen e lojës; një nivel më i ulët arrin më pak larg dhe është më i rrallë; si cilësia grafike, vetëm mesatare dhe e lartë kanë bar; edhe hardhitë e vreshtave dhe shkurret te kthesat pranë teje ndjekin këtë cilësim',
   'settings.option.sky.label': 'Retë dhe mjegulla',
   'settings.option.sky.note': 'vetëm mesatare dhe e lartë; fikur: një qiell i kthjellët, pa hije resh dhe pa mjegull në largësi',
 };

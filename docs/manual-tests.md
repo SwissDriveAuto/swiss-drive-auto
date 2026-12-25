@@ -231,6 +231,7 @@ Use the quality "High", if the test says nothing else.
 | L20 | Drive a road over a pass higher than 1,900 m. Then drive in a wide valley and look at the farthest mountains. | There are clouds all the way up. The sky does not change suddenly. Far mountains are blue and a little darker than the sky. |
 | L21 | Drive roads through woods below high mountains, with both cameras. | You often see the mountains over the trees. The wood still looks like a wood, not like a cut hedge. |
 | L22 | Drive the same roads at 100 km/h. Then fly over them. | No tree changes its size in front of you. From above, the lower trees beside the roads look natural. |
+| L23 | Drive a road with many bends over open land at 100 km/h, with both cameras. Then drive a race there. | Low shrubs behind the bends show you early where the road turns. They look natural and never hide the road or a gate. |
 
 ## N: Snow and night
 

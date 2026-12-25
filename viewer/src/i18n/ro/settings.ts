@@ -250,7 +250,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Detaliile copacilor',
   'settings.option.treeDetail.note': 'câți copaci 3D și copaci plați se desenează și până unde; trunchiurile de lângă tine sunt aceleași la fiecare nivel',
   'settings.option.grassDetail.label': 'Iarbă',
-  'settings.option.grassDetail.note': 'firele de iarbă din jurul tău în aspectul de joc; un nivel mai scăzut ajunge mai puțin departe și e mai rar; ca la calitatea grafică, doar medie și ridicată au iarbă; și vița-de-vie din podgoriile de lângă tine urmează această setare',
+  'settings.option.grassDetail.note': 'firele de iarbă din jurul tău în aspectul de joc; un nivel mai scăzut ajunge mai puțin departe și e mai rar; ca la calitatea grafică, doar medie și ridicată au iarbă; și vița-de-vie din podgorii și tufișurile de la curbe din apropierea ta urmează această setare',
   'settings.option.sky.label': 'Nori și ceață',
   'settings.option.sky.note': 'doar la medie și ridicată; oprit: un cer senin, fără umbre de nori și fără ceață în depărtare',
 };

@@ -246,7 +246,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.treeDetail.label': 'Détail des arbres',
   'settings.option.treeDetail.note': 'combien d’arbres 3D et d’arbres plats sont dessinés, et jusqu’où ; les troncs près de toi sont les mêmes à chaque niveau',
   'settings.option.grassDetail.label': 'Herbe',
-  'settings.option.grassDetail.note': 'les brins d’herbe autour de toi dans l’aspect jeu ; un niveau plus bas va moins loin et est plus clairsemé ; comme la qualité graphique, seules moyenne et haute ont de l’herbe ; les vignes proches de toi suivent aussi ce réglage',
+  'settings.option.grassDetail.note': 'les brins d’herbe autour de toi dans l’aspect jeu ; un niveau plus bas va moins loin et est plus clairsemé ; comme la qualité graphique, seules moyenne et haute ont de l’herbe ; les vignes et les buissons des virages proches de toi suivent aussi ce réglage',
   'settings.option.sky.label': 'Nuages et brume',
   'settings.option.sky.note': 'moyenne et haute seulement ; désactivé : un ciel dégagé, sans ombres de nuages et sans brume au loin',
 };
