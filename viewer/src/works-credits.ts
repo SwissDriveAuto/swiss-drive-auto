@@ -18,6 +18,8 @@ export interface WorkCredit {
   url?: string;
   /** The licence's text; only an http(s) address becomes a link. */
   licenceUrl?: string;
+  /** A line under the title, such as the data that the shapes come from. */
+  note?: string;
   /** What was changed (a CC BY licence asks to say so). */
   changes?: string;
   /** Undefined: listed under "More works". `object`: a 3D object of the community that stands in the map. */
@@ -46,10 +48,12 @@ export function parseCredits(markdown: string): CreditRow[] {
     // the first two lines of a table are its head and the separator
     for (const line of section.split('\n').filter((l) => l.startsWith('|')).slice(2)) {
       const [work = '', author = '', files = '', licence = '', changes = ''] = line.split('|').slice(1, -1).map((c) => c.trim());
+      const [name = '', note] = work.split('<br>');
       const url = linkOf(work);
       const licenceUrl = linkOf(licence);
       rows.push({
-        title: plain(work),
+        title: plain(name),
+        ...(note ? { note: plain(note) } : {}),
         author: plain(author),
         licence: plain(licence),
         kind: files.includes('/landmarks/') ? 'landmark' : kind,
@@ -78,6 +82,7 @@ export function creditsList(works: readonly WorkCredit[]): HTMLElement {
     const item = add(list, 'li', '');
     const title = add(item, 'div', 'credits-work', webLink(w.title, w.url), ' ');
     add(title, 'span', 'credits-licence', webLink(w.licence, w.licenceUrl));
+    if (w.note) add(item, 'div', 'small', w.note);
     add(item, 'div', 'small', w.author);
     if (w.changes) add(item, 'div', 'small credits-changes', t('credits.work.changes', { changes: w.changes }));
   }

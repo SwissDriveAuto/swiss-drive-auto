@@ -83,7 +83,7 @@ test('every source with terms has its section and its notice, and every dataset 
 
 test('the page names the cantons of the map and no other, with the days of their data', () => {
   assert.deepEqual(headings(page({ sources: mapCredits(MAPS.survey) }), 'h5'), ['Ticino', 'Uri', 'Zürich']);
-  assert.match(texts(of(page({ sources: mapCredits(MAPS.survey) }), 'credits-canton'))[0]!, /22 Dec 2026|Dec 22, 2026/);
+  assert.match(texts(of(page({ sources: mapCredits(MAPS.survey) }), 'credits-canton'))[0]!, /Data from 22 December 2026/);
   assert.deepEqual(headings(page({ sources: mapCredits(MAPS.border) }), 'h5'), []);
   // one whose terms nobody read yet
   const local = page({ sources: { attribution: 'Amtliche Vermessung, Kanton BE (2026-01-02)', datasets: [{ dataset: 'Cadastral survey BE', collection: `${SURVEY_COLLECTION}.BE`, dates: ['2026-01-02'] }] } });
@@ -95,6 +95,9 @@ test('a date stands only where it is that of the source', () => {
   const [, osm, dem, , cover] = of(page({ sources: mapCredits(MAPS.border) }), 'credits-source').map((n) => texts(of(n, 'credits-date')));
   assert.deepEqual(dem, ['Data from 2021']);
   assert.deepEqual(cover, []); // the year is in its notice
+  // the outlines in the height model stand last, without the year of the heights
+  assert.match(texts(of(page({ sources: mapCredits(MAPS.border) }), 'credits-data')[1]!.children).at(-1)!, /height model\. $/);
+  assert.deepEqual(texts(of(page({ sources: mapCredits(MAPS.swiss) }), 'credits-date')).slice(3), ['Edition 2026', 'Data from 2026']);
   assert.deepEqual(new Set(osm), new Set(['Data from 2026']));
 });
 

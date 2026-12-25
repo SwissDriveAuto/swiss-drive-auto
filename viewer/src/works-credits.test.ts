@@ -57,7 +57,7 @@ describe('credits of works by others', () => {
   });
 
   it('keeps only links, names and changes of a row', () => {
-    const rows = parseCredits('## Sounds\n\n| Title | Author | Files | Licence | Changes |\n|---|---|---|---|---|\n| [A](https://example.org/a) | [B](https://example.org/b) | `x/`, `y.wav` | CC0 | |\n\n## Map data\n\n| a |\n|---|\n| b |\n');
-    assert.deepEqual(rows, [{ title: 'A', author: 'B', licence: 'CC0', kind: 'sound', files: ['x/', 'y.wav'], url: 'https://example.org/a' }]);
+    const rows = parseCredits('## Sounds\n\n| Title | Author | Files | Licence | Changes |\n|---|---|---|---|---|\n| [A](https://example.org/a)<br>Shapes: C | [B](https://example.org/b) | `x/`, `y.wav` | CC0 | |\n\n## Map data\n\n| a |\n|---|\n| b |\n');
+    assert.deepEqual(rows, [{ title: 'A', note: 'Shapes: C', author: 'B', licence: 'CC0', kind: 'sound', files: ['x/', 'y.wav'], url: 'https://example.org/a' }]);
   });
 });

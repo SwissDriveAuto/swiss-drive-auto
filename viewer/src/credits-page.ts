@@ -111,13 +111,17 @@ function el(tag: string, className = '', ...content: (Node | string)[]): HTMLEle
 
 /** Years as they are, days in the player's language. */
 function dateText(dates: readonly string[]): string {
-  const days = new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeZone: 'UTC' });
+  const days = new Intl.DateTimeFormat(activeLocale() === 'en' ? 'en-GB' : activeLocale(), { dateStyle: 'long', timeZone: 'UTC' });
   return [...new Set(dates)].map((d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? days.format(new Date(d)) : d)).join(', ');
 }
-/** The dates of the source's data. Of a dataset made of several sources they are those of the first one. */
+/** Whether the dataset is first of all of this source: one made of several sources has the date of the first one. */
+const mainly = (s: CreditedSource, d: CreditDataset): boolean => (termsOf(d)?.[0]?.id ?? s.id) === s.id;
+/** Collections that come out as editions: the year names one, and that of January is there in December before. */
+const EDITIONS: readonly string[] = [BOUNDARIES_COLLECTION, ROADS_COLLECTION];
+/** The dates of the source's data. */
 const datesOf = (s: CreditedSource, list: readonly CreditDataset[] = s.datasets): HTMLElement[] => {
-  const dates = dateText(list.filter((d) => (termsOf(d)?.[0]?.id ?? s.id) === s.id).flatMap((d) => d.dates));
-  return dates ? [el('span', 'credits-date', t('credits.date', { dates }))] : [];
+  const dates = dateText(list.filter((d) => mainly(s, d)).flatMap((d) => d.dates));
+  return dates ? [el('span', 'credits-date', t(list.every((d) => EDITIONS.includes(d.collection)) ? 'credits.edition' : 'credits.date', { dates }))] : [];
 };
 
 const siteOf = (url: string): string => new URL(url).hostname.replace(/^www\d*\./, '');
@@ -143,7 +147,7 @@ const heading = (title: string, licence?: string): HTMLElement => el('h4', '', t
 function sourceSection(s: CreditedSource): HTMLElement {
   const text = SOURCE_TEXTS[s.id];
   // several datasets: a sentence for each, with its years. One that the text of the source speaks of already: only the years
-  const rows = text.datasets || s.id === 'other' ? s.datasets : [];
+  const rows = text.datasets || s.id === 'other' ? [...s.datasets].sort((a, b) => Number(mainly(s, b)) - Number(mainly(s, a))) : [];
   const row = (d: CreditDataset) => {
     const key = datasetText(s.id, d);
     return el('li', '', key ? t(key, { dataset: d.dataset }) : d.dataset, ' ', ...datesOf(s, [d]));
@@ -186,6 +190,7 @@ export function creditsPage({ sources = [], works = [], sections = [] }: Credits
     'div',
     'credits-page',
     el('p', 'credits-thanks', t('credits.intro')),
+    ...(map.length ? [el('p', 'credits-thanks-more', t('credits.intro.map'))] : []),
     ...(map.length ? [el('section', '', el('h3', '', t('credits.map.title')), el('p', '', t('credits.map.independent')), ...map)] : []),
     ...sections.map((s) => el('section', 'credits-host', el('h3', '', s.title), s.content)),
     ...(groups.length ? [el('section', '', el('h3', '', t('credits.works.title')), el('p', '', t('credits.works.intro')), ...groups)] : []),
