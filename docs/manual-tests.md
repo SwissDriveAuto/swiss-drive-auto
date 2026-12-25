@@ -97,7 +97,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
 | D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
-| D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D25 | Drive a race on roads with the go-kart to the finish. Press N and drive it again. | It is a good race also at 130 km/h, and the estimated time is about right. The ghost is a go-kart and looks real when you drive beside it. |
+| D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
 
 ## B: Motorbike
 

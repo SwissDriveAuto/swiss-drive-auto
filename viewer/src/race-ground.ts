@@ -2,7 +2,7 @@
  * How much of a race leads over gravel or grass (pure, no DOM), for a vehicle that is slow there (the go-kart): read
  * from the files of road lines along the whole course, which is known before anything of it is loaded to drive on.
  */
-import type { RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
+import type { RoadCentreline, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import type { LegLine } from './race-estimate.ts';
 import { runGates, type Pose, type RaceDoc } from './race-model.ts';
 import { piecesOf } from './road-middle.ts';
@@ -14,15 +14,31 @@ const STEP = 25;
 /** A place this far beside a road still counts as on it (the lines of routes and gates are not exactly in its middle), m. */
 const BESIDE = 3;
 
+/** The box around each road line, minX, minZ, maxX, maxZ: a long race asks for thousands of places. */
+const boxes = new WeakMap<RoadCentreline, readonly [number, number, number, number]>();
+function boxOf(line: RoadCentreline): readonly [number, number, number, number] {
+  let box = boxes.get(line);
+  if (!box) {
+    let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < line.points.length; i += 3) {
+      [minX, maxX] = [Math.min(minX, line.points[i]!), Math.max(maxX, line.points[i]!)];
+      [minZ, maxZ] = [Math.min(minZ, line.points[i + 2]!), Math.max(maxZ, line.points[i + 2]!)];
+    }
+    const reach = line.width / 2 + BESIDE;
+    boxes.set(line, (box = [minX - reach, minZ - reach, maxX + reach, maxZ + reach]));
+  }
+  return box;
+}
+
 /** The best surface of the roads at (x, z): where a paved road crosses a track, it is paved. */
 function surfaceIn(files: readonly RoadLinesFile[], x: number, z: number): RoadSurface | undefined {
   let best: RoadSurface | undefined;
   for (const { lines } of files)
     for (const line of lines) {
-      if (best === line.surface) continue;
+      const [minX, minZ, maxX, maxZ] = boxOf(line);
+      if (best === line.surface || x < minX || x > maxX || z < minZ || z > maxZ) continue;
       for (const { half, ax, az, bx, bz } of piecesOf(line)) {
         const reach = half + BESIDE;
-        if (Math.min(ax, bx) - reach > x || Math.max(ax, bx) + reach < x || Math.min(az, bz) - reach > z || Math.max(az, bz) + reach < z) continue;
         const [dx, dz] = [bx - ax, bz - az];
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
         if (Math.hypot(ax + dx * t - x, az + dz * t - z) > reach) continue;
