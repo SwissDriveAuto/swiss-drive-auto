@@ -771,6 +771,7 @@ The noise of a part is twice the standard error of its per-second frame times, a
 
 ```sh
 npx playwright install --only-shell chromium   # once, and after an update of @playwright/test
+npm run test:browser:changed                   # only what this branch touches, and the core
 npm run test:browser                           # all tests
 npm run test:browser -- race                   # the files with "race" in their name
 npm run test:browser -- -g "teleport"          # the tests with "teleport" in their title
@@ -783,7 +784,22 @@ On a new Linux computer the browser may need libraries of the system: `npx playw
 - **One run in a checkout:** a second `npm run test:browser` stops at once with a message, because it would empty the `results` folder of the first. Run it in another checkout (git worktree), or wait.
 - **Graphics:** the graphics card, or software drawing on a Linux computer without one. `BROWSER_TEST_GPU=0` always draws in software; that is much slower.
 - **When a test fails**, the message says what did not happen. The picture of the moment and a trace are in `viewer/browser-tests/results/`; the output has the command that opens the trace. An error in the console, an error that nobody caught and a failed request fail a test too.
-- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.addRace` and `game.addResults` (saved data before the start), `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
+- **A new test** goes into a `*.spec.ts` file. `game.ts` has the helpers: `game.open({ x, y })` starts at a place of the map (metres from its centre, x east, y north), `game.press`, `game.drive`, `game.addRace` and `game.addResults` (saved data before the start), `game.until('what must happen', (vt) => …)`. Wait for a state of the game, never for a time. A new file needs its areas in `viewer/browser-tests/areas.ts`; a unit test fails without them. A new key in `viewer/src/bindings.ts` needs a line in `keys.spec.ts`, which fails without it.
+
+### Only the tests of a change
+
+`npm run test:browser:changed` compares the branch with `origin/main` (what is not committed included), prints for each changed file the areas and why, and runs the tests of these areas and the **core**: ten tests with the tag `@core` (the game starts, walk, drive, open the map, teleport, a race to its finish, make and save a race, settings after a reload, the panels, a picture).
+
+```sh
+npm run test:browser:changed -- --list            # only says what would run, and why
+npm run test:browser:changed -- --base <ref>      # compares with another branch or commit
+npm run test:browser:changed -- --areas panels,settings   # these areas and the core, whatever changed
+```
+
+- **The table** is `viewer/browser-tests/areas.ts`, and only there: the areas of each `*.spec.ts` file, and the areas of the source files. A source file counts for the areas of every file that imports it, too, so the table needs only what a file itself is about.
+- **All tests run** when it is not sure: for a file that is not in the table (a new one, too), a file that joins everything (`src/game.ts`, `src/engine.ts`, …), the options and the storage of the settings, the style sheets, the helpers of the tests, everything that makes the map, and the dependencies. Put a new source file into the table only when you know which tests see it.
+- **No test runs** for documents, unit tests, and tools that neither the game nor its test map uses.
+- `--areas` is for a small release whose change is in a shared file, for example one colour in `style.css` (`CONTRIBUTING.md`, "Small and large releases"). Everything else goes by the comparison.
 
 ## How it works
 

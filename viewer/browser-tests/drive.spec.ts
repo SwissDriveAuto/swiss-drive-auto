@@ -1,7 +1,7 @@
 import { expect, test, text } from './game.ts';
 
 test.describe('driving', () => {
-  test('V finds the nearest road, on its right side, and gets out beside the car', async ({ game }) => {
+  test('V finds the nearest road, on its right side, and gets out beside the car', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 450, y: 60, heading: 90 });
     await game.press('KeyV');
     await game.until('the car is there', (vt) => vt.driving?.active);

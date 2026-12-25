@@ -31,6 +31,7 @@
     "typecheck": "tsc && tsc -p viewer && tsc -p examples/custom-host",
     "test": "node --test \"tools/**/*.test.ts\" \"viewer/**/*.test.ts\"",
     "test:browser": "playwright test --config viewer/browser-tests/playwright.config.ts",
+    "test:browser:changed": "node viewer/browser-tests/changed.ts",
     "check": "npm run typecheck && npm test && npm run example:build",
     "setup": "node tools/setup/main.ts",
     "blocks": "node tools/blocks/main.ts",
