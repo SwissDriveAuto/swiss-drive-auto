@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Obriši odredište (Delete; gejmped X)',
   'map.button.teleport.title': 'Teleportuj se: {place}',
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: ova oblast još nije u igri',
   'map.button.teleport.endsRace': 'Ovo završava trku',
   'map.button.teleport.choose': 'Prvo izaberi tačku: klikni na mapu ili pretraži',
   'map.button.centre.title': 'Centriraj na svoj položaj (C; gejmped Y)',
