@@ -594,6 +594,7 @@
 @media (prefers-reduced-motion: reduce) {
   #map-screen .race-first-button.glow::after {
     content: none;
+    animation: none;
   }
 }
 #map-screen .race-picked {
