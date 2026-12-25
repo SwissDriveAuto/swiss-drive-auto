@@ -106,6 +106,8 @@ export class Navigation {
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
+  /** An arrival before this time says nothing (`teleported`). */
+  private quietUntil = 0;
   private route: Route | undefined;
   private tracker: RouteTracker | undefined;
   /** Why there is no route to the destination, if there is none. */
@@ -315,6 +317,11 @@ export class Navigation {
         .catch((err: unknown) => console.warn('[map] label', err));
   }
 
+  /** A teleport put the player somewhere: an arrival right after it needs no message. */
+  teleported(): void {
+    this.quietUntil = performance.now() + 5000;
+  }
+
   clearDestination(): void {
     this.dest = undefined;
     this.setRoute(undefined);
@@ -415,7 +422,8 @@ export class Navigation {
     // arrived: at the destination, or at the end of the road to it (not while the map is open: a point chosen near the
     // player stays, to teleport to its height and heading)
     if (!this.mapOpen && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
-      this.host.note(translate('map.nav.arrived', { place: dest.label }));
+      // (after a teleport its own note stays: it says that a race ended, for example)
+      if (performance.now() > this.quietUntil) this.host.note(translate('map.nav.arrived', { place: dest.label }));
       this.clearDestination();
       this.panel.hidden = true;
       return;
