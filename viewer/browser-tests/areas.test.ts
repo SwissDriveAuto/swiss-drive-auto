@@ -62,6 +62,8 @@ describe('the tests of a change', () => {
     const parts = testsFor('viewer/src/object-shapes.ts');
     for (const test of ['objects.spec.ts', 'pitches.spec.ts', 'parks.spec.ts']) assert.ok(parts.includes(test), test);
     assert.ok(testsFor('viewer/src/trees.ts').includes('objects.spec.ts'), 'object-scene.ts imports it');
+    // (the button at a landmark on the page "Credits" is tested with the landmarks)
+    for (const file of ['viewer/src/teleport.ts', 'viewer/src/credits-page.ts']) assert.ok(testsFor(file).includes('landmarks.spec.ts'), file);
     assert.ok(need('viewer/src/race-model.ts').all, 'the helpers of all tests import it');
   });
 
