@@ -61,6 +61,8 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
 export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = [
   // driving
   ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
+  // (also the trains, and getting out for a jump, the map or an editor)
+  ['game-vehicles.ts', 'drive', 'races', 'roads', 'ground', 'walk', 'start', 'map', 'objects', 'house', 'phone', 'hud', 'settings'],
   ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'hud'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
@@ -113,6 +115,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['game-house.ts', 'house', 'start', 'walk', 'objects', 'map', 'look'],
   ['house-place.ts house-placer.ts house-package.ts interior.ts rooms.ts placement.ts footprint.ts /examples/sample-house/*', 'house', 'start', 'walk', 'objects'],
   // the whole map: all but the panels and the settings
+  // (also the first note, the help and a phone at the start)
+  ['game-load.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look', 'hud', 'phone'],
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
   // small helpers: those who import them bring the areas
   ['hash.ts procedural.ts', 'look'],

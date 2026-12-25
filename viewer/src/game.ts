@@ -6,37 +6,32 @@
  * starts it. See viewer/README.md, "Architecture".
  */
 import { Group, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import type { CreditsSection } from './credits-page.ts';
-import { anchorWorld, toLocal, toWorld } from './placement.ts';
+import { toLocal, toWorld } from './placement.ts';
 import { insideConvex } from './footprint.ts';
-import { TerrainCut } from './terrain-cut.ts';
-import { startGroundLook } from './scenery.ts';
-import { checkWorld, disposeObject, isWorldManifest, projectionOf, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import { disposeObject, type WorldStreamer, type TileSource } from './world-package.ts';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
-import { RoomTracker } from './rooms.ts';
 import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput, NO_PAD_INTENT, type PadMode } from './gamepad.ts';
 import { keyText, padText, type ActionId } from './bindings.ts';
-import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
-import { cloneSettings, FLY_SPEED_MAX, treeSeason, VEHICLE_CHOICES, type Options } from './settings.ts';
+import { cloneSettings, FLY_SPEED_MAX, VEHICLE_CHOICES, type Options } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
 import { makeGameCredits } from './game-credits.ts';
 import { makeGameHouse } from './game-house.ts';
+import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
 import { makeGamePlacer } from './game-placer.ts';
@@ -45,15 +40,15 @@ import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
 import { chosenVehicle, FAST_FLY, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
 import { makeGameTeleport } from './game-teleport.ts';
+import { makeGameVehicles, PAD_PITCH, PAD_TURN, TURN_SPEED } from './game-vehicles.ts';
 import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
 import type { HouseSource } from './house-package.ts';
-import { packageFiles } from './manifest.ts';
 import type { ColourMode } from './materials.ts';
 import { stairPath } from './spawn.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
-import { PathFollower, Walker } from './walker.ts';
+import { PathFollower, type Walker } from './walker.ts';
 import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
@@ -63,7 +58,6 @@ import type { ExtraObject, ExtraObjects } from './extra-objects.ts';
 import type { LandmarkSource } from './landmark-layer.ts';
 import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
-import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
 import { DEFAULT_QUALITY, parseQuality, QUALITIES } from './graphics.ts';
 import { Graphics } from './lighting.ts';
@@ -72,30 +66,23 @@ import type { PlacedObjectsStore } from './object-layer.ts';
 import type { RoadStorage, RoadStore } from './road-design.ts';
 import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
-import type { MapAt } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
+import { type AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
-import { FINISHED_VIEW } from './finished-view.ts';
 import type { JumpScreen } from './jump-wait.ts';
-import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
+import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale.ts';
 import type { Locale } from './i18n.ts';
 import { PluginHost, type GamePlugin } from './plugins.ts';
 import type { BenchmarkOptions } from './benchmark-run.ts';
 import type { BenchmarkReport, SweepItem } from './benchmark-report.ts';
 
 const EYE_HEIGHT = 1.6;
-/** Keyboard turn rate, radians per second. */
-const TURN_SPEED = 1.8;
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 3;
 const VR_SPEED = 1.5;
-/** Gamepad look rates at full right-stick deflection, radians per second. */
-const PAD_TURN = 2.6;
-const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
 
 /** Where the house package is served, and whether to load its furniture: `interior.glb`, or the file that is named. */
@@ -107,8 +94,6 @@ export interface HouseOptions {
 
 /** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
 const PLACE_WAIT_MS = 30_000;
-/** At the start the picture near the player is waited for this long, ms. */
-const START_WAIT_MS = 30_000;
 /** How long the note at the first start says which key shows all keys, ms. */
 const HELP_NOTE_MS = 10_000;
 
@@ -303,14 +288,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const visit = options.visit ?? {};
   // a feature given as undefined keeps its default
   const features: Required<GameFeatures> = { ...DEFAULT_FEATURES, ...Object.fromEntries(Object.entries(options.features ?? {}).filter(([, v]) => v !== undefined)) };
-  /** The address layer of a package as this game uses it (none without the feature). */
-  const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
-  /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
-  let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
   const houseUrl = options.house && 'url' in options.house ? options.house.url : '';
-  /** The host gives the URL of each file of the house instead. */
-  const houseSource = options.house && 'resolve' in options.house ? options.house : undefined;
   /** Aborted by `dispose`: removes every window and document listener the engine added itself. */
   const listening = new AbortController();
   const { signal } = listening;
@@ -416,8 +395,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const world = new CompositeWorld();
   /** Roads and paths over the aerial imagery (`visit.roads: false` starts without them). */
   let showRoads = visit.roads ?? true;
-  /** Look of a world package's ground (Y): `visit.ground` (game, low, high; `imagery` is high) for one visit, else the stored choice, else the game look; only the game look without the imagery feature. */
-  const groundParam = features.imagery ? (visit.ground ?? null) : 'game';
   let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
   let measurement: Measurement | undefined;
   let lastSummary: FrameSummary | undefined;
@@ -426,7 +403,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let lastRender = { calls: 0, triangles: 0 };
   /** Driving mode, made on the first V press (undefined until then or without a map). */
   let driving: Driving | undefined;
-  let drivingLoad: Promise<Driving | string> | undefined;
   /** The running game, for the areas in files of their own. */
   const game: GameState = {
     get disposed() { return disposed; },
@@ -637,7 +613,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     world: () => worldPkg,
     extraObjects: () => objectArea.shownExtraObjects(),
     canTeleport: () => !!jumps.teleporter,
-    hasMap,
+    hasMap: (x, z) => loadArea.hasMap(x, z),
     racing: () => !!game.races?.racing,
     teleportTo: (...at) => jumps.to(...at),
   });
@@ -685,19 +661,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     world,
     plugins,
     boundKeys,
-    covers,
-    worldReaches,
+    covers: (x, z) => loadArea.covers(x, z),
+    worldReaches: (x, z) => loadArea.worldReaches(x, z),
     position: playerPosition,
     place: navPlayer,
     drawnObjects: () => [objectArea.scene, objectArea.mappedPitches?.scene, objectArea.mappedAirports?.scene].filter((s) => s !== undefined),
-    leaveCar,
+    leaveCar: () => vehicleArea.leaveCar(),
     leaveTrain: () => void (ride = undefined),
     stopAutopilot() {
       autopilot?.resolve(false);
       autopilot = undefined;
     },
     recentreXr: () => void (xrRecentre = true),
-    reportSoon: () => void (lastNear = -Infinity),
+    reportSoon: () => loadArea.reportSoon(),
   });
   const raceArea = makeGameRaces({
     container,
@@ -732,8 +708,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     chosenVehicle,
     usePhysics,
     useVehicleLooks,
-    toggleDriving,
-    leaveCar,
+    toggleDriving: () => vehicleArea.toggleDriving(),
+    leaveCar: () => vehicleArea.leaveCar(),
   });
   const mapArea = makeGameMap({
     options,
@@ -762,8 +738,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     house: () => (houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : undefined),
     housePlacer: () => houseArea.placer,
     openHousePlacer: (placer) => houseArea.openPlacer(placer),
-    hasMap,
-    mapAt,
+    hasMap: (x, z) => loadArea.hasMap(x, z),
+    mapAt: (x, z) => loadArea.mapAt(x, z),
   });
   const { rayAt, aheadOf, placerView } = makeGamePlacer({ app, container, game, renderer, camera, desktop, gamepad, hud, prefs, keyLayout: () => applied.keyLayout, viewCovered: () => viewCovered(), askConfirm });
   const houseArea = makeGameHouse({
@@ -781,13 +757,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     jumps,
     alive,
     isDisposal: (err) => err instanceof GameDisposed,
-    startsElsewhere: () => !!atParam,
+    startsElsewhere: () => loadArea.startsElsewhere,
     objectPlacer: () => objectArea.placer,
     rayAt,
     aheadOf,
     placerView,
-    covers,
-    leaveCar,
+    covers: (x, z) => loadArea.covers(x, z),
+    leaveCar: () => vehicleArea.leaveCar(),
     leaveTrain: () => void (ride = undefined),
   });
   const { placing, placingHouse } = houseArea;
@@ -816,267 +792,65 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rayAt,
     aheadOf,
     placerView,
-    leaveCar,
+    leaveCar: () => vehicleArea.leaveCar(),
     leaveTrain: () => void (ride = undefined),
   });
   applied.start();
-  let carWasHit = false;
-  let carSpeed = 0;
-  /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
-  let keyLean = 0;
   /** The train the player goes with. */
   let ride: TrainRide | undefined;
-  /** The time of the trains, s: it stands still while the map is open. */
-  let trainTime = 0;
-  /** The player on foot is at the end of a waiting train (the note comes once). */
-  let atTrain = false;
-
   const snap = new SnapTurn(30);
   let xrRecentre = false;
 
   // ---------------------------------------------------------------- loading
-
-  /** The JSON at `url`, or undefined when the server does not have it (404). */
-  async function fetchOptionalJson(url: string): Promise<unknown> {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (res.status === 404) return undefined;
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-    return res.json();
-  }
 
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
   function alive(): void {
     if (disposed) throw new GameDisposed();
   }
 
-  async function load(): Promise<void> {
-    splash.step(t('game.loading.packages'), 0, 0.05);
-    const [checkedHouse, houseAtUrl, mapJson] = await Promise.all([
-      houseSource ? houseArea.readChecked(houseSource) : undefined,
-      options.house && !houseSource ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
-      worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
-    ]);
-    alive();
-    if (typeof options.start === 'function') {
-      try {
-        atParam = options.start();
-      } catch (err) {
-        console.error('[viewer] the start option failed; starting at the default place', err);
-      }
-    }
-    const houseJson = checkedHouse?.manifest ?? houseAtUrl;
-    if (!houseJson && !mapJson) throw houseArea.error ?? new Error('the server has neither a house nor a map package');
-    const houseFiles = checkedHouse?.files ?? (houseJson ? packageFiles(houseJson, houseUrl) : undefined);
-    const houseManifest = await houseArea.open(checkedHouse, houseJson, houseFiles, !!mapJson);
-    const loader = new GLTFLoader();
-    const info: string[] = [];
-
-    if (mapJson && worldSource && isWorldManifest(mapJson)) {
-      const egid = houseManifest?.building?.egid;
-      const t0 = performance.now();
-      const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ownObjects: !!options.plugins?.length, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
-      // (where the package puts the house: the building it replaces stands there also when the player moved the house)
-      if (typeof egid === 'number') w.hideEgids([egid], houseArea.ownOutline(m.origin));
-      scenery = worldPkg = w;
-      void objectArea.showOwnObjects();
-      const wo = prefs.options();
-      w.treeCollisions = wo.treeCollisions;
-      w.setObstacles(obstacleRules('free', wo));
-      w.trains.enabled = wo.trains;
-      w.showTrees = wo.trees;
-      w.farBuildings = wo.farBuildings;
-      w.treeDetail = wo.treeDetail;
-      w.grassDetail = wo.grassDetail;
-      w.treeSeason = treeSeason(wo);
-      w.roads.visible = showRoads;
-      applied.buildingStyle = w.setBuildingStyle(applied.buildingStyle);
-      if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
-      w.setLook(startGroundLook(groundParam, prefs.options().groundLook));
-      scene.add(w.root);
-      const e = w.extent;
-      // a large area: a thinner haze, a wide fade at its edge, a far horizon
-      const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
-      // the haze thins out with the area (3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
-      worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
-      graphics.setArea(size, e, worldArea.atmosphere);
-      worldEdge = new WorldEdge();
-      graphics.dimAtNight(worldEdge.material);
-      worldEdge.update(w);
-      scene.add(worldEdge.root);
-      camera.far = 60000;
-      camera.updateProjectionMatrix();
-      applied.flySpeed = prefs.options().flySpeed / 3.6;
-      credits.show(w);
-      if (atParam && 'mode' in atParam && w.outside(atParam.e - w.origin.e0, w.origin.n0 - atParam.n, 0)) atParam = undefined;
-      // the tiles under the house (or the site centre) first: the house stands on them
-      const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
-      rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
-      statusEl.textContent = t('game.loading.tiles');
-      await jumps.pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
-      alive();
-      info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
-      if (houseManifest) {
-        houseArea.placeOnTerrain(w, houseManifest);
-        w.settleCut();
-      }
-    } else if (mapJson) {
-      throw new Error('the map package is not a world package (the single-square package of earlier versions is no longer read): build one with npm run map:world');
-    }
-    if (houseFiles && houseArea.plan) {
-      splash.step(t('game.loading.house'), 0.7, 0.8);
-      const surfaces = await houseArea.load(houseFiles, houseArea.plan, checkedHouse, loader);
-      applied.renderHelpPanels(prefs.settings.bindings);
-      info.push(t(houseArea.roof ? 'game.status.houseRoof' : 'game.status.house', { floors: houseArea.floors.length, surfaces }));
-    }
-
-    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source, projectionOf(worldPkg.manifest));
-    const tunnels = worldPkg?.tunnels;
-    locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
-    const rooms = houseArea.house && houseArea.plan?.rooms?.length ? new RoomTracker(houseArea.plan) : undefined;
-    locationHud.roomAt = rooms
-      ? (x, y, z) => {
-          const local = toLocal(houseArea.placement, x, y, z);
-          return rooms.nameAt(local.x, local.y, local.z);
-        }
-      : undefined;
-    walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
-    const addresses = addressLayer(worldPkg);
-    if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
-    if (scenery) jumps.setup(scenery);
-    // races are saved in the user store: without one there are none (no list, no designers, no start flags)
-    if (worldPkg?.manifest.map && options.roadStyles) await mapArea.setupRoadTool(worldPkg, options.roadStyles);
-    if (worldPkg?.manifest.objects) objectArea.drawMapped(worldPkg);
-    if (worldPkg?.manifest.map && options.placedObjects) await objectArea.setup(worldPkg, options.placedObjects);
-    if (scenery && userStore) raceArea.setup(scenery, userStore);
-    if (worldPkg && userStore && houseManifest) houseArea.setupPlacer(userStore, houseManifest);
-    if (worldPkg) mapArea.setup(worldPkg);
-    if (worldPkg && options.source?.watch) {
-      const w = worldPkg;
-      const area = worldArea!;
-      const stop = options.source.watch((m) => {
-        if (disposed || worldPkg !== w) return;
-        try {
-          growWorld(w, checkWorld(m), area);
-        } catch (err) {
-          console.error('[world] the grown map could not be added', err);
-        }
-      });
-      signal.addEventListener('abort', stop, { once: true });
-    }
-    if (scenery) {
-      // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
-      const v = scenery;
-      walker.flyFloor = (x, z, y) => {
-        if (overHouse(x, z)) return undefined;
-        // in a road tunnel its deck, not the hill above
-        const g = v.terrainHeightAt(x, z);
-        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
-        if (tube) return tube.deck + FLY_CLEARANCE;
-        return g === undefined ? undefined : g + FLY_CLEARANCE;
-      };
-    }
-    if (scenery) {
-      // fly in over the site centre (a world package: the house), looking north at it
-      const c = atParam ? { x: atParam.e - scenery.origin.e0, z: scenery.origin.n0 - atParam.n } : worldPkg && houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : { x: 0, z: 0 };
-      const ground = scenery.terrainHeightAt(c.x, c.z) ?? 0;
-      const e = scenery.extent;
-      const back = Math.min(400, (e.maxZ - e.minZ) / 8);
-      walker.respawnTo.set(c.x, ground + 2, c.z);
-      walker.fly = true;
-      if (atParam && 'mode' in atParam) await placeBack(atParam, c.x, c.z);
-      else if (atParam) {
-        // yaw 0 looks north (−z); a heading turns clockwise seen from above
-        jumps.put(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
-        desktop.pitch = -0.15;
-      } else {
-        jumps.put(c.x, ground + 180, c.z + back, 0);
-        desktop.pitch = -Math.atan2(180, back);
-      }
-      const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseArea.ready ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
-      if (!tellHelpKey(opening) && opening) showHint(opening);
-      if (houseArea.error) hud.setNote(t('game.house.failed'));
-    } else {
-      const start = houseArea.spawns[0]!;
-      walker.respawnTo.set(start.x, start.y, start.z);
-      setLevel(0);
-    }
-    if (worldPkg) {
-      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash; what
-      // is near the player is waited for longer
-      lastNear = -Infinity;
-      reportPosition(performance.now());
-      const near = jumps.pictureFinished(START_WAIT_MS, () => undefined);
-      await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
-      await near;
-      alive();
-    }
-    splash.done();
-    statusEl.textContent = t('game.status.loaded', { info: info.join('; ') });
-    console.info(`[viewer] loaded ${info.join('; ')}`);
-  }
-
-  /**
-   * A neighbouring block joined the world (a published map that grows, published-world.ts): its tiles are added to the
-   * streamer, and the haze's edge, the map, the routes and the address lookup cover the larger area. The player stays
-   * where they are; the haze keeps the density it started with.
-   */
-  function growWorld(w: WorldStreamer, m: WorldManifest, area: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } }): void {
-    const before = w.tree.roots.length;
-    // a manifest heard twice (a block that joined while the game was loading) adds nothing
-    if (!w.extend(m)) return;
-    // the fall limit follows the lowest ground of the larger world
-    if (walker) walker.options.killY = Math.min(walker.options.killY, w.lowest - 50);
-    graphics.setArea(area.size, w.extent, area.atmosphere);
-    worldEdge?.update(w);
-    const layer = addressLayer(w);
-    locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
-    addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    game.nav?.setWorld(w.manifest.map, credits.show(w));
-    minimap.border?.add(w.manifest.map?.border);
-    console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
-  }
-
-  /** Whether a world that grows can grow to (x, z) (a published map's block not open yet, or one open). */
-  function worldReaches(x: number, z: number): boolean {
-    if (!options.source?.reaches || !scenery) return false;
-    // not rounded: a point just beside a seam is in its own block; a block that joined but has no ground yet counts too
-    return !!worldPkg?.loadingAt(x, z) || options.source.reaches(scenery.origin.e0 + x, scenery.origin.n0 - z);
-  }
-
-  /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
-  function hasMap(x: number, z: number): boolean {
-    return mapAt(x, z) !== 'none';
-  }
-
-  /** Whether the world has a block at (x, z) that has ground (its extent may have gaps between blocks). */
-  function covers(x: number, z: number): boolean {
-    // (a source that does not say what it reaches: a block still loading its ground counts, there is no `far` for it)
-    if (worldPkg) return !worldPkg.outside(x, z, 0) || (!options.source?.reaches && worldPkg.loadingAt(x, z));
-    const e = scenery?.extent;
-    return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
-  }
-
-  function mapAt(x: number, z: number): MapAt {
-    return covers(x, z) ? 'here' : worldReaches(x, z) ? 'far' : 'none';
-  }
-
-  /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
-  let lastNear = -Infinity;
-  function reportPosition(time: number): void {
-    if (!options.source?.near || !scenery || time - lastNear < 500) return;
-    const p = playerPosition();
-    if (!p) return;
-    lastNear = time;
-    const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-    // (behind a screen only the blocks that the picture needs: the connection is for its files)
-    options.source.near(e, n, jumps.jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
-  }
-
-  /** The size and haze the world started with (a world that grows keeps them). */
-  let worldArea: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } } | undefined;
-  /** The edge of the world's data, drawn where it ends (world-edge.ts). */
-  let worldEdge: WorldEdge | undefined;
+  const loadArea = makeGameLoad({
+    options,
+    features,
+    houseUrl,
+    worldSource,
+    visitGround: visit.ground ?? null,
+    game,
+    signal,
+    splash,
+    statusEl,
+    renderer,
+    scene,
+    camera,
+    rig,
+    world,
+    graphics,
+    desktop,
+    touch,
+    hud,
+    locationHud,
+    minimap,
+    credits,
+    prefs,
+    applied,
+    jumps,
+    houseArea,
+    objectArea,
+    mapArea,
+    raceArea,
+    useWorld: (w) => void (scenery = worldPkg = w),
+    useWalker: (w) => void (walker = w),
+    useAddresses: (tiles) => void (addressTiles = tiles),
+    showRoads: () => showRoads,
+    alive,
+    keys,
+    tellHelpKey,
+    showHint,
+    setLevel,
+    placeBack,
+    overHouse,
+    playerPosition,
+  });
+  const { worldReaches, reportPosition } = loadArea;
 
   /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
   const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
@@ -1331,230 +1105,41 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (walker) rig.position.copy(walker.position);
   });
 
-  // ---------------------------------------------------------------- driving
+  // ---------------------------------------------------------------- driving, trains
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
-  async function makeDriving(): Promise<Driving | string> {
-    if (!scenery) return t('game.drive.needsMap');
-    const dr = await scenery.driveRoads();
-    if (typeof dr === 'string') return dr;
-    // a world package: wait for the road tiles around the player
-    if (dr.around && walker) {
-      hud.setNote(t('game.drive.loadingRoads'));
-      await dr.around(walker.position.x, walker.position.z);
-    }
-    const d = new Driving(
-      {
-        roads: dr.roads,
-        terrainHeightAt: scenery.terrainHeightAt,
-        ...(dr.barriers ? { barriers: dr.barriers } : {}),
-        ...(dr.collarRoofAt ? { collarRoofAt: dr.collarRoofAt } : {}),
-        // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
-        // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh
-        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'street' || name === 'tunnels' || name === 'trains'),
-        cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
-      },
-    );
-    graphics.adopt(d.model.root, { lamps: 'vehicle' });
-    graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
-    graphics.adopt(d.kartModel.root, { lamps: 'vehicle' });
-    scene.add(d.model.root, d.bikeModel.root, d.kartModel.root);
-    d.bike.onCrash = (cause) => {
-      hud.setNote(t(`game.crash.${cause}`));
-      gamepad.rumble(1, 0.8, 450);
-    };
-    for (const v of [d.car, d.kart])
-      v.onCrash = () => {
-        hud.setNote(t(`game.crash.${v.kind}Fast`));
-        gamepad.rumble(1, 0.8, 450);
-      };
-    game.races?.attach(d);
-    return d;
-  }
-
-  /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
-  async function toggleDriving(back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
-    if (!walker) return;
-    if (renderer.xr.isPresenting) return; // desktop only
-    if (driving?.active) return leaveCar();
-    if (placingHouse()) return;
-    ride = undefined;
-    autopilot?.resolve(false);
-    autopilot = undefined;
-    drivingLoad ??= makeDriving().catch((err: unknown) => {
-      drivingLoad = undefined;
-      return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
-    });
-    const d = await drivingLoad;
-    if (disposed) return;
-    if (typeof d === 'string') {
-      // not kept: the roads may come later (a neighbouring block joins)
-      drivingLoad = undefined;
-      hud.setNote(d);
-      return;
-    }
-    // someone who got on a train meanwhile stays there
-    if (ride) return;
-    driving = d;
-    usePhysics(prefs.options());
-    useVehicleLooks(prefs.options());
-    useVehicleOptions(d, prefs.options());
-    const msg = d.enter(walker, desktop.yaw, back);
-    if (msg) {
-      hud.setNote(msg);
-      return;
-    }
-    // while driving, the mouse look turns the camera around the car
-    desktop.yaw = desktop.pitch = 0;
-    driveHud.visible = true;
-    if (touch.inUse) {
-      if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t('game.touch.hint.drive'));
-      return;
-    }
-    const b = prefs.settings.bindings;
-    const hint = (id: ActionId, text: EngineKey) => {
-      const k = gamepad.active ? padText(b, id, true) : boundKeys(id);
-      return k ? t(text, { keys: k }) : '';
-    };
-    const bike = d.kind === 'bike';
-    const list = [
-      hint('throttle', 'game.drive.hint.throttle'),
-      hint('steer', 'game.drive.hint.steer'),
-      bike ? (gamepad.active ? t('game.drive.hint.leanPad') : hint('lean', 'game.drive.hint.lean')) : '',
-      hint('handbrake', bike ? 'game.drive.hint.rearBrake' : 'game.drive.hint.handbrake'),
-      hint('drive-view', 'game.drive.hint.camera'),
-      hint('vehicle', bike ? 'game.drive.hint.toKart' : d.kind === 'kart' ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
-      hint('drive-reset', 'game.drive.hint.reset'),
-      hint('drive', 'game.drive.hint.exit'),
-    ]
-      .filter(Boolean)
-      .join(', ');
-    if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t(`game.drive.hint.${d.kind}`, { list }));
-  }
-
-  function leaveCar(): void {
-    if (!driving || !walker) return;
-    // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
-    if (game.races?.racing) game.races.abort(t('races.run.leftCar'));
-    const yaw = driving.exit(walker);
-    driveHud.visible = false;
-    desktop.yaw = yaw;
-    desktop.pitch = 0;
-    rig.position.copy(walker.position);
-    rig.rotation.y = yaw;
-    camera.rotation.set(0, 0, 0);
-    showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
-  }
-
-  /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
-  function updateDriving(dt: number, now: number, hold = false): void {
-    const d = driving!;
-    const k = desktop;
-    const pad = padIntent;
-    const bike = d.kind === 'bike';
-    if (!hold) {
-      // keyboard and pad add up; the pad's triggers and stick stay analogue
-      const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
-      const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
-      // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
-      keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
-      const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
-      soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
-      d.update(dt, soundInput, walker);
-      // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
-      const hit = d.vehicle.hit;
-      if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
-      carWasHit = hit;
-      carSpeed = Math.abs(d.vehicle.speed);
-    }
-    // the right stick looks around the car (on the motorbike its up / down leans instead)
-    const lookY = bike ? 0 : pad.look.y;
-    k.yaw -= pad.look.x * PAD_TURN * dt;
-    k.pitch = Math.max(-1.5, Math.min(1.5, k.pitch + lookY * PAD_PITCH * dt));
-    // the camera swings back behind the car once the mouse and the stick are let go (in a jump it stays where it was looking until the landing)
-    if (!k.dragging && !pad.look.x && !lookY && d.vehicle.grounded) {
-      const back = Math.exp(-2 * dt);
-      k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
-      k.pitch *= back;
-    }
-    const pose = d.camera(dt, k.yaw, k.pitch);
-    camera.position.y = EYE_HEIGHT;
-    rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
-    rig.rotation.y = pose.yaw;
-    camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
-    driveHud.route = game.nav?.minimapRoute;
-    driveHud.race = game.races?.hud();
-    driveHud.update(d, now, camera);
-    wheelieMeter.update(bike ? d.bike : undefined);
-  }
-
-  // ---------------------------------------------------------------- trains
-
-  /** What a key does at the end of a waiting train, and with a train; true when it was for the train. */
-  function trainAction(a: Action): boolean {
-    const trains = worldPkg?.trains;
-    if (!trains || !walker || driving?.active || renderer.xr.isPresenting) return false;
-    if (!ride) {
-      const cab = a === 'drive' && !walker.fly && !game.races?.racing ? trains.cabAt(walker.position) : undefined;
-      if (!cab) return false;
-      if (!trains.start(cab.train, cab.dir)) hud.setNote(t('game.train.lineEnds'));
-      else {
-        autopilot?.resolve(false);
-        autopilot = undefined;
-        ride = new TrainRide(cab.train, (x, z) => worldPkg?.terrainHeightAt(x, z));
-        desktop.yaw = desktop.pitch = 0;
-        // no button on the screen stops the train; the one that gets off shows
-        if (touch.inUse) hud.setNote('');
-        else hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
-      }
-      return true;
-    }
-    if (a === 'jump') {
-      const { train } = ride;
-      if (train.moving) {
-        trains.stop(train);
-        hud.setNote(t('game.train.stops'));
-      } else hud.setNote(trains.goOn(train) ? t('game.train.goesOn') : t('game.train.lineEnds'));
-      return true;
-    }
-    if (a === 'drive') {
-      const door = ride.door();
-      if (!door) hud.setNote(t('game.train.noExit'));
-      else {
-        jumps.put(door.x, door.y + 0.1, door.z, door.yaw);
-        atTrain = true;
-      }
-      return true;
-    }
-    // the feet and the levels of the house wait until one is off the train
-    return a === 'fly' || a === 'crouch' || a === 'stairs' || a.startsWith('level-') || a.startsWith('design');
-  }
-
-  /** The trains of a frame, before the camera that may follow one. */
-  function updateTrains(dt: number): void {
-    const trains = worldPkg?.trains;
-    if (!trains || !walker) return;
-    trainTime += dt;
-    trains.update(trainTime, camera.getWorldPosition(camPos), driving?.active ? driving.vehicle.position : walker.position);
-    if (ride || driving?.active || walker.fly || game.races?.racing) return;
-    const at = !!trains.cabAt(walker.position);
-    if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
-    atTrain = at;
-  }
-
-  /** A frame with a train: the camera follows it, and the world loads around it. */
-  function updateRide(r: TrainRide, dt: number): void {
-    const pad = padIntent;
-    desktop.yaw -= desktop.value('turn') * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
-    desktop.pitch = Math.max(-1.1, Math.min(0.2, desktop.pitch + desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt));
-    const pose = r.camera(dt, desktop.yaw, desktop.pitch);
-    walker!.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
-    walker!.velocityY = 0;
-    rig.position.copy(walker!.position);
-    rig.rotation.y = pose.yaw;
-    camera.position.y = EYE_HEIGHT;
-    camera.rotation.set(pose.pitch, 0, 0);
-  }
+  const vehicleArea = makeGameVehicles({
+    game,
+    renderer,
+    scene,
+    camera,
+    rig,
+    eyeHeight: EYE_HEIGHT,
+    world,
+    graphics,
+    desktop,
+    gamepad,
+    touch,
+    hud,
+    driveHud,
+    wheelieMeter,
+    prefs,
+    applied,
+    jumps,
+    keys,
+    boundKeys,
+    showHint,
+    placingHouse,
+    padIntent: () => padIntent,
+    useDriving: (d) => void (driving = d),
+    useControls: (input) => void (soundInput = input),
+    ride: () => ride,
+    useRide: (r) => void (ride = r),
+    stopAutopilot() {
+      autopilot?.resolve(false);
+      autopilot = undefined;
+    },
+  });
+  const { toggleDriving, leaveCar, updateDriving, trainAction, updateTrains, updateRide } = vehicleArea;
 
   // ---------------------------------------------------------------- benchmark
 
@@ -1860,14 +1445,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return found;
   }
 
-  /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
-  const FLY_CLEARANCE = 0.3;
 
   let last = performance.now();
   let lastHud = 0;
   let lastEdgeNote = 0;
-  /** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
-  const WORLD_FOG = 7e-5;
 
   /** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
   function keepInside(w: WorldStreamer, time: number): void {
@@ -2189,7 +1770,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const aborted = new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })));
     await Promise.race([beforeStart(), aborted]);
     alive();
-    await load();
+    await loadArea.load();
     loaded = true;
     const origin = scenery?.origin;
     plugins.events.emit('worldReady', { world: !!scenery, house: !!houseArea.house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
