@@ -168,22 +168,6 @@ describe('the light of one game', () => {
     assert.ok((read(carB.material).vtMirrorLow!.value as Vector3).length() < 0.1 * day.length());
   });
 
-  it('lets the clouds dim the sun on the vehicle once, before the lights of the night', () => {
-    const g = game();
-    const car = painted();
-    g.adopt(car, { lamps: 'vehicle' });
-    g.adopt(car, { lamps: 'vehicle' });
-    const shader = { ...ShaderLib.phong, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
-    car.material.onBeforeCompile(shader, {} as WebGLRenderer);
-    const text = shader.fragmentShader;
-    assert.equal(text.split('reflectedLight.directSpecular *= vtSun').length, 2);
-    assert.equal(text.split('float vtCloudCover(').length, 2);
-    assert.ok(text.indexOf('directDiffuse *= vtSun') < text.indexOf('directDiffuse += diffuseColor.rgb * (vtHeadlights'));
-    assert.equal(shader.uniforms.vtCloudShade!.value, 0.4);
-    g.setQuality('low');
-    assert.equal(shader.uniforms.vtCloudShade!.value, 0);
-  });
-
   it('keeps a shared photo material until the last tile that shows it goes', () => {
     const g = game();
     const plain = new MeshBasicMaterial();

@@ -119,13 +119,12 @@ float vtCloudCover(vec2 p) {
   return smoothstep(0.56, 0.92, big * 0.72 + small * 0.34);
 }`;
 
-/** The clear sky along a direction, from the horizon's colour to the zenith's (display colours): the sky dome and the haze before it. */
+/** The clear sky along a direction, from the horizon's colour to the zenith's (display colours): the sky dome (`blue` 1) and the haze before it. */
 const GRADIENT_GLSL = /* glsl */ `
 uniform vec3 vtZenith;
-vec3 vtSkyGradient(vec3 d, vec3 horizon) { return mix(horizon, vtZenith, sqrt(max(d.y, 0.0))); }`;
-
-/** GLSL: the share of the direct sun that the clouds leave at the place `at`. */
-const cloudSun = (at: string): string => `1.0 - vtCloudShade * vtCloudCover(${at}.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - ${at}.y))`;
+vec3 vtSkyGradient(vec3 d, vec3 horizon, float blue) { return mix(horizon, vtZenith, min(blue * sqrt(max(d.y, 0.0)), 1.0)); }`;
+/** How much further than the sky the haze before it goes towards the zenith's colour, so that the farthest ridge is still a shade darker than the sky. */
+const RIDGE_BLUE = 1.6;
 
 /** The clouds' noise: two fractal fields, tiling (14 km of sky). */
 function cloudTexture(): ReturnType<typeof tilingTexture> {
@@ -199,13 +198,13 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
         '#include <fog_fragment>',
         `#include <fog_fragment>
 #ifdef USE_FOG
-  // the haze has the colour of the sky behind it, bluer higher up and brighter towards the sun: a far ridge never shines before the sky
+  // the haze is brighter towards the sun and bluer above the horizon, like the sky, and a little darker than the sky behind it: a far ridge stays in sight and never shines before the sky
   vec3 vtView = normalize(vtWorldPos - cameraPosition);
-  vec3 vtHaze = min(vtSkyGradient(vtView, fogColor) + vtGlow * pow(max(dot(vtView, vtSunDir), 0.0), 8.0), vec3(1.0));
-  gl_FragColor.rgb += (vtHaze - fogColor) * fogFactor;
+  vec3 vtGlowing = vtGlow * pow(max(dot(vtView, vtSunDir), 0.0), 8.0);
+  gl_FragColor.rgb += (min(vtSkyGradient(vtView, fogColor, ${RIDGE_BLUE}) + vtGlowing, vec3(1.0)) - fogColor) * fogFactor;
   if (vtEdgeWidth > 0.0) {
     vec2 vtD = abs(vtWorldPos.xz - vtEdge.xy) - vtEdge.zw;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vtHaze, smoothstep(-vtEdgeWidth, 0.0, max(vtD.x, vtD.y)));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, min(vtSkyGradient(vtView, fogColor, 1.0) + vtGlowing, vec3(1.0)), smoothstep(-vtEdgeWidth, 0.0, max(vtD.x, vtD.y)));
   }
 #endif`,
       );
@@ -213,7 +212,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
       fragment = fragment.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-  if (vtCloudShade > 0.0) reflectedLight.directDiffuse *= ${cloudSun('vtWorldPos')};`,
+  if (vtCloudShade > 0.0) reflectedLight.directDiffuse *= 1.0 - vtCloudShade * vtCloudCover(vtWorldPos.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - vtWorldPos.y));`,
       );
     if (mode !== 'lit') {
       // Terrain and roads only receive shadows. Offsetting the lookup along
@@ -251,30 +250,6 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
   material.needsUpdate = true;
 }
 
-/** Lets the clouds dim the sun on a lit material that is not patched like the world's own (the vehicle), as on the road beside it. */
-function shadeByClouds(material: Material, uniforms: WorldUniforms): void {
-  const previous = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\nuniform float vtCloudShade;${CLOUD_GLSL}`)
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-  if (vtCloudShade > 0.0) {
-    vec3 vtAt = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-    float vtSun = ${cloudSun('vtAt')};
-    reflectedLight.directDiffuse *= vtSun;
-    reflectedLight.directSpecular *= vtSun;
-  }`,
-      );
-  };
-  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-clouds`;
-  material.needsUpdate = true;
-}
-
 /** A Lambert copy of an unlit material that shows its colour unlit times the sun's shadow term (see `patchWorldMaterial`). */
 function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): MeshLambertMaterial {
   const m = new MeshLambertMaterial();
@@ -290,12 +265,6 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   lightAtNight(m, uniforms, { unlit: true });
   return m;
 }
-
-/** Whether a material is one of the lit ones that the patches know. */
-const takesLight = (mat: Material): boolean => {
-  const lit = mat as { isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshStandardMaterial?: boolean };
-  return !!(lit.isMeshLambertMaterial || lit.isMeshPhongMaterial || lit.isMeshStandardMaterial);
-};
 
 const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 }, street: { value: 1 } });
 
@@ -366,7 +335,7 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
         vec3 d = normalize(vDir);
         float pixel = 0.7 * length(fwidth(d));
         // below the horizon the haze colour, which is also the fog and edge colour
-        vec3 c = vtSkyGradient(d, horizon);
+        vec3 c = vtSkyGradient(d, horizon, 1.0);
         float s = max(dot(d, sunDir), 0.0);
         c += sunColour * sunGlow * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
         float disc = smoothstep(0.99996, 0.99999, s) * sunDisc;
@@ -503,7 +472,6 @@ export class Graphics {
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private readonly nightly = new WeakSet<Material>();
-  private readonly shaded = new WeakSet<Material>();
   private readonly snowy = new WeakSet<Material>();
   private indoor = 0;
   private inTunnel = 0;
@@ -705,22 +673,14 @@ export class Graphics {
       if (mesh.castShadow && kind.startsWith('roof')) mat.shadowSide = DoubleSide;
       if (kind === 'roof-top') this.snowOn(mat);
       if (opts.edge) this.patch(mat);
-      else {
-        if (opts.lamps === 'vehicle') this.shadeByClouds(mat);
-        this.lightAtNight(mat, opts.lamps);
-      }
+      else this.lightAtNight(mat, opts.lamps);
     });
-  }
-
-  private shadeByClouds(mat: Material): void {
-    if (this.shaded.has(mat) || this.patched.has(mat) || !takesLight(mat)) return;
-    this.shaded.add(mat);
-    shadeByClouds(mat, this.uniforms);
   }
 
   /** Lets the headlights, and `lamps`, light a material that is not patched like the world's own (what takes no light stays as it is). */
   lightAtNight(mat: Material, lamps?: NightLamps): void {
-    if (this.nightly.has(mat) || !takesLight(mat)) return;
+    const lit = mat as { isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshStandardMaterial?: boolean };
+    if (this.nightly.has(mat) || !(lit.isMeshLambertMaterial || lit.isMeshPhongMaterial || lit.isMeshStandardMaterial)) return;
     this.nightly.add(mat);
     lightAtNight(mat, this.uniforms, { lamps: lamps && this.lamps[lamps] });
   }
