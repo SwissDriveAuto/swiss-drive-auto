@@ -38,6 +38,10 @@ export interface EngineVoice {
   ring: number;
   /** Share of noise in a pulse (0 clean, 1 raw). */
   rough: number;
+  /** Every pulse rings alike and in time: a clear, singing note. Else each one is a little different (a burble, a thump). */
+  even?: boolean;
+  /** How loud the tyres squeal beside this engine; 1 when not given. */
+  squeal?: number;
   /** Distortion, 1 mild to 8 raw. */
   drive: number;
   /** The top of each gear as a share of the paved top speed, from first up. */
@@ -60,7 +64,7 @@ export const BIKE_VOICE: EngineVoice = { name: 'Motocross single (built in)', id
  * The go-kart's engine: one small two-stroke cylinder that fires at every turn, screams up to its redline, and has no
  * gearbox (a clutch lets it rev while the kart pulls away).
  */
-export const KART_VOICE: EngineVoice = { name: 'Kart two-stroke (built in)', idle: 2200, redline: 15500, pulses: 1, firing: [0, 360], accents: [1, 0.86, 0.95, 0.9, 1, 0.8, 0.97], pipes: [165, 390, 1050], ring: 0.0065, rough: 0.42, drive: 6, gears: [1], shiftTime: 0 };
+export const KART_VOICE: EngineVoice = { name: 'Kart two-stroke (built in)', idle: 2200, redline: 15500, pulses: 1, firing: [0, 360], accents: [1, 0.86, 0.95, 0.9, 1, 0.8, 0.97], pipes: [105, 255, 640], ring: 0.0055, rough: 0.2, even: true, squeal: 5, drive: 5, gears: [1], shiftTime: 0 };
 
 const VOICES: Readonly<Record<DriveKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_VOICE };
 
@@ -95,11 +99,11 @@ export function engineLoop(v: EngineVoice, sampleRate: number): Float32Array<Arr
   let k = 0;
   for (let c = 0; c < LOOP_CYCLES; c++) {
     for (const angle of v.firing) {
-      const t0 = (c + angle / 720) * cycle + (rnd() - 0.5) * 0.0004;
+      const t0 = (c + angle / 720) * cycle + (rnd() - 0.5) * (v.even ? 0.0001 : 0.0004);
       const amp = accents[k++ % accents.length]! * (0.85 + rnd() * 0.3);
       const len = Math.min(n, Math.ceil(v.ring * 8 * sampleRate));
       const start = Math.round(t0 * sampleRate);
-      const phase = v.pipes.map(() => rnd() * Math.PI * 2);
+      const phase = v.pipes.map(() => (v.even ? 0 : rnd() * Math.PI * 2));
       for (let i = 0; i < len; i++) {
         const t = i / sampleRate;
         const env = Math.exp(-t / v.ring) * Math.min(1, t * sampleRate / 12);
@@ -478,7 +482,7 @@ export class EngineSound {
     e.push.gain.setTargetAtTime(e.recorded ? 0.9 : 0.5 + 1.3 * f.load, t, k);
     e.filter.frequency.setTargetAtTime(e.recorded ? 2500 + 9000 * f.load : 700 + 2200 * f.load + 3500 * f.rev * (0.4 + 0.6 * f.load), t, k);
     e.out.gain.setTargetAtTime((e.recorded ? 0.35 + 0.4 * f.load : 0.28 + 0.22 * f.load) * (0.85 + 0.3 * f.rev), t, k);
-    this.skid!.gain.gain.setTargetAtTime(0.45 * f.skid, t, 0.05);
+    this.skid!.gain.gain.setTargetAtTime(0.45 * (e.model.voice.squeal ?? 1) * f.skid, t, 0.05);
     this.skid!.filter.frequency.setTargetAtTime(1100 + 900 * f.skid, t, 0.05);
     this.crunch!.gain.gain.setTargetAtTime(0.5 * f.crunch, t, 0.05);
     this.wind!.gain.gain.setTargetAtTime(0.35 * f.wind, t, 0.1);

@@ -53,7 +53,7 @@ export const ROAD_REACH = 500;
 const GROUND_MOVED = 3;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Low and near: the go-kart is small, and close to the road it feels as fast as it is. */
-const KART_CHASE = { distance: 3.9, height: 1.5, lookHeight: 0.75, follow: 7 };
+const KART_CHASE = { distance: 3.9, height: 1.5, lookHeight: 0.75, follow: 12 };
 /**
  * The chase camera farther from the vehicle than `far` × its distance follows faster, by `pull` (1/s) × ln(how many times
  * farther), so it never lags far behind at speed.
