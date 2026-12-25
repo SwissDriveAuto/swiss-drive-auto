@@ -225,6 +225,8 @@ export interface GameOptions {
   credits?: readonly WorkCredit[];
   /** The host's own sections on the page "Credits", after the sources of the map: for example where its map data can be had. */
   creditsSections?: readonly CreditsSection[];
+  /** Something of the host at the top of the page "Credits", above the introduction, for example its logo. */
+  creditsTop?: Element;
   /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
   gameName?: string;
   /**
@@ -860,7 +862,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The link that opened the page with the keyboard: it gets the focus back. */
   let creditsFrom: HTMLElement | undefined;
   function renderCredits(): void {
-    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], sections: options.creditsSections ?? [] }));
+    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
   }
   function openCredits(): void {
     const from = document.activeElement;

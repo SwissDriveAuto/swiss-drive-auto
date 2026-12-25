@@ -23,6 +23,8 @@ export interface CreditsPageOptions {
   works?: readonly WorkCredit[];
   /** The host's own sections, after the map. */
   sections?: readonly CreditsSection[];
+  /** Something of the host above the introduction, for example its logo: centred, a picture at most 120 px high (80 px on a narrow screen). */
+  top?: Element;
 }
 
 /** What the page says about a source, beside its notice. */
@@ -178,7 +180,7 @@ function surveySection(cantons: readonly CreditedSource[]): HTMLElement {
 }
 
 /** The content of the credits page. Its look is in credits.css (part of the engine's style.css). */
-export function creditsPage({ sources = [], works = [], sections = [] }: CreditsPageOptions): HTMLElement {
+export function creditsPage({ sources = [], works = [], sections = [], top }: CreditsPageOptions): HTMLElement {
   const all = creditedSources(joinCredits(Array.isArray(sources) ? sources : [sources as MapCredits]));
   const cantons = all.filter((s) => s.id === 'survey');
   const map = all.flatMap((s) => (s.id !== 'survey' ? [sourceSection(s)] : s === cantons[0] ? [surveySection(cantons)] : []));
@@ -189,6 +191,7 @@ export function creditsPage({ sources = [], works = [], sections = [] }: Credits
   return el(
     'div',
     'credits-page',
+    ...(top ? [el('div', 'credits-top', top)] : []),
     el('p', 'credits-thanks', t('credits.intro')),
     ...(map.length ? [el('p', 'credits-thanks-more', t('credits.intro.map'))] : []),
     ...(map.length ? [el('section', '', el('h3', '', t('credits.map.title')), el('p', '', t('credits.map.independent')), ...map)] : []),

@@ -46,6 +46,19 @@
 .credits-page p {
   margin: 0 0 10px;
 }
+/* the host's own, such as its logo */
+.credits-top {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0 22px;
+}
+.credits-top :is(img, svg, picture) {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 120px;
+}
 .credits-page .credits-thanks {
   margin: 14px 0 0;
   font-size: 19px;
@@ -187,6 +200,9 @@
   color: var(--quiet);
 }
 @media (max-width: 600px) {
+  .credits-top :is(img, svg, picture) {
+    max-height: 80px;
+  }
   .credits-page .credits-links {
     display: grid;
     gap: 6px;

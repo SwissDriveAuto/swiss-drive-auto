@@ -120,6 +120,11 @@ test('several maps are one list; the works stand in groups; the host’s section
   assert.deepEqual(headings(node, 'h4'), ['swisstopo', 'OpenStreetMap', 'Copernicus DEM GLO-30', 'Copernicus Sentinel-2', 'ESA WorldCover', 'Vehicles and other models', 'Sounds', 'More works']);
   assert.match(node.textContent, /A horn CC BY 4\.0BoChanges: shorter/);
   assert.ok(links(node).includes('https://b.test/') && links(node).includes('https://c.test/'));
+  // the host's own above the introduction, only when there is one
+  assert.equal(of(page({}), 'credits-top').length, 0);
+  const logo = new FakeNode('svg');
+  const first = page({ top: logo as unknown as Element }).children[0]!;
+  assert.deepEqual([first.className, first.children[0]], ['credits-top', logo]);
   // without a map (the sample house alone) there is no empty section
   assert.deepEqual(headings(page({}), 'h3'), []);
 });

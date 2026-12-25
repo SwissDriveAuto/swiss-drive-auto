@@ -41,6 +41,8 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     const entries = page.locator('#game-menu').getByRole('menuitem');
     await menuButton.click();
     await entries.filter({ hasText: text('credits.title') }).click();
+    await expect(page.locator('.credits-top svg'), 'the sign of the host').toBeVisible();
+    expect((await page.locator('.credits-top svg').boundingBox())!.height).toBeLessThanOrEqual(120);
     await expect(page.locator('.credits-works', { hasText: text('credits.works.objects') }).locator('li').last()).toContainText('New wooden fountain');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Comma');
