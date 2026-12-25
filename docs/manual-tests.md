@@ -98,6 +98,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
 | D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D26 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
 
 ## B: Motorbike
 

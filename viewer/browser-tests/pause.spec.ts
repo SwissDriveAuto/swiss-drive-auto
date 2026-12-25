@@ -1,4 +1,5 @@
 /** The pause with its free camera (game-pause.ts). */
+import { DEFAULT_RAMP } from '../src/ramp.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
 import { stoppedClock, type ClockWindow } from './stopped-clock.ts';
 
@@ -8,7 +9,7 @@ const eye = (vt: Vt) => vt.camera.getWorldPosition(vt.camera.position.clone()).t
 /** Drives a race over a ramp, frame by frame; with `pause` it stands still in the middle of the jump while the camera moves. */
 async function jumpRace(game: Game, pause: boolean) {
   await game.page.addInitScript(stoppedClock);
-  game.addRace({ id: 'jump', name: 'Jump race', ramps: [{ ...gate(480), width: 8, length: 8, angle: 14 }] });
+  game.addRace({ id: 'jump', name: 'Jump race', ramps: [{ ...DEFAULT_RAMP, ...gate(480), width: 8 }] });
   await game.open({ x: 420, y: 15 });
   await game.press('Enter');
   await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
