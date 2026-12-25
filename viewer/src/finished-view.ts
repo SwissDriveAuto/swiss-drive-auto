@@ -23,6 +23,8 @@ export const FINISHED_VIEW = {
   buildings: 600,
   /** The land cover for the trees in view this far away is there, m. */
   trees: 600,
+  /** Blocks of a published map this near are open: their hills stand behind the place, m. */
+  blocks: 5000,
   /** The road centrelines (bridges, crossings, parked cars), m. */
   lines: 600,
 } as const;

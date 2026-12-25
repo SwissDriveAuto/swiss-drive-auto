@@ -1377,6 +1377,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) {
       // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash; what
       // is near the player is waited for longer
+      lastNear = -Infinity;
+      reportPosition(performance.now());
       const near = pictureFinished(START_WAIT_MS, () => undefined);
       await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
       await near;
@@ -1441,8 +1443,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!p) return;
     lastNear = time;
     const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-    // (a player who waits for a place needs its block first, and the connection for its files)
-    options.source.near(e, n, jumpWait?.waiting ? FINISHED_VIEW.roads : undefined);
+    // (behind a screen only the blocks that the picture needs: the connection is for its files)
+    options.source.near(e, n, jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
   }
 
   /** The size and haze the world started with (a world that grows keeps them). */
@@ -1845,7 +1847,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Whether nothing near the player changes any more, after a jump and at the start, and how many of its files are there (finished-view.ts). */
   function pictureNear(): { ready: boolean; done: number; total: number } {
     const view = worldPkg!.view;
-    return { ...view, ready: view.ready && !drawnObjects().some((s) => s.laying) };
+    const p = playerPosition();
+    const at = p && lv95Of(worldPkg!.origin, p.x, p.z);
+    // a hill behind the place may belong to a block that is on its way
+    const joins = at && options.source?.joining?.(at.e, at.n, FINISHED_VIEW.blocks) !== undefined;
+    return { ...view, ready: view.ready && !joins && !drawnObjects().some((s) => s.laying) };
   }
 
   /** Resolves when the picture near the player is finished, or after `limitMs`. */
