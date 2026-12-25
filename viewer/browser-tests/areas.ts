@@ -66,6 +66,9 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['walker.ts', 'walk', 'start'],
   // races
   ['race-*.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
+  // (also the physics of a vehicle, removed things on the map and in the settings, the start panel on a phone)
+  ['game-races.ts', 'races', 'drive', 'map', 'roads', 'ground', 'objects', 'phone', 'settings'],
+  ['game-race-dialogs.ts', 'races', 'panels'],
   ['design-pick.ts gate-level.ts', 'races', 'objects', 'roads'],
   ['removal-tool.ts removals.ts', 'races', 'ground', 'objects'],
   // the map
