@@ -12,11 +12,12 @@
  * bike-model.ts.
  */
 import { CapsuleGeometry, CylinderGeometry, Group, LatheGeometry, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Vector3 } from 'three';
-import type { BikeBuild, BikeDesign, RiderLimbs } from './bike-model.ts';
+import type { BikeBuild, BikeDesign } from './bike-model.ts';
 import { racingHelmet } from './bike-helmet.ts';
 import { at, shell, skin, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
+import type { RiderLimbs } from './rider.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
 
@@ -333,10 +334,23 @@ function buildBike(b: BikeBuild): void {
 /** The rider of the bikes from model files: the same with another helmet, and never a hat. */
 export const roadRider = (b: BikeBuild): ReturnType<BikeDesign['build']> => buildRider(b, SILVER, false);
 
-function buildRider(b: BikeBuild, colours: typeof RACING, hat: boolean): ReturnType<BikeDesign['build']> {
+/** What a rider is built into. */
+export type RiderBuild = Pick<BikeBuild, 'parts' | 'phong' | 'lambert' | 'geo' | 'torso'>;
+
+export interface RiderColours {
+  /** The helmet and its flash. */
+  shell: number;
+  flash: number;
+  /** The jacket and the trousers (default: dark leather). */
+  jacket?: number;
+  trousers?: number;
+}
+
+/** Draws the rider. `look`: how far the head is raised against the leaning back, rad. */
+export function buildRider(b: RiderBuild, colours: RiderColours, hat: boolean, look = 0.4): ReturnType<BikeDesign['build']> {
   const { parts: p, phong, lambert, geo, torso } = b;
-  const leather = phong(LEATHER, 35, 0x4a4a4a);
-  const trousers = phong(TROUSERS, 15, 0x333333);
+  const leather = phong(colours.jacket ?? LEATHER, 35, 0x4a4a4a);
+  const trousers = phong(colours.trousers ?? TROUSERS, 15, 0x333333);
   const black = phong(0x111214, 30, 0x444444);
   /** The hat, and the red of the jacket. */
   const felt = lambert(HAT);
@@ -357,7 +371,7 @@ function buildRider(b: BikeBuild, colours: typeof RACING, hat: boolean): ReturnT
   // the helmet, looking ahead over the leaning back
   const head = new Group();
   head.position.set(0, 0.665, -0.035);
-  head.rotation.x = 0.4;
+  head.rotation.x = look;
   torso.add(head);
   head.updateMatrix();
   p.inside(head.matrix, () => racingHelmet(b, torso, colours, black));

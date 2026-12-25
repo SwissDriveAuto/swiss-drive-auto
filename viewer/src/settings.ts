@@ -84,7 +84,7 @@ export interface Options {
   carTopSpeed: number;
   /** The motorbike's top speed on paved roads, km/h (other surfaces scale with it); not in races (`RACE_TOP_SPEED_KMH`). */
   bikeTopSpeed: number;
-  /** The vehicle one gets into: 0 the car, 1 the motorbike (VEHICLE_CHOICES; the switch key changes it). */
+  /** The vehicle one gets into: 0 the car, 1 the motorbike, 2 the go-kart (VEHICLE_CHOICES; the switch key changes it). */
   vehicle: number;
   /**
    * How the car and the motorbike look: the id of a built-in look (CAR_LOOKS, BIKE_LOOKS) or of a vehicle from a model
@@ -92,9 +92,10 @@ export interface Options {
    */
   carModel: string;
   bikeModel: string;
-  /** The paint of the car and of the motorbike: an sRGB colour (0xRRGGBB), or `MODEL_COLOUR` (-1): the colour of the model (vehicle-paint.ts). Only the look. */
+  /** The paint of the car, of the motorbike and of the go-kart: an sRGB colour (0xRRGGBB), or `MODEL_COLOUR` (-1): the colour of the model (vehicle-paint.ts). Only the look. */
   carPaint: number;
   bikePaint: number;
+  kartPaint: number;
   /** Driving sounds (engine, tyres, wind) on or off. */
   sound: boolean;
   /** Their volume, 0–1. */
@@ -151,7 +152,7 @@ export function treeSeason(o: Pick<Options, 'treeSeason' | 'xmasEdition'>): Tree
 }
 
 /** The vehicles in the order of the `vehicle` option. */
-export const VEHICLE_CHOICES = ['car', 'bike'] as const;
+export const VEHICLE_CHOICES = ['car', 'bike', 'kart'] as const;
 /** The ids of the car's own looks. */
 export const CAR_LOOKS = ['coupe'] as const;
 /** The ids of the motorbike's own looks, in the order of `bikeLook`, the number that earlier versions saved. */
@@ -174,7 +175,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -220,11 +221,12 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   raceStartsRange: { min: 10, max: 2000, step: 10 },
   carTopSpeed: { min: 50, max: 400, step: 10 },
   bikeTopSpeed: { min: 50, max: 300, step: 10 },
-  vehicle: { min: 0, max: 1, step: 1 },
+  vehicle: { min: 0, max: VEHICLE_CHOICES.length - 1, step: 1 },
   carModel: 'id',
   bikeModel: 'id',
   carPaint: 'colour',
   bikePaint: 'colour',
+  kartPaint: 'colour',
   sound: 'boolean',
   soundVolume: { min: 0.05, max: 1, step: 0.05 },
   carSound: { min: 0, max: 15, step: 1 },

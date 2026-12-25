@@ -78,7 +78,7 @@ import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
-import type { VehicleInput, VehicleKind } from './vehicle.ts';
+import { raceKind, type DriveKind, type VehicleInput } from './vehicle.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
 import { objectCredits, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
 import type { LandmarkSource } from './landmark-layer.ts';
@@ -854,7 +854,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     vehicles: (key) => vehicles.of(key === 'carModel' ? 'car' : 'bike'),
     modelPaint: (key) => {
       const o = effectiveOptions(settings, urlSettings);
-      return (key === 'carPaint' ? vehicles.car(o.carModel) : vehicles.bike(o.bikeModel))?.paint;
+      return (key === 'carPaint' ? vehicles.car(o.carModel) : key === 'bikePaint' ? vehicles.bike(o.bikeModel) : undefined)?.paint;
     },
     benchmark: { running: () => bench.running, routes: () => routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
@@ -978,9 +978,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
     if (driving) {
       driving.night = o.night;
-      driving.bikeModel.xmas = o.xmasEdition;
+      driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
       paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
       paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
+      paintVehicle(driving.kartModel.root, paintOf('kartPaint', o));
       if (driving.active) tellVehicleProblem(driving.kind, o);
     }
     if (races) {
@@ -990,20 +991,25 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
-  function tellVehicleProblem(kind: VehicleKind, o: Options): boolean {
+  function tellVehicleProblem(kind: DriveKind, o: Options): boolean {
+    if (kind === 'kart') return false;
     const name = vehicles.problemOf(kind, kind === 'car' ? o.carModel : o.bikeModel);
     if (name) hud.setNote(t('game.vehicle.failed', { name }));
     return !!name;
   }
 
-  /** The chosen vehicle (switching mid-race restarts the race with the other one). */
+  /** The chosen vehicle, or in a run the one that a race has in its place (switching mid-race restarts the race with the other one). */
   function useVehicleOptions(d: Driving, o: Options): void {
-    if (d.switchTo(chosenVehicle(o)) && races?.racing) races.restart();
+    const kind = chosenVehicle(o);
+    if (d.switchTo(races?.racing ? raceKind(kind) : kind) && races?.racing) races.restart();
   }
 
-  /** The switch-vehicle key: the other vehicle, remembered in the settings; while driving it takes the place of the one in use. */
+  /** The switch-vehicle key: the next vehicle (in a run only those of races), remembered in the settings; while driving it takes the place of the one in use. */
   function switchVehicle(): void {
-    const next = { ...settings, options: { ...settings.options, vehicle: (settings.options.vehicle + 1) % VEHICLE_CHOICES.length } };
+    const all = VEHICLE_CHOICES.filter((k) => !races?.racing || k === raceKind(k));
+    const now = races?.racing ? raceKind(chosenVehicle(settings.options)) : chosenVehicle(settings.options);
+    const vehicle = VEHICLE_CHOICES.indexOf(all[(all.indexOf(now) + 1) % all.length]!);
+    const next = { ...settings, options: { ...settings.options, vehicle } };
     applySettings(next);
     const kind = chosenVehicle(next.options);
     hud.setNote(driving?.active ? t(`game.vehicle.now.${kind}`) : settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
@@ -2179,7 +2185,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races = r;
     useVehicleLooks(effectiveOptions(settings, urlSettings));
     // the finished box goes with the run (aborted, left the car, a new run)
-    r.subscribe(() => !r.racing && showFinished(undefined));
+    r.subscribe(() => {
+      if (r.racing) return;
+      showFinished(undefined);
+      // the go-kart comes back when its race with the car is over
+      if (driving) useVehicleOptions(driving, effectiveOptions(settings, urlSettings));
+    });
     const testDrive = (sel?: Selection) => {
       if (nav?.mapOpen) nav.toggleMap();
       if (r.editor) void r.start(r.editor.race, { ...testFrom(r.editor.race, sel), test: true });
@@ -2623,15 +2634,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     );
     graphics.adopt(d.model.root, { lamps: 'vehicle' });
     graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
-    scene.add(d.model.root, d.bikeModel.root);
+    graphics.adopt(d.kartModel.root, { lamps: 'vehicle' });
+    scene.add(d.model.root, d.bikeModel.root, d.kartModel.root);
     d.bike.onCrash = (cause) => {
       hud.setNote(t(`game.crash.${cause}`));
       gamepad.rumble(1, 0.8, 450);
     };
-    d.car.onCrash = () => {
-      hud.setNote(t('game.crash.carFast'));
-      gamepad.rumble(1, 0.8, 450);
-    };
+    for (const v of [d.car, d.kart])
+      v.onCrash = () => {
+        hud.setNote(t(`game.crash.${v.kind}Fast`));
+        gamepad.rumble(1, 0.8, 450);
+      };
     races?.attach(d);
     return d;
   }
@@ -2687,13 +2700,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       bike ? (gamepad.active ? t('game.drive.hint.leanPad') : hint('lean', 'game.drive.hint.lean')) : '',
       hint('handbrake', bike ? 'game.drive.hint.rearBrake' : 'game.drive.hint.handbrake'),
       hint('drive-view', 'game.drive.hint.camera'),
-      hint('vehicle', bike ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
+      hint('vehicle', bike ? 'game.drive.hint.toKart' : d.kind === 'kart' ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
       hint('drive-reset', 'game.drive.hint.reset'),
       hint('drive', 'game.drive.hint.exit'),
     ]
       .filter(Boolean)
       .join(', ');
-    if (!tellVehicleProblem(d.kind, effectiveOptions(settings, urlSettings))) showHint(t(bike ? 'game.drive.hint.bike' : 'game.drive.hint.car', { list }));
+    if (!tellVehicleProblem(d.kind, effectiveOptions(settings, urlSettings))) showHint(t(`game.drive.hint.${d.kind}`, { list }));
   }
 
   function leaveCar(): void {
@@ -3400,7 +3413,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
     const { origin } = w;
     const degrees = (rad: number) => (rad * 180) / Math.PI;
-    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? d.kind : walker.fly ? 'fly' : 'walk' };
+    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (races?.run ? chosenVehicle(effectiveOptions(settings, urlSettings)) : d.kind) : walker.fly ? 'fly' : 'walk' };
   }
 
   /** Not at every frame; and when the page is hidden, closed or loaded again. */

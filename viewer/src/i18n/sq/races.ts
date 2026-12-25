@@ -290,6 +290,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: ndryshimet e paruajtura u mbajtën në një draft. {how}: do të të ofrojë t’i ruash',
   'races.closed.ready': '{name} është gati: {how}',
   'races.run.ready': '{name}: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',
+  'races.run.kartUsesCar': 'Kjo garë ngaset me makinë: karti nuk ka ende gara',
   'races.run.readyLaps': {
     one: '{name}, {count} xhiro: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',
     other: '{name}, {count} xhiro: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',

@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Tu es maintenant en voiture',
   'game.vehicle.now.bike': 'Tu es maintenant sur la moto',
+  'game.vehicle.now.kart': 'Tu es maintenant dans le kart',
   'game.vehicle.chosen.car': 'Véhicule : voiture',
   'game.vehicle.chosen.bike': 'Véhicule : moto',
+  'game.vehicle.chosen.kart': 'Véhicule : kart',
   'game.vehicle.chosenKeys.car': 'Véhicule : voiture ({keys} pour monter)',
   'game.vehicle.chosenKeys.bike': 'Véhicule : moto ({keys} pour monter)',
+  'game.vehicle.chosenKeys.kart': 'Véhicule : kart ({keys} pour monter)',
   'game.vehicle.failed': 'Le véhicule « {name} » ne peut pas être affiché : tu vois un véhicule intégré',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Aucune route à moins de {m} m : rapproche-toi d’abord d’une route',
   'game.drive.hint.car': 'Conduite : {list}',
   'game.drive.hint.bike': 'Moto : {list}',
+  'game.drive.hint.kart': 'Kart : {list}',
   'game.drive.hint.throttle': '{keys} accélérateur et frein',
   'game.drive.hint.steer': '{keys} direction',
   'game.drive.hint.leanPad': 'Stick droit ↓ ↑ penche en arrière / en avant (wheelie)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} caméra',
   'game.drive.hint.toCar': '{keys} voiture',
   'game.drive.hint.toBike': '{keys} moto',
+  'game.drive.hint.toKart': '{keys} kart',
   'game.drive.hint.reset': '{keys} retour sur la route',
   'game.drive.hint.exit': '{keys} descendre',
   'game.crash.loop': 'Chute : renversé en arrière pendant le wheelie. La moto est relevée dans un instant',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Chute : contre un mur. La moto est relevée dans un instant',
   'game.crash.fast': 'Chute : réception trop rapide. La moto est relevée dans un instant',
   'game.crash.carFast': 'Accident : réception trop rapide. Freine en l’air pour atterrir à une vitesse que la voiture peut encaisser',
+  'game.crash.kartFast': 'Accident : réception trop rapide. Freine en l’air pour atterrir à une vitesse que le kart peut encaisser',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Chute : de nouveau debout dans un instant',

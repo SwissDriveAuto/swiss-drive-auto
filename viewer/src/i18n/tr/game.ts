@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Şimdi arabadasın',
   'game.vehicle.now.bike': 'Şimdi motosiklettesin',
+  'game.vehicle.now.kart': 'Şimdi gokarttasın',
   'game.vehicle.chosen.car': 'Araç: araba',
   'game.vehicle.chosen.bike': 'Araç: motosiklet',
+  'game.vehicle.chosen.kart': 'Araç: gokart',
   'game.vehicle.chosenKeys.car': 'Araç: araba (binmek için {keys})',
   'game.vehicle.chosenKeys.bike': 'Araç: motosiklet (binmek için {keys})',
+  'game.vehicle.chosenKeys.kart': 'Araç: gokart (binmek için {keys})',
   'game.vehicle.failed': '“{name}” aracı gösterilemiyor, bu yüzden yerleşik bir araç görüyorsun',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': '{m} m içinde yol yok: önce bir yola yaklaş',
   'game.drive.hint.car': 'Sürüş: {list}',
   'game.drive.hint.bike': 'Motosiklet: {list}',
+  'game.drive.hint.kart': 'Gokart: {list}',
   'game.drive.hint.throttle': '{keys} gaz ve fren',
   'game.drive.hint.steer': '{keys} direksiyon',
   'game.drive.hint.leanPad': 'Sağ çubuk ↓ ↑ geriye / öne yaslanma (wheelie)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} kamera',
   'game.drive.hint.toCar': '{keys} araba',
   'game.drive.hint.toBike': '{keys} motosiklet',
+  'game.drive.hint.toKart': '{keys} gokart',
   'game.drive.hint.reset': '{keys} yola geri dön',
   'game.drive.hint.exit': '{keys} in',
   'game.crash.loop': 'Kaza: wheelie sırasında geriye takla attın. Motosiklet birazdan yeniden kaldırılacak',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Kaza: duvara çarptın. Motosiklet birazdan yeniden kaldırılacak',
   'game.crash.fast': 'Kaza: çok hızlı iniş. Motosiklet birazdan yeniden kaldırılacak',
   'game.crash.carFast': 'Kaza: çok hızlı iniş. Arabanın kaldırabileceği bir hızda inmek için havada fren yap',
+  'game.crash.kartFast': 'Kaza: çok hızlı iniş. Gokartın kaldırabileceği bir hızda inmek için havada fren yap',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Kaza: birazdan devam',

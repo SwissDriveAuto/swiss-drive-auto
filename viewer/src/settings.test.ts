@@ -83,7 +83,7 @@ describe('settings storage', () => {
     assert.deepEqual(stored.options, { vehicle: 1, bikeTopSpeed: 140 });
     assert.deepEqual(fromStored(stored).settings.options, s.options);
     const odd = fromStored({ version: 1, options: { vehicle: 7, bikeTopSpeed: 9999 } }).settings.options;
-    assert.equal(odd.vehicle, 1);
+    assert.equal(odd.vehicle, 2, 'the last one: the go-kart');
     assert.equal(odd.bikeTopSpeed, 300);
   });
 
