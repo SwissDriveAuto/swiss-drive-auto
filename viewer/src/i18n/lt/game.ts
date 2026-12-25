@@ -110,6 +110,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Pirma išlipk iš automobilio ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pauzė',
+  'game.pause.open': 'Pauzė su laisva kamera',
+  'game.pause.continue': 'Tęsti',
+  'game.pause.editor': 'Pirmiausia uždaryk lenktynių kūrėją, tada galėsi pristabdyti žaidimą.',
+  'game.pause.drag': 'Vilkti',
+  'game.pause.tap': 'Bakstelėti',
+  'game.pause.turn': 'Sukti kamerą',
+  'game.pause.distance': 'Arčiau, toliau',
+  'game.pause.height': 'Aukštyn, žemyn',
+  'game.pause.zoom': 'Priartinti, atitolinti vaizdą',
+  'game.pause.hint': 'Rodyti arba slėpti šį langelį',
   'game.fly.on': 'Skrydis / pro sienas: įjungta',
   'game.fly.off': 'Skrydis išjungtas: eini pėsčiomis',
   'game.fly.speed': 'Skrydžio greitis {kmh} km/h (su bėgimo klavišu iki {max} km/h)',

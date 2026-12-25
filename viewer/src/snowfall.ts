@@ -201,7 +201,7 @@ export class Snowfall {
     this.mesh.geometry.instanceCount = FLAKES[quality];
   }
 
-  /** Per frame: moves the box with the camera. */
+  /** Per frame: moves the box with the camera. Without a step (`dt` 0, a pause) the flakes hang in the air and keep their streaks. */
   update(camera: Camera, dt: number, shelters: Shelters): void {
     camera.getWorldPosition(this.eye);
     if (dt > 0 && !this.fresh) {
@@ -209,8 +209,8 @@ export class Snowfall {
       if (this.ahead.length() > JUMP) this.velocity.set(0, 0, 0);
       else this.velocity.lerp(this.ahead, 1 - Math.exp(-dt * 12));
     }
+    if (dt > 0 || this.fresh) this.before.copy(this.eye);
     this.fresh = false;
-    this.before.copy(this.eye);
 
     const at = this.mesh.position;
     camera.getWorldDirection(this.ahead);

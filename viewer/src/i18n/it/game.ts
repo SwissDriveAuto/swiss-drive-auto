@@ -108,6 +108,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Prima scendi dall’auto ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pausa',
+  'game.pause.open': 'Pausa con telecamera libera',
+  'game.pause.continue': 'Continua',
+  'game.pause.editor': 'Chiudi prima l’editor di gare, poi puoi mettere in pausa il gioco.',
+  'game.pause.drag': 'Trascina',
+  'game.pause.tap': 'Tocca',
+  'game.pause.turn': 'Gira la telecamera',
+  'game.pause.distance': 'Più vicino, più lontano',
+  'game.pause.height': 'Su, giù',
+  'game.pause.zoom': 'Aumenta o riduci lo zoom',
+  'game.pause.hint': 'Mostra o nascondi questo riquadro',
   'game.fly.on': 'Volo / no-clip attivo',
   'game.fly.off': 'Volo disattivato: a piedi',
   'game.fly.speed': 'Velocità di volo {kmh} km/h (con il tasto corsa fino a {max} km/h)',

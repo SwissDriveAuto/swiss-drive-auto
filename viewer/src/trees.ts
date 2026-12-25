@@ -1054,6 +1054,8 @@ export interface TreeView {
   ahead: { x: number; z: number };
   /** ms (performance.now). */
   now: number;
+  /** The time of the wind, ms: it stands still in a pause (default `now`). */
+  worldNow?: number;
   /** A screen covers the game: new trees stand at once, nobody sees them come. */
   covered?: boolean;
 }
@@ -1587,7 +1589,7 @@ export class TreeLayer implements TrunkSource {
     this.uniforms.vtTreeEye.value.copy(view.eye);
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
     this.uniforms.vtTreeShadow.value = b.shadows;
-    this.uniforms.vtTreeTime.value = view.now / 1000;
+    this.uniforms.vtTreeTime.value = (view.worldNow ?? view.now) / 1000;
     const low = this.uniforms.vtTreeLow;
     const step = view.covered ? 1 : Math.max(0, view.now - this.updated) / FADE_MS;
     low.value = Math.min(1, Math.max(0, low.value + (this.lowRoadside ? step : -step)));

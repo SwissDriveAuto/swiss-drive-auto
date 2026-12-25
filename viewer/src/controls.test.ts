@@ -34,8 +34,8 @@ describe('default gamepad bindings (characterisation)', () => {
       const r = m.update(f.pad, f.mode, f.now);
       const want = recorded[n]!;
       const ctx = `frame ${n} (${f.mode})`;
-      // The recording predates crouching, the graphics-quality action, the map (View on foot and flying) and the vehicle switch (LB on foot and driving).
-      assert.deepEqual(r.actions.filter((x) => x !== 'quality' && x !== 'crouch' && x !== 'map' && x !== 'vehicle'), want.a, `${ctx}: actions`);
+      // The recording predates crouching, the graphics-quality action, the map (View on foot and flying), the vehicle switch (LB on foot and driving) and the pause (RB there).
+      assert.deepEqual(r.actions.filter((x) => x !== 'quality' && x !== 'crouch' && x !== 'map' && x !== 'vehicle' && x !== 'pause'), want.a, `${ctx}: actions`);
       assert.equal(r.activated, want.on, `${ctx}: activated`);
       assert.equal(r.lost, want.lost, `${ctx}: lost`);
       const used = f.mode === 'drive' ? { look: r.intent.look, throttle: r.intent.throttle, steer: r.intent.steer, handbrake: r.intent.handbrake } : { move: r.intent.move, look: r.intent.look, fast: r.intent.fast, climb: r.intent.climb };
@@ -106,13 +106,13 @@ describe('default keyboard bindings (characterisation)', () => {
     }
   });
 
-  it('trigger the same actions for every key in every mode (plus L, the new settings key, Enter for races and P for the next driver)', () => {
+  it('trigger the same actions for every key in every mode (plus L, the new settings key, Enter for races, P for the next driver and J for the pause)', () => {
     const codes = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `Key${c}`).concat([...'0123456789'].map((d) => `Digit${d}`), ['Space', 'PageUp', 'PageDown', 'ArrowUp', 'ShiftLeft', 'Comma', 'Escape', 'Enter', 'F1']);
     for (const mode of MODES) {
       for (const code of codes) {
         // Enter starts a race (in the car; on foot it says to get in)
         // T lost the roads overlay: outside the map it now teleports to the map's destination, as the map's own key
-        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : code === 'KeyT' ? 'map-teleport' : code === 'KeyP' ? 'race-driver' : legacyAction(code);
+        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : code === 'KeyT' ? 'map-teleport' : code === 'KeyP' ? 'race-driver' : code === 'KeyJ' ? 'pause' : legacyAction(code);
         assert.deepEqual(keyActions(b, code, mode), legacy ? [legacy] : [], `${code} in ${mode}`);
       }
     }

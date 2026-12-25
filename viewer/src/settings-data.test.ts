@@ -6,10 +6,10 @@ import { DEFAULT_OPTIONS, fromStored, SETTINGS_VERSION, toStored } from './setti
 describe('settings entry', () => {
   it('stores the differences from the defaults, and leaves out what the game cannot read', () => {
     assert.deepEqual(toStored(fromStored(undefined).settings), { version: SETTINGS_VERSION });
-    const { settings, warnings } = fromStored({ version: SETTINGS_VERSION, options: { night: true, quality: 'best', nonsense: 1 }, bindings: { map: { keys: ['KeyJ'] } } });
+    const { settings, warnings } = fromStored({ version: SETTINGS_VERSION, options: { night: true, quality: 'best', nonsense: 1 }, bindings: { map: { keys: ['F7'] } } });
     assert.equal(warnings.length, 2);
     assert.equal(settings.options.quality, DEFAULT_OPTIONS.quality);
-    assert.deepEqual(toStored(settings), { version: SETTINGS_VERSION, options: { night: true }, bindings: { map: { keys: ['KeyJ'] } } });
+    assert.deepEqual(toStored(settings), { version: SETTINGS_VERSION, options: { night: true }, bindings: { map: { keys: ['F7'] } } });
   });
 
   it('needs no package and no browser module', () => {

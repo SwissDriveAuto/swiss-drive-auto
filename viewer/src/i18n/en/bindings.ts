@@ -174,6 +174,8 @@ export const bindings = {
   'bindings.action.address.short': 'location line',
   'bindings.action.treeCollisions.label': 'Tree collisions on / off (trunks stop the walker and the car)',
   'bindings.action.treeCollisions.short': 'tree collisions',
+  'bindings.action.pause.label': 'Pause: the world stands still, and the camera is free',
+  'bindings.action.pause.short': 'pause',
   'bindings.action.mouseLock.label': 'Lock the mouse for looking (Esc releases it)',
   'bindings.action.mouseLock.short': 'lock the mouse',
   'bindings.action.help.label': 'Help: full, driving keys only, none (steps through them; remembered)',

@@ -176,6 +176,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'строка местоположения',
   'bindings.action.treeCollisions.label': 'Столкновения с деревьями вкл. / выкл. (стволы останавливают пешехода и машину)',
   'bindings.action.treeCollisions.short': 'столкновения с деревьями',
+  'bindings.action.pause.label': 'Пауза: мир замирает, а камера свободна',
+  'bindings.action.pause.short': 'пауза',
   'bindings.action.mouseLock.label': 'Захватить мышь для обзора (Esc освобождает её)',
   'bindings.action.mouseLock.short': 'захватить мышь',
   'bindings.action.help.label': 'Справка: полная, только клавиши вождения, нет (по очереди; запоминается)',

@@ -10,6 +10,7 @@ import type { makeGameHouse } from './game-house.ts';
 import type { makeGameMap } from './game-map.ts';
 import type { GameMenu } from './game-menu.ts';
 import type { makeGameObjects } from './game-objects.ts';
+import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import { chosenVehicle, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
@@ -61,6 +62,7 @@ export interface GameControlsHost {
   mapArea: Pick<ReturnType<typeof makeGameMap>, 'toggle' | 'teleportToDestination'>;
   objectArea: Pick<ReturnType<typeof makeGameObjects>, 'placer'>;
   bench: Pick<Benchmark, 'running'>;
+  pause: Pick<GamePause, 'on' | 'action'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
@@ -74,7 +76,7 @@ export interface GameControlsHost {
 
 export function makeGameControls(host: GameControlsHost) {
   const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, desktop, gamepad, touch, hud, locationHud, menu, settingsPage } = host;
-  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
+  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
   const { toggleOption } = applied;
   const { currentLevelIndex, setLevel, walkStairs } = walkArea;
   const { placing, placingHouse } = houseArea;
@@ -85,6 +87,7 @@ export function makeGameControls(host: GameControlsHost) {
   let padIntent = NO_PAD_INTENT;
 
   function onAction(a: Action, source?: 'pad'): void {
+    if (pause.action(a)) return;
     if (a === 'settings') return settingsPage.toggle();
     if (!game.walker) return;
     if (a === 'record') return toggleRecording();
@@ -239,13 +242,13 @@ export function makeGameControls(host: GameControlsHost) {
   }, { signal });
 
   function hideIdleCursor(): void {
-    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!game.driving?.active);
+    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!game.driving?.active || pause.on);
     container.classList.toggle('cursor-idle', idle);
   }
 
   /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
   function pollGamepad(held: boolean): void {
-    const mode: PadMode = game.driving?.active ? 'drive' : game.walker?.fly ? 'fly' : 'walk';
+    const mode: PadMode = pause.on ? 'fly' : game.driving?.active ? 'drive' : game.walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen;
@@ -253,7 +256,7 @@ export function makeGameControls(host: GameControlsHost) {
     const run = game.races?.run?.run;
     touch.update(
       // an editor in the 3D view and the benchmark have no controls on a touch screen
-      covered || desktop.layer || bench.running
+      covered || desktop.layer || bench.running || pause.on
         ? undefined
         : { mode: game.ride ? 'ride' : mode, bike: (game.driving?.active ? game.driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
       gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),

@@ -109,6 +109,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Coboară mai întâi din mașină ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pauză',
+  'game.pause.open': 'Pauză cu cameră liberă',
+  'game.pause.continue': 'Continuă',
+  'game.pause.editor': 'Închide mai întâi editorul de curse, apoi poți pune jocul în pauză.',
+  'game.pause.drag': 'Trage',
+  'game.pause.tap': 'Atinge',
+  'game.pause.turn': 'Rotește camera',
+  'game.pause.distance': 'Mai aproape, mai departe',
+  'game.pause.height': 'Sus, jos',
+  'game.pause.zoom': 'Mărește, micșorează',
+  'game.pause.hint': 'Arată sau ascunde această casetă',
   'game.fly.on': 'Zbor / no-clip activat',
   'game.fly.off': 'Zbor dezactivat: mers pe jos',
   'game.fly.speed': 'Viteză de zbor {kmh} km/h (cu tasta de alergare până la {max} km/h)',

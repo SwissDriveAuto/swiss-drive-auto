@@ -176,6 +176,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'linia de locație',
   'bindings.action.treeCollisions.label': 'Coliziuni cu copacii pornite / oprite (trunchiurile opresc pietonul și mașina)',
   'bindings.action.treeCollisions.short': 'coliziuni cu copacii',
+  'bindings.action.pause.label': 'Pauză: lumea stă pe loc, iar camera este liberă',
+  'bindings.action.pause.short': 'pauză',
   'bindings.action.mouseLock.label': 'Blochează mouse-ul pentru privire (Esc îl eliberează)',
   'bindings.action.mouseLock.short': 'blochează mouse-ul',
   'bindings.action.help.label': 'Ajutor: complet, doar tastele de condus, deloc (le parcurge pe rând; se reține)',

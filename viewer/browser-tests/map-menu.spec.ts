@@ -71,10 +71,10 @@ test('a new key for the teleport is on the open map at once', async ({ game }) =
   // the group of the key may be folded
   await settings.locator('details', { has: change }).evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await change.click();
-  await game.press('KeyJ', 'Escape');
+  await game.press('F7', 'Escape');
   await expect(panel(game)).toBeHidden();
   await expect(keys).not.toHaveText(line!);
-  await expect(keys).toContainText('J');
+  await expect(keys).toContainText('F7');
 });
 
 test('the menu keeps the changes of a race that is being edited', async ({ game }) => {

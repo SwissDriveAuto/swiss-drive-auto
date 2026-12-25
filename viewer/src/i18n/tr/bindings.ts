@@ -176,6 +176,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'konum satırı',
   'bindings.action.treeCollisions.label': 'Ağaç çarpışmaları aç / kapat (gövdeler yayayı ve arabayı durdurur)',
   'bindings.action.treeCollisions.short': 'ağaç çarpışmaları',
+  'bindings.action.pause.label': 'Duraklat: dünya durur, kamera serbest kalır',
+  'bindings.action.pause.short': 'duraklat',
   'bindings.action.mouseLock.label': 'Bakmak için fareyi kilitle (Esc serbest bırakır)',
   'bindings.action.mouseLock.short': 'fareyi kilitle',
   'bindings.action.help.label': 'Yardım: tam, yalnızca sürüş tuşları, kapalı (sırayla geçer; hatırlanır)',

@@ -108,6 +108,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Önce arabadan in ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Duraklat',
+  'game.pause.open': 'Serbest kamerayla duraklat',
+  'game.pause.continue': 'Devam et',
+  'game.pause.editor': 'Önce yarış tasarımcısını kapat, sonra oyunu duraklatabilirsin.',
+  'game.pause.drag': 'Sürükle',
+  'game.pause.tap': 'Dokun',
+  'game.pause.turn': 'Kamerayı çevir',
+  'game.pause.distance': 'Daha yakın, daha uzak',
+  'game.pause.height': 'Yukarı, aşağı',
+  'game.pause.zoom': 'Yakınlaştır, uzaklaştır',
+  'game.pause.hint': 'Bu kutuyu göster veya gizle',
   'game.fly.on': 'Uçuş / no-clip açık',
   'game.fly.off': 'Uçuş kapalı: yürüyorsun',
   'game.fly.speed': 'Uçuş hızı {kmh} km/h (koşma tuşuyla en fazla {max} km/h)',

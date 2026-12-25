@@ -110,6 +110,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Сначала выйди из машины ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Пауза',
+  'game.pause.open': 'Пауза со свободной камерой',
+  'game.pause.continue': 'Продолжить',
+  'game.pause.editor': 'Сначала закрой редактор гонок, потом игру можно поставить на паузу.',
+  'game.pause.drag': 'Перетаскивание',
+  'game.pause.tap': 'Касание',
+  'game.pause.turn': 'Повернуть камеру',
+  'game.pause.distance': 'Ближе, дальше',
+  'game.pause.height': 'Вверх, вниз',
+  'game.pause.zoom': 'Увеличить, уменьшить',
+  'game.pause.hint': 'Показать или скрыть это окно',
   'game.fly.on': 'Полёт / сквозь стены: вкл.',
   'game.fly.off': 'Полёт выкл.: идёшь пешком',
   'game.fly.speed': 'Скорость полёта {kmh} km/h (с клавишей бега до {max} km/h)',
