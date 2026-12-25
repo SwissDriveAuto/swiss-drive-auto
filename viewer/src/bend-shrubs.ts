@@ -43,6 +43,8 @@ const ROAD_WIDTH = 4.4;
 /** The road is looked at this far on both sides of a place, m, at points this far from each other. */
 const LOOK = 40;
 const POINTS = 4;
+/** The roads this far around a cell decide what stands in it, m. */
+export const ROADS_AROUND = VERGE.max + LOOK;
 /** The land cover has to be meadow or wood by this share: also the ground with single rocks or loose stones in it. */
 const GREEN = 0.4;
 /** Numbers per shrub: x, y, z, height, seed. */
@@ -304,7 +306,7 @@ function cellsNear(eye: Vector3, reach: number): { key: string; box: Box2 }[] {
 /** The paved roads on open ground that `plantCell` asks for. */
 function roadsNear(box: Box2, roads: Pick<RoadNetwork, 'forEachNear'>): Segment[] {
   const out: Segment[] = [];
-  roads.forEachNear((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2, CELL / 2 + VERGE.max + LOOK, (s) => {
+  roads.forEachNear((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2, CELL / 2 + ROADS_AROUND, (s) => {
     if (s.surface === 'paved' && !s.tunnel) out.push(s);
   });
   return out;
@@ -313,17 +315,19 @@ function roadsNear(box: Box2, roads: Pick<RoadNetwork, 'forEachNear'>): Segment[
 export interface ShrubSource {
   roads: Pick<RoadNetwork, 'forEachNear'>;
   ground: (x: number, z: number) => ShrubGround | undefined;
-  /** Changes when the roads, or the ground anywhere, may answer something else. The ground of one area: `groundChanged`. */
+  /** Changes whenever the roads or the ground anywhere may answer something else. */
   version: () => number;
+  /** What the answers near a cell depend on, such as the map tiles that are loaded there: a cell planted for the same is not planted again. */
+  content: (box: Box2) => string;
   /** Where the scene's (0, 0) lies in the map. */
   origin: MapOrigin;
 }
 
 interface Cell {
-  box: Box2;
   shrubs: Float32Array;
-  /** That of the source when it was planted; undefined: its ground changed since then. */
-  version: number | undefined;
+  /** What it was planted for (`ShrubSource.content`), and the last version of the source for which that was still so. */
+  content: string;
+  version: number;
 }
 
 export class BendShrubs {
@@ -333,7 +337,7 @@ export class BendShrubs {
   private wanted: { key: string; box: Box2 }[] = [];
   private listed = '';
   /** The cell that is being planted. */
-  private job: { key: string; box: Box2; version: number; rows: Generator<void, Float32Array, void> } | undefined;
+  private job: { key: string; content: string; version: number; rows: Generator<void, Float32Array, void> } | undefined;
   /** The cells' shrubs in the buffer. */
   private drawn: Float32Array[] = [];
   /** Every cell in reach was planted for this version. */
@@ -405,10 +409,15 @@ export class BendShrubs {
       }
       if (!this.job) {
         const w = missing.shift()!;
-        if (this.cells.get(w.key)?.version === version) continue;
-        this.job = { ...w, version, rows: plantRows(w.box, roadsNear(w.box, src.roads), src.ground, src.origin) };
+        const content = src.content(w.box);
+        const had = this.cells.get(w.key);
+        if (had?.content === content) {
+          had.version = version;
+          continue;
+        }
+        this.job = { key: w.key, content, version, rows: plantRows(w.box, roadsNear(w.box, src.roads), src.ground, src.origin) };
       }
-      const { key, box, rows } = this.job;
+      const { key, content, rows } = this.job;
       const row = rows.next();
       if (!row.done) continue;
       this.job = undefined;
@@ -416,22 +425,13 @@ export class BendShrubs {
       const same = old?.length === row.value.length && old.every((v, i) => v === row.value[i]);
       // (the last in the map is the last to be forgotten)
       this.cells.delete(key);
-      this.cells.set(key, { box, shrubs: same ? old : row.value, version });
+      this.cells.set(key, { shrubs: same ? old : row.value, content, version });
     }
     if (!this.planting) this.done = version;
     this.forget();
     const lists = this.wanted.map((w) => this.cells.get(w.key)?.shrubs).filter((l): l is Float32Array => !!l?.length);
     if (lists.length !== this.drawn.length || lists.some((l, i) => l !== this.drawn[i])) this.fill(lists);
     this.mesh.visible = this.mesh.geometry.instanceCount > 0;
-  }
-
-  /** The ground of an area answers something else (no `box`: all of it): its cells are planted again when they are in reach, and drawn as they are until then. */
-  groundChanged(box?: Box2): void {
-    // (the slope is asked 1 m beside a shrub)
-    const touched = (b: Box2): boolean => !box || (b.maxX + 1 >= box.minX && b.minX <= box.maxX && b.maxZ + 1 >= box.minZ && b.minZ <= box.maxZ);
-    for (const c of this.cells.values()) if (touched(c.box)) c.version = undefined;
-    if (this.job && touched(this.job.box)) this.job = undefined;
-    this.done = undefined;
   }
 
   /** Forgets the cells planted first, but none in reach. */

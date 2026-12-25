@@ -88,7 +88,7 @@ import { GROUND_ATTRIBUTES, groundFacades } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
-import { BendShrubs, SHRUBS_BY_QUALITY, type ShrubGround, type ShrubSource } from './bend-shrubs.ts';
+import { BendShrubs, ROADS_AROUND, SHRUBS_BY_QUALITY, type ShrubGround, type ShrubSource } from './bend-shrubs.ts';
 import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
@@ -776,6 +776,10 @@ export class WorldStreamer implements Scenery {
   private grassVersion = 0;
   /** Counts the changes of where nothing may grow besides what the land cover says: the ballast of the tracks, the tunnels and the ground of the house. */
   private closedVersion = 0;
+  /** Counts the changes of the ground that no map tile brings: the house, the tunnels' mouths, the rails, the islands. */
+  private rulesVersion = 0;
+  /** The line and object tiles that are ready, for `shrubContent`, and the `linesVersion` they were listed for. */
+  private shrubTiles: { version: number; tiles: Item[] } = { version: -1, tiles: [] };
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
   /** Counts the player's changes of crossings. */
@@ -884,7 +888,7 @@ export class WorldStreamer implements Scenery {
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
-    this.shrubSource = { roads: this.network, ground: (x, z) => this.shrubGround(x, z), version: () => this.linesVersion + (this.grassMask?.version ?? 0), origin: m.origin };
+    this.shrubSource = { roads: this.network, ground: (x, z) => this.shrubGround(x, z), version: () => this.loadVersion + this.linesVersion + this.rulesVersion + (this.grassMask?.version ?? 0), content: (box) => this.shrubContent(box), origin: m.origin };
     this.vineSource = {
       tiles: (box) => this.vineTiles(box),
       drawn: (box) => this.drawnGround(box),
@@ -984,6 +988,7 @@ export class WorldStreamer implements Scenery {
         if (file) this.clearGrowth(tunnels.growthAt(file));
       }
       this.closedVersion++;
+      this.rulesVersion++;
     });
   }
 
@@ -1029,6 +1034,7 @@ export class WorldStreamer implements Scenery {
       this.trains.setNet(this.rails);
       // the grass and the vines keep off the ballast
       this.groundChanged();
+      this.rulesVersion++;
       this.closedVersion++;
     });
   }
@@ -1055,6 +1061,7 @@ export class WorldStreamer implements Scenery {
       this.clearedOfTrees.clear();
     } else this.clearGrowth(this.islands.rings.map((r) => ({ box: r.box, blocked: (x, z) => insideRing(r, x, z) })));
     this.groundChanged();
+    this.rulesVersion++;
   }
 
   /** Finds the posts of a terrain tile on the islands of `rings`, and levels them where the islands are clear. */
@@ -1145,7 +1152,6 @@ export class WorldStreamer implements Scenery {
     this.loadVersion++;
     // the grass is planted again only for the ground near the camera
     if (!box || boxDistanceXz(box, this.camPos.x, this.camPos.z) <= PATCHES_KEPT + 10) this.grassVersion++;
-    this.shrubs?.groundChanged(box);
   }
 
   // ---------------------------------------------------------------- queries
@@ -1289,6 +1295,7 @@ export class WorldStreamer implements Scenery {
     }
     // the grass, the vines, the lamps and the parked cars look at the ground again
     this.groundChanged();
+    this.rulesVersion++;
     this.closedVersion++;
     for (const it of this.items.values()) if (it.kind === 'far' && it.object) this.hideFarBoxes(it);
   }
@@ -1954,6 +1961,25 @@ export class WorldStreamer implements Scenery {
     if (!g) return undefined;
     const taken = g.lawn || g.vines || this.streetObjects.occupied(x, z);
     return { green: taken ? 0 : g.grass + g.forest, clear: g.clear, y: g.y };
+  }
+
+  /** What the answers of `shrubGround` and of the roads in and around a box depend on: the tiles loaded there, and the changes that no tile brings. */
+  private shrubContent(box: Box2): string {
+    const meets = (b: Box2, by: number): boolean => b.minX < box.maxX + by && b.maxX > box.minX - by && b.minZ < box.maxZ + by && b.maxZ > box.minZ - by;
+    let out = `${this.rulesVersion},${this.grassMask?.version ?? 0}`;
+    // (the slope is asked 1 m beside a shrub; of a finest tile that is not there, the finest one above it counts)
+    const visit = (tiles: readonly TileNode[], above: string): void => {
+      for (const t of tiles) {
+        if (!meets(t.box, 1)) continue;
+        const height = this.items.get(`terrain:${t.id}`)?.state === 'ready' ? t.id : above;
+        if (t.children.length) visit(t.children, height);
+        else out += `|${height}${this.readyGround(t.id) ? '+' : ''}`;
+      }
+    };
+    visit(this.tree.roots, '');
+    if (this.shrubTiles.version !== this.linesVersion) this.shrubTiles = { version: this.linesVersion, tiles: [...this.items.values()].filter((it) => (it.kind === 'lines' || it.kind === 'objects') && it.state === 'ready') };
+    for (const it of this.shrubTiles.tiles) if (meets(it.box, ROADS_AROUND) && this.items.get(it.key) === it) out += `|${it.key}`;
+    return out;
   }
 
   /** The ground item of tile `id` once decoded. */

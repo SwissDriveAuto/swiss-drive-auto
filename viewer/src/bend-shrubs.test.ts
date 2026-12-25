@@ -104,7 +104,7 @@ test('the same shrubs stand there wherever the scene begins', () => {
 test('they are planted in reach of the camera by level, a little per frame, and gone when it is far or the level is off', () => {
   const net = new RoadNetwork([bend]);
   const segments = segmentsOf(net);
-  const src = { roads: net, ground: meadow(segments), version: () => 1, origin: NOWHERE };
+  const src = { roads: net, ground: meadow(segments), version: () => 1, content: () => '', origin: NOWHERE };
   const shrubs = new BendShrubs({ value: 0 });
   const eye = new Vector3(0, 502, 0);
   shrubs.update(eye, 'high', src, 0);
@@ -124,16 +124,16 @@ test('they are planted in reach of the camera by level, a little per frame, and 
   shrubs.dispose();
 });
 
-test('a road driven again plants nothing, and ground that changed far away is planted again on the return', () => {
+test('a road driven again plants nothing, also when its tiles left and came back; other tiles are planted for', () => {
   const net = new RoadNetwork([bend]);
   const flat = meadow(segmentsOf(net));
-  let [asked, lift, version] = [0, 0, 1];
+  let [asked, lift, version, content] = [0, 0, 1, 'fine'];
   const ground = (x: number, z: number): ShrubGround | undefined => {
     asked++;
     const g = flat(x, z);
     return g && { ...g, y: g.y + lift };
   };
-  const src = { roads: net, ground, version: () => version, origin: NOWHERE };
+  const src = { roads: net, ground, version: () => version, content: () => content, origin: NOWHERE };
   const shrubs = new BendShrubs({ value: 0 });
   const heights = (): number[] => {
     const a = shrubs.mesh.geometry.getAttribute('vtShrub');
@@ -145,28 +145,23 @@ test('a road driven again plants nothing, and ground that changed far away is pl
   assert.ok(first > 0 && count > 20);
   shrubs.update(far, 'high', src, 60_000);
   assert.equal(shrubs.count, 0);
+  version++;
   shrubs.update(near, 'high', src, 60_000);
   assert.equal(shrubs.count, count);
   assert.equal(asked, first, 'nothing planted again');
   const low = Math.max(...heights());
+  // the ground changed while the camera was away
   shrubs.update(far, 'high', src, 60_000);
-  lift = 100;
-  shrubs.groundChanged({ minX: 5000, maxX: 5100, minZ: 0, maxZ: 100 });
-  shrubs.update(near, 'high', src, 60_000);
-  assert.equal(asked, first, 'other ground changed');
-  shrubs.update(far, 'high', src, 60_000);
-  shrubs.groundChanged({ minX: -500, maxX: 500, minZ: -500, maxZ: 500 });
-  shrubs.update(near, 'high', src, 60_000);
-  assert.ok(asked > first && Math.min(...heights()) > low);
-  // (in reach too, without a step of the camera)
-  lift = 0;
-  shrubs.groundChanged();
-  shrubs.update(near, 'high', src, 60_000);
-  assert.ok(Math.max(...heights()) <= low);
-  const before = asked;
+  [lift, content] = [100, 'coarse'];
   version++;
   shrubs.update(near, 'high', src, 60_000);
-  assert.ok(asked > before, 'the roads changed');
+  assert.ok(asked > first && Math.min(...heights()) > low);
+  // and in reach, without a step of the camera
+  [lift, content] = [0, 'fine'];
+  version++;
+  shrubs.update(near, 'high', src, 60_000);
+  assert.equal(shrubs.count, count);
+  assert.ok(Math.max(...heights()) <= low);
   shrubs.dispose();
 });
 
