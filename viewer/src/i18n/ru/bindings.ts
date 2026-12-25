@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'камера',
   'bindings.action.vehicle.label': 'Сменить транспорт: машина / мотоцикл / карт (и до посадки)',
   'bindings.action.vehicle.short': 'машина / мотоцикл / карт',
+  'bindings.action.engineSound.label': 'Следующий звук двигателя транспорта',
+  'bindings.action.engineSound.short': 'следующий звук двигателя',
   'bindings.action.driveReset.label': 'Обратно на ближайшую дорогу',
   'bindings.action.driveReset.short': 'обратно на дорогу',
   'bindings.action.driveRun.label': 'Перезапустить гонку',

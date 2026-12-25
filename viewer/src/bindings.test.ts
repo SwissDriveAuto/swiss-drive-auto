@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ACTIONS, assign, clearSlot, defaultBindings, findConflicts, hasRoom, invertSource, keyActions, keyName, keyText, keyValue, padText, refuseKey, resetBindings, type Bindings } from './bindings.ts';
-import { helpHidden, HOUSE_ACTIONS, keyHelpRows, padLayoutRows } from './controls-help.ts';
+import { driveKeyHints, drivePadHints, helpHidden, HOUSE_ACTIONS, keyHelpRows, padLayoutRows } from './controls-help.ts';
 import { PadMapper, type PadState } from './gamepad.ts';
 
 function pad(over: { axes?: number[]; pressed?: number[]; values?: Record<number, number> } = {}): PadState {
@@ -297,5 +297,19 @@ describe('help from the bindings', () => {
     const pad = JSON.stringify(padLayoutRows(b, hide));
     for (const text of ['roof', 'level', 'stairs']) assert.ok(!pad.includes(text), `the pad layout names no ${text}`);
     assert.match(JSON.stringify(padLayoutRows(b, helpHidden([], true))), /next level/);
+  });
+});
+
+describe('the next engine sound', () => {
+  it('has no default key or button and is in no help until it gets one', () => {
+    const b = defaultBindings();
+    const shown = () => [driveKeyHints(b).some((h) => h.id === 'engine-sound'), drivePadHints(b).some((h) => h.id === 'engine-sound'), padLayoutRows(b).some((r) => r.drive.includes('next engine sound'))];
+    assert.deepEqual(defaultBindings()['engine-sound'], { keys: [], neg: [], pad: [] });
+    assert.deepEqual(shown(), [false, false, false]);
+    b['engine-sound'].keys = ['F7'];
+    assert.deepEqual(shown(), [true, false, false]);
+    b['engine-sound'].pad = ['b5'];
+    assert.deepEqual(shown(), [true, true, true]);
+    assert.deepEqual(keyActions(b, 'F7', 'drive'), ['engine-sound']);
   });
 });

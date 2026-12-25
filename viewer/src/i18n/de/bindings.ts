@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'Kamera',
   'bindings.action.vehicle.label': 'Fahrzeug wechseln: Auto / Motorrad / Gokart (auch vor dem Einsteigen)',
   'bindings.action.vehicle.short': 'Auto / Motorrad / Gokart',
+  'bindings.action.engineSound.label': 'Nächster Motorklang des Fahrzeugs',
+  'bindings.action.engineSound.short': 'nächster Motorklang',
   'bindings.action.driveReset.label': 'Zurück auf die nächste Strasse',
   'bindings.action.driveReset.short': 'zurück auf die Strasse',
   'bindings.action.driveRun.label': 'Rennen neu starten',

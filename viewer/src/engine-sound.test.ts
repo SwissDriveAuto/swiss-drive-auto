@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, KART_CALM_VOICE, KART_VOICE, loopWeights, mix, packVoice, SoundModel, type EngineVoice, type SoundPack } from './engine-sound.ts';
+import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, KART_CALM_VOICE, KART_VOICE, loopWeights, mix, nextEngine, packVoice, SoundModel, type EngineVoice, type SoundPack } from './engine-sound.ts';
 import { SURFACES, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 
 /** A vehicle heading north (yaw 0: forward is −z) at `speed` m/s, sliding sideways at `side` m/s. */
@@ -177,6 +177,11 @@ describe('the engines of the go-kart', () => {
     }
     assert.deepEqual([...gears], [1, 2, 3, 4, 5, 6]);
     assert.ok(m.rpm < voice.redline * 0.85);
+  });
+
+  it('goes to the next engine and round to the first, from a choice past the end as from the first', () => {
+    assert.deepEqual([0, 1, 2, 3, 9].map((c) => nextEngine(4, c)), [1, 2, 3, 0, 1]);
+    assert.equal(nextEngine(1, 0), 0, 'the only engine stays');
   });
 
   it('has the file of every loop in packs.json', () => {

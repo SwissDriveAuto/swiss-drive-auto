@@ -174,6 +174,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'İki zamanlı gokart (yerleşik)',
   'game.sound.builtin.kartCalm': 'Sakin iki zamanlı motor (yerleşik)',
   'game.sound.recorded': '{name} (kaydedilmiş)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Sürüş sesi ayarlarda kapalı',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'İlerideki harita yükleniyor… Araç bekliyor.',

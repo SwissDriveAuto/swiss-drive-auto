@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'cámara',
   'bindings.action.vehicle.label': 'Cambiar de vehículo: coche / moto / kart (también antes de subir)',
   'bindings.action.vehicle.short': 'coche / moto / kart',
+  'bindings.action.engineSound.label': 'Siguiente sonido de motor del vehículo',
+  'bindings.action.engineSound.short': 'siguiente sonido de motor',
   'bindings.action.driveReset.label': 'Volver a la carretera más cercana',
   'bindings.action.driveReset.short': 'volver a la carretera',
   'bindings.action.driveRun.label': 'Reiniciar la carrera',

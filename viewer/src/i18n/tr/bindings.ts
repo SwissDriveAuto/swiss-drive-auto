@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'kamera',
   'bindings.action.vehicle.label': 'Araç değiştir: araba / motosiklet / gokart (binmeden önce de)',
   'bindings.action.vehicle.short': 'araba / motosiklet / gokart',
+  'bindings.action.engineSound.label': 'Aracın sonraki motor sesi',
+  'bindings.action.engineSound.short': 'sonraki motor sesi',
   'bindings.action.driveReset.label': 'En yakın yola geri dön',
   'bindings.action.driveReset.short': 'yola dön',
   'bindings.action.driveRun.label': 'Yarışı yeniden başlat',

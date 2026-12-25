@@ -176,6 +176,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'Двухтактный карт (встроенный)',
   'game.sound.builtin.kartCalm': 'Спокойный двухтактный (встроенный)',
   'game.sound.recorded': '{name} (запись)',
+  'game.sound.now': 'Двигатель: {name}',
+  'game.sound.off': 'Звук при вождении выключен в настройках',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Загружается карта впереди… Транспорт ждёт.',

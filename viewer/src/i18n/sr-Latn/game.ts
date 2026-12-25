@@ -175,6 +175,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'Dvotaktni gokart (ugrađen)',
   'game.sound.builtin.kartCalm': 'Mirni dvotaktni motor (ugrađen)',
   'game.sound.recorded': '{name} (snimljen)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Zvuk vožnje je isključen u podešavanjima',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Učitava se mapa ispred tebe… Vozilo čeka.',

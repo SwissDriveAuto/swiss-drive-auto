@@ -173,6 +173,8 @@ export const game = {
   'game.sound.builtin.kart': 'Kart two-stroke (built in)',
   'game.sound.builtin.kartCalm': 'Calm two-stroke (built in)',
   'game.sound.recorded': '{name} (recorded)',
+  'game.sound.now': 'Engine: {name}',
+  'game.sound.off': 'The driving sound is off in the settings',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Loading the map ahead… The vehicle waits.',

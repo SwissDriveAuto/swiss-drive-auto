@@ -19,7 +19,7 @@ import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput } from './gamepad.ts';
 import { keyText, type ActionId } from './bindings.ts';
 import { TrainRide } from './train-ride.ts';
-import { cloneSettings } from './settings.ts';
+import { cloneSettings, VEHICLE_CHOICES } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
@@ -47,7 +47,7 @@ import { ConfirmDialog } from './confirm-dialog.ts';
 import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
 import type { Walker } from './walker.ts';
 import { Driving } from './drive.ts';
-import { engineChoices, EngineSound } from './engine-sound.ts';
+import { ENGINE_OPTION, engineChoices, EngineSound } from './engine-sound.ts';
 import { VehicleList } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { WheelieMeter } from './bike-hud.ts';
@@ -381,7 +381,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return (key === 'carPaint' ? vehicles.car(o.carModel) : key === 'bikePaint' ? vehicles.bike(o.bikeModel) : undefined)?.paint;
     },
     benchmark: { running: () => bench.running, routes: () => benchArea.routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
-    choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : key === 'kartSound' ? engineChoices('kart', engineSound.packs) : undefined),
+    choices: (key) => {
+      const kind = VEHICLE_CHOICES.find((k) => ENGINE_OPTION[k] === key);
+      return kind && engineChoices(kind, engineSound.packs);
+    },
   });
   engineSound.onPacks = () => settingsPage.refresh();
   const credits = makeGameCredits({

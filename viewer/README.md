@@ -49,7 +49,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | H | Hide / show the help (closed at the first start). It scrolls with the mouse wheel when it is taller than its room |
 | , (comma) | Settings (also in the menu ☰ at the top right, with "Credits" and what a host adds: [ENGINE.md](ENGINE.md), "The menu") |
 
-Without a default key (give them one on the settings page if you use them): the plan colours (surface kind or plan finishes), the roads overlay on / off, measuring the frame rate for 30 s, and the frame-rate box (also its × and the settings page). The frame-rate box, coordinates and location line are switches on the settings page.
+Without a default key (give them one on the settings page if you use them): the plan colours (surface kind or plan finishes), the roads overlay on / off, measuring the frame rate for 30 s, the frame-rate box (also its × and the settings page), and the next engine sound of the vehicle in use (driving, also in a race: it changes the setting and names the new sound). The frame-rate box, coordinates and location line are switches on the settings page.
 
 ## Gamepad
 

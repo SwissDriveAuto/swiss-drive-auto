@@ -149,6 +149,14 @@ export function engineChoices(kind: VehicleKind, packs: readonly SoundPack[]): s
   return own.length ? own : [t(kind === 'car' ? 'game.sound.builtin.car' : 'game.sound.builtin.bike')];
 }
 
+/** The setting that keeps the engine of each vehicle. */
+export const ENGINE_OPTION = { car: 'carSound', bike: 'bikeSound', kart: 'kartSound' } as const satisfies Record<VehicleKind, string>;
+
+/** The choice after `choice` in `engineChoices`, round to the first; one past the end counts as the first, which is what one hears. */
+export function nextEngine(count: number, choice: number): number {
+  return ((choice < count ? choice : 0) + 1) % count;
+}
+
 /** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */
 export function engineAt(kind: VehicleKind, packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
   const own = packs.filter((p) => p.vehicle === kind);

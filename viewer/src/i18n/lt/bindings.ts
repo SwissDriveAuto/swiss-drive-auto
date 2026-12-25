@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'kamera',
   'bindings.action.vehicle.label': 'Keisti transporto priemonę: automobilis / motociklas / kartingas (ir prieš įlipant)',
   'bindings.action.vehicle.short': 'automobilis / motociklas / kartingas',
+  'bindings.action.engineSound.label': 'Kitas transporto priemonės variklio garsas',
+  'bindings.action.engineSound.short': 'kitas variklio garsas',
   'bindings.action.driveReset.label': 'Grįžti į artimiausią kelią',
   'bindings.action.driveReset.short': 'atgal į kelią',
   'bindings.action.driveRun.label': 'Pradėti lenktynes iš naujo',

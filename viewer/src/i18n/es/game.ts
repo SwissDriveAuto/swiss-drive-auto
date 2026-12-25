@@ -174,6 +174,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'Kart de dos tiempos (integrado)',
   'game.sound.builtin.kartCalm': 'Dos tiempos tranquilo (integrado)',
   'game.sound.recorded': '{name} (grabado)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'El sonido al conducir está desactivado en los ajustes',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Cargando el mapa más adelante… El vehículo espera.',

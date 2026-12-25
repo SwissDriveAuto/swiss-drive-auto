@@ -174,6 +174,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'Kart dykohësh (i integruar)',
   'game.sound.builtin.kartCalm': 'Dykohësh i qetë (i integruar)',
   'game.sound.recorded': '{name} (i regjistruar)',
+  'game.sound.now': 'Motori: {name}',
+  'game.sound.off': 'Zëri i ngasjes është joaktiv te cilësimet',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Po ngarkohet harta përpara… Mjeti pret.',

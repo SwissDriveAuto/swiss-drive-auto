@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'cameră',
   'bindings.action.vehicle.label': 'Schimbă vehiculul: mașină / motocicletă / kart (și înainte de a urca)',
   'bindings.action.vehicle.short': 'mașină / motocicletă / kart',
+  'bindings.action.engineSound.label': 'Următorul sunet de motor al vehiculului',
+  'bindings.action.engineSound.short': 'următorul sunet de motor',
   'bindings.action.driveReset.label': 'Înapoi pe cel mai apropiat drum',
   'bindings.action.driveReset.short': 'înapoi pe drum',
   'bindings.action.driveRun.label': 'Repornește cursa',

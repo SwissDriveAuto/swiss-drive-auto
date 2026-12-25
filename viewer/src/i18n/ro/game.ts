@@ -175,6 +175,8 @@ export const game: Messages<typeof en> = {
   'game.sound.builtin.kart': 'Kart în doi timpi (inclus)',
   'game.sound.builtin.kartCalm': 'Motor în doi timpi, liniștit (inclus)',
   'game.sound.recorded': '{name} (înregistrat)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Sunetul la condus este dezactivat în setări',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',
