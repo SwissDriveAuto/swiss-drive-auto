@@ -105,13 +105,13 @@ test.describe('settings', () => {
     await change.click();
     await game.press('Tab');
     await expect(page.locator('.settings-status'), 'why Tab is refused').toContainText('Tab');
-    await game.press('KeyJ');
-    await expect.poll(keys).toEqual({ map: ['KeyJ'], help: ['KeyH'] });
+    await game.press('F7');
+    await expect.poll(keys).toEqual({ map: ['F7'], help: ['KeyH'] });
     // H belongs to the help: swap them
     await change.click();
     await game.press('KeyH');
-    await page.getByRole('button', { name: text('settings.conflict.swap', { key: 'J' }) }).click();
-    await expect.poll(keys).toEqual({ map: ['KeyH'], help: ['KeyJ'] });
+    await page.getByRole('button', { name: text('settings.conflict.swap', { key: 'F7' }) }).click();
+    await expect.poll(keys).toEqual({ map: ['KeyH'], help: ['F7'] });
     await game.press('Escape');
     await game.reload();
     await expect(game.page.locator('#help-keys tr', { hasText: 'Map: places' }).locator('kbd').first()).toHaveText('H');
@@ -184,9 +184,9 @@ test.describe('settings: keys, closing, pages', () => {
     await expect.poll(bound, { message: 'the keyboard alone' }).toEqual({ map: before.map, help: before.help, pad: changedPad });
     await unfold();
     await change.click();
-    await game.press('KeyJ');
+    await game.press('F7');
     await reset('pad');
-    await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['KeyJ'], help: before.help, pad: before.pad });
+    await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['F7'], help: before.help, pad: before.pad });
   });
 
   test('× and a click beside the page close it, and numbers follow the language', async ({ game }) => {

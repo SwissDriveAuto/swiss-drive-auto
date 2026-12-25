@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'rreshti i vendndodhjes',
   'bindings.action.treeCollisions.label': 'Përplasjet me pemët ndez / fik (trungjet ndalojnë këmbësorin dhe makinën)',
   'bindings.action.treeCollisions.short': 'përplasjet me pemët',
+  'bindings.action.pause.label': 'Pauzë: bota ndalet dhe kamera është e lirë',
+  'bindings.action.pause.short': 'pauzë',
   'bindings.action.mouseLock.label': 'Blloko miun për të shikuar (Esc e liron)',
   'bindings.action.mouseLock.short': 'blloko miun',
   'bindings.action.help.label': 'Ndihma: e plotë, vetëm tastet e ngasjes, asnjë (kalon nëpër to; mbahet mend)',

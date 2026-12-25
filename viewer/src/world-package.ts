@@ -815,7 +815,7 @@ export class WorldStreamer implements Scenery {
   onBuildingResolved: ((key: string, ref: string) => void) | undefined;
   /** The camera's smoothed velocity in plan (m/s) and the last position and time it was measured at (the trees plant ahead of the motion). */
   private readonly velocity = { x: 0, z: 0, px: NaN, pz: NaN, t: 0 };
-  private readonly treeView: TreeView = { eye: new Vector3(), ahead: { x: 0, z: 0 }, now: 0 };
+  private readonly treeView: TreeView = { eye: new Vector3(), ahead: { x: 0, z: 0 }, now: 0, worldNow: 0 };
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -2043,7 +2043,7 @@ export class WorldStreamer implements Scenery {
     this.treeView.now = now;
   }
 
-  update(camera: Camera, focus: Vector3, now: number): void {
+  update(camera: Camera, focus: Vector3, now: number, worldNow = now): void {
     if (this.closed) return;
     this.frame++;
     const low = this.opts.quality() === 'low' || this.opts.quality() === 'lowest';
@@ -2053,6 +2053,8 @@ export class WorldStreamer implements Scenery {
     this.camera = camera;
     cam.getWorldPosition(this.camPos);
     this.track(now);
+    this.treeView.worldNow = worldNow;
+    this.street.setTime(worldNow);
     this.lastFocus.copy(focus);
     const b = this.budget;
     const r = this.opts.renderer;

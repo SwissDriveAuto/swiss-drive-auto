@@ -134,7 +134,7 @@ interface RunBegin {
 export type RunNotice =
   | ({ type: 'ready' } & RunBegin)
   | ({ type: 'go' } & RunBegin)
-  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; realistic: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean; build?: RunBuild };
+  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; realistic: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean; paused: boolean; build?: RunBuild };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
 export const START_REACH = PROMPT_REACH;
@@ -197,6 +197,8 @@ interface ActiveRun {
   trees: boolean;
   /** Chosen when the vehicle was put on the line; lost for good when the ground changes to one without obstacles. */
   realistic: boolean;
+  /** The player paused the game while the clock of the run was running. */
+  paused: boolean;
   ghost: GhostPlayer | undefined;
   /** The vehicle the ghost shows. */
   ghostVehicle: VehicleKind;
@@ -1089,7 +1091,7 @@ export class Races {
     this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, driver, trees, realistic, paused: false, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.launches.reset();
     this.sceneDirty = true;
@@ -1110,6 +1112,11 @@ export class Races {
           : t('races.run.ready', keys);
     this.host.note(swapped ? `${t('races.run.kartUsesCar')} · ${ready}` : ready);
     return true;
+  }
+
+  /** The player pauses the game (game-pause.ts): a run whose clock is running keeps the mark. */
+  markPaused(): void {
+    if (this.active?.run.state === 'running') this.active.paused = true;
   }
 
   /** The map data that the vehicle waited for is loaded: still on the line, it is cleared again of what stands there, as when all was loaded before. */
@@ -1249,7 +1256,7 @@ export class Races {
     this.host.rumble(0.6, 1, 450);
     const finished = t('races.finish.time', { time: formatRaceTime(time) });
     const build = a.build.build;
-    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record, ...(build ? { build } : {}) });
+    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record, paused: a.paused, ...(build ? { build } : {}) });
     if (!a.counts) {
       a.summary = t('races.finish.test', { time: formatRaceTime(time) });
       this.emit();

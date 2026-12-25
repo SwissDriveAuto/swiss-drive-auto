@@ -41,6 +41,7 @@ import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameCredits } from './game-credits.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
+import { makeGamePause, PAUSED_CLASS } from './game-pause.ts';
 import { makeGamePlacer } from './game-placer.ts';
 import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
@@ -676,6 +677,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     panelOpen: () => settingsPage.isOpen,
     views: () => [app, game.nav?.mapScreen?.canvas],
     openCredits: credits.open,
+    pause: () => (loaded && !!walker && !game.nav?.mapOpen && !renderer.xr.isPresenting ? pause.begin : undefined),
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
       updatePause();
@@ -817,6 +819,34 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placerView,
     leaveCar,
     leaveTrain: () => void (ride = undefined),
+  });
+  const pause = makeGamePause({
+    container,
+    game,
+    renderer,
+    rig,
+    camera,
+    eyeHeight: EYE_HEIGHT,
+    desktop,
+    gamepad,
+    touch,
+    hud,
+    prefs,
+    keyLayout: () => applied.keyLayout,
+    canPause: () => loaded && !!walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    placingHouse,
+    train() {
+      const p = ride?.train.end(ride.train.dir);
+      return p && { x: p.x, y: p.y + 2.5, z: p.z };
+    },
+    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
+    onPause: savePlace,
+    onContinue(ms) {
+      if (autopilot) autopilot.until += ms;
+      // the street's objects around the vehicle again, before its next step: the camera was elsewhere
+      if (worldPkg && driving?.active) worldPkg.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z);
+    },
+    signal,
   });
   applied.start();
   let carWasHit = false;
@@ -1421,6 +1451,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   function onAction(a: Action, source?: 'pad'): void {
+    if (pause.action(a)) return;
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
     if (a === 'record') return toggleRecording();
@@ -2101,13 +2132,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }, { signal });
 
   function hideIdleCursor(): void {
-    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!driving?.active);
+    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!driving?.active || pause.on);
     container.classList.toggle('cursor-idle', idle);
   }
 
   /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
   function pollGamepad(held: boolean): void {
-    const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
+    const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen;
@@ -2115,7 +2146,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const run = game.races?.run?.run;
     touch.update(
       // an editor in the 3D view and the benchmark have no controls on a touch screen
-      covered || desktop.layer || bench.running
+      covered || desktop.layer || bench.running || pause.on
         ? undefined
         : { mode: ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
       gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
@@ -2219,8 +2250,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   function heightAboveGround(): number {
-    if (!scenery || !walker?.fly) return 0;
+    if (!scenery || !(walker?.fly || pause.on)) return 0;
     camera.getWorldPosition(camPos);
+    // the free camera beside a vehicle or a walker: the ground right below it, so that shadows and haze start as they were
+    if (!walker?.fly) return Math.max(0, camPos.y - (scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - EYE_HEIGHT);
     const g = scenery.groundBelow(camPos.x, camPos.z);
     return g !== undefined ? camPos.y - g : 0;
   }
@@ -2342,6 +2375,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const placeSaver = options.lastPlace && new LastPlaceSaver(options.lastPlace);
   let placeSaved = -Infinity;
   function savePlace(): void {
+    // (saved when the pause began; the view is that of the free camera)
+    if (pause.on) return;
     const place = placeSaver && goodPlace();
     if (!place) return;
     placeSaved = performance.now();
@@ -2410,6 +2445,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   renderer.setAnimationLoop((time) => {
+    const before = last;
     const frameMs = time - last;
     last = time;
     if (frameMs > 0 && frameMs < 1000) {
@@ -2429,9 +2465,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     confirmDialog.update(padHeld);
     if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     game.nav?.update(performance.now());
-    // the map pauses the game: nothing moves and the 3D view is not drawn behind it
-    const paused = !!game.nav?.mapOpen;
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
+    // the pause: nothing moves, and the free camera is drawn
+    const still = pause.frame(before, dt, padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const worldTime = pause.time(time);
+    // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
+    const mapOpen = !!game.nav?.mapOpen;
+    const paused = mapOpen || still;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
     const benchPose = walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
@@ -2447,7 +2487,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     } else if (walker && !paused) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (driving?.active) updateDriving(dt, time / 1000, dataHold);
+      else if (driving?.active) updateDriving(dt, worldTime / 1000, dataHold);
       else if (ride) updateRide(ride, dt);
       else updateDesktop(dt);
       houseDoors?.update(driving?.active ? rig.position : walker.position, dt);
@@ -2461,13 +2501,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         }
       }
     }
+    // (the trains stand, and are drawn for the free camera)
+    if (still) updateTrains(0);
     if (!paused && !held && !dialogOpen) (objectArea.placer ?? housePlacer)?.update(performance.now());
     if (scenery?.update) {
-      if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
+      if (worldPkg && walker && !driving?.active && !benchPose && !still) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       jumps.coverWorld();
-      scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
+      scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now(), pause.time(performance.now()));
     }
     // (also once more after the last one is gone)
     if (options.extraObjects || objectArea.ownObjects.size || !previewEl.hidden) objectArea.markPreview();
@@ -2479,25 +2521,25 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (game.races && walker) {
       camera.getWorldPosition(camPos);
-      game.races.update(time / 1000, camPos.x, camPos.z, camPos.y);
+      game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
     }
     game.removals?.update();
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt, still ? 0 : dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
     // a jump that waits keeps the last picture until its screen is there
-    if ((!paused && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
     if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
     const jsMs = performance.now() - t0;
     cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-    if (bench.measuring && walker && frameMs > 0) {
+    if (bench.measuring && walker && frameMs > 0 && !still) {
       camera.getWorldPosition(camPos);
       const car = driving?.active ? driving.vehicle : undefined;
       const waiting = bench.running ? bench.waits && !!worldPkg && !worldPkg.drivableAt(camPos.x, camPos.z).ok : dataHold;
@@ -2652,7 +2694,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderer.dispose();
     renderer.forceContextLoss();
     container.replaceChildren();
-    container.classList.remove('yourmap-game', HELD_CLASS, 'driving', 'gamepad', 'settings-open', 'cursor-idle');
+    container.classList.remove('yourmap-game', HELD_CLASS, 'driving', 'gamepad', 'settings-open', 'cursor-idle', PAUSED_CLASS);
   }
 
   const handle: GameHandle = {
@@ -2849,6 +2891,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** Starts a recording while playing, or stops it and saves the report and the route (the record action). */
       record: toggleRecording,
       action: onAction,
+      /** The pause (game-pause.ts): `begin`, `end`, `on`, and the picture as data, `view()` (tests). */
+      pause,
       setView(yaw: number, pitch = 0) {
         desktop.yaw = yaw;
         desktop.pitch = pitch;

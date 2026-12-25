@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'ligne de position',
   'bindings.action.treeCollisions.label': 'Collisions avec les arbres oui / non (les troncs arrêtent le marcheur et la voiture)',
   'bindings.action.treeCollisions.short': 'collisions avec les arbres',
+  'bindings.action.pause.label': 'Pause : le monde s’arrête et la caméra est libre',
+  'bindings.action.pause.short': 'pause',
   'bindings.action.mouseLock.label': 'Verrouiller la souris pour regarder (Esc la libère)',
   'bindings.action.mouseLock.short': 'verrouiller la souris',
   'bindings.action.help.label': 'Aide : complète, touches de conduite seules, aucune (passe de l’une à l’autre ; mémorisé)',

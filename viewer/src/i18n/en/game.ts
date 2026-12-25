@@ -106,6 +106,18 @@ export const game = {
 
   // walking, flying and driving
   'game.leaveCar': 'Leave the car first ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pause',
+  'game.pause.open': 'Pause with a free camera',
+  'game.pause.continue': 'Continue',
+  'game.pause.editor': 'Close the race designer first: then the game can pause.',
+  'game.pause.drag': 'Drag',
+  'game.pause.tap': 'Tap',
+  'game.pause.turn': 'Turn the camera',
+  'game.pause.distance': 'Nearer, farther',
+  'game.pause.height': 'Up, down',
+  'game.pause.zoom': 'Zoom in, out',
+  'game.pause.hint': 'Show or hide this box',
   'game.fly.on': 'Fly / no-clip on',
   'game.fly.off': 'Fly off: walking',
   'game.fly.speed': 'Flying speed {kmh} km/h (with the run key up to {max} km/h)',

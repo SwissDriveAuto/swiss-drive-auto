@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'Standortzeile',
   'bindings.action.treeCollisions.label': 'Baumkollisionen ein / aus (Stämme halten den Fussgänger und das Auto auf)',
   'bindings.action.treeCollisions.short': 'Baumkollisionen',
+  'bindings.action.pause.label': 'Pause: die Welt steht still, und die Kamera ist frei',
+  'bindings.action.pause.short': 'Pause',
   'bindings.action.mouseLock.label': 'Maus zum Umschauen sperren (Esc gibt sie frei)',
   'bindings.action.mouseLock.short': 'Maus sperren',
   'bindings.action.help.label': 'Hilfe: vollständig, nur Fahrtasten, keine (schaltet weiter; wird gemerkt)',

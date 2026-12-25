@@ -151,7 +151,7 @@ export function appendText(parent: HTMLElement, text: string, parts: Readonly<Re
 }
 
 /** Key chips in a fragment: keys of a group side by side, groups separated by " / ". */
-function chipsNode(chips: string[][]): DocumentFragment {
+export function chipsNode(chips: string[][]): DocumentFragment {
   const f = document.createDocumentFragment();
   chips.forEach((group, i) => {
     if (i) f.append(' / ');

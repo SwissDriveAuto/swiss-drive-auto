@@ -261,7 +261,8 @@ test('the shapes have few triangles, stand on the ground and are no larger than 
 
 test('the lights shine by the shader of their own material', () => {
   const life = new StreetLife();
-  life.update(new Vector3(0, 12, 0), 'low', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(thing('traffic-light', 5, 3, WEST)), version: () => 1 }, CYCLE.seconds * 250);
+  life.update(new Vector3(0, 12, 0), 'low', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(thing('traffic-light', 5, 3, WEST)), version: () => 1 }, 0);
+  life.setTime(CYCLE.seconds * 250);
   const { material } = life.root.getObjectByName('traffic-lights') as InstancedMesh;
   const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <emissivemap_fragment>' } as unknown as WebGLProgramParametersWithUniforms;
   (Array.isArray(material) ? material[0]! : material).onBeforeCompile(shader, undefined as never);

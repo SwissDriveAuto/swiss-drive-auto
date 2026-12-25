@@ -74,6 +74,8 @@ export interface RaceFinishedEvent {
   splits: number[];
   /** A new best time of this player in this class, `vehicle`, `trees` and `realistic` (always false for a test drive). */
   record: boolean;
+  /** The player paused the game (the free camera) at least once while the clock was running. The clock stood still meanwhile, and the vehicle went on from the same state: whether the run counts is the host's choice. Optional (added in 0.3.0), so events that a host makes itself still compile; the engine always gives it. */
+  paused?: boolean;
   stamp: PackageStamp;
   /** The build of the map the run was driven on, per block (race-build.ts): keep it with the time. Absent on a map without race builds. */
   build?: RunBuild;
