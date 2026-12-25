@@ -15,6 +15,7 @@ export { creditsPage } from './credits-page.ts';
 export type { CreditDataset, CreditLineOptions, MapCredits } from './credits.ts';
 export type { CreditsPageOptions, CreditsSection } from './credits-page.ts';
 export type { WorkCredit, WorkKind } from './works-credits.ts';
+export type { JumpScreen } from './jump-wait.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
 
 export { LOCALES, LOCALE_NAMES, DEFAULT_LOCALE, isLocale, matchLocale, acceptLanguages, format, formatList, translator } from './i18n.ts';

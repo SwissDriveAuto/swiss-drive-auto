@@ -137,6 +137,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M28 | Drag `examples/objects/wooden-fountain/model.glb` from a folder of your computer onto the ground in the game. Move it with the mouse, turn it with the wheel, and save. | It lands where you let it go. Moving and turning feel easy, and you always know what to do next. |
 | M29 | Open the settings, "Try an object". Read the page and the row of the fountain. Then drop a photo, and a 3D model from the internet, on the game. | You understand what the page is for. When a file is refused, you understand why and what to change. |
 | M30 | Drop a large model, for example `viewer/public/models/landmarks/<name>/model.glb`, on the ground right in front of you. Walk around it, by day and at night. | You do not stand inside it. It fits the place, its light and its shadow look right. |
+| M31 | Teleport to a place far away, on foot, in the car and flying. Then teleport 200 m further. | Far away: a screen with the name of the place, then the finished place: the roads, the ground and the grass near you do not change any more. Nothing flickers, and the wait feels short. 200 m: no screen. |
 
 ## R: Races
 

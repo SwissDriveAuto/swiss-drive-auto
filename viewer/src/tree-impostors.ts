@@ -576,6 +576,11 @@ export class ImpostorLayer {
     }
   }
 
+  /** Trees are still to come where the ground is there (`CellSet.planting`). */
+  get planting(): boolean {
+    return this.cells.planting;
+  }
+
   /** Plants the cells over `box` (all without) again (the tree edits changed); see `CellSet.replant`. */
   replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
     this.cells.replant(box, where);

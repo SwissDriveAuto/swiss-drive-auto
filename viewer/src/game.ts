@@ -120,7 +120,9 @@ import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
-import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { FINISHED_VIEW } from './finished-view.ts';
+import { JUMP_WAIT, JumpWait, type JumpScreen } from './jump-wait.ts';
+import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
@@ -155,6 +157,8 @@ export interface HouseOptions {
 
 /** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
 const PLACE_WAIT_MS = 30_000;
+/** At the start the picture near the player is waited for this long, ms. */
+const START_WAIT_MS = 30_000;
 /** How long the note at the first start says which key shows all keys, ms. */
 const HELP_NOTE_MS = 10_000;
 
@@ -216,6 +220,13 @@ export interface LoadingScreen {
   step(label: string, from: number, to: number, share?: number): void;
   done(): void;
   fail(message: string): void;
+  /**
+   * A jump (a teleport, the start of a race far away) waits for the world: show a screen that covers the game, also
+   * after `done`. `label` names the place, '' when it has no name. The engine calls it only when the wait is not short,
+   * takes the screen away with its `done`, and holds the player's input meanwhile (viewer/ENGINE.md, "Jumps").
+   * Without this method the world is seen while it loads.
+   */
+  jump?(label: string): JumpScreen;
 }
 
 export interface GameOptions {
@@ -1281,7 +1292,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
       statusEl.textContent = t('game.loading.tiles');
-      await w.settled(30000, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
+      await pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
       alive();
       info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
       if (houseManifest) {
@@ -1404,8 +1415,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       setLevel(0);
     }
     if (worldPkg) {
-      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash
+      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash; what
+      // is near the player is waited for longer
+      lastNear = -Infinity;
+      reportPosition(performance.now());
+      const near = pictureFinished(START_WAIT_MS, () => undefined);
       await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
+      await near;
       alive();
     }
     splash.done();
@@ -1466,7 +1482,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!p) return;
     lastNear = time;
     const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-    options.source.near(e, n);
+    // (behind a screen only the blocks that the picture needs: the connection is for its files)
+    options.source.near(e, n, jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
   }
 
   /** The size and haze the world started with (a world that grows keeps them). */
@@ -1847,8 +1864,65 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
   /** Where the last teleport put the player, and how they moved then. */
   let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
+  /** The teleport asked for last took the player along: held over its point, or placed at once. */
+  let taken = false;
   let teleporter: Teleporter | undefined;
   let teleportQueries: PlaceQueries | undefined;
+
+  /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
+  const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => splash.jump!(label), holdInput });
+  /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
+  let opens = false;
+  const OPENING_SHARE = 0.25;
+  /** The picture near the player was finished behind the screen, at the last frame. */
+  let pictureReady = false;
+
+  /** What the engine draws of the placed and the mapped objects, near the ground. */
+  const drawnObjects = () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined);
+
+  /** A screen covers the game: the world makes the picture near the player first, and quickly. */
+  function coverWorld(): void {
+    const covered = !loaded || !!jumpWait?.waiting;
+    worldPkg?.coverView(covered);
+    for (const s of drawnObjects()) s.covered = covered;
+  }
+
+  /** Whether nothing near the player changes any more, after a jump and at the start, and how many of its files are there (finished-view.ts). */
+  function pictureNear(): { ready: boolean; done: number; total: number } {
+    const view = worldPkg!.view;
+    const p = playerPosition();
+    const at = p && lv95Of(worldPkg!.origin, p.x, p.z);
+    // a hill behind the place may belong to a block that is on its way
+    const joins = at && options.source?.joining?.(at.e, at.n, FINISHED_VIEW.blocks) !== undefined;
+    return { ...view, ready: view.ready && !joins && !drawnObjects().some((s) => s.laying) };
+  }
+
+  /** Resolves when the picture near the player is finished, or after `limitMs`. */
+  async function pictureFinished(limitMs: number, onProgress: (done: number, total: number) => void): Promise<void> {
+    for (const until = performance.now() + limitMs; performance.now() < until && !disposed; ) {
+      const { ready, done, total } = pictureNear();
+      onProgress(done, total);
+      if (ready) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  /** Every frame, after the world has heard where the player is. */
+  function updateJump(now: number): void {
+    if (!jumpWait) return;
+    // there is no page to see in VR
+    if (renderer.xr.isPresenting) return jumpWait.end();
+    const p = playerPosition();
+    if (!p || !worldPkg) return jumpWait.update(now, !teleporter?.holding, 0);
+    if (!jumpWait.waiting) return void (pictureReady = false);
+    const { ready, done, total } = pictureNear();
+    pictureReady = ready;
+    // (while its block opens, its files are not known yet)
+    const { e, n } = lv95Of(worldPkg.origin, p.x, p.z);
+    const opened = opens ? (options.source?.openShare?.(e, n) ?? 1) : 1;
+    const files = opened < 1 || !total || worldPkg.outside(p.x, p.z) ? 0 : done / total;
+    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
+  }
 
   function moveMode(): MoveMode {
     return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
@@ -1875,6 +1949,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
+        taken = true;
         teleportHold = { x, y, z, yaw };
         ride = undefined;
         autopilot?.resolve(false);
@@ -1885,6 +1960,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (driving?.active) driving.vehicle.position.set(x, y, z);
       },
       place(p) {
+        taken = true;
         teleportHold = undefined;
         const w = walker!;
         if (p.mode === 'drive' && driving?.active) {
@@ -1928,15 +2004,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     void teleportGo(x, z, { ...arrival, label });
   }
 
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
   async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !scenery) return false;
     placedAt = undefined;
-    const ok = await teleporter.go(x, z, opts);
+    taken = false;
+    const from = playerPosition();
+    const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
+    const going = teleporter.go(x, z, opts);
+    // (a refused one takes the player nowhere)
+    if (taken) {
+      // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
+      opens = teleporter.far;
+      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
+      lastNear = -Infinity;
+    }
+    const ok = await going;
     if (ok && !disposed) {
       const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
       plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
+      await jumpWait?.over();
     }
     return ok;
   }
@@ -3405,7 +3493,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
-    const held = !!teleporter?.update(performance.now()) && !!teleportHold;
+    const held = !!teleporter?.update(performance.now(), pictureReady) && !!teleportHold;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
     const benchPose = walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
@@ -3414,7 +3502,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // held over a teleport's point while the world there loads: nothing moves, the camera looks on
       const h = teleportHold!;
       rig.position.set(h.x, h.y, h.z);
-      rig.rotation.y = desktop.yaw = driving?.active ? h.yaw : desktop.yaw;
+      // (behind a screen nobody looks round: what they will see is loaded)
+      rig.rotation.y = desktop.yaw = driving?.active || jumpWait ? h.yaw : desktop.yaw;
       camera.position.y = EYE_HEIGHT;
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
@@ -3439,6 +3528,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
+      coverWorld();
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
     // (also once more after the last one is gone)
@@ -3460,7 +3550,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
-    if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    updateJump(performance.now());
+    // a jump that waits keeps the last picture until its screen is there
+    if ((!paused && !jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
     if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
@@ -3633,6 +3725,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     autopilot?.resolve(false);
     autopilot = undefined;
     teleporter?.cancel();
+    jumpWait?.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);
