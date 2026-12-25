@@ -222,7 +222,7 @@ test.describe('driving a race', () => {
     await expect.poll(() => results(game)?.best, { message: 'the time is saved' }).toBeTruthy();
   });
 
-  test('in a test drive a click chooses a point and changes no gate; T teleports there, and the race is still edited', async ({ game }) => {
+  test('in a test drive T teleports to a chosen point, and the race is still edited', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race' });
     await game.open({ x: 420, y: 15 });
     await game.openMap(420, 0);
@@ -233,10 +233,9 @@ test.describe('driving a race', () => {
     await game.page.getByRole('button', { name: text('races.button.testFromHere') }).click();
     await game.until('the test drive', (vt) => vt.races.racing && !vt.races.run.counts);
     await game.openMap(300, 0);
-    await expect(game.page.locator('.race-edit')).toBeHidden();
-    await game.clickMap(300, 100);
-    await expect(teleportButton(game)).toBeEnabled();
-    expect(await course()).toBe(before);
+    // a click on the map belongs to the editor, which stays
+    await expect(game.page.locator('.race-edit')).toBeVisible();
+    await game.vt((vt) => vt.nav.setDestination(300, -100, 'there'));
     await game.press('KeyT');
     await game.note(text('races.run.ended'));
     await game.until('the car is there', (vt) => !vt.races.racing && Math.hypot(vt.driving.x - 300, vt.driving.z + 100) < 90);

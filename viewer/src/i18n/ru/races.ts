@@ -134,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'И без карты: {keys}.',
   'races.run.end': 'Завершить гонку',
   'races.run.endTip': 'Завершить гонку (с подтверждением)',
+  'races.run.endTest': 'Завершить тест',
+  'races.run.endTestTip': 'Завершить тестовый заезд и продолжить редактирование гонки',
 
   // the map's race editor
   'races.edit.title': 'Редактирование: {name}',
