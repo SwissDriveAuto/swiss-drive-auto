@@ -126,7 +126,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
 | M6 | On the route, look at the line on the road, also on a motorway, its ramps and a street with separated carriageways. | It lies in the middle of your carriageway. It does not float or hide in the ground. |
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
-| M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
+| M8 | Teleport to a street in a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
 | M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
 | M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
@@ -145,6 +145,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M36 | At night: place a row of street lamps along a road on a slope and two park lamps at the entrance of a park. Then turn a street lamp. | The lamps stand upright and light the ground around them. The light moves with the lamp. They look like the lamps of the map. |
 | M37 | Place each thing of "Trees and gardens" on a meadow, a row of trees along a road and an area of fruit trees. Look from near and from 1 km, in summer and in winter. | The trees look like those of the map beside them. The row looks like an avenue, the area like an orchard. Nothing pops up or disappears on the way. |
 | M38 | Try to place a tree, and a hedge across, on a road. Then drive with the car through a tree that you placed on a meadow. | The tool says why it does not place them. The car drives through the placed tree. |
+| M39 | Click a church, a tall building and a landmark on the map and teleport: on foot, in the car, and flying low. Go back with the key of the note. | You arrive above it and see it below you. You are never inside it. You understand how to go back to the car or on foot. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |

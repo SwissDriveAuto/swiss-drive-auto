@@ -105,6 +105,8 @@ export const map = {
   'map.teleport.vehicleTo': 'Teleported with the vehicle to {place}',
   'map.teleport.flying': 'Teleported, flying',
   'map.teleport.flyingTo': 'Teleported to {place}, flying',
+  'map.teleport.backToCar': '{keys}: back into the vehicle',
+  'map.teleport.backToWalk': '{keys}: land and walk',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'on the road',
   'map.teleport.how.outside': 'just outside the building at the point',

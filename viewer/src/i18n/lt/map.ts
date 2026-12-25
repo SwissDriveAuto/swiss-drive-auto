@@ -100,6 +100,8 @@ export const map: Messages<typeof en> = {
   'map.teleport.vehicleTo': 'Teleportuota su transporto priemone: {place}',
   'map.teleport.flying': 'Teleportuota skrendant',
   'map.teleport.flyingTo': 'Teleportuota skrendant: {place}',
+  'map.teleport.backToCar': '{keys}: atgal į transporto priemonę',
+  'map.teleport.backToWalk': '{keys}: nusileisti ir eiti pėsčiomis',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'ant kelio',
   'map.teleport.how.outside': 'tiesiai prie pastato taške',

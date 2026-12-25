@@ -100,6 +100,8 @@ export const map: Messages<typeof en> = {
   'map.teleport.vehicleTo': 'Araçla ışınlandın: {place}',
   'map.teleport.flying': 'Işınlandın, uçuyorsun',
   'map.teleport.flyingTo': 'Işınlandın: {place}, uçuyorsun',
+  'map.teleport.backToCar': '{keys}: araca geri dön',
+  'map.teleport.backToWalk': '{keys}: in ve yürü',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'yolda',
   'map.teleport.how.outside': 'noktadaki binanın hemen dışında',

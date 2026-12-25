@@ -100,6 +100,8 @@ export const map: Messages<typeof en> = {
   'map.teleport.vehicleTo': 'U teleportove me mjetin te {place}',
   'map.teleport.flying': 'U teleportove, duke fluturuar',
   'map.teleport.flyingTo': 'U teleportove te {place}, duke fluturuar',
+  'map.teleport.backToCar': '{keys}: kthehu në mjet',
+  'map.teleport.backToWalk': '{keys}: ulu dhe ec në këmbë',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'në rrugë',
   'map.teleport.how.outside': 'menjëherë jashtë ndërtesës në pikë',

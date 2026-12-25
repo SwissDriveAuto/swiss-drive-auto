@@ -15,11 +15,11 @@
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
  */
-import { Group, Mesh, MeshLambertMaterial } from 'three';
+import { Box3, Group, Mesh, MeshLambertMaterial } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
-import { LandmarkSolid, shapesGeometry, turnOf } from './landmark-solid.ts';
+import { LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
 import { fetchModel, listModels, messageOf, modelFolder, patiently, type ModelSource } from './model-folder.ts';
 import { CompositeWorld, type WorldPart } from './world.ts';
@@ -54,6 +54,8 @@ const LIST_OFF = 50;
 const SEEN = 40;
 /** The simple shapes, until the model is there: a dull stone grey. */
 const SHAPES_COLOUR = 0x9a968e;
+/** An extra object lower than this is no building that one arrives above, m. */
+const LOW = 3;
 /** Those of extra objects are drawn up to this far away, m: there can be hundreds. */
 const EXTRA_SHAPES = 400;
 
@@ -167,7 +169,7 @@ export class LandmarkLayer {
 
   /** Whether the pitch of the map with its middle at (x, z) is gone. */
   clearsPitch(x: number, z: number): boolean {
-    return this.pitches.some((p) => Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2);
+    return this.pitches.some((p) => inBox(p, x, z));
   }
 
   private standing({ at, height, collision }: Pick<LandmarkEntry, 'at' | 'height' | 'collision'>): Pick<Item, 'x' | 'z' | 'reach' | 'base'> {
@@ -283,6 +285,23 @@ export class LandmarkLayer {
   /** Whether everything that can be solid at (x, z) is known, or will not come. */
   knownAt(x: number, z: number): boolean {
     return this.known && (this.areas?.knownAt(x, z) ?? true);
+  }
+
+  /**
+   * The highest point of the whole object that stands at (x, z), over all of its shapes, or of its model and of all plain
+   * buildings that it stands for (`plainTop`); undefined: none, or there is no ground yet. Low extra objects (a bench) do
+   * not count.
+   */
+  topAt(x: number, z: number, plainTop: (x: number, z: number) => number | undefined): number | undefined {
+    const tops: number[] = [];
+    for (const { collision, reach, heading, base, extra, x: ix, z: iz } of this.items) {
+      if (!collision || Math.hypot(ix - x, iz - z) > reach || !onShapes(collision, x - ix, z - iz, heading!)) continue;
+      const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
+      if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
+    }
+    for (const { root, replaces } of this.ready)
+      if (replaces.some((b) => inBox(b, x, z))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    return tops.length ? Math.max(...tops) : undefined;
   }
 
   /** The highest point of what is solid here at (x, z), when `ground` is the highest ground there can be. */
@@ -502,6 +521,7 @@ async function readExtra(entry: ExtraObject, signal: AbortSignal): Promise<{ pla
 }
 
 /** The name of its part of the collision world: as solid as a building, for whoever asks for the buildings. */
+const inBox = (b: BuildingBox, x: number, z: number): boolean => Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2;
 const partOf = (id: string): string => `buildings/landmark/${id}`;
 /** In its place for the extra objects of an area (no id has a slash). */
 const areaPart = (area: string): string => `area/${area}`;

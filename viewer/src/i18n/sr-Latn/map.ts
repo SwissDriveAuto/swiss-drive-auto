@@ -100,6 +100,8 @@ export const map: Messages<typeof en> = {
   'map.teleport.vehicleTo': 'Teleportovanje sa vozilom: {place}',
   'map.teleport.flying': 'Teleportovanje u letu',
   'map.teleport.flyingTo': 'Teleportovanje u letu: {place}',
+  'map.teleport.backToCar': '{keys}: nazad u vozilo',
+  'map.teleport.backToWalk': '{keys}: sleti i hodaj',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'na put',
   'map.teleport.how.outside': 'odmah ispred zgrade u tački',
