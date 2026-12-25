@@ -129,7 +129,7 @@ for (const viewport of [{ width: 400, height: 844 }, { width: 360, height: 640 }
       await page.locator('.road-editor .panel-close').first().click();
       await editMap(text('edit.object.open'));
       await fits(game, '#map-screen', 'the objects');
-      await page.locator('.object-editor').getByRole('button', { name: text('edit.object.type.bench') }).click();
+      await page.locator('.object-editor').getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
       await page.locator('.object-editor select').selectOption({ label: text('edit.object.placement.row') });
       await fits(game, '#map-screen', 'the objects, with a choice');
       // on the map under the panel, the last point twice

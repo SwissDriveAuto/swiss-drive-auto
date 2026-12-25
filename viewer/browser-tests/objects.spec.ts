@@ -22,7 +22,7 @@ async function openTool(game: Game, mpp = 0.4): Promise<void> {
 /** Places a pitch of the first preset size, 64 × 100 m, which is picked then. */
 async function place(game: Game, x = HERE.x, y = HERE.y): Promise<void> {
   const before = objects(game).length;
-  await panel(game).getByRole('button', { name: text('edit.object.type.footballPitch') }).click();
+  await panel(game).getByRole('button', { name: text('edit.object.type.footballPitch'), exact: true }).click();
   await game.clickMap(x, y);
   await expect(field(game, 'width')).toHaveValue('64');
   if (await problem(game).isHidden()) await expect.poll(() => objects(game).length, { message: 'the pitch is in the user folder' }).toBeGreaterThanOrEqual(before);
@@ -139,7 +139,7 @@ test('objects: a click picks what lies on the picked object, and the next click 
   await openTool(game);
   await place(game);
   await game.press('Escape');
-  await panel(game).getByRole('button', { name: text('edit.object.type.footballPitch') }).click();
+  await panel(game).getByRole('button', { name: text('edit.object.type.footballPitch'), exact: true }).click();
   await field(game, 'size').selectOption({ index: 2 });
   await game.clickMap(HERE.x, HERE.y);
   await expect(field(game, 'width')).toHaveValue('27');
@@ -222,7 +222,7 @@ test('objects: draw a fence and a row of benches, load again, and change them', 
   const { x, y } = HERE;
   /** East and north of the middle, m. */
   const shape = (l: PlacedLine | undefined) => l?.points.map(([e, n]) => [Math.round(e - 2601000 - x), Math.round(n - 1201000 - y)]);
-  await panel(game).getByRole('button', { name: text('edit.object.type.woodenFence') }).click();
+  await panel(game).getByRole('button', { name: text('edit.object.type.woodenFence'), exact: true }).click();
   await expect(panel(game)).toContainText(text('edit.object.hint.lineStart'));
   for (const [dx, dy] of [[0, 0], [20, 0], [25, 5]] as const) await game.clickMap(x + dx, y + dy);
   // the last point is taken back, and drawn at another place
@@ -233,7 +233,7 @@ test('objects: draw a fence and a row of benches, load again, and change them', 
   await expect.poll(() => lines(game).map(shape)).toEqual([[[0, 0], [20, 0], [20, 15]]]);
   await act(game, 'colour.white').click();
   await game.press('Escape');
-  await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
   await field(game, 'placement').selectOption({ label: text('edit.object.placement.row') });
   await game.clickMap(x, y - 10);
   await game.clickMap(x + 20, y - 10);
@@ -278,7 +278,7 @@ test('objects: fill an area with benches, load again, and find the same disorder
   await openTool(game, 0.1);
   const { x, y } = HERE;
   const area = () => objects(game)[0] as unknown as PlacedArea | undefined;
-  await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
   await field(game, 'placement').selectOption({ label: text('edit.object.placement.area') });
   await expect(panel(game)).toContainText(text('edit.object.hint.areaStart'));
   for (const [dx, dy] of [[0, 10], [30, 10], [30, -10], [0, -10], [0, 10]] as const) await game.clickMap(x + dx, y + dy);
@@ -304,7 +304,7 @@ test('objects: make a group, keep it, place it again after a reload, and hide on
   await openTool(game, 0.1);
   const { x, y } = HERE;
   for (const dx of [0, 6]) {
-    await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+    await panel(game).getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
     await game.clickMap(x + dx, y);
     await game.press('Escape');
   }
@@ -330,4 +330,30 @@ test('objects: make a group, keep it, place it again after a reload, and hide on
   await game.until('four benches are drawn', '(vt) => vt.objects.count.standing === 4 && vt.objects.count.waiting === 0');
   await field(game, 'visible').uncheck();
   await game.until('the second group is gone', '(vt) => vt.objects.count.standing === 2 && vt.objects.count.waiting === 0');
+});
+
+test('objects: a street lamp that is placed shines at night where it stands', async ({ game }) => {
+  await game.open(HERE);
+  const { x, y } = HERE;
+  const settings = await game.settings('World');
+  await settings.locator('#opt-night').check();
+  await game.press('Escape');
+  /** Whether a glow is over the head of the lamp, m east and north of its post. */
+  const glow = (dx: number, dy: number) => `(vt) => {
+    const { mesh } = vt.worldStreamer.lights;
+    const at = mesh.geometry.getAttribute('at');
+    return mesh.visible && Array.from({ length: mesh.geometry.instanceCount }, (_, i) => Math.hypot(at.getX(i) + mesh.position.x - ${x + dx}, at.getZ(i) + mesh.position.z + ${y + dy})).some((d) => d < 0.5);
+  }`;
+  await openTool(game, 0.1);
+  await panel(game).getByRole('button', { name: text('edit.object.type.streetLamp'), exact: true }).click();
+  await game.clickMap(x, y);
+  await expect.poll(() => objects(game)[0]?.type).toBe('street-lamp');
+  await game.until('its light is to the east of its post', glow(2.15, 0));
+  await field(game, 'heading').fill('90');
+  await game.press('Tab');
+  await game.until('the light turns with it', glow(0, -2.15));
+  await act(game, 'undo').click();
+  await game.until('and back', glow(2.15, 0));
+  await act(game, 'undo').click();
+  await game.until('no light is left there', `(vt) => !(${glow(2.15, 0)})(vt)`);
 });

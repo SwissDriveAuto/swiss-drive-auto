@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { AREA_OBJECTS, LINE_LIMITS, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
+import { STREET } from './object-street-types.ts';
+import { edit as en } from './i18n/en/edit.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { FakeEvent, fakePage, type FakeNode } from './test-dom.ts';
 import { MemoryUserStore } from './user-store.ts';
@@ -315,6 +317,19 @@ describe('the object designer', () => {
     press('Remove Invented corner from my groups');
     asked!.yes();
     assert.deepEqual([layer.savedGroups.length, layer.objects.length], [0, 4]);
+  });
+
+  it('places each piece of street furniture, changes it and groups it with the others', () => {
+    STREET.types.forEach((type, i) => {
+      press(en[type.name as keyof typeof en] as string);
+      click([i * 20, 0]);
+      write('Direction (°)', '90');
+      key('Escape');
+    });
+    assert.deepEqual(layer.objects.map((o) => [o.type, o.heading]), STREET.types.map((type) => [type.id, 90]));
+    STREET.types.forEach((_, i) => editor.click(i * 20, 0, { shiftKey: true } as PointerEvent, MPP));
+    press('Make a group');
+    assert.equal(layer.objects.filter((o) => o.group === layer.groups[0]!.id).length, STREET.types.length);
   });
 
   it('puts a selection in one line and at equal distances, from three things on', () => {

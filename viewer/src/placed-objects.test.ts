@@ -597,7 +597,7 @@ describe('drawing placed objects', () => {
   it('gives every material to the look of the world', () => {
     const seen = new Set<unknown>();
     new ObjectScene((m) => seen.add(m));
-    assert.equal(seen.size, 4);
+    assert.equal(seen.size, 5);
     assert.ok([...seen].every((m) => m instanceof MeshLambertMaterial));
   });
 });
