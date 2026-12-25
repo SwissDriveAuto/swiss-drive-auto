@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Машина · без деревьев',
   'races.marker.bikeTrees': 'Мотоцикл · с деревьями',
   'races.marker.bikeNoTrees': 'Мотоцикл · без деревьев',
+  'races.marker.kartTrees': 'Карт · с деревьями',
+  'races.marker.kartNoTrees': 'Карт · без деревьев',
   'races.marker.carTreesRealistic': 'Машина · с деревьями · реалистичная гонка',
   'races.marker.carNoTreesRealistic': 'Машина · без деревьев · реалистичная гонка',
   'races.marker.bikeTreesRealistic': 'Мотоцикл · с деревьями · реалистичная гонка',
   'races.marker.bikeNoTreesRealistic': 'Мотоцикл · без деревьев · реалистичная гонка',
+  'races.marker.kartTreesRealistic': 'Карт · с деревьями · реалистичная гонка',
+  'races.marker.kartNoTreesRealistic': 'Карт · без деревьев · реалистичная гонка',
   'races.table.race': 'Гонка',
   'races.table.kind': 'Тип',
   'races.table.gates': 'Контрольные точки',
@@ -223,6 +227,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'без деревьев, реалистичная гонка',
   'races.class.bikeRealistic': 'на мотоцикле, реалистичная гонка',
   'races.class.bikeNoTreesRealistic': 'на мотоцикле, без деревьев, реалистичная гонка',
+  'races.class.kart': 'за рулём карта',
+  'races.class.kartNoTrees': 'за рулём карта, без деревьев',
+  'races.class.kartRealistic': 'за рулём карта, реалистичная гонка',
+  'races.class.kartNoTreesRealistic': 'за рулём карта, без деревьев, реалистичная гонка',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'около {seconds} s',
@@ -236,6 +244,13 @@ export const races: Messages<typeof en> = {
     many: '{count} кругов по {length}, {how}; расчётное время на машине при скорости до {speed} km/h с торможением в поворотах',
     other: '{count} круга по {length}, {how}; расчётное время на машине при скорости до {speed} km/h с торможением в поворотах',
   },
+  'races.estimate.detailKart': '{how}; расчётное время за рулём карта при скорости до {speed} km/h с торможением в поворотах',
+  'races.estimate.detailLapsKart': {
+    one: '{count} круг по {length}, {how}; расчётное время за рулём карта при скорости до {speed} km/h с торможением в поворотах',
+    few: '{count} круга по {length}, {how}; расчётное время за рулём карта при скорости до {speed} km/h с торможением в поворотах',
+    many: '{count} кругов по {length}, {how}; расчётное время за рулём карта при скорости до {speed} km/h с торможением в поворотах',
+    other: '{count} круга по {length}, {how}; расчётное время за рулём карта при скорости до {speed} km/h с торможением в поворотах',
+  },
   'races.estimate.tip': 'Черновая оценка: полный газ на прямых, торможение перед каждым поворотом; трамплины, ускорения и уклоны не учитываются',
 
   // the start panel (race-prompt.ts)
@@ -245,10 +260,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'лучшее на машине без деревьев {time}',
   'races.prompt.bestBike': 'лучшее на мотоцикле {time}',
   'races.prompt.bestBikeNoTrees': 'лучшее на мотоцикле без деревьев {time}',
+  'races.prompt.bestKart': 'лучшее за рулём карта {time}',
+  'races.prompt.bestKartNoTrees': 'лучшее за рулём карта без деревьев {time}',
   'races.prompt.noBestCar': 'лучшего времени на машине пока нет',
   'races.prompt.noBestCarNoTrees': 'лучшего времени на машине без деревьев пока нет',
   'races.prompt.noBestBike': 'лучшего времени на мотоцикле пока нет',
   'races.prompt.noBestBikeNoTrees': 'лучшего времени на мотоцикле без деревьев пока нет',
+  'races.prompt.noBestKart': 'лучшего времени за рулём карта пока нет',
+  'races.prompt.noBestKartNoTrees': 'лучшего времени за рулём карта без деревьев пока нет',
   'races.prompt.realistic': 'реалистичная гонка',
   'races.prompt.noRoads': 'Для гонок нужны дороги, а в этом пакете их нет',
   'races.prompt.editorProblem': 'Ещё открыта в редакторе, и её пока нельзя проехать: {problem}',
@@ -265,6 +284,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Старт',
   'races.prompt.getInCar': 'Сесть и стартовать (машина)',
   'races.prompt.getInBike': 'Сесть и стартовать (мотоцикл)',
+  'races.prompt.getInKart': 'Сесть и стартовать (карт)',
   'races.prompt.gamepad': 'Геймпад: {button}',
 
   // notes and the run (races.ts)
@@ -292,7 +312,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: несохранённые изменения сохранены в черновике. {how}: будет предложено их сохранить',
   'races.closed.ready': 'Гонка {name} готова: {how}',
   'races.run.ready': '{name}: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',
-  'races.run.kartUsesCar': 'Эта гонка проходит на машине: для карта гонок пока нет',
+  'races.run.kartLoose': 'Около {percent} % этой гонки проходит по гравию или траве: там карт едет медленно',
   'races.run.readyLaps': {
     one: '{name}, {count} круг: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',
     few: '{name}, {count} круга: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',

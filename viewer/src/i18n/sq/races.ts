@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Makinë · pa pemë',
   'races.marker.bikeTrees': 'Motor · me pemë',
   'races.marker.bikeNoTrees': 'Motor · pa pemë',
+  'races.marker.kartTrees': 'Kart · me pemë',
+  'races.marker.kartNoTrees': 'Kart · pa pemë',
   'races.marker.carTreesRealistic': 'Makinë · me pemë · garë realiste',
   'races.marker.carNoTreesRealistic': 'Makinë · pa pemë · garë realiste',
   'races.marker.bikeTreesRealistic': 'Motor · me pemë · garë realiste',
   'races.marker.bikeNoTreesRealistic': 'Motor · pa pemë · garë realiste',
+  'races.marker.kartTreesRealistic': 'Kart · me pemë · garë realiste',
+  'races.marker.kartNoTreesRealistic': 'Kart · pa pemë · garë realiste',
   'races.table.race': 'Garë',
   'races.table.kind': 'Lloji',
   'races.table.gates': 'Pika kontrolli',
@@ -223,6 +227,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'pa pemë, garë realiste',
   'races.class.bikeRealistic': 'me motor, garë realiste',
   'races.class.bikeNoTreesRealistic': 'me motor, pa pemë, garë realiste',
+  'races.class.kart': 'me kart',
+  'races.class.kartNoTrees': 'me kart, pa pemë',
+  'races.class.kartRealistic': 'me kart, garë realiste',
+  'races.class.kartNoTreesRealistic': 'me kart, pa pemë, garë realiste',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'rreth {seconds} s',
@@ -234,6 +242,11 @@ export const races: Messages<typeof en> = {
     one: '{count} xhiro prej {length}, {how}; koha e vlerësuar me makinë deri në {speed} km/h, duke frenuar në kthesa',
     other: '{count} xhiro prej {length}, {how}; koha e vlerësuar me makinë deri në {speed} km/h, duke frenuar në kthesa',
   },
+  'races.estimate.detailKart': '{how}; koha e vlerësuar me kart deri në {speed} km/h, duke frenuar në kthesa',
+  'races.estimate.detailLapsKart': {
+    one: '{count} xhiro prej {length}, {how}; koha e vlerësuar me kart deri në {speed} km/h, duke frenuar në kthesa',
+    other: '{count} xhiro prej {length}, {how}; koha e vlerësuar me kart deri në {speed} km/h, duke frenuar në kthesa',
+  },
   'races.estimate.tip': 'Një vlerësim i përafërt: gaz deri në fund në drejtëza, frenim në çdo kthesë; rampat, përshpejtimet dhe pjerrësitë nuk llogariten',
 
   // the start panel (race-prompt.ts)
@@ -243,10 +256,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'më e mira me makinë pa pemë {time}',
   'races.prompt.bestBike': 'më e mira me motor {time}',
   'races.prompt.bestBikeNoTrees': 'më e mira me motor pa pemë {time}',
+  'races.prompt.bestKart': 'më e mira me kart {time}',
+  'races.prompt.bestKartNoTrees': 'më e mira me kart pa pemë {time}',
   'races.prompt.noBestCar': 'ende pa kohë më të mirë me makinë',
   'races.prompt.noBestCarNoTrees': 'ende pa kohë më të mirë me makinë pa pemë',
   'races.prompt.noBestBike': 'ende pa kohë më të mirë me motor',
   'races.prompt.noBestBikeNoTrees': 'ende pa kohë më të mirë me motor pa pemë',
+  'races.prompt.noBestKart': 'ende pa kohë më të mirë me kart',
+  'races.prompt.noBestKartNoTrees': 'ende pa kohë më të mirë me kart pa pemë',
   'races.prompt.realistic': 'garë realiste',
   'races.prompt.noRoads': 'Garat kanë nevojë për rrugë ku të ngasësh: kjo paketë nuk ka asnjë',
   'races.prompt.editorProblem': 'Ende e hapur në redaktues dhe ende nuk mund të përshkohet: {problem}',
@@ -263,6 +280,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Nis',
   'races.prompt.getInCar': 'Hip dhe nis (makinë)',
   'races.prompt.getInBike': 'Hip dhe nis (motor)',
+  'races.prompt.getInKart': 'Hip dhe nis (kart)',
   'races.prompt.gamepad': 'Levë loje {button}',
 
   // notes and the run (races.ts)
@@ -290,7 +308,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: ndryshimet e paruajtura u mbajtën në një draft. {how}: do të të ofrojë t’i ruash',
   'races.closed.ready': '{name} është gati: {how}',
   'races.run.ready': '{name}: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',
-  'races.run.kartUsesCar': 'Kjo garë ngaset me makinë: karti nuk ka ende gara',
+  'races.run.kartLoose': 'Rreth {percent} % e kësaj gare kalon mbi zhavorr ose bar: aty karti është i ngadaltë',
   'races.run.readyLaps': {
     one: '{name}, {count} xhiro: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',
     other: '{name}, {count} xhiro: kronometri nis kur të lëvizësh. {restart} rinis, {abort} ndërpret',
