@@ -694,9 +694,9 @@ export class RaceMap implements MapOverlay {
     return this.listOpen && !this.editor && !this.driven;
   }
 
-  /** A race or a test drive is on: only its box shows, and a click on the map chooses a point to go to, as without any panel. */
+  /** A race is on: only its box shows, and a click on the map chooses a point to go to, as without any panel. Not during a test drive of the edited race: the editor stays. */
   private get driven(): boolean {
-    return this.host.races.racing;
+    return this.host.races.racing && !this.host.races.testing;
   }
 
   /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
@@ -818,6 +818,7 @@ export class RaceMap implements MapOverlay {
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
     if (visible) parts.push(visible.content);
+    if (e && races.testing) parts.push(this.testLine(e));
     if (e) parts.push(this.editPanel(e));
     // nothing to show (the list closed, no roads panel): no empty box
     this.panel.hidden = parts.every((p) => p.hidden);
@@ -985,6 +986,16 @@ export class RaceMap implements MapOverlay {
       button(t('races.pager.previous'), t('races.pager.previousTip'), () => go(span.page - 1), span.page === 0),
       el('small', { textContent: t('races.pager.where', { from: span.from + 1, to: span.to, total, page: span.page + 1, pages: span.pages }) }),
       button(t('races.pager.next'), t('races.pager.nextTip'), () => go(span.page + 1), span.page >= span.pages - 1),
+    );
+  }
+
+  /** At the top of the editor while its race is test-driven; nothing is lost with a test drive, so "End test" does not ask. */
+  private testLine(e: RaceEditor): HTMLElement {
+    return el(
+      'div',
+      { className: 'race-testing' },
+      el('span', { textContent: t('races.run.testing', { name: e.race.name }) }),
+      button(t('races.run.endTest'), t('races.run.endTestTip'), () => this.host.races.testing && this.host.races.abort('')),
     );
   }
 

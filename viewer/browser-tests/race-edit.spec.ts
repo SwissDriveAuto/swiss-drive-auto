@@ -74,6 +74,101 @@ test.describe('races on the map', () => {
     expect(await game.vt((vt) => -vt.driving.z), 'in the middle of the carriageway').toBeCloseTo(293.5, 0);
   });
 
+  test('the editor stays on the map in a test drive: a point can be added at once, the test keeps its course, and all is there after it', async ({ game }) => {
+    await game.open({ x: 420, y: 20 });
+    await openRaces(game);
+    await startEditing(game, 'new');
+    await game.clickMap(420, 20);
+    await game.press('Digit1');
+    await game.clickMap(500, 20);
+    await game.press('Digit3');
+    await game.clickMap(640, 20);
+    await game.press('Digit4');
+    await game.clickMap(600, 20);
+    // saved, so that the save during the test drive is one of a changed course
+    await game.press('Control+s');
+    await game.until('saved', (vt) => !vt.races.editor.dirty);
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('the test drive', (vt) => vt.races.racing && !vt.races.run.counts);
+    const testLine = list(game).locator('.race-testing');
+    const running = () => game.vt((vt) => ({ gates: vt.races.run.run.gates.length, ramps: vt.races.run.race.ramps.length, shown: vt.races.scene.shownRamps.length }));
+    const xs = async () => (await edited(game)).checkpoints.map((c) => Math.round(c.x));
+    const before = await running();
+    expect(before.ramps).toBe(1);
+
+    await game.openMap(530, -60, 0.8);
+    await expect(list(game).locator('.race-edit')).toBeVisible();
+    await expect(testLine).toContainText((await edited(game)).name);
+    await expect(list(game).locator('.race-running'), 'not the box of a race that counts').toHaveCount(0);
+    await game.press('Digit1');
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 0 }));
+    await game.clickMap(560, 20);
+    await expect.poll(xs).toEqual([500, 560]);
+    await game.press('Digit4');
+    await game.clickMap(530, 20);
+    await expect.poll(async () => (await edited(game)).ramps.length).toBe(2);
+    expect(await running(), 'the running test keeps its course').toEqual(before);
+    // also when the changed course is saved
+    await game.press('Control+s');
+    await game.until('saved', (vt) => !vt.races.editor.dirty);
+    expect(await running()).toEqual(before);
+    if (process.env.PICTURE) await game.page.screenshot({ path: process.env.PICTURE });
+
+    // a new test from the editor, without a question, drives the changed course
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('a new test with the changed course', (vt) => vt.races.run?.race.checkpoints.length === 2 && vt.races.scene.shownRamps.length === 2);
+    await game.openMap(530, -60, 0.8);
+    await list(game).locator('.race-name-row').waitFor();
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 1 }));
+    await game.press('Quote');
+    await button(game, text('races.run.endTest')).click();
+    await expect(testLine).toBeHidden();
+    expect(await game.vt((vt) => vt.races.racing)).toBe(false);
+    // closed and opened again: the same selection, the change not saved yet, and points can be added
+    await game.press('KeyM');
+    await game.openMap(530, -60, 0.8);
+    await expect(selected(game)).toHaveText(text('races.sel.checkpoint', { n: 2 }));
+    expect(await game.vt((vt) => vt.races.editor.dirty), 'the change is not lost').toBe(true);
+    await game.press('Digit1');
+    await game.clickMap(600, 20);
+    await expect.poll(async () => (await xs()).length).toBe(3);
+  });
+
+  test('a finished test drive leaves the editor as it was, and so does a race of another course', async ({ game }) => {
+    game.addRace({ id: 'edited', name: 'Edited race' });
+    game.addRace({ id: 'other', name: 'Other race', start: gate(420, 20), checkpoints: [], finish: gate(520) });
+    await game.open({ x: 420, y: 20 });
+    await game.vt((vt) => vt.races.edit('edited'));
+    await game.vt((vt) => {
+      vt.races.editor.select({ kind: 'finish' });
+      vt.races.editor.widen(3);
+    });
+    const state = () => game.vt((vt) => JSON.stringify([vt.races.editor?.race, vt.races.editor?.selection, vt.races.editor?.dirty]));
+    const before = await state();
+    await game.openMap(530, -60, 0.8);
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('the test drive', (vt) => vt.races.racing);
+    await game.driveUntil('the car reaches the finish', 80, (vt) => vt.races.run?.summary);
+    await game.openMap(530, -60, 0.8);
+    await expect(list(game).locator('.race-edit')).toBeVisible();
+    await expect(selected(game)).toHaveText(text('races.sel.finish'));
+    await button(game, text('races.run.endTest')).click();
+    expect(await state()).toBe(before);
+    // a race that counts: only its box, and the editor is back after it
+    await game.press('KeyM');
+    await game.vt(async (vt) => void (await vt.races.start(await vt.races.whole('other'))));
+    await game.until('the other race', (vt) => vt.races.run?.counts);
+    await game.openMap(530, -60, 0.8);
+    await expect(list(game).locator('.race-running')).toBeVisible();
+    await expect(list(game).locator('.race-edit')).toHaveCount(0);
+    await game.clickMap(560, 40);
+    await button(game, text('races.run.end')).click();
+    await game.page.locator('.confirm-dialog').waitFor();
+    await game.press('Enter');
+    await expect(list(game).locator('.race-edit')).toBeVisible();
+    expect(await state(), 'nothing is lost').toBe(before);
+  });
+
   test('the keys of the editor: tools, select, width, default, delete, undo and redo, also on a QWERTZ keyboard', async ({ game }) => {
     game.addRace({ id: 'keys' });
     await game.open({ x: 420, y: 20 });
