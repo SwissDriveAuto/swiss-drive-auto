@@ -17,7 +17,7 @@ export const TAKE_OFF = {
   ahead: 0.5,
   every: 0.02,
   /** The ground this far below the flight at once is an edge (a kerb, the end of a deck): the vehicle falls off it, m. */
-  edge: 0.05,
+  edge: 0.03,
 } as const;
 
 export class TakeOff {
