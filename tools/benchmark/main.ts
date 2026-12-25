@@ -15,7 +15,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { QUALITIES } from '../../viewer/src/graphics.ts';
+import { PARKED_CARS_CHOICES, QUALITIES } from '../../viewer/src/graphics.ts';
 import { SETTINGS_KEY } from '../../viewer/src/storage-keys.ts';
 import { checkBenchmark, compareText, publicReport, reportText, sweepRows, type BenchmarkReport, type PartReport } from '../../viewer/src/benchmark-report.ts';
 
@@ -44,6 +44,8 @@ Options of run:
   --size <w>x<h>     Window size (default 1280x720).
   --quality <name>   Graphics quality: lowest, low, medium or high (default: the game's, high).
   --resolution <r>   Render resolution, 0.25 to 1 × the screen's (default 1).
+  --parked-cars <n>  Parked cars: many, few or none (default: the game's, few). Reports of before 25 December 2026
+                     were measured with many.
   --browser <path>   Chromium to use (default: BENCHMARK_BROWSER, else Playwright's newest in ~/.cache/ms-playwright).
   --angle <name>     ANGLE backend (default vulkan; gl-egl also uses the graphics card).
   --capped           Keep the frame rate limited to the screen (default: unlimited, so faster frames show).
@@ -164,6 +166,9 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
   if (quality !== undefined && !(QUALITIES as readonly string[]).includes(quality)) throw new Error(`--quality takes ${QUALITIES.join(', ')}`);
   const resolution = str('resolution') === undefined ? undefined : Number(str('resolution'));
   if (resolution !== undefined && !(resolution >= 0.25 && resolution <= 1)) throw new Error('--resolution takes a number from 0.25 to 1');
+  const parked = str('parked-cars');
+  const parkedCars = parked === undefined ? undefined : (PARKED_CARS_CHOICES as readonly string[]).indexOf(parked);
+  if (parkedCars === -1) throw new Error(`--parked-cars takes ${PARKED_CARS_CHOICES.join(', ')}`);
   const angle = str('angle') ?? 'vulkan';
   const capped = !!values.capped;
   const headed = !!values.headed;
@@ -207,8 +212,9 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
     /** Opens the game with `query` and runs `opts` in it; resolves with the report. */
     const play = async (query: string, opts: Record<string, unknown>): Promise<BenchmarkReport> => {
       const context = await browser!.newContext({ ignoreHTTPSErrors: true, viewport: { width, height } });
-      // the resolution has no URL option: a saved setting in the fresh browser profile
-      if (resolution !== undefined) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify({ version: 1, options: { resolution } })] as const);
+      // they have no URL option: saved settings in the fresh browser profile
+      const options = { ...(resolution === undefined ? {} : { resolution }), ...(parkedCars === undefined ? {} : { parkedCars }) };
+      if (Object.keys(options).length) await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [SETTINGS_KEY, JSON.stringify({ version: 1, options })] as const);
       const page = await context.newPage();
       page.on('pageerror', (err) => log(`[page error] ${err.message}`));
       page.on('console', (m) => {
@@ -268,6 +274,7 @@ export async function run(argv: string[], log: Log = (...lines: string[]) => lin
       size: { type: 'string' },
       quality: { type: 'string' },
       resolution: { type: 'string' },
+      'parked-cars': { type: 'string' },
       browser: { type: 'string' },
       angle: { type: 'string' },
       capped: { type: 'boolean' },

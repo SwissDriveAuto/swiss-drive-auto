@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { obstacleRules, OBSTACLES, type ObstacleKind } from './obstacles.ts';
+import { obstacleRules, OBSTACLES, PARKED_CARS_SHARE, type ObstacleKind } from './obstacles.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 
 const kinds = Object.keys(OBSTACLES) as ObstacleKind[];
@@ -8,9 +8,9 @@ const stands = { share: 1, solid: true };
 /** Free drive settings with nothing in the way. */
 const clear = { parkedCars: 2, guardrails: false, roadHumps: false, night: false };
 
-test('by default every kind stands in a free drive, but the roundabouts, islands and speed tables are clear', () => {
+test('by default every kind stands in a free drive, but few of the parked cars, and the roundabouts, islands and speed tables are clear', () => {
   const r = obstacleRules('free', DEFAULT_OPTIONS);
-  const special: Partial<Record<ObstacleKind, object>> = { parkedCars: { ...stands, offCrossings: true }, roundabouts: { share: 0, solid: false }, islandWalls: { share: 0, solid: false }, speedTables: { share: 0, solid: false } };
+  const special: Partial<Record<ObstacleKind, object>> = { parkedCars: { ...stands, share: PARKED_CARS_SHARE.few, offCrossings: true }, roundabouts: { share: 0, solid: false }, islandWalls: { share: 0, solid: false }, speedTables: { share: 0, solid: false } };
   for (const k of kinds) assert.deepEqual(r[k], special[k] ?? stands, k);
   assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).roundabouts, stands);
   assert.deepEqual(obstacleRules('free', { ...clear, roadHumps: true }).speedTables, stands);
@@ -18,6 +18,7 @@ test('by default every kind stands in a free drive, but the roundabouts, islands
 
 test('the free drive follows its settings', () => {
   assert.equal(obstacleRules('free', { ...clear, parkedCars: 2 }).parkedCars.share, 0);
+  assert.equal(obstacleRules('free', { ...clear, parkedCars: 0 }).parkedCars.share, 1);
   const few = obstacleRules('free', { ...clear, parkedCars: 1 }).parkedCars;
   assert.ok(few.share > 0 && few.share < 1 && few.solid);
   const r = obstacleRules('free', clear);
