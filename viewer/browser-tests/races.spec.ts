@@ -461,7 +461,7 @@ test.describe('races', () => {
   });
 
   test('F3 in a test drive: car, motorbike, go-kart; each starts from the chosen checkpoint, and the editor stays', async ({ game }) => {
-    game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, finish: null });
+    game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, finish: undefined });
     await game.open({ x: 420, y: 15 });
     await openRaces(game);
     await edit(game);
