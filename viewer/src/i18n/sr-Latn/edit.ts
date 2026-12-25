@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: 'Izabrana je {count} stvar', few: 'Izabrane su {count} stvari', other: 'Izabrano je {count} stvari' },
   'edit.object.several': 'Izaberi više',
   'edit.object.makeGroup': 'Napravi grupu',
+  'edit.object.inLine': 'Poravnaj u jednu liniju',
+  'edit.object.evenly': 'Rasporedi na jednake razmake',
   'edit.object.ungroup': 'Razdvoji grupu',
   'edit.object.saveGroup': 'Sačuvaj da je ponovo postaviš',
   'edit.object.groupSaved': 'Sačuvano. Nalazi se pod „{list}” na listi objekata.',

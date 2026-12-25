@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: 'Выбран {count} предмет', few: 'Выбрано {count} предмета', many: 'Выбрано {count} предметов', other: 'Выбрано {count} предмета' },
   'edit.object.several': 'Выбрать несколько',
   'edit.object.makeGroup': 'Создать группу',
+  'edit.object.inLine': 'Выстроить в одну линию',
+  'edit.object.evenly': 'Расставить на равных расстояниях',
   'edit.object.ungroup': 'Разделить группу',
   'edit.object.saveGroup': 'Сохранить, чтобы разместить снова',
   'edit.object.groupSaved': 'Сохранено. Группа в разделе «{list}» в списке объектов.',

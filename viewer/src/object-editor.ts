@@ -23,7 +23,7 @@ import { newId } from './map-doc.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
 import { isRow, isStrip, lineType, nearestPreset, optionsOf, plotsOf, plotType, rowOf, type Amount, type ColourOption, type LineType, type ObjectType, type PlotType, type RowType } from './object-catalog.ts';
 import { AREA_OBJECTS, areaProblem, cleanName, lengthOf, LINE_LIMITS, lineProblem, MAX_ITEMS, MAX_SAVED, MAX_SEED, pathOf, type LineProblem, type ObjectGroup, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup, type Size, type Thing } from './object-doc.ts';
-import { boxOf, copiesOf, moved, placedGroup, savedGroup, type Motion } from './object-group.ts';
+import { boxOf, copiesOf, evenly, inLine, moved, placedGroup, savedGroup, type Motion } from './object-group.ts';
 import type { ObjectLayer } from './object-layer.ts';
 import { HANDLE, lineGrab, lineHandles, nearestOn, pulledLine, SMALL, startHeading, type LineGrab, type Point } from './object-line.ts';
 import { numberInput, showNumber, writer } from './number-field.ts';
@@ -756,6 +756,10 @@ export class ObjectEditor implements MapOverlay {
         'div',
         { className: 'object-row' },
         el('strong', { textContent: t('edit.object.selected', { count }) }),
+        // (two are always in one line)
+        ...(this.units.length > 2
+          ? [iconButton('inLine', t('edit.object.inLine'), () => layer.replace(inLine(this.units))), iconButton('evenly', t('edit.object.evenly'), () => layer.replace(evenly(this.units)))]
+          : []),
         makeOrEnd,
         iconButton('keep', t('edit.object.saveGroup'), () => this.saveGroup(), this.kept || count > MAX_SAVED),
         iconButton('duplicate', t('edit.object.duplicateAll'), () => this.duplicate()),
@@ -778,6 +782,18 @@ export class ObjectEditor implements MapOverlay {
       seen.checked = !this.group?.hidden;
     });
     return [...parts, this.row(t('edit.object.name'), name), this.row(t('edit.object.visible'), seen)];
+  }
+
+  /** The selected things by what stays together: each whole group is one, unless it is all that is selected. */
+  private get units(): Thing[][] {
+    const { members } = this;
+    if (this.group) return members.map((m) => [m]);
+    const units = new Map<string, Thing[]>();
+    for (const m of members) {
+      const key = this.groupOf(m)?.id ?? m.id;
+      units.set(key, [...(units.get(key) ?? []), m]);
+    }
+    return [...units.values()];
   }
 
   /** Keeps the selected things as a pattern to place again. */

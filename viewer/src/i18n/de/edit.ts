@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: '1 Ding ausgewählt', other: '{count} Dinge ausgewählt' },
   'edit.object.several': 'Mehrere auswählen',
   'edit.object.makeGroup': 'Gruppe bilden',
+  'edit.object.inLine': 'In eine Linie stellen',
+  'edit.object.evenly': 'Gleichmässig verteilen',
   'edit.object.ungroup': 'Gruppe auflösen',
   'edit.object.saveGroup': 'Zum Wiederverwenden behalten',
   'edit.object.groupSaved': 'Behalten. Du findest sie unter «{list}» in der Liste der Objekte.',

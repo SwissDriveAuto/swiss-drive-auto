@@ -109,6 +109,8 @@ export const edit = {
   'edit.object.selected': { one: '1 thing selected', other: '{count} things selected' },
   'edit.object.several': 'Select several',
   'edit.object.makeGroup': 'Make a group',
+  'edit.object.inLine': 'Put them in one line',
+  'edit.object.evenly': 'Space them evenly',
   'edit.object.ungroup': 'Ungroup',
   'edit.object.saveGroup': 'Keep it to place it again',
   'edit.object.groupSaved': 'Kept. You find it under "{list}" in the list of objects.',

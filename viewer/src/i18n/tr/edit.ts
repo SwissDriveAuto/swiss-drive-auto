@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: '1 şey seçildi', other: '{count} şey seçildi' },
   'edit.object.several': 'Birkaç tane seç',
   'edit.object.makeGroup': 'Grup yap',
+  'edit.object.inLine': 'Tek çizgiye diz',
+  'edit.object.evenly': 'Eşit aralıklarla dağıt',
   'edit.object.ungroup': 'Grubu çöz',
   'edit.object.saveGroup': 'Yeniden yerleştirmek için sakla',
   'edit.object.groupSaved': 'Saklandı. Nesne listesinde “{list}” altında bulursun.',

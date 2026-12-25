@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: 'Pasirinktas {count} daiktas', few: 'Pasirinkti {count} daiktai', many: 'Pasirinkta {count} daikto', other: 'Pasirinkta {count} daiktų' },
   'edit.object.several': 'Pasirinkti kelis',
   'edit.object.makeGroup': 'Sudaryti grupę',
+  'edit.object.inLine': 'Išrikiuoti į vieną liniją',
+  'edit.object.evenly': 'Išdėstyti vienodais atstumais',
   'edit.object.ungroup': 'Išskirti grupę',
   'edit.object.saveGroup': 'Išsaugoti, kad galėtum padėti dar kartą',
   'edit.object.groupSaved': 'Išsaugota. Grupę rasi objektų sąraše, skiltyje „{list}“.',
