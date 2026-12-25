@@ -120,6 +120,37 @@ function host(mode: MoveMode, opts: { loaded?: () => boolean; left?: () => void;
   return { h, log, me };
 }
 
+/** The same world, whose building is one object with a tower up to 160 at its east end; its roof at 130 is what is right below. */
+const withTower: PlaceQueries = { ...world, object: (x, z) => (inBuilding(x, z) ? 160 : undefined) };
+describe('a point on a building or a landmark', () => {
+  const on = { x: 35, z: 0 };
+  const over = 160 + TELEPORT.overObject;
+  it('who drives or walks arrives in the air over the highest point, looking down', () => {
+    for (const mode of ['drive', 'walk'] as const) {
+      const p = placeFor(mode, on, { y: 100, yaw: 1 }, withTower);
+      assert.deepEqual([p.mode, p.how, p.x, p.z, p.yaw, p.y], ['fly', 'over', 35, 0, 1, over], mode);
+      assert.ok(p.pitch! < -0.5);
+    }
+    // also from a road high in the mountains
+    assert.equal(placeFor('drive', on, { y: 2000, yaw: 0 }, withTower).y, over);
+  });
+
+  it('who flies keeps the altitude when it is high enough, else goes over the highest point', () => {
+    assert.equal(placeFor('fly', on, { y: 400, yaw: 0 }, withTower).y, 400);
+    assert.equal(placeFor('fly', on, { y: 165, yaw: 0 }, withTower).y, 165);
+    // over the roof, but lower than the tower
+    assert.equal(placeFor('fly', on, { y: 150, yaw: 0 }, withTower).y, over);
+    assert.equal(placeFor('fly', on, { y: 150, yaw: 0 }, withTower).pitch, undefined);
+  });
+
+  it('elsewhere, over a tree, and with a name from the search all is as before', () => {
+    assert.equal(placeFor('drive', { x: 25, z: 0 }, { y: 100, yaw: 0 }, withTower).how, 'road');
+    assert.equal(placeFor('walk', { x: -40, z: 0 }, { y: 100, yaw: 0 }, withTower).how, 'point');
+    assert.equal(placeFor('fly', { x: -40, z: 0 }, { y: 101, yaw: 0 }, withTower).y, 125);
+    for (const mode of ['drive', 'walk', 'fly'] as const) assert.deepEqual(placeFor(mode, on, { y: 100, yaw: 0 }, withTower, true), placeFor(mode, on, { y: 100, yaw: 0 }, world), mode);
+  });
+});
+
 describe('teleporter', () => {
   it('leaves a race before the player is moved, and only when it goes', async () => {
     const at: number[] = [];
@@ -130,6 +161,47 @@ describe('teleporter', () => {
     assert.equal(await new Teleporter(h).go(0, 0), true);
     assert.deepEqual(at, [1000], 'still where the player was');
     assert.equal(log.placed.length, 1);
+  });
+
+  it('over a building: waits for it, tells the way back, and stays when the player is there', async () => {
+    let loaded = false;
+    const { h, log } = host('drive', { loaded: () => loaded });
+    let mode: MoveMode = 'drive';
+    h.mode = () => mode;
+    h.backKey = (m) => (m === 'drive' ? 'V' : 'F');
+    h.queries.object = (x, z) => (loaded ? withTower.object!(x, z) : undefined);
+    const place = h.place;
+    h.place = (p) => (place(p), (mode = p.mode));
+    const t = new Teleporter(h);
+    const done = t.go(35, 0, { label: 'Hall' });
+    assert.equal(t.update(0), true);
+    loaded = true;
+    assert.equal(t.update(100), false);
+    assert.equal(await done, true);
+    assert.deepEqual([log.placed[0]!.mode, log.placed[0]!.y], ['fly', 190]);
+    assert.match(log.notes.at(-1)!, /Hall.*V: back into the vehicle/);
+    for (let now = 200; now < 5000; now += 200) t.update(now, true);
+    assert.deepEqual(log.flyY, [], 'the altitude is right from the start');
+    // a race start and a name from the search are on the ground
+    for (const opts of [{ roads: true }, { ground: true }]) {
+      mode = 'drive';
+      void t.go(35, 0, opts);
+      t.update(6000);
+      assert.equal(log.placed.at(-1)!.mode, 'drive');
+    }
+  });
+
+  it('flying low: from the safe bound to the height over the building when it is there', () => {
+    let loaded = false;
+    const { h, log, me } = host('fly', { loaded: () => loaded, y: 110 });
+    h.queries.object = (x, z) => (loaded ? withTower.object!(x, z) : undefined);
+    const t = new Teleporter(h);
+    void t.go(35, 0);
+    assert.equal(me.y, 185, 'over the tallest building of the tile');
+    t.update(0);
+    loaded = true;
+    t.update(300);
+    assert.deepEqual(log.flyY, [190]);
   });
 
   it('holds a walker until the area is loaded, then places them', async () => {

@@ -1988,10 +1988,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           w.position.copy(driving.vehicle.position);
           desktop.yaw = desktop.pitch = 0;
         } else if (p.mode === 'fly') {
+          // over a building: the vehicle stays below, as when one gets out
+          if (driving?.active) leaveCar();
           w.fly = true;
           w.position.set(p.x, p.y!, p.z);
           w.velocityY = 0;
           desktop.yaw = p.yaw;
+          if (p.pitch !== undefined) desktop.pitch = p.pitch;
         } else {
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
@@ -2010,6 +2013,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         walker!.position.y = y;
         rig.position.y = y;
       },
+      backKey: (mode) => boundKeys(mode === 'drive' ? 'drive' : 'fly'),
       note: (text) => hud.setNote(raceLeft ? `${t('races.run.ended')} · ${text}` : text),
     });
   }
@@ -2236,9 +2240,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roads: () => nav?.roads,
       linesAt: async (x, z) => (await worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
+      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { ground: true }),
       startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => teleportTo(x, z, label),
+      teleport: (x, z, label) => teleportTo(x, z, label, { ground: true }),
       design3d() {
         if (nav?.mapOpen) nav.toggleMap();
         if (!placingHouse()) void designer?.toggle(true);

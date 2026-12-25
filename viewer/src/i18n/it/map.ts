@@ -100,6 +100,8 @@ export const map: Messages<typeof en> = {
   'map.teleport.vehicleTo': 'Teletrasporto con il veicolo: {place}',
   'map.teleport.flying': 'Teletrasporto in volo',
   'map.teleport.flyingTo': 'Teletrasporto in volo: {place}',
+  'map.teleport.backToCar': '{keys}: torna nel veicolo',
+  'map.teleport.backToWalk': '{keys}: atterra e cammina',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'sulla strada',
   'map.teleport.how.outside': 'appena fuori dall’edificio nel punto',
