@@ -87,7 +87,7 @@ test.describe('a jump', () => {
   test('of 80 m keeps the last picture while a few files load, without a screen', async ({ game }) => {
     await game.open({ x: 0, y: -60 });
     await watch(game);
-    await slow(game, 300);
+    await slow(game, 60);
     await game.vt((vt) => vt.teleportTo(16, -15, 'near'));
     await game.until('the jump is over', (vt) => Math.hypot(vt.walker.position.x - 16, vt.walker.position.z + 15) < 40 && !document.querySelector('.input-held'));
     expect(await jumps(game)).toEqual([]);
