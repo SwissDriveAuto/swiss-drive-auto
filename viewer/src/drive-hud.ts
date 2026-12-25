@@ -79,8 +79,9 @@ export class DriveHud {
     if (target) this.placeGuide(d, target, look, camera);
     this.minimap.visible = this.showMap;
     if (!this.showMap) return;
+    const { drawn } = v;
     this.minimap.draw(
-      { x: v.position.x, z: v.position.z, yaw: v.yaw, range: DRIVE_MAP_RANGE },
+      { x: drawn.position.x, z: drawn.position.z, yaw: drawn.yaw, range: DRIVE_MAP_RANGE },
       {
         roads: d.world.roads,
         ...(this.route ? { route: this.route } : {}),

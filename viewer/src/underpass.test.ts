@@ -88,7 +88,7 @@ for (const [cover, roof] of [[3.2], [4], [5], [2.3, 1.8], [2.6, 2.1], [3.2, 2.8]
           assert.ok(Math.abs(p.y - DECK) < 0.05, `on the deck at z ${p.z.toFixed(1)} (y ${p.y.toFixed(2)})`);
           const c = d.camera(1 / 60);
           // behind a car that has left the tunnel the camera goes over the bank at the mouth
-          if (Math.abs(p.z) < HALF) assert.ok(c.y < s.top, `the camera stays below the upper road (${c.y.toFixed(2)})`);
+          if (Math.abs(d.vehicle.drawn.position.z) < HALF) assert.ok(c.y < s.top, `the camera stays below the upper road (${c.y.toFixed(2)})`);
           assert.ok(Math.abs(c.y - camera) < Math.max(cover / 2, 1.25), `the camera does not jump at z ${p.z.toFixed(1)} (${(c.y - camera).toFixed(2)} m)`);
           camera = c.y;
         }
