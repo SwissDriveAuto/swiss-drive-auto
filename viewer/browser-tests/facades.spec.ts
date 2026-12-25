@@ -83,7 +83,7 @@ test('a high hall is no plain surface, its neighbours differ, and its lit window
   for (const h of halls) expect(h.plain, 'of 10 m').toBeLessThan(6);
   expect(new Set(halls.map((h) => h.picture)).size).toBeGreaterThan(18);
   expect(halls.filter((h) => h.lit > 0).length, 'a few are lit at night').toBeGreaterThan(2);
-  for (const h of halls) expect(h.beside, 'light beside a window').toBeLessThanOrEqual(0.02 * h.lit);
+  for (const h of halls) expect(h.beside, 'light beside a window').toBe(0);
 });
 
 test('modern blocks have many colours, and some have loggias above the ground and the door', async ({ page }) => {
