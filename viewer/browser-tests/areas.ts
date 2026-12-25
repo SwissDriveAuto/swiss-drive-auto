@@ -61,6 +61,8 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
 export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = [
   // driving
   ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
+  // (also the trains, and getting out for a jump, the map or an editor)
+  ['game-vehicles.ts', 'drive', 'races', 'roads', 'ground', 'walk', 'start', 'map', 'objects', 'house', 'phone', 'hud', 'settings'],
   ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'hud'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
