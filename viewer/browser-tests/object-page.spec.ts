@@ -8,6 +8,9 @@ import { freePorts } from './places.ts';
 
 const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
 
+// one after the other: their servers prepare the libraries in one shared folder, and two at once can take the files from each other (504 of Vite)
+test.describe.configure({ mode: 'default' });
+
 test('an object stands on the ground, and a reload shows what became wrong', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));

@@ -9,7 +9,8 @@ import { Matrix4, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, Vec
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { checkFiles, LICENCE_TXT, MODEL_GLB, OBJECT_JSON, type ObjectFile, type VehicleParts } from '../../tools/object/check.ts';
-import { FOREARM, UPPER_ARM, type BikeDesign } from './bike-model.ts';
+import type { BikeDesign } from './bike-model.ts';
+import { FOREARM, UPPER_ARM } from './rider.ts';
 import { bake } from './model-bake.ts';
 import { roadRider } from './bike-naked.ts';
 import type { CarDesign } from './car.ts';

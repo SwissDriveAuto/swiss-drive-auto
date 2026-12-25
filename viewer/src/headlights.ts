@@ -17,12 +17,14 @@
  */
 import { Color, MathUtils, Matrix3, MeshBasicMaterial, Vector3, type Material } from 'three';
 import { LAMP_LIGHT_GLSL, lampLightUniforms, type LampLightUniforms } from './lamp-light.ts';
-import type { VehicleKind } from './vehicle.ts';
+import type { DriveKind } from './vehicle.ts';
 
 /** Where the lamps sit on a vehicle, m from its ground point: ahead, up, and to each side of the middle, and how far behind that point the rear light is. */
-const LAMPS: Readonly<Record<VehicleKind, { ahead: number; height: number; side: number; rear: number }>> = {
+const LAMPS: Readonly<Record<DriveKind, { ahead: number; height: number; side: number; rear: number }>> = {
   car: { ahead: 2.1, height: 0.65, side: 0.58, rear: 2.2 },
   bike: { ahead: 0.75, height: 0.95, side: 0, rear: 0.95 },
+  // (a racing kart has no light: one small lamp on its nose, or nobody could drive it at night)
+  kart: { ahead: 0.86, height: 0.26, side: 0, rear: 0.86 },
 };
 
 /** How far the beam reaches, m: standing, and at `FAST` m/s (300 km/h), where the vehicle drives it in about six seconds. */
@@ -38,7 +40,7 @@ export const headlightReach = (speed: number): number => MathUtils.lerp(REACH.st
 
 /** The vehicle whose headlights are on. */
 export interface HeadlightPose {
-  kind: VehicleKind;
+  kind: DriveKind;
   x: number;
   y: number;
   z: number;

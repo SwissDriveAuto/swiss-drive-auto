@@ -14,7 +14,9 @@
  *   ground floor here and there (gates on halls), a plinth along the ground and
  *   a darker band under the eaves. A window is drawn only where it fits whole:
  *   inside margins from the wall's ends, below the top edge (gables too) and
- *   above the ground. Openings have depth: the frame, the panes, the doors and
+ *   above the ground: the real one beside the wall, which the viewer reads from
+ *   the terrain (facade-ground.ts), or the ground line of the data. A door
+ *   stands on it. Openings have depth: the frame, the panes, the doors and
  *   the open loggias of blocks lie behind the wall's face (the view ray is
  *   followed to their plane), with reveals and the shadow the sun throws into
  *   them. Glass is dark with the sky, its clouds and a skyline mirrored by a
@@ -38,6 +40,7 @@
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { GROUND_KNOTS } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
@@ -47,6 +50,9 @@ import { TOWN_LIGHTS_GLSL, WINDOW_LIGHT_GLSL } from './town-lights.ts';
 /** Side of the detail texture, px, and the wall it covers, m. */
 const TEX_SIZE = 256;
 const TEX_METRES = 4;
+
+/** The highest step below a door, m: where the ground falls more than this across it, there is none. */
+const DOOR_STEP = 0.6;
 
 const lin = (v: number): number => {
   const c = v / 255;
@@ -102,11 +108,17 @@ attribute vec4 vtFacade;
 attribute vec4 vtFacadeShape;
 varying vec4 vtFa;
 varying vec4 vtFs;
+attribute vec4 vtGroundA;
+attribute vec4 vtGroundB;
+varying vec4 vtGa;
+varying vec4 vtGb;
 `;
 const WALL_VERTEX_BODY = `
   // per-facade values stay in their integer units: the fragment rounds them, so they are exactly the same over a facade
   vtFa = vec4(vtFacade.xyz * ${f(FACADE_UNIT)}, vtFacade.w);
   vtFs = vtFacadeShape;
+  vtGa = vtGroundA;
+  vtGb = vtGroundB;
 `;
 
 /**
@@ -121,6 +133,8 @@ const WALL_DEPTH_BODY = `
 const WALL_FRAGMENT_HEAD = `
 varying vec4 vtFa;
 varying vec4 vtFs;
+varying vec4 vtGa;
+varying vec4 vtGb;
 uniform sampler2D vtFacadeTex;
 ${PALETTES}
 ${COMMON}
@@ -150,6 +164,22 @@ float vtClock(vec2 p, float r, float time, float w) {
     dark = max(dark, vtBox(along, -0.12, i == 0 ? 0.48 : 0.74, px) * vtBox(abs(dot(p, vec2(dir.y, -dir.x))) / r, -1.0, i == 0 ? 0.05 : 0.035, px));
   }
   return clamp(0.5 - (d - 1.0) / px, 0.0, 1.0) * (1.0 + dark);
+}
+// the ground beside the wall from u = a to b (facade-ground.ts): its lowest and highest point, and 1 where the wall reaches it all the way
+vec3 vtLand(vec4 ga, vec4 gb, float L, float a, float b) {
+  float t0 = clamp(a / L, 0.0, 1.0) * ${f(GROUND_KNOTS - 1)};
+  float t1 = clamp(b / L, 0.0, 1.0) * ${f(GROUND_KNOTS - 1)};
+  vec3 land = vec3(1e4, -1e4, 1.0);
+  for (int i = 0; i < ${GROUND_KNOTS - 1}; i++) {
+    float t = float(i);
+    if (t1 < t || t0 > t + 1.0) continue;
+    vec2 k = i < 3 ? vec2(ga[i], ga[i + 1]) : i == 3 ? vec2(ga.w, gb.x) : vec2(gb[i - 4], gb[i - 3]);
+    vec2 y = floor(k * 0.5) * ${f(FACADE_UNIT)};
+    vec2 ends = vec2(mix(y.x, y.y, clamp(t0 - t, 0.0, 1.0)), mix(y.x, y.y, clamp(t1 - t, 0.0, 1.0)));
+    vec2 on = mod(k, 2.0);
+    land = vec3(min(land.x, min(ends.x, ends.y)), max(land.y, max(ends.x, ends.y)), min(land.z, min(on.x, on.y)));
+  }
+  return land;
 }
 // the top edge of the facade at u: eaves at both ends rising to the ridge
 float vtTop(float u, float L, float E, float Ur, float R) {
@@ -341,6 +371,16 @@ const WALL_FRAGMENT_BODY = `
       k = 0.0;
     }
     float wt = wb + wh;
+    // the real ground beside the wall, where it is known: openings keep to it instead of the wall's lower edge
+    vec4 ga = floor(vtGa + 0.5);
+    vec4 gb = floor(vtGb + 0.5);
+    bool land = L > 0.0 && any(notEqual(ga.xyz, vec3(0.0)));
+    if (land && church) {
+      // the whole row starts higher where the ground would cut it
+      float foot = vtLand(ga, gb, L, 0.0, L).y;
+      if (wb < foot + ${f(WINDOW_CLEAR)}) wb = foot + 1.0;
+      wh = wt - wb;
+    }
     float side = shutters ? ww : ww * 0.5;
     float margin = max(${f(WINDOW_MARGIN.least)}, side + ${f(WINDOW_MARGIN.beyond)});
     float n = ww > 0.0 && L - 2.0 * margin >= ww ? floor((L - 2.0 * margin - ww) / bay) + 1.0 : 0.0;
@@ -357,12 +397,11 @@ const WALL_FRAGMENT_BODY = `
       frame = vec3(0.17, 0.16, 0.15);
     }
     float fkey = floor(L * 3.0) + floor(E * 7.0) * 0.37 + seed * 0.13;
-    // the ground at a point along the wall
-    float gAt0 = g + slope * (cu - side - u);
-    float gAt1 = g + slope * (cu + side - u);
+    // the highest ground under the window
+    float gAt = land ? vtLand(ga, gb, L, cu - side, cu + side).y : max(g + slope * (cu - side - u), g + slope * (cu + side - u));
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
-    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= max(gAt0, gAt1) + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
-    if (church) win = win && tall > 2.4 && !(front && abs(cu - Ur) < 0.5 * (dw + ww) + 0.4);
+    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= gAt + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    if (church) win = win && tall > 2.4 && wh > ww && !(front && abs(cu - Ur) < 0.5 * (dw + ww) + 0.4);
 
     // a door on the ground: one per facade (halls: gates on their own grid)
     float dbay = 9.0;
@@ -377,9 +416,19 @@ const WALL_FRAGMENT_BODY = `
     float dFloor = dk < 0.5 ? ${f(FLOOR0)} : ${f(FLOOR0)} + h0 + (dk - 1.0) * storey;
     if (church) dFloor = dg0;
     float dTop = max(dFloor, dg0) + dh;
-    bool hasDoor = L >= dw + 1.2 && vtHash(vec2(fkey + (mat == 3 ? dj : 0.0), 9.1)) < doorP && dTop + 0.2 <= min(vtTop(dc - dw * 0.5, L, E, Ur, R), vtTop(dc + dw * 0.5, L, E, Ur, R)) && (mat == 3 ? dj >= 0.0 && dj < dn : true);
+    float dFoot = dg0 - 1.0;
+    bool stands = true;
+    if (land) {
+      // on the higher side of a slope, with a step down to the lower one; none where that is a climb, or without ground
+      vec3 at = vtLand(ga, gb, L, dc - 0.5 * dw, dc + 0.5 * dw);
+      dg0 = at.y;
+      dFoot = dg0;
+      dTop = dg0 + dh;
+      stands = at.z > 0.5 && at.y - at.x < ${f(DOOR_STEP)};
+    }
+    bool hasDoor = stands && L >= dw + 1.2 && vtHash(vec2(fkey + (mat == 3 ? dj : 0.0), 9.1)) < doorP && dTop + 0.2 <= min(vtTop(dc - dw * 0.5, L, E, Ur, R), vtTop(dc + dw * 0.5, L, E, Ur, R)) && (mat == 3 ? dj >= 0.0 && dj < dn : true);
     // no window where the door is
-    if (hasDoor && mat != 3 && abs(cu - dc) < 0.01 && k == dk) win = false;
+    if (hasDoor && mat != 3 && abs(cu - dc) < 0.01 && (land ? wb < dTop + 0.25 && wt > dg0 - 0.1 : k == dk)) win = false;
 
     vec3 col = wall;
     if (mat == 7 && E > 5.5) {
@@ -584,12 +633,13 @@ const WALL_FRAGMENT_BODY = `
       col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pw);
     }
     if (hasDoor) {
-      float inDoor = vtBox(u - dc, -0.5 * dw, 0.5 * dw, pw) * vtBox(v, dg0 - 1.0, dTop, pw);
+      float inDoor = vtBox(u - dc, -0.5 * dw, 0.5 * dw, pw) * vtBox(v, dFoot, dTop, pw);
+      float dUnder = land ? dg0 : dg0 - 2.0;
       float ddeep = mat == 3 ? 0.1 : 0.2;
       float xd = u - dc - ddeep * eyeK.x;
       float yd = v - ddeep * eyeK.y;
-      float behind = vtBox(xd, -0.5 * dw, 0.5 * dw, pw) * vtBox(yd, dg0 - 2.0, dTop, pw);
-      float inLeaf = inDoor * vtBox(xd, -0.5 * dw + 0.08, 0.5 * dw - 0.08, pw) * vtBox(yd, dg0 - 2.0, dTop - 0.08, pw);
+      float behind = vtBox(xd, -0.5 * dw, 0.5 * dw, pw) * vtBox(yd, dUnder, dTop, pw);
+      float inLeaf = inDoor * vtBox(xd, -0.5 * dw + 0.08, 0.5 * dw - 0.08, pw) * vtBox(yd, dUnder, dTop - 0.08, pw);
       vec3 leaf = mat == 3 ? VT_INDUSTRIAL[int(mod(seed + 2.0, 4.0))] * (0.85 + 0.15 * step(0.5, fract((v - dg0) / 0.5))) : VT_WOOD[pick] * (0.75 + 0.25 * tex.b);
       float dy = yd - (dTop - dh);
       float dglass = 0.0;
@@ -612,6 +662,13 @@ const WALL_FRAGMENT_BODY = `
       glass = mix(glass, dglass, inLeaf);
       opening = max(opening, inDoor);
       col = mix(col, leaf, inLeaf);
+      if (land) {
+        // the steps below it, seen where the ground falls away
+        float inStep = vtBox(u - dc, -0.5 * dw - 0.15, 0.5 * dw + 0.15, pw) * vtBox(v, dg0 - 1.0, dg0, pw);
+        float tread = fract((dg0 - v) / 0.17) * 0.17;
+        col = mix(col, vec3(0.36, 0.35, 0.33) * (0.75 + 0.35 * tex.r) * mix(0.6, 1.0, smoothstep(0.0, 0.05, tread)), inStep);
+        opening = max(opening, inStep);
+      }
       float porch = vtHash(vec2(fkey, 12.7));
       if (home > 0.0 && mat != 3) {
         // the hall behind the glass, and at every other door a lamp above it that lights the wall
