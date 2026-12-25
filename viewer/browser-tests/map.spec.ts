@@ -161,8 +161,8 @@ test.describe('map', () => {
     await game.press('KeyT');
     await game.until('out of the car, above the house', above);
     await game.note(text('map.teleport.backToCar', { keys: 'V' }));
-    await game.press('KeyV');
-    await game.until('back in the car', (vt) => vt.driving?.active);
+    // (waits until the screen of the jump lets the keys through)
+    await game.drive();
     await game.openMap(-600, 200, 1);
     await game.clickMap(-560, 200);
     await game.press('KeyT');
