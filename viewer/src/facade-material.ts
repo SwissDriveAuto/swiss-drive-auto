@@ -493,7 +493,8 @@ const WALL_FRAGMENT_BODY = `
       loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= E + 0.1;
       // not in the ground, nor over the door
       if (loggia && (floorY < gAt + ${f(WINDOW_CLEAR)} || (hasDoor && abs(cu - dc) < 0.01 && floorY < dTop + 0.1))) loggia = false;
-      bool strip = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5;
+      // (a modern house has the strip only where there is a loggia)
+      bool strip = loggia || (mat == 6 && j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5);
       if (strip) col = mix(col, accent * grain, mix(0.75, 0.0, mapColour));
       if (mat == 6) col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
     }
