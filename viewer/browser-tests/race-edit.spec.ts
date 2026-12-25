@@ -13,6 +13,8 @@ async function openRaces(game: Game): Promise<void> {
 }
 
 async function startEditing(game: Game, how: 'new' | 'editTip'): Promise<void> {
+  // Edit is in the race's box, which a click on its name opens
+  if (how === 'editTip') await list(game).locator('.race-table .race-title').click();
   await button(game, text(`races.button.${how}`)).click();
   await game.until('the editor is open', (vt) => vt.races.editor);
 }
@@ -162,7 +164,8 @@ test.describe('races on the map', () => {
     await list(game).locator('.race-filter').nth(1).selectOption('one');
     await expect(rows).toHaveText([/Street sprint/]);
     await list(game).locator('.race-filter').nth(1).selectOption('');
-    await rows.filter({ hasText: 'Village tour' }).getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await rows.filter({ hasText: 'Village tour' }).locator('.race-title').click();
+    await list(game).locator('.race-picked').getByRole('button', { name: text('races.button.duplicateTip') }).click();
     await expect.poll(() => game.saved<RaceDoc>('races').map((r) => r.name)).toContain(text('races.list.copyName', { name: 'Village tour' }));
     await rows.filter({ hasText: 'Street sprint' }).locator('.race-title').click();
     const box = list(game).locator('.race-picked');

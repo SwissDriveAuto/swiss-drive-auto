@@ -69,7 +69,7 @@ export interface RaceMapHost {
   keys(id: ActionId): string;
   /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
   tabs?(): readonly PluginPage[];
-  /** Extra buttons of a race in the list and in a picked flag's box (plugins' `races.raceActions`). */
+  /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`). */
   raceButtons?(race: RaceRef): readonly PluginButton[];
   /** A plugin gives the leaderboards of the player's own races (plugins' `races.board`): the list has a Best column. */
   hasBoards?(): boolean;
@@ -79,7 +79,7 @@ export interface RaceMapHost {
   hasStats?(): boolean;
   /** The stats of the races of one drawn page (called once per page while `hasStats`). */
   loadStats?: RaceStatsLoader;
-  /** Opens a race's "All times" dialog (its icon button in each row). */
+  /** Opens a race's "All times" dialog (its icon button in the race's box). */
   openBoard?(race: RaceRef): void;
 }
 
@@ -382,18 +382,25 @@ function rowOf(p: RowParts, cols: Columns): HTMLTableRowElement {
   );
 }
 
-/** A race's name that opens it on a click, Enter or Space; plain text without `open`. */
-function nameOf(name: string, open: (() => void) | undefined): HTMLElement {
+/** A race's name: a button that opens it (`expanded`: whether its box is open, when a click also closes it); plain text without `open`. */
+function nameOf(name: string, open: (() => void) | undefined, expanded?: boolean): HTMLElement {
   if (!open) return el('div', { className: 'race-title', textContent: name });
-  const title = el('div', { className: 'race-title race-link', textContent: name, title: t('races.list.showRace'), tabIndex: 0, role: 'button' });
-  title.addEventListener('click', () => open());
-  title.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter' && ev.key !== ' ') return;
-    ev.preventDefault();
-    open();
-  });
+  const title = button(name, t(expanded ? 'races.button.closeBox' : 'races.list.showRace'), open);
+  title.className = 'race-title race-link';
+  if (expanded !== undefined) title.setAttribute('aria-expanded', String(expanded));
+  // on the map Space is a key of its own (map-screen.ts): here it presses the button
+  title.addEventListener('keydown', (ev) => ev.code === 'Space' && ev.stopPropagation());
   return title;
 }
+
+/** Which race of the panel a focused control belongs to (its row or its box) and which control it is, to find it again in a new drawing. */
+function focusKey(panel: HTMLElement, active: Element | null): { box: boolean; id: string; label: string } | undefined {
+  const holder = active?.closest<HTMLElement>('[data-race]');
+  if (!active || !holder || !panel.contains(holder)) return undefined;
+  return { box: holder.tagName !== 'TR', id: holder.dataset.race!, label: active === holder ? '' : labelOf(active) };
+}
+
+const labelOf = (e: Element): string => e.getAttribute('aria-label') || e.textContent || '';
 
 /** A race of a host's own table (`raceTable`). */
 export interface RaceTableItem {
@@ -738,6 +745,8 @@ export class RaceMap implements MapOverlay {
     this.picked = id;
     this.confirmDelete = undefined;
     this.render();
+    // the box is above the list: the focus goes with it, so that Tab goes on to its actions
+    this.revealPicked()?.focus({ preventScroll: true });
     this.fitPicked();
     this.redraw?.();
   }
@@ -747,6 +756,7 @@ export class RaceMap implements MapOverlay {
   render(): void {
     // read before the parts are built: moving a field into a new row blurs it
     const active = document.activeElement;
+    const inRace = focusKey(this.panel, active);
     const races = this.host.races;
     const e = this.editor;
     const list = this.own();
@@ -813,6 +823,15 @@ export class RaceMap implements MapOverlay {
     syncChildren(this.panel, parts);
     if (focused?.isConnected) (focused as HTMLElement).focus();
     if (naming && this.nameField?.isConnected) this.nameField.focus();
+    if (inRace) this.focusRace(inRace);
+  }
+
+  /** Puts the focus back on a control of a race's row or box (the box itself when it is not there any more). */
+  private focusRace({ box, id, label }: NonNullable<ReturnType<typeof focusKey>>): void {
+    const holder = [...this.panel.querySelectorAll<HTMLElement>(box ? '.race-picked[data-race]' : 'tr[data-race]')].find((h) => h.dataset.race === id);
+    if (!holder) return;
+    const control = [...holder.querySelectorAll('button')].find((b) => labelOf(b) === label);
+    (control ?? holder).focus({ preventScroll: true });
   }
 
   /** The button beside the map's search: how many races the player has, and whether the list shows (the editor stands in its place). */
@@ -825,41 +844,32 @@ export class RaceMap implements MapOverlay {
     b.disabled = !!this.editor;
   }
 
-  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times and the actions used most. */
+  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and start, teleport and route. All other actions are in the box. */
   private tableRow(r: Entry, cols: Columns): HTMLTableRowElement {
-    const races = this.host.races;
-    const e = this.editor;
     const own = r.own;
-    const editing = !!own && e?.race.id === r.id;
+    const editing = !!own && this.editor?.race.id === r.id;
+    const picked = this.picked === r.id;
     const notes = own ? [...(own.problem ? [t('races.info.problem', { problem: own.problem })] : []), ...(own.unsaved ? [t('races.info.unsaved')] : []), ...(own.mismatch ? [own.mismatch] : [])] : [];
-    // the actions as small icons on the right; the rest (and delete) are in the race's box
-    const actions = el(
-      'div',
-      { className: 'race-actions' },
-      ...this.goButtons(r),
-      ...this.boardButton(r),
-      ...(own
-        ? [
-            ...this.pluginButtons(r.id, r.name, 'row'),
-            iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
-            iconButton('edit', t(editing ? 'races.button.editing' : 'races.button.editTip'), () => void races.edit(r.id), editing),
-          ]
-        : []),
-    );
+    // without Start, and nothing else to say why: what a host's disabled button says
+    if (!r.startable && !notes.length) notes.push(...this.disabledReasons(r));
+    if (editing) notes.push(t('races.button.editing'));
     const stats = cols.plays ? this.stats?.get(r.id) : undefined;
-    return rowOf(
+    const open = (): void => (this.picked === r.id ? this.closePicked() : this.showRace(r.id));
+    const row = rowOf(
       {
-        name: [nameOf(r.name, () => this.showRace(r.id)), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
+        name: [nameOf(r.name, open, picked), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
         row: r.row,
         ramps: own ? own.ramps : r.row.ramps,
         time: timeCell(r.row, stats),
         stats,
         board: r.board,
-        actions,
-        ...(editing ? { className: 'editing' } : {}),
+        actions: el('div', { className: 'race-actions' }, ...this.goButtons(r)),
+        className: [...(editing ? ['editing'] : []), ...(picked ? ['picked'] : [])].join(' '),
       },
       cols,
     );
+    row.dataset.race = r.id;
+    return row;
   }
 
   /** The "All times" icon of a race (its leaderboard dialog), when the host can open it. */
@@ -868,6 +878,22 @@ export class RaceMap implements MapOverlay {
     if (!open) return [];
     const own = (): void => void this.host.races.whole(r.id).then((race) => race && open({ id: r.id, name: r.name, race }));
     return [iconButton('board', t('races.board.openTip'), () => (r.tab ? open({ id: r.id, name: r.name, race: structuredClone(r.tab.doc) }) : own()))];
+  }
+
+  /** The host's buttons of a race: `races.raceActions` of an own one, `TabRace.buttons` of a tab's. */
+  private hostButtons(r: Entry): readonly PluginButton[] {
+    if (r.tab) return (r.tab.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
+    // they come with the whole race (`Races.want`)
+    const race = this.host.races.race(r.id);
+    return race ? (this.host.raceButtons?.({ id: r.id, name: r.name, race }) ?? []) : [];
+  }
+
+  /**
+   * What the disabled buttons of a host's tab say: why its race cannot be started, on a race without Start. Not for the
+   * player's own races: the engine knows their reason, and a disabled button there says why its own action is off.
+   */
+  private disabledReasons(r: Entry): string[] {
+    return !r.tab ? [] : this.hostButtons(r).flatMap((b) => (b.disabled ? [b.title || b.label] : []));
   }
 
   /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
@@ -939,15 +965,6 @@ export class RaceMap implements MapOverlay {
     void this.host.races.create();
   }
 
-  /** The plugins' buttons for a race (`races.raceActions`): those of its row (`row`) or all of them (`box`). */
-  private pluginButtons(id: string, name: string, where: 'row' | 'box'): HTMLButtonElement[] {
-    const race = this.host.races.race(id);
-    // they come with the whole race (`Races.want`)
-    if (!race) return [];
-    const all = this.host.raceButtons?.({ id, name, race }) ?? [];
-    return all.filter((b) => where === 'box' || b.place !== 'box').map(toButton);
-  }
-
   /** Previous / next page and where in the list this page is. */
   private pager(span: ReturnType<typeof pageOf>, total: number): HTMLElement {
     const go = (p: number) => {
@@ -995,7 +1012,8 @@ export class RaceMap implements MapOverlay {
     const races = this.host.races;
     const row = r.row;
     const own = r.own;
-    const why = own && !own.startable && own.start ? (races.promptFor(r.id, 'drive')?.reason ?? '') : '';
+    const blocked = own && !own.startable && own.start ? races.promptFor(r.id, 'drive')?.reason : undefined;
+    const why = r.startable ? [] : [...new Set([...(blocked ? [blocked] : []), ...this.disabledReasons(r)])];
     const facts = [kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : []), ...(r.tab?.owner ? [t('races.info.by', { owner: r.tab.owner })] : [])].join(' · ');
     const labelled = (label: string, value: HTMLElement) => el('div', { className: 'race-picked-time' }, el('small', { textContent: label }), value);
     const confirming = !!own && this.confirmDelete === r.id;
@@ -1019,9 +1037,9 @@ export class RaceMap implements MapOverlay {
         ? [iconButton('delete', t('races.button.deleteTip'), remove)]
         : [];
     const boardColumn = r.tab ? true : !!this.host.hasBoards?.();
-    return el(
+    const box = el(
       'div',
-      { className: 'race-picked' },
+      { className: 'race-picked', tabIndex: -1 },
       titleRow(el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked()), 'race-head'),
       el(
         'div',
@@ -1031,14 +1049,15 @@ export class RaceMap implements MapOverlay {
         ...(boardColumn ? [labelled(t('races.table.boardBest'), boardBestCell(r.board))] : []),
         labelled(t('races.table.best'), bestCell(row)),
       ),
-      ...(why ? [el('small', { textContent: why })] : []),
+      ...why.map((text) => el('small', { className: 'race-why', textContent: text })),
       el(
         'div',
         { className: 'race-actions' },
         ...this.goButtons(r),
+        ...this.boardButton(r),
+        ...this.hostButtons(r).map(toButton),
         ...(own
           ? [
-              ...this.pluginButtons(r.id, r.name, 'box'),
               iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
               iconButton('edit', t('races.button.editTip'), () => {
                 this.picked = undefined;
@@ -1046,17 +1065,32 @@ export class RaceMap implements MapOverlay {
               }),
               ...del,
             ]
-          : (r.tab?.buttons ?? []).map((b) => toButton({ ...b, onClick: () => this.call(() => b.onClick()) }))),
+          : []),
       ),
     );
+    box.dataset.race = r.id;
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', r.name);
+    return box;
   }
 
   /** Closes the picked race's box. */
   private closePicked(): void {
+    const id = this.picked;
+    // the focus was in the box: it goes back to the race's name in the list
+    const back = !!this.panel.querySelector('.race-picked[data-race]')?.contains(document.activeElement);
     this.picked = undefined;
     this.confirmDelete = undefined;
     this.render();
+    if (back) [...this.panel.querySelectorAll<HTMLElement>('tr[data-race]')].find((row) => row.dataset.race === id)?.querySelector<HTMLElement>('.race-link')?.focus();
     this.redraw?.();
+  }
+
+  /** Scrolls the list as little as needed for the box to show. */
+  private revealPicked(): HTMLElement | null {
+    const box = this.panel.querySelector<HTMLElement>('.race-picked[data-race]');
+    box?.scrollIntoView({ block: 'nearest' });
+    return box;
   }
 
   /** The race start flag under (x, z) within 16 px (not the edited race's), if any. */
@@ -1082,7 +1116,9 @@ export class RaceMap implements MapOverlay {
     const id = this.flagAt(x, z, mpp);
     if (id === this.picked) return !!id;
     this.picked = id;
+    this.confirmDelete = undefined;
     this.render();
+    this.revealPicked();
     this.fitPicked();
     this.redraw?.();
     return !!id;

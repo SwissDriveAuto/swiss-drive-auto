@@ -335,9 +335,11 @@
 #map-screen .race-table .plays-text {
   display: none;
 }
+/* the name gets the room that the columns leave */
 #map-screen .race-table td.rc-name {
   overflow-wrap: anywhere;
   min-width: 8em;
+  width: 40%;
 }
 /* the actions: always one line, as wide as their icons; the other columns give way (wrap) */
 #map-screen .race-table td.rc-actions {
@@ -419,6 +421,15 @@
   #map-screen .race-table td.rc-name {
     flex: 1 1 0;
     min-width: 6em;
+    width: auto;
+  }
+  /* the row is a flex box here: the bar and the background are the row's */
+  #map-screen .race-table tr.picked {
+    background: rgba(255, 79, 216, 0.1);
+    box-shadow: inset 3px 0 0 #ff4fd8;
+  }
+  #map-screen .race-table tr.picked td:first-child {
+    box-shadow: none;
   }
   /* the actions as wide as their icons, on the right; when the line is full they go to a line of their own */
   #map-screen .race-table td.rc-actions {
@@ -578,11 +589,46 @@
   box-sizing: border-box;
   margin: 0 0 6px;
 }
-#map-screen .race-link {
+/* a race's name: a button that looks like a link */
+#map-screen button.race-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: #cfe8ff;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
-#map-screen .race-link:hover {
-  text-decoration: underline;
+#map-screen button.race-link:hover {
+  text-decoration-style: solid;
+}
+/* whether its box is open: the arrow turns, the name is bold, and the row has a bar on its left */
+#map-screen button.race-link[aria-expanded]::before {
+  content: '▸ ' / '';
+}
+#map-screen button.race-link[aria-expanded='true'] {
+  font-weight: 700;
+}
+#map-screen button.race-link[aria-expanded='true']::before {
+  content: '▾ ' / '';
+}
+#map-screen .race-table tr.picked td {
+  background: rgba(255, 79, 216, 0.1);
+}
+#map-screen .race-table tr.picked td:first-child {
+  box-shadow: inset 3px 0 0 #ff4fd8;
+}
+#map-screen .race-picked .race-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-picked .race-why {
+  display: block;
 }
 #map-screen .race-pager {
   display: flex;
