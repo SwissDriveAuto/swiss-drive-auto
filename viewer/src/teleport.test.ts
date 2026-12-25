@@ -89,13 +89,13 @@ describe('placement by mode', () => {
 });
 
 /** A host over the invented world, recording what is done; `loaded` says whether the tiles are there. */
-function host(mode: MoveMode, opts: { loaded?: () => boolean; racing?: boolean; y?: number } = {}) {
+function host(mode: MoveMode, opts: { loaded?: () => boolean; left?: () => void; y?: number } = {}) {
   const log: { holds: number; placed: Placement[]; flyY: number[]; notes: string[] } = { holds: 0, placed: [], flyY: [], notes: [] };
   const me = { x: 1000, y: opts.y ?? 150, z: 1000, yaw: 0 };
   const h: TeleportHost = {
     mode: () => mode,
     player: () => ({ ...me }),
-    racing: () => !!opts.racing,
+    ...(opts.left ? { leave: opts.left } : {}),
     extent: { minX: -5000, maxX: 5000, minZ: -5000, maxZ: 5000 },
     ready: () => opts.loaded?.() ?? true,
     ground: () => 100,
@@ -121,11 +121,15 @@ function host(mode: MoveMode, opts: { loaded?: () => boolean; racing?: boolean; 
 }
 
 describe('teleporter', () => {
-  it('refuses during a race', async () => {
-    const { h, log } = host('drive', { racing: true });
-    assert.equal(await new Teleporter(h).go(0, 0), false);
-    assert.equal(log.placed.length, 0);
-    assert.match(log.notes[0]!, /race/);
+  it('leaves a race before the player is moved, and only when it goes', async () => {
+    const at: number[] = [];
+    const { h, log, me } = host('fly', { left: () => at.push(me.x) });
+    h.reaches = () => false;
+    assert.equal(await new Teleporter(h).go(50_000, 0), false, 'no map there');
+    assert.deepEqual(at, []);
+    assert.equal(await new Teleporter(h).go(0, 0), true);
+    assert.deepEqual(at, [1000], 'still where the player was');
+    assert.equal(log.placed.length, 1);
   });
 
   it('holds a walker until the area is loaded, then places them', async () => {

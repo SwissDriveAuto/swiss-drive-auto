@@ -66,6 +66,8 @@ export interface NavigationHost {
   label?(x: number, z: number, kind: LabelKind): Promise<string>;
   /** Teleports to a point chosen on the map (teleport.ts). */
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
+  /** Whether a race is being driven (a teleport ends it). */
+  racing?(): boolean;
   /** The world's map at (x, z): there, not open yet (`far`), or none. */
   mapAt?(x: number, z: number): MapAt;
   /** Whether a teleport holds the player over its point until the world there is loaded (not arrived yet). */
@@ -179,6 +181,7 @@ export class Navigation {
         setDestination: (x, z, label, resolve, arrival) => this.setDestination(x, z, label, resolve, arrival),
         clearDestination: () => this.clearDestination(),
         ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
+        ...(this.host.racing ? { racing: this.host.racing } : {}),
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),

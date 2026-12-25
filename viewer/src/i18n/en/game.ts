@@ -66,7 +66,6 @@ export const game = {
   'game.removed.loadFailed': 'Removed objects could not be loaded: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'No teleport during a race: abort it first ({keys})',
   'game.teleport.howTo': 'Teleport: open the map ({keys}), choose a point, then Teleport here',
   'game.race.cannotStart': 'This race cannot be started',
   'game.race.noRoad': 'Get into the car first: no road near',

@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Șterge destinația (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportează-te la {place}',
   'map.button.teleport.titleKeys': 'Teleportează-te la {place} ({keys})',
+  'map.button.teleport.endsRace': 'Asta încheie cursa',
   'map.button.teleport.choose': 'Alege mai întâi un punct: dă clic pe hartă sau caută',
   'map.button.centre.title': 'Centrează pe poziția ta (C; gamepad Y)',
   'map.title': 'Hartă',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Destinația înainte, la {distance} de drum',
   'map.nav.offRouteBy': 'la {distance} de traseu',
 
-  'map.teleport.racing': 'Nu te poți teleporta în timpul unei curse: abandonează mai întâi cursa',
   'map.teleport.done': 'Teleportare reușită',
   'map.teleport.doneTo': 'Teleportare la {place}',
   'map.teleport.vehicle': 'Teleportare cu vehiculul',

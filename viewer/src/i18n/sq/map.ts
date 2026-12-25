@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Fshi destinacionin (Delete; levë loje X)',
   'map.button.teleport.title': 'Teleportohu te {place}',
   'map.button.teleport.titleKeys': 'Teleportohu te {place} ({keys})',
+  'map.button.teleport.endsRace': 'Kjo e përfundon garën',
   'map.button.teleport.choose': 'Zgjidh fillimisht një pikë: kliko në hartë ose kërko',
   'map.button.centre.title': 'Përqendro në pozicionin tënd (C; levë loje Y)',
   'map.title': 'Harta',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Destinacioni përpara, {distance} larg rrugës',
   'map.nav.offRouteBy': '{distance} larg itinerarit',
 
-  'map.teleport.racing': 'Nuk ka teleportim gjatë garës: ndërprite më parë',
   'map.teleport.done': 'U teleportove',
   'map.teleport.doneTo': 'U teleportove te {place}',
   'map.teleport.vehicle': 'U teleportove me mjetin',

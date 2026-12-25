@@ -69,7 +69,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Uklonjeni objekti nisu mogli da se učitaju: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Nema teleportovanja tokom trke: prvo je prekini ({keys})',
   'game.teleport.howTo': 'Teleportovanje: otvori mapu ({keys}), izaberi tačku, pa klikni „Teleportuj se ovde“',
   'game.race.cannotStart': 'Ova trka ne može da se pokrene',
   'game.race.noRoad': 'Prvo uđi u auto: u blizini nema puta',

@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
+  'map.button.teleport.endsRace': 'Lenktynės tada baigsis',
   'map.button.teleport.choose': 'Pirmiausia pasirink tašką: spustelėk žemėlapį arba ieškok',
   'map.button.centre.title': 'Centruoti į tavo padėtį (C; pultas Y)',
   'map.title': 'Žemėlapis',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Tikslas priekyje, {distance} nuo kelio',
   'map.nav.offRouteBy': '{distance} nuo maršruto',
 
-  'map.teleport.racing': 'Lenktynių metu teleportuotis negalima: pirmiausia jas nutrauk',
   'map.teleport.done': 'Teleportuota',
   'map.teleport.doneTo': 'Teleportuota: {place}',
   'map.teleport.vehicle': 'Teleportuota su transporto priemone',

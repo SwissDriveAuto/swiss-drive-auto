@@ -791,6 +791,10 @@
     right: auto;
     max-width: 130px;
   }
+  /* (the keys are told in the game too: more of the map stays free) */
+  #map-screen .race-running small {
+    display: none;
+  }
   /* the road tool leaves room for the clicks on the map below it */
   #map-screen .map-races:has(.road-editor:not([hidden])) {
     max-height: 40vh;
