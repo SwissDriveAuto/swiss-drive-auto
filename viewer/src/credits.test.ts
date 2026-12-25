@@ -6,7 +6,7 @@ import { WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { DEFAULT_LAYERS, sanitizeManifest } from '../../tools/blocks/publish.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, TERRAIN_COLLECTION } from '../../tools/map/sources.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { mapCredits, pictureCredits } from './credits.ts';
+import { mapCredits } from './credits.ts';
 import { packageStamp } from './races.ts';
 
 const manifest = (attribution: string, sources: [string, string, string][]) => ({ attribution, map: {}, sources: sources.map(([dataset, collection, date]) => ({ dataset, collection, dates: [date], tiles: 1 })) }) as unknown as WorldManifest;
@@ -87,28 +87,4 @@ test('a published map without imagery and addresses: not named, every credit kep
   assert.deepEqual(packageStamp(published), packageStamp(raw));
   assert.deepEqual(creditsIn(credits.attribution!), creditsIn(attribution));
   assert.deepEqual(credits.datasets!.map((d) => d.dataset), ['swissALTI3D']);
-});
-
-test('the credits in a picture: each source in its shortest form, the heights not, a notice of an unknown source word for word', () => {
-  assert.deepEqual(pictureCredits({ attribution: '© swisstopo' }), ['© swisstopo']);
-  assert.deepEqual(
-    pictureCredits({
-      attribution: ['© swisstopo', OSM_CREDIT, COPERNICUS_DEM_CREDIT, sentinelCredit(['2024']), WORLDCOVER_CREDIT, '© Somebody'].join('; '),
-      datasets: [
-        { dataset: 'Sentinel-2', collection: 'open-data', dates: ['2024'] },
-        { dataset: 'Cadastral survey TI', collection: 'ch.geodienste.av.TI', dates: ['2026-01-02'] },
-        { dataset: 'Cadastral survey GE', collection: 'ch.geodienste.av.GE', dates: ['2026-01-03'] },
-      ],
-    }),
-    [
-      '© swisstopo',
-      '© OpenStreetMap (openstreetmap.org/copyright)',
-      'Source : Portail des données SITG (État de Genève), extrait en date du 2026-01-03, données modifiées',
-      'Fonte: Amministrazione cantonale - Canton Ticino',
-      'Contains modified Copernicus Sentinel data 2024',
-      '© ESA WorldCover project 2021 (CC BY 4.0)',
-      '© Somebody',
-    ],
-  );
-  assert.deepEqual(pictureCredits({ attribution: `© swisstopo; ${sentinelCredit(['2024'])}` }), ['© swisstopo'], 'aerial images that the game does not load are not in the picture');
 });

@@ -482,10 +482,10 @@ For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car`, `bik
 
 **The pause.** The player can pause the game at any moment, also in a race, and look around with a free camera (key J, "Pause" in the menu; [viewer/README.md](README.md#pause)). The vehicle, the race clock and the ghost stand still, and the run goes on from exactly the same state. `raceFinished` has `paused: true` when the player did this while the clock was running, else `false`. The engine counts and saves the run as usual; a host that wants runs in one go for its leaderboard leaves those with `paused` out. The mark is not in the saved results. The full-screen map stops the clock too, as before, and sets no mark. During the pause the container has the class `game-paused`, and all that the engine and the plugins show in it is hidden, the map credits included; boxes of your own outside the container can hide with the same class.
 
-**Pictures of the pause.** In the pause the player saves a picture as PNG on the own device: the whole screen, 1.91:1, 1:1 or 9:16 ([viewer/README.md](README.md#pause) has the sizes). No box is in it. The credits of the map stand at the bottom right of each one, every source that asks for it by name, and cannot be switched off. Without a host there is only saving.
+**Pictures of the pause.** In the pause the player saves a picture as PNG on the own device: the whole screen, 1.91:1, 1:1 or 9:16 ([viewer/README.md](README.md#pause) has the sizes). It is the scene alone, without any box, with your logo when you give one. The terms of the map data ask for the sources where a picture is published, and the picture itself does not have them: put `credits` (below) beside it. Without a host there is only saving.
 
 - **Your logo:** `pictureLogo` is the address of an image, drawn at the bottom left with a soft shadow, at most 28 % of the width and 15 % of the shorter side. Take a PNG or an SVG with a clear ground that can be read on light and on dark land, at least 300 pixels high; an SVG needs `width` and `height`. From another server it needs CORS (`Access-Control-Allow-Origin`). When it cannot be read, the console says so and the pictures have no logo. The engine reads it when the box opens for the first time.
-- **Your own button:** the slot `pause.picture` stands beside "Save". `picture.take()` makes the picture that the frame shows and gives a `PausePicture`: `blob` (the PNG, with logo and credits), `format` (`screen`, `1.91:1`, `1:1`, `9:16`), `width`, `height`, `fileName` and `view`. `picture.format` is the format chosen now.
+- **Your own button:** the slot `pause.picture` stands beside "Save". `picture.take()` makes the picture that the frame shows and gives a `PausePicture`: `blob` (the PNG, with your logo), `format` (`screen`, `1.91:1`, `1:1`, `9:16`), `width`, `height`, `fileName`, `credits` and `view`. `credits` is a text: the notices of the sources of the open map, word for word as on the page "Credits", one on each line. `picture.format` is the format chosen now.
 
 ```ts
 ctx.slot('pause.picture', {
@@ -493,8 +493,8 @@ ctx.slot('pause.picture', {
     const button = Object.assign(document.createElement('button'), { type: 'button', textContent: myText('share') });
     button.addEventListener('click', async () => {
       try {
-        const { blob, fileName, view } = await picture.take();
-        await myServer.upload(blob, fileName, view);
+        const { blob, fileName, credits, view } = await picture.take();
+        await myServer.upload(blob, fileName, credits, view);
       } catch { /* the player went on or closed the box, or the device could not make it */ }
     });
     return button;

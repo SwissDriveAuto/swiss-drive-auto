@@ -11,7 +11,7 @@ import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from 
 import type { PauseView } from './game-pause.ts';
 import type { GameState } from './game-state.ts';
 import { t } from './locale.ts';
-import { CANVAS_PIXELS, drawMarks, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type PictureLimits, type Size } from './pause-picture.ts';
+import { CANVAS_PIXELS, drawLogo, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type PictureLimits, type Size } from './pause-picture.ts';
 import type { PluginHost } from './plugins.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
 
@@ -25,7 +25,7 @@ const TRIES = 3;
 
 /** A finished picture (`pause.picture` slot). */
 export interface PausePicture {
-  /** A PNG with the logo and the credits. */
+  /** A PNG of the scene, with the logo of the host when it has one. The sources of the map are not in it (`credits`). */
   blob: Blob;
   format: PictureFormat;
   /** Pixels. */
@@ -33,6 +33,8 @@ export interface PausePicture {
   height: number;
   /** A name for the file. */
   fileName: string;
+  /** The notices of the sources of the map, word for word as on the page "Credits", one on each line: for the place where the picture is published. */
+  credits: string;
   /** All that is needed to make the same picture again. */
   view: PauseView;
 }
@@ -59,8 +61,8 @@ export interface GamePictureHost {
   logo: string | undefined;
   /** For the name of the file. */
   gameName: string;
-  /** The credits of the map for a picture, one for each source. */
-  credits(): readonly string[];
+  /** The notices of the sources of the map, one on each line. */
+  credits(): string;
   /** The view of the pause; undefined when there is none. */
   view(): PauseView | undefined;
   signal: AbortSignal;
@@ -154,14 +156,14 @@ export function makeGamePicture(host: GamePictureHost) {
     let shape: Shape;
     try {
       [canvas, shape] = shoot(j.format, size);
-      drawMarks(canvas.getContext('2d')!, size, logo, host.credits());
+      if (logo) drawLogo(canvas.getContext('2d')!, size, logo);
     } catch (err) {
       return again(j, size, err);
     }
     canvas.toBlob((blob) => {
       if (job !== j) return;
       if (!blob) return again(j, size, new Error('the browser made no file of the picture'));
-      const picture: PausePicture = { blob, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), view: { ...j.view, camera: { ...j.view.camera, ...shape } } };
+      const picture: PausePicture = { blob, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), credits: host.credits(), view: { ...j.view, camera: { ...j.view.camera, ...shape } } };
       end(() => j.done(picture));
     }, 'image/png');
   }
@@ -176,7 +178,7 @@ export function makeGamePicture(host: GamePictureHost) {
 
   type Shape = { fov: number; aspect: number };
 
-  /** The scene in this format and size, without marks. All that it changes is as before when it returns or throws. */
+  /** The scene in this format and size, without the logo. All that it changes is as before when it returns or throws. */
   function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, Shape] {
     const before = { size: renderer.getSize(new Vector2()), ratio: renderer.getPixelRatio(), fov: camera.fov, aspect: camera.aspect };
     const shape = { fov: pictureFov(f, camera.fov, windowSize()), aspect: size.width / size.height };
@@ -287,7 +289,7 @@ export function makeGamePicture(host: GamePictureHost) {
     showState();
   }
 
-  /** The frame, with the logo and the credits as they will be in the picture. */
+  /** The frame, with the logo as it will be in the picture. */
   function showFrame(): void {
     if (!box) return;
     const { width, height } = pictureFrame(format, windowSize());
@@ -297,7 +299,7 @@ export function makeGamePicture(host: GamePictureHost) {
     box.marks.width = Math.round(width * ratio);
     box.marks.height = Math.round(height * ratio);
     const pen = box.marks.getContext('2d');
-    if (pen) drawMarks(pen, box.marks, logo, host.credits());
+    if (pen && logo) drawLogo(pen, box.marks, logo);
     const size = sizeNow(format);
     box.size.textContent = `${size.width} × ${size.height}`;
   }

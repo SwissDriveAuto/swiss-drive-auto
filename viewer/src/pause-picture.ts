@@ -1,6 +1,6 @@
 /**
  * The picture of a pause, in numbers: its formats and sizes, the part of the screen that each one shows, where the logo
- * and the credits stand in it, and its file name. Drawing and saving it are in game-picture.ts.
+ * stands in it, and its file name. Drawing and saving it are in game-picture.ts.
  */
 
 /** The whole screen, or a format of the social networks (width : height). */
@@ -64,100 +64,27 @@ export function pictureFov(format: PictureFormat, fov: number, window: Size): nu
   return share === 1 ? fov : (Math.atan(Math.tan((fov * Math.PI) / 360) * share) * 360) / Math.PI;
 }
 
-/** Where the logo and the credits stand, pixels. */
-export interface PictureMarks {
-  logo?: Size & { x: number; y: number };
-  /** The right end of the lines and the lower edge of the last one; `font`: the size of the letters, `step`: from one line to the next. */
-  credits?: { x: number; y: number; font: number; step: number; lines: string[] };
-}
-
-/** The logo is at most this part of the width; the credits this one. Together with the edges they leave a gap. */
+/** The logo is at most this part of the width, and this part of the shorter side in height. */
 const LOGO_WIDTH = 0.28;
-const CREDITS_WIDTH = 0.6;
+const LOGO_HEIGHT = 0.15;
 
-/** The credits in lines of at most `room`: a new line between two sources, inside the credit of one only when it is longer than a line. */
-function creditLines(credits: readonly string[], room: number, widthOf: (text: string) => number): string[] {
-  const lines: string[] = [];
-  let line = '';
-  const add = (text: string, gap: string) => {
-    if (line && widthOf(line + gap + text) > room) {
-      lines.push(line);
-      line = '';
-    }
-    line = line ? line + gap + text : text;
-  };
-  const end = () => {
-    if (line) lines.push(line);
-    line = '';
-  };
-  for (const credit of credits) {
-    if (widthOf(credit) <= room) add(credit, ' · ');
-    else {
-      end();
-      for (const word of credit.split(' ')) add(word, ' ');
-      end();
-    }
-  }
-  end();
-  return lines;
-}
-
-/**
- * The logo at the bottom left, the credits at the bottom right. `widthOf`: how wide a text is with letters of 1 pixel.
- * Credits that need more than two lines, or have one that is longer than a line, get smaller letters, but never less than four fifths.
- */
-export function pictureMarks({ width, height }: Size, logo: Size | undefined, credits: readonly string[], widthOf: (text: string) => number): PictureMarks {
+/** Where the logo stands in a picture, pixels: at the bottom left, never stretched. */
+export function logoPlace({ width, height }: Size, logo: Size): Size & { x: number; y: number } {
   const short = Math.min(width, height);
   const edge = Math.round(short * 0.03);
-  const out: PictureMarks = {};
-  if (logo && logo.width > 0 && logo.height > 0) {
-    const k = Math.min((width * LOGO_WIDTH) / logo.width, (short * 0.15) / logo.height);
-    const w = logo.width * k;
-    const h = logo.height * k;
-    out.logo = { width: w, height: h, x: edge, y: height - edge - h };
-  }
-  // letters as large as the whole picture asks: a tall one is looked at as large as a wide one
-  for (const share of [1, 0.9, 0.8]) {
-    const font = Math.sqrt(width * height) * 0.02 * share;
-    const room = (width * CREDITS_WIDTH) / font;
-    const lines = creditLines(credits, room, widthOf);
-    if (lines.length) out.credits = { x: width - edge, y: height - edge, font, step: font * 1.3, lines };
-    if (lines.length <= 2 && credits.every((c) => widthOf(c) <= room)) break;
-  }
-  return out;
+  const k = Math.min((width * LOGO_WIDTH) / logo.width, (short * LOGO_HEIGHT) / logo.height);
+  const h = logo.height * k;
+  return { width: logo.width * k, height: h, x: edge, y: height - edge - h };
 }
 
-/** The part of a canvas that the marks need. */
-type Pen = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'drawImage' | 'measureText' | 'fillText' | 'strokeText' | 'font' | 'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineJoin' | 'textAlign' | 'textBaseline' | 'shadowColor' | 'shadowBlur'>;
-const font = (size: number): string => `600 ${size}px system-ui, sans-serif`;
-
-/** Draws the logo and the credits, readable on light and dark ground. */
-export function drawMarks(pen: Pen, size: Size, logo: { image: CanvasImageSource; size: Size } | undefined, credits: readonly string[]): PictureMarks {
+/** Draws the logo, with a soft shadow for light ground. */
+export function drawLogo(pen: Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'drawImage' | 'shadowColor' | 'shadowBlur'>, size: Size, logo: { image: CanvasImageSource; size: Size }): void {
+  const { x, y, width, height } = logoPlace(size, logo.size);
   pen.save();
-  pen.font = font(100);
-  const marks = pictureMarks(size, logo?.size, credits, (text) => pen.measureText(text).width / 100);
-  if (logo && marks.logo) {
-    pen.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    pen.shadowBlur = marks.logo.height * 0.08;
-    pen.drawImage(logo.image, marks.logo.x, marks.logo.y, marks.logo.width, marks.logo.height);
-    pen.shadowBlur = 0;
-  }
-  if (marks.credits) {
-    const { x, y, font: letters, step, lines } = marks.credits;
-    pen.font = font(letters);
-    pen.textAlign = 'right';
-    pen.textBaseline = 'bottom';
-    pen.lineJoin = 'round';
-    pen.lineWidth = letters * 0.22;
-    pen.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-    pen.fillStyle = '#fff';
-    // all the dark edges first, so that none lies on the letters of another line
-    const at = (i: number) => y - (lines.length - 1 - i) * step;
-    lines.forEach((line, i) => pen.strokeText(line, x, at(i)));
-    lines.forEach((line, i) => pen.fillText(line, x, at(i)));
-  }
+  pen.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  pen.shadowBlur = height * 0.08;
+  pen.drawImage(logo.image, x, y, width, height);
   pen.restore();
-  return marks;
 }
 
 /** `swiss-drive-auto-20261225-143012-1080x1920.png`: the name of the game, the time of the player's clock and the size. */

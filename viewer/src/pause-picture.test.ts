@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CANVAS_PIXELS, drawMarks, PICTURE_FORMATS, pictureFov, pictureFrame, pictureMarks, pictureName, pictureSize, type PictureFormat, type Size } from './pause-picture.ts';
+import { CANVAS_PIXELS, logoPlace, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type Size } from './pause-picture.ts';
 
 const LIMITS = { side: 16384, pixels: CANVAS_PIXELS };
 const HD = { width: 1920, height: 1080 };
@@ -41,51 +41,13 @@ test('the frame is inside the window and touches two sides, and the angle of the
   assert.equal(pictureFov('screen', 70, HD), 70, 'the very same number');
 });
 
-/** Letters of about the width of a sans-serif. */
-const widthOf = (text: string) => text.length * 0.56;
-const CREDITS = ['© swisstopo', '© OpenStreetMap (openstreetmap.org/copyright)', 'Contains modified Copernicus Sentinel data 2024'];
-
-test('the credits have a new line between two sources, and inside one only when it is too long', () => {
-  const lines = (size: Size, credits: string[]) => pictureMarks(size, undefined, credits, widthOf).credits!.lines;
-  assert.deepEqual(lines({ width: 2400, height: 1260 }, CREDITS.slice(0, 2)), ['© swisstopo · © OpenStreetMap (openstreetmap.org/copyright)']);
-  const tall = pictureMarks({ width: 1080, height: 1920 }, undefined, CREDITS.slice(0, 2), widthOf).credits!;
-  assert.deepEqual(tall.lines, CREDITS.slice(0, 2));
-  const long = 'a notice of a source that has many more words in it than one line of a tall picture can ever have';
-  assert.ok(lines({ width: 1080, height: 1920 }, [long]).length > 1);
-  assert.equal(lines({ width: 1080, height: 1920 }, [long]).join(' '), long);
-  // many sources: smaller letters, still readable
-  assert.ok(pictureMarks({ width: 1080, height: 1920 }, undefined, [...CREDITS, long], widthOf).credits!.font >= tall.font * 0.79);
-});
-
-test('the logo and the credits are inside every picture and never meet', () => {
+test('the logo is at the bottom left inside every picture, and not stretched', () => {
   for (const logo of [{ width: 240, height: 120 }, { width: 100, height: 160 }, { width: 2000, height: 100 }])
     for (const s of [HD, { width: 2400, height: 1260 }, { width: 1080, height: 1080 }, { width: 1080, height: 1920 }, { width: 393, height: 852 }]) {
-      const { logo: at, credits } = pictureMarks(s, logo, CREDITS, widthOf);
-      assert.ok(at && credits);
-      assert.ok(at.x > 0 && at.y > 0 && at.y + at.height < s.height);
-      assert.ok(Math.abs(at.width / at.height - logo.width / logo.height) < logo.width / logo.height / 20, 'not stretched');
-      assert.equal(credits.lines.join(' ').replaceAll(' · ', ' '), CREDITS.join(' '), 'nothing is lost');
-      for (const line of credits.lines) assert.ok(at.x + at.width < credits.x - credits.font * widthOf(line), `apart in ${s.width}x${s.height}`);
-      assert.ok(credits.x < s.width && credits.y < s.height && credits.font >= Math.min(s.width, s.height) * 0.016);
+      const at = logoPlace(s, logo);
+      assert.ok(at.x > 0 && at.y > s.height / 2 && at.y + at.height < s.height && at.x + at.width < s.width / 2, `${s.width}x${s.height}`);
+      assert.ok(Math.abs(at.width / at.height - logo.width / logo.height) < 1e-6, 'not stretched');
     }
-  assert.deepEqual(pictureMarks(HD, undefined, [], widthOf), {}, 'without a logo and without sources there is nothing');
-});
-
-test('the marks: the logo, then the credits in white with a dark edge', () => {
-  const calls: string[] = [];
-  const pen = {
-    save: () => calls.push('save'),
-    restore: () => calls.push('restore'),
-    measureText: () => ({ width: 2400 }),
-    drawImage: () => calls.push('logo'),
-    strokeText: (text: string) => calls.push(`edge ${text}`),
-    fillText: (text: string) => calls.push(`text ${text}`),
-  } as unknown as CanvasRenderingContext2D;
-  drawMarks(pen, HD, { image: {} as CanvasImageSource, size: { width: 10, height: 10 } }, ['© A']);
-  assert.deepEqual(calls, ['save', 'logo', 'edge © A', 'text © A', 'restore']);
-  calls.length = 0;
-  drawMarks(pen, HD, undefined, []);
-  assert.deepEqual(calls, ['save', 'restore']);
 });
 
 test('the name of the file', () => {

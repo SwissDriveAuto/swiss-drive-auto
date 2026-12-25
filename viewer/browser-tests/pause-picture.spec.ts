@@ -1,6 +1,7 @@
 /** Saving a picture in the pause (game-picture.ts). */
 import { readFile } from 'node:fs/promises';
-import { pictureMarks, type PictureFormat, type Size } from '../src/pause-picture.ts';
+import { creditsIn } from '../../tools/lib/credits.ts';
+import { logoPlace, type PictureFormat, type Size } from '../src/pause-picture.ts';
 import { expect, test, text, type Game, type Vt } from './game.ts';
 
 /** A logo made for this test: a plain sign in a colour that the game does not have. */
@@ -32,8 +33,8 @@ const state = (game: Game) =>
 interface Pixels {
   width: number;
   height: number;
-  /** The mean colour of some boxes, and how much of each box is nearly white and nearly black. */
-  boxes: { mean: number[]; white: number; dark: number }[];
+  /** The mean colour of some boxes. */
+  boxes: number[][];
   /** How many different colours are in the picture (in steps of 8). */
   colours: number;
 }
@@ -54,27 +55,21 @@ const pixels = (game: Game, png: Buffer, boxes: { x: number; y: number; width: n
       boxes: areas.map((a) => {
         const { data: d } = pen.getImageData(Math.round(a.x), Math.round(a.y), Math.max(1, Math.round(a.width)), Math.max(1, Math.round(a.height)));
         const sum = [0, 0, 0];
-        let [white, dark] = [0, 0];
-        for (let i = 0; i < d.length; i += 4) {
-          for (let k = 0; k < 3; k++) sum[k]! += d[i + k]!;
-          if (Math.min(d[i]!, d[i + 1]!, d[i + 2]!) > 235) white++;
-          if (Math.max(d[i]!, d[i + 1]!, d[i + 2]!) < 110) dark++;
-        }
-        const n = d.length / 4;
-        return { mean: sum.map((s) => s / n), white: white / n, dark: dark / n };
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k]! += d[i + k]!;
+        return sum.map((s) => s / (d.length / 4));
       }),
     };
   }, [png.toString('base64'), boxes] as const);
 
-async function pauseInTheCar(game: Game, query: Record<string, string> = {}): Promise<void> {
+async function pauseInTheCar(game: Game, query: Record<string, string> = {}, logo: string | undefined = LOGO): Promise<void> {
   await game.open({ x: 420, y: 20 }, query);
   await game.drive();
-  await game.vt((vt, logo) => vt.pause.picture.useLogo(logo), LOGO);
+  if (logo) await game.vt((vt, url) => vt.pause.picture.useLogo(url), logo);
   await game.press('KeyJ');
   await game.until('paused', (vt) => vt.pause.on);
 }
 
-test('a picture of each format: its size, the scene, the logo and the credits, no box; then the game is as before', async ({ game }) => {
+test('a picture of each format: its size, the scene, the logo, no box; then the game is as before', async ({ game }) => {
   test.slow();
   const { page } = game;
   await pauseInTheCar(game, { quality: 'medium' });
@@ -92,20 +87,15 @@ test('a picture of each format: its size, the scene, the logo and the credits, n
     const file = await download;
     expect(file.suggestedFilename()).toMatch(new RegExp(`^swiss-drive-auto-\\d{8}-\\d{6}-${size.width}x${size.height}\\.png$`));
     const png = await readFile(await file.path());
-    // where the last line of the credits ends: at the right edge, however many sources this map has
-    const marks = pictureMarks(size, { width: 200, height: 100 }, ['© swisstopo'], () => 5);
-    const logo = marks.logo!;
-    const line = { x: marks.credits!.x - marks.credits!.font * 5, y: marks.credits!.y - marks.credits!.font * 1.1, width: marks.credits!.font * 5, height: marks.credits!.font };
+    const logo = logoPlace(size, { width: 200, height: 100 });
     const inside = { x: logo.x + 2, y: logo.y + 2, width: logo.width - 4, height: logo.height - 4 };
     const middle = { x: size.width * 0.4, y: size.height * 0.4, width: size.width * 0.2, height: size.height * 0.2 };
-    const found = await pixels(game, png, [inside, line, { x: 0, y: 0, width: size.width, height: 20 }, { ...middle, x: 0, y: size.height * 0.75 }, { ...middle, x: size.width * 0.8, y: size.height * 0.7 }]);
+    const found = await pixels(game, png, [inside, { x: 0, y: 0, width: size.width, height: 20 }, { ...middle, x: 0, y: size.height * 0.75 }, { ...middle, x: size.width * 0.8, y: size.height * 0.7 }]);
     expect({ width: found.width, height: found.height }).toEqual(size);
     expect(found.colours, `${format}: a scene`).toBeGreaterThan(200);
-    const [sign, credits, sky, left, right] = found.boxes;
-    expect(sign!.mean, `${format}: the logo`).toEqual([255, 0, 255]);
-    expect(credits!.white, `${format}: white letters`).toBeGreaterThan(0.08);
-    expect(credits!.dark, `${format}: with a dark edge`).toBeGreaterThan(0.08);
-    for (const [name, b] of Object.entries({ sky, left, right })) expect(Math.max(...b!.mean), `${format}: something is drawn at the ${name}`).toBeGreaterThan(30);
+    const [sign, sky, left, right] = found.boxes;
+    expect(sign, `${format}: the logo`).toEqual([255, 0, 255]);
+    for (const [name, b] of Object.entries({ sky, left, right })) expect(Math.max(...b!), `${format}: something is drawn at the ${name}`).toBeGreaterThan(30);
     await expect(box(game)).toContainText(file.suggestedFilename());
     expect(await state(game), `${format}: all is as before`).toEqual(before);
   }
@@ -117,9 +107,9 @@ test('a picture of each format: its size, the scene, the logo and the credits, n
   await game.hold('KeyW', 'the car drives', (vt) => vt.driving.speedKmh > 20);
 });
 
-test('the picture of the whole screen looks like the screen', async ({ game }) => {
+test('a picture without a logo is the scene alone, as on the screen: nothing is written on it', async ({ game }) => {
   const { page } = game;
-  await pauseInTheCar(game, { quality: 'medium' });
+  await pauseInTheCar(game, { quality: 'medium' }, '');
   await game.press('KeyH');
   await expect(hint(game)).toHaveCount(0);
   await page.waitForTimeout(1500);
@@ -137,15 +127,20 @@ test('the picture of the whole screen looks like the screen', async ({ game }) =
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data!), (c) => c.charCodeAt(0))]));
       const pen = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
       pen.drawImage(image, 0, 0);
-      // (without the lowest part, where the logo and the credits are)
-      return pen.getImageData(0, 0, image.width, Math.floor(image.height * 0.8)).data;
+      return pen.getImageData(0, 0, image.width, image.height).data;
     };
     const [x, y] = [await read(a!), await read(b!)];
-    let differ = 0;
-    for (let i = 0; i < x.length; i += 4) if (Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k]! - y[i + k]!))) > 24) differ++;
-    return x.length === y.length ? differ / (x.length / 4) : 1;
+    let [all, low] = [0, 0];
+    for (let i = 0; i < x.length; i += 4)
+      if (Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k]! - y[i + k]!))) > 24) {
+        all++;
+        if (i > x.length * 0.8) low++;
+      }
+    return x.length === y.length ? { all: all / (x.length / 4), low } : { all: 1, low: Infinity };
   }, [screen.toString('base64'), data]);
-  expect(far, 'the share of pixels that differ').toBeLessThan(0.01);
+  expect(far.all, 'the share of pixels that differ').toBeLessThan(0.01);
+  // (one short line of small letters has about a thousand)
+  expect(far.low, 'pixels that differ in the lowest fifth, where a logo stands').toBeLessThan(150);
 });
 
 test('the frame, the keys and the gamepad; the box goes away while the camera moves', async ({ game }) => {
@@ -223,10 +218,13 @@ test('a host gets the picture and the view; a device that cannot make it says so
   const got = await game.page.evaluate(async () => {
     const { tools } = window as unknown as { tools: { format: string; take(): Promise<Vt> } };
     const [a, b] = await Promise.all([tools.take(), tools.take()]);
-    return { same: a === b, now: tools.format, type: a.blob.type, bytes: a.blob.size, format: a.format, width: a.width, height: a.height, view: JSON.parse(JSON.stringify(a.view)) };
+    return { same: a === b, now: tools.format, type: a.blob.type, bytes: a.blob.size, format: a.format, width: a.width, height: a.height, credits: a.credits, view: JSON.parse(JSON.stringify(a.view)) };
   });
   expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, view: { version: 1, vehicle: { kind: 'car', model: 'coupe' }, season: 'summer', time: 'day', weather: 'sunny' } });
   expect(got.bytes).toBeGreaterThan(20_000);
+  const attribution = await game.vt((vt) => vt.scenery.manifest.attribution as string);
+  expect(attribution).toContain('© swisstopo');
+  expect(got.credits.split('\n'), 'every notice of the map, whole').toEqual(expect.arrayContaining(creditsIn(attribution)));
   const fov = await game.vt((vt) => vt.camera.fov);
   expect(got.view.camera.aspect).toBeCloseTo(1200 / 630, 9);
   expect(Math.tan((got.view.camera.fov * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360), 'the angle of the picture, not of the window').toBeCloseTo(672 / 720, 9);

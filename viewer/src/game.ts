@@ -24,7 +24,7 @@ import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
 import { makeGameControls } from './game-controls.ts';
-import { pictureCredits } from './credits.ts';
+import { creditedSources } from './credits.ts';
 import { makeGameCredits } from './game-credits.ts';
 import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
@@ -601,7 +601,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return p && { x: p.x, y: p.y + 2.5, z: p.z };
     },
     stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
-    picture: { plugins, logo: options.pictureLogo, gameName: options.gameName ?? 'Swiss Drive Auto', credits: () => pictureCredits(credits.sources) },
+    picture: { plugins, logo: options.pictureLogo, gameName: options.gameName ?? 'Swiss Drive Auto', credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
     onPause: () => placeArea.save(),
     onContinue(ms) {
       walkArea.delayAutopilot(ms);
