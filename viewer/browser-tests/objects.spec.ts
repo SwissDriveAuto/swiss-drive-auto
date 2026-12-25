@@ -357,3 +357,27 @@ test('objects: a street lamp that is placed shines at night where it stands', as
   await act(game, 'undo').click();
   await game.until('no light is left there', `(vt) => !(${glow(2.15, 0)})(vt)`);
 });
+
+test('objects: a planted tree grows without a trunk to drive into, and a shrub is not placed on a road', async ({ game }) => {
+  await game.open(HERE);
+  const { x, y } = HERE;
+  /** Whether a planted tree of the forest is drawn there. */
+  const tree = `(vt) => [...vt.worldStreamer.trees.cells.cells.values()].some(({ planted: { broadleaf: t } }) => { for (let i = 0; i < t.length; i += 7) if (Math.hypot(t[i] - ${x}, t[i + 2] + ${y}) < 0.1) return true; return false; })`;
+  const trunks = `(vt) => vt.worldStreamer.trunksNear(${x}, ${-y}, 0.5).length === 0`;
+  await openTool(game, 0.1);
+  await panel(game).getByRole('button', { name: text('edit.object.type.tree'), exact: true }).click();
+  await game.clickMap(x, y);
+  await expect.poll(() => objects(game)[0]?.type).toBe('tree');
+  await game.until('the tree is there', tree);
+  await game.until('without a trunk', trunks);
+  await act(game, 'undo').click();
+  await game.until('the tree is gone', `(vt) => !(${tree})(vt)`);
+  // the street
+  await game.openMap(500, 20, 0.1);
+  await panel(game).getByRole('button', { name: text('edit.object.type.shrub'), exact: true }).click();
+  await game.clickMap(500, 20);
+  await expect(panel(game).getByRole('alert')).toHaveText(text('edit.object.limit.road'));
+  expect(objects(game)).toHaveLength(0);
+  await game.clickMap(500, 40);
+  await expect.poll(() => objects(game).map((o) => o.type)).toEqual(['shrub']);
+});

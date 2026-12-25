@@ -27,6 +27,7 @@ import { stripSteps, type Solid } from './object-strip.ts';
 import { snowOn } from './snow-cover.ts';
 import { shineAtNight } from './street-furniture.ts';
 import type { PlacedLamp } from './street-lights.ts';
+import { CROWN_RADIUS, type PlacedTree } from './trees.ts';
 
 /** How far from the camera (in plan, from the edge) flat areas, standing parts and painted lines are drawn, m. Farther away a line is much thinner than a pixel and would only flicker. */
 const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
@@ -89,6 +90,8 @@ interface Entry {
   small?: boolean | undefined;
   /** A lamp: where its light is. */
   lamp?: PlacedLamp | undefined;
+  /** A tree: the forest draws it. */
+  tree?: PlacedTree | undefined;
   /** Made when the object comes near. */
   parts?: ObjectParts | undefined;
   /** Something of it lies on the ground (known when its parts were made once). */
@@ -286,6 +289,8 @@ export class ObjectScene {
   private far = 1;
   /** The lamps, while the objects are there to see; the same list while they do not change. */
   lamps: readonly PlacedLamp[] = [];
+  /** The trees, in the same way. */
+  trees: readonly PlacedTree[] = [];
   /** Grows when the places that `bare` tells change. */
   version = 0;
 
@@ -329,7 +334,7 @@ export class ObjectScene {
     }
     this.entries = [...this.items.values()].flat();
     this.toSquares();
-    this.listLamps();
+    this.listOthers();
     this.cells.clear();
     for (const e of this.entries) {
       if (!('plot' in e.what) || e.what.bare === undefined) continue;
@@ -383,13 +388,18 @@ export class ObjectScene {
     return line && this.lineEntries(line, origin);
   }
 
-  private listLamps(): void {
-    const lamps = this.visible ? this.entries.flatMap((e) => e.lamp ?? []) : [];
-    if (lamps.length !== this.lamps.length || lamps.some((l, i) => l !== this.lamps[i])) this.lamps = lamps;
+  private listOthers(): void {
+    const shown = this.visible ? this.entries : [];
+    const same = <T>(now: readonly T[], was: readonly T[]): readonly T[] => (now.length !== was.length || now.some((v, i) => v !== was[i]) ? now : was);
+    this.lamps = same(shown.flatMap((e) => e.lamp ?? []), this.lamps);
+    this.trees = same(shown.flatMap((e) => e.tree ?? []), this.trees);
   }
 
-  private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions | undefined): Entry {
+  private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions | undefined, alone = true): Entry {
     const entry = this.plotEntry(type.id, plot, type.bare, () => partsOf(type, plot.size, options), type.on && ((x, z) => type.on!(plot.size, x, z)));
+    if (type.near) entry.reach = { standing: type.near };
+    // (in a row each tree is turned by its place, so that they are not all alike)
+    if (type.tree) entry.tree = { x: plot.x, z: plot.z, species: type.tree, scale: plot.size[0] / (2 * CROWN_RADIUS[type.tree]), ...(alone ? { turn: ((360 - plot.heading) % 360) * (Math.PI / 180) } : {}) };
     if (type.light) {
       const { out, up, round } = type.light;
       const [x, z] = toWorld(plot, out, 0);
@@ -412,7 +422,7 @@ export class ObjectScene {
     const type = lineType(line.type);
     if (!type) return undefined;
     const points = worldPoints(line.points, origin);
-    if (!isStrip(type)) return plotsOf(type, line, points).map((plot) => this.typeEntry(type, plot, line.options));
+    if (!isStrip(type)) return plotsOf(type, line, points).map((plot) => this.typeEntry(type, plot, line.options, false));
     // (an area of fences: not made by this version)
     if (line.kind === 'area') return undefined;
     const path = pathOf(points, line.closed);
@@ -427,7 +437,7 @@ export class ObjectScene {
   set shown(on: boolean) {
     if (on === this.visible) return;
     this.visible = this.root.visible = on;
-    this.listLamps();
+    this.listOthers();
     this.stale = true;
     this.version++;
   }
