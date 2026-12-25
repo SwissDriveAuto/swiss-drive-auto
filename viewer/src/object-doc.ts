@@ -4,12 +4,12 @@
  *
  * - An item has an id and a `kind`. This engine draws the kinds `object`, one object of a type of the catalogue
  *   (object-catalog.ts) at a place, `line`, one thing along a line of points, and `area`, many of one type that fill the
- *   ground inside a boundary. Groups (#36) are to be another kind beside them, and an item can say in a field of its own
- *   that it belongs to one.
+ *   ground inside a boundary. Each of these can belong to a `group`, an item of its own, and says so in its field `group`.
+ *   A `saved-group` is a pattern to place again and is not drawn itself.
  * - What this engine does not know is kept as it is and not drawn: other kinds, types of objects that a newer or another
  *   catalogue has, fields and options it has never heard of, and an item whose values make no sense or go over the limits.
  *   Only a document that is broken as a whole (no list, an item without an id) is refused.
- * - **Why a line or an area is a new kind and the version stays 1:** an engine from before them keeps every item of a kind it
+ * - **Why a line, an area or a group is a new kind and the version stays 1:** an engine from before them keeps every item of a kind it
  *   does not know, draws nothing for it and writes it back with each save. A new version would lock that engine out of
  *   all objects, and an `object` with points would be drawn there as one lost piece at a wrong place. So a new kind is
  *   the way for each addition that an older engine cannot show; the version is for a change that would make it wrong.
@@ -24,7 +24,7 @@ import { isNum, isObj, isSlug, Problems } from './race-model.ts';
 
 export const OBJECTS_FORMAT = formatId('objects');
 export const OBJECTS_VERSION = 1;
-const MAX_ITEMS = 20_000;
+export const MAX_ITEMS = 20_000;
 const MAX_NAME = 80;
 
 /** Width (across) and length (along the direction the object looks), m. */
@@ -35,6 +35,8 @@ export type OptionValue = boolean | number | string;
 export interface ObjectItem {
   id: string;
   kind: string;
+  /** The id of the group it belongs to. */
+  group?: string;
 }
 
 /** One object of the catalogue at a place. */
@@ -94,6 +96,27 @@ export interface PlacedArea extends ObjectItem {
   options?: PlacedObject['options'];
   name?: string;
 }
+
+/** What can be placed, one at a time. */
+export type Thing = PlacedObject | PlacedLine | PlacedArea;
+
+/** Things that belong together; they name it in `group`. One that nothing names is dropped with the next change. */
+export interface ObjectGroup extends ObjectItem {
+  kind: 'group';
+  name?: string;
+  /** Its things are not drawn. */
+  hidden?: boolean;
+}
+
+/** Things to place again as a group. Their places are counted from their middle. */
+export interface SavedGroup extends ObjectItem {
+  kind: 'saved-group';
+  name: string;
+  of: readonly Thing[];
+}
+
+/** The most things in a saved group. */
+export const MAX_SAVED = 1000;
 
 /** The most points, m and single objects of one line. */
 export const LINE_LIMITS = { points: 200, length: 5000, objects: 1000 } as const;
@@ -202,6 +225,33 @@ export function asArea(item: ObjectItem): PlacedArea | undefined {
     maybe(a.options, isObj) &&
     maybe(a.name, isText);
   return good && !areaProblem(a as PlacedArea) ? (a as PlacedArea) : undefined;
+}
+
+/** The item as something that can be placed. */
+export const asThing = (item: ObjectItem): Thing | undefined => asPlaced(item) ?? asLine(item) ?? asArea(item);
+
+/** The item as a group. */
+export function asGroup(item: ObjectItem): ObjectGroup | undefined {
+  const g = item as Partial<ObjectGroup>;
+  return g.kind === 'group' && maybe(g.name, isText) && maybe(g.hidden, (v) => typeof v === 'boolean') ? (g as ObjectGroup) : undefined;
+}
+
+/** The same for a saved group; every thing in it must make sense. */
+export function asSavedGroup(item: ObjectItem): SavedGroup | undefined {
+  const g = item as Partial<SavedGroup>;
+  return g.kind === 'saved-group' && isText(g.name) && Array.isArray(g.of) && g.of.length > 0 && g.of.length <= MAX_SAVED && g.of.every((o: unknown) => isObj(o) && asThing(o as unknown as ObjectItem)) ? (g as SavedGroup) : undefined;
+}
+
+/** The items to draw: without the groups themselves and the things of a hidden one. */
+export function shownItems(items: readonly ObjectItem[]): ObjectItem[] {
+  const hidden = new Set(items.flatMap((i) => (asGroup(i)?.hidden ? [i.id] : [])));
+  return items.filter((i) => !asGroup(i) && !asSavedGroup(i) && !(i.group && hidden.has(i.group)));
+}
+
+/** The items without the groups that nothing belongs to any more. */
+export function withoutEmptyGroups(items: readonly ObjectItem[]): readonly ObjectItem[] {
+  const used = new Set(items.map((i) => i.group));
+  return items.every((i) => i.kind !== 'group' || used.has(i.id)) ? items : items.filter((i) => i.kind !== 'group' || used.has(i.id));
 }
 
 /** What the player typed as a name: undefined for none. */

@@ -727,6 +727,9 @@
 #map-screen .object-row > svg { width: 22px; height: 22px; flex: none; }
 #map-screen .object-row { display: flex; align-items: center; gap: 6px; }
 #map-screen .object-row strong { flex: 1; min-width: 0; }
+#map-screen .object-saved { display: grid; gap: 4px; margin-bottom: 10px; }
+#map-screen .object-saved button:not(.icon-button) { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+#map-screen .object-saved button[aria-pressed='true'] { outline: 2px solid #00e6ff; }
 #map-screen .object-limit { color: #ffd23f; }
 /* the colours of a type: the chosen one has a ring */
 #map-screen .object-colours { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
