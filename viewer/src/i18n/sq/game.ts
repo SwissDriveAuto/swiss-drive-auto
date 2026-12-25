@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Objektet e hequra nuk u ngarkuan: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Pa teleportim gjatë një gare: ndërprite më parë garën ({keys})',
   'game.teleport.howTo': 'Teleportimi: hap hartën ({keys}), zgjidh një pikë, pastaj Teleportohu këtu',
   'game.race.cannotStart': 'Kjo garë nuk mund të nisë',
   'game.race.noRoad': 'Hyr më parë në makinë: nuk ka rrugë afër',

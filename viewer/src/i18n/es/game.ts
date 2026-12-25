@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'No se pudieron cargar los objetos quitados: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'No puedes teletransportarte durante una carrera: abandónala primero ({keys})',
   'game.teleport.howTo': 'Teletransporte: abre el mapa ({keys}), elige un punto y luego Teletransportarse aquí',
   'game.race.cannotStart': 'Esta carrera no se puede iniciar',
   'game.race.noRoad': 'Sube primero al coche: no hay ninguna carretera cerca',

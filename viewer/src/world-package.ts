@@ -1870,6 +1870,12 @@ export class WorldStreamer implements Scenery {
     return best && this.describeBuilding(best.it, best.i, 0);
   }
 
+  /** The highest point of the whole building or landmark at (x, z), not only of the roof there; undefined: none, or it is not loaded. */
+  objectTopAt(x: number, z: number): number | undefined {
+    const plain = (px: number, pz: number): number | undefined => this.buildingAt(px, pz)?.max.y;
+    return highest(plain(x, z), this.landmarks?.topAt(x, z, plain));
+  }
+
   /** No imagery lies under the tile (the national base): the imagery looks show the game ground there. */
   private noImagery(id: string): boolean {
     return ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_NO_IMAGERY) !== 0;

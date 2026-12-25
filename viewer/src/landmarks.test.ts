@@ -215,6 +215,10 @@ test('the plain buildings stay until the model is there; then it stands in their
   assert.deepEqual([push(444.8, 450), push(484.8, 446), push(462, 430)], before);
   assert.equal(w.buildingAt(470, 450)?.ref, 'hall');
   assert.equal(w.pickBuilding(new Vector3(470, 5, 400), new Vector3(0, 0, 1), 100)?.ref, 'hall');
+  // a teleport goes over the highest point of all of it, also from its low part; the neighbour is its own object
+  const [hall, tower] = [w.buildingAt(470, 450)!.max.y, w.buildingAt(444.8 + 2, 450)?.max.y ?? 0];
+  assert.equal(w.objectTopAt(470, 450), Math.max(hall, tower, b.max.y));
+  assert.equal(w.objectTopAt(462, 430), undefined, 'beside it');
 });
 
 test('without the option, or on a map with other coordinates, nothing is asked and nothing changes', async (t) => {
@@ -380,6 +384,7 @@ test('on free ground with a height of its own; the end takes the shapes away', a
   assert.equal(w.landmarks!.ready[0]!.root.position.y, 50);
   assert.deepEqual([push(598.7, 600, 51), push(598.7, 600, 30)].map((p) => !!p), [true, false]);
   assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
+  assert.deepEqual([w.objectTopAt(600, 601.5), w.objectTopAt(600, 605.5), w.objectTopAt(600, 603), w.objectTopAt(600, 594.5)], [56, 56, undefined, undefined], 'on each of its shapes the top of all, turned as it stands');
   w.dispose();
   assert.equal(push(598.7, 600, 51), undefined);
 });
@@ -648,7 +653,7 @@ test('a race time and a ghost are the same with and without a preview object on 
 test('the credits of extra objects: each work once, with the works that are in it', () => {
   const sources = [{ use: 'measure', title: 'My photos' }, { use: 'model', title: 'Old well', author: 'Somebody', url: 'https://example.org/old', licence: 'CC-BY-4.0' }] as const;
   assert.deepEqual(objectCredits([extra({ sources }), extra({ id: 'well-2', sources })]), [
-    { title: 'Well', author: 'A test', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html' },
+    { title: 'Well', author: 'A test', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html', object: 'well' },
     { title: 'Old well', author: 'Somebody', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html', url: 'https://example.org/old' },
   ]);
 });

@@ -69,7 +69,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Obiectele eliminate nu au putut fi încărcate: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Fără teleportare în timpul unei curse: abandonează mai întâi cursa ({keys})',
   'game.teleport.howTo': 'Teleportare: deschide harta ({keys}), alege un punct, apoi Teleportează-te aici',
   'game.race.cannotStart': 'Această cursă nu poate fi pornită',
   'game.race.noRoad': 'Urcă mai întâi în mașină: niciun drum în apropiere',

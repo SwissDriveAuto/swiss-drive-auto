@@ -7,11 +7,12 @@
 import { globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-export type Area = 'start' | 'walk' | 'drive' | 'races' | 'map' | 'settings' | 'panels' | 'phone' | 'objects' | 'roads' | 'ground' | 'buildings' | 'house' | 'look';
+export type Area = 'start' | 'walk' | 'drive' | 'races' | 'map' | 'settings' | 'panels' | 'hud' | 'phone' | 'objects' | 'roads' | 'ground' | 'buildings' | 'house' | 'look';
 
 /** The areas of each test file. */
 export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'airports.spec.ts': ['ground', 'buildings'],
+  'boxes.spec.ts': ['hud'],
   'car-parks.spec.ts': ['roads', 'ground'],
   'credits.spec.ts': ['map', 'settings'],
   'drive.spec.ts': ['drive', 'roads'],
@@ -58,7 +59,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
 export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = [
   // driving
   ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
-  ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'panels'],
+  ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'hud'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
   // on foot
@@ -68,16 +69,16 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['design-pick.ts gate-level.ts', 'races', 'objects', 'roads'],
   ['removal-tool.ts removals.ts', 'races', 'ground', 'objects'],
   // the map
-  ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts minimap.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'races', 'roads', 'objects', 'panels'],
+  ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts minimap.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'races', 'roads', 'objects', 'panels', 'hud'],
   ['teleport*.ts finished-view.ts jump-wait.ts', 'map', 'start', 'races', 'house'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
-  ['credits*.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels'],
+  ['credits*.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud'],
   // settings, panels and phones
   ['benchmark-*.ts', 'settings', 'panels'],
   ['settings-page.ts', 'settings', 'panels'],
-  ['location.ts hud.ts location-hud.ts compass.ts bike-hud.ts controls-help.ts', 'panels', 'phone', 'look'],
-  ['game-menu.ts confirm-dialog.ts', 'panels', 'phone', 'map', 'settings', 'races'],
-  ['touch-*.ts', 'phone', 'panels', 'map'],
+  ['location.ts hud.ts location-hud.ts compass.ts bike-hud.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
+  ['game-menu.ts confirm-dialog.ts', 'panels', 'hud', 'phone', 'map', 'settings', 'races'],
+  ['touch-*.ts', 'phone', 'panels', 'hud', 'map'],
   // objects and landmarks
   ['object-*.ts fence-panels.ts', 'objects'],
   ['user-data.ts', 'objects', 'races', 'roads'],
@@ -101,18 +102,18 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
   // small helpers: those who import them bring the areas
   ['hash.ts procedural.ts', 'look'],
-  ['ui-buttons.ts number-field.ts input-hold.ts', 'panels', 'phone'],
+  ['ui-buttons.ts number-field.ts input-hold.ts', 'panels', 'hud', 'phone'],
   ['read-limited.ts sha256.ts', 'objects'],
   ['in-switzerland.ts swiss-border.ts world-edge.ts', 'map', 'walk', 'look'],
   // texts: `panels` reads every panel in every language
   ['/viewer/src/i18n/*/settings.ts', 'panels', 'settings', 'phone', 'drive'],
-  ['/viewer/src/i18n/*/bindings.ts', 'panels', 'settings', 'phone', 'drive', 'walk', 'map', 'house', 'objects'],
+  ['/viewer/src/i18n/*/bindings.ts', 'panels', 'hud', 'settings', 'phone', 'drive', 'walk', 'map', 'house', 'objects'],
   ['/viewer/src/i18n/*/credits.ts', 'panels', 'map', 'settings'],
   ['/viewer/src/i18n/*/edit.ts', 'panels', 'objects', 'roads', 'house', 'races'],
-  ['/viewer/src/i18n/*/map.ts', 'panels', 'map', 'races', 'objects', 'roads', 'phone'],
+  ['/viewer/src/i18n/*/map.ts', 'panels', 'hud', 'map', 'races', 'objects', 'roads', 'phone'],
   ['/viewer/src/i18n/*/races.ts', 'panels', 'races', 'phone', 'map'],
-  ['/viewer/src/i18n/*/game.ts', 'panels', 'phone', 'start', 'walk', 'drive', 'races', 'map', 'settings', 'house', 'objects'],
-  ['/viewer/src/i18n/*/world.ts', 'panels', 'phone', 'start', 'map', 'settings', 'objects', 'races'],
+  ['/viewer/src/i18n/*/game.ts', 'panels', 'hud', 'phone', 'start', 'walk', 'drive', 'races', 'map', 'settings', 'house', 'objects'],
+  ['/viewer/src/i18n/*/world.ts', 'panels', 'hud', 'phone', 'start', 'map', 'settings', 'objects', 'races'],
   // the pictures of a test
   ['/viewer/browser-tests/facade-walls.ts', 'buildings'],
 ].map(([files, ...areas]) => [files!, ...(areas as Area[])] as const);

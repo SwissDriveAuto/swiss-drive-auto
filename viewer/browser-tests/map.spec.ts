@@ -1,4 +1,4 @@
-import { expect, test, text, type Game } from './game.ts';
+import { expect, test, text, type Game, type Vt } from './game.ts';
 
 const search = (game: Game) => game.page.locator('#map-screen .map-search');
 const results = (game: Game) => game.page.locator('#map-screen .map-results li');
@@ -139,18 +139,29 @@ test.describe('map', () => {
     for (const y of middles) expect(Math.abs(y - 293.5), 'metres beside the middle').toBeLessThan(0.3);
   });
 
-  test('the teleport puts the car on the road and a walker beside a house', { tag: '@core' }, async ({ game }) => {
+  test('a teleport onto a house arrives in the air above it, on foot and in the car; beside it the car comes to the road', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 0, y: -60 });
+    /** 30 m over the highest point of the house at (10, 10) to (22, 20), looking down at it. */
+    const above = (vt: Vt) => {
+      const { x, y, z } = vt.walker.position;
+      const top = vt.worldStreamer.objectTopAt(16, -15);
+      return !vt.nav.mapOpen && !vt.driving?.active && vt.walker.fly && Math.hypot(x - 16, z + 15) < 1 && top !== undefined && Math.abs(y - top - 30) < 0.5 && vt.camera.rotation.x < -0.5;
+    };
     await game.openMap(16, 15, 0.5);
-    // into the house at (10, 10) to (22, 20)
     await game.clickMap(16, 15);
     await game.press('KeyT');
-    await game.until('the walker arrives', (vt) => Math.hypot(vt.walker.position.x - 16, vt.walker.position.z + 15) < 40 && !vt.nav.mapOpen);
-    // (held over the point until the house is loaded)
-    await game.until('the walker is put outside of the house', (vt) => {
-      const { x, z } = vt.walker.position;
-      return !(x > 10 && x < 22 && -z > 10 && -z < 20);
-    });
+    await game.until('the walker flies above the house', above);
+    await game.note(text('map.teleport.backToWalk', { keys: 'F' }));
+    await game.press('KeyF');
+    await game.until('and lands', (vt) => !vt.walker.fly);
+    await game.vt((vt) => vt.teleportTo(0, 60, 'the street'));
+    await game.drive();
+    await game.openMap(16, 15, 0.5);
+    await game.clickMap(16, 15);
+    await game.press('KeyT');
+    await game.until('out of the car, above the house', above);
+    await game.note(text('map.teleport.backToCar', { keys: 'V' }));
+    // (waits until the screen of the jump lets the keys through)
     await game.drive();
     await game.openMap(-600, 200, 1);
     await game.clickMap(-560, 200);

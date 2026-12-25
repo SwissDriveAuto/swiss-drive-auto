@@ -778,7 +778,7 @@
   #map-screen .map-side {
     top: 74px;
     right: 8px;
-    width: min(260px, calc(100% - 190px));
+    width: min(260px, calc(100% - 200px));
   }
   #map-screen :is(.map-races, .object-editor),
   #map-screen .map-races.with-table {
@@ -790,6 +790,10 @@
   #map-screen .map-races.collapsed {
     right: auto;
     max-width: 130px;
+  }
+  /* (the keys are told in the game too: more of the map stays free) */
+  #map-screen .race-running small {
+    display: none;
   }
   /* the road tool leaves room for the clicks on the map below it */
   #map-screen .map-races:has(.road-editor:not([hidden])) {
