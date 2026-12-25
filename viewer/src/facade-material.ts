@@ -755,7 +755,7 @@ const WALL_FRAGMENT_BODY = `
     // a darker band under the eaves (cornice and the roof's shade)
     float below = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
     // (the edge of the data is no edge where the wall goes on above it)
-    if (higher && vtRealTop(tops, L, u, u) > v - below + 0.5) below = 9.0;
+    if (higher && vtRealTop(tops, L, u, u) > below + v + 0.5) below = 9.0;
     if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pv));
 
 #ifndef VT_FACADE_LOW
