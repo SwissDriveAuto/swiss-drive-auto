@@ -13,6 +13,8 @@ export const MUCH_LOOSE = 0.1;
 const STEP = 25;
 /** A place this far beside a road still counts as on it (the lines of routes and gates are not exactly in its middle), m. */
 const BESIDE = 3;
+/** A route that begins or ends farther than this from its gate is not the way, m. */
+const OFF_ROUTE = 30;
 
 /** The box around each road line, minX, minZ, maxX, maxZ: a long race asks for thousands of places. */
 const boxes = new WeakMap<RoadCentreline, readonly [number, number, number, number]>();
@@ -61,7 +63,9 @@ export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLi
   // one lap says it for all
   for (const gate of runGates({ ...race, laps: 1 })) {
     if (!prev) break;
-    const line = leg(prev, gate);
+    const route = leg(prev, gate);
+    // a gate far from every road: the route is the one of the nearest road, which nobody takes
+    const line = route && route.length >= 3 && Math.hypot(route[0]! - prev.x, route[1]! - prev.z) < OFF_ROUTE && Math.hypot(route[route.length - 3]! - gate.x, route[route.length - 2]! - gate.z) < OFF_ROUTE ? route : undefined;
     const way: [number, number][] = [[prev.x, prev.z]];
     if (line) for (let i = 0; i + 2 < line.length; i += 3) way.push([line[i]!, line[i + 1]!]);
     way.push([gate.x, gate.z]);

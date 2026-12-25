@@ -22,8 +22,8 @@ describe('the ground of a race', () => {
     const files = async () => file(road('paved', 0, 750));
     assert.equal(await looseShare(race(1000), straight, files), 0.25);
     assert.equal(await looseShare(race(1000), () => [0, 0, 0, 1000, 0, 0], files), 0);
-    // the nearest road is far beside the gates: the way to it and back is no route
-    assert.equal(await looseShare(race(100), () => [50, 0, 300], async () => file(road('paved', 0, 100, 300))) > 0.9, true);
+    // the nearest road is far beside the gates: nobody takes it
+    assert.equal(await looseShare(race(100), () => [0, 300, 0, 100, 300, 0], async () => file(road('paved', 0, 100, 300))), 1);
   });
 
   it('counts one lap, and only what is on the map', async () => {

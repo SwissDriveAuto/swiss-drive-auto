@@ -103,7 +103,7 @@ export interface RacesHost {
   placeObstacles?(x: number, z: number): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
-  /** The graph that `route` finds its way in now; another one when the world grows, undefined while it loads. */
+  /** The graph that `route` finds its way in now; another one when the world grows, undefined until it is loaded, which the first call starts. */
   roadGraph?(): object | undefined;
   /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
   roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
@@ -949,9 +949,10 @@ export class Races {
    */
   private groundText(r: RaceDoc | undefined, vehicle: VehicleKind): string {
     const { roadLinesAt } = this.host;
+    if (!r || vehicle !== 'kart' || !roadLinesAt) return '';
     // before the road graph is loaded every leg is a straight line over the grass
     const graph = this.host.roadGraph?.();
-    if (!r || vehicle !== 'kart' || !roadLinesAt || !graph) return '';
+    if (!graph) return '';
     if (graph !== this.looseGraph) {
       this.looseGraph = graph;
       this.loose.clear();

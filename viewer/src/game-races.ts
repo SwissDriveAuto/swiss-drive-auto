@@ -159,6 +159,7 @@ export function makeGameRaces(host: GameRacesHost) {
       return at(tube && !roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near) ?? t;
     };
     // the road of a gate; the route's answers are kept, the gates near the camera ask every second
+    let graphAsked = false;
     let routed: { graph?: NavGraph; levels: Map<string, RoadLevel | undefined> } = { levels: new Map() };
     const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined => {
       const roads = roadsNow();
@@ -260,7 +261,14 @@ export function makeGameRaces(host: GameRacesHost) {
         if (r.run?.run.state === 'finished') showFinished(ev);
       },
       beforeRun: (race, how, vehicle) => plugins.beforeRun({ raceId: race.id, race, vehicle, start: how === 'teleport' ? 'teleport' : 'normal' }),
-      roadGraph: () => game.nav?.roads,
+      roadGraph() {
+        // it comes with the map otherwise; asked for once, for who stands at a start with the go-kart (after a failure the map tries again)
+        if (game.nav && !game.nav.roads && !graphAsked) {
+          graphAsked = true;
+          void game.nav.load();
+        }
+        return game.nav?.roads;
+      },
       roadLinesAt: async (x, z) => (game.worldPkg?.coverage()(x, z) ? game.worldPkg.roadLinesAt(x, z) : undefined),
       openBoard: (id) => void r.whole(id).then((race) => race && !game.disposed && openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(race) })),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
