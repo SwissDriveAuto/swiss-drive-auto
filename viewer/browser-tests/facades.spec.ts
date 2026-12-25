@@ -11,6 +11,7 @@ test.beforeAll(async () => {
 });
 
 const PLASTER = 0;
+const HALL = 3;
 const MODERN = 4;
 /** What touches the ground, and what is above it, of 24 houses of each look. */
 async function look(page: Page, wall: Omit<MadeWall, 'seed' | 'material'>, standsOn?: [number, number]): Promise<{ onGround: Part[]; above: Part[]; most: number }> {
@@ -68,4 +69,19 @@ test('fronts down a street keep their windows, until a pixel is as wide as a win
   expect(front, 'the windows seen from the front').toBeGreaterThan(0.1);
   expect(await share(0.4), 'seen at an angle').toBeGreaterThan(0.7 * front);
   expect(await share(1.2), 'the mean of the wall from afar').toBeLessThan(0.02);
+});
+
+test('a high hall is no plain surface, its neighbours differ, and its lit windows are the windows of the day', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const halls = await page.evaluate(
+    (walls) => {
+      const w = window as unknown as { plainHeight(w: MadeWall): number; lights(w: MadeWall): { lit: number; beside: number }; canvasOf(w: MadeWall): string };
+      return walls.map((wall) => ({ plain: w.plainHeight(wall), ...w.lights(wall), picture: w.canvasOf(wall) }));
+    },
+    Array.from({ length: 24 }, (_, i): MadeWall => ({ material: HALL, seed: i * 10 + 3, ground: [1, 1] })),
+  );
+  for (const h of halls) expect(h.plain, 'of 10 m').toBeLessThan(6);
+  expect(new Set(halls.map((h) => h.picture)).size).toBeGreaterThan(18);
+  expect(halls.filter((h) => h.lit > 0).length).toBeGreaterThan(8);
+  for (const h of halls) expect(h.beside, 'light beside a window').toBeLessThanOrEqual(0.02 * h.lit);
 });

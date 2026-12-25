@@ -2,7 +2,7 @@
  * Draws made-up walls with the real wall shader, for facades.spec.ts: `openings(walls)` answers which pixels of each wall
  * are a part of a door, its steps or a window. They are found by comparing it with the same wall without openings.
  */
-import { AmbientLight, BufferAttribute, BufferGeometry, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
+import { AmbientLight, BufferAttribute, BufferGeometry, Color, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
 import { FACADE_UNIT, packStyle } from '../../tools/map/facade-style.ts';
 import { GROUND_ATTRIBUTES, groundFacades } from '../src/facade-ground.ts';
 import { createFacadeMaterials } from '../src/facade-material.ts';
@@ -23,11 +23,14 @@ const renderer = new WebGLRenderer({ preserveDrawingBuffer: true });
 renderer.setSize(W, H, false);
 const camera = new OrthographicCamera(0, WALL.length, WALL.height, 0, 1, 1000);
 camera.position.z = 200;
+/** The light of the rooms: black by day. */
+const rooms = { value: new Color(0, 0, 0) };
 const mats = createFacadeMaterials(1, (m) => {
   // the place in the world and the light of the windows, as lighting.ts gives them
   const compile = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, r) => {
     compile(shader, r);
+    shader.uniforms.vtWindowLight = rooms;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = transformed;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;\nuniform vec3 vtWindowLight;');
   };
@@ -110,6 +113,38 @@ export function openShare(w: MadeWall, metres: number): number {
   for (let i = 0; i < now.length; i += 4) if (Math.abs(now[i]! - bare[i]!) + Math.abs(now[i + 1]! - bare[i + 1]!) + Math.abs(now[i + 2]! - bare[i + 2]!) > 24) open++;
   return open / (now.length / 4);
 }
+/** The longest part of a wall, up from the ground, without an opening or another colour across it, m. */
+export function plainHeight(w: MadeWall): number {
+  const now = draw(w);
+  // the mean colour of each row of pixels
+  const rows = Array.from({ length: H }, (_, y) => [0, 1, 2].map((c) => { let s = 0; for (let x = 0; x < W; x++) s += now[(y * W + x) * 4 + c]!; return s / W; }));
+  // over 80 cm, so that the joints of the panels do not count, only what is wider
+  const n = 0.8 * WALL.pixels;
+  const mean = (y: number) => [0, 1, 2].map((c) => rows.slice(y, y + n).reduce((s, row) => s + row[c]!, 0) / n);
+  let [run, most] = [0, 0];
+  for (let y = Math.max(...(w.ground ?? [0, 0])) * WALL.pixels; y < H - 2 * n; y++) {
+    const [a, b] = [mean(y), mean(y + n)];
+    run = Math.max(...a.map((v, c) => Math.abs(v - b[c]!) / v)) > 0.07 ? 0 : run + 1;
+    most = Math.max(most, run);
+  }
+  return most / WALL.pixels;
+}
+/** The pixels that shine by night, and how many of them are not in a window or a door of the same wall by day. */
+export function lights(w: MadeWall): { lit: number; beside: number } {
+  const day = draw(w);
+  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
+  rooms.value.set(1, 1, 1);
+  const night = draw(w);
+  rooms.value.set(0, 0, 0);
+  const differ = (a: Uint8Array, b: Uint8Array, i: number) => Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 24;
+  let [lit, beside] = [0, 0];
+  for (let i = 0; i < day.length; i += 4) {
+    if (!differ(night, day, i)) continue;
+    lit++;
+    if (!differ(day, bare, i)) beside++;
+  }
+  return { lit, beside };
+}
 /** A picture of the wall, to look at. */
 const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
-Object.assign(window, { openings, openShare, canvasOf });
+Object.assign(window, { openings, openShare, plainHeight, lights, canvasOf });

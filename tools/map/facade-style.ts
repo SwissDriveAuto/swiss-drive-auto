@@ -73,6 +73,21 @@ export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' 
   ],
 };
 
+/**
+ * The second colour of high halls (sRGB): their lower part, or a stripe. The viewer picks it by the seed; the far boxes
+ * keep the colour of the palette above.
+ */
+export const HALL_ACCENTS: readonly Rgb[] = [
+  [92, 104, 116],
+  [122, 128, 130],
+  [104, 116, 100],
+  [142, 88, 72],
+  [84, 88, 92],
+  [168, 150, 118],
+];
+/** A hall is high from this eave height on, m above its lowest wall point. */
+export const HALL_HIGH = 9;
+
 /** Window shutter colours (sRGB), picked by the seed. */
 export const SHUTTER_COLOURS: readonly Rgb[] = [
   [62, 96, 68],
