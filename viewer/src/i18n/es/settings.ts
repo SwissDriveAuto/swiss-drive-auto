@@ -208,7 +208,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeModel.label': 'Moto',
   'settings.option.bikeModel.note': 'la moto y su piloto; solo cambia el aspecto: todas las motos se conducen igual',
   'settings.option.bikeModel.choice.motocross': 'Motocross',
-  'settings.option.bikeModel.choice.naked': 'Naked, piloto con gorro de Papá Noel',
+  'settings.option.bikeModel.choice.naked': 'Naked',
   'settings.option.carPaint.label': 'Color del coche',
   'settings.option.bikePaint.label': 'Color de la moto',
   'settings.option.sound.label': 'Sonido al conducir: motor, neumáticos y viento',

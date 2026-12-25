@@ -208,7 +208,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeModel.label': 'Motori',
   'settings.option.bikeModel.note': 'motori dhe drejtuesi i tij; ndryshon vetëm pamja: të gjithë motorët ngiten njësoj',
   'settings.option.bikeModel.choice.motocross': 'Motokros',
-  'settings.option.bikeModel.choice.naked': 'Naked, drejtues me kapelë të Babagjyshit',
+  'settings.option.bikeModel.choice.naked': 'Naked',
   'settings.option.carPaint.label': 'Ngjyra e makinës',
   'settings.option.bikePaint.label': 'Ngjyra e motorit',
   'settings.option.sound.label': 'Zëri i ngasjes: motori, gomat dhe era',
