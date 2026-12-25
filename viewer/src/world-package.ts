@@ -84,6 +84,7 @@ import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
+import { GROUND_ATTRIBUTES, groundFacades } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
@@ -315,6 +316,15 @@ const TROUBLE_MS = 60000;
 const TUNNEL_BUILD_MS = 3;
 /** While a screen covers the game, this long per frame for each kind of thing made here (uploads, trees, grass, vines, tunnels), ms: nobody sees the slower frames. */
 const COVERED_BUDGET_MS = 10;
+/**
+ * The doors and windows of the buildings this near are put on the real ground, m. The finest terrain there is loaded for
+ * it, whatever level is drawn, so they do not move when finer ground is drawn; farther away they are too small to see
+ * (at most this many metres on a pixel: facade-material.ts, `detail`).
+ */
+const OPENINGS_REACH = 250;
+const OPENINGS_PIXEL = 0.32;
+/** That shares this much of a frame, ms. */
+const OPENINGS_MS = 0.5;
 /** Then what the picture near the player does not need is loaded after all that it needs (added to the priority). */
 const LATER = 1e5;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
@@ -392,6 +402,8 @@ interface Item {
   count?: number;
   /** Buildings: whether the walls carry facade attributes (absent in older tiles). */
   facades?: boolean;
+  /** Buildings: which of them have the ground beside their facades (`groundFacades`), 1 each. */
+  grounded?: Uint8Array;
   /** Buildings: what their windows light on the ground at night, once worked out. */
   spill?: TileSpill;
   /** Terrain came in near it since: to be worked out again (until then the light stays as it is). */
@@ -746,6 +758,8 @@ export class WorldStreamer implements Scenery {
   private islandsStand = true;
   /** Rings with a tree that is left out: only their cells are planted again when the trees come back. */
   private readonly clearedOfTrees = new Set<Ring>();
+  /** Where `groundOpenings` looked last, and whether it was finished. */
+  private openings = { done: false, reach: 0, loaded: 0, x: 0, z: 0 };
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
   private grassVersion = 0;
@@ -1299,6 +1313,68 @@ export class WorldStreamer implements Scenery {
     }
   }
 
+  /** The height of the finest terrain that the map has at a point, undefined while it is not loaded. */
+  private readonly finestHeight = (x: number, z: number): number | undefined => {
+    const n = this.tree.finestAt(x, z);
+    const it = n && this.items.get(`terrain:${n.id}`);
+    return it?.state === 'ready' ? it.heights?.at(x, z) : undefined;
+  };
+
+  /**
+   * Puts the doors and windows of the buildings within `reach` on the ground beside them, for up to `ms`. A building is
+   * done once, when the finest terrain around it is loaded, so its openings stay where they are.
+   */
+  private groundOpenings(reach: number, ms: number): void {
+    // nothing left to do until the camera moves or something loads
+    const was = this.openings;
+    if (was.done && was.reach === reach && was.loaded === this.counters.loaded && Math.hypot(this.camPos.x - was.x, this.camPos.z - was.z) < 10) return;
+    this.openings = { done: false, reach, loaded: this.counters.loaded, x: this.camPos.x, z: this.camPos.z };
+    if (!reach) return;
+    const end = performance.now() + ms;
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.facades || !it.extras || boxDistanceXz(it.box, this.camPos.x, this.camPos.z) > reach) continue;
+      const list = it.extras.buildings;
+      const done = (it.grounded ??= new Uint8Array(list.length));
+      const b = this.boxesOf(it);
+      for (let i = 0; i < list.length; i++) {
+        const o = i * BOX_STRIDE;
+        if (done[i] || Math.hypot(Math.max(b[o]! - this.camPos.x, 0, this.camPos.x - b[o + 3]!), Math.max(b[o + 2]! - this.camPos.z, 0, this.camPos.z - b[o + 5]!)) > reach) continue;
+        const known = this.finestHeight((b[o]! + b[o + 3]!) / 2, (b[o + 2]! + b[o + 5]!) / 2) !== undefined;
+        if (known && this.groundBuilding(it, i)) done[i] = 1;
+        if (performance.now() > end) return;
+      }
+    }
+    this.openings.done = true;
+  }
+
+  /** Writes the ground beside the facades of building `i` of a tile; false while its terrain is not all there. */
+  private groundBuilding(it: Item, i: number): boolean {
+    const g = it.walls!.geometry;
+    const range = it.extras!.buildings[i]!.walls;
+    const index = (solidOf(it).walls ?? g).index!.array;
+    if (!range[1]) return true;
+    const count = g.getAttribute('position').count;
+    const [a, b] = GROUND_ATTRIBUTES.map((name) => (g.getAttribute(name) as BufferAttribute | undefined) ?? new BufferAttribute(new Int16Array(count * 4), 4)) as [BufferAttribute, BufferAttribute];
+    if (!groundFacades({ position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index }, range, this.finestHeight, [a.array as Int16Array, b.array as Int16Array])) return false;
+    if (!g.hasAttribute(GROUND_ATTRIBUTES[0])) {
+      [a, b].forEach((x, k) => g.setAttribute(GROUND_ATTRIBUTES[k]!, x));
+      it.bytes += count * 16;
+      this.loadedBytes += count * 16;
+    } else {
+      // only this building's corners go to the graphics card
+      let [from, to] = [Infinity, 0];
+      for (let k = range[0] * 3; k < (range[0] + range[1]) * 3; k++) {
+        from = Math.min(from, index[k]!);
+        to = Math.max(to, index[k]!);
+      }
+      for (const x of [a, b]) {
+        x.addUpdateRange(from * 4, (to - from + 1) * 4);
+        x.needsUpdate = true;
+      }
+    }
+    return true;
+  }
+
   /** The street lamps give light: by night, where they can stand. */
   private get lampsShine(): boolean {
     return this.opts.graphics.dark && this.obstaclesStand;
@@ -1412,18 +1488,23 @@ export class WorldStreamer implements Scenery {
     if (this.obstaclesStand) this.street.update(new Vector3(x, this.terrainHeightAt(x, z) ?? this.camPos.y, z), this.opts.quality(), this.streetSource, performance.now(), true);
   }
 
-  /** The finest tiles with land cover within `reach` of (x, z): those `streetGround` reads. */
-  private coverNear(x: number, z: number, reach: number): TileNode[] {
+  /** The finest tiles within `reach` of (x, z). */
+  private finestNear(x: number, z: number, reach: number): TileNode[] {
     const out: TileNode[] = [];
     const visit = (list: readonly TileNode[]): void => {
       for (const n of list) {
         if (boxDistanceXz(n.box, x, z) > reach) continue;
         if (n.children.length) visit(n.children);
-        else if (this.hasGroundFile(n.id)) out.push(n);
+        else out.push(n);
       }
     };
     visit(this.tree.roots);
     return out;
+  }
+
+  /** Those with land cover: what `streetGround` reads. */
+  private coverNear(x: number, z: number, reach: number): TileNode[] {
+    return this.finestNear(x, z, reach).filter((n) => this.hasGroundFile(n.id));
   }
 
   /** The trees stand: drawn (the game look with trees on), so their trunks can stop a vehicle. */
@@ -1585,6 +1666,8 @@ export class WorldStreamer implements Scenery {
     it.removed = removed;
     it.gone = gone;
     delete it.spill;
+    // (a building that comes back was perhaps not there when the others got their ground)
+    delete it.grounded;
     it.count = count;
     // collision per group of about 250 m, built on first use
     for (let k = 0; this.opts.world.remove(`buildings/${it.id}/${k}`); k++);
@@ -1991,6 +2074,13 @@ export class WorldStreamer implements Scenery {
       if (!wanted.has(`objects:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH + OBJECTS_MARGIN) wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
     // roots stay (those within the horizon)
     for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= b.horizon) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
+    // the finest ground beside the buildings near the camera, for their doors and windows
+    const reach = this.buildingStyle === 'facades' && this.separateImagery ? Math.min(OPENINGS_REACH, focal * OPENINGS_PIXEL) : 0;
+    if (reach) {
+      const near = [...wanted.values()].filter((w) => w.kind === 'buildings' && boxDistanceXz(w.box, p.x, p.z) <= reach);
+      for (const t of near.length ? this.finestNear(p.x, p.z, reach) : [])
+        if (!wanted.has(`terrain:${t.id}`) && near.some((w) => boxesMeet(w.box, t.box, 0))) wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: boxDistanceXz(t.box, p.x, p.z) + 1000 + (inView(t.box) ? 0 : 3000), bytes: t.bytes });
+    }
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
     const ground = this.manifest.ground;
     if (ground) {
@@ -2083,6 +2173,7 @@ export class WorldStreamer implements Scenery {
       if (it.textures.length) uploads++;
     }
 
+    this.groundOpenings(reach, needed ? COVERED_BUDGET_MS : OPENINGS_MS);
     this.applyVisibility(wanted, p, focal);
     this.tunnels?.update(this.camPos.x, this.camPos.z, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.tracks?.update(this.camPos, this.opts.quality());
@@ -2812,6 +2903,7 @@ export class WorldStreamer implements Scenery {
     const done = this.settledCount(needed);
     const whole = done === needed.size && this.landmarks?.knownAt(focus.x, focus.z) !== false ? this.picture.whole + 1 : 0;
     const built =
+      (this.openings.done || !this.openings.reach) &&
       !(this.plantsTrees && (this.trees.planting || this.cards.planting)) &&
       !(this.look === 'game' && (this.grass.planting || this.vines?.count.waiting)) &&
       !(this.obstaclesStand && !this.street.current(this.streetSource)) &&
