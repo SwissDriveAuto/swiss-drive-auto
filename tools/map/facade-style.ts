@@ -80,8 +80,8 @@ export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' 
 export const HALL_ACCENTS: readonly Rgb[] = [
   [112, 122, 132],
   [122, 128, 132],
-  [126, 136, 120],
-  [150, 104, 88],
+  [128, 134, 124],
+  [148, 114, 100],
   [104, 108, 112],
   [140, 122, 96],
 ];
