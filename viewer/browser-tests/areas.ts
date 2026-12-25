@@ -113,6 +113,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['game-house.ts', 'house', 'start', 'walk', 'objects', 'map', 'look'],
   ['house-place.ts house-placer.ts house-package.ts interior.ts rooms.ts placement.ts footprint.ts /examples/sample-house/*', 'house', 'start', 'walk', 'objects'],
   // the whole map: all but the panels and the settings
+  // (also the first note, the help and a phone at the start)
+  ['game-load.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look', 'hud', 'phone'],
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
   // small helpers: those who import them bring the areas
   ['hash.ts procedural.ts', 'look'],
