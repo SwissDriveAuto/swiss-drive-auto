@@ -486,6 +486,8 @@ describe('driving mode with the motorbike', () => {
     d.exit(w);
     assert.equal(hidden(), 0);
     d.setBikeLook('naked');
+    // otherwise the hat is hidden
+    d.bikeModel.xmas = true;
     assert.equal(hidden(), 0, 'with a look chosen on foot too');
   });
 
