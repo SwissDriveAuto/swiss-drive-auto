@@ -19,6 +19,7 @@
  * - **Removal** deletes only files no remaining saved revision references (files only streamed are not tracked; they
  *   go with the saved ones they share, and the game downloads them again when needed).
  */
+import { blockPlaces } from './block-names.ts';
 import type { BlockIndex } from '../../tools/blocks/publish-format.ts';
 import { idbStore, type ContentCache } from './content-cache.ts';
 import { t } from './locale.ts';
@@ -360,12 +361,12 @@ export class SavedMaps {
       if (revision) sha = mine.find((r) => r.revision === revision)?.indexSha256 ?? (catalog?.blocks[block]?.active === revision ? catalog.blocks[block]!.indexSha256 : undefined);
       else if (catalog) {
         const entry = catalog.blocks[block];
-        if (!entry?.active) throw new SavedMapsError(t('world.savedMaps.error.unknownBlock', { block }), 'unknown block');
+        if (!entry?.active) throw new SavedMapsError(t('world.savedMaps.error.unknownBlock', { block: blockPlaces(block) }), 'unknown block');
         revision = entry.active;
         sha = entry.indexSha256;
       } else {
         const last = mine.at(-1);
-        if (!last) throw new SavedMapsError(t('world.savedMaps.error.offline', { block }), 'offline');
+        if (!last) throw new SavedMapsError(t('world.savedMaps.error.offline', { block: blockPlaces(block) }), 'offline');
         revision = last.revision;
         sha = last.indexSha256;
       }
@@ -386,7 +387,7 @@ export class SavedMaps {
       const { usage, quota } = await this.estimate();
       stop();
       if (quota !== undefined && missing > quota - (usage ?? 0)) {
-        throw new SavedMapsError(t('world.savedMaps.error.quota', { block, needed: formatBytes(missing), free: formatBytes(Math.max(0, quota - (usage ?? 0))) }), 'quota');
+        throw new SavedMapsError(t('world.savedMaps.error.quota', { block: blockPlaces(block), needed: formatBytes(missing), free: formatBytes(Math.max(0, quota - (usage ?? 0))) }), 'quota');
       }
       const persisted = await this.persist();
       stop();

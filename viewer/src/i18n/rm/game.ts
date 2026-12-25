@@ -170,7 +170,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',
-  'game.dataWait.block': 'La charta davant tai vegn chargiada: bloc {block}…',
+  'game.dataWait.block': 'La charta davant tai vegn chargiada: {block}…',
   'game.dataWait.slow': 'Quai dura pli ditg che usità. Il vehichel spetga; la charta chargia vinavant da sasez.',
   'game.dataWait.offline': 'Colliaziun interrutta? Il vehichel spetga; la charta chargia vinavant uschespert che la colliaziun è enavos.',
   'game.dataWait.missing': 'Qua manca ina part da la charta. Ti pos manischar vinavant.',

@@ -172,7 +172,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Įkeliamas žemėlapis priekyje… Transporto priemonė laukia.',
-  'game.dataWait.block': 'Įkeliamas žemėlapis priekyje: blokas {block}…',
+  'game.dataWait.block': 'Įkeliamas žemėlapis priekyje: {block}…',
   'game.dataWait.slow': 'Tai trunka ilgiau nei įprastai. Transporto priemonė laukia; žemėlapis toliau įkeliamas savaime.',
   'game.dataWait.offline': 'Nutrūko ryšys? Transporto priemonė laukia; žemėlapis bus įkeliamas toliau, kai tik ryšys atsinaujins.',
   'game.dataWait.missing': 'Čia trūksta žemėlapio dalies. Gali važiuoti toliau.',

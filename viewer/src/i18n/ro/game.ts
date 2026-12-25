@@ -171,7 +171,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',
-  'game.dataWait.block': 'Se încarcă harta din față: blocul {block}…',
+  'game.dataWait.block': 'Se încarcă harta din față: {block}…',
   'game.dataWait.slow': 'Durează mai mult decât de obicei. Vehiculul așteaptă; harta se încarcă în continuare singură.',
   'game.dataWait.offline': 'Conexiune pierdută? Vehiculul așteaptă; harta se încarcă în continuare imediat ce revine conexiunea.',
   'game.dataWait.missing': 'Aici lipsește o parte din hartă. Poți conduce mai departe.',

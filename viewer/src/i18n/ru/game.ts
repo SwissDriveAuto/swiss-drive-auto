@@ -172,7 +172,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Загружается карта впереди… Транспорт ждёт.',
-  'game.dataWait.block': 'Загружается карта впереди: блок {block}…',
+  'game.dataWait.block': 'Загружается карта впереди: {block}…',
   'game.dataWait.slow': 'Это занимает больше времени, чем обычно. Транспорт ждёт; карта продолжает загружаться сама.',
   'game.dataWait.offline': 'Пропало соединение? Транспорт ждёт; загрузка карты продолжится, как только соединение восстановится.',
   'game.dataWait.missing': 'Здесь не хватает части карты. Можно ехать дальше.',

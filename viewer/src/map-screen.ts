@@ -377,7 +377,10 @@ export class MapScreen {
    */
   fit(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number; below?: number } = {}): void {
     const v = this.view;
-    const { left: origin, top: over } = this.canvas.getBoundingClientRect();
+    const { left: origin, top: over, width, height } = this.canvas.getBoundingClientRect();
+    // the map can have opened just now, before its first frame
+    v.width = width;
+    v.height = height;
     const side = this.root.querySelector<HTMLElement>('.map-side');
     const sideBox = side?.offsetWidth ? side.getBoundingClientRect() : undefined;
     const right = sideBox ? Math.max(0, v.width - (sideBox.left - origin)) : 0;

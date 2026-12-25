@@ -170,7 +170,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Po ngarkohet harta përpara… Mjeti pret.',
-  'game.dataWait.block': 'Po ngarkohet harta përpara: blloku {block}…',
+  'game.dataWait.block': 'Po ngarkohet harta përpara: {block}…',
   'game.dataWait.slow': 'Po zgjat më shumë se zakonisht. Mjeti pret; harta vazhdon të ngarkohet vetë.',
   'game.dataWait.offline': 'U ndërpre lidhja? Mjeti pret; harta vazhdon të ngarkohet sapo të kthehet lidhja.',
   'game.dataWait.missing': 'Këtu mungon një pjesë e hartës. Mund të vazhdosh të ngasësh.',
