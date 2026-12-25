@@ -10,7 +10,7 @@ import { builtInBike, type Options } from './settings.ts';
 export const PAINT = 'paint';
 
 /** The colours the models are made in. */
-export const MODEL_PAINT = { car: 0xc4161c, motocross: 0x1f5fd8, naked: 0xc4141a } as const;
+export const MODEL_PAINT = { car: 0xc4161c, motocross: 0x1f5fd8, naked: 0xc4141a, kart: 0xf08a00 } as const;
 
 /** The options that are a vehicle's paint. */
 export type PaintOption = 'carPaint' | 'bikePaint';
