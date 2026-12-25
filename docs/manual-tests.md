@@ -135,6 +135,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
 | M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
 | M16 | On a phone: draw a hedge, move a point and remove one. | You can do it with your finger. The panel leaves enough of the map free. |
+| M17 | Place each of the three pools and a table for table tennis on a meadow. Look at them from the ground and from the air, by day and at night. | You see at once what each is. The water looks like water, and no grass grows in it. |
+| M18 | Place a swimming pool and a garden pool on a gentle slope. Take their ladders away. | They lie on the ground without gaps. A pool on a slope still looks acceptable. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |

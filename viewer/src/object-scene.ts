@@ -19,7 +19,7 @@
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
 import { isStrip, lineType, optionsOf, partsOf, plotType, rowOf, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
 import { asLine, asPlaced, LINE_LIMITS, pathOf, type ObjectItem, type PlacedLine } from './object-doc.ts';
-import { drapeSteps, type Draped, type GroundTile } from './object-drape.ts';
+import { drapeSteps, WATER, type Draped, type GroundTile } from './object-drape.ts';
 import { rowPlots, stretchesOf, type Stretch } from './object-line.ts';
 import { cornersOf, onPlot, plotOf, toLocal, toWorld, worldPoints, type Origin, type Plot } from './object-plot.ts';
 import { stripSteps, type Solid } from './object-strip.ts';
@@ -180,7 +180,14 @@ ${SPECK}`,
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-  {
+  if (vtStripe < ${(WATER / 2).toFixed(1)}) {
+    // water: the light in bright, thin lines on the floor near the camera, and the sky at a flat look
+    float vtFar = length(vViewPosition);
+    float a = vtSpeck(vtOnGround.xy * 1.7) - vtSpeck(vtOnGround.yx * 2.3 + 11.0);
+    float lines = pow(1.0 - min(abs(a) * 2.2, 1.0), 6.0) * (1.0 - smoothstep(15.0, 70.0, vtFar));
+    float flatLook = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 4.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb * (0.92 + 0.45 * lines), vec3(0.42, 0.55, 0.66), 0.65 * flatLook);
+  } else {
     // the stripes of a mower: every second one is lighter, and far away all are one colour
     float vtSoft = max(fwidth(vtStripe), 1e-4);
     float vtLight = clamp((0.25 - abs(fract(vtStripe * 0.5) - 0.75)) * 2.0 / vtSoft + 0.5, 0.0, 1.0);
@@ -531,7 +538,7 @@ export class ObjectScene {
     const before = layer === 'lines' && laid?.on === on ? laid.draped : undefined;
     const ground = this.partsOf(entry).ground ?? [];
     const areas = [...(before ? [] : ground.filter((a) => !a.line)), ...(layer === 'lines' ? ground.filter((a) => a.line) : [])];
-    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT, before);
+    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, water: !!a.water, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT, before);
   }
 
   /** Draws what was laid, in the place of what was there. */
