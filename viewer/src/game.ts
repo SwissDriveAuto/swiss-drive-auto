@@ -26,8 +26,7 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import { mergeFurniture, prepareHinges, prepareInterior } from './interior.ts';
-import { creditLine, mapCredits, type MapCredits } from './credits.ts';
-import { creditsPage, type CreditsSection } from './credits-page.ts';
+import type { CreditsSection } from './credits-page.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
@@ -62,8 +61,8 @@ import { HELP_TOLD_KEY } from './storage-keys.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
-import { worksCredits } from './engine-credits.ts';
-import type { GoToWork, WorkCredit } from './works-credits.ts';
+import { makeGameCredits } from './game-credits.ts';
+import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -80,7 +79,7 @@ import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { raceKind, type DriveKind, type VehicleInput } from './vehicle.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
-import { objectCredits, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
+import type { ExtraObject, ExtraObjects } from './extra-objects.ts';
 import type { LandmarkSource } from './landmark-layer.ts';
 import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
@@ -127,7 +126,7 @@ import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } 
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type GamePlugin, type PluginPage, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
+import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
 import { iconButton, titleRow } from './ui-buttons.ts';
 import { Benchmark, type BenchmarkOptions } from './benchmark-run.ts';
 import type { BenchmarkReport, MoveMode as PlayMode, SweepItem } from './benchmark-report.ts';
@@ -804,8 +803,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
   const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const)), ...(options.house && userStore ? [] : HOUSE_PLACE_ACTIONS)]);
-  /** The works by others on the page "Credits": the host's, and before them the engine's once they are read. */
-  const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
     noFile: !features.settingsFile,
@@ -842,8 +839,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       updatePause();
       container.classList.remove('settings-open');
       menu.returnFocus();
-      creditsFrom?.focus();
-      creditsFrom = undefined;
+      credits.returnFocus();
     },
     onPage(shown) {
       for (const e of behindPage) e.inert = shown;
@@ -861,43 +857,21 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
   });
   engineSound.onPacks = () => settingsPage.refresh();
-  void worksCredits()
-    .then((own) => {
-      works.unshift(...own);
-      if (credits.content.isConnected) renderCredits();
-    })
-    .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
+  const credits = makeGameCredits({
+    options,
+    features,
+    line: attributionEl,
+    settingsPage,
+    world: () => worldPkg,
+    extraObjects: () => shownExtraObjects(),
+    canTeleport: () => !!teleporter,
+    hasMap,
+    racing: () => !!races?.racing,
+    teleportTo,
+  });
   void engineSound.loadPacks();
   void vehicles.load();
   container.appendChild(settingsPage.root);
-  /** The sources of the world now. */
-  let mapSources: MapCredits = {};
-  /** The page "Credits" of the menu, which the short line on the map opens too. */
-  const credits: PluginPage = { id: 'credits', title: t('credits.title'), content: document.createElement('div'), onShow: renderCredits };
-  /** The link that opened the page with the keyboard: it gets the focus back. */
-  let creditsFrom: HTMLElement | undefined;
-  function renderCredits(): void {
-    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], goTo: goToWork, sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
-  }
-  /** The way from the page "Credits" to a landmark or an object of the host. One whose area is not in the map yet says so. */
-  function goToWork({ object, title }: WorkCredit): ReturnType<GoToWork> {
-    const at = object === undefined ? undefined : worldPkg?.landmarks?.placeOf(object);
-    if (!teleporter || !at) return undefined;
-    if (!hasMap(at.x, at.z)) return { title: t('map.button.teleport.noArea', { place: title }) };
-    const name = t('map.button.teleport.title', { place: title });
-    return {
-      title: races?.racing ? `${name}\n${t('map.button.teleport.endsRace')}` : name,
-      go() {
-        settingsPage.close();
-        teleportTo(at.x, at.z, title, { aim: 'object' });
-      },
-    };
-  }
-  function openCredits(): void {
-    const from = document.activeElement;
-    creditsFrom = from instanceof HTMLElement && from.closest('.credit-line') && from.matches(':focus-visible') ? from : undefined;
-    settingsPage.openPage(credits);
-  }
   /** The button at the top right with the settings, the credits, and the plugins' pages and actions. */
   const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
     pages: () => plugins.slots.get('menu.pages'),
@@ -906,7 +880,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
     views: () => [app, nav?.mapScreen?.canvas],
-    openCredits,
+    openCredits: credits.open,
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
       updatePause();
@@ -1213,16 +1187,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     previewEl.hidden = !text;
   }
 
-  /** The sources of every block in the world now: their short line on screen, and all of them on the page "Credits". Again when the world grows. */
-  function showCredits(w: WorldStreamer): MapCredits {
-    mapSources = mapCredits(w.manifest, options.source?.credits, features);
-    attributionEl.replaceChildren(creditLine({ sources: mapSources, credits: openCredits }));
-    if (credits.content.isConnected) renderCredits();
-    // with a map the credits are on the map (M), not over the 3D view
-    attributionEl.hidden = !!w.manifest.map;
-    return mapSources;
-  }
-
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
   function alive(): void {
     if (disposed) throw new GameDisposed();
@@ -1311,7 +1275,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.far = 60000;
       camera.updateProjectionMatrix();
       flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
-      showCredits(w);
+      credits.show(w);
       if (atParam && 'mode' in atParam && w.outside(atParam.e - w.origin.e0, w.origin.n0 - atParam.n, 0)) atParam = undefined;
       // the tiles under the house (or the site centre) first: the house stands on them
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
@@ -1470,7 +1434,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const layer = addressLayer(w);
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    nav?.setWorld(w.manifest.map, showCredits(w));
+    nav?.setWorld(w.manifest.map, credits.show(w));
     minimap.border?.add(w.manifest.map?.border);
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
@@ -1554,8 +1518,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      credits: mapSources,
-      openCredits,
+      credits: credits.sources,
+      openCredits: credits.open,
       menuButton: mapMenuButton,
       covered: () => settingsPage.isOpen || menu.isOpen,
       extent: v.extent,
@@ -3651,7 +3615,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (slot === 'settings.sections') settingsPage.refreshTabs();
     else if (slot === 'menu.pages' || slot === 'menu.actions') {
       menu.refresh();
-      settingsPage.refreshPage([credits, ...plugins.slots.get('menu.pages')]);
+      settingsPage.refreshPage([credits.page, ...plugins.slots.get('menu.pages')]);
     }
     else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
