@@ -109,6 +109,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   // buildings
   ['facade-*.ts town-lights.ts building-plans.ts', 'buildings', 'look'],
   // the house
+  // (also the snow kept out of it, the height of a flyer over it, and the first view)
+  ['game-house.ts', 'house', 'start', 'walk', 'objects', 'map', 'look'],
   ['house-place.ts house-placer.ts house-package.ts interior.ts rooms.ts placement.ts footprint.ts /examples/sample-house/*', 'house', 'start', 'walk', 'objects'],
   // the whole map: all but the panels and the settings
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
