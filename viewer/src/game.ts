@@ -63,7 +63,7 @@ import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { worksCredits } from './engine-credits.ts';
-import type { WorkCredit } from './works-credits.ts';
+import type { GoToWork, WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -877,7 +877,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The link that opened the page with the keyboard: it gets the focus back. */
   let creditsFrom: HTMLElement | undefined;
   function renderCredits(): void {
-    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
+    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], goTo: goToWork, sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
+  }
+  /** The way from the page "Credits" to a landmark or an object of the host that stands in the map played now. */
+  function goToWork({ object, title }: WorkCredit): ReturnType<GoToWork> {
+    const at = object === undefined ? undefined : worldPkg?.landmarks?.placeOf(object);
+    if (!teleporter || !at || !hasMap(at.x, at.z)) return undefined;
+    const name = t('map.button.teleport.title', { place: title });
+    return {
+      title: races?.racing ? `${name}\n${t('map.button.teleport.endsRace')}` : name,
+      go() {
+        settingsPage.close();
+        teleportTo(at.x, at.z, title, { aim: 'object' });
+      },
+    };
   }
   function openCredits(): void {
     const from = document.activeElement;
@@ -1572,6 +1585,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: teleportTo,
+      racing: () => !!races?.racing,
       mapAt,
       held: () => !!teleporter?.holding,
       teleportBinding() {
@@ -1616,7 +1630,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objectScene = drawn;
     scene.add(drawn.root);
     w.grassMask ??= drawn;
-    w.placedLamps = drawn;
+    w.placed = drawn;
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,
@@ -1626,6 +1640,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         roadEditor?.close();
       },
       confirm: askConfirm,
+      roadsAt: (x, z) => w.roadLinesAt(x, z),
     });
     let shown: typeof layer.items | undefined;
     const show = () => {
@@ -1879,6 +1894,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The teleport asked for last took the player along: held over its point, or placed at once. */
   let taken = false;
   let teleporter: Teleporter | undefined;
+  /** The teleport on its way ended a race: its notes say so. */
+  let raceLeft = false;
   let teleportQueries: PlaceQueries | undefined;
 
   /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
@@ -1955,7 +1972,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const p = d?.position ?? walker!.position;
         return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw };
       },
-      racing: () => !!races?.racing,
+      leave() {
+        if (!races?.racing) return;
+        races.abort('');
+        raceLeft = true;
+      },
       extent: v.extent,
       covers,
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
@@ -1980,10 +2001,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           w.position.copy(driving.vehicle.position);
           desktop.yaw = desktop.pitch = 0;
         } else if (p.mode === 'fly') {
+          // over a building: the vehicle stays below, as when one gets out
+          if (driving?.active) leaveCar();
           w.fly = true;
           w.position.set(p.x, p.y!, p.z);
           w.velocityY = 0;
           desktop.yaw = p.yaw;
+          if (p.pitch !== undefined) desktop.pitch = p.pitch;
         } else {
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
@@ -1992,6 +2016,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         }
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
+        nav?.teleported();
         xrRecentre = true;
         // the `teleported` event reports this point, not where the player has moved by the time it is sent
         const at = navPlayer();
@@ -2001,17 +2026,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         walker!.position.y = y;
         rig.position.y = y;
       },
-      note: (text) => hud.setNote(text),
+      backKey: (mode) => boundKeys(mode === 'drive' ? 'drive' : 'fly'),
+      note: (text) => hud.setNote(raceLeft ? `${t('races.run.ended')} · ${text}` : text),
     });
   }
 
-  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
+  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. A race being driven ends, without a time. */
   function teleportTo(x: number, z: number, label: string, arrival?: Arrival): void {
     if (!teleporter) return;
-    if (races?.racing) {
-      hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
-      return;
-    }
     if (nav?.mapOpen) nav.toggleMap();
     void teleportGo(x, z, { ...arrival, label });
   }
@@ -2032,6 +2054,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       lastNear = -Infinity;
     }
     const ok = await going;
+    raceLeft = false;
     if (ok && !disposed) {
       const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
@@ -2055,7 +2078,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     // (also while a teleport holds the player over its point: the race's own replaces it)
     const far = teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
+    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
@@ -2230,9 +2253,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roads: () => nav?.roads,
       linesAt: async (x, z) => (await worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
+      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }),
       startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => teleportTo(x, z, label),
+      teleport: (x, z, label) => teleportTo(x, z, label, { aim: 'ground' }),
       design3d() {
         if (nav?.mapOpen) nav.toggleMap();
         if (!placingHouse()) void designer?.toggle(true);
@@ -3651,12 +3674,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     async goToStart(id) {
       const race = await races?.whole(id);
       if (!races || !race?.start) return false;
-      if (races.racing) {
-        hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
-        return false;
-      }
       if (nav?.mapOpen) nav.toggleMap();
-      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) });
+      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
     async courseLength(race) {

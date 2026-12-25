@@ -8,7 +8,7 @@ import { termsOf } from '../../tools/lib/source-terms.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
 import { creditedSources, joinCredits, webAddress, webLink, type CreditDataset, type CreditedSource, type MapCredits } from './credits.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
-import { creditsList, type WorkCredit, type WorkKind } from './works-credits.ts';
+import { creditsList, type GoToWork, type WorkCredit, type WorkKind } from './works-credits.ts';
 
 /** A section of the host's own. The host brings `content` in the player's language; it is moved into the page. */
 export interface CreditsSection {
@@ -21,6 +21,8 @@ export interface CreditsPageOptions {
   sources?: MapCredits | readonly MapCredits[];
   /** The works by others (`worksCredits()` has those of the engine). */
   works?: readonly WorkCredit[];
+  /** In the game: the button that takes the player to a work that stands in the map. */
+  goTo?: GoToWork;
   /** The host's own sections, after the map. */
   sections?: readonly CreditsSection[];
   /** Something of the host above the introduction, for example its logo: a picture at most 120 px high (80 px on a narrow screen), in the middle unless its own style says otherwise (`margin: 0`: at the left edge of the text). */
@@ -180,13 +182,13 @@ function surveySection(cantons: readonly CreditedSource[]): HTMLElement {
 }
 
 /** The content of the credits page. Its look is in credits.css (part of the engine's style.css). */
-export function creditsPage({ sources = [], works = [], sections = [], top }: CreditsPageOptions): HTMLElement {
+export function creditsPage({ sources = [], works = [], goTo, sections = [], top }: CreditsPageOptions): HTMLElement {
   const all = creditedSources(joinCredits(Array.isArray(sources) ? sources : [sources as MapCredits]));
   const cantons = all.filter((s) => s.id === 'survey');
   const map = all.flatMap((s) => (s.id !== 'survey' ? [sourceSection(s)] : s === cantons[0] ? [surveySection(cantons)] : []));
   const groups = WORK_TITLES.flatMap(([kind, title]) => {
     const list = works.filter((w) => w.kind === kind);
-    return list.length ? [el('section', 'credits-works', heading(t(title)), creditsList(list))] : [];
+    return list.length ? [el('section', 'credits-works', heading(t(title)), creditsList(list, goTo))] : [];
   });
   return el(
     'div',

@@ -23,12 +23,14 @@ import { BoxGeometry, type BufferGeometry, type Material } from 'three';
 import type { EngineKey } from './locale.ts';
 import { areaPlots } from './object-area.ts';
 import { AREA_OBJECTS, LINE_LIMITS, pathOf, type OptionValue, type PlacedArea, type PlacedLine, type PlacedObject, type Size } from './object-doc.ts';
+import { GARDEN } from './object-garden-types.ts';
 import { OUTDOOR } from './object-outdoor.ts';
 import { rowPlots, type Point, type Row } from './object-line.ts';
 import type { Plot, SizeLimits } from './object-plot.ts';
 import { PLAYGROUND } from './object-playground-types.ts';
 import { POOLS } from './object-pools-types.ts';
 import { SPORTS } from './object-sports-types.ts';
+import type { Species } from './trees.ts';
 import { STREET } from './object-street-types.ts';
 import { coloured } from './street-furniture.ts';
 import { foldName } from '../../tools/map/world/nav-format.ts';
@@ -140,6 +142,8 @@ interface TypeBase {
   /** An `<svg>` in the style of ui-buttons.ts `ICONS`. */
   icon: string;
   options: readonly ObjectOption[];
+  /** It grows: the tool does not place it on a road (object-roads.ts). */
+  offRoad?: true;
 }
 
 /** Something that stands on a plot. */
@@ -152,8 +156,12 @@ export interface PlotType extends TypeBase {
   bare?: number;
   /** Something round other places: whether a point of its own frame is on it, for an object of this size. The rest of its plot belongs to what lies there. */
   on?(size: Size, x: number, z: number): boolean;
+  /** How far away it is drawn when that is not as usual (it is small, or many), m. */
+  near?: number;
   /** It gives light at night: how far to its right and how high above the ground its light is, m, and how far it lights the ground when that is alike on all sides; undefined: as a lamp over a street, to its right. */
   light?: { out: number; up: number; round?: number };
+  /** It is a tree of the forests of the map (trees.ts) of this species, whose crown is as wide as its size; its builder makes nothing. */
+  tree?: Species;
   builder: CodeBuilder | FileBuilder;
   /** Several of it can stand along a line or fill an area. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
   row?: { every: Amount; turn: number };
@@ -182,7 +190,7 @@ export interface ObjectCategory {
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, STREET, OUTDOOR, POOLS];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, STREET, GARDEN, OUTDOOR, POOLS];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 

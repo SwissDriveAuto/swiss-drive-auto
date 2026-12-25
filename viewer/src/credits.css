@@ -187,6 +187,15 @@
   padding: 9px 0;
   overflow-wrap: anywhere;
 }
+.credits-list .credits-go {
+  position: relative;
+  padding-right: 48px;
+}
+.credits-list .credits-go .icon-button {
+  position: absolute;
+  top: 6px;
+  right: 0;
+}
 .credits-list .credits-work {
   display: flex;
   flex-wrap: wrap;
