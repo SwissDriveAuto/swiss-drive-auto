@@ -116,17 +116,17 @@ describe('the engines of the go-kart', () => {
     return f;
   };
 
-  it('offers the sound of always first, also for settings without a choice or with one past the end, then the calm one and the recordings', () => {
-    assert.deepEqual(engineChoices('kart', packs), [KART_VOICE.name, KART_CALM_VOICE.name, 'Two-stroke with gears (recorded)', 'Rental kart, four-stroke (recorded)']);
-    assert.deepEqual(engineChoices('kart', []), [KART_VOICE.name, KART_CALM_VOICE.name]);
-    for (const choice of [0, 9]) assert.deepEqual(engineAt('kart', packs, choice), { pack: undefined, voice: KART_VOICE });
-    assert.equal(engineAt('kart', packs, 1).voice, KART_CALM_VOICE);
+  it('offers the calm engine first, also for settings without a choice or with one past the end, then the loud one and the recordings', () => {
+    assert.deepEqual(engineChoices('kart', packs), [KART_CALM_VOICE.name, KART_VOICE.name, 'Two-stroke with gears (recorded)', 'Rental kart, four-stroke (recorded)']);
+    assert.deepEqual(engineChoices('kart', []), [KART_CALM_VOICE.name, KART_VOICE.name]);
+    for (const choice of [0, 9]) assert.deepEqual(engineAt('kart', packs, choice), { pack: undefined, voice: KART_CALM_VOICE });
+    assert.equal(engineAt('kart', packs, 1).voice, KART_VOICE);
     assert.equal(engineAt('kart', packs, 2).pack?.name, 'Two-stroke with gears');
     assert.equal(engineAt('kart', packs, 3).pack?.name, 'Rental kart, four-stroke');
-    assert.equal(engineAt('kart', [], 3).voice, KART_VOICE);
+    assert.equal(engineAt('kart', [], 3).voice, KART_CALM_VOICE);
   });
 
-  it('does not change the sound of always: the same loop, the same frames, the same filters', () => {
+  it('keeps the loud two-stroke as it always was: the same loop, the same frames, the same filters', () => {
     assert.equal(hash(engineLoop(KART_VOICE, 8000), 4), 'b1fcfa3f36b95504');
     const m = new SoundModel(KART_VOICE);
     const heard: number[] = [];
@@ -141,7 +141,7 @@ describe('the engines of the go-kart', () => {
     assert.ok(later.calm === 0 && later.roll === 0 && Math.abs(later.rpm - now.rpm) < 1, 'an even tone at the top speed');
   });
 
-  const voices: [string, EngineVoice, boolean][] = [[KART_CALM_VOICE.name, KART_CALM_VOICE, false], ...packs.filter((p) => p.vehicle === 'kart').map((p): [string, EngineVoice, boolean] => [p.name, packVoice(KART_VOICE, p), true])];
+  const voices: [string, EngineVoice, boolean][] = [[KART_CALM_VOICE.name, KART_CALM_VOICE, false], ...packs.filter((p) => p.vehicle === 'kart').map((p): [string, EngineVoice, boolean] => [p.name, packVoice(engineAt('kart', packs, 2).voice, p), true])];
   for (const [name, voice, recorded] of voices)
     it(`eases at a steady speed and is full again with the throttle: ${name}`, () => {
       const m = new SoundModel(voice);
@@ -168,7 +168,7 @@ describe('the engines of the go-kart', () => {
   });
 
   it('shifts up through all gears of the recorded two-stroke, and turns below its redline at the top speed', () => {
-    const voice = packVoice(KART_VOICE, packs.find((p) => p.name === 'Two-stroke with gears')!);
+    const voice = packVoice(engineAt('kart', packs, 2).voice, packs.find((p) => p.name === 'Two-stroke with gears')!);
     const m = new SoundModel(voice);
     const gears = new Set<number>();
     for (let t = 0; t < 20; t += 1 / 60) {

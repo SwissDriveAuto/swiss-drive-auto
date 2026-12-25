@@ -63,16 +63,16 @@ const BIKE_GEARS = [0.24, 0.42, 0.6, 0.8, 1.04];
 export const BIKE_VOICE: EngineVoice = { name: 'Motocross single (built in)', idle: 1600, redline: 11500, pulses: 0.5, firing: [0], pipes: [130, 330, 900], ring: 0.012, rough: 0.45, drive: 6, gears: BIKE_GEARS, shiftTime: 0.08 };
 
 /**
- * The go-kart's engine: one small two-stroke cylinder that fires at every turn, screams up to its redline, and has no
+ * The go-kart's loud engine, a choice in the settings: one small two-stroke cylinder that fires at every turn, screams up to its redline, and has no
  * gearbox (a clutch lets it rev while the kart pulls away).
  */
 export const KART_VOICE: EngineVoice = { name: 'Kart two-stroke (built in)', idle: 2200, redline: 15500, pulses: 1, firing: [0, 360], accents: [1, 0.86, 0.95, 0.9, 1, 0.8, 0.97], pipes: [105, 255, 640], ring: 0.0055, rough: 0.2, even: true, squeal: 5, drive: 5, gears: [1], shiftTime: 0 };
 
-/** The go-kart's second engine: a two-stroke that turns slower, with a rounder tone, and is calm at a steady speed. */
+/** The go-kart's default engine: a two-stroke that turns slower, with a rounder tone, and is calm at a steady speed. */
 export const KART_CALM_VOICE: EngineVoice = { name: 'Calm two-stroke (built in)', idle: 1900, redline: 10500, pulses: 1, firing: [0, 360], accents: [1, 0.82, 0.93, 0.88, 1, 0.78, 0.96], pipes: [90, 205, 430], ring: 0.007, rough: 0.28, even: true, squeal: 5, drive: 2.5, gears: [1.1], shiftTime: 0, calm: true };
 
-/** The first built-in engine of each vehicle. */
-const VOICES: Readonly<Record<VehicleKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_VOICE };
+/** The built-in engine of each vehicle that is its default, or gives its recordings the rest of the voice. */
+const VOICES: Readonly<Record<VehicleKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_CALM_VOICE };
 
 /** The engine speed the pulse loops are made for, rpm (they are played faster or slower). */
 export const LOOP_RPM = 3000;
@@ -142,10 +142,10 @@ export interface SoundPack {
   calm?: boolean;
 }
 
-/** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. The go-kart: its two built-in engines (the first is the default), then its packs. */
+/** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. The go-kart: its two built-in engines (the calm one is the first and the default), then its packs. */
 export function engineChoices(kind: VehicleKind, packs: readonly SoundPack[]): string[] {
   const own = packs.filter((p) => p.vehicle === kind).map((p) => t('game.sound.recorded', { name: p.name }));
-  if (kind === 'kart') return [t('game.sound.builtin.kart'), t('game.sound.builtin.kartCalm'), ...own];
+  if (kind === 'kart') return [t('game.sound.builtin.kartCalm'), t('game.sound.builtin.kart'), ...own];
   return own.length ? own : [t(kind === 'car' ? 'game.sound.builtin.car' : 'game.sound.builtin.bike')];
 }
 
@@ -160,7 +160,7 @@ export function nextEngine(count: number, choice: number): number {
 /** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */
 export function engineAt(kind: VehicleKind, packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
   const own = packs.filter((p) => p.vehicle === kind);
-  if (kind === 'kart') return choice === 1 ? { voice: KART_CALM_VOICE } : { pack: own[choice - 2], voice: KART_VOICE };
+  if (kind === 'kart') return choice === 1 ? { voice: KART_VOICE } : { pack: own[choice - 2], voice: VOICES.kart };
   return { pack: own[choice] ?? own[0], voice: VOICES[kind] };
 }
 

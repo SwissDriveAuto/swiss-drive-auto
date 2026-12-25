@@ -186,7 +186,7 @@ test('keys: the next engine sound has no key at first; with one it changes the e
   await game.until('the go-kart', (vt) => vt.driving.kind === 'kart');
   await game.press('F7');
   await expect.poll(choices, 'the go-kart has its own').toEqual([1, 0, 1]);
-  await game.note(text('game.sound.now', { name: text('game.sound.builtin.kartCalm') }));
+  await game.note(text('game.sound.now', { name: text('game.sound.builtin.kart') }));
   await game.vt((vt) => vt.startRace('street'));
   await game.until('the race', (vt) => vt.races.racing && vt.driving?.active);
   await game.press('F7');

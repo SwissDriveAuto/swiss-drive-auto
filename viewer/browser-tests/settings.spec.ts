@@ -62,8 +62,8 @@ test.describe('settings', () => {
     await game.driveUntil('it is fast', 60, (vt) => vt.driving.speedKmh > 40);
     const page = await game.settings(text('settings.tab.driving'));
     const engine = page.locator('#opt-kartSound');
-    await expect(engine.locator('option')).toHaveText([text('game.sound.builtin.kart'), text('game.sound.builtin.kartCalm'), /Two-stroke with gears/, /Rental kart/]);
-    await expect(engine, 'the sound of always').toHaveValue('0');
+    await expect(engine.locator('option')).toHaveText([text('game.sound.builtin.kartCalm'), text('game.sound.builtin.kart'), /Two-stroke with gears/, /Rental kart/]);
+    await expect(engine, 'the calm one is the default').toHaveValue('0');
     // its recordings load only when the engine is built: the go-kart is heard with the settings open
     const loop = game.page.waitForRequest(/fs-kart-4stroke/);
     await engine.selectOption('3');

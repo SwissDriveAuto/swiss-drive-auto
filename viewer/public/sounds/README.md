@@ -1,6 +1,6 @@
 # Recorded engine sounds
 
-The engines on the settings page (Driving and sound → Car engine / Motorbike engine / Go-kart engine, marked "recorded") are the recorded packs listed here, in the order of `packs.json`; the first of each vehicle is its default. Each vehicle also has one engine made in code (`src/engine-sound.ts`): it gives the recorded engines their gearbox and is heard while their loops load, or where no packs are shipped; it is offered only then. The go-kart is different: its two engines made in code come first and are always offered (the first is the default), then its packs.
+The engines on the settings page (Driving and sound → Car engine / Motorbike engine / Go-kart engine, marked "recorded") are the recorded packs listed here, in the order of `packs.json`; the first of each vehicle is its default. Each vehicle also has one engine made in code (`src/engine-sound.ts`): it gives the recorded engines their gearbox and is heard while their loops load, or where no packs are shipped; it is offered only then. The go-kart is different: its two engines made in code come first and are always offered (the first, the calm two-stroke, is the default), then its packs.
 
 A recorded engine is a few seamless loops of the engine held at a steady speed (for example at 1000, 2500, 4000, 5500 and 7000 rpm, under load). The viewer plays the two loops nearest to the engine's speed, crossfaded, each faster or slower to match it, and keeps the built-in gearbox, tyres, wind and landings.
 
