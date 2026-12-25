@@ -13,10 +13,10 @@ export const PAINT = 'paint';
 export const MODEL_PAINT = { car: 0xc4161c, motocross: 0x1f5fd8, naked: 0xc4141a, kart: 0xf08a00 } as const;
 
 /** The options that are a vehicle's paint. */
-export type PaintOption = 'carPaint' | 'bikePaint';
+export type PaintOption = 'carPaint' | 'bikePaint' | 'kartPaint';
 
 /** The built-in model's own colour for a paint option: the motorbike's goes with its look. */
-export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeModel'>): number => MODEL_PAINT[key === 'carPaint' ? 'car' : builtInBike(o.bikeModel)];
+export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeModel'>): number => MODEL_PAINT[key === 'carPaint' ? 'car' : key === 'kartPaint' ? 'kart' : builtInBike(o.bikeModel)];
 
 /** The colour a vehicle is painted in: the player's choice, else the model's own (`own`: that of a model from a file). */
 export const paintOf = (key: PaintOption, o: Pick<Options, 'bikeModel' | PaintOption>, own?: number): number => (o[key] < 0 ? (own ?? modelPaint(key, o)) : o[key]);

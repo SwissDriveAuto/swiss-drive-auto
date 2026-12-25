@@ -68,6 +68,7 @@ export class KartModel {
   private readonly driver = new Rider();
   private readonly hat: Group | undefined;
   private readonly wind: ((speed: number, time: number) => void) | undefined;
+  private windTime = 0;
   private readonly owned: (BufferGeometry | Material)[] = [];
 
   constructor() {
@@ -303,8 +304,8 @@ export class KartModel {
     }
   }
 
-  /** Moves the model to the vehicle's pose; `time` (s) moves what flutters. */
-  sync(v: Vehicle, time = 0): void {
+  /** Moves the model to the vehicle's pose, `dt` s after the last time. */
+  sync(v: Vehicle, dt = 0): void {
     this.root.position.copy(v.position);
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const { pivot, spin } of this.fronts) {
@@ -314,7 +315,8 @@ export class KartModel {
     this.rear.rotation.x = -v.wheelSpin;
     this.helm.rotation.z = -v.steer * HELM.ratio;
     this.tail.set({ braking: v.braking });
-    this.wind?.(v.speed, time);
+    this.windTime += dt;
+    this.wind?.(v.speed, this.windTime);
     this.pose();
   }
 

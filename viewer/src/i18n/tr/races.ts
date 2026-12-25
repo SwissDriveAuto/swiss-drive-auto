@@ -290,6 +290,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: kaydedilmemiş değişiklikler bir taslakta saklandı. {how}: kaydetmeyi önerecek',
   'races.closed.ready': '{name} hazır: {how}',
   'races.run.ready': '{name}: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',
+  'races.run.kartUsesCar': 'Bu yarış arabayla sürülür: gokartın henüz yarışı yok',
   'races.run.readyLaps': {
     one: '{name}, {count} tur: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',
     other: '{name}, {count} tur: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',

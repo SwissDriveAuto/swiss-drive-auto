@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Tani je në makinë',
   'game.vehicle.now.bike': 'Tani je në motor',
+  'game.vehicle.now.kart': 'Tani je në kart',
   'game.vehicle.chosen.car': 'Mjeti: makinë',
   'game.vehicle.chosen.bike': 'Mjeti: motor',
+  'game.vehicle.chosen.kart': 'Mjeti: kart',
   'game.vehicle.chosenKeys.car': 'Mjeti: makinë ({keys} për të hipur)',
   'game.vehicle.chosenKeys.bike': 'Mjeti: motor ({keys} për të hipur)',
+  'game.vehicle.chosenKeys.kart': 'Mjeti: kart ({keys} për të hyrë)',
   'game.vehicle.failed': 'Mjeti “{name}” nuk mund të shfaqet, prandaj sheh një të lojës',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Nuk ka rrugë brenda {m} m: afrohu më parë te një rrugë',
   'game.drive.hint.car': 'Ngasje: {list}',
   'game.drive.hint.bike': 'Motor: {list}',
+  'game.drive.hint.kart': 'Kart: {list}',
   'game.drive.hint.throttle': '{keys} gaz dhe frena',
   'game.drive.hint.steer': '{keys} drejtimi',
   'game.drive.hint.leanPad': 'Leva e djathtë ↓ ↑ anim prapa / përpara (wheelie)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} kamera',
   'game.drive.hint.toCar': '{keys} makinë',
   'game.drive.hint.toBike': '{keys} motor',
+  'game.drive.hint.toKart': '{keys} kart',
   'game.drive.hint.reset': '{keys} kthehu në rrugë',
   'game.drive.hint.exit': '{keys} dil',
   'game.crash.loop': 'Përplasje: u përmbys nga wheelie. Motori ngrihet sërish pas pak',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Përplasje: u përplase në mur. Motori ngrihet sërish pas pak',
   'game.crash.fast': 'Përplasje: ulje shumë e shpejtë. Motori ngrihet sërish pas pak',
   'game.crash.carFast': 'Përplasje: ulje shumë e shpejtë. Frenoji në ajër që të ulesh me një shpejtësi që makina e duron',
+  'game.crash.kartFast': 'Përplasje: ulje shumë e shpejtë. Frenoji në ajër që të ulesh me një shpejtësi që karti e duron',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'U përplase: rikthehesh pas pak',
