@@ -2,7 +2,7 @@
  * The pause: the world stands still, all panels are hidden, and the player moves a free camera around the vehicle, the
  * train or the place where they stand. "Continue" goes on from exactly the same state.
  *
- * What stands still: while `frame` is true, the frame loop (game.ts) takes no step of the vehicles, the player, the
+ * What stands still: while `frame` is true, the frame loop (game-frame.ts) takes no step of the vehicles, the player, the
  * trains and the doors, so there is nothing to put back. What moves by the clock (the wind, the traffic lights, the
  * water, the snow, the ghost, the beacons) gets the time of the world (`time`), which stops for as long. Loading, the
  * fading in of trees and the camera keep the real clock.

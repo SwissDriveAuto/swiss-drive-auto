@@ -39,7 +39,7 @@ describe('the start prompt', () => {
   it('open in the editor: says so, the remedy closes it (saving when there are changes)', () => {
     const clean = startPrompt({ ...base, editing: { dirty: false, problem: '' } });
     assert.equal(clean.state, 'editor');
-    assert.match(clean.reason, /open in the editor: close the editor or use Test from here/);
+    assert.match(clean.reason, /open in the editor: close the editor or use Test here/);
     assert.deepEqual(clean.action, { id: 'close-editor-start', label: 'Close editor and start' });
     const dirty = startPrompt({ ...base, editing: { dirty: true, problem: '' } });
     assert.equal(dirty.action?.id, 'save-start');

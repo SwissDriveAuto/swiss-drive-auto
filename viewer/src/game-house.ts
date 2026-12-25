@@ -7,7 +7,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { INTERIOR_FILES, type Manifest, type Plan, type Vec2 } from '../../tools/house/types.ts';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import { Collider } from './collider.ts';
-import { houseFootprint, insetConvex, plinthGeometry, type Footprint } from './footprint.ts';
+import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import type { GameOptions } from './game.ts';
 import type { GamePlacer } from './game-placer.ts';
 import type { GameState } from './game-state.ts';
@@ -22,7 +22,7 @@ import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import { checkPlan, type PackageFiles } from './manifest.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
-import { houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { computeSpawn, type Spawn } from './spawn.ts';
 import { getListed, type UserStore } from './user-store.ts';
 import { disposeObject, type WorldStreamer } from './world-package.ts';
@@ -364,6 +364,13 @@ export function makeGameHouse(host: GameHouseHost) {
     return houseInside;
   }
 
+  /** Whether (x, z) lies over the house's lowest level outline. */
+  function overHouse(x: number, z: number): boolean {
+    if (!house || !footprint) return false;
+    const local = toLocal(placement, x, 0, z);
+    return insideConvex([local.x, local.z], footprint.outline);
+  }
+
   /** The colours of the house: by surface kind, or from the plan finishes. */
   function switchColours(): void {
     colourMode = colourMode === 'kind' ? 'finish' : 'kind';
@@ -397,6 +404,7 @@ export function makeGameHouse(host: GameHouseHost) {
     placeOnTerrain,
     top,
     inside,
+    overHouse,
     switchColours,
     setupPlacer,
     openPlacer: openHousePlacer,

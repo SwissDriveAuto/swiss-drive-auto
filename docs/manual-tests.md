@@ -195,9 +195,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | E3 | Look at the map while you edit. | The panel does not hide what you need. Numbers and arrows show the order. |
 | E4 | Press "Edit in 3D". Drive the course and press Insert at some places. | The new checkpoints stand where you were and face the right way. |
 | E5 | Add a ramp in 3D. Change its length, steepness and boost. | The ramp changes at once. The numbers fit what you see. |
-| E6 | Select a checkpoint. Press "Test from here". | You start a little before it, on the road, in the right direction. |
+| E6 | Select a checkpoint. Press "Test here". | You start a little before it, on the road, in the right direction. |
 | E7 | In 3D, click a tree near the road. Press Delete two times. | The tree that you clicked gets the red outline, and only this tree goes. |
-| E8 | Make a new race and press "Test from here". Press M during the drive and add a checkpoint. Press "End test". | You always know that the test runs and where your race is. The editor is as you left it, with the new checkpoint. |
+| E8 | Make a new race and press "Test here". Press M during the drive and add a checkpoint. Press "End test". | You always know that the test runs and where your race is. The editor is as you left it, with the new checkpoint. |
 
 ## S: Road styles
 
@@ -526,7 +526,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U20 | Set `WORKSHOP_URL` and start the game. Open the settings, "Workshop objects", and take all objects. Load the game again as it says, and go to one of them. | You always know what happens. The object has the right size, and stands on the ground at its real place. |
 | U21 | Drive a race that you know past an object that is an obstacle. | It fits the street, you see it early enough, and the picture stays smooth. |
 | U22 | Do U20 on a phone, in another language of the game. Open "Authors and licences" too. | The texts are clear and natural in that language. You reach every button with a finger. |
-| U23 | Start the example host as in U7 and make a race. Look at the button "Hello" in its row of "My races", and beside "Save" in the editor. Do it on a phone too. | You see it at once, and its glow is calm. The row is still easy to read. |
+| U23 | Start the example host as in U7 and make a race. Look at the button "Hello" in its row of "My races", and at the right of the race's name in the editor. Do it on a phone too. | You see it at once, and its glow is calm. The row is still easy to read. |
 
 ## Change this guide
 

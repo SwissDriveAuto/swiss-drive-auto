@@ -62,10 +62,19 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
 export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = [
   // driving
   ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
+  // (also the trains, and getting out for a jump, the map or an editor)
+  ['game-vehicles.ts', 'drive', 'races', 'roads', 'ground', 'walk', 'start', 'map', 'objects', 'house', 'phone', 'hud', 'settings'],
   ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'hud'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
+  ['game-last-place.ts', 'start', 'drive', 'walk', 'house'],
   // on foot
+  // (also the levels of the house, and what stops a walk)
+  ['game-walk.ts', 'walk', 'start', 'house', 'objects', 'map', 'phone', 'settings'],
+  // (every key, and the first note)
+  ['game-controls.ts', 'walk', 'drive', 'races', 'map', 'settings', 'panels', 'hud', 'phone', 'objects', 'house', 'start', 'look', 'buildings', 'roads', 'ground'],
+  // (the position of the player goes to the map, the races and the last place)
+  ['game-displays.ts', 'hud', 'walk', 'start', 'map', 'races', 'look', 'phone', 'panels'],
   ['walker.ts', 'walk', 'start'],
   // races
   ['race-*.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
@@ -79,6 +88,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['teleport*.ts finished-view.ts jump-wait.ts', 'map', 'start', 'races', 'house', 'objects'],
   ['game-map.ts', 'map', 'races', 'roads', 'objects', 'house', 'panels', 'hud', 'settings', 'phone'],
   ['game-teleport.ts', 'map', 'start', 'walk', 'drive', 'races', 'house', 'objects'],
+  ['game-data-wait.ts', 'map', 'drive', 'races', 'panels'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud', 'objects'],
   // settings, panels and phones
@@ -116,6 +126,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['game-house.ts', 'house', 'start', 'walk', 'objects', 'map', 'look'],
   ['house-place.ts house-placer.ts house-package.ts interior.ts rooms.ts placement.ts footprint.ts /examples/sample-house/*', 'house', 'start', 'walk', 'objects'],
   // the whole map: all but the panels and the settings
+  // (also the first note, the help and a phone at the start)
+  ['game-load.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look', 'hud', 'phone'],
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
   // small helpers: those who import them bring the areas
   ['hash.ts procedural.ts', 'look'],
