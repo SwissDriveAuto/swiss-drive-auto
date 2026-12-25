@@ -21,7 +21,8 @@ import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, rampApproach, rampLeg, type ApproachDeps } from './race-approach.ts';
 import { courseLength, drawnLength, timesRestart } from './race-course.ts';
-import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
+import { looseShare, MUCH_LOOSE } from './race-ground.ts';
+import { estimateRace, isDetour, type EstimateVehicle, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
@@ -37,10 +38,10 @@ import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts'
 import { boostLabel } from './race-map.ts';
 import { compareBuilds, mapBuild, readRaceBuilds, RunBuildRecorder, type RaceBuild, type RunBuild } from './race-build.ts';
 import type { ObstacleMode } from './obstacles.ts';
-import { RACE_TOP_SPEED_KMH } from './settings.ts';
 import { RACE_CLASSES } from './race-rows.ts';
 import type { UserStore } from './user-store.ts';
-import { raceKind, type DriveKind, type VehicleKind } from './vehicle.ts';
+import { RACE_LIMITS, type VehicleKind } from './car-specs.ts';
+import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CompositeWorld } from './world.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 
@@ -71,7 +72,7 @@ export interface RacesHost {
   canDrive(): boolean;
   player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
   /** The vehicle in use, or the one chosen to get into. */
-  vehicle(): DriveKind;
+  vehicle(): VehicleKind;
   note(text: string): void;
   /** The town at (x, z) (the address layer's locality), '' when none: a new race is named after it. */
   locality?(x: number, z: number): Promise<string>;
@@ -102,6 +103,10 @@ export interface RacesHost {
   placeObstacles?(x: number, z: number): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
+  /** The graph that `route` finds its way in now; another one when the world grows, undefined until it is loaded, which the first call starts. */
+  roadGraph?(): object | undefined;
+  /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
+  roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
   /** A run began or finished (the game turns these into the plugin events). */
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
@@ -112,7 +117,7 @@ export interface RacesHost {
    * Asked before a counted run (not a test drive, not a restart) is put on the line, once the player is in the vehicle's
    * reach of the start; false: the run is not made (the host says why). Plugins' `beforeRun`.
    */
-  beforeRun?(race: RaceDoc, how: RunStart): Promise<boolean>;
+  beforeRun?(race: RaceDoc, how: RunStart, vehicle: VehicleKind): Promise<boolean>;
 }
 
 /** How a run was started (plugins.ts `RaceStartKind`). */
@@ -161,9 +166,10 @@ export interface RaceSummary {
   start?: { x: number; z: number; yaw: number };
   /** The start can be used now (Start in the list): the action the start panel offers in a vehicle, unless it is to edit. */
   startable: boolean;
-  /** Best times with the car and with the motorbike, s, in the class a run would have now (`trees`, `realistic`). */
+  /** Best times with the car, with the motorbike and with the go-kart, s, in the class a run would have now (`trees`, `realistic`). */
   best?: number;
   bikeBest?: number;
+  kartBest?: number;
   trees: boolean;
   realistic: boolean;
   problem: string;
@@ -191,6 +197,8 @@ interface ActiveRun {
   build: RunBuildRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
+  /** The note on the line: how to go on. */
+  ready: string;
   /** The player whose run it is (the driver when it was put on the line). */
   driver: string;
   /** The trees stood all through the run so far (before the clock starts: they stand now); with `vehicle` and `realistic` the run's class. */
@@ -235,6 +243,9 @@ export class Races {
   private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
   /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
   private legs = new Map<string, { line: LegLine; found: boolean; at: number }>();
+  /** The share of a race's course over gravel or grass, by race and version (race-ground.ts), 0 until it is read; for one road graph. */
+  private loose = new Map<string, number>();
+  private looseGraph: object | undefined;
   /** When the estimates not yet final were last tried again. */
   private estimatesRetried = 0;
   private active: ActiveRun | undefined;
@@ -338,7 +349,8 @@ export class Races {
     const bests = (doc: PlayerResults | undefined) => {
       const car = classResults(doc, this.classNow('car'))?.best;
       const bike = classResults(doc, this.classNow('bike'))?.best;
-      return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}) };
+      const kart = classResults(doc, this.classNow('kart'))?.best;
+      return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}), ...(kart ? { kartBest: kart.time } : {}) };
     };
     return [...this.digests.values()]
       .map((saved) => ({ saved, r: this.facts(saved.id)! }))
@@ -836,8 +848,7 @@ export class Races {
     if (!saved) return undefined;
     const e = this.editor?.race.id === id ? this.editor : undefined;
     const draft = e ? undefined : this.drafts.get(id);
-    const chosen = this.host.vehicle();
-    const vehicle = raceKind(chosen);
+    const vehicle = this.host.vehicle();
     const { trees, realistic } = this.classNow(vehicle);
     const c: RaceClass = { vehicle, trees, realistic };
     const best = classResults(this.mine(id), c)?.best;
@@ -853,7 +864,8 @@ export class Races {
       moving,
       canDrive: this.host.canDrive(),
       vehicle,
-      ...(chosen === vehicle ? {} : { swapped: true }),
+      // only for the race whose panel shows: the list asks this for every race, and it reads the roads of the course
+      ground: id === this.atStartId ? this.groundText(this.current(id), vehicle) : '',
       trees,
       realistic,
       ...(best ? { best: best.time, otherBuild: compareBuilds(best.build, this.mapBuild, c) === 'other' } : {}),
@@ -879,12 +891,15 @@ export class Races {
     return (r ? this.estimateOf(r) : this.digests.get(id))?.length ?? 0;
   }
 
-  /** Race `id` as it is now (the edited version included): its length and estimated time with the car (race-time.ts); undefined without a start or a gate. Along straight lines while its document is not here. */
+  /** Race `id` as it is now (the edited version included): its length and estimated time with `estimateVehicle` (race-time.ts); undefined without a start or a gate. Along straight lines while its document is not here. */
   estimate(id: string): (Pick<RaceEstimate, 'length' | 'seconds'> & { routed: boolean }) | undefined {
     const r = this.current(id);
     if (!r) {
       const { length, seconds } = this.digests.get(id) ?? {};
-      return length === undefined || seconds === undefined ? undefined : { length, seconds, routed: false };
+      if (length === undefined || seconds === undefined) return undefined;
+      // a digest has the time of the car: the go-kart is at least not faster than at its top speed all the way
+      const kart = this.estimateVehicle === 'kart' ? length / (RACE_LIMITS.kart.topSpeed / 3.6) : 0;
+      return { length, seconds: Math.max(seconds, kart), routed: false };
     }
     const e = this.estimateOf(r);
     return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
@@ -900,13 +915,13 @@ export class Races {
     return this.estimateOf(r);
   }
 
-  /** The car's top speed the estimates are made for, km/h: the race top speed (settings.ts `RACE_TOP_SPEED_KMH`). */
-  get carTopSpeed(): number {
-    return RACE_TOP_SPEED_KMH;
+  /** The vehicle that the times are estimated for: the go-kart for who has it, else the car (for the motorbike too). */
+  get estimateVehicle(): EstimateVehicle {
+    return this.host.vehicle() === 'kart' ? 'kart' : 'car';
   }
 
   private estimateKey(r: RaceDoc): string {
-    return `${r.id}|${r.updated}|${this.carTopSpeed}`;
+    return `${r.id}|${r.updated}|${this.estimateVehicle}`;
   }
 
   private estimateOf(r: RaceDoc): RaceEstimate | undefined {
@@ -915,15 +930,56 @@ export class Races {
     if (had && (had.final || this.now - had.at < 5)) return had.estimate;
     let final = true;
     let routed = true;
-    const estimate = estimateRace(r, this.carTopSpeed, (a, b) => {
+    const vehicle = this.estimateVehicle;
+    const legs = (a: Pose, b: Pose) => {
       const leg = this.leg(a, b);
       final &&= leg.found;
       routed &&= !!leg.line;
       return leg.line;
-    });
+    };
+    const estimate = estimateRace(r, RACE_LIMITS[vehicle].topSpeed, legs, vehicle);
     if (this.estimates.size > 200) this.estimates.clear();
     this.estimates.set(key, { estimate, final, routed, at: this.now });
     return estimate;
+  }
+
+  /**
+   * What the driver of the go-kart should know of race `r` before the start: that much of it leads over gravel or grass;
+   * '' when it does not, for the other vehicles, and until the roads of the whole course are read (the first call asks).
+   */
+  private groundText(r: RaceDoc | undefined, vehicle: VehicleKind): string {
+    const { roadLinesAt } = this.host;
+    if (!r || vehicle !== 'kart' || !roadLinesAt) return '';
+    // before the road graph is loaded every leg is a straight line over the grass
+    const graph = this.host.roadGraph?.();
+    if (!graph) return '';
+    if (graph !== this.looseGraph) {
+      this.looseGraph = graph;
+      this.loose.clear();
+      for (const [key, leg] of this.legs) if (!leg.found) this.legs.delete(key);
+    }
+    const key = `${r.id}|${r.updated}`;
+    if (!this.loose.has(key)) {
+      if (this.loose.size > 200) this.loose.clear();
+      this.loose.set(key, 0);
+      looseShare(r, (a, b) => this.leg(a, b).line, roadLinesAt).then(
+        (share) => {
+          if (graph !== this.looseGraph) return;
+          this.loose.set(key, share);
+          // started at once from the list or a link: told on the line
+          const a = this.active;
+          if (share >= MUCH_LOOSE && a?.run.state === 'armed' && a.race.id === r.id) this.host.note(this.readyText(a));
+        },
+        (err) => console.warn('[races] the ground of the course is not known', err),
+      );
+    }
+    const share = this.loose.get(key)!;
+    return share >= MUCH_LOOSE ? t('races.run.kartLoose', { percent: Math.round(share * 20) * 5 }) : '';
+  }
+
+  /** The note on the line: how to go on, and what to know of the way. */
+  private readyText(a: ActiveRun): string {
+    return [this.groundText(a.race, a.vehicle), a.ready].filter(Boolean).join(' · ');
   }
 
   /** Every 5 s, the estimates still waiting for road routes (the road graph loads later): the panels redraw when one changes. */
@@ -1035,7 +1091,7 @@ export class Races {
       if (this.holding) return false;
       this.holding = true;
       try {
-        if (!(await this.host.beforeRun(structuredClone(race), how))) return false;
+        if (!(await this.host.beforeRun(structuredClone(race), how, this.host.vehicle()))) return false;
       } finally {
         this.holding = false;
       }
@@ -1049,16 +1105,13 @@ export class Races {
     }
     this.attach(d);
     if (this.active) this.abort();
-    // the go-kart has no race class: its races are driven with the car (the host gives the kart back when the run is over)
-    const kind = raceKind(d.kind);
-    const swapped = d.switchTo(kind);
     // the race rules before the vehicle is placed: the start is cleared of trunks and buildings as every run's is
     // (the choice of the setting is made here: a change during the run counts for the next one)
-    const { realistic } = this.classNow(kind);
+    const { realistic } = this.classNow(d.kind);
     this.arming = realistic ? 'realistic' : 'arcade';
     this.syncRules();
     try {
-      return this.arm(race, opts, d, kind, realistic, swapped);
+      return this.arm(race, opts, d, d.kind, realistic);
     } finally {
       this.arming = undefined;
       this.syncRules();
@@ -1066,7 +1119,7 @@ export class Races {
   }
 
   /** Places the vehicle on the line and makes the run (`start`, under the race rules). */
-  private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean, swapped: boolean): boolean {
+  private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean): boolean {
     const trees = this.host.trees();
     const driver = this.driverId();
     const results = classResults(this.mine(race.id, driver), { vehicle, trees, realistic });
@@ -1089,7 +1142,7 @@ export class Races {
     this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, ready: '', driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.launches.reset();
     this.sceneDirty = true;
@@ -1108,7 +1161,8 @@ export class Races {
         : race.kind === 'circuit'
           ? t('races.run.readyLaps', { ...keys, count: race.laps })
           : t('races.run.ready', keys);
-    this.host.note(swapped ? `${t('races.run.kartUsesCar')} · ${ready}` : ready);
+    this.active.ready = ready;
+    this.host.note(this.readyText(this.active));
     return true;
   }
 
@@ -1354,6 +1408,8 @@ export class Races {
     if (a && d) {
       const t = a.run.elapsed(a.clock);
       if (a.run.state !== 'finished') this.followClass(a, a.run.state === 'running');
+      // on the line the road graph can come late: this asks again
+      if (a.run.state === 'armed') this.groundText(a.race, a.vehicle);
       if (t !== undefined && a.run.state === 'running') {
         a.recorder.push(t, d.vehicle.pose());
       }
@@ -1434,11 +1490,8 @@ const mismatchText = (d: ReturnType<typeof stampDiffers>): string => (d ? t(d ==
 
 /** How a class is named after a time ("on the motorbike, without trees", "realistic"; nothing for the default class). */
 export function classLabel(c: RaceClass): string {
-  if (c.realistic) {
-    if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bikeRealistic' : 'races.class.bikeNoTreesRealistic');
-    return t(c.trees ? 'races.class.realistic' : 'races.class.noTreesRealistic');
-  }
-  if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bike' : 'races.class.bikeNoTrees');
+  if (c.vehicle !== 'car') return t(`races.class.${c.vehicle}${c.trees ? '' : 'NoTrees'}${c.realistic ? 'Realistic' : ''}`);
+  if (c.realistic) return t(c.trees ? 'races.class.realistic' : 'races.class.noTreesRealistic');
   return c.trees ? '' : t('races.class.noTrees');
 }
 

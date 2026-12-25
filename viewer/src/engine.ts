@@ -113,4 +113,5 @@ export { raceTable } from './race-map.ts';
 export type { RaceTableItem, RaceTableOptions } from './race-map.ts';
 export { memoryLeaderboard, rankBoard, openingClass, BOARD_PAGE_SIZE, BOARD_MANY_PLAYS } from './race-board.ts';
 export type { RaceStats, RaceStatsLoader, LeaderboardSource, BoardCategory, BoardEntry, BoardQuery, BoardPage } from './race-board.ts';
-export type { VehicleKind } from './vehicle.ts';
+export { RACE_LIMITS } from './car-specs.ts';
+export type { VehicleKind } from './car-specs.ts';

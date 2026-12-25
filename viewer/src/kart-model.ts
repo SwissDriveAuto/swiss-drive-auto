@@ -14,7 +14,7 @@ import { TailLight } from './headlights.ts';
 import { Rider } from './rider.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
-import { KART, type Vehicle } from './vehicle.ts';
+import { KART, type Vehicle, type VehiclePose } from './vehicle.ts';
 
 const AXLE = KART.wheelbase / 2;
 const REAR_R = KART.wheelRadius;
@@ -318,6 +318,12 @@ export class KartModel {
     this.windTime += dt;
     this.wind?.(v.speed, this.windTime);
     this.pose();
+  }
+
+  /** A ghost's pose: the wheels and the steering wheel straight. */
+  showPose(p: VehiclePose): void {
+    this.root.position.set(p.x, p.y, p.z);
+    this.root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
 
   dispose(): void {

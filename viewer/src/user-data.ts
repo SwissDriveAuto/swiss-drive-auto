@@ -6,6 +6,7 @@
 export { assertReplaces, COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './user-store.ts';
 export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, LAYOUT_TURN_TOLERANCE } from './race-course.ts';
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
+export { isVehicleKind, RACE_LIMITS, type VehicleKind } from './car-specs.ts';
 export { compareBuilds, isRunBuild, mapBuild, RACE_GROUPS, type RaceBuild, type RaceGroup, type RunBuild } from './race-build.ts';
 export { checkRace, checkResult, playerResults, FIRST_PLAYER, RESULT_VERSION, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp, type ResultDoc, type PlayerResults } from './race-model.ts';
 export { boxText, checkDigest, digestLv95, inQuery, parseBox, raceDigest, type RaceBox, type RaceDigest, type RaceQuery } from './race-summary.ts';

@@ -17,7 +17,7 @@ import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
-import { CAR, KART, Vehicle, type DriveKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
+import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -82,7 +82,7 @@ export class Driving {
   bikeModel = new BikeModel();
   readonly kartModel = new KartModel();
   /** The vehicle in use (`switchTo` changes it). */
-  kind: DriveKind = 'car';
+  kind: VehicleKind = 'car';
   /** Called after every physics step of any vehicle (a race's gates and ramps). */
   onStep: ((dt: number) => void) | undefined;
   /** A vehicle has been got into (it stays parked where it was left). */
@@ -138,7 +138,7 @@ export class Driving {
    * Changes the vehicle: the new one takes the place of the old (position, heading and,
    * driving, the speed along the heading). Returns false when it is the one in use.
    */
-  switchTo(kind: DriveKind): boolean {
+  switchTo(kind: VehicleKind): boolean {
     if (kind === this.kind) return false;
     const from = this.vehicle;
     const p = from.position;
@@ -175,9 +175,9 @@ export class Driving {
     return true;
   }
 
-  /** In a race both of its vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
+  /** In a race all vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
   set raceRules(on: boolean) {
-    this.car.raceRules = this.bike.raceRules = on;
+    this.car.raceRules = this.bike.raceRules = this.kart.raceRules = on;
   }
 
   /** Switches the rear lights of all vehicles on for the night. */

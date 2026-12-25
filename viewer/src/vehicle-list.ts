@@ -3,19 +3,18 @@
  * and the look of the chosen one. A file is read only when its vehicle is chosen, checked before anything else sees it
  * (vehicle-file.ts), and never stops the game: what cannot be shown leaves the built-in vehicle in its place.
  */
-import { KINDS } from '../../tools/object/standard.ts';
+import { KINDS, type VehicleType } from '../../tools/object/standard.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 import type { BikeDesign } from './bike-model.ts';
 import type { CarDesign } from './car.ts';
 import { fetchModel, listModels, messageOf, modelFolder, type ModelSource } from './model-folder.ts';
 import { BIKE_LOOKS, CAR_LOOKS } from './settings.ts';
-import type { VehicleKind } from './vehicle.ts';
 import type { VehicleLook } from './vehicle-file.ts';
 
 /** A vehicle in the list. Its `id` is what the settings keep. */
 export interface VehicleEntry {
   id: string;
-  kind: VehicleKind;
+  kind: VehicleType;
   name: string;
 }
 
@@ -69,7 +68,7 @@ export class VehicleList {
   }
 
   /** The vehicles of a kind that can be chosen, by name. */
-  of(kind: VehicleKind): VehicleEntry[] {
+  of(kind: VehicleType): VehicleEntry[] {
     return [...this.items.values()].filter((v) => v.kind === kind && !(v.state instanceof Error)).map(({ id, name }) => ({ id, kind, name })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -84,7 +83,7 @@ export class VehicleList {
   }
 
   /** The look of a chosen vehicle; undefined while it loads (`onChange` tells) and for one that cannot be shown. */
-  private look(kind: VehicleKind, id: string): VehicleLook | undefined {
+  private look(kind: VehicleType, id: string): VehicleLook | undefined {
     const item = this.items.get(id);
     if (!item || item.kind !== kind || item.state === 'loading' || item.state instanceof Error) return undefined;
     if (item.state) return item.state;
@@ -109,7 +108,7 @@ export class VehicleList {
   }
 
   /** The name of the chosen vehicle when it cannot be shown, once for each: the player reads it one time. */
-  problemOf(kind: VehicleKind, id: string): string | undefined {
+  problemOf(kind: VehicleType, id: string): string | undefined {
     if (!this.listed || BUILT_IN.has(id) || this.told.has(id)) return undefined;
     const item = this.items.get(id);
     if (item && item.kind === kind && !(item.state instanceof Error)) return undefined;

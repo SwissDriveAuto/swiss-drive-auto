@@ -4,14 +4,20 @@
  * tidy driver: full throttle from a standing start up to the top speed,
  * braking in time for every bend, and through the bend at the speed its
  * grip allows. The car is the built-in one (car-specs.ts: engine, brakes, air
- * drag, grip on paved roads) at the chosen top speed, so the estimate is a
- * draft for designing; ramps, boosts, slopes and gravel are left out.
+ * drag, grip on paved roads) at the chosen top speed, or the go-kart, so the
+ * estimate is a draft for designing; ramps, boosts, slopes and gravel are left
+ * out.
  */
-import { CAR, CAR_TOP_SPEED, SURFACES } from './car-specs.ts';
+import { CAR, CAR_TOP_SPEED, KART, KART_TOP_SPEED_KMH, type DriveSpecs, type VehicleKind } from './car-specs.ts';
 import { runGates, type Pose, type RaceDoc } from './race-model.ts';
 
 /** The line of one leg, x, z, y per point (as a route's `pts`); undefined for a straight line. */
 export type LegLine = ArrayLike<number> | undefined;
+
+/** The vehicles that times are estimated for: the motorbike's is the car's. */
+export type EstimateVehicle = Exclude<VehicleKind, 'bike'>;
+
+const SPECS: Readonly<Record<EstimateVehicle, { specs: DriveSpecs; top: number }>> = { car: { specs: CAR, top: CAR_TOP_SPEED }, kart: { specs: KART, top: KART_TOP_SPEED_KMH } };
 
 export interface RaceEstimate {
   /** Length of the whole run (all laps), m. */
@@ -38,16 +44,17 @@ const MIN_SPEED = 4;
  */
 export const isDetour = (routeLength: number, straight: number): boolean => routeLength > 2 * straight + 150;
 
-/** The car's limits at a top speed (km/h): acceleration and braking at a speed, and the sideways grip. */
-export function carLimits(topKmh: number): { accel(v: number): number; brake(v: number): number; lateral: number; top: number } {
-  const scale = topKmh / CAR_TOP_SPEED;
-  const s = SURFACES.paved;
+/** The limits of the car (or the go-kart) at a top speed (km/h): acceleration and braking at a speed, and the sideways grip. */
+export function carLimits(topKmh: number, vehicle: EstimateVehicle = 'car'): { accel(v: number): number; brake(v: number): number; lateral: number; top: number } {
+  const { specs, top: own } = SPECS[vehicle];
+  const scale = topKmh / own;
+  const s = specs.surfaces.paved;
   const top = s.topSpeed * scale;
-  const drag = CAR.drag / scale ** 2;
+  const drag = specs.drag / scale ** 2;
   return {
-    accel: (v) => CAR.engine * Math.max(0, 1 - (v / top) ** 2) - s.rolling - drag * v * v,
-    brake: (v) => CAR.brake * Math.min(1, s.grip + 0.25) + s.rolling + drag * v * v,
-    lateral: s.grip * CAR.gravity * 0.95 * GRIP_SHARE,
+    accel: (v) => specs.engine * Math.max(0, 1 - (v / top) ** 2) - s.rolling - drag * v * v,
+    brake: (v) => specs.brake * Math.min(1, s.grip + 0.25) + s.rolling + drag * v * v,
+    lateral: s.grip * CAR.gravity * specs.cornering * GRIP_SHARE,
     top,
   };
 }
@@ -104,13 +111,13 @@ function radiusAt(x: Float64Array, z: Float64Array, i: number): number {
 
 /**
  * The time to drive the line `xz` (x, z pairs) from a standing start with a
- * car of top speed `topKmh`, finishing flat out.
+ * car (or the go-kart) of top speed `topKmh`, finishing flat out.
  */
-export function estimateLine(xz: readonly number[], topKmh: number): RaceEstimate {
+export function estimateLine(xz: readonly number[], topKmh: number, vehicle: EstimateVehicle = 'car'): RaceEstimate {
   const { x, z, length } = resample(xz);
   const n = x.length;
   if (n < 2) return { length, seconds: 0, top: 0 };
-  const car = carLimits(topKmh);
+  const car = carLimits(topKmh, vehicle);
   const v = new Float64Array(n);
   for (let i = 0; i < n; i++) v[i] = Math.min(car.top, Math.max(MIN_SPEED, Math.sqrt(car.lateral * radiusAt(x, z, i))));
   const ds = (i: number) => Math.hypot(x[i + 1]! - x[i]!, z[i + 1]! - z[i]!);
@@ -137,7 +144,7 @@ export function estimateLine(xz: readonly number[], topKmh: number): RaceEstimat
  * each leg along `leg`'s line (a route's x, z, y points) or straight.
  * Undefined without a start or a gate.
  */
-export function estimateRace(r: RaceDoc, topKmh: number, leg: (a: Pose, b: Pose) => LegLine = () => undefined): RaceEstimate | undefined {
+export function estimateRace(r: RaceDoc, topKmh: number, leg: (a: Pose, b: Pose) => LegLine = () => undefined, vehicle: EstimateVehicle = 'car'): RaceEstimate | undefined {
   if (!r.start) return undefined;
   const gates = runGates(r);
   if (!gates.length) return undefined;
@@ -149,5 +156,5 @@ export function estimateRace(r: RaceDoc, topKmh: number, leg: (a: Pose, b: Pose)
     xz.push(g.x, g.z);
     prev = g;
   }
-  return estimateLine(xz, topKmh);
+  return estimateLine(xz, topKmh, vehicle);
 }
