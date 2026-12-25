@@ -34,12 +34,12 @@
  */
 import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { CAR, KART, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip } from './car-specs.ts';
+import { CAR, KART, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip, type VehicleKind } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 
-export { CAR, KART, SURFACES, type Surface, type SurfaceGrip };
+export { CAR, KART, SURFACES, type Surface, type SurfaceGrip, type VehicleKind };
 
 export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
@@ -76,13 +76,6 @@ export interface VehicleInput {
   /** The motorbike's rider: +1 leans back (wheelie; nose up in the air), −1 forward. The car ignores it. */
   lean?: number;
 }
-
-/** The vehicles of races, their results and ghosts, and of model files. */
-export type VehicleKind = 'car' | 'bike';
-/** The vehicles of the driving mode. The go-kart has no race class: it is for free drives. */
-export type DriveKind = VehicleKind | 'kart';
-/** The vehicle that somebody with `kind` drives a race with. */
-export const raceKind = (kind: DriveKind): VehicleKind => (kind === 'kart' ? 'car' : kind);
 
 /** Steepest ground rise (rise over run) a grounded vehicle follows as a slope. */
 export const STEP_GRADE = 1;
@@ -129,7 +122,7 @@ export interface VehiclePose {
 
 /** What the driving mode, the races and the HUD use of a vehicle: the car below or the motorbike (bike.ts). */
 export interface DriveVehicle {
-  readonly kind: DriveKind;
+  readonly kind: VehicleKind;
   readonly position: Vector3;
   yaw: number;
   vx: number;

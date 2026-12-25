@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Auto · bez drveća',
   'races.marker.bikeTrees': 'Motor · sa drvećem',
   'races.marker.bikeNoTrees': 'Motor · bez drveća',
+  'races.marker.kartTrees': 'Gokart · sa drvećem',
+  'races.marker.kartNoTrees': 'Gokart · bez drveća',
   'races.marker.carTreesRealistic': 'Auto · sa drvećem · realistična trka',
   'races.marker.carNoTreesRealistic': 'Auto · bez drveća · realistična trka',
   'races.marker.bikeTreesRealistic': 'Motor · sa drvećem · realistična trka',
   'races.marker.bikeNoTreesRealistic': 'Motor · bez drveća · realistična trka',
+  'races.marker.kartTreesRealistic': 'Gokart · sa drvećem · realistična trka',
+  'races.marker.kartNoTreesRealistic': 'Gokart · bez drveća · realistična trka',
   'races.table.race': 'Trka',
   'races.table.kind': 'Vrsta',
   'races.table.gates': 'Kontrolne tačke',
@@ -223,6 +227,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'bez drveća, realistična trka',
   'races.class.bikeRealistic': 'motorom, realistična trka',
   'races.class.bikeNoTreesRealistic': 'motorom, bez drveća, realistična trka',
+  'races.class.kart': 'gokartom',
+  'races.class.kartNoTrees': 'gokartom, bez drveća',
+  'races.class.kartRealistic': 'gokartom, realistična trka',
+  'races.class.kartNoTreesRealistic': 'gokartom, bez drveća, realistična trka',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'oko {seconds} s',
@@ -235,6 +243,12 @@ export const races: Messages<typeof en> = {
     few: '{count} kruga od {length}, {how}; procenjeno vreme autom do {speed} km/h, uz kočenje u krivinama',
     other: '{count} krugova od {length}, {how}; procenjeno vreme autom do {speed} km/h, uz kočenje u krivinama',
   },
+  'races.estimate.detailKart': '{how}; procenjeno vreme gokartom do {speed} km/h, uz kočenje u krivinama',
+  'races.estimate.detailLapsKart': {
+    one: '{count} krug od {length}, {how}; procenjeno vreme gokartom do {speed} km/h, uz kočenje u krivinama',
+    few: '{count} kruga od {length}, {how}; procenjeno vreme gokartom do {speed} km/h, uz kočenje u krivinama',
+    other: '{count} krugova od {length}, {how}; procenjeno vreme gokartom do {speed} km/h, uz kočenje u krivinama',
+  },
   'races.estimate.tip': 'Gruba procena: pun gas na pravcima, kočenje pred svaku krivinu; rampe, ubrzanja i nagibi nisu uračunati',
 
   // the start panel (race-prompt.ts)
@@ -244,10 +258,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'najbolje autom bez drveća {time}',
   'races.prompt.bestBike': 'najbolje motorom {time}',
   'races.prompt.bestBikeNoTrees': 'najbolje motorom bez drveća {time}',
+  'races.prompt.bestKart': 'najbolje gokartom {time}',
+  'races.prompt.bestKartNoTrees': 'najbolje gokartom bez drveća {time}',
   'races.prompt.noBestCar': 'još nema najboljeg vremena autom',
   'races.prompt.noBestCarNoTrees': 'još nema najboljeg vremena autom bez drveća',
   'races.prompt.noBestBike': 'još nema najboljeg vremena motorom',
   'races.prompt.noBestBikeNoTrees': 'još nema najboljeg vremena motorom bez drveća',
+  'races.prompt.noBestKart': 'još nema najboljeg vremena gokartom',
+  'races.prompt.noBestKartNoTrees': 'još nema najboljeg vremena gokartom bez drveća',
   'races.prompt.realistic': 'realistična trka',
   'races.prompt.noRoads': 'Za trke su potrebni putevi, a ovaj paket ih nema',
   'races.prompt.editorProblem': 'Još je otvorena u uređivaču i još ne može da se vozi: {problem}',
@@ -264,6 +282,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Start',
   'races.prompt.getInCar': 'Uđi i kreni (auto)',
   'races.prompt.getInBike': 'Sedi i kreni (motor)',
+  'races.prompt.getInKart': 'Uđi i kreni (gokart)',
   'races.prompt.gamepad': 'Gejmped: {button}',
 
   // notes and the run (races.ts)
@@ -291,7 +310,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: nesačuvane izmene su zadržane u nacrtu. {how}: ponudiće ti da ih sačuvaš',
   'races.closed.ready': '{name} je spremna: {how}',
   'races.run.ready': '{name}: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',
-  'races.run.kartUsesCar': 'Ova trka se vozi autom: gokart još nema trke',
+  'races.run.kartLoose': 'Oko {percent} % ove trke vodi preko šljunka ili trave: tamo je gokart spor',
   'races.run.readyLaps': {
     one: '{name}, {count} krug: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',
     few: '{name}, {count} kruga: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',

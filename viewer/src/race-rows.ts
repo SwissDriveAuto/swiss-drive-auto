@@ -17,11 +17,17 @@ export const RACE_CLASSES: readonly Readonly<RaceClass>[] = [
   { vehicle: 'car', trees: false },
   { vehicle: 'bike', trees: true },
   { vehicle: 'bike', trees: false },
+  { vehicle: 'kart', trees: true },
+  { vehicle: 'kart', trees: false },
   { vehicle: 'car', trees: true, realistic: true },
   { vehicle: 'car', trees: false, realistic: true },
   { vehicle: 'bike', trees: true, realistic: true },
   { vehicle: 'bike', trees: false, realistic: true },
+  { vehicle: 'kart', trees: true, realistic: true },
+  { vehicle: 'kart', trees: false, realistic: true },
 ];
+
+const EMOJI: Readonly<Record<RaceClass['vehicle'], string>> = { car: '🚗', bike: '🏍️', kart: '🏎️' };
 
 /** A class's marker: a short sign to show (`text`) and what it means in words, in the game's language (`label`, for the tooltip and `aria-label`). */
 export interface ClassMarker {
@@ -31,15 +37,15 @@ export interface ClassMarker {
 
 /**
  * The marker of a race class: the vehicle's emoji, with a tree when the trees
- * stand (🚗🌲 car with trees, 🚗 car without, 🏍️🌲 / 🏍️ the motorbike) and a
+ * stand (🚗🌲 car with trees, 🚗 car without, 🏍️🌲 / 🏍️ the motorbike,
+ * 🏎️🌲 / 🏎️ the go-kart) and a
  * barrier in realistic races (🚗🌲🚧), and its label ("Car · with trees",
  * "Car · with trees · realistic"). Emoji look a little different on each
  * platform; a later version may draw them from the engine's icons.
  */
 export function classMarker(c: RaceClass): ClassMarker {
-  const bike = c.vehicle === 'bike';
-  const label: EngineKey = `races.marker.${bike ? 'bike' : 'car'}${c.trees ? 'Trees' : 'NoTrees'}${c.realistic ? 'Realistic' : ''}`;
-  return { text: `${bike ? '🏍️' : '🚗'}${c.trees ? '🌲' : ''}${c.realistic ? '🚧' : ''}`, label: t(label) };
+  const label: EngineKey = `races.marker.${c.vehicle}${c.trees ? 'Trees' : 'NoTrees'}${c.realistic ? 'Realistic' : ''}`;
+  return { text: `${EMOJI[c.vehicle]}${c.trees ? '🌲' : ''}${c.realistic ? '🚧' : ''}`, label: t(label) };
 }
 
 /** The median of some times (the mean of the middle two for an even count); undefined for none. */

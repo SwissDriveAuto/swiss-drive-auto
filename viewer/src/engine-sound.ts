@@ -16,7 +16,8 @@
  * a distortion and a filter that open with the load, and filtered noise for
  * tyres and wind.
  */
-import { SURFACES, type DriveKind, type DriveVehicle, type Surface, type VehicleInput, type VehicleKind } from './vehicle.ts';
+import { SURFACES, type DriveVehicle, type Surface, type VehicleInput, type VehicleKind } from './vehicle.ts';
+import type { VehicleType } from '../../tools/object/standard.ts';
 import { t } from './locale.ts';
 
 /** How a vehicle's engine sounds and shifts. */
@@ -66,7 +67,7 @@ export const BIKE_VOICE: EngineVoice = { name: 'Motocross single (built in)', id
  */
 export const KART_VOICE: EngineVoice = { name: 'Kart two-stroke (built in)', idle: 2200, redline: 15500, pulses: 1, firing: [0, 360], accents: [1, 0.86, 0.95, 0.9, 1, 0.8, 0.97], pipes: [105, 255, 640], ring: 0.0055, rough: 0.2, even: true, squeal: 5, drive: 5, gears: [1], shiftTime: 0 };
 
-const VOICES: Readonly<Record<DriveKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_VOICE };
+const VOICES: Readonly<Record<VehicleKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_VOICE };
 
 /** The engine speed the pulse loops are made for, rpm (they are played faster or slower). */
 export const LOOP_RPM = 3000;
@@ -124,7 +125,7 @@ export function engineLoop(v: EngineVoice, sampleRate: number): Float32Array<Arr
 /** A recorded engine: loops at known engine speeds, listed in `sounds/packs.json` (see `viewer/public/sounds/README.md`). */
 export interface SoundPack {
   name: string;
-  vehicle: VehicleKind;
+  vehicle: VehicleType;
   /** Where it came from and its licence (shown on the settings page). */
   loops: { file: string; rpm: number }[];
   /** Idle and redline, rpm (default: the lowest and highest loop). */
@@ -133,13 +134,13 @@ export interface SoundPack {
 }
 
 /** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. */
-export function engineChoices(kind: VehicleKind, packs: readonly SoundPack[]): string[] {
+export function engineChoices(kind: VehicleType, packs: readonly SoundPack[]): string[] {
   const own = packs.filter((p) => p.vehicle === kind);
   return own.length ? own.map((p) => t('game.sound.recorded', { name: p.name })) : [t(kind === 'car' ? 'game.sound.builtin.car' : 'game.sound.builtin.bike')];
 }
 
 /** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */
-export function engineAt(kind: DriveKind, packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
+export function engineAt(kind: VehicleKind, packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
   const own = packs.filter((p) => p.vehicle === kind);
   return { pack: own[choice] ?? own[0], voice: VOICES[kind] };
 }
@@ -258,7 +259,7 @@ function surfaceRoughness(s: Surface): number {
 
 /** An engine being played: its sources, and the filter and gain the load and revs move. */
 interface Engine {
-  kind: DriveKind;
+  kind: VehicleKind;
   choice: number;
   model: SoundModel;
   /** The pulse loop of a built-in engine, or the loops of a recorded pack with their engine speeds. */
@@ -304,7 +305,7 @@ export class EngineSound {
   /** 0–1; 0 is off. */
   volume = 0.6;
   /** The chosen engine of each vehicle: an index into `engineChoices`. */
-  choice: Record<VehicleKind, number> = { car: 0, bike: 0 };
+  choice: Record<VehicleType, number> = { car: 0, bike: 0 };
   /** The recorded packs found (sounds/packs.json); `onPacks` hears when they are known. */
   packs: SoundPack[] = [];
   onPacks: (() => void) | undefined;
@@ -402,7 +403,7 @@ export class EngineSound {
   }
 
   /** The engine of this vehicle and choice (built again on a switch). */
-  private engineFor(kind: DriveKind): Engine {
+  private engineFor(kind: VehicleKind): Engine {
     const choice = kind === 'kart' ? 0 : this.choice[kind];
     const e = this.engine;
     if (e && e.kind === kind && e.choice === choice) return e;

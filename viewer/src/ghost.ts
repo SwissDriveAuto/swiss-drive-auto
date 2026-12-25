@@ -9,7 +9,7 @@
  * text.
  */
 import { checkHead, classKey, DEFAULT_CLASS, Problems, type PackageStamp, type RaceClass } from './race-model.ts';
-import type { VehicleKind } from './vehicle.ts';
+import { isVehicleKind, type VehicleKind } from './car-specs.ts';
 import { formatId } from '../../tools/lib/format-id.ts';
 
 export const GHOST_FORMAT = formatId('ghost');
@@ -32,7 +32,7 @@ export interface GhostPose {
  * The ghost of a race's best run in one class (race-model.ts `RaceClass`),
  * as saved: the car's with trees under the race's id (as before the
  * motorbike), the others under `ghostId(race, class)`, with `vehicle: 'bike'`
- * for the motorbike, `trees: false` without trees and `realistic: true` for
+ * for the motorbike and `vehicle: 'kart'` for the go-kart, `trees: false` without trees and `realistic: true` for
  * a realistic race.
  */
 export interface GhostDoc {
@@ -155,7 +155,7 @@ export function checkGhost(json: unknown): GhostDoc {
   checkHead(g, GHOST_FORMAT, p);
   if (typeof g.time !== 'number' || !(g.time > 0) || g.time > 24 * 3600) p.add('time', 'not a positive number of seconds');
   if (g.rate !== GHOST_RATE) p.add('rate', `not ${GHOST_RATE}`);
-  if (g.vehicle !== undefined && g.vehicle !== 'car' && g.vehicle !== 'bike') p.add('vehicle', 'not car or bike');
+  if (g.vehicle !== undefined && !isVehicleKind(g.vehicle)) p.add('vehicle', 'not car, bike or kart');
   if (g.trees !== undefined && g.trees !== false) p.add('trees', 'not false');
   if (g.realistic !== undefined && g.realistic !== true) p.add('realistic', 'not true');
   const count = g.count;

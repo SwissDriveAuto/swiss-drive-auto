@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Araba · ağaçsız',
   'races.marker.bikeTrees': 'Motosiklet · ağaçlı',
   'races.marker.bikeNoTrees': 'Motosiklet · ağaçsız',
+  'races.marker.kartTrees': 'Gokart · ağaçlı',
+  'races.marker.kartNoTrees': 'Gokart · ağaçsız',
   'races.marker.carTreesRealistic': 'Araba · ağaçlı · gerçekçi yarış',
   'races.marker.carNoTreesRealistic': 'Araba · ağaçsız · gerçekçi yarış',
   'races.marker.bikeTreesRealistic': 'Motosiklet · ağaçlı · gerçekçi yarış',
   'races.marker.bikeNoTreesRealistic': 'Motosiklet · ağaçsız · gerçekçi yarış',
+  'races.marker.kartTreesRealistic': 'Gokart · ağaçlı · gerçekçi yarış',
+  'races.marker.kartNoTreesRealistic': 'Gokart · ağaçsız · gerçekçi yarış',
   'races.table.race': 'Yarış',
   'races.table.kind': 'Tür',
   'races.table.gates': 'Kontrol noktaları',
@@ -223,6 +227,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'ağaçsız, gerçekçi yarış',
   'races.class.bikeRealistic': 'motosikletle, gerçekçi yarış',
   'races.class.bikeNoTreesRealistic': 'motosikletle, ağaçsız, gerçekçi yarış',
+  'races.class.kart': 'gokartla',
+  'races.class.kartNoTrees': 'gokartla, ağaçsız',
+  'races.class.kartRealistic': 'gokartla, gerçekçi yarış',
+  'races.class.kartNoTreesRealistic': 'gokartla, ağaçsız, gerçekçi yarış',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'yaklaşık {seconds} s',
@@ -234,6 +242,11 @@ export const races: Messages<typeof en> = {
     one: '{length} uzunluğunda {count} tur, {how}; arabayla en fazla {speed} km/h hızla, virajlarda frenleyerek tahmini süre',
     other: '{length} uzunluğunda {count} tur, {how}; arabayla en fazla {speed} km/h hızla, virajlarda frenleyerek tahmini süre',
   },
+  'races.estimate.detailKart': '{how}; gokartla en fazla {speed} km/h hızla, virajlarda frenleyerek tahmini süre',
+  'races.estimate.detailLapsKart': {
+    one: '{length} uzunluğunda {count} tur, {how}; gokartla en fazla {speed} km/h hızla, virajlarda frenleyerek tahmini süre',
+    other: '{length} uzunluğunda {count} tur, {how}; gokartla en fazla {speed} km/h hızla, virajlarda frenleyerek tahmini süre',
+  },
   'races.estimate.tip': 'Kaba bir tahmin: düzlüklerde tam gaz, her virajda fren; rampalar, hızlandırmalar ve eğimler hesaba katılmaz',
 
   // the start panel (race-prompt.ts)
@@ -243,10 +256,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'arabayla ağaçsız en iyi {time}',
   'races.prompt.bestBike': 'motosikletle en iyi {time}',
   'races.prompt.bestBikeNoTrees': 'motosikletle ağaçsız en iyi {time}',
+  'races.prompt.bestKart': 'gokartla en iyi {time}',
+  'races.prompt.bestKartNoTrees': 'gokartla ağaçsız en iyi {time}',
   'races.prompt.noBestCar': 'henüz arabayla en iyi süre yok',
   'races.prompt.noBestCarNoTrees': 'henüz arabayla ağaçsız en iyi süre yok',
   'races.prompt.noBestBike': 'henüz motosikletle en iyi süre yok',
   'races.prompt.noBestBikeNoTrees': 'henüz motosikletle ağaçsız en iyi süre yok',
+  'races.prompt.noBestKart': 'henüz gokartla en iyi süre yok',
+  'races.prompt.noBestKartNoTrees': 'henüz gokartla ağaçsız en iyi süre yok',
   'races.prompt.realistic': 'gerçekçi yarış',
   'races.prompt.noRoads': 'Yarışlar için sürülecek yollar gerekir: bu pakette hiç yol yok',
   'races.prompt.editorProblem': 'Hâlâ düzenleyicide açık ve henüz sürülemez: {problem}',
@@ -263,6 +280,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Başlat',
   'races.prompt.getInCar': 'Bin ve başlat (araba)',
   'races.prompt.getInBike': 'Bin ve başlat (motosiklet)',
+  'races.prompt.getInKart': 'Bin ve başlat (gokart)',
   'races.prompt.gamepad': 'Oyun kumandası {button}',
 
   // notes and the run (races.ts)
@@ -290,7 +308,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: kaydedilmemiş değişiklikler bir taslakta saklandı. {how}: kaydetmeyi önerecek',
   'races.closed.ready': '{name} hazır: {how}',
   'races.run.ready': '{name}: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',
-  'races.run.kartUsesCar': 'Bu yarış arabayla sürülür: gokartın henüz yarışı yok',
+  'races.run.kartLoose': 'Bu yarışın yaklaşık %{percent} kadarı çakıl veya çimen üzerinde: gokart orada yavaştır',
   'races.run.readyLaps': {
     one: '{name}, {count} tur: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',
     other: '{name}, {count} tur: süre, hareket ettiğinde başlar. {restart} yeniden başlatır, {abort} iptal eder',

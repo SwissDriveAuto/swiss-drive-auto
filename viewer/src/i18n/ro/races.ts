@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Mașină · fără copaci',
   'races.marker.bikeTrees': 'Motocicletă · cu copaci',
   'races.marker.bikeNoTrees': 'Motocicletă · fără copaci',
+  'races.marker.kartTrees': 'Kart · cu copaci',
+  'races.marker.kartNoTrees': 'Kart · fără copaci',
   'races.marker.carTreesRealistic': 'Mașină · cu copaci · cursă realistă',
   'races.marker.carNoTreesRealistic': 'Mașină · fără copaci · cursă realistă',
   'races.marker.bikeTreesRealistic': 'Motocicletă · cu copaci · cursă realistă',
   'races.marker.bikeNoTreesRealistic': 'Motocicletă · fără copaci · cursă realistă',
+  'races.marker.kartTreesRealistic': 'Kart · cu copaci · cursă realistă',
+  'races.marker.kartNoTreesRealistic': 'Kart · fără copaci · cursă realistă',
   'races.table.race': 'Cursă',
   'races.table.kind': 'Tip',
   'races.table.gates': 'Puncte de control',
@@ -223,6 +227,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'fără copaci, cursă realistă',
   'races.class.bikeRealistic': 'pe motocicletă, cursă realistă',
   'races.class.bikeNoTreesRealistic': 'pe motocicletă, fără copaci, cursă realistă',
+  'races.class.kart': 'cu kartul',
+  'races.class.kartNoTrees': 'cu kartul, fără copaci',
+  'races.class.kartRealistic': 'cu kartul, cursă realistă',
+  'races.class.kartNoTreesRealistic': 'cu kartul, fără copaci, cursă realistă',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'cca {seconds} s',
@@ -235,6 +243,12 @@ export const races: Messages<typeof en> = {
     few: '{count} tururi de {length}, {how}; timp estimat cu mașina la cel mult {speed} km/h, frânând în curbe',
     other: '{count} de tururi de {length}, {how}; timp estimat cu mașina la cel mult {speed} km/h, frânând în curbe',
   },
+  'races.estimate.detailKart': '{how}; timp estimat cu kartul la cel mult {speed} km/h, frânând în curbe',
+  'races.estimate.detailLapsKart': {
+    one: '{count} tur de {length}, {how}; timp estimat cu kartul la cel mult {speed} km/h, frânând în curbe',
+    few: '{count} tururi de {length}, {how}; timp estimat cu kartul la cel mult {speed} km/h, frânând în curbe',
+    other: '{count} de tururi de {length}, {how}; timp estimat cu kartul la cel mult {speed} km/h, frânând în curbe',
+  },
   'races.estimate.tip': 'O estimare aproximativă: accelerație maximă pe linii drepte, frânare în fiecare curbă; rampele, boosturile și pantele nu sunt luate în calcul',
 
   // the start panel (race-prompt.ts)
@@ -244,10 +258,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'cel mai bun cu mașina fără copaci {time}',
   'races.prompt.bestBike': 'cel mai bun cu motocicleta {time}',
   'races.prompt.bestBikeNoTrees': 'cel mai bun cu motocicleta fără copaci {time}',
+  'races.prompt.bestKart': 'cel mai bun cu kartul {time}',
+  'races.prompt.bestKartNoTrees': 'cel mai bun cu kartul fără copaci {time}',
   'races.prompt.noBestCar': 'încă niciun cel mai bun timp cu mașina',
   'races.prompt.noBestCarNoTrees': 'încă niciun cel mai bun timp cu mașina fără copaci',
   'races.prompt.noBestBike': 'încă niciun cel mai bun timp cu motocicleta',
   'races.prompt.noBestBikeNoTrees': 'încă niciun cel mai bun timp cu motocicleta fără copaci',
+  'races.prompt.noBestKart': 'încă niciun cel mai bun timp cu kartul',
+  'races.prompt.noBestKartNoTrees': 'încă niciun cel mai bun timp cu kartul fără copaci',
   'races.prompt.realistic': 'cursă realistă',
   'races.prompt.noRoads': 'Cursele au nevoie de drumuri pe care să conduci: pachetul acesta nu are niciunul',
   'races.prompt.editorProblem': 'Încă deschisă în editor și încă nu poate fi parcursă: {problem}',
@@ -264,6 +282,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Start',
   'races.prompt.getInCar': 'Urcă și pornește (mașină)',
   'races.prompt.getInBike': 'Urcă și pornește (motocicletă)',
+  'races.prompt.getInKart': 'Urcă și pornește (kart)',
   'races.prompt.gamepad': 'Gamepad {button}',
 
   // notes and the run (races.ts)
@@ -291,7 +310,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: modificările nesalvate sunt păstrate într-o ciornă. {how}: îți va propune să le salvezi',
   'races.closed.ready': '{name} e gata: {how}',
   'races.run.ready': '{name}: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
-  'races.run.kartUsesCar': 'Această cursă se face cu mașina: kartul nu are încă curse',
+  'races.run.kartLoose': 'Circa {percent} % din această cursă trece prin pietriș sau iarbă: acolo kartul e lent',
   'races.run.readyLaps': {
     one: '{name}, {count} tur: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
     few: '{name}, {count} tururi: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',

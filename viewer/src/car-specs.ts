@@ -153,5 +153,23 @@ export const KART = {
 
 /** The speed the built-in car reaches on paved roads, km/h. */
 export const CAR_TOP_SPEED = 120;
-/** Both vehicles' top speed on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). Changing it changes the times: raise `RACE_RULES_VERSION` (race-model.ts). */
+/** The top speed of the car and of the motorbike on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). Changing it changes the times: raise `RACE_RULES_VERSION` (race-model.ts). */
 export const RACE_TOP_SPEED_KMH = 300;
+/** The speed the go-kart reaches on paved roads, km/h, in races too: it has no setting. */
+export const KART_TOP_SPEED_KMH = 130;
+
+/** The vehicles of the driving mode, of races, their results and ghosts. */
+export type VehicleKind = 'car' | 'bike' | 'kart';
+
+/**
+ * What each vehicle can do in a race with its engine alone, on a flat paved road: the top speed, km/h, and the
+ * acceleration from a standstill, m/s² (it fades out towards the top speed). A slope down and the boost of a ramp add to
+ * both. For a server that refuses times nobody can drive.
+ */
+export const RACE_LIMITS: Readonly<Record<VehicleKind, { topSpeed: number; acceleration: number }>> = {
+  car: { topSpeed: RACE_TOP_SPEED_KMH, acceleration: CAR.engine },
+  bike: { topSpeed: RACE_TOP_SPEED_KMH, acceleration: 9 },
+  kart: { topSpeed: KART_TOP_SPEED_KMH, acceleration: KART.engine },
+};
+
+export const isVehicleKind = (v: unknown): v is VehicleKind => typeof v === 'string' && Object.hasOwn(RACE_LIMITS, v);

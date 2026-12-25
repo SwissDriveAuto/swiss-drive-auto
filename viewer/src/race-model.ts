@@ -21,7 +21,7 @@
 import type { Checkpoint as Pose } from './race.ts';
 import { compareBuilds, isRunBuild, isWholeBuild, type RunBuild } from './race-build.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
-import type { VehicleKind } from './vehicle.ts';
+import type { VehicleKind } from './car-specs.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 
@@ -33,7 +33,7 @@ export const RACE_FORMAT = formatId('race');
  * The version of the race rules: what makes a time comparable with another. Raising it is a decision for any change that
  * alters how fast a run can be (vehicle physics, `RACE_TOP_SPEED_KMH`, tree collision, gate crossing, the race clock):
  * a host that keeps leaderboards ranks only times made under the same version, so old times stay on their own board.
- * Version 1 is the rules of engine API 0.1.5: both vehicles at 300 km/h, trunks always collide, every building stands.
+ * Version 1 is the rules of engine API 0.1.5: the car and the motorbike at 300 km/h (the go-kart, which came later, at its 130), trunks always collide, every building stands.
  * Arcade runs keep to it (no parked cars and lamps, as before those existed); realistic runs are a class of their own.
  */
 export const RACE_RULES_VERSION = 1;
