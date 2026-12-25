@@ -334,7 +334,7 @@ function atlasTexture(levels: Uint8Array[], size: number): DataTexture {
 
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTree;
-attribute vec2 vtTree2;
+attribute vec3 vtTree2;
 attribute vec2 vtCell;
 varying vec2 vtUv;
 varying float vtSpecies;
@@ -353,7 +353,7 @@ const VERTEX_BODY = /* glsl */ `
     float vtD = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
     float vtDensity = vtTreeDensity(vtD);
     float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
-    vec3 vtAxes = vtTreeAxes(vtR) * (vtK * vtGrow * vtTreeScale(vtD));
+    vec3 vtAxes = vtTreeAxes(vtR) * (vtK * vtGrow * vtTreeScale(vtD) * mix(1.0, vtTree2.z, vtTreeLow));
     // card frames: side height, crown centre height, crown radius (CARD in tree-impostors.ts)
     vec3 vtFrame = vtSpecies > 0.5 ? vec3(${CARD.conifer.height.toFixed(2)}, ${CARD.conifer.crownY.toFixed(2)}, ${CARD.conifer.crownR.toFixed(2)}) : vec3(${CARD.broadleaf.height.toFixed(2)}, ${CARD.broadleaf.crownY.toFixed(2)}, ${CARD.broadleaf.crownR.toFixed(2)});
     vec3 vtBase = vtTree.xyz - vec3(0.0, 0.3, 0.0);

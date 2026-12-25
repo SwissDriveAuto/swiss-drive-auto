@@ -203,6 +203,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   private sync(): void {
     const racing = this.inPlay();
     this.racingInSync = racing;
+    // the trees beside the roads are lower in free drives only
+    this.host.world.lowRoadside = !racing;
     const records = this.host.book.records().filter((r) => appliesTo(r, racing));
     // in races every building stands
     this.host.world.setBuildingRemovals(
