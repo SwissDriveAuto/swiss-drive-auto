@@ -70,7 +70,7 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     // the same menu on the map: the host's action works there too, and Escape closes only the card
     await page.keyboard.press('KeyM');
     await page.locator('#map-screen .map-menu-button').click();
-    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), text('game.pause.title'), 'How to play']);
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
     await entries.last().click();
     await expect(card).toBeVisible();
     await page.keyboard.press('Escape');
