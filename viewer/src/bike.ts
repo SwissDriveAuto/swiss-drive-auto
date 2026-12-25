@@ -34,6 +34,7 @@
  */
 import { Euler, Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
+import { StepMotion, wrapAngle } from './step-motion.ts';
 import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
@@ -145,8 +146,6 @@ export interface WheelieRun {
   distance: number;
 }
 
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
 export class Bike implements DriveVehicle {
   readonly kind = 'bike' as const;
   readonly position = new Vector3();
@@ -194,12 +193,13 @@ export class Bike implements DriveVehicle {
   /** Called when a crash is over, to put the bike back (default: upright where it lies). */
   onRecover: (() => void) | undefined;
   private readonly env: VehicleEnv;
-  private acc = 0;
+  private readonly motion: StepMotion<Bike>;
   private readonly bottom = new Vector3();
   private readonly top = new Vector3();
 
   constructor(env: VehicleEnv) {
     this.env = env;
+    this.motion = new StepMotion<Bike>(this, ['groundPitch', 'wheelie', 'compress']);
   }
 
   place(x: number, z: number, yaw: number, nearY = Infinity, level?: Level): void {
@@ -209,7 +209,6 @@ export class Bike implements DriveVehicle {
     this.yaw = yaw;
     this.vx = this.vz = this.vy = this.kick = 0;
     this.steer = 0;
-    this.acc = 0;
     this.boost = undefined;
     this.crash = undefined;
     this.wheelie = this.wheelieRate = this.pitchRate = 0;
@@ -220,6 +219,20 @@ export class Bike implements DriveVehicle {
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.groundPitch = this.pitch = g?.pitch ?? 0;
     this.surface = this.env.surfaceAt(x, z);
+    this.motion.reset();
+  }
+
+  get drawn(): Bike {
+    const view = this.motion.drawn;
+    const c = this.crash;
+    const lag = this.motion.lag;
+    // the thrown rider moves on its own: back along its way by the same time
+    view.crash = c && { ...c, rider: { ...c.rider, x: c.rider.x - c.rider.vx * lag, y: c.rider.y - c.rider.vy * lag, z: c.rider.z - c.rider.vz * lag } };
+    return view;
+  }
+
+  get drawnLag(): number {
+    return this.motion.lag;
   }
 
   startBoost(target: number, seconds: number): void {
@@ -250,18 +263,10 @@ export class Bike implements DriveVehicle {
   }
 
   update(dt: number, input: VehicleInput): number {
-    this.acc += Math.min(dt, 0.25);
-    const parts = stepParts(this.topSpeedScale, this.speed);
-    let n = 0;
-    while (this.acc >= CAR.step - 1e-9) {
-      this.acc -= CAR.step;
-      for (let i = 0; i < parts; i++) {
-        this.fixedStep(CAR.step / parts, input);
-        this.onStep?.(CAR.step / parts);
-      }
-      n++;
-    }
-    return n;
+    return this.motion.run(dt, stepParts(this.topSpeedScale, this.speed), (part) => {
+      this.fixedStep(part, input);
+      this.onStep?.(part);
+    });
   }
 
   private fixedStep(dt: number, input: VehicleInput): void {
@@ -478,9 +483,9 @@ export class Bike implements DriveVehicle {
     this.vy = 0;
     this.grounded = true;
     const L = BIKE.landing;
-    const rel = wrap(this.pitch - g.pitch);
+    const rel = wrapAngle(this.pitch - g.pitch);
     const speed = Math.hypot(this.vx, this.vz);
-    const side = speed > 3 ? wrap(Math.atan2(-this.vx, -this.vz) - this.yaw) : 0;
+    const side = speed > 3 ? wrapAngle(Math.atan2(-this.vx, -this.vz) - this.yaw) : 0;
     const sideways = Math.min(Math.abs(side), Math.PI - Math.abs(side));
     const ok = rel > -L.noseDown && rel < L.tail && sideways < L.side && Math.abs(this.roll) < L.roll;
     this.lastLanding = { rel, ok };

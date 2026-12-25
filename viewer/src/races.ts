@@ -1351,7 +1351,9 @@ export class Races {
       if (t !== undefined && a.run.state === 'running') {
         a.recorder.push(t, d.vehicle.pose());
       }
-      this.scene.ghost.show(a.ghost && this.host.ghostOn() && t !== undefined ? a.ghost.at(t) : undefined, a.ghostVehicle);
+      // at the time of the picture: as far behind the clock's steps as the vehicle is drawn (after the finish both stand)
+      const shown = t === undefined || a.run.state === 'finished' ? t : t - d.vehicle.drawnLag;
+      this.scene.ghost.show(a.ghost && this.host.ghostOn() && shown !== undefined ? a.ghost.at(shown) : undefined, a.ghostVehicle);
     } else this.scene.ghost.show(undefined);
   }
 

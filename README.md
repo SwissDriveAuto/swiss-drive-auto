@@ -17,7 +17,7 @@ Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source 
 - **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
 - **Languages:** thirteen, chosen from the browser or in the settings.
 
-Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/SwissDriveAuto/swiss-drive-auto/discussions).
+Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/orgs/SwissDriveAuto/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/SwissDriveAuto/swiss-drive-auto/discussions).
 
 ## Run it locally
 

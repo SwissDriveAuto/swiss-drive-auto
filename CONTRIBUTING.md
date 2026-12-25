@@ -55,7 +55,7 @@ All map-data improvements you contribute are licensed under the **ODbL** (with c
 
 ## Find a task
 
-- The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
+- The work is planned on the [project board](https://github.com/orgs/SwissDriveAuto/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
 - Pick a task that is not blocked: GitHub shows "Blocked by" on an issue until the issues it needs are closed. The board view "Ready to start" lists the free ones.
 - Assign the task to yourself when you start, not before, and set its Status on the board to "In progress". An assigned task means "someone is working on it". If GitHub does not let you assign it (no write access), write a comment on the issue that you are working on it; a maintainer then assigns it to you. If you stop, unassign yourself (or say so in a comment) and leave a short note on what is done.
 - Each task ends with a suggested model, effort and token estimate for a coding agent, and with "Agent notes". These are hints, not rules.

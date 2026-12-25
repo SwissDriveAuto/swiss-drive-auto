@@ -143,7 +143,7 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 
 ### Plan work as GitHub issues
 
-- Work is planned on GitHub: the [project board](https://github.com/users/firepol-ai/projects/1), the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones), and epics as parent issues with tasks as sub-issues (see `CONTRIBUTING.md`).
+- Work is planned on GitHub: the [project board](https://github.com/orgs/SwissDriveAuto/projects/1), the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones), and epics as parent issues with tasks as sub-issues (see `CONTRIBUTING.md`).
 - Start from the plan. When someone asks what they can work on, what is planned, or how to help, list the open milestones and the tasks that are not blocked (the board view "Ready to start", or `gh issue list`) and suggest those first. Say which milestone each task belongs to.
 - Before you propose or start a feature or fix, search the open and closed issues for it (`gh issue list --search "<words>" --state all`). If an issue exists, work from it, or suggest a comment on it; do not draft a duplicate. Tell the person when the feature is already built.
 - Before you start a new feature or a larger fix, make sure a task issue exists for it. If none exists, write one first, using the task template (`.github/ISSUE_TEMPLATE/task.md`): Simplified Technical English, with Today, Steps, Done when, Needs, the suggested model, effort, Codex review and token estimate, and Agent notes for the agent that picks it up.
