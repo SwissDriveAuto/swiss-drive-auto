@@ -143,6 +143,8 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     const size = async () => (await inEditor.boundingBox())!;
     const before = await size();
     await vt((v) => v.races.rename(v.races.editor.race.id, 'A race with a very long name that no panel of the map can show'));
+    await races.getByRole('button', { name: text('races.button.save'), exact: true }).click(); // a new name is a change like the others
+    await expect(inEditor).toBeVisible();
     for (const width of [1280, 360]) {
       await page.setViewportSize({ width, height: 740 });
       await expect(races.locator('.race-name-head')).toBeVisible();
