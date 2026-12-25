@@ -13,6 +13,7 @@
  *   again, a few objects at a time within the same milliseconds per frame. The objects of a row along a line are drawn like single ones.
  * - **Continuous pieces** along a line (a fence) are cut into stretches (object-line.ts), each a mesh of its own that is
  *   stood on the drawn terrain in the same way and the same queue as the flat areas (object-strip.ts).
+ * - **Lamps:** `lamps` says where the light of those that stand on the map is; street-lights.ts lets it shine, far beyond the distance at which their posts are drawn.
  * - **Grass:** `bare` tells the grass layer where no blades may stand.
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
@@ -24,6 +25,8 @@ import { stretchesOf, type Stretch } from './object-line.ts';
 import { cornersOf, onPlot, plotOf, toLocal, toWorld, worldPoints, type Origin, type Plot } from './object-plot.ts';
 import { stripSteps, type Solid } from './object-strip.ts';
 import { snowOn } from './snow-cover.ts';
+import { shineAtNight } from './street-furniture.ts';
+import type { PlacedLamp } from './street-lights.ts';
 
 /** How far from the camera (in plan, from the edge) flat areas, standing parts and painted lines are drawn, m. Farther away a line is much thinner than a pixel and would only flicker. */
 const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
@@ -84,6 +87,8 @@ interface Entry {
   what: { plot: Plot; bare?: number | undefined; on?: Place['on'] | undefined; build(): ObjectParts } | { stretch: Stretch; parts: StripParts };
   reach?: Place['reach'] | undefined;
   small?: boolean | undefined;
+  /** A lamp: where its light is. */
+  lamp?: PlacedLamp | undefined;
   /** Made when the object comes near. */
   parts?: ObjectParts | undefined;
   /** Something of it lies on the ground (known when its parts were made once). */
@@ -279,15 +284,18 @@ export class ObjectScene {
   private layAt = 0;
   private visible = true;
   private far = 1;
+  /** The lamps, while the objects are there to see; the same list while they do not change. */
+  lamps: readonly PlacedLamp[] = [];
   /** Grows when the places that `bare` tells change. */
   version = 0;
 
-  /** `fade`: patches the materials like the rest of the world (lighting.ts). */
-  constructor(fade: (m: Material) => void) {
+  /** `fade`: patches the materials like the rest of the world (lighting.ts). `light`: of the street lamps, black by day; without it no lamp shines. */
+  constructor(fade: (m: Material) => void, light = { value: new Vector3() }) {
     this.fade = fade;
     this.root.name = 'placed-objects';
-    this.materials = { ground: groundMaterial(), solid: new MeshLambertMaterial({ vertexColors: true, name: 'object-solid' }), net: netMaterial(), leaves: leavesMaterial() };
-    for (const m of [this.materials.ground, this.materials.solid, this.materials.leaves]) snowOn(m);
+    this.materials = { ground: groundMaterial(), solid: new MeshLambertMaterial({ vertexColors: true, name: 'object-solid' }), net: netMaterial(), leaves: leavesMaterial(), lamp: new MeshLambertMaterial({ vertexColors: true, name: 'object-lamp' }) };
+    shineAtNight(this.materials.lamp, light);
+    for (const m of [this.materials.ground, this.materials.solid, this.materials.leaves, this.materials.lamp]) snowOn(m);
     for (const m of Object.values(this.materials)) fade(m);
   }
 
@@ -321,6 +329,7 @@ export class ObjectScene {
     }
     this.entries = [...this.items.values()].flat();
     this.toSquares();
+    this.listLamps();
     this.cells.clear();
     for (const e of this.entries) {
       if (!('plot' in e.what) || e.what.bare === undefined) continue;
@@ -374,8 +383,20 @@ export class ObjectScene {
     return line && this.lineEntries(line, origin);
   }
 
+  private listLamps(): void {
+    const lamps = this.visible ? this.entries.flatMap((e) => e.lamp ?? []) : [];
+    if (lamps.length !== this.lamps.length || lamps.some((l, i) => l !== this.lamps[i])) this.lamps = lamps;
+  }
+
   private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions | undefined): Entry {
-    return this.plotEntry(type.id, plot, type.bare, () => partsOf(type, plot.size, options), type.on && ((x, z) => type.on!(plot.size, x, z)));
+    const entry = this.plotEntry(type.id, plot, type.bare, () => partsOf(type, plot.size, options), type.on && ((x, z) => type.on!(plot.size, x, z)));
+    if (type.light) {
+      const { out, up, round } = type.light;
+      const [x, z] = toWorld(plot, out, 0);
+      const [rx, rz] = toWorld(plot, 1, 0);
+      entry.lamp = { x, z, dx: rx - plot.x, dz: rz - plot.z, up, round, post: [plot.x, plot.z] };
+    }
+    return entry;
   }
 
   private plotEntry(type: string, plot: Plot, bare: number | undefined, build: () => ObjectParts, on?: Place['on']): Entry {
@@ -406,6 +427,7 @@ export class ObjectScene {
   set shown(on: boolean) {
     if (on === this.visible) return;
     this.visible = this.root.visible = on;
+    this.listLamps();
     this.stale = true;
     this.version++;
   }

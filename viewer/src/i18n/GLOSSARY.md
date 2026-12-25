@@ -92,4 +92,9 @@ The game's terms in every language. Use these words in every namespace so the sa
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
 | area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
 | disorder (of the objects in an area) | disordine | désordre | Unordnung | desorden | desordem | dezordine | dischurden | беспорядок | çrregullim | nered | netvarka | düzensizlik |
+| street furniture | arredo urbano | mobilier urbain | Strassenmöbel | mobiliario urbano | mobiliário urbano | mobilier stradal | mobiglias da via | уличная мебель | pajisje rruge | ulični mobilijar | gatvės įranga | sokak mobilyaları |
+| street lamp | lampione stradale | lampadaire | Strassenlampe | farola | candeeiro de rua | felinar stradal | lampa da via | уличный фонарь | llambë rruge | ulična lampa | gatvės žibintas | sokak lambası |
+| litter bin | cestino dei rifiuti | poubelle | Abfalleimer | papelera | papeleira | coș de gunoi | sadella da rument | урна | kosh mbeturinash | kanta za otpatke | šiukšliadėžė | çöp kutusu |
+| bollard | dissuasore | borne | Poller | bolardo | pilarete | bornă | pal da stradun | парковочный столбик | shtyllë pengese | zaštitni stubić | užtvarinis stulpelis | baba |
+| bus shelter | pensilina dell’autobus | abri de bus | Wartehäuschen | marquesina de autobús | abrigo de autocarro | refugiu de autobuz | chamona da spetga | остановочный павильон | strehë autobusi | autobusko stajalište sa nadstrešnicom | autobusų stotelės paviljonas | otobüs durağı kabini |
 | group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |
