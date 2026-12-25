@@ -734,8 +734,11 @@ export class Races {
   /** The race whose ramps the car drives on: the edited one, the one being raced, and those set to show always. */
   private refreshScene(): void {
     const want = new Map<string, RaceDoc>();
-    for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
-    if (this.editor) want.set(this.editor.race.id, this.editor.race);
+    // a run that counts has only the ramps of its own race: one of another race on the same road would boost it
+    if (!this.active?.counts) {
+      for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
+      if (this.editor) want.set(this.editor.race.id, this.editor.race);
+    }
     // last: a test drive keeps the ramps that it started with
     if (this.active) want.set(this.active.race.id, this.active.race);
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
@@ -1230,7 +1233,7 @@ export class Races {
   /** One physics step of the car: gates, ramps and boosts. */
   private step(d: Driving, dt: number): void {
     const v = d.vehicle;
-    // boosts on any shown ramp
+    // boosts on any shown ramp (while a race counts only its own are shown: `refreshScene`)
     const ramps = this.scene.shownRamps;
     if (ramps.length && v.grounded) {
       const hit = this.boosts.update(
