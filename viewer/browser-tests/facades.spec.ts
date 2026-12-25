@@ -103,3 +103,13 @@ test('modern blocks have many colours, and some have loggias above the ground an
   expect(some).toBeLessThan(40);
   for (const p of loggias.flat()) expect(p.low, 'not in the ground').toBeGreaterThan(0.2);
 });
+
+test('a wall with a step in its top edge has windows up to the real edge, and none beside it', async ({ page }) => {
+  // its right half ends 5 m up, 2 m above the ground: too low for a window; the left half goes up to 11 m
+  const { above } = await look(page, { ground: [3, 3], low: 5 });
+  expect(above.length).toBeGreaterThan(60);
+  for (const p of above) expect(p.to, 'on the high half').toBeLessThanOrEqual(6);
+  // the same at the edge of the data: a wall without a step has no other windows than before
+  const whole = await look(page, { ground: [3, 3] });
+  expect(whole.above.length).toBeGreaterThan(above.length);
+});

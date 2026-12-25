@@ -4,7 +4,7 @@
  */
 import { AmbientLight, BufferAttribute, BufferGeometry, Color, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
 import { FACADE_UNIT, packStyle } from '../../tools/map/facade-style.ts';
-import { GROUND_ATTRIBUTES, groundFacades } from '../src/facade-ground.ts';
+import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from '../src/facade-ground.ts';
 import { createFacadeMaterials } from '../src/facade-material.ts';
 
 /** A wall of 12 × 11 m seen from the front, its lower edge `edge` m above the lowest point of the building. */
@@ -14,6 +14,8 @@ export interface MadeWall {
   /** The ground at both ends of it, above the lowest point of the building; none: the terrain is not loaded. */
   ground?: [number, number];
   edge?: number;
+  /** The right half of the wall ends at this height: the map data gives it for the whole wall. */
+  low?: number;
 }
 export const WALL = { length: 12, height: 11, pixels: 40 } as const;
 
@@ -37,20 +39,26 @@ const mats = createFacadeMaterials(1, (m) => {
 });
 
 /** The pixels of the picture of a wall, `across` wide. */
-function draw({ seed, material, ground, edge = 0 }: MadeWall, across: number = W): Uint8Array {
+function draw({ seed, material, ground, edge = 0, low }: MadeWall, across: number = W): Uint8Array {
   const { length: l, height: h } = WALL;
   const u = (m: number) => Math.round(m / FACADE_UNIT);
-  const corners = [[0, edge], [l, edge], [l, h], [0, edge], [l, h], [0, h]] as const;
+  const part = (from: number, to: number, top: number) => [[from, edge], [to, edge], [to, top], [from, edge], [to, top], [from, top]] as const;
+  const corners = low === undefined ? part(0, l, h) : [...part(0, l / 2, h), ...part(l / 2, l, low)];
+  const eave = low ?? h;
   const g = new BufferGeometry();
   const put = (name: string, size: number, values: number[], short = true) => g.setAttribute(name, new BufferAttribute(short ? new Int16Array(values) : new Float32Array(values), size));
   put('position', 3, corners.flatMap(([x, y]) => [x, y, 0]), false);
   put('normal', 3, corners.flatMap(() => [0, 0, 1]), false);
   put('color', 3, corners.flatMap(() => [0.8, 0.8, 0.75]), false);
   put('vtFacade', 4, corners.flatMap(([x, y]) => [u(x), u(y), u(edge), u(l)]));
-  put('vtFacadeShape', 4, corners.flatMap(() => [u(h), u(l / 2), u(h), packStyle(material, 6, seed)]));
-  const out = [new Int16Array(24), new Int16Array(24)] as const;
-  const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: [0, 1, 2, 3, 4, 5] };
-  if (groundFacades(walls, [0, 2], (x) => ground && ground[0] + ((ground[1] - ground[0]) * x) / l, out)) GROUND_ATTRIBUTES.forEach((name, i) => g.setAttribute(name, new BufferAttribute(out[i]!, 4)));
+  put('vtFacadeShape', 4, corners.flatMap(() => [u(eave), u(l / 2), u(eave), packStyle(material, 6, seed)]));
+  const out = [0, 1].map(() => new Int16Array(corners.length * 4)) as [Int16Array, Int16Array];
+  const tops = new Int16Array(corners.length * 4);
+  const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: corners.map((_, i) => i) };
+  if (groundFacades(walls, [0, corners.length / 3], (x) => ground && ground[0] + ((ground[1] - ground[0]) * x) / l, out, tops)) {
+    GROUND_ATTRIBUTES.forEach((name, i) => g.setAttribute(name, new BufferAttribute(out[i]!, 4)));
+    g.setAttribute(TOPS_ATTRIBUTE, new BufferAttribute(tops, 4));
+  }
   const scene = new Scene().add(new Mesh(g, mats.walls), new AmbientLight(0xffffff, 3));
   renderer.setViewport(0, 0, across, H);
   renderer.render(scene, camera);
