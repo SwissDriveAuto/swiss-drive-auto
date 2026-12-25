@@ -25,8 +25,8 @@ const FRONT = { x: 0.55, width: 0.13 };
 const REAR = { x: 0.59, width: 0.21 };
 
 /** The steering wheel: its middle, how far it leans back, its radius, and how far it turns for one turn of the front wheels. */
-const HELM = { y: 0.5, z: -0.13, tilt: -0.82, radius: 0.15, ratio: 3 };
-const HIPS = v3(0, 0.2, 0.27);
+const HELM = { y: 0.5, z: -0.05, tilt: -0.82, radius: 0.15, ratio: 2.8 };
+const HIPS = v3(0, 0.2, 0.25);
 /** The driver leans back in the seat, rad, and holds the head up against it. */
 const LEAN = 0.36;
 const PEDAL = v3(0.15, 0.15, -0.63);
@@ -39,7 +39,7 @@ const SUIT = { shell: 0xe9ebee, flash: 0x1f4fb8, jacket: 0x1d3468, trousers: 0x1
 function slick(r: number, width: number): BufferGeometry {
   const w = width / 2;
   const profile = [[RIM_R, -0.8], [RIM_R + 0.012, -0.96], [r - 0.028, -1], [r - 0.008, -0.92], [r, -0.74], [r, 0.74], [r - 0.008, 0.92], [r - 0.028, 1], [RIM_R + 0.012, 0.96], [RIM_R, 0.8]] as const;
-  return new LatheGeometry(profile.map(([radius, side]) => new Vector2(radius, side * w)).reverse(), 24).rotateZ(Math.PI / 2);
+  return new LatheGeometry(profile.map(([radius, side]) => new Vector2(radius, side * w)), 24).rotateZ(Math.PI / 2);
 }
 
 /** The bucket seat: a shell around the hips and the back, open in front. */
@@ -180,7 +180,7 @@ export class KartModel {
     };
     p.add(K, skin([across(0.17, -0.82, 0.12, 0.02), across(0.3, -0.71, 0.155, 0.04), across(0.42, -0.6, 0.165, 0.05), across(0.52, -0.5, 0.15, 0.05), across(0.56, -0.455, 0.11, 0.035)]), paint);
     // a plain white field on it, where racers have their number
-    p.add(K, new CylinderGeometry(0.095, 0.095, 0.008, 24), white, at(0, 0.388, -0.637, Math.PI / 2 - 0.72));
+    p.add(K, new CylinderGeometry(0.095, 0.095, 0.008, 24), white, at(0, 0.366, -0.654, -0.83));
     // the side pods
     const pod = {
       from: -0.36,
@@ -223,11 +223,11 @@ export class KartModel {
     });
     // the intake silencer behind the seat's shoulder, the exhaust with its fat belly
     p.box(K, 0.12, 0.13, 0.24, plastic, at(0.32, 0.32, 0.42, 0.1));
-    const pipe = [[0.29, 0.2, 0.02], [0.33, 0.21, 0.024], [0.4, 0.21, 0.035], [0.5, 0.2, 0.052], [0.6, 0.2, 0.055], [0.68, 0.21, 0.035], [0.74, 0.22, 0.03], [0.9, 0.24, 0.03]] as const;
+    const pipe = [[0.29, 0.2, 0.02], [0.33, 0.21, 0.024], [0.4, 0.21, 0.035], [0.5, 0.2, 0.052], [0.6, 0.2, 0.055], [0.68, 0.21, 0.035], [0.73, 0.22, 0.022], [0.84, 0.23, 0.022]] as const;
     p.add(K, skin(pipe.map(([z, y, r]) => Array.from({ length: 12 }, (_, i) => {
       const a = (i / 12) * Math.PI * 2;
       return v3(0.46 - (z - 0.29) * 0.35 + Math.cos(a) * r, y + 0.09 + Math.sin(a) * r, z);
-    }))), steel);
+    }))), engine);
     // the chain to the axle under its guard
     p.box(K, 0.022, 0.1, 0.3, plastic, at(0.29, 0.17, 0.42));
     p.box(K, 0.045, 0.27, 0.18, frame, at(-0.34, 0.25, 0.12, 0, 0, 0.2));

@@ -580,6 +580,8 @@ With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analog
 
 ### Motorbike
 
+A go-kart is the third vehicle, for free drives only (a race uses the car in its place): about 120 km/h, very direct, with a soft slide in fast curves, slow and shaken off the road. It is the car's model (`src/vehicle.ts`) with its own numbers (`KART` in `src/car-specs.ts`), its look is `src/kart-model.ts`, and its sound is made in code only.
+
 A motorbike is the second vehicle (`src/bike.ts`). It has two built-in looks, chosen with the setting "Motorbike" (`bikeModel`, applied at once, also to the ghost): the blue and white motocross bike (default) and a red naked street bike. The riders wear a closed racing helmet (`src/bike-helmet.ts`), the one of the motocross bike with a peak; the rider of the red bike also wears a Santa hat in the [Xmas Edition](#snow-xmas-edition). A look is only a look: physics, race class and leaderboards are the same. `src/bike-model.ts` poses the bike and the rider for every look; a look (`BikeDesign`: `src/bike-motocross.ts`, `src/bike-naked.ts`) gives the places of the seat, pegs and grips and builds the meshes with the helpers of `src/bike-parts.ts`. To add one: a design, its name in `BIKE_LOOKS` (`src/settings.ts`) and `BIKE_DESIGNS`, and its choice text in every language. The settings "Colour of the car" and "Colour of the motorbike" (`carPaint`, `bikePaint`) give the player's vehicle another paint at once; the button beside the colour goes back to the colour of the model, and the ghost keeps it. Every model names the material of its painted parts `PAINT` (`src/vehicle-paint.ts`), with its own colour in `MODEL_PAINT`. **F3** (pad **LB**, walking or driving) switches between the car and the bike, in place and at the same speed; before getting in it picks the vehicle V gives you. The choice is remembered (settings page, "Vehicles and speed": vehicle and the top speeds of the car and the motorbike, both 300 km/h by default; 120 and 100 km/h are the built-in models' own).
 
 Cars and motorbikes can also come from model files ([how to make one](../docs/make-a-vehicle.md)): those of the game (`public/models/vehicles/`) and those in the user folder (`<USER_DIR>/vehicles/<id>/object.json` and `model.glb`, served read-only by `vehicles-server.ts`; load the page again after you add one). `src/vehicle-list.ts` has the list and reads the chosen one, `src/vehicle-file.ts` runs the check of the object kit and makes a look of it (`CarDesign` in `src/car.ts`, `BikeDesign`). They are a look only, and the ghost stays a built-in vehicle.
@@ -589,7 +591,7 @@ Cars and motorbikes can also come from model files ([how to make one](../docs/ma
 | W S A D, Space, X, U, N, V | as for the car | as for the car; X switches the chase camera and the view over the bars |
 | Q | Right stick down (pull it towards you) | Lean back: with throttle, a wheelie; in the air, nose up |
 | E | Right stick up | Lean forward: with hard braking, a stoppie; in the air, nose down |
-| F3 | LB | Car / motorbike |
+| F3 | LB | Car / motorbike / go-kart |
 
 On the bike the right stick's up / down is the lean (analogue, never inverted), so the camera only looks sideways with it (left / right as before). Q and E ramp in over about half a second, so a tap is a small lean. Both keys can be re-mapped on the settings page.
 
