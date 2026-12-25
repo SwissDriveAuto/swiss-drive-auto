@@ -40,7 +40,7 @@ async function checkPanels(game: Game): Promise<void> {
   for (const p of PANELS) {
     await p.open(game);
     await expect(game.page.locator(p.box), p.name).toBeVisible();
-    const tabs = game.page.locator(`${p.box} [role=tab]`);
+    const tabs = game.page.locator(`${p.box} [role=tab]:visible`);
     for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
       if (await tabs.count()) await tabs.nth(i).click();
       expect.soft(await faults(game, p.box), `${p.name}, page ${i + 1}`).toEqual([]);

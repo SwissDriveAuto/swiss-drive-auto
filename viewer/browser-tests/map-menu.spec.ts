@@ -67,7 +67,7 @@ test('a new key for the teleport is on the open map at once', async ({ game }) =
   await button(game).click();
   await entries(game).first().click();
   const settings = await game.settings(text('settings.tab.keys'));
-  const change = settings.locator('[data-key="k:map-teleport:keys:0"]');
+  const change = game.page.locator('[data-key="k:map-teleport:keys:0"]');
   // the group of the key may be folded
   await settings.locator('details', { has: change }).evaluate((d) => ((d as HTMLDetailsElement).open = true));
   await change.click();

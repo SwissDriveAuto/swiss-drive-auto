@@ -21,7 +21,8 @@ test('the line: the sources of this map, in one line to the left of the scale; t
   await page.setViewportSize({ width: 400, height: 844 });
   const narrow = (await line.boundingBox())!;
   const corner = (await page.locator('#map-screen .map-scale').boundingBox())!;
-  expect(narrow.height, 'at most two lines').toBeLessThan(44);
+  // 18 px a line, 24 px the one with the button (a target for a finger)
+  expect(narrow.height, 'at most two lines').toBeLessThan(50);
   expect(narrow.y + narrow.height, 'above the scale').toBeLessThanOrEqual(corner.y);
   expect([400 - corner.x - corner.width, 844 - corner.y - corner.height].map(Math.round), 'the scale stays in its corner').toEqual([1280 - scale.x - scale.width, 720 - scale.y - scale.height].map(Math.round));
 });
