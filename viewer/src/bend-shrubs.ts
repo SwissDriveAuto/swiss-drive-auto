@@ -5,8 +5,8 @@
  * - **Where** (`plantCell`, pure): on the outer side of a bend of a paved road, `VERGE` m from its edge, where the land
  *   cover is meadow or wood (`green`). Never at the inside of a bend, beside a straight, or where another paved road
  *   lies on that side (`outsideOf`): so none can hide the road ahead, a gate on it or a junction. The clearance plane,
- *   the mapped street objects, the tracks and the pitches keep their room. They stand in groups, and every place is
- *   seeded by the map, not by the scene.
+ *   the mapped street objects, the tracks and the pitches keep their room. A steep bank has none (`STEEP`). They stand in
+ *   thickets, and every place is seeded by the map, not by the scene.
  * - **Low:** the nearer to the road the lower (`tallest`), and never as high as the eye of the chase camera, so the
  *   mountains stay free. High in the mountains they get smaller and end (`TREE_LINE`).
  * - **Only a picture:** nothing collides with them, and nothing else asks for them. They are drawn in races too: they
