@@ -56,7 +56,7 @@ function patch(from: number, to: number, low: (t: number) => number, high: (t: n
 }
 
 /** Draws the helmet into `group`. `shell` is its colour, `flash` that of the sides, `black` that of the seal and the vents. `peak`: with a peak over the visor in place of the spoiler, as on a motocross bike. */
-export function racingHelmet({ parts: p, phong }: BikeBuild, group: Group, colours: { shell: number; flash: number }, black: Material, peak = false): void {
+export function racingHelmet({ parts: p, phong }: Pick<BikeBuild, 'parts' | 'phong'>, group: Group, colours: { shell: number; flash: number }, black: Material, peak = false): void {
   const shell = phong(colours.shell, 110, 0xaaaaaa);
   const flash = phong(colours.flash, 110, 0xaaaaaa);
   const visor = phong(0x0c1016, 140, 0xb8ccdc);

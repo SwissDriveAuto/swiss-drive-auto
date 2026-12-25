@@ -183,7 +183,7 @@ const asked = pointFromTheAddress(); // the host's own links win
 await startGame({ container, source, lastPlace, start: asked ?? readLastPlace(lastPlace) });
 ```
 
-- **What is saved:** position and height, direction, and how the player moved (`mode`: `car`, `bike`, `walk` or `fly`), as a short JSON text with a version number. On foot and flying also the view up or down. Not: the speed, the camera of the vehicle, and a vehicle that was left standing.
+- **What is saved:** position and height, direction, and how the player moved (`mode`: `car`, `bike`, `kart`, `walk` or `fly`), as a short JSON text with a version number. On foot and flying also the view up or down. Not: the speed, the camera of the vehicle, and a vehicle that was left standing.
 - **When:** about every two seconds when something changed, and when the page is hidden, closed or loaded again. Not in a race, on a train, in an editor, during a benchmark, in VR, in the air with a vehicle, in a fall or a crash, or while the map there loads: the last good place stays. The place where a visit begins is not written, so a visit without a move changes nothing.
 - **Coming back:** the map around the place loads first. The vehicle stands there at rest, also beside a road, on a bridge or in a tunnel. The ground is the one of the map now: when a new map has it at another height, the player stands on the new one. A vehicle inside a building goes to the nearest road. A place outside the map is the default start.
 - **`key`** can be a function, which is asked each time: for a host that knows only after the sign-in who plays. It returns undefined while nothing shall be saved. Give each player of a shared browser a key, and delete the text at the sign-out, after the function has begun to return undefined.
@@ -521,7 +521,7 @@ await startGame({
 - `vehicleFolder(url)` reads a folder of any web server: `index.json`, a list of `{ "id", "kind": "car" | "bike", "name" }`, and `<id>/object.json` and `<id>/model.glb` for each. The engine's own vehicles are in `viewer/public/models/vehicles/`: copy the folder to your page, as the sounds.
 - A host with another store gives its own `VehicleSource`: `list(signal)` answers the entries, `fetch(id, file, signal)` a `Response` with one of the two files. The first source that has an `id` wins; the ids of the built-in looks are taken.
 - **The files are not trusted.** The list may name at most 500 vehicles. A file is read when the player chooses its vehicle, up to the limits of the standard (64 kB and 2 MB), and must pass the check of the object kit (package export `./tools/object-check`) before it is loaded. Check uploads on your server with the same function. No path or URL from a file is used.
-- **It is a look only.** Physics, collisions, race classes, results and leaderboards know only `car` and `bike`. The ghost is always a built-in vehicle.
+- **It is a look only.** Race classes, results and leaderboards know only `car` and `bike`. The ghost is always a built-in vehicle.
 - What cannot be shown leaves the built-in vehicle in its place, with one note to the player and the reason in the console. The choice stays in the settings, so the vehicle is back when its source has it again.
 
 ## Landmarks

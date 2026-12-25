@@ -115,7 +115,7 @@ The on-screen help (H) shows the keys in use; the settings page (comma key, or t
 | Mouse drag, or L to lock the mouse | Look around |
 | W A S D or arrow keys | Walk and turn; Shift runs, Space jumps |
 | F | Fly on / off (Space up, Z down; = and − change the speed) |
-| V | Get into a car on the nearest road, and out again; F3 switches car and motorbike |
+| V | Get into a car on the nearest road, and out again; F3 switches car, motorbike and go-kart |
 | M | Map: search, destination, routes, teleport; the races panel and race designer |
 | Y | Ground look: game textures, or the aerial imagery |
 | O | Graphics quality |
