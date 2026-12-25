@@ -73,6 +73,32 @@ export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' 
   ],
 };
 
+/**
+ * More wall colours of modern blocks (sRGB): the viewer paints a building of `modern[i]` in one of `MODERN_COLOURS[i]`, by
+ * its seed. The build and the far boxes know only the palette above, so each row is about as light as its colour there.
+ */
+export const MODERN_COLOURS: readonly (readonly [Rgb, Rgb, Rgb])[] = [
+  [FACADE_PALETTES.modern[0]!, [234, 221, 190], [212, 222, 228]],
+  [FACADE_PALETTES.modern[1]!, [222, 202, 178], [200, 208, 191]],
+  [FACADE_PALETTES.modern[2]!, [192, 168, 154], [162, 171, 177]],
+  [FACADE_PALETTES.modern[3]!, [225, 207, 198], [208, 196, 166]],
+];
+
+/**
+ * The second colour of high halls (sRGB): their lower part, or a stripe. The viewer picks it by the seed; the far boxes
+ * keep the colour of the palette above.
+ */
+export const HALL_ACCENTS: readonly Rgb[] = [
+  [112, 122, 132],
+  [122, 128, 132],
+  [128, 134, 124],
+  [148, 114, 100],
+  [104, 108, 112],
+  [140, 122, 96],
+];
+/** A hall is high from this eave height on, m above its lowest wall point. */
+export const HALL_HIGH = 9;
+
 /** Window shutter colours (sRGB), picked by the seed. */
 export const SHUTTER_COLOURS: readonly Rgb[] = [
   [62, 96, 68],

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FACADE_UNIT } from '../../tools/map/facade-style.ts';
-import { GROUND_KNOTS, groundFacades, type Walls } from './facade-ground.ts';
+import { GROUND_KNOTS, groundFacades, packTops, TOP_UNIT, type Walls } from './facade-ground.ts';
 
 /** A box of 12 × 12 m and 11 m high with its lowest point at 500 m: walls of two triangles with corners of their own, as the build writes them. */
 function house({ foot = [0, 0, 0, 0], floor = 0, code = 1 << 7 } = {}): Walls & { count: number } {
@@ -81,4 +81,28 @@ test('buildings with a real ground floor and the walls of airports are left alon
     assert.ok(done);
     assert.ok(walls.every((x) => x === undefined));
   }
+});
+
+test('the real top edge of a wall that is higher than the data says, and nothing where the data is right', () => {
+  /** A wall 16 m long: 10 m high up to `step`, then 4 m, which the data gives for all of it. */
+  const topsOf = (step: number, data = 4): number[] => {
+    const u = (m: number): number => Math.round(m / FACADE_UNIT);
+    const quad = (a: number, b: number, h: number) => [[a, 0], [b, 0], [b, h], [a, 0], [b, h], [a, h]] as const;
+    const corners = [...quad(0, step, 10), ...quad(step, 16, 4)];
+    const w: Walls = {
+      position: corners.flatMap(([x, y]) => [x, 500 + y, 0]),
+      facade: corners.flatMap(([x, y]) => [u(x), u(y), 0, u(16)]),
+      shape: corners.flatMap(() => [u(data), 0, u(data), 1 << 7]),
+      index: corners.map((_, i) => i),
+    };
+    const tops = new Int16Array(corners.length * 4);
+    assert.ok(groundFacades(w, [0, 4], () => 500, [new Int16Array(corners.length * 4), new Int16Array(corners.length * 4)], tops));
+    for (let c = 1; c < corners.length; c++) assert.deepEqual([...tops.slice(c * 4, c * 4 + 4)], [...tops.slice(0, 4)], 'the same at every corner');
+    return [...tops.slice(0, 4)].flatMap((two) => [(two % 128) * TOP_UNIT, Math.floor(two / 128) * TOP_UNIT]);
+  };
+  assert.deepEqual(topsOf(8), [10, 10, 10, 10, 4, 4, 4, 4]);
+  // a part with the step in it counts at its lowest
+  assert.deepEqual(topsOf(7), [10, 10, 10, 4, 4, 4, 4, 4]);
+  assert.deepEqual(topsOf(8, 10), [0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(packTops(1000, 1000), 127 + 128 * 127);
 });

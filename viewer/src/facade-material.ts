@@ -40,8 +40,8 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
-import { GROUND_KNOTS } from './facade-ground.ts';
+import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { GROUND_KNOTS, TOP_UNIT } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
@@ -54,6 +54,12 @@ const TEX_METRES = 4;
 
 /** The highest step below a door, m: where the ground falls more than this across it, there is none. */
 const DOOR_STEP = 0.6;
+
+/** Modern houses with loggias: this share of them, on walls with higher eaves (above the lowest wall point) and longer than this, m. */
+const BALCONY = { share: 0.5, eave: 8, length: 8 };
+
+/** The gates of a hall stand in the middles of bays of this length, m. */
+const HALL_GATE_BAY = 9;
 
 const lin = (v: number): number => {
   const c = v / 255;
@@ -91,10 +97,14 @@ const PALETTES = `
 ${palette('VT_STONE', FACADE_PALETTES.stone)}
 ${palette('VT_WOOD', FACADE_PALETTES.wood)}
 ${palette('VT_INDUSTRIAL', FACADE_PALETTES.industrial)}
+${palette('VT_HALL', HALL_ACCENTS)}
 ${palette('VT_MODERN', FACADE_PALETTES.modern)}
+${palette('VT_MODERN_NEAR', MODERN_COLOURS.flat())}
 ${palette('VT_SHED', FACADE_PALETTES.shed)}
 ${palette('VT_SHUTTER', SHUTTER_COLOURS)}
 const vec3 VT_WINDOW_AVG = ${vec3(WINDOW_AVERAGE)};
+// from the first to the second distance, m, a wall takes the colour that the map data gives its building, as the far boxes have it
+const vec2 VT_MAP_COLOUR = vec2(250.0, 650.0);
 const float VT_SHARE[8] = float[8](${[WINDOW_SHARE.plaster, WINDOW_SHARE.stone, WINDOW_SHARE.wood, WINDOW_SHARE.industrial, WINDOW_SHARE.modern, WINDOW_SHARE.shed, WINDOW_SHARE.block, WINDOW_SHARE.town].map(f).join(', ')});
 `;
 
@@ -113,6 +123,8 @@ attribute vec4 vtGroundA;
 attribute vec4 vtGroundB;
 varying vec4 vtGa;
 varying vec4 vtGb;
+attribute vec4 vtTops;
+varying vec4 vtTp;
 `;
 const WALL_VERTEX_BODY = `
   // per-facade values stay in their integer units: the fragment rounds them, so they are exactly the same over a facade
@@ -120,6 +132,7 @@ const WALL_VERTEX_BODY = `
   vtFs = vtFacadeShape;
   vtGa = vtGroundA;
   vtGb = vtGroundB;
+  vtTp = vtTops;
 `;
 
 /**
@@ -136,6 +149,7 @@ varying vec4 vtFa;
 varying vec4 vtFs;
 varying vec4 vtGa;
 varying vec4 vtGb;
+varying vec4 vtTp;
 uniform sampler2D vtFacadeTex;
 ${PALETTES}
 ${COMMON}
@@ -180,6 +194,17 @@ vec3 vtLand(vec4 ga, vec4 gb, float L, float a, float b) {
   }
   return land;
 }
+// the real top edge from u = a to b where it is higher than the data says (facade-ground.ts), at its lowest; 0 elsewhere
+float vtRealTop(vec4 tops, float L, float a, float b) {
+  int from = int(clamp(a / L, 0.0, 0.999) * ${f(GROUND_KNOTS)});
+  int to = int(clamp(b / L, 0.0, 0.999) * ${f(GROUND_KNOTS)});
+  float y = 1e4;
+  for (int i = from; i <= to; i++) {
+    float two = tops[i / 2];
+    y = min(y, i % 2 == 0 ? mod(two, 128.0) : floor(two / 128.0));
+  }
+  return y * ${f(TOP_UNIT)};
+}
 // the top edge of the facade at u: eaves at both ends rising to the ridge
 float vtTop(float u, float L, float E, float Ur, float R) {
   return u <= Ur ? E + (R - E) * (Ur > 0.001 ? u / Ur : 1.0) : E + (R - E) * (L - Ur > 0.001 ? (L - u) / (L - Ur) : 1.0);
@@ -216,6 +241,9 @@ const WALL_FRAGMENT_BODY = `
     float storey = 2.5 + mod(floor(code / 8.0), 16.0) * 0.07;
     float seed = floor(code / 128.0);
     int pick = int(mod(seed, 4.0));
+    // the wall is higher than the data says: it has windows up there too (the last value is 1 where the attribute is missing)
+    vec4 tops = floor(vtTp + 0.5);
+    bool higher = L > 0.0 && !church && any(notEqual(tops.xyz, vec3(0.0)));
     // metres per pixel along the wall and up it, and the larger one
     float pu = max(fwidth(u), 0.002);
     float pv = max(fwidth(v), 0.002);
@@ -267,6 +295,11 @@ const WALL_FRAGMENT_BODY = `
 #endif
 
     // ---- the wall material
+    float mapColour = smoothstep(VT_MAP_COLOUR.x, VT_MAP_COLOUR.y, length(vViewPosition));
+    // high halls: more rows of windows, a lower part in a second colour, or stripes and columns
+    bool high = mat == 3 && !airport && E > ${f(HALL_HIGH)};
+    int hallLook = int(mod(floor(seed / 4.0), 3.0));
+    vec3 stripe = vec3(0.0);
     vec3 base = diffuseColor.rgb;
     vec3 grain = vec3(1.0);
     bool boards = false;
@@ -282,12 +315,28 @@ const WALL_FRAGMENT_BODY = `
       boards = true;
     } else if (mat == 3) {
       base = VT_INDUSTRIAL[pick] * foot;
+      if (high) {
+        vec3 second = mix(VT_HALL[int(mod(floor(seed / 12.0), 6.0))] * foot, base, mapColour);
+        // (the walls of swissBUILDINGS3D reach about 3 m into the ground)
+        float split = 3.0 + min(4.5, (E - 3.0) * mix(0.3, 0.55, rnd));
+        float under = E - ${f(WINDOW_SIZES.hall.below + WINDOW_SIZES.hall.height)};
+        float part = hallLook == 1 ? vtBox(v, -50.0, split, pv) : hallLook == 2 ? max(vtBox(v, under - 1.3, under - 0.3, pv), vtBox(v, split - 0.4, split, pv)) : 0.0;
+        // (a stripe on the lower part has the colour of the upper one)
+        stripe = hallLook == 1 ? mix(second, base, part) : second;
+        base = mix(base, second, part);
+        // a rail where the colour changes, and columns between the gates
+        if (hallLook == 1) base *= 1.0 - 0.45 * vtBox(v, split, split + 0.12, pv);
+        if (hallLook == 2) {
+          float c = abs(fract((u - 0.5 * L) / ${f(HALL_GATE_BAY)} + 0.5 * mod(floor((L - 2.0) / ${f(HALL_GATE_BAY)}), 2.0) + 0.5) - 0.5) * ${f(HALL_GATE_BAY)};
+          base = mix(base, second, vtBox(c, -1.0, 0.16, pu)) * (1.0 - 0.3 * vtBox(c, 0.16, 0.3, pu));
+        }
+      }
       // sandwich panels: a joint every metre, shallow ribs
       float joint = vtBox(fract(v + 0.5) - 0.5, -0.012, 0.012, pv);
       float rib = 0.96 + 0.04 * sin(u * 25.13);
       grain = vec3(mix(1.0, rib * (1.0 - 0.35 * joint), fine));
     } else if (mat == 4) {
-      base = VT_MODERN[pick] * foot;
+      base = mix(VT_MODERN_NEAR[pick * 3 + int(mod(floor(seed / 4.0), 3.0))], VT_MODERN[pick], mapColour) * foot;
       grain = vec3(0.97 + 0.06 * tex.g);
     } else {
       base = VT_SHED[pick] * foot;
@@ -366,10 +415,13 @@ const WALL_FRAGMENT_BODY = `
     float k = v < ${f(FLOOR0)} + h0 ? 0.0 : floor((v - ${f(FLOOR0)} - h0) / storey) + 1.0;
     float floorY = k < 0.5 ? ${f(FLOOR0)} : ${f(FLOOR0)} + h0 + (k - 1.0) * storey;
     float wb = floorY + sill + (k < 0.5 ? ${f(GROUND_SILL)} : 0.0);
+    float hallTop = E;
     if (band) {
-      // halls: one band of windows under the eaves
-      wb = E - ${f(WINDOW_SIZES.hall.below)} - wh;
-      k = 0.0;
+      // halls: a band of windows under the eaves, and in some high ones more below it (k counts down)
+      float pitch = mix(3.4, 4.6, rnd);
+      if (higher) for (int i = 0; i < ${GROUND_KNOTS}; i++) hallTop = max(hallTop, vtRealTop(tops, L, (float(i) + 0.5) * L / ${f(GROUND_KNOTS)}, (float(i) + 0.5) * L / ${f(GROUND_KNOTS)}));
+      k = higher || (high && (hallLook == 0 || E > 15.0)) ? max(0.0, floor((hallTop - ${f(WINDOW_SIZES.hall.below)} + 0.3 - v) / pitch)) : 0.0;
+      wb = hallTop - ${f(WINDOW_SIZES.hall.below)} - wh - k * pitch;
     }
     float clockR = kind > ${f(CHURCH_WALL.tower + 0.5)} ? clamp(${f(CLOCK.share)} * L, ${f(CLOCK.least)}, ${f(CLOCK.most)}) : 0.0;
     if (church) {
@@ -406,11 +458,12 @@ const WALL_FRAGMENT_BODY = `
     // the highest ground under the window
     float gAt = land ? vtLand(ga, gb, L, cu - side, cu + side).y : max(g + slope * (cu - side - u), g + slope * (cu + side - u));
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
-    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= gAt + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    if (higher) topAt = max(topAt, vtRealTop(tops, L, cu - side, cu + side));
+    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= gAt + ${f(WINDOW_CLEAR)} && (band ? hallTop > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
     if (church) win = win && tall > 2.4 && wh > ww && !(front && abs(cu - Ur) < 0.5 * (dw + ww) + 0.4);
 
     // a door on the ground: one per facade (halls: gates on their own grid)
-    float dbay = 9.0;
+    float dbay = ${f(HALL_GATE_BAY)};
     float dn = floor((L - 2.0) / dbay);
     float doff = 0.5 * (L - dn * dbay);
     float dj = mat == 3 ? floor((u - doff) / dbay) : floor(vtHash(vec2(fkey, 5.3)) * max(n, 1.0));
@@ -432,11 +485,15 @@ const WALL_FRAGMENT_BODY = `
       dTop = dg0 + dh;
       stands = at.z > 0.5 && at.y - at.x < ${f(DOOR_STEP)};
     }
-    bool hasDoor = stands && L >= dw + 1.2 && vtHash(vec2(fkey + (mat == 3 ? dj : 0.0), 9.1)) < doorP && dTop + 0.2 <= min(vtTop(dc - dw * 0.5, L, E, Ur, R), vtTop(dc + dw * 0.5, L, E, Ur, R)) && (mat == 3 ? dj >= 0.0 && dj < dn : true);
+    bool hasDoor = stands && L >= dw + 1.2 && vtHash(vec2(fkey + (mat == 3 ? dj : 0.0), 9.1)) < doorP && dTop + 0.2 <= max(min(vtTop(dc - dw * 0.5, L, E, Ur, R), vtTop(dc + dw * 0.5, L, E, Ur, R)), higher ? vtRealTop(tops, L, dc - dw * 0.5, dc + dw * 0.5) : 0.0) && (mat == 3 ? dj >= 0.0 && dj < dn : true);
+    // the lower bands stand well above the ground, and stop beside a gate
+    if (band && k > 0.5) win = win && wb >= gAt + 1.6 && !(hasDoor && wb < dTop + 0.3 && abs(cu - dc) < 0.5 * (dw + bay) + 0.2);
     // no window where the door is
     if (hasDoor && mat != 3 && abs(cu - dc) < 0.01 && (land ? wb < dTop + 0.25 && wt > dg0 - 0.1 : k == dk)) win = false;
 
     vec3 col = wall;
+    // a short wall of a high hall has no room for windows: a painted stripe goes on at their height
+    if (high && n < 0.5) col = mix(col, stripe * grain, vtBox(v, wb, wt, pv));
     if (mat == 7 && E > 5.5) {
       // string courses at the floors, a cornice under the eaves, joints in the ground floor's render
       vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.65);
@@ -446,16 +503,21 @@ const WALL_FRAGMENT_BODY = `
       col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k), vtBox(edge, 0.42, 0.56, pv));
       if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pv / 0.42);
     }
-    // blocks: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
+    // blocks, and some modern houses: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
     bool loggia = false;
-    if (mat == 6 && L > 6.0 && n > 2.5) {
+    bool balconies = mat == 4 && !airport && E > ${f(BALCONY.eave)} && L > ${f(BALCONY.length)} && vtHash(vec2(seed, 5.9)) < ${f(BALCONY.share)};
+    if ((mat == 6 || balconies) && L > 6.0 && n > 2.5) {
       vec3 tints[4] = vec3[4](vec3(1.02, 0.80, 0.56), vec3(0.72, 0.84, 0.94), vec3(0.78, 0.92, 0.74), vec3(0.98, 0.70, 0.58));
-      vec3 accent = base * tints[int(mod(floor(seed / 4.0), 4.0))];
+      // (light on the modern houses that have a colour)
+      vec3 accent = mat == 4 && mod(floor(seed / 4.0), 3.0) > 0.5 ? vec3(0.76, 0.75, 0.71) * foot : base * tints[int(mod(floor(seed / 4.0), 4.0))];
       float period = h2 > 0.5 ? 3.0 : 4.0;
-      loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= E + 0.1;
-      bool strip = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5;
-      if (strip) col = mix(col, accent * grain, 0.75);
-      col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
+      loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= max(E + 0.1, higher ? topAt : 0.0);
+      // not in the ground, nor over the door
+      if (loggia && (floorY < gAt + ${f(WINDOW_CLEAR)} || (hasDoor && abs(cu - dc) < 0.01 && floorY < dTop + 0.1))) loggia = false;
+      // (a modern house has the strip only where there is a loggia)
+      bool strip = loggia || (mat == 6 && j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5);
+      if (strip) col = mix(col, accent * grain, mix(0.75, 0.0, mapColour));
+      if (mat == 6) col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
     }
     float glass = 0.0;
     float opening = 0.0;
@@ -503,7 +565,7 @@ const WALL_FRAGMENT_BODY = `
       if (band) {
         // mullions every bay along the band
         inWin = vtBox(y, 0.0, wh, pv) * vtBox(u, 0.6, L - 0.6, pu);
-        inGlass = vtBox(y, fr, wh - fr, pv) * (1.0 - vtBox(abs(fract(u / bay + 0.5) - 0.5) * bay, -1.0, fr, pu)) * vtBox(u, 0.6 + fr, L - 0.6 - fr, pu);
+        inGlass = vtBox(y, fr, wh - fr, pv) * (1.0 - vtBox(0.5 * bay - abs(x), -1.0, fr, pu)) * vtBox(u, 0.6 + fr, L - 0.6 - fr, pu);
       } else {
         if (ww > 0.9) inGlass *= 1.0 - vtBox(xi, -0.035, 0.035, pu);
         if (wh > 1.2 && mat != 4) inGlass *= 1.0 - vtBox(yi, wh * 0.72 - 0.03, wh * 0.72 + 0.03, pv);
@@ -575,7 +637,7 @@ const WALL_FRAGMENT_BODY = `
       }
       if (home > 0.0 && !(shutters && state < 0.22)) {
         // each window by its place in the wall; halls light several bays in one
-        float h = vtHash(band ? vec2(floor(j / 5.0) * 3.7 + fkey, 1.0) : vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
+        float h = vtHash(band ? vec2(floor(j / 5.0) * 3.7 + fkey, 1.0 + k * 5.3) : vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
         if (h < (shop ? 0.85 : home)) {
           // the lamp hangs from the ceiling; curtains and blinds screen it
           float look = 0.6 + 0.4 * clamp(yi / wh, 0.0, 1.0);
@@ -693,13 +755,16 @@ const WALL_FRAGMENT_BODY = `
     col = mix(col, plinthCol, inPlinth * (1.0 - opening));
     // a darker band under the eaves (cornice and the roof's shade)
     float below = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
+    // (the edge of the data is no edge where the wall goes on above it)
+    if (higher && vtRealTop(tops, L, u, u) > below + v + 0.5) below = 9.0;
     if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pv));
 
 #ifndef VT_FACADE_LOW
     if (L > 5.0 && !church && (mat == 0 || mat >= 6)) {
       // a zinc rain pipe beside the corner, round, with its shadow
       float at = seed < 128.0 ? u - 0.28 : L - 0.28 - u;
-      float top = vtTop(seed < 128.0 ? 0.28 : L - 0.28, L, E, Ur, R) - 0.1;
+      float pipeU = seed < 128.0 ? 0.28 : L - 0.28;
+      float top = max(vtTop(pipeU, L, E, Ur, R), higher ? vtRealTop(tops, L, pipeU, pipeU) : 0.0) - 0.1;
       float run = vtBox(v, g - 1.0, top, pv);
       col *= 1.0 - 0.3 * run * vtBox(at, -0.14, 0.12, pu + 0.05);
       float pipe = run * vtBox(at, -0.05, 0.05, pu);

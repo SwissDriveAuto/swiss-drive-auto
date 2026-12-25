@@ -84,7 +84,7 @@ import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
-import { GROUND_ATTRIBUTES, groundFacades } from './facade-ground.ts';
+import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
@@ -1365,12 +1365,12 @@ export class WorldStreamer implements Scenery {
     const count = g.getAttribute('position').count;
     if (!g.hasAttribute(GROUND_ATTRIBUTES[0])) {
       // (zeros: not known yet)
-      for (const name of GROUND_ATTRIBUTES) g.setAttribute(name, new BufferAttribute(new Int16Array(count * 4), 4));
-      it.bytes += count * 16;
-      this.loadedBytes += count * 16;
+      for (const name of [...GROUND_ATTRIBUTES, TOPS_ATTRIBUTE]) g.setAttribute(name, new BufferAttribute(new Int16Array(count * 4), 4));
+      it.bytes += count * 24;
+      this.loadedBytes += count * 24;
     }
-    const [a, b] = GROUND_ATTRIBUTES.map((name) => g.getAttribute(name) as BufferAttribute) as [BufferAttribute, BufferAttribute];
-    if (!groundFacades({ position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index }, range, this.finestHeight, [a.array as Int16Array, b.array as Int16Array])) return false;
+    const [a, b, tops] = [...GROUND_ATTRIBUTES, TOPS_ATTRIBUTE].map((name) => g.getAttribute(name) as BufferAttribute) as [BufferAttribute, BufferAttribute, BufferAttribute];
+    if (!groundFacades({ position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index }, range, this.finestHeight, [a.array as Int16Array, b.array as Int16Array], tops.array as Int16Array)) return false;
     // only this building's corners go to the graphics card
     let [from, to] = [Infinity, -1];
     for (let k = range[0] * 3; k < (range[0] + range[1]) * 3; k++) {
@@ -1378,7 +1378,7 @@ export class WorldStreamer implements Scenery {
       to = Math.max(to, index[k]!);
     }
     if (to >= from)
-      for (const x of [a, b]) {
+      for (const x of [a, b, tops]) {
         x.addUpdateRange(from * 4, (to - from + 1) * 4);
         x.needsUpdate = true;
       }
