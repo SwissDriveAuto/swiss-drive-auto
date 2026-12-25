@@ -23,6 +23,9 @@ export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high']
 
 export const DEFAULT_QUALITY: Quality = 'high';
 
+/** The `parkedCars` choices; how many each keeps is in obstacles.ts. */
+export const PARKED_CARS_CHOICES = ['many', 'few', 'none'] as const;
+
 /** A screen whose short side is below this, CSS px, is a phone's: tablets begin at 600 (Android draws the line there too). */
 export const SMALL_SCREEN = 600;
 
