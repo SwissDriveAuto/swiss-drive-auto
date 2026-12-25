@@ -171,12 +171,33 @@ function ringCentre(ring: Ring): [number, number] {
  */
 export function buildCountryPlaces(boundariesGpkg: string, tlmGpkg: string): PlacesFile & { origin: { e0: number; n0: number } } {
   const settlements = readSettlements(tlmGpkg, GRID_EXTENT);
+  const towns: RawPlace[] = readMunicipalities(boundariesGpkg, settlements).filter((m) => m.country === 'CH').map(({ name, e, n, population }) => ({ name, kind: 'town', e, n, rank: populationRank(population) }));
+  // a settlement point a municipality of its name now stands at is listed once, as the municipality
+  const taken = new Set(towns.map((t) => `${t.name}|${Math.round(t.e)}|${Math.round(t.n)}`));
+  const rest = settlements.filter((p) => p.rank >= 1 && !p.district && !taken.has(`${p.name}|${Math.round(p.e)}|${Math.round(p.n)}`)).map(({ district: _, ...p }) => p);
+  const stops = readStops(tlmGpkg, GRID_EXTENT).filter((p) => OVERVIEW_PLACE_KINDS.includes(p.kind) && p.kind !== 'town' && p.kind !== 'locality');
+  return { ...buildPlaces([...towns, ...rest, ...stops], PLACE_OVERVIEW_ORIGIN, GRID_EXTENT), origin: { ...PLACE_OVERVIEW_ORIGIN } };
+}
+
+export interface Municipality {
+  name: string;
+  e: number;
+  n: number;
+  population: number;
+  /** ISO code: Switzerland, Liechtenstein, and the enclaves. */
+  country: string;
+  /** The number of the canton. */
+  canton: number | null;
+}
+
+/** The municipalities (swissBOUNDARIES3D), each at the settlement point of the same name in it, else at its middle. */
+export function readMunicipalities(boundariesGpkg: string, settlements: readonly RawPlace[]): Municipality[] {
   const byName = new Map<string, RawPlace[]>();
   for (const p of settlements) byName.set(p.name, [...(byName.get(p.name) ?? []), p]);
-  const towns: RawPlace[] = [];
+  const towns: Municipality[] = [];
   const db = new DatabaseSync(boundariesGpkg, { readOnly: true });
   try {
-    const rows = db.prepare("SELECT name, einwohnerzahl, geom FROM tlm_hoheitsgebiet WHERE objektart = 'Gemeindegebiet' AND icc = 'CH'").all() as { name: string; einwohnerzahl: number | null; geom: Uint8Array }[];
+    const rows = db.prepare("SELECT name, einwohnerzahl, kantonsnummer, icc, geom FROM tlm_hoheitsgebiet WHERE objektart = 'Gemeindegebiet'").all() as { name: string; einwohnerzahl: number | null; kantonsnummer: number | null; icc: string; geom: Uint8Array }[];
     for (const row of rows) {
       const polys = parseGpkg(row.geom).polygons;
       const largest = polys.map((p) => p[0]!).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
@@ -185,16 +206,12 @@ export function buildCountryPlaces(boundariesGpkg: string, tlmGpkg: string): Pla
       // the settlement point of the same name nearest the middle, within the municipality's reach
       const reach = Math.sqrt(Math.abs(ringArea(largest))) * 0.75 + 500;
       const point = (byName.get(row.name) ?? []).map((p) => ({ p, d: Math.hypot(p.e - ce, p.n - cn) })).filter((x) => x.d <= reach).sort((a, b) => a.d - b.d)[0]?.p;
-      towns.push({ name: row.name, kind: 'town', e: point?.e ?? ce, n: point?.n ?? cn, rank: populationRank(row.einwohnerzahl ?? 0) });
+      towns.push({ name: row.name, e: point?.e ?? ce, n: point?.n ?? cn, population: row.einwohnerzahl ?? 0, country: row.icc, canton: row.kantonsnummer });
     }
   } finally {
     db.close();
   }
-  // a settlement point a municipality of its name now stands at is listed once, as the municipality
-  const taken = new Set(towns.map((t) => `${t.name}|${Math.round(t.e)}|${Math.round(t.n)}`));
-  const rest = settlements.filter((p) => p.rank >= 1 && !p.district && !taken.has(`${p.name}|${Math.round(p.e)}|${Math.round(p.n)}`)).map(({ district: _, ...p }) => p);
-  const stops = readStops(tlmGpkg, GRID_EXTENT).filter((p) => OVERVIEW_PLACE_KINDS.includes(p.kind) && p.kind !== 'town' && p.kind !== 'locality');
-  return { ...buildPlaces([...towns, ...rest, ...stops], PLACE_OVERVIEW_ORIGIN, GRID_EXTENT), origin: { ...PLACE_OVERVIEW_ORIGIN } };
+  return towns;
 }
 
 /**

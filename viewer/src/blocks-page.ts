@@ -6,24 +6,16 @@
  * git-ignored personal folder.
  */
 import { BLOCK_SIZE, GRID_ANCHOR, GRID_EXTENT, blockAt } from '../../tools/lib/blocks.ts';
+import { gridBlocks, type GridBlock } from '../../tools/blocks/grid-blocks.ts';
 import { decodeLine, OVERVIEW_FORMAT, type Overview } from '../../tools/blocks/overview-format.ts';
 import type { BlockDownloads, BlocksStatus, JobInfo } from '../blocks-server.ts';
+import { blockName } from './block-names.ts';
 import { activeLocale, gameLocale, t, useLocale, type EngineKey } from './locale.ts';
 import { messages as english } from './i18n/en/index.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** Rough sizes per km² of Swiss land, MB (measured on one canton build). */
 const MB = { base: 1.9, high: 58.3, package: 1.4, aerial: 2.0 };
-
-interface GridBlock {
-  id: string;
-  /** South-west corner in overview units. */
-  x: number;
-  y: number;
-  /** 1 km cells whose centre lies in Switzerland. */
-  land: number;
-  cantons: string[];
-}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const svg = document.getElementById('map') as unknown as SVGSVGElement;
@@ -72,7 +64,7 @@ async function start(): Promise<void> {
   W = (GRID_EXTENT.maxE - GRID_EXTENT.minE) / unit;
   H = (GRID_EXTENT.maxN - GRID_EXTENT.minN) / unit;
   view = { x: 0, y: 0, w: W, h: H };
-  blocks = gridBlocks();
+  blocks = gridBlocks(ov);
   draw();
   chips();
   bind();
@@ -100,62 +92,6 @@ function pathOf(lines: readonly number[][], close: boolean): string {
     if (close) d += 'Z';
   }
   return d;
-}
-
-/** Point in a ring (flat, decoded), even-odd. */
-function inRing(r: readonly number[], x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-    const xi = r[i]!;
-    const yi = r[i + 1]!;
-    const xj = r[j]!;
-    const yj = r[j + 1]!;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-/** The blocks of the grid that hold Swiss land, with their land cells and cantons. */
-function gridBlocks(): GridBlock[] {
-  const cantons = ov.cantons.map((c) => {
-    const rings = c.rings.map(decodeLine);
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const r of rings)
-      for (let i = 0; i < r.length; i += 2) {
-        minX = Math.min(minX, r[i]!);
-        maxX = Math.max(maxX, r[i]!);
-        minY = Math.min(minY, r[i + 1]!);
-        maxY = Math.max(maxY, r[i + 1]!);
-      }
-    return { code: c.code, rings, minX, minY, maxX, maxY };
-  });
-  const size = BLOCK_SIZE / unit;
-  const cell = 1000 / unit;
-  const out: GridBlock[] = [];
-  for (let e = GRID_EXTENT.minE; e < GRID_EXTENT.maxE; e += BLOCK_SIZE)
-    for (let n = GRID_EXTENT.minN; n < GRID_EXTENT.maxN; n += BLOCK_SIZE) {
-      const x = (e - GRID_ANCHOR.e) / unit;
-      const y = (n - GRID_ANCHOR.n) / unit;
-      const near = cantons.filter((c) => c.maxX >= x && c.minX <= x + size && c.maxY >= y && c.minY <= y + size);
-      if (!near.length) continue;
-      let land = 0;
-      const codes = new Set<string>();
-      for (let i = 0; i < size / cell; i++)
-        for (let j = 0; j < size / cell; j++) {
-          const px = x + (i + 0.5) * cell;
-          const py = y + (j + 0.5) * cell;
-          const c = near.find((k) => k.rings.some((r) => inRing(r, px, py)));
-          if (c) {
-            land++;
-            codes.add(c.code);
-          }
-        }
-      if (land) out.push({ id: blockAt(e, n).id, x, y, land, cantons: [...codes].sort() });
-    }
-  return out;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -417,6 +353,7 @@ function bind(): void {
     const built = status.built[id];
     const lines = [
       `${id} · ${b.cantons.join(', ')}`,
+      blockName(b.id),
       t('world.blocks.tip.land', { area: b.land }),
       d ? t('world.blocks.tip.downloads', { terrain: d.tiles.terrain, land: b.land, low: d.tiles.imagery, high: d.tiles.imageryHigh, years: d.years.join(', ') }) : t('world.blocks.tip.nothing'),
       built ? [t('world.blocks.tip.built', { count: built.cells.length }), ...(built.aerial ? [t('world.blocks.tip.aerial')] : []), ...(built.built ? [new Date(built.built).toLocaleDateString(activeLocale())] : [])].join(', ') : t('world.blocks.tip.notBuilt'),
