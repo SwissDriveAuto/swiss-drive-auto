@@ -1,0 +1,53 @@
+/** The doors and windows of made-up walls on made-up ground, drawn by the real wall shader (facade-walls.ts). */
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import { build, type Rolldown } from 'vite';
+import type { MadeWall, Part } from './facade-walls.ts';
+
+let code = '';
+test.beforeAll(async () => {
+  const out = await build({ configFile: false, logLevel: 'error', build: { write: false, minify: false, lib: { entry: path.join(import.meta.dirname, 'facade-walls.ts'), formats: ['iife'], name: 'walls' } } });
+  code = ((Array.isArray(out) ? out[0] : out) as Rolldown.RolldownOutput).output[0].code;
+});
+
+const PLASTER = 0;
+const MODERN = 4;
+/** What touches the ground, and what is above it, of 24 houses of each look. */
+async function look(page: Page, wall: Omit<MadeWall, 'seed' | 'material'>, standsOn?: [number, number]): Promise<{ onGround: Part[]; above: Part[]; most: number }> {
+  if (!(await page.evaluate(() => 'openings' in window))) await page.addScriptTag({ content: code });
+  const walls = [PLASTER, MODERN].flatMap((material) => Array.from({ length: 24 }, (_, i) => ({ ...wall, material, seed: i * 10 + 3 })));
+  const all = await page.evaluate(([list, on]) => list.map((w) => (window as unknown as { openings(w: MadeWall, on?: [number, number]): Part[] }).openings(w, on)), [walls, standsOn] as const);
+  const touches = (p: Part) => p.low < 0.06;
+  return { onGround: all.flat().filter(touches), above: all.flat().filter((p) => !touches(p)), most: Math.max(...all.map((parts) => parts.filter(touches).length)) };
+}
+
+/** Whole doors only: a person can go through, and at most one for each wall. */
+function expectDoors({ onGround, above, most }: Awaited<ReturnType<typeof look>>): void {
+  expect(onGround.length, 'some houses have their door in this wall').toBeGreaterThan(10);
+  expect(most, 'one door for a wall').toBe(1);
+  for (const p of onGround) {
+    expect(p.high, 'a whole door above the ground').toBeGreaterThan(1.8);
+    expect(p.high, 'not one that floats').toBeLessThan(2.5);
+    expect(p.to - p.from).toBeLessThan(1.7);
+  }
+  expect(above.length, 'and there are windows').toBeGreaterThan(100);
+}
+
+test('on flat ground a door stands on it and no window is cut', async ({ page }) => {
+  expectDoors(await look(page, { ground: [3, 3] }));
+  // the test sees the fault: with the ground line of the data alone the ground cuts windows, and no door is whole
+  const before = await look(page, {}, [3, 3]);
+  expect(before.onGround.length).toBeGreaterThan(10);
+  expect(before.onGround.filter((p) => p.high > 1.8 && p.to - p.from < 1.7)).toHaveLength(0);
+});
+
+test('on a slope too, whichever side is higher', async ({ page }) => {
+  expectDoors(await look(page, { ground: [2, 5.6] }));
+  expectDoors(await look(page, { ground: [4, 2.5] }));
+});
+
+test('a wall over a roof or a bridge has windows but no door', async ({ page }) => {
+  const over = await look(page, { ground: [-1, -1], edge: 3 }, [3, 3]);
+  expect(over.onGround).toHaveLength(0);
+  expect(over.above.length).toBeGreaterThan(100);
+});
