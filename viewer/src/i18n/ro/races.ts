@@ -291,6 +291,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: modificările nesalvate sunt păstrate într-o ciornă. {how}: îți va propune să le salvezi',
   'races.closed.ready': '{name} e gata: {how}',
   'races.run.ready': '{name}: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
+  'races.run.kartUsesCar': 'Această cursă se face cu mașina: kartul nu are încă curse',
   'races.run.readyLaps': {
     one: '{name}, {count} tur: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
     few: '{name}, {count} tururi: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',

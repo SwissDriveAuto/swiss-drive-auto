@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Ora sei in auto',
   'game.vehicle.now.bike': 'Ora sei sulla moto',
+  'game.vehicle.now.kart': 'Ora sei sul kart',
   'game.vehicle.chosen.car': 'Veicolo: auto',
   'game.vehicle.chosen.bike': 'Veicolo: moto',
+  'game.vehicle.chosen.kart': 'Veicolo: kart',
   'game.vehicle.chosenKeys.car': 'Veicolo: auto ({keys} per salire)',
   'game.vehicle.chosenKeys.bike': 'Veicolo: moto ({keys} per salire)',
+  'game.vehicle.chosenKeys.kart': 'Veicolo: kart ({keys} per salire)',
   'game.vehicle.failed': 'Il veicolo «{name}» non può essere mostrato: ne vedi uno integrato',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Nessuna strada entro {m} m: prima avvicinati a una strada',
   'game.drive.hint.car': 'Guida: {list}',
   'game.drive.hint.bike': 'Moto: {list}',
+  'game.drive.hint.kart': 'Kart: {list}',
   'game.drive.hint.throttle': '{keys} acceleratore e freno',
   'game.drive.hint.steer': '{keys} sterza',
   'game.drive.hint.leanPad': 'Stick destro ↓ ↑ sposta il peso indietro / avanti (impennata)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} telecamera',
   'game.drive.hint.toCar': '{keys} auto',
   'game.drive.hint.toBike': '{keys} moto',
+  'game.drive.hint.toKart': '{keys} kart',
   'game.drive.hint.reset': '{keys} di nuovo in strada',
   'game.drive.hint.exit': '{keys} scendi',
   'game.crash.loop': 'Caduta: ribaltato all’indietro nell’impennata. La moto viene rimessa in piedi tra un attimo',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Caduta: contro un muro. La moto viene rimessa in piedi tra un attimo',
   'game.crash.fast': 'Caduta: atterraggio troppo veloce. La moto viene rimessa in piedi tra un attimo',
   'game.crash.carFast': 'Incidente: atterraggio troppo veloce. Frena in aria per atterrare a una velocità che l’auto può reggere',
+  'game.crash.kartFast': 'Incidente: atterraggio troppo veloce. Frena in aria per atterrare a una velocità che il kart può reggere',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Caduto: di nuovo in piedi tra un attimo',
