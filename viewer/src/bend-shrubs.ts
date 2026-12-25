@@ -213,7 +213,7 @@ const VERTEX_BODY = /* glsl */ `
     vec3 q = position;
     bool card = uv.x > -0.5;
     // without leaves there is no dark heart
-    if (!card) q = mix(q, vec3(0.0, 0.1, 0.0), vtBare);
+    if (!card) q = mix(q, vec3(0.0), vtBare);
     q *= vec3(1.35 + 0.5 * fract(s * 13.7), 1.0, 1.35 + 0.5 * fract(s * 5.1));
     q.xz = vtSpin * q.xz;
     vec3 at = vtShrub.xyz + q * size - vec3(0.0, 0.08 * size, 0.0);
@@ -259,10 +259,10 @@ const FRAGMENT_COLOUR = /* glsl */ `
     bool card = vtTwigUv.x > -0.5;
     float shade = mix(0.55, 1.3, vtShrubUp);
     if (vtBare > 0.5) {
-      diffuseColor.rgb = vec3(0.105, 0.082, 0.062) * shade * 2.0 * twigs.r;
-      diffuseColor.a = card ? vtBareAlpha(twigs.a, vtCard) : 1.0;
+      diffuseColor.rgb = vec3(0.075, 0.054, 0.04) * shade * 2.0 * twigs.r;
+      diffuseColor.a = card ? vtBareAlpha(min(1.0, twigs.a * 2.2), vtCard) : 1.0;
       if (diffuseColor.a < 0.01) discard;
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, 0.4 * vtSnow);
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, 0.22 * vtSnow);
     } else {
       if (card && leaves.a < 0.5) discard;
       diffuseColor.rgb = vtShrubTint * shade * (card ? 0.35 + 1.25 * leaves.r : 0.5);
