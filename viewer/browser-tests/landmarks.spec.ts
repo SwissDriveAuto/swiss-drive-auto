@@ -43,11 +43,12 @@ const solid = (vt: Vt, p: { x: number; y: number }) => !!vt.worldStreamer.buildi
 
 test('a landmark takes the place of a house once its model is there, and is as solid', async ({ game }) => {
   const { give, asked } = await serve(game);
-  await game.open({ x: 356, y: 20 });
-  await game.until('the model is asked for', (vt) => vt.worldStreamer.landmarks !== undefined);
+  // the start screen waits for the model, so it is given before the game is open
+  const opened = game.open({ x: 356, y: 20 });
   await expect.poll(() => asked).toContain(`${ID}/model.glb`);
   expect(await game.vt(shown), 'the plain house stays while the model loads').toBe(false);
   give();
+  await opened;
   await game.until('the landmark stands there', shown);
   expect(await game.vt(solid, HOUSE), 'the house is still what stops people').toBe(true);
   // from the street to the north, into its south wall at y = 32
