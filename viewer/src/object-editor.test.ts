@@ -317,6 +317,27 @@ describe('the object designer', () => {
     assert.deepEqual([layer.savedGroups.length, layer.objects.length], [0, 4]);
   });
 
+  it('puts a selection in one line and at equal distances, from three things on', () => {
+    for (const [x, z] of [[0, 0], [5, 2], [30, 0]] as const) {
+      press('Bench');
+      click([x, z]);
+      key('Escape');
+    }
+    const at = () => layer.objects.map((o) => [o.at[0] - 1000, 1000 - o.at[1]]);
+    const shift = (x: number, z: number) => editor.click(x, z, { shiftKey: true } as PointerEvent, MPP);
+    shift(0, 0);
+    shift(5, 2);
+    assert.equal(all('Put them in one line').length, 0);
+    shift(30, 0);
+    press('Put them in one line');
+    assert.deepEqual(at(), [[0, 0], [5, 0], [30, 0]]);
+    press('Space them evenly');
+    assert.deepEqual(at(), [[0, 0], [15, 0], [30, 0]]);
+    press('Undo');
+    press('Undo');
+    assert.deepEqual(at(), [[0, 0], [5, 2], [30, 0]]);
+  });
+
   it('picks the group first and then the thing in it, and selects several without a Shift key', () => {
     for (const x of [0, 10, 20]) {
       press('Bench');

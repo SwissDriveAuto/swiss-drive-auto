@@ -24,6 +24,8 @@ export const ICONS = {
   clear: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
   board: '<path d="M3 20h18"/><path d="M9 20V8.5h6V20"/><path d="M4.5 20v-7h4.5M15 15h4.5v5"/><path d="M12 3.2l.8 1.6 1.7.2-1.3 1.2.3 1.7-1.5-.8-1.5.8.3-1.7-1.3-1.2 1.7-.2z" fill="currentColor" stroke="none"/>',
   group: '<rect x="3.5" y="3.5" width="17" height="17" rx="2" stroke-dasharray="3 2.6"/><rect x="7" y="7" width="5" height="5"/><circle cx="15" cy="15" r="2.6"/>',
+  inLine: '<path d="M3 12h18" stroke-dasharray="2.5 2.5"/><rect x="3.5" y="9" width="4" height="6" fill="currentColor"/><rect x="10" y="6.5" width="4" height="11" fill="currentColor"/><rect x="16.5" y="9" width="4" height="6" fill="currentColor"/>',
+  evenly: '<path d="M4 4v16M12 4v16M20 4v16"/><path d="M6 12h4M14 12h4"/>',
   ungroup: '<rect x="3.5" y="3.5" width="7" height="7"/><circle cx="17" cy="17" r="3.5"/><path d="M13 11l5.5-5.5M14.5 5.5h4v4M11 13l-5.5 5.5M9.5 18.5h-4v-4"/>',
   keep: '<path d="M6.5 4h11v16L12 15.8 6.5 20z"/>',
   merge: '<path d="M4.5 5.5l6.5 6.5M4.5 18.5l6.5-6.5h8.5"/><path d="M16 8.5l3.5 3.5-3.5 3.5"/>',

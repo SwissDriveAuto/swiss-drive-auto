@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: '1 chaussa tschernida', other: '{count} chaussas tschernidas' },
   'edit.object.several': 'Tscherner pliras',
   'edit.object.makeGroup': 'Furmar ina gruppa',
+  'edit.object.inLine': 'Metter en ina lingia',
+  'edit.object.evenly': 'Reparter a distanzas egualas',
   'edit.object.ungroup': 'Schliar la gruppa',
   'edit.object.saveGroup': 'Tegnair per la plazzar anc ina giada',
   'edit.object.groupSaved': 'Tegnì. Ti chattas ella sut «{list}» en la glista dals objects.',

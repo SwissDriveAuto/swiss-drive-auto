@@ -109,6 +109,8 @@ export const edit: Messages<typeof en> = {
   'edit.object.selected': { one: 'un lucru selectat', few: '{count} lucruri selectate', other: '{count} de lucruri selectate' },
   'edit.object.several': 'Selectează mai multe',
   'edit.object.makeGroup': 'Fă un grup',
+  'edit.object.inLine': 'Aliniază pe o linie',
+  'edit.object.evenly': 'Distribuie la distanțe egale',
   'edit.object.ungroup': 'Desfă grupul',
   'edit.object.saveGroup': 'Păstrează pentru a-l plasa din nou',
   'edit.object.groupSaved': 'Păstrat. Îl găsești la „{list}” în lista de obiecte.',

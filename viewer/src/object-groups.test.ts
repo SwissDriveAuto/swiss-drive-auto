@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { asSavedGroup, asThing, checkObjects, OBJECTS_FORMAT, shownItems, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject, type Thing } from './object-doc.ts';
-import { boxOf, copiesOf, moved, placedGroup, savedGroup } from './object-group.ts';
+import { boxOf, copiesOf, evenly, inLine, moved, placedGroup, savedGroup } from './object-group.ts';
 import { ObjectLayer } from './object-layer.ts';
 import { MemoryUserStore } from './user-store.ts';
 
@@ -23,6 +23,23 @@ describe('groups of placed objects', () => {
     let round: Thing = bench;
     for (let i = 0; i < 4; i++) round = moved(round, { ...turn, by: [0, 0] });
     assert.deepEqual(round, bench);
+  });
+
+  it('are put in one line and at equal distances; the ends stay, nothing turns, a group moves as one', () => {
+    const at = (list: readonly Thing[]) => list.map((o) => [...(o as PlacedObject).at]).sort((a, b) => a[0]! - b[0]!);
+    const put = (id: string, e: number, n: number): PlacedObject => ({ ...bench, id, at: [e, n], heading: 90 });
+    const units = [[put('b', 10, 3)], [put('a', 0, 0)], [put('d', 40, 0)], [put('c', 12, -2)]];
+    const line = inLine(units);
+    assert.deepEqual(at(line), [[0, 0], [10, 0], [12, 0], [40, 0]]);
+    assert.ok(line.every((o) => o.heading === 90));
+    const even = at(evenly(units));
+    assert.deepEqual(even.map(([e]) => Math.round(e! * 10) / 10), [0, 13.3, 26.7, 40]);
+    assert.deepEqual(even.map(([, n]) => n), [0, 3, -2, 0]);
+    // a slanting line, and a group of two whose middle counts
+    const slant = inLine([[put('a', 0, 0)], [put('b', 10, 14), put('c', 12, 14)], [put('d', 30, 30)]]);
+    assert.deepEqual(at(slant), [[0, 0], [11.5, 12.5], [13.5, 12.5], [30, 30]]);
+    // all on one place: nothing to do, and no broken numbers
+    assert.deepEqual(at(evenly([[put('a', 5, 5)], [put('b', 5, 5)], [put('c', 5, 5)]])), [[5, 5], [5, 5], [5, 5]]);
   });
 
   it('are kept around their middle, and placed again with ids of their own', () => {
