@@ -124,6 +124,52 @@ test('they are planted in reach of the camera by level, a little per frame, and 
   shrubs.dispose();
 });
 
+test('a road driven again plants nothing, and ground that changed far away is planted again on the return', () => {
+  const net = new RoadNetwork([bend]);
+  const flat = meadow(segmentsOf(net));
+  let [asked, lift, version] = [0, 0, 1];
+  const ground = (x: number, z: number): ShrubGround | undefined => {
+    asked++;
+    const g = flat(x, z);
+    return g && { ...g, y: g.y + lift };
+  };
+  const src = { roads: net, ground, version: () => version, origin: NOWHERE };
+  const shrubs = new BendShrubs({ value: 0 });
+  const heights = (): number[] => {
+    const a = shrubs.mesh.geometry.getAttribute('vtShrub');
+    return Array.from({ length: shrubs.count }, (_, i) => a.getY(i));
+  };
+  const [near, far] = [new Vector3(0, 502, 0), new Vector3(2000, 502, 0)];
+  shrubs.update(near, 'high', src, 60_000);
+  const [first, count] = [asked, shrubs.count];
+  assert.ok(first > 0 && count > 20);
+  shrubs.update(far, 'high', src, 60_000);
+  assert.equal(shrubs.count, 0);
+  shrubs.update(near, 'high', src, 60_000);
+  assert.equal(shrubs.count, count);
+  assert.equal(asked, first, 'nothing planted again');
+  const low = Math.max(...heights());
+  shrubs.update(far, 'high', src, 60_000);
+  lift = 100;
+  shrubs.groundChanged({ minX: 5000, maxX: 5100, minZ: 0, maxZ: 100 });
+  shrubs.update(near, 'high', src, 60_000);
+  assert.equal(asked, first, 'other ground changed');
+  shrubs.update(far, 'high', src, 60_000);
+  shrubs.groundChanged({ minX: -500, maxX: 500, minZ: -500, maxZ: 500 });
+  shrubs.update(near, 'high', src, 60_000);
+  assert.ok(asked > first && Math.min(...heights()) > low);
+  // (in reach too, without a step of the camera)
+  lift = 0;
+  shrubs.groundChanged();
+  shrubs.update(near, 'high', src, 60_000);
+  assert.ok(Math.max(...heights()) <= low);
+  const before = asked;
+  version++;
+  shrubs.update(near, 'high', src, 60_000);
+  assert.ok(asked > before, 'the roads changed');
+  shrubs.dispose();
+});
+
 test('a shrub is about one unit high and wide', () => {
   const p = shrubGeometry().getAttribute('position');
   for (let i = 0; i < p.count; i++) {

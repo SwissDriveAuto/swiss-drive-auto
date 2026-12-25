@@ -13,7 +13,8 @@
  *   show the bend, and their places keep the way free.
  * - **Look:** cards of twigs, as the near trees (trees.ts), around a dark heart; in winter bare twigs, with snow on them.
  *   Towards the end of the reach they shrink into the ground, so nothing pops.
- * - **Cost:** one draw call for all; no shadows are cast. Cells are planted a little per frame, the nearest first.
+ * - **Cost:** one draw call for all; no shadows are cast. Cells are planted a few rows per frame (`BUDGET`), the nearest
+ *   first, and kept when they leave the reach (`CELLS_KEPT`): a road driven again plants nothing.
  */
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, IcosahedronGeometry, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, MeshLambertMaterial, type Material, type Texture, type Vector3 } from 'three';
 import { BARE_ALPHA_GLSL, bareTwigTexture } from './bare-trees.ts';
@@ -48,7 +49,13 @@ const GREEN = 0.4;
 export const STRIDE = 5;
 /** None on ground steeper than this (rise per metre): a bank is no empty bend, and on it single shrubs stand like shelves. */
 export const STEEP = 0.7;
+/** Time for planting per frame, ms. */
 const BUDGET = 1;
+/** Cells kept, also far from the camera: most have no shrub. */
+export const CELLS_KEPT = 6000;
+/** The cells in reach are listed again when the camera comes to another square of this side, m, so they are listed a little beyond the reach. */
+const LISTED = 4;
+const BEYOND = 6;
 
 const smoothstep = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -113,6 +120,15 @@ export function outsideOf(x: number, z: number, segments: readonly Segment[], po
 
 /** The shrubs of a cell of the map: `STRIDE` numbers each. `roads`: the paved roads on open ground within `LOOK` + `VERGE.max` m of it. */
 export function plantCell(cell: Box2, roads: readonly Segment[], ground: (x: number, z: number) => ShrubGround | undefined, origin: MapOrigin): Float32Array {
+  const rows = plantRows(cell, roads, ground, origin);
+  for (;;) {
+    const row = rows.next();
+    if (row.done) return row.value;
+  }
+}
+
+/** `plantCell`, one row of squares at a time. */
+function* plantRows(cell: Box2, roads: readonly Segment[], ground: (x: number, z: number) => ShrubGround | undefined, origin: MapOrigin): Generator<void, Float32Array, void> {
   const out: number[] = [];
   const near = roads.filter((s) => Math.max(s.ax, s.bx) > cell.minX - VERGE.max - s.half && Math.min(s.ax, s.bx) < cell.maxX + VERGE.max + s.half && Math.max(s.az, s.bz) > cell.minZ - VERGE.max - s.half && Math.min(s.az, s.bz) < cell.maxZ + VERGE.max + s.half);
   if (!near.length) return new Float32Array();
@@ -120,7 +136,7 @@ export function plantCell(cell: Box2, roads: readonly Segment[], ground: (x: num
   // the squares of the map, not of the scene
   const [i0, i1] = [Math.floor((cell.minX + origin.e0) / STEP), Math.floor((cell.maxX + origin.e0) / STEP)];
   const [j0, j1] = [Math.floor((cell.minZ - origin.n0) / STEP), Math.floor((cell.maxZ - origin.n0) / STEP)];
-  for (let j = j0; j <= j1; j++)
+  for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
       const h = (salt: number): number => hash(i & 0xffff, j & 0xffff, salt);
       const x = (i + h(1401)) * STEP - origin.e0;
@@ -140,6 +156,8 @@ export function plantCell(cell: Box2, roads: readonly Segment[], ground: (x: num
       // (on a slope its lower side reaches the ground too)
       out.push(x, g.y - 0.4 * slope * height, z, height, h(1411));
     }
+    yield;
+  }
   return new Float32Array(out);
 }
 
@@ -270,21 +288,58 @@ const FRAGMENT_COLOUR = /* glsl */ `
     }
   }`;
 
+/** The cells within `reach` m of the eye, the nearest first. */
+function cellsNear(eye: Vector3, reach: number): { key: string; box: Box2 }[] {
+  const [ci, cj, r] = [Math.floor(eye.x / CELL), Math.floor(eye.z / CELL), Math.ceil(reach / CELL)];
+  const out: { key: string; box: Box2; d: number }[] = [];
+  for (let j = cj - r; j <= cj + r; j++)
+    for (let i = ci - r; i <= ci + r; i++) {
+      const box = { minX: i * CELL, maxX: (i + 1) * CELL, minZ: j * CELL, maxZ: (j + 1) * CELL };
+      const d = Math.hypot(Math.max(box.minX - eye.x, 0, eye.x - box.maxX), Math.max(box.minZ - eye.z, 0, eye.z - box.maxZ));
+      if (d < reach) out.push({ key: `${i},${j}`, box, d });
+    }
+  return out.sort((a, b) => a.d - b.d);
+}
+
+/** The paved roads on open ground that `plantCell` asks for. */
+function roadsNear(box: Box2, roads: Pick<RoadNetwork, 'forEachNear'>): Segment[] {
+  const out: Segment[] = [];
+  roads.forEachNear((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2, CELL / 2 + VERGE.max + LOOK, (s) => {
+    if (s.surface === 'paved' && !s.tunnel) out.push(s);
+  });
+  return out;
+}
+
 export interface ShrubSource {
   roads: Pick<RoadNetwork, 'forEachNear'>;
   ground: (x: number, z: number) => ShrubGround | undefined;
-  /** Changes when the roads or the ground near the camera may answer something else. */
+  /** Changes when the roads, or the ground anywhere, may answer something else. The ground of one area: `groundChanged`. */
   version: () => number;
   /** Where the scene's (0, 0) lies in the map. */
   origin: MapOrigin;
 }
 
+interface Cell {
+  box: Box2;
+  shrubs: Float32Array;
+  /** That of the source when it was planted; undefined: its ground changed since then. */
+  version: number | undefined;
+}
+
 export class BendShrubs {
   readonly mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
-  private readonly cells = new Map<string, { shrubs: Float32Array; version: number }>();
+  private readonly cells = new Map<string, Cell>();
+  /** The cells in reach, the nearest first, and what they were listed for. */
+  private wanted: { key: string; box: Box2 }[] = [];
+  private listed = '';
+  /** The cell that is being planted. */
+  private job: { key: string; box: Box2; version: number; rows: Generator<void, Float32Array, void> } | undefined;
+  /** The cells' shrubs in the buffer. */
+  private drawn: Float32Array[] = [];
+  /** Every cell in reach was planted for this version. */
+  private done: number | undefined;
   private readonly uniforms: { vtShrubReach: { value: number }; vtTwigTex: { value: Texture }; vtBareTex: { value: Texture }; vtBare: { value: number } };
   private room = 0;
-  private dirty = false;
   /** Cells in reach were still to be planted at the last update. */
   planting = false;
 
@@ -329,45 +384,69 @@ export class BendShrubs {
       if (this.cells.size) this.clear();
       return;
     }
+    const at = `${Math.floor(eye.x / LISTED)},${Math.floor(eye.z / LISTED)},${reach}`;
+    if (at !== this.listed) {
+      this.listed = at;
+      this.wanted = cellsNear(eye, reach + BEYOND);
+      this.done = undefined;
+    }
     const version = src.version();
-    const [ci, cj, r] = [Math.floor(eye.x / CELL), Math.floor(eye.z / CELL), Math.ceil(reach / CELL)];
-    const wanted: { key: string; box: Box2; d: number }[] = [];
-    for (let j = cj - r; j <= cj + r; j++)
-      for (let i = ci - r; i <= ci + r; i++) {
-        const box = { minX: i * CELL, maxX: (i + 1) * CELL, minZ: j * CELL, maxZ: (j + 1) * CELL };
-        const d = Math.hypot(Math.max(box.minX - eye.x, 0, eye.x - box.maxX), Math.max(box.minZ - eye.z, 0, eye.z - box.maxZ));
-        if (d < reach) wanted.push({ key: `${i},${j}`, box, d });
-      }
-    const keep = new Set(wanted.map((w) => w.key));
-    for (const [key, c] of this.cells)
-      if (!keep.has(key)) {
-        this.cells.delete(key);
-        if (c.shrubs.length) this.dirty = true;
-      }
+    if (this.done === version) return;
+    const missing = this.wanted.filter((w) => this.cells.get(w.key)?.version !== version);
     // those without anything first, then the nearest
-    const missing = wanted.filter((w) => this.cells.get(w.key)?.version !== version).sort((a, b) => Number(this.cells.has(a.key)) - Number(this.cells.has(b.key)) || a.d - b.d);
+    missing.sort((a, b) => Number(this.cells.has(a.key)) - Number(this.cells.has(b.key)));
+    if (this.job?.version !== version) this.job = undefined;
     const t0 = performance.now();
-    for (const [n, w] of missing.entries()) {
-      if (n && performance.now() - t0 > budgetMs) {
+    // (a row always: a slow computer comes to an end too)
+    for (let first = true; this.job || missing.length; first = false) {
+      if (!first && performance.now() - t0 > budgetMs) {
         this.planting = true;
         break;
       }
-      const roads: Segment[] = [];
-      src.roads.forEachNear((w.box.minX + w.box.maxX) / 2, (w.box.minZ + w.box.maxZ) / 2, CELL / 2 + VERGE.max + LOOK, (s) => {
-        if (s.surface === 'paved' && !s.tunnel) roads.push(s);
-      });
-      const shrubs = plantCell(w.box, roads, src.ground, src.origin);
-      const old = this.cells.get(w.key)?.shrubs;
-      this.cells.set(w.key, { shrubs, version });
-      if (old ? old.length !== shrubs.length || old.some((v, i) => v !== shrubs[i]) : shrubs.length) this.dirty = true;
+      if (!this.job) {
+        const w = missing.shift()!;
+        if (this.cells.get(w.key)?.version === version) continue;
+        this.job = { ...w, version, rows: plantRows(w.box, roadsNear(w.box, src.roads), src.ground, src.origin) };
+      }
+      const { key, box, rows } = this.job;
+      const row = rows.next();
+      if (!row.done) continue;
+      this.job = undefined;
+      const old = this.cells.get(key)?.shrubs;
+      const same = old?.length === row.value.length && old.every((v, i) => v === row.value[i]);
+      // (the last in the map is the last to be forgotten)
+      this.cells.delete(key);
+      this.cells.set(key, { box, shrubs: same ? old : row.value, version });
     }
-    if (this.dirty) this.fill();
+    if (!this.planting) this.done = version;
+    this.forget();
+    const lists = this.wanted.map((w) => this.cells.get(w.key)?.shrubs).filter((l): l is Float32Array => !!l?.length);
+    if (lists.length !== this.drawn.length || lists.some((l, i) => l !== this.drawn[i])) this.fill(lists);
     this.mesh.visible = this.mesh.geometry.instanceCount > 0;
   }
 
-  private fill(): void {
-    this.dirty = false;
-    const lists = [...this.cells.values()].map((c) => c.shrubs).filter((s) => s.length);
+  /** The ground of an area answers something else (no `box`: all of it): its cells are planted again when they are in reach, and drawn as they are until then. */
+  groundChanged(box?: Box2): void {
+    // (the slope is asked 1 m beside a shrub)
+    const touched = (b: Box2): boolean => !box || (b.maxX + 1 >= box.minX && b.minX <= box.maxX && b.maxZ + 1 >= box.minZ && b.minZ <= box.maxZ);
+    for (const c of this.cells.values()) if (touched(c.box)) c.version = undefined;
+    if (this.job && touched(this.job.box)) this.job = undefined;
+    this.done = undefined;
+  }
+
+  /** Forgets the cells planted first, but none in reach. */
+  private forget(): void {
+    if (this.cells.size <= CELLS_KEPT) return;
+    const keep = new Set(this.wanted.map((w) => w.key));
+    for (const key of this.cells.keys()) {
+      // (some more than needed, so this is seldom)
+      if (this.cells.size <= CELLS_KEPT * 0.9) return;
+      if (!keep.has(key)) this.cells.delete(key);
+    }
+  }
+
+  private fill(lists: Float32Array[]): void {
+    this.drawn = lists;
     const n = lists.reduce((sum, s) => sum + s.length / STRIDE, 0);
     const g = this.mesh.geometry;
     if (n > this.room) {
@@ -395,7 +474,11 @@ export class BendShrubs {
 
   clear(): void {
     this.cells.clear();
-    this.dirty = false;
+    this.wanted = [];
+    this.listed = '';
+    this.job = undefined;
+    this.drawn = [];
+    this.done = undefined;
     this.planting = false;
     this.mesh.geometry.instanceCount = 0;
     this.mesh.visible = false;

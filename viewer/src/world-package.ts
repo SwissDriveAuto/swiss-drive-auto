@@ -884,7 +884,7 @@ export class WorldStreamer implements Scenery {
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
-    this.shrubSource = { roads: this.network, ground: (x, z) => this.shrubGround(x, z), version: () => this.grassSource.version() + this.linesVersion, origin: m.origin };
+    this.shrubSource = { roads: this.network, ground: (x, z) => this.shrubGround(x, z), version: () => this.linesVersion + (this.grassMask?.version ?? 0), origin: m.origin };
     this.vineSource = {
       tiles: (box) => this.vineTiles(box),
       drawn: (box) => this.drawnGround(box),
@@ -1145,6 +1145,7 @@ export class WorldStreamer implements Scenery {
     this.loadVersion++;
     // the grass is planted again only for the ground near the camera
     if (!box || boxDistanceXz(box, this.camPos.x, this.camPos.z) <= PATCHES_KEPT + 10) this.grassVersion++;
+    this.shrubs?.groundChanged(box);
   }
 
   // ---------------------------------------------------------------- queries
