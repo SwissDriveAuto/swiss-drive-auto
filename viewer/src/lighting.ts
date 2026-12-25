@@ -119,6 +119,11 @@ float vtCloudCover(vec2 p) {
   return smoothstep(0.56, 0.92, big * 0.72 + small * 0.34);
 }`;
 
+/** The clear sky along a direction, from the horizon's colour to the zenith's (display colours): the sky dome and the haze before it. */
+const GRADIENT_GLSL = /* glsl */ `
+uniform vec3 vtZenith;
+vec3 vtSkyGradient(vec3 d, vec3 horizon) { return mix(horizon, vtZenith, sqrt(max(d.y, 0.0))); }`;
+
 /** GLSL: the share of the direct sun that the clouds leave at the place `at`. */
 const cloudSun = (at: string): string => `1.0 - vtCloudShade * vtCloudCover(${at}.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - ${at}.y))`;
 
@@ -154,6 +159,8 @@ interface WorldUniforms extends NightUniforms {
   vtCloudShade: { value: number };
   /** The sun's glow in the haze (display colour). */
   vtGlow: { value: Vector3 };
+  /** The sky overhead, which the haze takes on above the horizon (display colour). */
+  vtZenith: { value: Vector3 };
   /** The snow on the land, 0 (none) … 1 (the setting "Xmas Edition"). */
   vtSnow: { value: number };
   /** Whether the sun shines directly (1) or not (0): the shadows the walls' shader draws itself. */
@@ -187,13 +194,14 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
       // (an instance's own place counts too: the parked cars and lamps are instances)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 vtLocal = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nvtLocal = instanceMatrix * vtLocal;\n#endif\nvtWorldPos = (modelMatrix * vtLocal).xyz;');
     let fragment = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;\nuniform float vtSnow;\nuniform float vtDirectSun;\nuniform vec3 vtWaterLow;\nuniform vec3 vtWaterHigh;\nuniform vec3 vtWaterSun;${CLOUD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;\nuniform float vtSnow;\nuniform float vtDirectSun;\nuniform vec3 vtWaterLow;\nuniform vec3 vtWaterHigh;\nuniform vec3 vtWaterSun;${CLOUD_GLSL}${GRADIENT_GLSL}`)
       .replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
 #ifdef USE_FOG
-  // the haze is brighter towards the sun, like the sky behind it
-  vec3 vtHaze = min(fogColor + vtGlow * pow(max(dot(normalize(vtWorldPos - cameraPosition), vtSunDir), 0.0), 8.0), vec3(1.0));
+  // the haze has the colour of the sky behind it, bluer higher up and brighter towards the sun: a far ridge never shines before the sky
+  vec3 vtView = normalize(vtWorldPos - cameraPosition);
+  vec3 vtHaze = min(vtSkyGradient(vtView, fogColor) + vtGlow * pow(max(dot(vtView, vtSunDir), 0.0), 8.0), vec3(1.0));
   gl_FragColor.rgb += (vtHaze - fogColor) * fogFactor;
   if (vtEdgeWidth > 0.0) {
     vec2 vtD = abs(vtWorldPos.xz - vtEdge.xy) - vtEdge.zw;
@@ -302,7 +310,7 @@ const srgb = (hex: number): Vector3 => {
 function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     uniforms: {
-      zenith: { value: new Vector3() },
+      vtZenith: shared.vtZenith,
       horizon: { value: new Vector3() },
       sunColour: { value: new Vector3() },
       sunGlow: { value: 1 },
@@ -329,7 +337,6 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
         #endif
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 zenith;
       uniform vec3 horizon;
       uniform vec3 sunColour;
       uniform float sunGlow;
@@ -340,6 +347,7 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
       uniform float stars;
       varying vec3 vDir;
       ${CLOUD_GLSL}
+      ${GRADIENT_GLSL}
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       // at most one star in each cell of a grid on a cube around the eye, mostly faint ones; none is smaller than a pixel, so they do not flicker
       vec3 starlight(vec3 d, float pixel) {
@@ -358,7 +366,7 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
         vec3 d = normalize(vDir);
         float pixel = 0.7 * length(fwidth(d));
         // below the horizon the haze colour, which is also the fog and edge colour
-        vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
+        vec3 c = vtSkyGradient(d, horizon);
         float s = max(dot(d, sunDir), 0.0);
         c += sunColour * sunGlow * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
         float disc = smoothstep(0.99996, 0.99999, s) * sunDisc;
@@ -465,6 +473,7 @@ export class Graphics {
     vtSunDir: { value: new Vector3(0, 1, 0) },
     vtCloudShade: { value: 0 },
     vtGlow: { value: new Vector3() },
+    vtZenith: { value: new Vector3() },
     vtSnow: { value: 0 },
     vtDirectSun: { value: 1 },
     vtWaterLow: { value: new Vector3() },
@@ -862,7 +871,6 @@ export class Graphics {
 
     const sky = this.sky.material.uniforms;
     const sun = srgb(a.sunColour);
-    sky.zenith!.value.copy(srgb(a.zenith));
     sky.horizon!.value.copy(srgb(a.horizon));
     sky.sunColour!.value.copy(sun);
     sky.sunGlow!.value = a.sunGlow;
@@ -872,6 +880,8 @@ export class Graphics {
     sky.cloudThick!.value.set(...a.cloudThick);
 
     const u = this.uniforms;
+    // (low and lowest have one sky colour, which is also their fog)
+    u.vtZenith.value.copy(srgb(atmos ? a.zenith : flat.sky));
     u.vtGlow.value.copy(sun).multiplyScalar(0.18 * a.sunGlow);
     u.vtDirectSun.value = a.shadows ? 1 : 0;
     u.vtMirrorLow.value.set(...mirror.low);
