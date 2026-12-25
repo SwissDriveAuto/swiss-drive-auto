@@ -48,10 +48,6 @@ import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput, NO_PAD_INTENT, type PadMode } from './gamepad.ts';
 import { keyChips, keyText, padChips, padText, type ActionId } from './bindings.ts';
-import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
-import { Navigation } from './navigation.ts';
-import { checkPlaces } from './places.ts';
-import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
@@ -59,6 +55,7 @@ import { cloneSettings, FLY_SPEED_MAX, treeSeason, VEHICLE_CHOICES, type Options
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameCredits } from './game-credits.ts';
+import { makeGameMap } from './game-map.ts';
 import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
@@ -94,17 +91,13 @@ import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { MappedAirports } from './mapped-airports.ts';
 import { MappedPitches } from './mapped-pitches.ts';
 import { ObjectScene } from './object-scene.ts';
-import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
-import { RoadEditor } from './road-editor.ts';
-import { roadSourceOf } from './road-facts.ts';
+import type { RoadStorage, RoadStore } from './road-design.ts';
 import { getListed, type UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
-import { stackOverlays, type MapAt, type MapOverlay } from './map-screen.ts';
-import { BorderLine } from './border-line.ts';
+import type { MapAt } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
-import { resolvePlaceLabel } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
@@ -127,8 +120,6 @@ const VR_SPEED = 1.5;
 const PAD_TURN = 2.6;
 const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
-/** The road tool shows the game's crossings this far around the player, m: about as far as roads and land cover are loaded. */
-const CROSSINGS_REACH = 300;
 
 /** Where the house package is served, and whether to load its furniture: `interior.glb`, or the file that is named. */
 export interface HouseOptions {
@@ -476,9 +467,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Driving mode, made on the first V press (undefined until then or without a map). */
   let driving: Driving | undefined;
   let drivingLoad: Promise<Driving | string> | undefined;
-  /** The map, destination and route (M); made once the scenery is loaded. */
-  let nav: Navigation | undefined;
-  let roadEditor: RoadEditor | undefined;
   /** The objects placed on the map: their tool there, and what is drawn of them; and the pitches that the map has. */
   let objectEditor: ObjectEditor | undefined;
   let objectScene: ObjectScene | undefined;
@@ -492,13 +480,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     get scenery() { return scenery; },
     get walker() { return walker; },
     get driving() { return driving; },
-    get nav() { return nav; },
+    get nav() { return mapArea.nav; },
     get objectScene() { return objectScene; },
     get races() { return raceArea.races; },
     get raceMap() { return raceArea.raceMap; },
     get designer() { return raceArea.designer; },
     get removals() { return raceArea.removals; },
-    get roadEditor() { return roadEditor; },
+    get roadEditor() { return mapArea.roadEditor; },
     get objectEditor() { return objectEditor; },
     get addressTiles() { return addressTiles; },
   };
@@ -625,7 +613,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
   function updatePause(): void {
-    desktop.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+    desktop.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
   }
 
   // before the settings page: its keys come first while it is open
@@ -680,7 +668,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
     onPage(shown) {
       for (const e of behindPage) e.inert = shown;
-      if (nav?.mapScreen) nav.mapScreen.root.inert = shown;
+      if (game.nav?.mapScreen) game.nav.mapScreen.root.inert = shown;
     },
     menu: { open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
@@ -716,7 +704,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
-    views: () => [app, nav?.mapScreen?.canvas],
+    views: () => [app, game.nav?.mapScreen?.canvas],
     openCredits: credits.open,
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
@@ -724,11 +712,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
   });
   container.appendChild(menu.root);
-  /** The same menu in the top line of the map, which covers the button at the top right. */
-  const mapMenuButton = document.createElement('button');
-  mapMenuButton.type = 'button';
-  mapMenuButton.className = 'map-menu-button';
-  menu.addButton(mapMenuButton, () => !!nav?.mapOpen);
 
   /** Opens a plugin's menu page over the game (`PluginContext.openMenuPage`): what would cover it closes first. */
   function openMenuPage(id: string): boolean {
@@ -737,7 +720,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     menu.close(false);
     boardDialog.close();
     playersDialog?.close();
-    if (nav?.mapOpen) nav.toggleMap();
+    if (game.nav?.mapOpen) game.nav.toggleMap();
     settingsPage.openPage(page);
     return true;
   }
@@ -805,6 +788,36 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     useVehicleOptions,
     toggleDriving,
     leaveCar,
+  });
+  const mapArea = makeGameMap({
+    options,
+    container,
+    game,
+    signal,
+    renderer,
+    scene,
+    desktop,
+    hud,
+    locationHud,
+    minimap,
+    menu,
+    settingsPage,
+    credits,
+    jumps,
+    loadedAreas: () => worldSource?.loadedAreas?.(),
+    prefs,
+    keys,
+    boundKeys,
+    updatePause,
+    alive,
+    navPlayer,
+    playerPosition,
+    heightToCopy,
+    house: () => (house ? { x: placement.x, z: placement.z } : undefined),
+    housePlacer: () => housePlacer,
+    openHousePlacer,
+    hasMap,
+    mapAt,
   });
   applied.start();
   let carWasHit = false;
@@ -1131,43 +1144,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
     if (scenery) jumps.setup(scenery);
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
-    if (worldPkg?.manifest.map && options.roadStyles) {
-      const w = worldPkg;
-      const projection = projectionOf(w.manifest);
-      const layer = await DesignLayer.open(options.roadStyles, { origin: w.origin, ...(projection ? { projection } : {}) });
-      alive();
-      roadEditor = new RoadEditor(layer, {
-        show(design) {
-          if (!disposed) w.setRoadDesign(design);
-        },
-        showCrossings(crossings) {
-          if (!disposed) w.setCrossings(crossings);
-        },
-        crossings() {
-          const { x, z } = navPlayer();
-          return w.crossingsAt(x, z, CROSSINGS_REACH);
-        },
-        linesAt: (x, z) => w.roadLinesAt(x, z),
-        source: () => roadSourceOf(w.manifest),
-        fit: (box, opts) => nav?.mapScreen?.fit(box, opts),
-      });
-      if (layer.notice) hud.setNote(layer.notice);
-      if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
-    }
+    if (worldPkg?.manifest.map && options.roadStyles) await mapArea.setupRoadTool(worldPkg, options.roadStyles);
     if (worldPkg?.manifest.objects) drawMapped(worldPkg);
     if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
     if (scenery && userStore) raceArea.setup(scenery, userStore);
     if (worldPkg && userStore && houseManifest) housePlacer = makeHousePlacer(userStore, placeOf(houseManifest));
-    if (worldPkg) {
-      nav = makeNavigation(worldPkg);
-      minimap.border = new BorderLine(worldPkg.source);
-      minimap.border.add(worldPkg.manifest.map?.border);
-    }
-    // the country's outline and places are in LV95: a world with its own frame lies elsewhere
-    const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
-    if (nav && swiss && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
-    if (nav && swiss && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
-    if (roadEditor?.layer.changes.length) void nav?.load();
+    if (worldPkg) mapArea.setup(worldPkg);
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
       const area = worldArea!;
@@ -1249,7 +1231,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const layer = addressLayer(w);
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    nav?.setWorld(w.manifest.map, credits.show(w));
+    game.nav?.setWorld(w.manifest.map, credits.show(w));
     minimap.border?.add(w.manifest.map?.border);
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
@@ -1295,100 +1277,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The edge of the world's data, drawn where it ends (world-edge.ts). */
   let worldEdge: WorldEdge | undefined;
 
-  /** Reads the country outline for the map (`options.outline`); the map works without it. */
-  async function loadOutline(n: Navigation, url: string, origin: { e0: number; n0: number }): Promise<void> {
-    try {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const ov = checkOverview(await res.json());
-      // the open blocks of a published map, else the world's extent
-      const covered = (): [number, number, number, number][] => {
-        const areas = worldSource?.loadedAreas?.();
-        if (areas) return areasInFrame(areas, origin);
-        const e = scenery?.extent;
-        return e ? [[e.minX, e.minZ, e.maxX, e.maxZ]] : [];
-      };
-      if (!disposed) n.setOutline(new OutlineLayer(outlineShapes(ov, origin), covered));
-    } catch (err) {
-      if (!disposed) console.warn('[map] the country outline could not be loaded; the map shows the loaded area only', err);
-    }
-  }
-
-  /** Reads the country's places for the map's search (`options.countryPlaces`); the search works without them. */
-  async function loadCountryPlaces(n: Navigation, url: string, origin: { e0: number; n0: number }): Promise<void> {
-    try {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const file = checkPlaces(await res.json());
-      if (!file.origin) throw new Error('a places file without an origin');
-      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches: hasMap });
-    } catch (err) {
-      if (!disposed) console.warn('[map] the country places could not be loaded; the search covers the map only', err);
-    }
-  }
-
-  /** The map and routes over the scenery (a package without the map layer: the map key says so). */
-  function makeNavigation(v: WorldStreamer): Navigation {
-    return new Navigation({
-      parent: container,
-      map: worldPkg?.manifest.map,
-      source: v.source,
-      credits: credits.sources,
-      openCredits: credits.open,
-      menuButton: mapMenuButton,
-      covered: () => settingsPage.isOpen || menu.isOpen,
-      extent: v.extent,
-      scene,
-      roads: worldPkg?.network,
-      player: () => {
-        const d = driving?.active ? driving.vehicle : undefined;
-        const p = d?.position ?? walker!.position;
-        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
-      },
-      house: () => (house ? { x: placement.x, z: placement.z } : undefined),
-      origin: v.origin,
-      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
-      terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
-      note: (text) => hud.setNote(text),
-      location: () => (prefs.options().showAddress ? locationHud.line : ''),
-      isMapKey: (code) => prefs.settings.bindings.map.keys.includes(code),
-      onMapOpen(open) {
-        menu.close(false);
-        if (open && document.pointerLockElement) document.exitPointerLock();
-        if (open && roadEditor?.open) roadEditor.render();
-        updatePause();
-        if (!open) game.removals?.closePicked();
-      },
-      onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
-      ...(worldPkg ? { coverage: () => worldPkg!.coverage() } : {}),
-      ...mapOverlay(),
-      // the address lookup at the time of asking: a block with addresses may join later
-      label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
-      teleport: jumps.to,
-      racing: () => !!game.races?.racing,
-      mapAt,
-      held: () => !!jumps.teleporter?.holding,
-      teleportBinding() {
-        const b = prefs.settings.bindings['map-teleport'];
-        const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
-        return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${boundKeys('map-teleport')} | ${padText(prefs.settings.bindings, 'map-teleport')}` };
-      },
-    });
-  }
-
-  /** What is drawn and edited over the map, and the entries of its "Edit map" menu. */
-  function mapOverlay(): { overlay?: MapOverlay } {
-    const placer = housePlacer;
-    const tools: MapOverlay | undefined = placer && {
-      panel: Object.assign(document.createElement('div'), { hidden: true }),
-      draw: () => undefined,
-      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing, open: () => void openHousePlacer(placer) }],
-    };
-    // (the tools whose clicks come first in front)
-    const list = [objectEditor, game.removals, game.raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
-    return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
-  }
-
   /** The sports pitches and the airports of the map; no grass grows on them nor on the placed objects. */
   function drawMapped(w: WorldStreamer): void {
     const { scene: drawn } = (mappedPitches = new MappedPitches((m) => graphics.fadeAtEdge(m)));
@@ -1417,7 +1305,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       busy: () => !!game.races?.editor || !!game.races?.racing,
       opening() {
         game.raceMap?.toggleList(false);
-        roadEditor?.close();
+        game.roadEditor?.close();
       },
       confirm: askConfirm,
       roadsAt: (x, z) => w.roadLinesAt(x, z),
@@ -1482,7 +1370,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
-  const viewCovered = (): boolean => inputHold.held || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+  const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
 
   /** What the tool needs of the view and the controls, whatever it places. */
   function placerView(): Pick<HousePlacerHost, 'parent' | 'view' | 'camera' | 'held' | 'keys' | 'pad' | 'padActive' | 'covered' | 'confirm' | 'note'> {
@@ -1535,7 +1423,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The "Your house" entry of the "Edit map" menu: to the house, flying beside it, with the tool on. A house that stands off the map comes to the player. */
   async function openHousePlacer(placer: HousePlacer): Promise<void> {
     if (placing() || !walker || renderer.xr.isPresenting) return;
-    if (nav?.mapOpen) nav.toggleMap();
+    if (game.nav?.mapOpen) game.nav.toggleMap();
     if (driving?.active) leaveCar();
     ride = undefined;
     walker.fly = true;
@@ -1614,7 +1502,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     playersDialog?.close();
     if (game.designer?.on) await game.designer.toggle(false);
     if (disposed || game.designer?.on) return false;
-    if (nav?.mapOpen) nav.toggleMap();
+    if (game.nav?.mapOpen) game.nav.toggleMap();
     if (driving?.active) leaveCar();
     ride = undefined;
     const x = object.place.at[0] - w.origin.e0;
@@ -1756,10 +1644,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (a === 'record') return toggleRecording();
     // the benchmark moves the camera: the settings page stops it
     if (bench.running) return;
-    if (a === 'map') {
-      if (renderer.xr.isPresenting) return hud.setNote(t('game.map.desktopOnly'));
-      return nav ? nav.toggleMap() : hud.setNote(t('game.map.none'));
-    }
+    if (a === 'map') return mapArea.toggle();
     if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
       // Space is the handbrake while driving; moving the walker waits until one is out of the car
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
@@ -1787,13 +1672,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         else if (!game.races.prompt.action) hud.setNote(game.races.prompt.reason);
         else void game.races.act();
         break;
-      case 'map-teleport': {
-        // outside the map: to the destination chosen on it
-        const d = nav?.state.destination;
-        if (d) jumps.to(d.x, d.z, d.label, d.arrival);
-        else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
+      case 'map-teleport':
+        mapArea.teleportToDestination();
         break;
-      }
       case 'race-driver':
         if (!players) break;
         if (game.races?.racing) hud.setNote(t('game.race.on'));
@@ -2073,7 +1954,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
     rig.rotation.y = pose.yaw;
     camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
-    driveHud.route = nav?.minimapRoute;
+    driveHud.route = game.nav?.minimapRoute;
     driveHud.race = game.races?.hud();
     driveHud.update(d, now, camera);
     wheelieMeter.update(bike ? d.bike : undefined);
@@ -2154,8 +2035,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const bench = new Benchmark({
     async routeData() {
       if (!worldPkg) return undefined;
-      await nav?.load().catch((err: unknown) => console.warn('[viewer] benchmark: the road graph could not be loaded', err));
-      return { manifest: worldPkg.manifest, graph: nav?.roads };
+      await game.nav?.load().catch((err: unknown) => console.warn('[viewer] benchmark: the road graph could not be loaded', err));
+      return { manifest: worldPkg.manifest, graph: game.nav?.roads };
     },
     blocked: () => (!walker ? t('game.bench.notReady') : game.races?.racing ? t('game.bench.racing') : undefined),
     begin() {
@@ -2163,7 +2044,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ride = undefined;
       autopilot?.resolve(false);
       autopilot = undefined;
-      if (nav?.mapOpen) nav.toggleMap();
+      if (game.nav?.mapOpen) game.nav.toggleMap();
       settingsPage.close();
       flewBefore = !!walker?.fly;
       if (walker) walker.fly = true;
@@ -2447,14 +2328,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
-    const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen;
+    const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen;
     const change = gamepad.poll(mode, covered, desktop.layer);
     const run = game.races?.run?.run;
     touch.update(
       // an editor in the 3D view and the benchmark have no controls on a touch screen
       covered || desktop.layer || bench.running
         ? undefined
-        : { mode: ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!scenery?.hasRoads, map: !!nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
+        : { mode: ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
       gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
     );
     padIntent = addTouch(gamepad.intent, touch.intent);
@@ -2529,7 +2410,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = walker!.position;
     minimap.draw(
       { x: p.x, z: p.z, yaw: desktop.yaw, range: FLY_MAP_RANGE },
-      { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(nav?.minimapRoute ? { route: nav.minimapRoute } : {}), starts: game.races?.hud().starts ?? [] },
+      { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(game.nav?.minimapRoute ? { route: game.nav.minimapRoute } : {}), starts: game.races?.hud().starts ?? [] },
       time / 1000,
     );
   }
@@ -2764,10 +2645,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
     confirmDialog.update(padHeld);
-    if (nav?.mapScreen) nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
-    nav?.update(performance.now());
+    if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
+    game.nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
-    const paused = !!nav?.mapOpen;
+    const paused = !!game.nav?.mapOpen;
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
@@ -2917,14 +2798,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const p = scenery && playerPosition();
         return p ? lv95Of(scenery!.origin, p.x, p.z) : undefined;
       },
-      showOnMap({ minE, minN, maxE, maxN }) {
-        if (disposed || !nav || !scenery) return false;
-        const { e0, n0 } = scenery.origin;
-        settingsPage.close();
-        if (!nav.mapOpen) nav.toggleMap();
-        nav.mapScreen?.fit({ minX: minE - e0, maxX: maxE - e0, minZ: n0 - maxN, maxZ: n0 - minN });
-        return nav.mapOpen;
-      },
+      showOnMap: mapArea.showOnMap,
       holdInput,
       objects: {
         get available() {
@@ -2994,7 +2868,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     playersDialog?.dispose();
     menu.dispose();
     settingsPage.dispose();
-    nav?.dispose();
+    game.nav?.dispose();
     game.designer?.dispose();
     housePlacer?.dispose();
     objectPlacer?.dispose();
@@ -3188,7 +3062,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       /** The map and route state, with the map screen and place search (tests). */
       get nav() {
-        return nav;
+        return game.nav;
       },
       get floors() {
         return floors.map((f) => ({ level: f.level, name: f.name }));
