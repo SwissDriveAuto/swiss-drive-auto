@@ -137,3 +137,14 @@ test('a block that must be opened first has its own time limit', () => {
   assert.ok(log.includes('done A'));
   assert.equal(wait.waiting, false);
 });
+
+test('a short jump keeps the last picture longer before the screen comes', () => {
+  const { wait, log } = setup();
+  wait.begin('near', 0, JUMP_WAIT.maxMs, JUMP_WAIT.nearDelayMs);
+  wait.update(16, false, 0);
+  wait.update(JUMP_WAIT.nearDelayMs - 1, false, 0.5);
+  assert.equal(wait.keepsPicture, true);
+  assert.deepEqual(log, ['hold']);
+  wait.update(JUMP_WAIT.nearDelayMs, false, 0.5);
+  assert.equal(log.at(-1), 'open near');
+});

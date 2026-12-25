@@ -7,6 +7,10 @@
 export const JUMP_WAIT = {
   /** The last picture stays this long before the screen comes, ms. */
   delayMs: 300,
+  /** A jump this short, m, leads to a place that is nearly loaded: ... */
+  near: 300,
+  /** ... the last picture stays this long before the screen comes, ms, so that no screen flashes up for a few files. */
+  nearDelayMs: 1000,
   /** The screen stays at least this long, so that it does not flicker, ms. */
   minMs: 800,
   /** After this time the world is shown as it is, ms (counted from the jump); `begin` can give another limit. */
@@ -34,7 +38,7 @@ export class JumpWait {
   private readonly host: JumpWaitHost;
   private label = '';
   /** The jump that waits: when it began, and since when its screen is there. */
-  private jump: { since: number; limit: number; screen?: JumpScreen; shownAt: number; share: number } | undefined;
+  private jump: { since: number; limit: number; delay: number; screen?: JumpScreen; shownAt: number; share: number } | undefined;
   private release: (() => void) | undefined;
   private waiters: (() => void)[] = [];
 
@@ -42,11 +46,11 @@ export class JumpWait {
     this.host = host;
   }
 
-  /** A jump begins; `limit`: the longest wait, ms. One that replaces another still waiting has its own time and its own screen. */
-  begin(label: string, now: number, limit: number = JUMP_WAIT.maxMs): void {
+  /** A jump begins; `limit`: the longest wait, `delay`: how long the last picture stays before the screen comes, ms. One that replaces another still waiting has its own time and its own screen. */
+  begin(label: string, now: number, limit: number = JUMP_WAIT.maxMs, delay: number = JUMP_WAIT.delayMs): void {
     const before = this.jump?.screen;
     this.label = label;
-    this.jump = { since: now, limit, shownAt: 0, share: 0 };
+    this.jump = { since: now, limit, delay, shownAt: 0, share: 0 };
     if (!before) return;
     // the old one first: a host may use one element for both
     void close(before);
@@ -70,7 +74,7 @@ export class JumpWait {
     const over = now - j.since >= j.limit;
     if (over || (ready && (!j.screen || now - j.shownAt >= JUMP_WAIT.minMs))) return this.end();
     this.release ??= this.host.holdInput();
-    if (!j.screen && now - j.since >= JUMP_WAIT.delayMs) this.show(now);
+    if (!j.screen && now - j.since >= j.delay) this.show(now);
     j.share = Math.max(j.share, ready ? 1 : Math.min(0.99, share));
     j.screen?.progress(j.share);
   }

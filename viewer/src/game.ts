@@ -1979,12 +1979,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!teleporter || !scenery) return false;
     placedAt = undefined;
     taken = false;
+    const from = playerPosition();
+    const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
     const going = teleporter.go(x, z, opts);
     // (a refused one takes the player nowhere)
     if (taken) {
       // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
       opens = teleporter.far;
-      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs);
+      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
       lastNear = -Infinity;
     }
     const ok = await going;
