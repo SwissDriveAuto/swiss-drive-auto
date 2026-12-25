@@ -10,6 +10,6 @@ export { compareBuilds, isRunBuild, mapBuild, RACE_GROUPS, type RaceBuild, type 
 export { checkRace, checkResult, playerResults, FIRST_PLAYER, RESULT_VERSION, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp, type ResultDoc, type PlayerResults } from './race-model.ts';
 export { boxText, checkDigest, digestLv95, inQuery, parseBox, raceDigest, type RaceBox, type RaceDigest, type RaceQuery } from './race-summary.ts';
 export { checkPlayers, PLAYERS_FORMAT, PLAYERS_ID, type PlayersDoc, type Player } from './players.ts';
-export { checkObjects, OBJECTS_FORMAT, type ObjectsDoc, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
+export { checkObjects, OBJECTS_FORMAT, type ObjectsDoc, type ObjectGroup, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup } from './object-doc.ts';
 export { checkRoads, ROADS_FORMAT, type RoadsDoc, type RoadChange, type StyleChange, type StylePart } from './road-changes.ts';
 export type { Stretch } from './road-place.ts';

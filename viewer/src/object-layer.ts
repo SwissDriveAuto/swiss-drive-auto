@@ -3,7 +3,7 @@
  * saved whole, with undo and redo for the visit. object-doc.ts has the format.
  */
 import { mapDocId, Revisions } from './map-doc.ts';
-import { asArea, asLine, asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
+import { asArea, asGroup, asLine, asPlaced, asSavedGroup, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, withoutEmptyGroups, type ObjectGroup, type ObjectItem, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup, type Thing } from './object-doc.ts';
 import { getListed, type UserStore } from './user-store.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 
@@ -80,6 +80,13 @@ export class ObjectLayer {
   get areas(): PlacedArea[] {
     return this.list.flatMap((i) => asArea(i) ?? []);
   }
+  get groups(): ObjectGroup[] {
+    return this.list.flatMap((i) => asGroup(i) ?? []);
+  }
+  /** The groups to place again. */
+  get savedGroups(): SavedGroup[] {
+    return this.list.flatMap((i) => asSavedGroup(i) ?? []);
+  }
   /** The host lets the player change them (the store may still be unreadable). */
   get editable(): boolean {
     return !!this.store.put;
@@ -94,17 +101,41 @@ export class ObjectLayer {
     return this.writable && this.redoList.length > 0;
   }
 
-  add(item: PlacedObject | PlacedLine | PlacedArea): void {
-    this.apply([...this.list, item]);
+  add(...items: (Thing | ObjectGroup | SavedGroup)[]): void {
+    this.apply([...this.list, ...items]);
   }
 
   /** Changes an item; its other fields stay, also those this engine does not know. A field set to undefined is dropped. */
-  update(id: string, change: Partial<PlacedObject> | Partial<PlacedLine> | Partial<PlacedArea>): void {
+  update(id: string, change: Partial<PlacedObject> | Partial<PlacedLine> | Partial<PlacedArea> | Partial<ObjectGroup>): void {
     this.apply(this.list.map((i) => (i.id === id ? (Object.fromEntries(Object.entries({ ...i, ...change }).filter(([, v]) => v !== undefined)) as unknown as ObjectItem) : i)));
   }
 
-  remove(id: string): void {
-    this.apply(this.list.filter((i) => i.id !== id));
+  remove(...ids: string[]): void {
+    const gone = new Set(ids);
+    this.apply(this.list.filter((i) => !gone.has(i.id)));
+  }
+
+  /** Changes several things in one step. */
+  replace(things: readonly Thing[]): void {
+    const by = new Map(things.map((t) => [t.id, t]));
+    this.apply(this.list.map((i) => by.get(i.id) ?? i));
+  }
+
+  /** Makes one group of these things. */
+  makeGroup(id: string, members: readonly string[]): void {
+    const inside = new Set(members);
+    this.apply([...this.list.map((i) => (inside.has(i.id) ? { ...i, group: id } : i)), { id, kind: 'group' }]);
+  }
+
+  /** The group ends; its things stay, and are seen again. */
+  ungroup(id: string): void {
+    this.apply(
+      this.list.flatMap((i) => {
+        if (i.id === id) return [];
+        const { group, ...rest } = i;
+        return [group === id ? rest : i];
+      }),
+    );
   }
 
   private apply(next: readonly ObjectItem[]): void {
@@ -112,7 +143,7 @@ export class ObjectLayer {
     this.undoList.push(this.list);
     if (this.undoList.length > UNDO_LIMIT) this.undoList.shift();
     this.redoList.length = 0;
-    this.show(next);
+    this.show(withoutEmptyGroups(next));
   }
 
   undo(): void {

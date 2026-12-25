@@ -87,3 +87,4 @@ The game's terms in every language. Use these words in every namespace so the sa
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
 | area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
 | disorder (of the objects in an area) | disordine | désordre | Unordnung | desorden | desordem | dezordine | dischurden | беспорядок | çrregullim | nered | netvarka | düzensizlik |
+| group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |

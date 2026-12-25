@@ -10,6 +10,10 @@
  * - **An area** that objects fill (what can stand in a row can do that too): drawn and changed as a line that is always
  *   closed. In the code below a line is either of the two.
  *
+ * - **Several things:** Shift and a click (or the box "Select several") adds one or takes it out. Together they are
+ *   dragged, turned, copied, deleted, made a group, and kept as a pattern to place again. A click on a thing of a group
+ *   picks the group, one more click the thing itself.
+ *
  * What has a state is here; the geometry is in object-plot.ts and object-line.ts.
  */
 import { Color } from 'three';
@@ -18,7 +22,8 @@ import { t } from './locale.ts';
 import { newId } from './map-doc.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
 import { isRow, isStrip, lineType, nearestPreset, optionsOf, plotsOf, plotType, rowOf, type Amount, type ColourOption, type LineType, type ObjectType, type PlotType, type RowType } from './object-catalog.ts';
-import { AREA_OBJECTS, areaProblem, cleanName, lengthOf, LINE_LIMITS, lineProblem, MAX_SEED, pathOf, type LineProblem, type PlacedArea, type PlacedLine, type PlacedObject, type Size } from './object-doc.ts';
+import { AREA_OBJECTS, areaProblem, cleanName, lengthOf, LINE_LIMITS, lineProblem, MAX_ITEMS, MAX_SAVED, MAX_SEED, pathOf, type LineProblem, type ObjectGroup, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup, type Size, type Thing } from './object-doc.ts';
+import { boxOf, copiesOf, moved, placedGroup, savedGroup, type Motion } from './object-group.ts';
 import type { ObjectLayer } from './object-layer.ts';
 import { HANDLE, lineGrab, lineHandles, nearestOn, pulledLine, SMALL, startHeading, type LineGrab, type Point } from './object-line.ts';
 import { numberInput, showNumber, writer } from './number-field.ts';
@@ -38,7 +43,8 @@ export interface ObjectEditorHost {
 }
 
 type Line = PlacedLine | PlacedArea;
-type Item = PlacedObject | Line;
+/** What stopped the last change. */
+type Limit = LineProblem | 'items';
 
 const rowType = (id: string): boolean => {
   const type = plotType(id);
@@ -71,6 +77,14 @@ interface LineDrag {
   z: number;
 }
 
+/** A drag of all the selected things. */
+interface GroupDrag {
+  kind: 'move' | 'turn';
+  motion: Motion;
+  x: number;
+  z: number;
+}
+
 /** Something smaller than this on the screen is hit this far from its middle, pixels. */
 const REACH = 8;
 const TWO_CORNERS = 'two';
@@ -93,12 +107,20 @@ export class ObjectEditor implements MapOverlay {
   private isOpen = false;
   private placing: Placing | undefined;
   private picked: string | undefined;
+  /** The things that are selected together: more than one, or those of a group. Then nothing is `picked`. */
+  private chosen: readonly string[] = [];
+  /** A click adds to the selection, as with Shift. */
+  private several = false;
+  private groupDrag: GroupDrag | undefined;
+  /** The saved group that the next click places. */
+  private stamp: SavedGroup | undefined;
+  /** The selection was just saved as a group. */
+  private kept = false;
   /** The picked point of the picked line. */
   private point: number | undefined;
   private drag: Drag | undefined;
   private lineDrag: LineDrag | undefined;
-  /** The limit that stopped the last change of a line. */
-  private limit: LineProblem | undefined;
+  private limit: Limit | undefined;
   /** m per pixel of the map, as last drawn or pressed. */
   private mpp = 1;
   /** Where the mouse is on the map, for the outline of what a click would place. */
@@ -115,13 +137,20 @@ export class ObjectEditor implements MapOverlay {
 
   constructor(host: ObjectEditorHost) {
     this.host = host;
-    this.picker = new ObjectPicker((type) => this.place(type));
+    this.picker = new ObjectPicker((type) => this.place(type), {
+      list: () => host.layer.savedGroups,
+      place: (group) => this.placeGroup(group),
+      remove: (group) => host.layer.writable && host.confirm(t('edit.object.askForget', { name: group.name }), () => host.layer.remove(group.id)),
+    });
     this.panel.addEventListener('keydown', (e) => this.panelKey(e));
   }
 
   /** The layer changed or was saved. */
   layerChanged(): void {
     if (this.picked && !this.item) this.picked = undefined;
+    const there = this.members;
+    if (there.length !== this.chosen.length) this.choose(there.map((m) => m.id));
+    if (this.stamp && !this.host.layer.savedGroups.includes(this.stamp)) this.stamp = undefined;
     if (this.point !== undefined && this.point >= (this.line?.points.length ?? 0)) this.point = undefined;
     if (this.isOpen) this.render();
     this.redraw?.();
@@ -145,7 +174,8 @@ export class ObjectEditor implements MapOverlay {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.placing = this.picked = this.point = this.drag = this.lineDrag = this.limit = undefined;
+    this.clear();
+    this.several = false;
     this.render();
     this.redraw?.();
   }
@@ -165,20 +195,62 @@ export class ObjectEditor implements MapOverlay {
   private get line(): Line | undefined {
     return this.picked === undefined ? undefined : this.lines.find((l) => l.id === this.picked);
   }
-  private get item(): Item | undefined {
+  private get item(): Thing | undefined {
     return this.object ?? this.line;
+  }
+  /** All that can be changed here. */
+  private get things(): Thing[] {
+    return [...this.objects, ...this.lines];
+  }
+  /** The selected things. */
+  private get members(): Thing[] {
+    if (!this.chosen.length) return [];
+    const ids = new Set(this.chosen);
+    return this.things.filter((thing) => ids.has(thing.id));
+  }
+  private groupOf(thing: Thing): ObjectGroup | undefined {
+    return thing.group === undefined ? undefined : this.host.layer.groups.find((g) => g.id === thing.group);
+  }
+  private idsOf(group: ObjectGroup): string[] {
+    return this.things.filter((thing) => thing.group === group.id).map((thing) => thing.id);
+  }
+  /** The group that the selected things are, all of it and nothing else. */
+  private get group(): ObjectGroup | undefined {
+    const [first, ...others] = this.members;
+    const group = first && this.groupOf(first);
+    return group && others.every((m) => m.group === group.id) && this.idsOf(group).length === this.chosen.length ? group : undefined;
+  }
+
+  /** Nothing is picked, placed or dragged. */
+  private clear(): void {
+    this.placing = this.stamp = this.picked = this.point = this.drag = this.lineDrag = this.groupDrag = this.limit = undefined;
+    this.chosen = [];
+    this.kept = false;
+  }
+
+  /** Selects these things: one alone is picked, unless it is a whole group. */
+  private choose(ids: readonly string[]): void {
+    this.clear();
+    this.chosen = ids;
+    if (ids.length === 1 && !this.group) [this.picked, this.chosen] = [ids[0], []];
   }
 
   private place(type: ObjectType, how = ONE): void {
+    this.clear();
     this.placing = isStrip(type) || how !== ONE ? { type, line: [], area: how === AREA } : { type, size: type.presets[0] };
-    this.picked = this.point = this.limit = undefined;
     this.render();
     this.redraw?.();
   }
 
-  private pickItem(id: string | undefined): void {
-    this.placing = this.point = this.limit = undefined;
-    this.picked = id;
+  private placeGroup(group: SavedGroup): void {
+    this.clear();
+    this.stamp = group;
+    this.render();
+    this.redraw?.();
+  }
+
+  private select(ids: readonly string[]): void {
+    this.choose(ids);
     this.render();
     this.redraw?.();
   }
@@ -197,10 +269,18 @@ export class ObjectEditor implements MapOverlay {
     return !this.limit;
   }
 
-  private add(item: Item): void {
-    this.placing = this.point = this.limit = undefined;
-    this.picked = item.id;
-    this.host.layer.add(item);
+  /** Adds these things and selects them, unless there would be too many on the map. */
+  private add(...items: (Thing | ObjectGroup)[]): void {
+    const { layer } = this.host;
+    if (layer.items.length + items.length > MAX_ITEMS) {
+      this.limit = 'items';
+      return this.render();
+    }
+    this.clear();
+    const ids = items.filter((i) => i.kind !== 'group').map((i) => i.id);
+    if (ids.length === 1) this.picked = ids[0];
+    else this.chosen = ids;
+    layer.add(...items);
   }
 
   // ---------------------------------------------------------------- the map
@@ -255,20 +335,22 @@ export class ObjectEditor implements MapOverlay {
     this.render();
   }
 
-  click(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
-    return this.pick(x, z, mpp);
+  click(x: number, z: number, e: PointerEvent, mpp: number): boolean {
+    return this.pick(x, z, mpp, e.shiftKey);
   }
 
-  pick(x: number, z: number, mpp = this.mpp): boolean {
+  pick(x: number, z: number, mpp = this.mpp, more = false): boolean {
     if (!this.isOpen) return false;
     this.mpp = mpp;
     this.applyTyped();
     if (!this.host.layer.writable) return true;
-    const { placing } = this;
+    const { placing, stamp } = this;
+    if (stamp) {
+      this.add(...placedGroup(stamp, savedPoints([[x, z]], this.host.origin)[0]!));
+      return true;
+    }
     if (!placing) {
-      // the smallest one there first (a bench on a square); a click on the picked one takes the next under it
-      const hits = this.hitsAt(x, z);
-      this.pickItem(hits[(hits.indexOf(this.picked ?? '') + 1) % hits.length]);
+      this.pickAt(x, z, more || this.several);
       return true;
     }
     if (placing.line) return this.drawTo(placing, x, z), true;
@@ -282,6 +364,31 @@ export class ObjectEditor implements MapOverlay {
     this.heading = plot.heading;
     this.add({ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) });
     return true;
+  }
+
+  /** Picks what is at (x, z), the smallest first (a bench on a square); a click on the picked one takes the next under it. `more`: adds it to the selection, or takes it out. */
+  private pickAt(x: number, z: number, more: boolean): void {
+    const by = new Map(this.things.map((thing) => [thing.id, thing]));
+    const hits = this.hitsAt(x, z).map((id) => by.get(id)!);
+    if (more) {
+      const now = this.picked === undefined ? this.chosen : [this.picked];
+      const group = hits[0] && this.groupOf(hits[0]);
+      const unit = group ? this.idsOf(group) : hits.slice(0, 1).map((h) => h.id);
+      return this.select(unit.some((id) => now.includes(id)) ? now.filter((id) => !unit.includes(id)) : [...now, ...unit]);
+    }
+    // a group before the thing in it
+    const targets = new Map<string, string[]>();
+    for (const thing of hits) {
+      const group = this.groupOf(thing);
+      if (group) targets.set(group.id, this.idsOf(group));
+      targets.set(thing.id, [thing.id]);
+    }
+    const keys = [...targets.keys()];
+    const next = keys[(keys.indexOf(this.group?.id ?? this.picked ?? '') + 1) % keys.length];
+    this.select(targets.get(next ?? '') ?? []);
+    // (a thing alone out of a group of one)
+    if (next !== undefined && next === targets.get(next)?.[0] && this.chosen.length === 1) [this.picked, this.chosen] = [next, []];
+    this.render();
   }
 
   /** The ids of what is at (x, z), the smallest first. */
@@ -307,7 +414,7 @@ export class ObjectEditor implements MapOverlay {
   }
 
   hover(x: number, z: number): boolean {
-    if (!this.placing) return false;
+    if (!this.placing && !this.stamp) return false;
     this.pointer = { x, z };
     return true;
   }
@@ -325,10 +432,13 @@ export class ObjectEditor implements MapOverlay {
     if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   }
 
-  down(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
+  down(x: number, z: number, e: PointerEvent, mpp: number): boolean {
     this.mpp = mpp;
     if (this.isOpen) this.applyTyped();
-    if (!this.isOpen || this.placing || !this.host.layer.writable) return false;
+    if (!this.isOpen || this.placing || this.stamp || !this.host.layer.writable) return false;
+    // (a press that adds to the selection drags nothing)
+    if (e.shiftKey || this.several) return false;
+    if (this.chosen.length) return this.pressGroup(x, z);
     const { line, object: o } = this;
     if (line) {
       const from = worldPoints(line.points, this.host.origin);
@@ -347,7 +457,29 @@ export class ObjectEditor implements MapOverlay {
     return true;
   }
 
+  /** The middle of the selected things and the handle that turns them, in the world. */
+  private groupHandles(members: readonly Thing[], mpp: number): { middle: Point; top: Point; handle: Point } {
+    const { max, middle } = boxOf(members);
+    const { e0, n0 } = this.host.origin;
+    const [x, z, top] = [middle[0] - e0, n0 - middle[1], n0 - max[1]];
+    return { middle: [x, z], top: [x, top], handle: [x, top - HANDLE.away * mpp] };
+  }
+
+  private pressGroup(x: number, z: number): boolean {
+    const { members } = this;
+    const turn = this.isNear(this.groupHandles(members, this.mpp).handle, x, z);
+    if (!turn && !this.hitsAt(x, z).some((id) => this.chosen.includes(id))) return false;
+    this.groupDrag = { kind: turn ? 'turn' : 'move', motion: { about: boxOf(members).middle, turn: 0, by: [0, 0] }, x, z };
+    return true;
+  }
+
   move(x: number, z: number, e: PointerEvent): void {
+    const g = this.groupDrag;
+    if (g?.kind === 'move') g.motion = { ...g.motion, by: [x - g.x, g.z - z] };
+    else if (g) {
+      const [mx, mz] = worldPoints([g.motion.about], this.host.origin)[0]!;
+      g.motion = { ...g.motion, turn: headingTo({ x: mx, z: mz, heading: 0, size: [0, 0] }, x, z, e.shiftKey) };
+    }
     const l = this.lineDrag;
     if (l) l.points = pulledLine(l.from, l.grab, x - l.x, z - l.z);
     const d = this.drag;
@@ -358,24 +490,26 @@ export class ObjectEditor implements MapOverlay {
     else if (limits) d.plot = pullCorner(d.from, d.corner, x, z, limits);
   }
 
-  up(x: number, z: number, _e: PointerEvent, moved: boolean): void {
-    const [d, l] = [this.drag, this.lineDrag];
-    this.drag = this.lineDrag = undefined;
-    if (l) return this.lineUp(l, x, z, moved);
+  up(x: number, z: number, _e: PointerEvent, dragged: boolean): void {
+    const [d, l, g] = [this.drag, this.lineDrag, this.groupDrag];
+    this.drag = this.lineDrag = this.groupDrag = undefined;
+    if (g && dragged) return this.host.layer.replace(this.members.map((m) => moved(m, g.motion)));
+    if (g) return void this.pick(x, z);
+    if (l) return this.lineUp(l, x, z, dragged);
     // a click, perhaps on something that lies on the picked object
-    if (d && !moved) return void this.pick(x, z);
+    if (d && !dragged) return void this.pick(x, z);
     if (!d || d.id !== this.object?.id) return;
     this.heading = d.plot.heading;
     this.change(placeOfPlot(d.plot, this.host.origin));
   }
 
-  private lineUp({ id, grab, points }: LineDrag, x: number, z: number, moved: boolean): void {
+  private lineUp({ id, grab, points }: LineDrag, x: number, z: number, dragged: boolean): void {
     // a click on a point picks it, one beside the points perhaps something that lies there
-    if (!moved && grab.kind !== 'point') return void this.pick(x, z);
+    if (!dragged && grab.kind !== 'point') return void this.pick(x, z);
     if (id !== this.line?.id) return;
     // (after a drag nothing is left picked, so that Delete is about the line)
-    this.point = moved || grab.kind !== 'point' ? undefined : grab.index;
-    if (moved) this.changeLine({ points: savedPoints(points, this.host.origin) });
+    this.point = dragged || grab.kind !== 'point' ? undefined : grab.index;
+    if (dragged) this.changeLine({ points: savedPoints(points, this.host.origin) });
     this.render();
     this.redraw?.();
   }
@@ -415,7 +549,7 @@ export class ObjectEditor implements MapOverlay {
       if (line?.length) this.placing!.line = [];
       else if (this.placing?.first) delete this.placing.first;
       else if (this.point !== undefined) this.point = undefined;
-      else if (this.placing || this.picked) return this.pickItem(undefined), true;
+      else if (this.placing || this.stamp || this.picked || this.chosen.length) return this.select([]), true;
       else return this.close(), true;
       this.limit = undefined;
       return this.render(), true;
@@ -444,9 +578,15 @@ export class ObjectEditor implements MapOverlay {
 
   /** Places the same thing once more beside the picked one, and picks it. */
   private duplicate(): void {
-    const { object, line } = this;
+    const { object, line, members } = this;
     const { origin, layer } = this.host;
     if (!layer.writable) return;
+    if (members.length) {
+      const { min, max, middle } = boxOf(members);
+      // (a copy of a group is a group of its own)
+      const group: ObjectGroup | undefined = this.group && { ...this.group, id: newId('g') };
+      return this.add(...(group ? [group] : []), ...copiesOf(members, { about: middle, turn: 0, by: [max[0] - min[0] + 2, 0] }, group?.id));
+    }
     if (object) {
       const plot = plotOf(object, origin);
       const [x, z] = toWorld(plot, plot.size[0] + 1, 0);
@@ -459,6 +599,13 @@ export class ObjectEditor implements MapOverlay {
   }
 
   private askDelete(): void {
+    const { chosen, group } = this;
+    const { layer, confirm } = this.host;
+    if (chosen.length) {
+      const all = t('edit.object.askDeleteAll', { count: chosen.length });
+      if (layer.writable) confirm(group?.name ? t('edit.object.askDelete', { object: group.name }) : all, () => layer.remove(...chosen));
+      return;
+    }
     const o = this.item;
     if (!o || !this.host.layer.writable) return;
     this.host.confirm(t('edit.object.askDelete', { object: this.nameOf(o) }), () => this.host.layer.remove(o.id));
@@ -466,7 +613,7 @@ export class ObjectEditor implements MapOverlay {
 
   // ---------------------------------------------------------------- the panel
 
-  private nameOf(o: Item): string {
+  private nameOf(o: Thing): string {
     return o.name || t((plotType(o.type) ?? lineType(o.type)!).name);
   }
 
@@ -491,9 +638,9 @@ export class ObjectEditor implements MapOverlay {
   private render(): void {
     this.panel.hidden = !this.isOpen;
     const { layer } = this.host;
-    const { item, placing } = this;
-    this.picker.mark(placing?.type);
-    const built = !this.isOpen ? '' : JSON.stringify([layer.state, item?.id, item?.type, this.limit, placing && [placing.type.id, placing.size, !!placing.first, placing.area, placing.line && Math.min(placing.line.length, 3)]]);
+    const { item, placing, stamp, chosen, group } = this;
+    this.picker.mark(stamp?.id ?? placing?.type.id);
+    const built = !this.isOpen ? '' : JSON.stringify([layer.state, item?.id, item?.type, stamp?.id, chosen, group?.id, this.kept, layer.savedGroups.length, this.limit, placing && [placing.type.id, placing.size, !!placing.first, placing.area, placing.line && Math.min(placing.line.length, 3)]]);
     if (built === this.built) return this.fresh.forEach((write) => write());
     this.built = built;
     this.fresh = [];
@@ -510,8 +657,10 @@ export class ObjectEditor implements MapOverlay {
         alert.setAttribute('role', 'alert');
         parts.push(alert);
       }
-      if (item) parts.push(...this.itemParts(item));
+      if (chosen.length) parts.push(...this.groupParts(group));
+      else if (item) parts.push(...this.itemParts(item));
       else parts.push(this.picker.root, ...(placing ? this.choices(placing) : []));
+      if (item || chosen.length || this.several) parts.push(this.severalBox());
       const step = (label: string, able: () => boolean, run: () => void): HTMLButtonElement => {
         const b = el('button', { type: 'button', textContent: label });
         b.addEventListener('click', run);
@@ -523,8 +672,9 @@ export class ObjectEditor implements MapOverlay {
     const focused = this.panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
     this.panel.replaceChildren(...parts);
     // another thing begins at its title, also when the list before was scrolled
-    if (item?.id !== this.top) this.panel.scrollTop = 0;
-    this.top = item?.id;
+    const top = item?.id ?? chosen[0];
+    if (top !== this.top) this.panel.scrollTop = 0;
+    this.top = top;
     this.fresh.forEach((write) => write());
     // (the search field moved with the panel)
     if (focused && this.panel.contains(focused)) focused.focus();
@@ -532,6 +682,8 @@ export class ObjectEditor implements MapOverlay {
 
   private hint(): string {
     const { object, placing } = this;
+    if (this.stamp) return t('edit.object.hint.placeGroup');
+    if (this.chosen.length) return t('edit.object.hint.several');
     if (object) return t(plotType(object.type)!.limits ? 'edit.object.hint.edit' : 'edit.object.hint.editFixed');
     if (this.line) return t(isArea(this.line) ? 'edit.object.hint.editArea' : 'edit.object.hint.editLine', { deleteKey: keyName('Delete') });
     if (!placing) return t('edit.object.hint.choose');
@@ -541,7 +693,8 @@ export class ObjectEditor implements MapOverlay {
     return t(placing.first ? 'edit.object.hint.secondCorner' : 'edit.object.hint.firstCorner');
   }
 
-  private limitText(limit: LineProblem): string {
+  private limitText(limit: Limit): string {
+    if (limit === 'items') return t('edit.object.limit.items', { max: showNumber(MAX_ITEMS) });
     if (this.placing?.area || (this.line && isArea(this.line))) return t('edit.object.limit.area', { points: showNumber(LINE_LIMITS.points), length: showNumber(LINE_LIMITS.length), objects: showNumber(AREA_OBJECTS) });
     const max = showNumber(LINE_LIMITS[limit]);
     return t(({ points: 'edit.object.limit.points', length: 'edit.object.limit.length', objects: 'edit.object.limit.objects' } as const)[limit], { max });
@@ -582,8 +735,62 @@ export class ObjectEditor implements MapOverlay {
     return this.row(t('edit.object.size'), select);
   }
 
+  /** The box that does what Shift does, for a finger. */
+  private severalBox(): HTMLElement {
+    const box = el('input', { type: 'checkbox' });
+    box.addEventListener('change', () => (this.several = box.checked));
+    this.fresh.push(() => (box.checked = this.several));
+    return this.row(t('edit.object.several'), box);
+  }
+
+  /** The selected things together: what can be done with them, and the name and the sight of a group. */
+  private groupParts(group: ObjectGroup | undefined): HTMLElement[] {
+    const { layer } = this.host;
+    const count = this.chosen.length;
+    const change = (part: Partial<ObjectGroup>): void => this.group && layer.update(this.group.id, part);
+    const makeOrEnd = group
+      ? iconButton('ungroup', t('edit.object.ungroup'), () => layer.ungroup(group.id))
+      : iconButton('group', t('edit.object.makeGroup'), () => layer.makeGroup(newId('g'), this.chosen));
+    const parts: HTMLElement[] = [
+      el(
+        'div',
+        { className: 'object-row' },
+        el('strong', { textContent: t('edit.object.selected', { count }) }),
+        makeOrEnd,
+        iconButton('keep', t('edit.object.saveGroup'), () => this.saveGroup(), this.kept || count > MAX_SAVED),
+        iconButton('duplicate', t('edit.object.duplicateAll'), () => this.duplicate()),
+        iconButton('delete', t('edit.object.deleteAll'), () => this.askDelete()),
+      ),
+    ];
+    if (this.kept) {
+      const said = el('small', { textContent: t('edit.object.groupSaved', { list: t('edit.object.myGroups') }) });
+      said.setAttribute('role', 'status');
+      parts.push(said);
+    }
+    if (!group) return parts;
+    const name = el('input', { type: 'text', maxLength: 80, autocomplete: 'off' });
+    const writeName = writer(name);
+    name.addEventListener('change', () => change({ name: cleanName(name.value) }));
+    const seen = el('input', { type: 'checkbox' });
+    seen.addEventListener('change', () => change({ hidden: seen.checked ? undefined : true }));
+    this.fresh.push(() => {
+      writeName(this.group?.name ?? '');
+      seen.checked = !this.group?.hidden;
+    });
+    return [...parts, this.row(t('edit.object.name'), name), this.row(t('edit.object.visible'), seen)];
+  }
+
+  /** Keeps the selected things as a pattern to place again. */
+  private saveGroup(): void {
+    const { members, group } = this;
+    const { layer } = this.host;
+    if (!members.length || !layer.writable) return;
+    this.kept = true;
+    layer.add(savedGroup(members, group?.name ?? t('edit.object.groupNumber', { number: layer.savedGroups.length + 1 })));
+  }
+
   /** The picked item: its name and actions, its numbers and its options. The fields are filled in after each change (`fresh`), while the item is there. */
-  private itemParts(item: Item): HTMLElement[] {
+  private itemParts(item: Thing): HTMLElement[] {
     const type = (item.kind === 'object' ? plotType(item.type) : lineType(item.type))!;
     const icon = iconSvg(type.icon);
     const name = el('input', { type: 'text', maxLength: 80, autocomplete: 'off' });
@@ -810,10 +1017,33 @@ export class ObjectEditor implements MapOverlay {
       const small = Math.max(...(line.size ?? type.presets[0])) < 4 * mpp;
       for (const plot of plotsOf(type, line, points)) small ? dot(plot.x, plot.z, colour, 2) : box(plot, colour, 1.5);
     };
-    const { object: picked, line } = this;
+    const { object: picked, line, members } = this;
     const { origin } = this.host;
-    for (const l of this.lines) if (l !== line) along(l, worldPoints(l.points, origin), '#ffffff');
-    for (const o of this.objects) if (o !== picked) box(plotOf(o, origin), '#ffffff', 1.5);
+    const chosen = new Set(this.chosen);
+    const hidden = new Set(this.host.layer.groups.filter((g) => g.hidden).map((g) => g.id));
+    const things = (list: readonly Thing[], colour: string, width: number): void => {
+      for (const thing of list) {
+        // (what is hidden in the game can still be found here)
+        c.globalAlpha = thing.group !== undefined && hidden.has(thing.group) ? 0.4 : 1;
+        if (thing.kind === 'object') box(plotOf(thing, origin), colour, width);
+        else along(thing, worldPoints(thing.points, origin), colour);
+      }
+      c.globalAlpha = 1;
+    };
+    things([...this.lines, ...this.objects].filter((thing) => thing.id !== line?.id && thing.id !== picked?.id && !chosen.has(thing.id)), '#ffffff', 1.5);
+    if (members.length) {
+      const motion = this.groupDrag?.motion;
+      things(motion ? members.map((m) => moved(m, motion)) : members, '#00e6ff', 2.5);
+      if (!motion && !this.several) {
+        const { top, handle } = this.groupHandles(members, mpp);
+        stroke([top, handle], '#00e6ff', 2.5);
+        dot(...handle, '#ffd23f');
+      }
+    }
+    if (this.stamp && this.pointer) {
+      const [, ...copies] = placedGroup(this.stamp, savedPoints([[this.pointer.x, this.pointer.z]], origin)[0]!);
+      things(copies, '#00e6ff', 2);
+    }
     if (picked) {
       const plot = this.drag?.plot ?? plotOf(picked, origin);
       box(plot, '#00e6ff', 2.5);

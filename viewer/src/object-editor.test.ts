@@ -249,6 +249,106 @@ describe('the object designer', () => {
     assert.deepEqual([layer.areas.length, layer.areas[0]!.points.length], [1, 4]);
   });
 
+  it('makes a group of several things: moves, turns, hides, copies, keeps and places it again, each one step back', () => {
+    const shift = (x: number, z: number) => editor.click(x, z, { shiftKey: true } as PointerEvent, MPP);
+    const at = () => layer.objects.map((o) => [o.at[0] - 1000, 1000 - o.at[1], o.heading]);
+    press('Bench');
+    click([0, 0]);
+    key('Escape');
+    press('Bench');
+    click([10, 0]);
+    key('Escape');
+    press('Hedge');
+    click([0, 6], [10, 6]);
+    key('Enter');
+    assert.equal(layer.items.length, 3);
+    // Shift adds to the picked one, and takes out again
+    shift(0, 0);
+    assert.match(panel().textContent, /2 things selected/);
+    shift(10, 0);
+    shift(0, 0);
+    shift(0, 0);
+    assert.match(panel().textContent, /3 things selected/);
+    press('Make a group');
+    assert.deepEqual([layer.groups.length, new Set(layer.items.slice(0, 3).map((i) => i.group)).size], [1, 1]);
+    write('Name', 'Invented corner');
+    assert.equal(layer.groups[0]!.name, 'Invented corner');
+    // drag one of them: all move
+    assert.ok(drag([0, 0], [100, 20]));
+    assert.deepEqual(at(), [[100, 20, 0], [110, 20, 0]]);
+    assert.deepEqual(points(), [[100, 26], [110, 26]]);
+    press('Undo');
+    assert.deepEqual([at(), points()], [[[0, 0, 0], [10, 0, 0]], [[0, 6], [10, 6]]]);
+    press('Redo');
+    // the handle over their middle turns them all to the right by 90°
+    const top = 20 - 0.3 - 26 * MPP;
+    const middle: [number, number] = [105, (20 - 0.3 + 26) / 2];
+    assert.ok(drag([105, top], [middle[0] + 20, middle[1]]));
+    assert.deepEqual(at().map((o) => o[2]), [90, 90]);
+    assert.ok(Math.abs(at()[0]![0]! - at()[1]![0]!) < 0.02 && Math.abs(at()[1]![1]! - at()[0]![1]! - 10) < 0.02);
+    press('Undo');
+    // out of the game, still on the map
+    const seen = field('Visible in the game');
+    seen.checked = false;
+    seen.dispatch(new FakeEvent('change'));
+    assert.equal(layer.groups[0]!.hidden, true);
+    press('Undo');
+    press('Keep it to place it again');
+    assert.match(panel().textContent, /Kept\. You find it under "My groups"/);
+    assert.deepEqual(layer.savedGroups.map((g) => [g.name, g.of.length]), [['Invented corner', 3]]);
+    press('Duplicate them all');
+    assert.deepEqual([layer.objects.length, layer.groups.length], [4, 2]);
+    press('Delete them all');
+    asked!.yes();
+    assert.deepEqual([layer.objects.length, layer.groups.length], [2, 1]);
+    press('Invented corner');
+    assert.match(panel().textContent, /middle of the group/);
+    click([200, 200]);
+    assert.deepEqual([layer.objects.length, layer.groups.length], [4, 2]);
+    assert.match(panel().textContent, /3 things selected/);
+    assert.deepEqual(points().map(([x]) => Math.round(x!)), [195, 205]);
+    press('Ungroup');
+    assert.equal(layer.groups.length, 1);
+    // still selected, so that they can be grouped again
+    assert.match(panel().textContent, /3 things selected/);
+    key('Escape');
+    press('Remove Invented corner from my groups');
+    asked!.yes();
+    assert.deepEqual([layer.savedGroups.length, layer.objects.length], [0, 4]);
+  });
+
+  it('picks the group first and then the thing in it, and selects several without a Shift key', () => {
+    for (const x of [0, 10, 20]) {
+      press('Bench');
+      click([x, 0]);
+      key('Escape');
+    }
+    tap(0, 0);
+    const several = field('Select several');
+    several.checked = true;
+    several.dispatch(new FakeEvent('change'));
+    tap(10, 0);
+    press('Make a group');
+    const off = field('Select several');
+    off.checked = false;
+    off.dispatch(new FakeEvent('change'));
+    key('Escape');
+    tap(0, 0);
+    assert.match(panel().textContent, /2 things selected/);
+    tap(0, 0);
+    write('Direction (°)', '45');
+    assert.deepEqual(layer.objects.map((o) => o.heading), [45, 0, 0]);
+    // one of a group taken out by deleting it: the group stays with the other, and goes with the last one
+    key('Delete');
+    asked!.yes();
+    assert.equal(layer.groups.length, 1);
+    tap(10, 0);
+    assert.match(panel().textContent, /1 thing selected/);
+    key('Delete');
+    asked!.yes();
+    assert.deepEqual([layer.groups.length, layer.objects.length], [0, 1]);
+  });
+
   it('stops at the limits, with a message, and keeps what was there', () => {
     press('Post');
     write('Placement', 'row');
