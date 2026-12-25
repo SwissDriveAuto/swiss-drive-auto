@@ -35,6 +35,7 @@ import type { Vec2 } from '../../tools/house/types.ts';
 import type { ActionId } from './bindings.ts';
 import type { XYZ } from './design-pick.ts';
 import type { MapOverlay } from './map-screen.ts';
+import { inRing } from './object-plot.ts';
 import type { WorldObjects } from './race-design.ts';
 import { button, el } from './race-map.ts';
 import type { Races } from './races.ts';
@@ -122,17 +123,6 @@ function bookError(book: RemovalBook): string {
 }
 const fmtTime = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString(activeLocale()) : '');
 const speciesName = (tree: PickedTree | RemovalRecord['tree']) => (tree?.species === 'conifer' ? t('edit.tree.conifer') : t('edit.tree.broadleaf'));
-
-/** Whether (x, z) is inside a ring (any orientation). */
-function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i]!;
-    const [xj, zj] = ring[j]!;
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-}
 
 const SELECTED_COLOUR = 0x4fe3ff;
 const ASKING_COLOUR = 0xff3b30;
@@ -605,7 +595,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       const p = this.toWorld(r);
       let distance = Math.hypot(p.x - x, p.z - z);
       const pts = r.building?.ring?.map(([e, n]): Vec2 => [e - this.origin.e0, this.origin.n0 - n]);
-      if (pts && insideRing(pts, x, z)) distance = Math.min(distance, 2 * mpp);
+      if (pts && inRing(pts, x, z)) distance = Math.min(distance, 2 * mpp);
       // the whole drawn circle of a tree counts, also when it is large on a near map
       const reach = Math.max(10 * mpp, r.tree ? crownRadius(r.tree) : 0);
       if (distance <= reach && distance < (best?.distance ?? Infinity)) best = { id: r.id, distance };

@@ -135,6 +135,12 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
 | M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
 | M16 | On a phone: draw a hedge, move a point and remove one. | You can do it with your finger. The panel leaves enough of the map free. |
+| M17 | Place each of the three pools and a table for table tennis on a meadow. Look at them from the ground and from the air, by day and at night. | You see at once what each is. The water looks like water, and no grass grows in it. |
+| M18 | Place a swimming pool and a garden pool on a gentle slope. Take their ladders away. | They lie on the ground without gaps. A pool on a slope still looks acceptable. |
+| M19 | Fill a meadow with posts: "Placement", "An area". Try the spacing, the direction, 30 % disorder and another arrangement. Pull a corner, then look at them from the ground. | You always know what the next click does. The disorder looks natural. The posts stay where they are when you pull a corner. |
+| M32 | Place a bench, a hedge and some posts. Select them with Shift, make a group, turn it and duplicate it. Do the same on a phone with "Select several". | You always see what is selected. Turning and moving feel easy. |
+| M33 | Keep the group to place it again. Load the game again, choose it under "My groups" and place it twice. Switch "Visible in the game" off for one of them. | You find the group at once. Only the one you chose is gone from the game, and you still find it on the map. |
+| M34 | Place five benches roughly in a row and select them. Click "Put them in one line", then "Space them evenly", then Undo twice. | The benches do what the two icons promise. You find the icons without help. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
@@ -218,7 +224,7 @@ Use the quality "High", if the test says nothing else.
 | L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
 | L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
 | L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
-| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | Doors and windows do not jump or flicker when you come near. |
+| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | The fronts far down a street have windows too. Doors and windows do not jump or flicker when you come near. |
 
 ## N: Snow and night
 
@@ -234,7 +240,7 @@ All switches are in the settings, "World".
 | N6 | Switch on "Night". Walk through a town and over open land. | It is dark, but you can find your way. |
 | N7 | Look at the sky at night. | Moon and stars look good. |
 | N8 | Drive at night on a country road, up to 300 km/h. | The headlights reach far enough. They follow the hills. |
-| N9 | Look at a town at night from far, then drive into it. | The windows look warm and different from house to house. No light jumps when you come near. |
+| N9 | Look at a town at night from far, then drive into it. | The windows look warm and different from house to house. A soft light lies on the ground before lit houses. No light jumps when you come near. |
 | N10 | Drive at night past street lamps, if your map has them. | They light the road and the car. The light does not go through the ground. |
 | N11 | Drive a race at night. | Checkpoints and ghost are easy to see. They do not blind you. |
 | N12 | Switch on "Night", "Snowing" and "Xmas Edition". Drive through a town. | The three fit together. You see the snow in the headlights. |

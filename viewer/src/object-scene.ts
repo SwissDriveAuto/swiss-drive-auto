@@ -9,17 +9,18 @@
  *   heights have, so the areas are also a little nearer to the camera in depth (not on the screen) than they are.
  * - **Standing:** parts with a foot of their own (each goal) stand upright on the ground there. Equal parts of all
  *   objects in a square of the map are instances of one mesh, so squares out of sight are not drawn, and only a square
- *   where something changed is written again. The objects of a row along a line are drawn like single ones.
+ *   where something changed (its objects, the terrain that is drawn there, or how many of them are near) is written
+ *   again, a few objects at a time within the same milliseconds per frame. The objects of a row along a line are drawn like single ones.
  * - **Continuous pieces** along a line (a fence) are cut into stretches (object-line.ts), each a mesh of its own that is
  *   stood on the drawn terrain in the same way and the same queue as the flat areas (object-strip.ts).
  * - **Grass:** `bare` tells the grass layer where no blades may stand.
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
-import { isStrip, lineType, optionsOf, partsOf, plotType, rowOf, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
-import { asLine, asPlaced, LINE_LIMITS, pathOf, type ObjectItem, type PlacedLine } from './object-doc.ts';
-import { drapeSteps, type Draped, type GroundTile } from './object-drape.ts';
-import { rowPlots, stretchesOf, type Stretch } from './object-line.ts';
+import { isStrip, lineType, optionsOf, partsOf, plotsOf, plotType, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
+import { asArea, asLine, asPlaced, pathOf, type ObjectItem, type PlacedArea, type PlacedLine } from './object-doc.ts';
+import { drapeSteps, WATER, type Draped, type GroundTile } from './object-drape.ts';
+import { stretchesOf, type Stretch } from './object-line.ts';
 import { cornersOf, onPlot, plotOf, toLocal, toWorld, worldPoints, type Origin, type Plot } from './object-plot.ts';
 import { stripSteps, type Solid } from './object-strip.ts';
 import { snowOn } from './snow-cover.ts';
@@ -28,10 +29,10 @@ import { snowOn } from './snow-cover.ts';
 const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
 /** The camera moves this far before the objects around it are chosen again, m. */
 const REFRESH = 20;
-/** Time to lay areas on the ground, per frame, ms. */
-const LAY_MS = 3;
-/** While a screen covers the game nobody sees the slower frames, ms. */
-const COVERED_LAY_MS = 10;
+/** Time to lay areas on the ground, per frame, ms: `least`, or this `share` of a slow frame (a smaller part of it than `least` is at 60 frames per second), never more than `most`. */
+const LAY_MS = { least: 3, share: 1 / 8, most: 10 } as const;
+/** No frame takes this long, ms. */
+const PAUSE_MS = 1000;
 /** Lines and stretches that are drawn stay until this much farther away, m: a player who moves to and fro there does not lay them each time. */
 const KEEP = 60;
 /** The side of the squares that tell which objects may be at a point (`bare`), m. */
@@ -84,11 +85,13 @@ interface Entry {
   reach?: Place['reach'] | undefined;
   small?: boolean | undefined;
   /** Made when the object comes near. */
-  parts?: ObjectParts;
-  /** Where its standing parts are, on the terrain with this `drawnVersion`. */
-  stood?: { on: number; heights: readonly (number | undefined)[]; parts: readonly Stood[] };
-  /** What is drawn, and the tiles that it was laid on. */
-  laid: Partial<Record<Layer, { on: string; mesh?: Mesh<BufferGeometry, Material> }>>;
+  parts?: ObjectParts | undefined;
+  /** Something of it lies on the ground (known when its parts were made once). */
+  flat?: boolean;
+  /** Where its standing parts are, on these terrain tiles. */
+  stood?: { on: string; heights: readonly (number | undefined)[]; parts: readonly Stood[] } | undefined;
+  /** What is drawn, the tiles that it was laid on, and the areas as they were laid. */
+  laid: Partial<Record<Layer, { on: string; mesh?: Mesh<BufferGeometry, Material>; draped?: Draped }>>;
 }
 
 interface Stood {
@@ -97,12 +100,31 @@ interface Stood {
   at: readonly Matrix4[];
 }
 
-/** The equal standing parts of a square. */
-interface Square {
+/** Equal standing parts of a square, and what they were written from. */
+interface Drawn {
   mesh: InstancedMesh;
-  /** What it was written from. */
   from: readonly Stood[];
 }
+
+/** The objects of a square of the map, whose standing parts are drawn together. */
+interface Square {
+  /** Its north-west corner. */
+  x: number;
+  z: number;
+  entries: Entry[];
+  /** The largest `radius` of its objects, and the shortest and the longest distance at which they are drawn. */
+  radius: number;
+  reach: readonly [number, number];
+  drawn: Map<BufferGeometry, Drawn>;
+  /** Which of its objects are near, and the terrain tiles, that it was last written for (or waits to be); undefined: something else changed. */
+  state?: 'all' | 'some' | undefined;
+  on?: string;
+  /** Under way or waiting. */
+  steps?: Generator<undefined, void> | undefined;
+}
+
+/** So many objects stand before the time is looked at. */
+const STAND_AT_ONCE = 32;
 
 /** Something to lay on the ground. */
 interface Job {
@@ -158,7 +180,14 @@ ${SPECK}`,
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-  {
+  if (vtStripe < ${(WATER / 2).toFixed(1)}) {
+    // water: the light in bright, thin lines on the floor near the camera, and the sky at a flat look
+    float vtFar = length(vViewPosition);
+    float a = vtSpeck(vtOnGround.xy * 1.7) - vtSpeck(vtOnGround.yx * 2.3 + 11.0);
+    float lines = pow(1.0 - min(abs(a) * 2.2, 1.0), 6.0) * (1.0 - smoothstep(15.0, 70.0, vtFar));
+    float flatLook = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 4.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb * (0.92 + 0.45 * lines), vec3(0.42, 0.55, 0.66), 0.65 * flatLook);
+  } else {
     // the stripes of a mower: every second one is lighter, and far away all are one colour
     float vtSoft = max(fwidth(vtStripe), 1e-4);
     float vtLight = clamp((0.25 - abs(fract(vtStripe * 0.5) - 0.75)) * 2.0 / vtSoft + 0.5, 0.0, 1.0);
@@ -235,14 +264,19 @@ export class ObjectScene {
   private items = new Map<object, Entry[]>();
   private entries: Entry[] = [];
   private near: Entry[] = [];
-  /** By shape and square of the map. */
-  private readonly standing = new Map<string, Square>();
+  private squares = new Map<string, Square>();
+  /** The squares that are to be written, in this order. */
+  private standing: Square[] = [];
+  /** How many squares draw a shape. */
+  private readonly uses = new Map<BufferGeometry, number>();
   /** What is still to be laid, in this order. */
   private jobs: Job[] = [];
   /** The objects that keep the grass away, by the squares they touch. */
   private readonly cells = new Map<string, Entry[]>();
   private readonly last = { x: Infinity, z: 0, drawn: -1 };
   private stale = true;
+  /** When areas were last laid, ms. */
+  private layAt = 0;
   private visible = true;
   private far = 1;
   /** Grows when the places that `bare` tells change. */
@@ -279,8 +313,14 @@ export class ObjectScene {
       if (entries) this.items.set(item, entries);
       else unknown.push(item);
     }
-    for (const gone of before.values()) gone.forEach((e) => this.drop(e));
+    const gone = new Set([...before.values()].flat());
+    for (const e of gone) this.drop(e);
+    if (gone.size) {
+      this.jobs = this.jobs.filter((j) => !gone.has(j.entry));
+      this.near = this.near.filter((e) => !gone.has(e));
+    }
     this.entries = [...this.items.values()].flat();
+    this.toSquares();
     this.cells.clear();
     for (const e of this.entries) {
       if (!('plot' in e.what) || e.what.bare === undefined) continue;
@@ -297,17 +337,44 @@ export class ObjectScene {
     return unknown;
   }
 
+  /** Sorts the objects into the squares of the map; a square with the same ones in the same order stays as it is. */
+  private toSquares(): void {
+    const before = this.squares;
+    this.squares = new Map();
+    for (const e of this.entries) {
+      if ('stretch' in e.what) continue;
+      const [i, j] = [Math.floor(e.x / SQUARE), Math.floor(e.z / SQUARE)];
+      const key = cellKey(i, j);
+      let q = this.squares.get(key);
+      if (!q) this.squares.set(key, (q = { x: i * SQUARE, z: j * SQUARE, entries: [], radius: 0, reach: [Infinity, 0], drawn: new Map() }));
+      q.entries.push(e);
+      const reach = this.reachOf(e, 'standing');
+      q.radius = Math.max(q.radius, e.radius);
+      q.reach = [Math.min(q.reach[0], reach), Math.max(q.reach[1], reach)];
+    }
+    for (const [key, old] of before) {
+      const q = this.squares.get(key);
+      if (!q) {
+        this.clear(old);
+        continue;
+      }
+      q.drawn = old.drawn;
+      if (q.entries.length === old.entries.length && q.entries.every((e, i) => e === old.entries[i])) Object.assign(q, { state: old.state, on: old.on, steps: old.steps });
+    }
+    this.standing = [...this.squares.values()].filter((q) => q.steps);
+  }
+
   private entriesOf(item: ObjectItem, origin: Origin): Entry[] | undefined {
     const object = asPlaced(item);
     if (object) {
       const type = plotType(object.type);
-      return type && [this.typeEntry(type, plotOf(object, origin), optionsOf(type, object.options))];
+      return type && [this.typeEntry(type, plotOf(object, origin), object.options)];
     }
-    const line = asLine(item);
+    const line = asLine(item) ?? asArea(item);
     return line && this.lineEntries(line, origin);
   }
 
-  private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions): Entry {
+  private typeEntry(type: PlotType, plot: Plot, options: ObjectOptions | undefined): Entry {
     return this.plotEntry(type.id, plot, type.bare, () => partsOf(type, plot.size, options), type.on && ((x, z) => type.on!(plot.size, x, z)));
   }
 
@@ -320,13 +387,15 @@ export class ObjectScene {
     return { type, x: plot.x, z: plot.z, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, what: { plot, bare, on, build }, laid: {} };
   }
 
-  private lineEntries(line: PlacedLine, origin: Origin): Entry[] | undefined {
+  private lineEntries(line: PlacedLine | PlacedArea, origin: Origin): Entry[] | undefined {
     const type = lineType(line.type);
     if (!type) return undefined;
-    const path = pathOf(worldPoints(line.points, origin), line.closed);
-    const options = optionsOf(type, line.options);
-    if (!isStrip(type)) return rowPlots(path, rowOf(type, line), LINE_LIMITS.objects).map((plot) => this.typeEntry(type, plot, options));
-    const parts = type.strip(line.height ?? type.height.standard, options);
+    const points = worldPoints(line.points, origin);
+    if (!isStrip(type)) return plotsOf(type, line, points).map((plot) => this.typeEntry(type, plot, line.options));
+    // (an area of fences: not made by this version)
+    if (line.kind === 'area') return undefined;
+    const path = pathOf(points, line.closed);
+    const parts = type.strip(line.height ?? type.height.standard, optionsOf(type, line.options));
     return stretchesOf(path, type.width, parts.posts?.every).map((stretch) => ({ type: type.id, x: stretch.x, z: stretch.z, radius: stretch.radius, box: stretch.box, what: { stretch, parts }, laid: {} }));
   }
 
@@ -348,6 +417,7 @@ export class ObjectScene {
   set detail(share: number) {
     if (share === this.far) return;
     this.far = share;
+    this.toSquares();
     this.stale = true;
   }
   /** How far away a part of an entry is drawn, m. */
@@ -366,31 +436,36 @@ export class ObjectScene {
     return this.visible && (this.cells.get(cellKey(cellOf(plot.x), cellOf(plot.z)))?.some(({ what }) => 'plot' in what && !what.on === !on && onPlot(what.plot, plot.x, plot.z) && onPlot(plot, what.plot.x, what.plot.z)) ?? false);
   }
 
-  /** How many items of the document are drawn, how many of their parts are near, what is drawn of them, and what is still to be laid (tests). */
+  /** How many items of the document are drawn, how many things near may lie on the ground, what is drawn of them, and what is still to be laid (tests). */
   get count(): { objects: number; near: number; laid: number; lines: number; strips: number; standing: number; waiting: number } {
     const laid = (layer: Layer): number => this.near.filter((e) => e.laid[layer]?.mesh).length;
-    return { objects: this.items.size, near: this.near.length, laid: laid('areas'), lines: laid('lines'), strips: laid('strip'), standing: [...this.standing.values()].reduce((n, q) => n + q.mesh.count, 0), waiting: this.jobs.length };
+    return { objects: this.items.size, near: this.near.length, laid: laid('areas'), lines: laid('lines'), strips: laid('strip'), standing: [...this.squares.values()].reduce((n, q) => n + [...q.drawn.values()].reduce((m, d) => m + d.mesh.count, 0), 0), waiting: this.jobs.length + this.standing.length };
   }
 
   update(eye: Vector3, ground: ObjectGround): void {
-    if (!this.visible || (!this.entries.length && !this.near.length)) return;
+    if (!this.visible || !this.entries.length) return;
     const away = (e: Entry): number => Math.hypot(e.x - eye.x, e.z - eye.z) - e.radius;
     const chosen = this.stale || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH;
     if (chosen) {
       this.stale = false;
       this.last.x = eye.x;
       this.last.z = eye.z;
-      const near = new Set(this.entries.filter((e) => away(e) < this.reachOf(e, 'ground')));
+      const near = new Map<Entry, number>();
+      for (const e of this.entries) {
+        if (e.flat === false) continue;
+        const far = away(e);
+        // (most small things have nothing on the ground: they are not looked at here again)
+        if (far < this.reachOf(e, 'ground') && this.layersOf(e).length) near.set(e, far);
+      }
       for (const e of this.near) if (!near.has(e)) this.drop(e);
-      this.near = [...near].sort((a, b) => away(a) - away(b));
+      this.near = [...near].sort((a, b) => a[1] - b[1]).map(([e]) => e);
     }
     if (chosen || this.last.drawn !== ground.drawnVersion) {
       this.last.drawn = ground.drawnVersion;
       this.plan(ground, away);
-      // (in the order of the document: a square whose objects stay the same is not written again)
-      this.stand(ground, this.entries.filter((e) => away(e) < this.reachOf(e, 'standing')));
+      this.planStanding(ground, chosen);
     }
-    this.lay();
+    this.work();
   }
 
   /** What the entry stands or lies there with; a stretch has no such parts. */
@@ -401,6 +476,7 @@ export class ObjectScene {
   private layersOf(e: Entry): readonly Layer[] {
     if ('stretch' in e.what) return ['strip'];
     const { ground = [] } = this.partsOf(e);
+    e.flat = ground.length > 0;
     return ground.some((a) => a.line) ? ['areas', 'lines'] : ground.length ? ['areas'] : [];
   }
 
@@ -409,8 +485,9 @@ export class ObjectScene {
     const started = this.jobs.filter((j) => j.steps);
     this.jobs = [];
     for (const entry of this.near) {
+      const layers = this.layersOf(entry);
       const wanted: Layer[] = [];
-      for (const layer of this.layersOf(entry))
+      for (const layer of layers)
         if (away(entry) < (layer === 'lines' ? this.reachOf(entry, 'lines') : LAYER_REACH[layer]) + (entry.laid[layer] ? KEEP : 0)) wanted.push(layer);
         else this.take(entry, layer);
       if (!wanted.length) continue;
@@ -423,14 +500,28 @@ export class ObjectScene {
     }
   }
 
-  /** Something near the camera does not lie on the ground that is drawn now. */
+  /** Something near the camera that is shown does not lie or stand on the ground that is drawn now. */
   get laying(): boolean {
-    return this.jobs.length > 0;
+    return this.visible && this.jobs.length + this.standing.length > 0;
   }
 
-  /** Goes on laying for as long as there is time in this frame. */
-  private lay(): void {
-    const end = performance.now() + (this.covered ? COVERED_LAY_MS : LAY_MS);
+  /** Goes on with what waits for as long as there is time in this frame: first what stands, which is quick. */
+  private work(): void {
+    const start = performance.now();
+    const frame = start - this.layAt;
+    this.layAt = start;
+    // (while a screen covers the game nobody sees the slower frames)
+    const most = (share: number): number => start + (this.covered ? LAY_MS.most : Math.min(LAY_MS.most, Math.max(LAY_MS.least, share)));
+    // (there is little of it, also with thousands of things: a slow frame need not get slower for it)
+    const soon = most(0);
+    while (this.standing.length && performance.now() < soon) {
+      const square = this.standing[0]!;
+      if (!square.steps!.next().done) continue;
+      square.steps = undefined;
+      this.standing.shift();
+    }
+    // (after a pause with nothing to do, the time since then is no frame)
+    const end = most(frame < PAUSE_MS ? frame * LAY_MS.share : 0);
     while (this.jobs.length && performance.now() < end) {
       const job = this.jobs[0]!;
       job.steps ??= this.steps(job);
@@ -442,12 +533,15 @@ export class ObjectScene {
     }
   }
 
-  private steps({ entry, layer, tiles }: Job): Generator<undefined, Draped | Solid> {
+  private steps({ entry, layer, on, tiles }: Job): Generator<undefined, Draped | Solid> {
     const { what, x, z } = entry;
     if ('stretch' in what) return stripSteps(what.stretch, what.parts, tiles);
-    // (near the camera one mesh has both: one draw less for each place)
-    const areas = (this.partsOf(entry).ground ?? []).filter((a) => layer === 'lines' || !a.line);
-    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT);
+    // (near the camera one mesh has both: one draw less for each place; what was laid already is copied)
+    const { areas: laid } = entry.laid;
+    const before = layer === 'lines' && laid?.on === on ? laid.draped : undefined;
+    const ground = this.partsOf(entry).ground ?? [];
+    const areas = [...(before ? [] : ground.filter((a) => !a.line)), ...(layer === 'lines' ? ground.filter((a) => a.line) : [])];
+    return drapeSteps(areas.map((a) => ({ ring: a.ring.map(([ax, az]) => toWorld(what.plot, ax, az)), colour: a.colour, line: !!a.line, under: !!a.under, water: !!a.water, ...(a.stripes ? { stripes: stripesOf(what.plot, a.stripes) } : {}) })), tiles, x, z, LIFT, before);
   }
 
   /** Draws what was laid, in the place of what was there. */
@@ -455,11 +549,15 @@ export class ObjectScene {
     this.take(entry, layer);
     entry.laid[layer] = { on };
     if (!d.position.length) return;
+    if (layer === 'areas' && 'paint' in d) entry.laid.areas!.draped = d;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
     g.setAttribute('color', new BufferAttribute(d.colour, 3));
-    if ('paint' in d) g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
+    if ('paint' in d) {
+      g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
+      g.setIndex(new BufferAttribute(d.index, 1));
+    }
     const mesh = new Mesh(g, this.materials['stretch' in entry.what ? entry.what.parts.material : 'ground']);
     mesh.name = `${entry.type} ${layer}`;
     mesh.position.set(entry.x, 0, entry.z);
@@ -491,78 +589,132 @@ export class ObjectScene {
   private drop(e: Entry): void {
     for (const layer of Object.keys(e.laid) as Layer[]) this.take(e, layer);
     delete e.parts;
-    delete e.stood;
-    this.jobs = this.jobs.filter((j) => j.entry !== e);
   }
 
-  /** Where the standing parts of an entry are on the terrain of now; the same list while their ground stays the same. */
-  private stood(e: Entry, ground: ObjectGround): readonly Stood[] {
+  /** Lists the squares whose standing parts are not those that are near, or not on the terrain that is drawn now. `moved`: so did the camera. */
+  private planStanding(ground: ObjectGround, moved: boolean): void {
+    const eye = { x: this.last.x, z: this.last.z };
+    const waiting: { square: Square; away: number }[] = [];
+    for (const square of this.squares.values()) {
+      const [dx, dz] = [eye.x - square.x - SQUARE / 2, eye.z - square.z - SQUARE / 2].map(Math.abs) as [number, number];
+      // from the nearest and the farthest point of the square
+      const away = Math.hypot(Math.max(0, dx - SQUARE / 2), Math.max(0, dz - SQUARE / 2)) - square.radius;
+      if (away >= square.reach[1]) {
+        this.clear(square);
+        continue;
+      }
+      const state = Math.hypot(dx + SQUARE / 2, dz + SQUARE / 2) < square.reach[0] ? 'all' : 'some';
+      const more = square.radius;
+      const on = ground.drawnGround({ minX: square.x - more, maxX: square.x + SQUARE + more, minZ: square.z - more, maxZ: square.z + SQUARE + more }).map((t) => t.id).join(' ');
+      if (square.state !== state || square.on !== on || (state === 'some' && moved)) {
+        Object.assign(square, { state, on });
+        square.steps = this.standSteps(square, on, ground, eye);
+      }
+      if (square.steps) waiting.push({ square, away });
+    }
+    this.standing = waiting.sort((a, b) => a.away - b.away).map((w) => w.square);
+  }
+
+  /** Where the standing parts of an entry are on these terrain tiles; the same list while their ground stays the same. */
+  private stood(e: Entry, on: string, ground: ObjectGround): readonly Stood[] {
     const { what } = e;
     if ('stretch' in what) return [];
-    if (e.stood?.on === ground.drawnVersion) return e.stood.parts;
-    const feet = (this.partsOf(e).standing ?? []).flatMap((part) => part.feet.map((foot) => ({ part, foot, at: toWorld(what.plot, foot.x, foot.z) })));
-    const heights = feet.map(({ at }) => ground.terrainHeightAt(...at));
+    if (e.stood?.on === on) return e.stood.parts;
+    const { standing = [] } = this.partsOf(e);
+    const feet = standing.map((part) => part.feet.map((foot) => toWorld(what.plot, foot.x, foot.z)));
+    const heights = feet.flatMap((list) => list.map((at) => ground.terrainHeightAt(...at)));
     if (e.stood && heights.every((y, i) => y === e.stood!.heights[i])) {
-      e.stood.on = ground.drawnVersion;
+      e.stood.on = on;
       return e.stood.parts;
     }
-    const parts = this.partsOf(e).standing?.map((part): Stood => ({
+    let k = 0;
+    const parts = standing.map((part, p): Stood => ({
       geometry: part.geometry,
       material: typeof part.material === 'string' ? this.materials[part.material] : this.adopt(part.material),
-      at: feet.flatMap((f, i) => {
-        const y = heights[i];
+      at: part.feet.flatMap((foot, i) => {
+        const y = heights[k++];
         // (turned to the left is positive in three.js)
-        return f.part !== part || y === undefined ? [] : [new Matrix4().makeRotationY((-(what.plot.heading + f.foot.turn) * Math.PI) / 180).setPosition(f.at[0], y, f.at[1])];
+        return y === undefined ? [] : [new Matrix4().makeRotationY((-(what.plot.heading + foot.turn) * Math.PI) / 180).setPosition(feet[p]![i]![0], y, feet[p]![i]![1])];
       }),
     }));
-    e.stood = { on: ground.drawnVersion, heights, parts: parts ?? [] };
-    return e.stood.parts;
+    e.stood = { on, heights, parts };
+    return parts;
   }
 
-  /** Puts the standing parts of the objects on the ground, equal ones of a square as instances. */
-  private stand(ground: ObjectGround, objects: readonly Entry[]): void {
-    const wanted = new Map<string, Stood[]>();
-    for (const e of objects) {
-      const square = `${Math.floor(e.x / SQUARE)} ${Math.floor(e.z / SQUARE)}`;
-      for (const part of this.stood(e, ground)) {
+  /** Puts the standing parts of a square on the ground, equal ones as instances; it pauses after a little work. What was drawn stays until all is ready. */
+  private *standSteps(square: Square, on: string, ground: ObjectGround, eye: { x: number; z: number }): Generator<undefined, void> {
+    const wanted = new Map<BufferGeometry, Stood[]>();
+    let n = 0;
+    // (in the order of the document: what stays the same is not written again)
+    for (const e of square.entries) {
+      if (++n % STAND_AT_ONCE === 0) yield;
+      if (Math.hypot(e.x - eye.x, e.z - eye.z) - e.radius >= this.reachOf(e, 'standing')) {
+        this.forget(e);
+        continue;
+      }
+      for (const part of this.stood(e, on, ground)) {
         if (!part.at.length) continue;
-        const key = `${part.geometry.id} ${square}`;
-        const list = wanted.get(key);
+        const list = wanted.get(part.geometry);
         if (list) list.push(part);
-        else wanted.set(key, [part]);
+        else wanted.set(part.geometry, [part]);
       }
     }
-    for (const key of this.standing.keys()) if (!wanted.has(key)) this.dropStanding(key);
-    for (const [key, from] of wanted) {
-      const { geometry, material } = from[0]!;
-      const n = from.reduce((sum, part) => sum + part.at.length, 0);
-      const had = this.standing.get(key);
-      if (had && had.from.length === from.length && had.from.every((part, i) => part === from[i])) continue;
-      if (had && n > had.mesh.instanceMatrix.count) this.dropStanding(key);
-      let mesh = this.standing.get(key)?.mesh;
-      if (!mesh) {
-        mesh = new InstancedMesh(geometry, material, Math.ceil(n * 1.5));
-        mesh.name = 'placed-parts';
-        mesh.matrixAutoUpdate = false;
-        mesh.castShadow = !material.transparent;
-        mesh.receiveShadow = true;
-        this.root.add(mesh);
-      }
-      this.standing.set(key, { mesh, from });
-      let i = 0;
-      for (const part of from) for (const m of part.at) mesh.setMatrixAt(i++, m);
-      mesh.count = n;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
+    yield;
+    for (const geometry of [...square.drawn.keys()]) if (!wanted.has(geometry)) this.dropDrawn(square, geometry);
+    for (const [geometry, from] of wanted) {
+      this.draw(square, geometry, from);
+      yield;
     }
   }
 
-  private dropStanding(key: string): void {
-    const { mesh } = this.standing.get(key)!;
-    this.standing.delete(key);
-    mesh.removeFromParent().dispose();
-    // (the catalogue keeps the shape; this frees its buffers on the card once no square has it, a new use makes them again)
-    if (![...this.standing.values()].some((q) => q.mesh.geometry === mesh.geometry)) mesh.geometry.dispose();
+  private draw(square: Square, geometry: BufferGeometry, from: readonly Stood[]): void {
+    const { material } = from[0]!;
+    const n = from.reduce((sum, part) => sum + part.at.length, 0);
+    const had = square.drawn.get(geometry);
+    if (had && had.from.length === from.length && had.from.every((part, i) => part === from[i])) return;
+    if (had && n > had.mesh.instanceMatrix.count) this.dropDrawn(square, geometry);
+    let mesh = square.drawn.get(geometry)?.mesh;
+    if (!mesh) {
+      mesh = new InstancedMesh(geometry, material, Math.ceil(n * 1.5));
+      mesh.name = 'placed-parts';
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = !material.transparent;
+      mesh.receiveShadow = true;
+      this.root.add(mesh);
+      this.uses.set(geometry, (this.uses.get(geometry) ?? 0) + 1);
+    }
+    square.drawn.set(geometry, { mesh, from });
+    let i = 0;
+    for (const part of from) for (const m of part.at) mesh.setMatrixAt(i++, m);
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
+
+  private dropDrawn(square: Square, geometry: BufferGeometry): void {
+    square.drawn.get(geometry)!.mesh.removeFromParent().dispose();
+    square.drawn.delete(geometry);
+    const uses = this.uses.get(geometry)! - 1;
+    if (uses) this.uses.set(geometry, uses);
+    else {
+      // (the catalogue keeps the shape; this frees its buffers on the card, a new use makes them again)
+      this.uses.delete(geometry);
+      geometry.dispose();
+    }
+  }
+
+  /** The standing parts are far away; what lies on the ground may still be there. */
+  private forget(e: Entry): void {
+    // (not `delete`, which is slow for thousands of them)
+    e.stood = undefined;
+    if (e.flat === false) e.parts = undefined;
+  }
+
+  /** Nothing of the square is near, or it is gone. */
+  private clear(square: Square): void {
+    for (const geometry of [...square.drawn.keys()]) this.dropDrawn(square, geometry);
+    if (square.state) for (const e of square.entries) this.forget(e);
+    Object.assign(square, { state: undefined, on: undefined, steps: undefined });
   }
 
   private adopt(m: Material): Material {
@@ -576,7 +728,10 @@ export class ObjectScene {
 
   dispose(): void {
     for (const e of this.entries) this.drop(e);
-    for (const key of [...this.standing.keys()]) this.dropStanding(key);
+    this.jobs = [];
+    for (const square of this.squares.values()) this.clear(square);
+    this.squares.clear();
+    this.standing = [];
     this.items.clear();
     this.entries = this.near = [];
     (this.materials.net as MeshLambertMaterial).map?.dispose();

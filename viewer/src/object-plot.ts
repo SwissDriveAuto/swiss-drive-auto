@@ -94,3 +94,13 @@ export function plotBetween(a: { x: number; z: number }, b: { x: number; z: numb
 
 /** The heading from the plot's middle to (x, z), in whole degrees, or in steps of 15 (`coarse`). */
 export const headingTo = (p: Plot, x: number, z: number, coarse = false): number => cleanHeading(round((Math.atan2(x - p.x, p.z - z) * 180) / Math.PI, coarse ? 15 : 1));
+
+/** Whether (x, z) lies inside a ring of points; the last one leads back to the first. */
+export function inRing(ring: readonly (readonly [number, number])[], x: number, z: number): boolean {
+  let inside = false;
+  ring.forEach(([ax, az], i) => {
+    const [bx, bz] = ring[(i + 1) % ring.length]!;
+    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) inside = !inside;
+  });
+  return inside;
+}

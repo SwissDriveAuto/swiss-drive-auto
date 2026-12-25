@@ -90,6 +90,7 @@ import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, nextQuality, parseQuality, 
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
+import { shownItems } from './object-doc.ts';
 import { ObjectEditor } from './object-editor.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { MappedAirports } from './mapped-airports.ts';
@@ -1629,7 +1630,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const show = () => {
       if (disposed || shown === layer.items) return;
       shown = layer.items;
-      drawn.set(layer.items, w.origin);
+      drawn.set(shownItems(layer.items), w.origin);
     };
     show();
     // seen over the game and over the map, with the tool open or closed, until it is saved

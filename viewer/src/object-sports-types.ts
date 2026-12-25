@@ -8,9 +8,11 @@ import type { PitchSurface } from '../../tools/map/world/objects-format.ts';
 import { LANE, lanesOn, STANDARD_TRACK } from '../../tools/map/world/running-track.ts';
 import type { ObjectCategory, PlotType } from './object-catalog.ts';
 import { courtParts } from './object-courts.ts';
+import { BLUE, chosen, colourOf, GREEN, GREY } from './object-colours.ts';
 import type { Size } from './object-doc.ts';
 import { skateRamps } from './object-skatepark.ts';
 import { FOOTBALL_PITCH, sportsGround } from './object-sports.ts';
+import { tennisTable } from './object-pools.ts';
 import { onTrack, trackParts, type Track } from './object-track.ts';
 import { lineDrawing } from './ui-buttons.ts';
 
@@ -27,6 +29,8 @@ const [NARROWEST, WIDE] = [30, 80];
 /** 6 lanes on a track of standard size, 4 on a smaller one. */
 const roundTrack = (size: Size): Track => ({ size, lanes: size[0] >= WIDE ? 6 : 4, round: true });
 const standardWidth = 2 * (STANDARD_TRACK.radius + 6 * LANE);
+
+const TABLE_COLOURS = colourOf(GREEN, BLUE, GREY);
 
 /** The ramps of a placed skatepark: a number that gives different ones. */
 const SEED = 7;
@@ -79,6 +83,14 @@ export const SPORTS: ObjectCategory = {
       options: [],
       bare: 0,
       builder: { sort: 'code', build: (size) => trackParts({ size, lanes: lanesOn(size[0]), round: false }, 'tartan') },
+    },
+    {
+      id: 'tennis-table',
+      name: 'edit.object.type.tennisTable',
+      icon: lineDrawing('<path d="M2 9.5 6 6h12l4 3.5zM2 9.5V12h20V9.5M6 12v7M18 12v7M12 9.5V4"/>'),
+      presets: [[1.5, 2.7]],
+      options: [TABLE_COLOURS],
+      builder: { sort: 'code', build: (_, options) => tennisTable(chosen(TABLE_COLOURS, options)) },
     },
   ],
 };
