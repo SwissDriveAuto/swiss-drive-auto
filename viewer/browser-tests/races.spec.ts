@@ -443,7 +443,7 @@ test.describe('races', () => {
     await expect(rows(game).getByRole('img', { name: text('races.marker.carNoTrees') }).first()).toBeVisible();
   });
 
-  test('"Test from here" drives from the chosen checkpoint or ramp without counting, and a ramp boosts', async ({ game }) => {
+  test('"Test here" drives from the chosen checkpoint or ramp without counting, and a ramp boosts', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', ramps: [{ x: 600, z: -20, yaw: -Math.PI / 2, length: 6, width: 8, angle: 0, boost: { mode: 'percent', value: 50 } }] });
     await game.open({ x: 420, y: 15 });
     await openRaces(game);

@@ -191,7 +191,7 @@ export interface PluginButton {
   /**
    * Where a button of a race shows (`races.raceActions`, `TabRace.buttons`). Always in the race's box, which opens on a
    * click on the race's name or start flag. With `first` also as the first button of the race's row, before Start, and
-   * for a race of the player's own beside Save in the race editor while nothing is unsaved: there with `icon` and
+   * for a race of the player's own at the right of the race's name in the race editor while nothing is unsaved: there with `icon` and
    * `label`. For the one action that a player should not miss. `both` and `box` are kept for hosts written for earlier
    * versions and do the same as leaving it out.
    */
