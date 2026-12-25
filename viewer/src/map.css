@@ -187,7 +187,8 @@
   max-width: max(240px, calc(100% - 700px));
   display: flex;
   flex-flow: row-reverse wrap-reverse;
-  align-items: center;
+  /* at the bottom (the lines go up): the scale stands at the same height with and without the credits beside it */
+  align-items: flex-start;
   gap: 6px 14px;
   pointer-events: none;
 }
