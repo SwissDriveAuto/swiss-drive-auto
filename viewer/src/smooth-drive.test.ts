@@ -8,8 +8,10 @@ import { after, describe, it } from 'node:test';
 import { Vector3 } from 'three';
 import { BIKE_SURFACES } from './bike.ts';
 import { Driving, type CameraView } from './drive.ts';
+import { GHOST_RATE, GhostPlayer } from './ghost.ts';
 import { RoadNetwork } from './roadnet.ts';
-import { SURFACES, type VehicleKind } from './vehicle.ts';
+import { StepMotion } from './step-motion.ts';
+import { CAR, SURFACES, type VehicleKind } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
 const BASE = 100;
@@ -105,4 +107,125 @@ describe('the picture at high speed', () => {
                 assert.ok(camera.largest < 0.01, table.at(-1));
               }
         });
+});
+
+const GAS = { throttle: 1, steer: 0, handbrake: false } as const;
+/** Where the model in use stands. */
+const model = (d: Driving) => (d.kind === 'car' ? d.model.root : d.bikeModel.frame).position;
+
+/** A vehicle at 300 km/h, drawn somewhere between two steps. */
+function fast(kind: VehicleKind): Driving {
+  const d = straight(kind);
+  d.vehicle.topSpeedScale = 3;
+  d.vehicle.vz = -300 / 3.6;
+  for (const dt of frames(60, 2, 90)) {
+    d.update(dt, GAS);
+    d.camera(dt);
+  }
+  assert.ok(d.vehicle.drawnLag > 0 && model(d).distanceTo(d.vehicle.position) > 0.01, 'drawn between two steps');
+  return d;
+}
+
+describe('no movement is drawn that did not happen', () => {
+  for (const kind of ['car', 'bike'] as const) {
+    it(`after a placement, a reset and a place set from outside: ${kind}`, () => {
+      const moves: [string, (d: Driving) => void][] = [
+        ['placed', (d) => d.placeAt(3, -30_000, 0.4)],
+        ['a teleport or a race start', (d) => d.placeClear(-3, -20_000, 3)],
+        ['reset', (d) => assert.ok(d.reset())],
+        ['set from outside', (d) => void d.vehicle.position.set(0, BASE, -25_000)],
+      ];
+      for (const [name, move] of moves) {
+        const d = fast(kind);
+        move(d);
+        const { drawn, position, yaw } = d.vehicle;
+        assert.ok(drawn.position.equals(position) && drawn.yaw === yaw, name);
+        // a frame too short for a step still shows it there
+        d.update(0.001, { throttle: 0, steer: 0, handbrake: false });
+        assert.ok(model(d).distanceTo(d.vehicle.position) < 1e-9, `${name}: the model`);
+      }
+    });
+
+    it(`after a change of the vehicle at speed: ${kind}`, () => {
+      const d = fast(kind);
+      const at = d.vehicle.position.clone();
+      d.switchTo(kind === 'car' ? 'bike' : 'car');
+      assert.ok(model(d).distanceTo(at) < 1e-9);
+      assert.equal(d.vehicle.drawn.speed.toFixed(3), d.vehicle.speed.toFixed(3));
+    });
+
+    it(`while the game waits (the map, a jump screen, missing map data): ${kind}`, () => {
+      const d = fast(kind);
+      const at = d.vehicle.drawn.position.clone();
+      for (let i = 0; i < 200; i++) d.camera(1 / 60);
+      assert.ok(d.vehicle.drawn.position.equals(at));
+      d.update(1 / 60, GAS);
+      const moved = d.vehicle.drawn.position.distanceTo(at);
+      assert.ok(Math.abs(moved - d.vehicle.speed / 60) < 0.02, `goes on as if there had been no wait (${moved.toFixed(3)} m)`);
+    });
+  }
+
+  it('when the motorbike stands up after a crash', () => {
+    const d = fast('bike');
+    let recovered = 0;
+    const recover = d.bike.onRecover!;
+    d.bike.onRecover = () => {
+      recover();
+      recovered++;
+    };
+    d.bike.topSpeedScale = 0.5;
+    d.bike.vz = -20;
+    d.bike.grounded = false;
+    d.bike.airTime = 2;
+    let before = d.bike.drawn.position.clone();
+    for (let i = 0; i < 60 * 5 && !recovered; i++) {
+      before = d.bike.drawn.position.clone();
+      d.update(1 / 60, GAS);
+    }
+    assert.equal(recovered, 1);
+    assert.ok(d.bike.drawn.position.distanceTo(before) < 0.5 && d.bike.drawn.crash === undefined);
+    assert.ok(Math.abs(d.bike.drawn.roll) < 0.05, 'upright at once, not turning up');
+  });
+
+  it('when an angle passes half a turn', () => {
+    const v = { position: new Vector3(), yaw: 3.14, pitch: 0, roll: 0 };
+    const motion = new StepMotion(v);
+    motion.run(CAR.step * 1.5, 1, () => (v.yaw = -3.14));
+    assert.ok(Math.abs(Math.abs(motion.drawn.yaw) - Math.PI) < 0.002, `${motion.drawn.yaw}`);
+  });
+});
+
+it('the ghost, shown at the time of the picture, moves evenly beside the vehicle', () => {
+  const d = straight();
+  d.vehicle.topSpeedScale = 300 / 3.6 / SURFACES.paved.topSpeed;
+  d.vehicle.vz = -300 / 3.6;
+  const ghost = new GhostPlayer(Array.from({ length: 200 }, (_, i) => ({ x: 3, y: BASE, z: (-i * 300) / 3.6 / GHOST_RATE, yaw: 0, pitch: 0, roll: 0 })));
+  let clock = 0;
+  d.onStep = (dt) => (clock += dt);
+  const times = frames(75, 2, 500);
+  const points = times.map((dt) => {
+    d.update(dt, GAS);
+    const g = ghost.at(clock - d.vehicle.drawnLag)!;
+    return new Vector3(g.x, g.y, g.z);
+  });
+  assert.ok(unevenness(points, times).largest < 0.01);
+});
+
+it('the chase camera is as far behind at every frame rate', () => {
+  const distance = (hz: number, kmh: number) => {
+    const d = straight();
+    d.vehicle.topSpeedScale = kmh / 3.6 / SURFACES.paved.topSpeed;
+    d.vehicle.vz = -kmh / 3.6;
+    let c = d.camera(0);
+    for (let i = 0; i < 6 * hz; i++) {
+      d.update(1 / hz, GAS);
+      c = d.camera(1 / hz);
+    }
+    return c.z - model(d).z;
+  };
+  for (const kmh of [50, 120, 300, 1000]) {
+    const at60 = distance(60, kmh);
+    for (const hz of [30, 75, 144, 240]) assert.ok(Math.abs(distance(hz, kmh) - at60) < 0.02, `${kmh} km/h, ${hz} Hz: ${distance(hz, kmh).toFixed(2)} m, at 60 Hz ${at60.toFixed(2)} m`);
+    assert.ok(at60 > 7 && at60 < 17, `${kmh} km/h: ${at60.toFixed(2)} m`);
+  }
 });
