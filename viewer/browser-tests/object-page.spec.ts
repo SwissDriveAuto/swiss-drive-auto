@@ -9,7 +9,8 @@ import { freePorts } from './places.ts';
 const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
 
 // one after the other: their servers prepare the libraries in one shared folder, and two at once can take the files from each other (504 of Vite)
-test.describe.configure({ mode: 'default' });
+// (while other tests use the graphics card and the processor, a load of this page takes up to 20 s, and a test loads it twice)
+test.describe.configure({ mode: 'default', timeout: 180_000 });
 
 test('an object stands on the ground, and a reload shows what became wrong', async ({ page }) => {
   const errors: string[] = [];

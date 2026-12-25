@@ -33,7 +33,8 @@ const mats = createFacadeMaterials(1, (m) => {
   };
 });
 
-function draw({ seed, material, ground, edge = 0 }: MadeWall): Uint8Array {
+/** The pixels of the picture of a wall, `across` wide. */
+function draw({ seed, material, ground, edge = 0 }: MadeWall, across: number = W): Uint8Array {
   const { length: l, height: h } = WALL;
   const u = (m: number) => Math.round(m / FACADE_UNIT);
   const corners = [[0, edge], [l, edge], [l, h], [0, edge], [l, h], [0, h]] as const;
@@ -48,10 +49,11 @@ function draw({ seed, material, ground, edge = 0 }: MadeWall): Uint8Array {
   const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: [0, 1, 2, 3, 4, 5] };
   if (groundFacades(walls, [0, 2], (x) => ground && ground[0] + ((ground[1] - ground[0]) * x) / l, out)) GROUND_ATTRIBUTES.forEach((name, i) => g.setAttribute(name, new BufferAttribute(out[i]!, 4)));
   const scene = new Scene().add(new Mesh(g, mats.walls), new AmbientLight(0xffffff, 3));
+  renderer.setViewport(0, 0, across, H);
   renderer.render(scene, camera);
-  const pixels = new Uint8Array(W * H * 4);
+  const pixels = new Uint8Array(across * H * 4);
   const gl = renderer.getContext();
-  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.readPixels(0, 0, across, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   g.dispose();
   return pixels;
 }
@@ -99,6 +101,15 @@ export function openings(w: MadeWall, standsOn: [number, number] = w.ground ?? [
   }
   return parts;
 }
+/** The share of a wall's picture that is an opening, where a pixel covers `metres` of its length, as down a street, and 1/40 m of its height. */
+export function openShare(w: MadeWall, metres: number): number {
+  const across = Math.round(WALL.length / metres);
+  const now = draw(w, across);
+  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] }, across);
+  let open = 0;
+  for (let i = 0; i < now.length; i += 4) if (Math.abs(now[i]! - bare[i]!) + Math.abs(now[i + 1]! - bare[i + 1]!) + Math.abs(now[i + 2]! - bare[i + 2]!) > 24) open++;
+  return open / (now.length / 4);
+}
 /** A picture of the wall, to look at. */
 const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
-Object.assign(window, { openings, canvasOf });
+Object.assign(window, { openings, openShare, canvasOf });
