@@ -2016,6 +2016,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         }
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
+        nav?.teleported();
         xrRecentre = true;
         // the `teleported` event reports this point, not where the player has moved by the time it is sent
         const at = navPlayer();

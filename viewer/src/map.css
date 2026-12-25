@@ -778,7 +778,7 @@
   #map-screen .map-side {
     top: 74px;
     right: 8px;
-    width: min(260px, calc(100% - 190px));
+    width: min(260px, calc(100% - 200px));
   }
   #map-screen :is(.map-races, .object-editor),
   #map-screen .map-races.with-table {
