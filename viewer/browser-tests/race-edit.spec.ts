@@ -99,6 +99,7 @@ test.describe('races on the map', () => {
     await game.openMap(530, -60, 0.8);
     await expect(list(game).locator('.race-edit')).toBeVisible();
     await expect(testLine).toContainText((await edited(game)).name);
+    await expect(testLine, 'in sight, although the panel is still scrolled down to the button').toBeInViewport({ ratio: 1 });
     await expect(list(game).locator('.race-running'), 'not the box of a race that counts').toHaveCount(0);
     await game.press('Digit1');
     await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 0 }));
