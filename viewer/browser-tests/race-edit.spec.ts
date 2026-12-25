@@ -20,7 +20,7 @@ async function startEditing(game: Game, how: 'new' | 'editTip'): Promise<void> {
 }
 
 test.describe('races on the map', () => {
-  test('make a race with clicks, save it, load the page again, and it is in the user folder', async ({ game }) => {
+  test('make a race with clicks, save it, load the page again, and it is in the user folder', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 420, y: 20 });
     await openRaces(game);
     await startEditing(game, 'new');

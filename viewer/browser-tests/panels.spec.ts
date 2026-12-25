@@ -48,7 +48,7 @@ async function checkPanels(game: Game): Promise<void> {
   }
 }
 
-test('panels: each has a title row with a × that has a tooltip, and Escape closes the top one first', async ({ game }) => {
+test('panels: each has a title row with a × that has a tooltip, and Escape closes the top one first', { tag: '@core' }, async ({ game }) => {
   game.addRace({ id: 'street', name: 'Street race' });
   await game.open({ x: 420, y: 20 });
   for (const p of PANELS) {

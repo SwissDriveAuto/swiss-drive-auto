@@ -15,7 +15,7 @@ async function atStart(game: Game, race: Partial<RaceDoc> = {}): Promise<void> {
 }
 
 test.describe('driving a race', () => {
-  test('Enter at the start gets in; the gates, the finish, the best time and the ghost are saved', async ({ game }) => {
+  test('Enter at the start gets in; the gates, the finish, the best time and the ghost are saved', { tag: '@core' }, async ({ game }) => {
     await atStart(game);
     expect(await game.vt((vt) => vt.races.run.elapsed), 'the clock waits').toBeFalsy();
     await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);

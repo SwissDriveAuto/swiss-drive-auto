@@ -5,7 +5,7 @@ const results = (game: Game) => game.page.locator('#map-screen .map-results li')
 const destination = (game: Game) => game.vt((vt) => vt.nav.state.destination && { x: vt.nav.state.destination.x, y: -vt.nav.state.destination.z, label: vt.nav.state.destination.label });
 
 test.describe('map', () => {
-  test('M, Esc and × close it, and the world waits while it is open', async ({ game }) => {
+  test('M, Esc and × close it, and the world waits while it is open', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 0, y: -60, up: 20 });
     const screen = game.page.locator('#map-screen');
     for (const close of ['KeyM', 'Escape', '×']) {
@@ -139,7 +139,7 @@ test.describe('map', () => {
     for (const y of middles) expect(Math.abs(y - 293.5), 'metres beside the middle').toBeLessThan(0.3);
   });
 
-  test('the teleport puts the car on the road and a walker beside a house', async ({ game }) => {
+  test('the teleport puts the car on the road and a walker beside a house', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 0, y: -60 });
     await game.openMap(16, 15, 0.5);
     // into the house at (10, 10) to (22, 20)

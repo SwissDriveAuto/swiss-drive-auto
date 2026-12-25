@@ -147,7 +147,7 @@ test('keys: every key of the help has a test', () => {
   expect(missing, 'actions with a key but without a test here').toEqual([]);
 });
 
-test('keys: walking', async ({ game }) => {
+test('keys: walking', { tag: '@core' }, async ({ game }) => {
   await game.open({ x: 0, y: -60 });
   await pressAll(game, WALK, () =>
     game.vt((vt) => {
