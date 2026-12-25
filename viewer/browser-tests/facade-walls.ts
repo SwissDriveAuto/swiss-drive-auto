@@ -136,7 +136,7 @@ export function plainHeight(w: MadeWall): number {
   }
   return most / WALL.pixels;
 }
-/** The pixels that shine by night, and how many of them are not in a window or a door of the same wall by day. */
+/** The pixels that shine by night, and how many of them are not in or next to a window or a door of the same wall by day. */
 export function lights(w: MadeWall): { lit: number; beside: number } {
   const day = draw(w);
   const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
@@ -148,7 +148,8 @@ export function lights(w: MadeWall): { lit: number; beside: number } {
   for (let i = 0; i < day.length; i += 4) {
     if (!differ(night, day, i)) continue;
     lit++;
-    if (!differ(day, bare, i)) beside++;
+    // (the edge of a frame is mixed with the wall and can have its colour: the pixel next to it counts too)
+    if (![0, -4, 4, -4 * W, 4 * W, -4 * W - 4, -4 * W + 4, 4 * W - 4, 4 * W + 4].some((d) => i + d >= 0 && i + d < day.length && differ(day, bare, i + d))) beside++;
   }
   return { lit, beside };
 }
