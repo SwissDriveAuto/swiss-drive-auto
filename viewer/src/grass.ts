@@ -45,6 +45,8 @@ export interface GrassGround {
   y: number;
   /** The mown grass of a park. */
   lawn?: true;
+  /** Part of a vineyard. */
+  vines?: true;
 }
 
 /** Ground without any grass, as on the ballast of a track: with its height, which `Grass` asks for under the camera. */

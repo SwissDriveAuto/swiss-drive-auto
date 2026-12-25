@@ -88,6 +88,7 @@ import { GROUND_ATTRIBUTES, groundFacades } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
+import { BendShrubs, SHRUBS_BY_QUALITY, type ShrubGround, type ShrubSource } from './bend-shrubs.ts';
 import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
@@ -745,6 +746,9 @@ export class WorldStreamer implements Scenery {
   private groundLook: GroundLook | undefined;
   /** The vines of the vineyards near the camera, in the game look. */
   vines: Vines | undefined;
+  /** The shrubs at the outside of bends near the camera, in the game look. */
+  shrubs: BendShrubs | undefined;
+  private readonly shrubSource: ShrubSource;
   private readonly vineSource: VineSource;
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
@@ -877,6 +881,7 @@ export class WorldStreamer implements Scenery {
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
+    this.shrubSource = { roads: this.network, ground: (x, z) => this.shrubGround(x, z), version: () => this.grassSource.version() + this.linesVersion, origin: m.origin };
     this.vineSource = {
       tiles: (box) => this.vineTiles(box),
       drawn: (box) => this.drawnGround(box),
@@ -1436,10 +1441,13 @@ export class WorldStreamer implements Scenery {
         this.vines = new Vines(this.groundLook.bare, (mat) => this.opts.graphics.fadeAtEdge(mat));
         this.groundLook.vineReach = this.vines.reach;
         this.root.add(this.vines.group);
+        this.shrubs = new BendShrubs(this.groundLook.bare, (mat) => this.opts.graphics.fadeAtEdge(mat));
+        this.root.add(this.shrubs.mesh);
       }
       this.showSeason();
     } else {
       this.vines?.clear();
+      this.shrubs?.clear();
       this.trees.clear();
       this.cards.clear();
     }
@@ -1911,7 +1919,15 @@ export class WorldStreamer implements Scenery {
     const o = at * 4;
     let other = 0;
     for (let k = 0; k < 4; k++) other += g.a[o + k]! + g.b[o + k]!;
-    return { grass: 1 - other / 255, forest: g.a[o]! / 255, clear: Math.min(clearanceAt(g, u, v, 0) ?? 9, clearanceAt(g, u, v, 1) ?? 9), y, ...(g.lawn && g.lawn[at]! > 127 ? { lawn: true } : {}) };
+    return { grass: 1 - other / 255, forest: g.a[o]! / 255, clear: Math.min(clearanceAt(g, u, v, 0) ?? 9, clearanceAt(g, u, v, 1) ?? 9), y, ...(g.lawn && g.lawn[at]! > 127 ? { lawn: true } : {}), ...(g.vines && g.vines[at]! > 0 ? { vines: true } : {}) };
+  }
+
+  /** What the shrubs at the bends ask of the ground: as the grass, without parks, vineyards and the places of mapped street objects. */
+  private shrubGround(x: number, z: number): ShrubGround | undefined {
+    const g = this.grassGround(x, z);
+    if (!g) return undefined;
+    const taken = g.lawn || g.vines || this.streetObjects.occupied(x, z);
+    return { green: taken ? 0 : g.grass + g.forest, clear: g.clear, y: g.y };
   }
 
   /** The ground item of tile `id` once decoded. */
@@ -2207,6 +2223,7 @@ export class WorldStreamer implements Scenery {
     } else this.lights.off();
     if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
     if (this.look === 'game') this.vines?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource, needed && COVERED_BUDGET_MS);
+    if (this.look === 'game') this.shrubs?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, SHRUBS_BY_QUALITY), this.shrubSource, needed && COVERED_BUDGET_MS);
     if (needed) this.lookAtPicture(needed, focus);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
@@ -2824,6 +2841,7 @@ export class WorldStreamer implements Scenery {
     this.lights.dispose();
     this.grass.dispose();
     this.vines?.dispose();
+    this.shrubs?.dispose();
     this.tunnels?.dispose();
     this.tracks?.dispose();
     this.trains.dispose();
@@ -2918,7 +2936,7 @@ export class WorldStreamer implements Scenery {
     const built =
       (this.openings.done || !this.openings.reach) &&
       !(this.plantsTrees && (this.trees.planting || this.cards.planting)) &&
-      !(this.look === 'game' && (this.grass.planting || this.vines?.count.waiting)) &&
+      !(this.look === 'game' && (this.grass.planting || this.vines?.count.waiting || this.shrubs?.planting)) &&
       !(this.obstaclesStand && !this.street.current(this.streetSource)) &&
       !this.tunnels?.buildingNear &&
       !this.tracks?.laying &&
