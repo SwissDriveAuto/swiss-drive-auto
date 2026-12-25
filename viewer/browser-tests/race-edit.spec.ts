@@ -131,7 +131,7 @@ test.describe('races on the map', () => {
     await expect(selected(game)).toHaveText(text('races.sel.checkpoint', { n: 2 }));
     expect(await game.vt((vt) => vt.races.editor.dirty), 'the change is not lost').toBe(true);
     await game.press('Digit1');
-    await game.clickMap(580, 20);
+    await game.clickMap(460, 20);
     await expect.poll(async () => (await xs()).length).toBe(3);
   });
 

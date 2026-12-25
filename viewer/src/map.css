@@ -588,7 +588,8 @@
 /* the editor while its race is test-driven: in sight also when the panel is scrolled down to "Test from here" */
 #map-screen .race-testing {
   position: sticky;
-  top: 0;
+  /* over the padding of the panel */
+  top: -8px;
   z-index: 1;
   display: flex;
   align-items: center;
