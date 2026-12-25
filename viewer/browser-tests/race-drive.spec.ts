@@ -159,6 +159,22 @@ test.describe('driving a race', () => {
     await expect(game.page.locator('.board-dialog:not(.players-dialog)')).toContainText('🏎️');
   });
 
+  test('a ramp that another race always shows is gone while a race counts, and is back after it', async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race' });
+    game.addRace({ id: 'pads', name: 'Pads', start: gate(-400), checkpoints: [], finish: gate(-300), showRamps: true, ramps: [{ x: 470, z: -20, yaw: -Math.PI / 2, length: 6, width: 8, angle: 0, boost: { mode: 'target', value: 300 } }] });
+    await game.open({ x: 420, y: 15 });
+    const shown = () => game.vt((vt) => vt.races.scene.shownRamps.length);
+    await expect.poll(shown, { message: 'in free driving' }).toBe(1);
+    await expect(game.page.locator('#race-prompt')).toContainText('Street race');
+    await game.press('Enter');
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+    expect(await shown()).toBe(0);
+    await game.hold('KeyW', 'past the place of the ramp', (vt) => vt.driving.x > 490);
+    expect(await game.vt((vt) => vt.races.lastBoost), 'no boost').toBeUndefined();
+    await game.vt((vt) => vt.races.abort(''));
+    await expect.poll(shown, { message: 'after the race' }).toBe(1);
+  });
+
   test('a race over grass: the driver of the go-kart is told before the start, and comes to the finish', async ({ game }) => {
     await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 2 } })));
     game.addRace({ id: 'meadow', name: 'Meadow race', start: gate(200, -150), checkpoints: [gate(240, -150)], finish: gate(280, -150) });
