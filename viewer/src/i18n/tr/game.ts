@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kare hızı',
+  'game.stats.title': 'Kare hızı ve konum',
   'game.stats.close.title': 'Kare hızı kutusunu gizle (gizli kalır; ayarlardan yeniden açabilirsin)',
   'game.stats.close.label': 'Kare hızı kutusunu gizle',
   'game.dataWait.retry': 'Tekrar dene',
