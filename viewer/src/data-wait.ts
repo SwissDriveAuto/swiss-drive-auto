@@ -11,6 +11,7 @@
  *
  * A message appears after `SHOW_AFTER_MS` and stays for `STAY_MS` at least, so short waits do not flicker.
  */
+import { blockPlaces } from './block-names.ts';
 import type { LoadFailureReason } from './load-failure.ts';
 import { t } from './locale.ts';
 
@@ -103,7 +104,7 @@ export class DataWait {
 
 /** The engine's own text of a message. */
 export function dataMessageText(m: DataMessage): string {
-  if (m.kind === 'loading' && m.block) return t('game.dataWait.block', { block: m.block });
+  if (m.kind === 'loading' && m.block) return t('game.dataWait.block', { block: blockPlaces(m.block) });
   return t(`game.dataWait.${m.kind}`);
 }
 

@@ -15,6 +15,7 @@ npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, parki
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
+npm run blocks -- names                               # rewrite the names of the blocks, viewer/src/block-names-data.ts (below)
 ```
 
 Selection (combine freely):
@@ -33,6 +34,19 @@ Base and extras:
 **Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings, the land cover and the street objects it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
 Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
+
+## Names of the blocks
+
+A player reads a name in place of a number: `2720-1072` is "Como, Mendrisio, Chiasso · Ticino, Italy". `names` makes them for every block with Swiss land and the ones beside it, and writes `viewer/src/block-names-data.ts`, which is part of the game. Run it again after a new swissBOUNDARIES3D or swissTLM3D.
+
+- **Up to three places, the most important first.** Important is the number of inhabitants (swissBOUNDARIES3D). Of places that are about as large, those further apart win.
+- **Mountains:** a peak or pass of swissTLM3D counts as many inhabitants as the number of its articles in Wikipedia and its sister projects, squared. So a well-known pass wins against a village, but not against a town. At most two peaks or passes are in a name.
+- **Across the border** the inhabitants count 30 %, because most of the map is in Switzerland.
+- **The cantons and countries** of these places, and each canton with a quarter of the block.
+- The towns abroad and the numbers of articles come from [Wikidata](https://www.wikidata.org) (CC0) and are kept in `known-places.json`. `names --refresh` downloads them again.
+- No two blocks have the same name: the tool stops when it happens.
+
+Files: `block-names.ts` (the choice), `known-places.ts` (Wikidata), `grid-blocks.ts` (the blocks with Swiss land).
 
 ## Rebuild some layers
 

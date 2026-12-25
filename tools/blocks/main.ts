@@ -35,6 +35,10 @@ import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { LAYERS as BUILD_LAYERS, parseLayers, type Layer as BuildLayer } from '../map/world/build.ts';
 import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
+import { ABROAD_CODES, blockNamesModule, blocksToName, nameBlocks, namedPlaces } from './block-names.ts';
+import { gridBlocks } from './grid-blocks.ts';
+import { downloadKnownPlaces, knownPlacesJson, type KnownPlaces } from './known-places.ts';
+import type { Overview } from './overview-format.ts';
 import { borderModule, buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
@@ -43,6 +47,8 @@ import type { ObjectWriter } from '../storage/types.ts';
 import { resolveSelection, type Selection } from './select.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
+export const BLOCK_NAMES_MODULE = path.join(REPO, 'viewer', 'src', 'block-names-data.ts');
+export const KNOWN_PLACES_FILE = path.join(REPO, 'tools', 'blocks', 'known-places.json');
 export const OVERVIEW_FILE = path.join(REPO, 'viewer', 'public', 'ch-overview.json');
 /** The country's places beside it (`buildCountryPlaces`). */
 export const COUNTRY_PLACES_FILE = path.join(REPO, 'viewer', 'public', 'ch-places.json');
@@ -76,6 +82,8 @@ Commands:
   build --layers <a,b>   Build only these layers of blocks that are built already, with the cells that each has;
                      the other layers stay. Rebuild in a copy of the block folders (--map-dir).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
+  names              Write viewer/src/block-names-data.ts: a name for each block of Switzerland, from the swisstopo
+                     data and known-places.json (Wikidata; --refresh downloads that again).
   race-build         Write which build of the roads and what else changes a race into the manifests of
                      blocks built before it existed, from their files; nothing is built. All built
                      blocks of <map dir>, or --blocks. <map dir> may also be one world package.
@@ -127,6 +135,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       'no-activate': { type: 'boolean', default: false },
       public: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
+      refresh: { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -144,6 +153,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
+  if (command === 'names') return names(swisstopoDir, values.refresh, log);
   if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), swisstopoDir, log);
   if (command === 'race-build') return raceBuild(values.blocks, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), values.yes, log);
   if (!['list', 'download', 'survey-cut', 'osm-cut', 'build'].includes(command)) {
@@ -425,23 +435,41 @@ function printPublish(res: PublishResult, log: (l: string) => void): void {
   log(res.catalogWritten ? '\ncatalog.json updated' : res.dryRun ? '' : '\ncatalog.json unchanged');
 }
 
-async function overview(swisstopoDir: string, out: string | undefined, log: (l: string) => void): Promise<number> {
+/** The two GeoPackages of the whole country, or undefined when they are not downloaded. */
+async function countryFiles(swisstopoDir: string, log: (l: string) => void): Promise<{ boundaries: string; boundariesName: string; tlm: string; tlmName: string } | undefined> {
   const files = await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 });
   const boundaries = files.boundaries[0];
   const tlm = files.roads[0];
   if (!boundaries || !tlm) {
     log('needs swissBOUNDARIES3D and swissTLM3D: npm run swisstopo:download -- --profile canton --datasets boundaries,roads --yes');
-    return 1;
+    return undefined;
   }
-  const tlmGpkg = await extractFirstEntry(tlm.file, log);
-  const boundariesGpkg = await extractFirstEntry(boundaries.file, log);
-  const result = buildOverview(boundariesGpkg, tlmGpkg, { boundaries: path.basename(boundaries.file), tlm: path.basename(tlm.file) });
+  return { tlm: await extractFirstEntry(tlm.file, log), tlmName: path.basename(tlm.file), boundaries: await extractFirstEntry(boundaries.file, log), boundariesName: path.basename(boundaries.file) };
+}
+
+async function names(swisstopoDir: string, refresh: boolean, log: (l: string) => void): Promise<number> {
+  const files = await countryFiles(swisstopoDir, log);
+  if (!files) return 1;
+  if (refresh) await writeFile(KNOWN_PLACES_FILE, knownPlacesJson(await downloadKnownPlaces()));
+  const known = JSON.parse(await readFile(KNOWN_PLACES_FILE, 'utf8')) as KnownPlaces;
+  const blocks = gridBlocks(JSON.parse(await readFile(OVERVIEW_FILE, 'utf8')) as Overview);
+  const result = nameBlocks(blocksToName(blocks.map(({ id, byCanton }) => ({ id, cantons: byCanton }))), namedPlaces(files.boundaries, files.tlm, known), ABROAD_CODES);
+  await writeFile(BLOCK_NAMES_MODULE, blockNamesModule(result, `${files.boundariesName}, ${files.tlmName} and Wikidata`));
+  log(`names: ${Object.keys(result).length} blocks -> ${path.relative(REPO, BLOCK_NAMES_MODULE)}`);
+  return 0;
+}
+
+async function overview(swisstopoDir: string, out: string | undefined, log: (l: string) => void): Promise<number> {
+  const country = await countryFiles(swisstopoDir, log);
+  if (!country) return 1;
+  const { boundaries: boundariesGpkg, tlm: tlmGpkg } = country;
+  const result = buildOverview(boundariesGpkg, tlmGpkg, { boundaries: country.boundariesName, tlm: country.tlmName });
   const file = path.resolve(out ?? OVERVIEW_FILE);
   const json = JSON.stringify(result);
   await writeFile(file, json + '\n');
   const pts = (ls: number[][]) => ls.reduce((s, l) => s + l.length / 2, 0);
   if (!out) {
-    await writeFile(BORDER_MODULE, borderModule(boundariesGpkg, path.basename(boundaries.file)));
+    await writeFile(BORDER_MODULE, borderModule(boundariesGpkg, country.boundariesName));
     const places = buildCountryPlaces(boundariesGpkg, tlmGpkg);
     const placesJson = JSON.stringify(places);
     await writeFile(COUNTRY_PLACES_FILE, placesJson + '\n');

@@ -169,7 +169,7 @@ export const game = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Loading the map ahead… The vehicle waits.',
-  'game.dataWait.block': 'Loading the map ahead: block {block}…',
+  'game.dataWait.block': 'Loading the map ahead: {block}…',
   'game.dataWait.slow': 'This takes longer than usual. The vehicle waits; the map goes on loading by itself.',
   'game.dataWait.offline': 'Connection lost? The vehicle waits; the map goes on loading as soon as the connection is back.',
   'game.dataWait.missing': 'A part of the map is missing here. You can drive on.',
