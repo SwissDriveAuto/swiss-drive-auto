@@ -282,6 +282,12 @@ export class LandmarkLayer {
     this.o.world.remove(partOf(areaPart(area)));
   }
 
+  /** Where the landmark or the extra object of the host with this id stands; undefined: it is not in a list. */
+  placeOf(id: string): { x: number; z: number } | undefined {
+    const item = this.items.find((i) => i.id === id && i.extra?.area !== OWN);
+    return item && { x: item.x, z: item.z };
+  }
+
   /** Whether everything that can be solid at (x, z) is known, or will not come. */
   knownAt(x: number, z: number): boolean {
     return this.known && (this.areas?.knownAt(x, z) ?? true);
@@ -289,18 +295,20 @@ export class LandmarkLayer {
 
   /**
    * The highest point of the whole object that stands at (x, z), over all of its shapes, or of its model and of all plain
-   * buildings that it stands for (`plainTop`); undefined: none, or there is no ground yet. Low extra objects (a bench) do
-   * not count.
+   * buildings that it stands for (`plainTop`); undefined: none, or there is no ground yet. Its origin counts too, which can
+   * lie in a yard. Low extra objects (a bench) do not count.
    */
   topAt(x: number, z: number, plainTop: (x: number, z: number) => number | undefined): number | undefined {
     const tops: number[] = [];
+    const originOf = (id: string): boolean => this.items.some((i) => i.id === id && Math.hypot(i.x - x, i.z - z) < 0.5);
     for (const { collision, reach, heading, base, extra, x: ix, z: iz } of this.items) {
-      if (!collision || Math.hypot(ix - x, iz - z) > reach || !onShapes(collision, x - ix, z - iz, heading!)) continue;
+      const off = Math.hypot(ix - x, iz - z);
+      if (!collision || off > reach || !(off < 0.5 || onShapes(collision, x - ix, z - iz, heading!))) continue;
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
-    for (const { root, replaces } of this.ready)
-      if (replaces.some((b) => inBox(b, x, z))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    for (const { id, root, replaces } of this.ready)
+      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
     return tops.length ? Math.max(...tops) : undefined;
   }
 

@@ -143,11 +143,20 @@ describe('a point on a building or a landmark', () => {
     assert.equal(placeFor('fly', on, { y: 150, yaw: 0 }, withTower).pitch, undefined);
   });
 
+  it('a landmark chosen by its name: just above it, also for who flies higher, and before its top is known', () => {
+    for (const mode of ['drive', 'walk', 'fly'] as const) {
+      const p = placeFor(mode, on, { y: 3000, yaw: 0 }, withTower, 'object');
+      assert.deepEqual([p.mode, p.y], ['fly', over], mode);
+      assert.ok(p.pitch! < -0.5);
+      assert.equal(placeFor(mode, { x: 200, z: 0 }, { y: 3000, yaw: 0 }, withTower, 'object').y, 100 + TELEPORT.overObject, 'over the ground when its model did not come');
+    }
+  });
+
   it('elsewhere, over a tree, and with a name from the search all is as before', () => {
     assert.equal(placeFor('drive', { x: 25, z: 0 }, { y: 100, yaw: 0 }, withTower).how, 'road');
     assert.equal(placeFor('walk', { x: -40, z: 0 }, { y: 100, yaw: 0 }, withTower).how, 'point');
     assert.equal(placeFor('fly', { x: -40, z: 0 }, { y: 101, yaw: 0 }, withTower).y, 125);
-    for (const mode of ['drive', 'walk', 'fly'] as const) assert.deepEqual(placeFor(mode, on, { y: 100, yaw: 0 }, withTower, true), placeFor(mode, on, { y: 100, yaw: 0 }, world), mode);
+    for (const mode of ['drive', 'walk', 'fly'] as const) assert.deepEqual(placeFor(mode, on, { y: 100, yaw: 0 }, withTower, 'ground'), placeFor(mode, on, { y: 100, yaw: 0 }, world), mode);
   });
 });
 
@@ -183,7 +192,7 @@ describe('teleporter', () => {
     for (let now = 200; now < 5000; now += 200) t.update(now, true);
     assert.deepEqual(log.flyY, [], 'the altitude is right from the start');
     // a race start and a name from the search are on the ground
-    for (const opts of [{ roads: true }, { ground: true }]) {
+    for (const opts of [{ roads: true }, { aim: 'ground' as const }]) {
       mode = 'drive';
       void t.go(35, 0, opts);
       t.update(6000);

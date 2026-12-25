@@ -769,12 +769,12 @@ export class MapScreen {
       if (hit.far) this.teleport();
       return;
     }
-    this.host.setDestination(hit.x, hit.z, name, { named: name }, { ground: true });
+    this.host.setDestination(hit.x, hit.z, name, { named: name }, { aim: 'ground' });
     if (hit.far && this.host.teleport) {
       this.search.value = '';
       this.showResults([]);
       this.search.blur();
-      this.host.teleport(hit.x, hit.z, name, { ground: true });
+      this.host.teleport(hit.x, hit.z, name, { aim: 'ground' });
       return;
     }
     this.show(hit.x, hit.z, hit.kind === 'street' ? 1.5 : 4);
