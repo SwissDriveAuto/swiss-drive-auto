@@ -222,7 +222,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The keys of an action, '' when none is bound (for hints that leave it out). */
   const boundKeys = (id: ActionId) => keyText(prefs.settings.bindings, id, applied.keyLayout);
 
-  const desktop = new DesktopInput(renderer.domElement, (a) => controlArea.onAction(a));
+  const desktop = new DesktopInput(renderer.domElement, (a) => controlArea.onAction(seat, a));
   // a click (a press without dragging the view) in the race designer selects what is under the mouse (locked: the middle of the view)
   {
     let down: { x: number; y: number; t: number } | undefined;
@@ -239,16 +239,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
   }, { signal });
-  const xrInput = new XrInput((a) => controlArea.onAction(a));
+  const xrInput = new XrInput((a) => controlArea.onAction(seat, a));
   /** Gamepad on the desktop; `visit.settings.invertY` makes pushing the right stick up look down (and other options, see settings.ts). */
-  const gamepad = new GamepadInput((a) => controlArea.onAction(a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
+  const gamepad = new GamepadInput((a) => controlArea.onAction(seat, a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
   /** Who plays: everybody, and the first one, who does alone what one person does (`GameState.walker`). */
   const seat = makeSeat(scene, { desktop, gamepad, driveHud, wheelieMeter });
   const seats: GameState['seats'] = [seat];
   const { rig, camera } = seat;
   hud.attachTo(camera);
   /** The controls on a touch screen. */
-  const touch = new TouchControls((a) => controlArea.onAction(a), () => desktop.endTouch());
+  const touch = new TouchControls((a) => controlArea.onAction(seat, a), () => desktop.endTouch());
   container.appendChild(touch.root);
 
   /** The driving sounds. */
@@ -426,7 +426,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.openPage(page);
     return true;
   }
-  const displayArea = makeGameDisplays({ game, renderer, camera, eyeHeight: EYE_HEIGHT, desktop, hud, compass, minimap, paused: () => pause.on });
+  const displayArea = makeGameDisplays({ game, renderer, eyeHeight: EYE_HEIGHT, desktop, hud, compass, minimap, paused: () => pause.on });
   const { playerPosition, navPlayer, heightToCopy } = displayArea;
   // (before the settings are used: they reach the races)
   const jumps = makeGameTeleport({
@@ -447,7 +447,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     position: playerPosition,
     place: navPlayer,
     drawnObjects: () => [objectArea.scene, objectArea.mappedPitches?.scene, objectArea.mappedAirports?.scene].filter((s) => s !== undefined),
-    leaveCar: () => vehicleArea.leaveCar(),
+    leaveCar: () => vehicleArea.leaveCar(seat),
     leaveTrain: () => void (seat.ride = undefined),
     stopAutopilot: () => walkArea.stopAutopilot(),
     recentreXr: () => walkArea.recentreXr(),
@@ -486,8 +486,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     chosenVehicle,
     usePhysics,
     useVehicleLooks,
-    toggleDriving: () => vehicleArea.toggleDriving(),
-    leaveCar: () => vehicleArea.leaveCar(),
+    toggleDriving: () => vehicleArea.toggleDriving(seat),
+    leaveCar: () => vehicleArea.leaveCar(seat),
   });
   const mapArea = makeGameMap({
     options,
@@ -541,7 +541,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     aheadOf,
     placerView,
     covers: (x, z) => loadArea.covers(x, z),
-    leaveCar: () => vehicleArea.leaveCar(),
+    leaveCar: () => vehicleArea.leaveCar(seat),
     leaveTrain: () => void (seat.ride = undefined),
   });
   const { placing, placingHouse } = houseArea;
@@ -570,7 +570,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rayAt,
     aheadOf,
     placerView,
-    leaveCar: () => vehicleArea.leaveCar(),
+    leaveCar: () => vehicleArea.leaveCar(seat),
     leaveTrain: () => void (seat.ride = undefined),
   });
   const pause = makeGamePause({
@@ -666,17 +666,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     game,
     renderer,
     scene,
-    camera,
-    rig,
     eyeHeight: EYE_HEIGHT,
     world,
     graphics,
-    desktop,
-    gamepad,
     touch,
     hud,
-    driveHud,
-    wheelieMeter,
     prefs,
     applied,
     jumps,
@@ -684,14 +678,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boundKeys,
     showHint: (text) => controlArea.showHint(text),
     placingHouse,
-    padIntent: () => controlArea.padIntent,
-    useDriving: (d) => void (seat.driving = d),
-    useControls: (input) => frameArea.useControls(input),
-    ride: () => seat.ride,
-    useRide: (r) => void (seat.ride = r),
     stopAutopilot: () => walkArea.stopAutopilot(),
   });
-  const { toggleDriving, leaveCar, trainAction } = vehicleArea;
+  const { trainAction } = vehicleArea;
+  const toggleDriving = (back?: { x: number; y: number; z: number; yaw: number }) => vehicleArea.toggleDriving(seat, back);
+  const leaveCar = () => vehicleArea.leaveCar(seat);
 
   // ---------------------------------------------------------------- benchmark
 
@@ -739,7 +730,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     jumps,
     houseArea,
     pixelRatio,
-    padIntent: () => controlArea.padIntent,
+    padIntent: () => seat.padIntent,
     leaveCar,
     leaveTrain: () => void (seat.ride = undefined),
   });
@@ -753,8 +744,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     startsWithRoads: visit.roads ?? true,
     coarsePointer,
     renderer,
-    desktop,
-    gamepad,
     touch,
     hud,
     locationHud,
@@ -775,11 +764,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     keys,
     askConfirm,
     trainAction,
-    toggleDriving,
+    toggleDriving: (s) => vehicleArea.toggleDriving(s),
     toggleRecording,
     startMeasuring: () => frameArea.startMeasuring(),
   });
-  const { onAction, showHint } = controlArea;
+  const { showHint } = controlArea;
 
   // ---------------------------------------------------------------- per frame
 
@@ -815,11 +804,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     signal,
     renderer,
     scene,
-    camera,
-    rig,
     eyeHeight: EYE_HEIGHT,
     graphics,
-    desktop,
     touch,
     inputHold,
     hud,
@@ -997,7 +983,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       pause,
       toggleDriving,
       measure,
-      onAction,
+      onAction: (a) => controlArea.onAction(seat, a),
       stats: frameArea.stats,
     }),
   };

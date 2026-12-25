@@ -2,18 +2,16 @@
  * Driving and riding: getting into a vehicle and out of it, a frame of driving with its camera, and the trains that the
  * player starts, stops and goes with.
  */
-import { Vector3, type Group, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import { rampLean } from './bike.ts';
-import type { WheelieMeter } from './bike-hud.ts';
 import { padText, type ActionId } from './bindings.ts';
-import type { DriveHud } from './drive-hud.ts';
 import { Driving } from './drive.ts';
+import { seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
-import type { GamepadInput, NO_PAD_INTENT } from './gamepad.ts';
 import type { Hud } from './hud.ts';
-import type { Action, DesktopInput } from './input.ts';
+import type { Action } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
 import type { TouchControls } from './touch-controls.ts';
@@ -28,22 +26,15 @@ export const PAD_TURN = 2.6;
 export const PAD_PITCH = 1.8;
 
 export interface GameVehiclesHost {
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
   scene: Scene;
-  camera: PerspectiveCamera;
-  /** At the feet of the player. */
-  rig: Group;
   /** The eyes above the feet, m. */
   eyeHeight: number;
   world: CompositeWorld;
   graphics: Graphics;
-  desktop: DesktopInput;
-  gamepad: GamepadInput;
   touch: TouchControls;
   hud: Hud;
-  driveHud: DriveHud;
-  wheelieMeter: WheelieMeter;
   prefs: GameSettings;
   applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem'>;
   jumps: Pick<GameTeleport, 'put'>;
@@ -55,29 +46,15 @@ export interface GameVehiclesHost {
   showHint(text: string): void;
   /** While the house or an object is placed: says that this must end first. */
   placingHouse(): boolean;
-  /** What the gamepad and the touch controls want in this frame. */
-  padIntent(): typeof NO_PAD_INTENT;
-  /** Gives the game the driving mode, once it is made; from then on `game` has it. */
-  useDriving(driving: Driving): void;
-  /** The controls of a frame that drove (for the sound). */
-  useControls(input: VehicleInput): void;
-  /** The train the player goes with. */
-  ride(): TrainRide | undefined;
-  useRide(ride: TrainRide | undefined): void;
   /** Ends a walk that the game does for the player. */
   stopAutopilot(): void;
 }
 
 export function makeGameVehicles(host: GameVehiclesHost) {
-  const { game, renderer, scene, camera, rig, eyeHeight, world, graphics, desktop, gamepad, touch, hud, driveHud, wheelieMeter, prefs, applied, jumps } = host;
-  const { keys, boundKeys, showHint, placingHouse, padIntent, useDriving, useControls, ride: rideNow, useRide, stopAutopilot } = host;
+  const { game, renderer, scene, eyeHeight, world, graphics, touch, hud, prefs, applied, jumps } = host;
+  const { keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
   const { usePhysics, useVehicleLooks, useVehicleOptions, tellVehicleProblem } = applied;
 
-  let drivingLoad: Promise<Driving | string> | undefined;
-  let carWasHit = false;
-  let carSpeed = 0;
-  /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
-  let keyLean = 0;
   /** The time of the trains, s: it stands still while the map is open. */
   let trainTime = 0;
   /** The player on foot is at the end of a waiting train (the note comes once). */
@@ -85,14 +62,14 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   const camPos = new Vector3();
 
   /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
-  async function makeDriving(): Promise<Driving | string> {
+  async function makeDriving({ walker, gamepad }: Seat): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
     // a world package: wait for the road tiles around the player
-    if (dr.around && game.walker) {
+    if (dr.around && walker) {
       hud.setNote(t('game.drive.loadingRoads'));
-      await dr.around(game.walker.position.x, game.walker.position.z);
+      await dr.around(walker.position.x, walker.position.z);
     }
     const d = new Driving(
       {
@@ -124,39 +101,40 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   }
 
   /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
-  async function toggleDriving(back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
-    if (!game.walker) return;
+  async function toggleDriving(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
+    const { walker, desktop, gamepad } = seat;
+    if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
-    if (game.driving?.active) return leaveCar();
+    if (seat.driving?.active) return leaveCar(seat);
     if (placingHouse()) return;
-    useRide(undefined);
+    seat.ride = undefined;
     stopAutopilot();
-    drivingLoad ??= makeDriving().catch((err: unknown) => {
-      drivingLoad = undefined;
+    seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => {
+      seat.drivingLoad = undefined;
       return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
     });
-    const d = await drivingLoad;
+    const d = await seat.drivingLoad;
     if (game.disposed) return;
     if (typeof d === 'string') {
       // not kept: the roads may come later (a neighbouring block joins)
-      drivingLoad = undefined;
+      seat.drivingLoad = undefined;
       hud.setNote(d);
       return;
     }
     // someone who got on a train meanwhile stays there
-    if (rideNow()) return;
-    useDriving(d);
+    if (seat.ride) return;
+    seat.driving = d;
     usePhysics(prefs.options());
     useVehicleLooks(prefs.options());
     useVehicleOptions(d, prefs.options());
-    const msg = d.enter(game.walker, desktop.yaw, back);
+    const msg = d.enter(walker, desktop.yaw, back);
     if (msg) {
       hud.setNote(msg);
       return;
     }
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;
-    driveHud.visible = true;
+    seat.driveHud.visible = true;
     if (touch.inUse) {
       if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t('game.touch.hint.drive'));
       return;
@@ -182,41 +160,40 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t(`game.drive.hint.${d.kind}`, { list }));
   }
 
-  function leaveCar(): void {
-    if (!game.driving || !game.walker) return;
+  function leaveCar({ rig, camera, desktop, driveHud, walker, driving }: Seat): void {
+    if (!driving || !walker) return;
     // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
     if (game.races?.racing) game.races.abort(t('races.run.leftCar'));
-    const yaw = game.driving.exit(game.walker);
+    const yaw = driving.exit(walker);
     driveHud.visible = false;
     desktop.yaw = yaw;
     desktop.pitch = 0;
-    rig.position.copy(game.walker.position);
+    rig.position.copy(walker.position);
     rig.rotation.y = yaw;
     camera.rotation.set(0, 0, 0);
     showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
   }
 
   /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
-  function updateDriving(dt: number, now: number, hold = false): void {
-    const d = game.driving!;
-    const k = desktop;
-    const pad = padIntent();
+  function updateDriving(seat: Seat, dt: number, now: number, hold = false): void {
+    const { rig, camera, desktop: k, gamepad, driveHud, padIntent: pad } = seat;
+    const d = seat.driving!;
     const bike = d.kind === 'bike';
     if (!hold) {
       // keyboard and pad add up; the pad's triggers and stick stay analogue
       const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
       const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
       // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
-      keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
-      const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
+      seat.keyLean = rampLean(seat.keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
+      const lean = Math.max(-1, Math.min(1, seat.keyLean + (bike ? pad.lean : 0)));
       const input: VehicleInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
-      useControls(input);
-      d.update(dt, input, game.walker);
+      seat.controls = input;
+      d.update(dt, input, seat.walker);
       // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
       const hit = d.vehicle.hit;
-      if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
-      carWasHit = hit;
-      carSpeed = Math.abs(d.vehicle.speed);
+      if (hit && !seat.wasHit && seat.lastSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + seat.lastSpeed / 15), 0.5, 220);
+      seat.wasHit = hit;
+      seat.lastSpeed = Math.abs(d.vehicle.speed);
     }
     // the right stick looks around the car (on the motorbike its up / down leans instead)
     const lookY = bike ? 0 : pad.look.y;
@@ -236,23 +213,23 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     driveHud.route = game.nav?.minimapRoute;
     driveHud.race = game.races?.hud();
     driveHud.update(d, now, camera);
-    wheelieMeter.update(bike ? d.bike : undefined);
+    seat.wheelieMeter.update(bike ? d.bike : undefined);
   }
 
   // ---------------------------------------------------------------- trains
 
   /** What a key does at the end of a waiting train, and with a train; true when it was for the train. */
-  function trainAction(a: Action): boolean {
+  function trainAction(seat: Seat, a: Action): boolean {
     const trains = game.worldPkg?.trains;
-    if (!trains || !game.walker || game.driving?.active || renderer.xr.isPresenting) return false;
-    const ride = rideNow();
+    const { walker, ride, desktop } = seat;
+    if (!trains || !walker || seat.driving?.active || renderer.xr.isPresenting) return false;
     if (!ride) {
-      const cab = a === 'drive' && !game.walker.fly && !game.races?.racing ? trains.cabAt(game.walker.position) : undefined;
+      const cab = a === 'drive' && !walker.fly && !game.races?.racing ? trains.cabAt(walker.position) : undefined;
       if (!cab) return false;
       if (!trains.start(cab.train, cab.dir)) hud.setNote(t('game.train.lineEnds'));
       else {
         stopAutopilot();
-        useRide(new TrainRide(cab.train, (x, z) => game.worldPkg?.terrainHeightAt(x, z)));
+        seat.ride = new TrainRide(cab.train, (x, z) => game.worldPkg?.terrainHeightAt(x, z));
         desktop.yaw = desktop.pitch = 0;
         // no button on the screen stops the train; the one that gets off shows
         if (touch.inUse) hud.setNote('');
@@ -284,24 +261,25 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** The trains of a frame, before the camera that may follow one. */
   function updateTrains(dt: number): void {
     const trains = game.worldPkg?.trains;
-    if (!trains || !game.walker) return;
+    const seat = game.seats[0];
+    const { walker } = seat;
+    if (!trains || !walker) return;
     trainTime += dt;
-    trains.update(trainTime, camera.getWorldPosition(camPos), game.driving?.active ? game.driving.vehicle.position : game.walker.position);
-    if (rideNow() || game.driving?.active || game.walker.fly || game.races?.racing) return;
-    const at = !!trains.cabAt(game.walker.position);
+    trains.update(trainTime, seat.camera.getWorldPosition(camPos), seatPosition(seat));
+    if (seat.ride || seat.driving?.active || walker.fly || game.races?.racing) return;
+    const at = !!trains.cabAt(walker.position);
     if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
     atTrain = at;
   }
 
   /** A frame with a train: the camera follows it, and the world loads around it. */
-  function updateRide(r: TrainRide, dt: number): void {
-    const pad = padIntent();
+  function updateRide({ rig, camera, desktop, walker, padIntent: pad }: Seat, r: TrainRide, dt: number): void {
     desktop.yaw -= desktop.value('turn') * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
     desktop.pitch = Math.max(-1.1, Math.min(0.2, desktop.pitch + desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt));
     const pose = r.camera(dt, desktop.yaw, desktop.pitch);
-    game.walker!.position.set(pose.x, pose.y - eyeHeight, pose.z);
-    game.walker!.velocityY = 0;
-    rig.position.copy(game.walker!.position);
+    walker!.position.set(pose.x, pose.y - eyeHeight, pose.z);
+    walker!.velocityY = 0;
+    rig.position.copy(walker!.position);
     rig.rotation.y = pose.yaw;
     camera.position.y = eyeHeight;
     camera.rotation.set(pose.pitch, 0, 0);
