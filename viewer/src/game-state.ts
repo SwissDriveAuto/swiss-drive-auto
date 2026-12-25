@@ -6,6 +6,7 @@ import type { Driving } from './drive.ts';
 import type { AddressTiles } from './location.ts';
 import type { Navigation } from './navigation.ts';
 import type { ObjectEditor } from './object-editor.ts';
+import type { ObjectScene } from './object-scene.ts';
 import type { Designer3d } from './race-design.ts';
 import type { RaceMap } from './race-map.ts';
 import type { Races } from './races.ts';
@@ -33,6 +34,8 @@ export interface GameState {
   readonly removals: RemovalTool | undefined;
   readonly roadEditor: RoadEditor | undefined;
   readonly objectEditor: ObjectEditor | undefined;
+  /** What is drawn of the objects placed on the map. */
+  readonly objectScene: ObjectScene | undefined;
   /** The addresses of the map, when it has them. */
   readonly addressTiles: AddressTiles | undefined;
 }

@@ -39,6 +39,8 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'race-drive.spec.ts': ['races', 'drive'],
   'race-edit.spec.ts': ['races'],
   'races.spec.ts': ['races'],
+  // (has tests only with DRIVE_RECORD)
+  'recorded-drive.spec.ts': ['drive', 'races'],
   'road-styles.spec.ts': ['roads'],
   'roundabout.spec.ts': ['roads', 'drive'],
   'settings.spec.ts': ['settings'],
@@ -78,6 +80,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud', 'objects'],
   // settings, panels and phones
+  // (what each setting does at once, and the keys of the settings)
+  ['game-settings.ts', 'settings', 'look', 'ground', 'buildings', 'start', 'walk', 'drive', 'races', 'map', 'panels', 'hud', 'phone'],
   ['benchmark-*.ts', 'settings', 'panels'],
   ['settings-page.ts', 'settings', 'panels'],
   ['location.ts hud.ts location-hud.ts compass.ts bike-hud.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
