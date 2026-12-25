@@ -58,7 +58,7 @@ test('every landmark has its credit: its folder, its sources with their year, it
     for (const s of o.sources.filter((s) => s.use !== 'measure')) {
       const [dataset] = /^[^,]+/.exec(s.title)!;
       const [year] = /\b20\d\d\b/.exec(s.title) ?? [''];
-      assert.ok(year && row.title.includes(dataset) && row.title.includes(year), `${o.id}: "${row.title}" does not name ${dataset} and its year`);
+      assert.ok(year && row.note?.includes(dataset) && row.note.includes(year), `${o.id}: "${row.note}" does not name ${dataset} and its year`);
       assert.ok(s.author && row.author.includes(s.author), `${o.id}: ${s.author}`);
     }
   }

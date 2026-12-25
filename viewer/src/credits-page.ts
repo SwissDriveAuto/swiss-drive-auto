@@ -23,7 +23,7 @@ export interface CreditsPageOptions {
   works?: readonly WorkCredit[];
   /** The host's own sections, after the map. */
   sections?: readonly CreditsSection[];
-  /** Something of the host above the introduction, for example its logo: centred, a picture at most 120 px high (80 px on a narrow screen). */
+  /** Something of the host above the introduction, for example its logo: a picture at most 120 px high (80 px on a narrow screen), in the middle unless its own style says otherwise (`margin: 0`: at the left edge of the text). */
   top?: Element;
 }
 

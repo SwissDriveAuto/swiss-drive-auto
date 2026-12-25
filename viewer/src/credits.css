@@ -46,18 +46,22 @@
 .credits-page p {
   margin: 0 0 10px;
 }
-/* the host's own, such as its logo */
+/* the host's own, such as its logo: square, or wide and low. :where(): every rule and style of the host wins, for example `margin: 0` for the left edge of the text */
 .credits-top {
   display: flex;
-  justify-content: center;
   margin: 10px 0 22px;
 }
-.credits-top :is(img, svg, picture) {
+:where(.credits-top > *) {
+  margin: 0 auto;
+}
+:where(.credits-top) :where(img, svg, picture) {
   display: block;
   width: auto;
-  max-width: 100%;
   height: auto;
-  max-height: 120px;
+}
+.credits-top :is(img, svg, picture) {
+  max-width: 100%;
+  max-height: var(--credits-top-height, 120px);
 }
 .credits-page .credits-thanks {
   margin: 14px 0 0;
@@ -200,8 +204,8 @@
   color: var(--quiet);
 }
 @media (max-width: 600px) {
-  .credits-top :is(img, svg, picture) {
-    max-height: 80px;
+  .credits-top {
+    --credits-top-height: 80px;
   }
   .credits-page .credits-links {
     display: grid;
