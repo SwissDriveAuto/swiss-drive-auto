@@ -105,8 +105,19 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.keyboard.press('KeyM');
     await page.locator('.map-races-button').click();
     const races = page.locator('.map-races');
+    // the host's list of public races: all of them, and with "This area" those that start on the map on screen
+    const areaBox = races.getByRole('checkbox', { name: text('races.filter.area') });
+    await races.getByRole('tab', { name: 'Public races' }).click();
+    await expect(areaBox).not.toBeChecked();
+    await expect(races.locator('.race-table tbody tr')).toHaveText([/In the middle/, /In the west/, /In the east/, /Not finished/]);
+    await vt((v) => {
+      v.nav.map.show(0, 0);
+      v.nav.map.zoom(1 / v.nav.map.state.mpp);
+    });
+    await areaBox.check();
+    await expect(races.locator('.race-table tbody tr')).toHaveText([/In the middle/]);
     await races.getByRole('tab', { name: text('races.tab.mine') }).click();
-    await races.getByRole('checkbox', { name: text('races.filter.area') }).uncheck();
+    await areaBox.uncheck();
     const row = (name: string) => races.locator('.race-table tbody tr', { hasText: name });
     const hello = (name: string) => row(name).getByRole('button', { name: 'Hello' });
     await expect(row('Whole race').locator('.race-actions button').first()).toHaveText('Hello');

@@ -185,6 +185,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
 | R14 | Start a race on a road through a wood. Watch the trees beside the road when the car is put on the line, and after the finish. | The trees grow to their full size before you drive off, and get lower again after the race. It does not disturb you. |
 | R15 | During a race, open the map and click a place. Close the map and drive on. Then open it again and teleport. | The race goes on after the first look. The teleport takes you there, and you understand that the race ended. |
+| R16 | Start the example host as in U7. Open the race list on the map, "Public races". Move the map with "This area" off, then on, and change to "My races" and back. | You see all public races first. You understand what the box does, and why each list has its own choice. The map does not jump when you do not expect it. |
 
 ## E: Race editor
 

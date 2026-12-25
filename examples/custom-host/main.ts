@@ -4,7 +4,7 @@
  * menu page (a profile, beside "Settings" in the menu at the top right), an entry below "Settings" that opens the card again, a settings page, a button per race, a line in
  * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
- * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
+ * a "Popular" tab built with the engine's `raceTable`, and a "Public races" tab with the engine's own list. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
  * same one as a preview (`extraObjects`). Players can drop an object of their own on the game (`tryObjectPlugin`).
  */
@@ -26,6 +26,7 @@ import {
   type GamePlugin,
   type HouseSource,
   type LoadingScreen,
+  type PackageStamp,
   type RaceDoc,
   type RaceFinishedEvent,
   type RaceStats,
@@ -176,6 +177,30 @@ const examplePlugin: GamePlugin<GameHandle> = {
     };
     ctx.slot('races.tabs', { id: 'example-popular', title: 'Popular', content: popular, onShow: () => void showPopular() });
 
+    // a tab with races of other players, in the engine's own list: search, filters and "This area" come with it
+    let published: RaceDoc[] = [];
+    ctx.on('worldReady', ({ stamp }) => {
+      if (stamp) published = publicRaces(stamp);
+      ctx.races.refreshList?.();
+    });
+    const drive = async (doc: RaceDoc, go: (id: string) => Promise<unknown>) => {
+      const problem = await ctx.races.addShared(doc);
+      if (problem) ctx.note(problem);
+      else await go(doc.id);
+    };
+    ctx.slot('races.tabs', {
+      id: 'example-public',
+      title: 'Public races',
+      content: document.createElement('div'),
+      races: () =>
+        published.map((doc) => ({
+          doc,
+          owner: PLAYERS[0]!,
+          start: () => void drive(doc, (id) => ctx.races.start(id)),
+          goToStart: () => void drive(doc, (id) => ctx.races.goToStart(id)),
+        })),
+    });
+
     ctx.on('raceFinished', (e) => {
       finishes.push(e);
       console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, realistic: e.realistic, physicsModified: e.physicsModified }));
@@ -186,6 +211,16 @@ const examplePlugin: GamePlugin<GameHandle> = {
 
 /** Made-up players of the example's leaderboards. */
 const PLAYERS = ['Ada', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kai', 'Lu', 'Mo', 'Nia', 'Oz', 'Pia', 'Quin', 'Rae', 'Sol', 'Tam', 'Uma', 'Vic'];
+
+/** Made-up races of other players: one near the middle of the map, two farther away, and one without a start. */
+function publicRaces(stamp: PackageStamp): RaceDoc[] {
+  const made = '2026-12-01T12:00:00Z';
+  const race = (id: string, name: string, x?: number): RaceDoc => ({
+    format: 'yourmap-race', version: 1, id, name, created: made, updated: made, package: stamp, kind: 'sprint', laps: 1, gateWidth: 14, checkpoints: [], ramps: [], showRamps: false,
+    ...(x === undefined ? {} : { start: { x, z: 0, yaw: 0 }, finish: { x, z: -300, yaw: 0 } }),
+  });
+  return [race('s-middle', 'In the middle', 0), race('s-west', 'In the west', -5000), race('s-east', 'In the east', 5000), race('s-draft', 'Not finished')];
+}
 
 /** A number from a text, the same on every visit. */
 function hash(text: string): number {
