@@ -475,10 +475,7 @@ test.describe('races', () => {
       // away from the place where the test began
       await game.hold('KeyW', 'some metres driven', (vt) => vt.races.run.elapsed > 1);
       await game.press('F3');
-      await game.page.waitForFunction((v) => {
-        const run = (window as unknown as { __vt: { races: { run?: { vehicle: string; elapsed?: number } } } }).__vt.races.run;
-        return run?.vehicle === v && run.elapsed === undefined;
-      }, vehicle);
+      await game.until(`the test starts again with the ${vehicle}`, (vt, v) => vt.races.run?.vehicle === v && vt.races.run.elapsed === undefined, vehicle);
       const now = await place();
       expect({ ...now, x: 0 }, `with the ${vehicle}`).toEqual({ ...first, x: 0 });
       expect(Math.abs(now.x - first.x), `the ${vehicle} starts at the same place`).toBeLessThan(3);
