@@ -130,6 +130,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'Edhe pa hartën: {keys}.',
   'races.run.end': 'Mbyll garën',
   'races.run.endTip': 'Mbyll garën (pyet më parë)',
+  'races.run.endTest': 'Mbyll provën',
+  'races.run.endTestTip': 'Mbyll provën dhe vazhdo redaktimin e garës',
 
   // the map's race editor
   'races.edit.title': 'Redaktim: {name}',

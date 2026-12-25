@@ -585,6 +585,29 @@
 #map-screen .race-picked .race-actions {
   margin-top: 6px;
 }
+/* the editor while its race is test-driven: in sight also when the panel is scrolled down to "Test from here" */
+#map-screen .race-testing {
+  position: sticky;
+  /* over the padding of the panel */
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border: 1px solid #ff4fd8;
+  border-radius: 6px;
+  background: #33203a;
+}
+#map-screen .race-testing span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-testing button {
+  flex: none;
+}
 #map-screen .race-name-row {
   margin: 2px 0 6px;
 }

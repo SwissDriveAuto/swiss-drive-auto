@@ -130,6 +130,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'Auch ohne Karte: {keys}.',
   'races.run.end': 'Rennen beenden',
   'races.run.endTip': 'Rennen beenden (mit Rückfrage)',
+  'races.run.endTest': 'Test beenden',
+  'races.run.endTestTip': 'Testfahrt beenden und weiter bearbeiten',
 
   // the map's race editor
   'races.edit.title': 'Bearbeiten: {name}',

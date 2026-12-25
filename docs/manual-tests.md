@@ -191,6 +191,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | E5 | Add a ramp in 3D. Change its length, steepness and boost. | The ramp changes at once. The numbers fit what you see. |
 | E6 | Select a checkpoint. Press "Test from here". | You start a little before it, on the road, in the right direction. |
 | E7 | In 3D, click a tree near the road. Press Delete two times. | The tree that you clicked gets the red outline, and only this tree goes. |
+| E8 | Make a new race and press "Test from here". Press M during the drive and add a checkpoint. Press "End test". | You always know that the test runs and where your race is. The editor is as you left it, with the new checkpoint. |
 
 ## S: Road styles
 
