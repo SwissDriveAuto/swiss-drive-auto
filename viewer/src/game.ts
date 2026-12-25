@@ -689,6 +689,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function openMenuPage(id: string): boolean {
     const page = plugins.slots.get('menu.pages').find((p) => p.id === id);
     if (disposed || !page) return false;
+    pause.end();
     menu.close(false);
     boardDialog.close();
     playersDialog?.close();

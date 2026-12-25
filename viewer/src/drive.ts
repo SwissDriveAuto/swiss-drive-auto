@@ -329,10 +329,13 @@ export class Driving {
     return v.yaw;
   }
 
-  /** The whole rider is drawn, also in the rider's own view, until the next `update` (a camera looks from outside). */
-  showWhole(): void {
-    if (!this.bikeModel.firstPerson && !this.kartModel.firstPerson) return;
-    this.bikeModel.firstPerson = this.kartModel.firstPerson = false;
+  /** Whether the whole rider is drawn, also in the rider's own view (a camera looks from outside); the next `update` decides again. */
+  showWhole(whole = true): void {
+    const inside = !whole && this.view === 'hood';
+    const bike = inside && !this.bike.crash;
+    if (this.bikeModel.firstPerson === bike && this.kartModel.firstPerson === inside) return;
+    this.bikeModel.firstPerson = bike;
+    this.kartModel.firstPerson = inside;
     this.syncModel(0);
   }
 

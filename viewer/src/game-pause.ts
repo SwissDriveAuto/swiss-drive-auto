@@ -314,6 +314,7 @@ export function makeGamePause(host: GamePauseHost) {
     camera.position.set(b.camera.x, b.camera.y, b.camera.z);
     camera.rotation.set(b.camera.pitch, 0, b.camera.roll);
     setFov(b.camera.fov);
+    if (!moved && game.driving?.active) game.driving.showWhole(false);
     container.classList.remove(PAUSED_CLASS);
     hideHint();
   }
