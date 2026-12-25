@@ -175,9 +175,9 @@ export class Driving {
     return true;
   }
 
-  /** In a race both of its vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
+  /** In a race all vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
   set raceRules(on: boolean) {
-    this.car.raceRules = this.bike.raceRules = on;
+    this.car.raceRules = this.bike.raceRules = this.kart.raceRules = on;
   }
 
   /** Switches the rear lights of all vehicles on for the night. */

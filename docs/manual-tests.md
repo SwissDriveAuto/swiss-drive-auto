@@ -78,7 +78,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D3 | Drive at 60 km/h. Steer and hold Space. | The back of the car slides. You can catch it. |
 | D4 | Drive on a motorway at 300 km/h. | You can still read the road. The world is there before you arrive. |
 | D5 | Drive over hills and a sharp crest. | The car tilts with the road. The wheels touch the road. It lands softly after the crest. |
-| D6 | Leave the road onto grass, a gravel road and a path. | You feel the difference: less grip, less speed. |
+| D6 | Leave the road onto grass, a gravel road and a path. | You feel and hear the difference: a little less grip. The car stays nearly as fast as on the road. |
 | D7 | Drive into a wall, first slowly, then fast. | The car stops or slides along. The camera does not go into the wall. |
 | D8 | Press X. Drive some bends. Press X again. | Both views are good to drive with. |
 | D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
@@ -95,9 +95,11 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
 | D21 | Drive over a bump or a small hill in the road at about 120 km/h: uphill, on the flat and downhill. Then drive some normal roads. | The car jumps each time, about as high, and lands softly. It does not hop on a normal road. |
 | D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
-| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
+| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It stays fast, shakes and slides a little more, and you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
 | D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
+| D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
 
 ## B: Motorbike
 
