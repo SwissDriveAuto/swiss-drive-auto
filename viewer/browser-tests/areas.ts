@@ -83,7 +83,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   // settings, panels and phones
   // (what each setting does at once, and the keys of the settings)
   ['game-settings.ts', 'settings', 'look', 'ground', 'buildings', 'start', 'walk', 'drive', 'races', 'map', 'panels', 'hud', 'phone'],
-  ['benchmark-*.ts', 'settings', 'panels'],
+  ['benchmark-*.ts game-benchmark.ts', 'settings', 'panels'],
   ['settings-page.ts', 'settings', 'panels'],
   ['location.ts hud.ts location-hud.ts compass.ts bike-hud.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
   ['game-menu.ts confirm-dialog.ts', 'panels', 'hud', 'phone', 'map', 'settings', 'races'],
