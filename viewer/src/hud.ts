@@ -7,10 +7,21 @@ import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, 
 import { copyIconButton, type Coordinates } from './location.ts';
 import { t } from './locale.ts';
 
+/** What the frame-rate box shows, group by group: the box wraps between groups only, never inside one (style.css). */
+export interface StatsRows {
+  /** How fast the game draws. */
+  speed: string[];
+  /** Where the player is: the position on the map with its copy icon (undefined: no map), then the game's own numbers. */
+  position: string | undefined;
+  local: string;
+  /** What of the map is loaded. */
+  map: string[];
+}
+
 /** The longest version text of a host (`GameOptions.versionText`) that fits the VR panel's width. */
 const VERSION_CHARS = 32;
 
-/** The frame-rate box's last line for the host's version text: one line, cut when it is too long; none without a text. */
+/** The frame-rate box's version (in its title row; in VR its last line) for the host's version text: one line, cut when it is too long; none without a text. */
 export function versionLines(text: string | undefined): string[] {
   // by code points: a cut must not split one in two
   const chars = [...(text ?? '').replace(/\s+/g, ' ').trim()];
@@ -19,10 +30,14 @@ export function versionLines(text: string | undefined): string[] {
 }
 
 export class Hud {
-  /** The text of the frame-rate box before and after the icon that copies the position. */
-  private readonly before = document.createTextNode('');
-  private readonly after = document.createTextNode('');
-  private readonly statsCopy: HTMLButtonElement;
+  /** The frame-rate box's rows and, in the second one, the position (its text and the icon that copies it). */
+  private readonly speed = statsRow('speed');
+  private readonly place = statsRow('place');
+  private readonly map = statsRow('map');
+  private readonly position = document.createElement('span');
+  private readonly positionText = document.createTextNode('');
+  private readonly local = document.createElement('span');
+  private readonly stats: HTMLElement;
   private readonly statsBox: HTMLElement;
   private readonly message: HTMLElement;
   private readonly location: HTMLElement;
@@ -33,6 +48,7 @@ export class Hud {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: CanvasTexture;
   readonly panel: Mesh;
+  /** The VR panel's lines. */
   private lines: string[] = [];
   private note = '';
   /** The text the copy icons after the coordinates copy (the position with a link, game.ts). */
@@ -55,9 +71,11 @@ export class Hud {
       });
       return button;
     };
-    this.statsCopy = copy();
-    this.statsCopy.hidden = true;
-    stats.replaceChildren(this.before, this.statsCopy, this.after);
+    this.stats = stats;
+    this.position.append(this.positionText, copy());
+    this.position.hidden = true;
+    this.place.append(this.position, this.local);
+    stats.replaceChildren(this.speed, this.place, this.map);
     this.coords = location.children[1] as HTMLElement;
     this.coords.append(this.degrees, separator(), this.grid, copy());
     this.coords.hidden = true;
@@ -82,14 +100,17 @@ export class Hud {
     camera.add(this.panel);
   }
 
-  /** `position`: which of the lines is the position; the icon that copies it stands after it. */
-  setStats(lines: string[], position = -1): void {
+  /** `rows` for the box; `lines` for the VR panel. Only the texts change: the copy icon stays, with its focus. */
+  setStats(rows: StatsRows, lines: string[]): void {
+    setGroups(this.speed, rows.speed);
+    this.position.hidden = rows.position === undefined;
+    setText(this.positionText, rows.position ?? '');
+    if (this.local.textContent !== rows.local) this.local.textContent = rows.local;
+    setGroups(this.map, rows.map);
+    // with a map the box keeps one width, whatever the numbers
+    this.stats.classList.toggle('with-map', rows.position !== undefined);
     if (lines.join('\n') === this.lines.join('\n')) return;
     this.lines = lines;
-    // only the texts change: the button stays, with its focus
-    this.before.data = lines.slice(0, position + 1).join('\n');
-    this.after.data = `${position >= 0 ? '\n' : ''}${lines.slice(position + 1).join('\n')}`;
-    this.statsCopy.hidden = position < 0;
     this.redraw();
   }
 
@@ -145,6 +166,26 @@ export class Hud {
     }
     this.texture.needsUpdate = true;
   }
+}
+
+function statsRow(name: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = `stats-row stats-${name}`;
+  return row;
+}
+
+/** One span for each group, and only the changed texts are written. */
+function setGroups(row: HTMLElement, groups: readonly string[]): void {
+  while (row.children.length > groups.length) row.lastChild!.remove();
+  while (row.children.length < groups.length) row.append(document.createElement('span'));
+  groups.forEach((text, i) => {
+    if (row.children[i]!.textContent !== text) row.children[i]!.textContent = text;
+  });
+  row.hidden = groups.length === 0;
+}
+
+function setText(node: Text, text: string): void {
+  if (node.data !== text) node.data = text;
 }
 
 /** Between the two parts of the coordinates; a narrow window shows them below each other, without it (style.css). */
