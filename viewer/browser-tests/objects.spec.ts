@@ -332,6 +332,30 @@ test('objects: make a group, keep it, place it again after a reload, and hide on
   await game.until('the second group is gone', '(vt) => vt.objects.count.standing === 2 && vt.objects.count.waiting === 0');
 });
 
+test('objects: a ready group of the catalogue is placed twice, each time as a group with things of its own', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game, 0.05);
+  const { x, y } = HERE;
+  const choose = () => panel(game).getByRole('button', { name: text('edit.object.ready.patio'), exact: true }).click();
+  await choose();
+  await game.clickMap(x, y);
+  const count = (kind: string) => objects(game).filter((o) => (o.kind as string) === kind).length;
+  await expect.poll(() => count('group')).toBe(1);
+  const one = count('object');
+  expect(one).toBeGreaterThan(10);
+  // the first one is selected now; a click beside it shows the catalogue again
+  await game.clickMap(x + 14, y);
+  await choose();
+  await game.clickMap(x + 14, y);
+  await expect.poll(() => [count('group'), count('object')]).toEqual([2, 2 * one]);
+  expect(new Set(objects(game).map((o) => o.id)).size).toBe(2 * one + 2);
+  expect(objects(game).some((o) => (o as { name?: string }).name === text('edit.object.ready.patio'))).toBe(true);
+  // (the terrace lies on the ground, all else stands)
+  await game.until('both are drawn', `(vt) => vt.objects.count.waiting === 0 && vt.objects.count.standing >= ${2 * (one - 1)}`);
+  await game.reload();
+  await game.until('both are drawn again', `(vt) => vt.objects.count.waiting === 0 && vt.objects.count.standing >= ${2 * (one - 1)}`);
+});
+
 test('objects: a street lamp that is placed shines at night where it stands', async ({ game }) => {
   await game.open(HERE);
   const { x, y } = HERE;

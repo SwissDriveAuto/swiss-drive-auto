@@ -17,4 +17,4 @@ export const PURPLE: Colour = { id: 'purple', name: 'edit.object.colour.purple',
 
 /** The option "Colour"; the first is the standard one. */
 export const colourOf = (first: Colour, ...more: Colour[]): ColourOption => ({ sort: 'colour', id: 'colour', name: 'edit.object.option.colour', standard: first.id, colours: [first, ...more] });
-export const chosen = (option: ColourOption, options: ObjectOptions): Rgb => option.colours.find((c) => c.id === options.colour)!.rgb;
+export const chosen = (option: ColourOption, options: ObjectOptions): Rgb => option.colours.find((c) => c.id === options[option.id])!.rgb;

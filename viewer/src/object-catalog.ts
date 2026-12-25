@@ -22,11 +22,12 @@
 import { BoxGeometry, type BufferGeometry, type Material } from 'three';
 import type { EngineKey } from './locale.ts';
 import { areaPlots } from './object-area.ts';
-import { AREA_OBJECTS, LINE_LIMITS, pathOf, type OptionValue, type PlacedArea, type PlacedLine, type PlacedObject, type Size } from './object-doc.ts';
+import { AREA_OBJECTS, LINE_LIMITS, pathOf, type OptionValue, type PlacedArea, type PlacedLine, type PlacedObject, type Size, type Thing } from './object-doc.ts';
 import { GARDEN } from './object-garden-types.ts';
 import { OUTDOOR } from './object-outdoor.ts';
 import { rowPlots, type Point, type Row } from './object-line.ts';
 import type { Plot, SizeLimits } from './object-plot.ts';
+import { PATIO } from './object-patio-types.ts';
 import { PLAYGROUND } from './object-playground-types.ts';
 import { POOLS } from './object-pools-types.ts';
 import { SPORTS } from './object-sports-types.ts';
@@ -183,14 +184,25 @@ export type LineType = StripType | RowType;
 export const isStrip = (type: ObjectType): type is StripType => 'strip' in type;
 export const isRow = (type: ObjectType): type is RowType => 'row' in type && !!type.row;
 
+/** Things to place together as a group, which can be changed like any other afterwards. */
+export interface ReadyGroup {
+  id: string;
+  /** Also the name of the group that is placed. */
+  name: EngineKey;
+  icon: string;
+  /** Their places are counted from the middle, m east and north. */
+  of: readonly Thing[];
+}
+
 export interface ObjectCategory {
   id: string;
   name: EngineKey;
   types: readonly ObjectType[];
+  groups?: readonly ReadyGroup[];
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, STREET, GARDEN, OUTDOOR, POOLS];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, STREET, GARDEN, PATIO, OUTDOOR, POOLS];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 
@@ -211,11 +223,12 @@ export function lineType(id: string): LineType | undefined {
 export function searchObjects(query: string, nameOf: (key: EngineKey) => string, categories = CATEGORIES): ObjectCategory[] {
   const words = foldName(query).split(' ').filter(Boolean);
   return categories.flatMap((c) => {
-    const types = c.types.filter((type) => {
-      const text = foldName(`${nameOf(type.name)} ${nameOf(c.name)}`);
+    const found = ({ name }: { name: EngineKey }): boolean => {
+      const text = foldName(`${nameOf(name)} ${nameOf(c.name)}`);
       return words.every((w) => text.includes(w));
-    });
-    return types.length ? [{ ...c, types }] : [];
+    };
+    const [types, groups] = [c.types.filter(found), (c.groups ?? []).filter(found)];
+    return types.length || groups.length ? [{ ...c, types, groups }] : [];
   });
 }
 
