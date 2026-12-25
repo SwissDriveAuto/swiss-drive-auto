@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Șterge destinația (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportează-te la {place}',
   'map.button.teleport.titleKeys': 'Teleportează-te la {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: această zonă nu este încă în joc',
   'map.button.teleport.endsRace': 'Asta încheie cursa',
   'map.button.teleport.choose': 'Alege mai întâi un punct: dă clic pe hartă sau caută',
   'map.button.centre.title': 'Centrează pe poziția ta (C; gamepad Y)',
