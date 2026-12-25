@@ -14,8 +14,33 @@ export interface ObjectReader {
 export interface ObjectWriter {
   head(key: string): Promise<{ size: number; etag?: string; contentType?: string } | undefined>;
   put(key: string, body: Uint8Array, opts: { contentType: string; cacheControl?: string }): Promise<void>;
-  /** For verification after an upload. */
-  getBytes(key: string): Promise<Uint8Array | undefined>;
+  /** For verification after an upload. With `maxBytes` a longer object is an error, and reading stops there: for files of strangers. */
+  getBytes(key: string, maxBytes?: number): Promise<Uint8Array | undefined>;
+}
+
+/** The one file that a signed upload address takes. */
+export interface UploadFile {
+  /** Exact size in bytes. */
+  size: number;
+  /** SHA-256 of the bytes, hex in small letters. */
+  sha256: string;
+  contentType: string;
+}
+
+/** A `PUT` to `url` with these headers and the bytes; `Content-Length` is set by whoever sends it. */
+export interface UploadRequest {
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** For an upload by somebody else, for example from a browser: the bytes do not go through the server. */
+export interface ObjectUploads {
+  /**
+   * A signed address for one file at one key, for `expiresSeconds` (60–3600). Until then the file can be sent again.
+   * Size and hash are signed, but not every storage checks them: read the object with `head` and `getBytes(key, size)`
+   * and compare the hash before you use it.
+   */
+  presignPut(key: string, file: UploadFile, expiresSeconds: number): Promise<UploadRequest>;
 }
 
 export type ObjectStore = ObjectReader & ObjectWriter;
@@ -38,6 +63,17 @@ export function checkKey(key: string): string {
   if (key.split('/').some((s) => s === '..' || s === '.')) throw new Error('invalid storage key: . or .. segment');
   return key;
 }
+
+/** Checks what an upload address is signed for. */
+export function checkUpload(file: UploadFile): UploadFile {
+  if (!Number.isSafeInteger(file.size) || file.size < 1) throw new Error('invalid upload: size');
+  if (!/^[0-9a-f]{64}$/.test(file.sha256)) throw new Error('invalid upload: sha256');
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(file.contentType)) throw new Error('invalid upload: content type');
+  return file;
+}
+
+/** The error of `getBytes` for an object that is longer than allowed. */
+export const tooLong = (key: string, maxBytes: number): Error => new Error(`GET ${key}: longer than ${maxBytes} bytes`);
 
 /** Checks a presign lifetime. */
 export function checkExpires(seconds: number): number {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { createS3Store, storeFromEnv } from './s3.ts';
 
 const cfg = { endpoint: 'https://s3.example.test', region: 'eu-test-1', bucket: 'my-bucket', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'super-secret-value', forcePathStyle: true };
@@ -26,6 +26,43 @@ test('presignGet: bad key or expiry throws', async () => {
   await assert.rejects(s.presignGet('../x', 300));
   await assert.rejects(s.presignGet('a', 10));
   await assert.rejects(s.presignGet('a', 99999));
+});
+
+const upload = { size: 1234, sha256: 'ab'.repeat(32), contentType: 'application/zip' };
+
+test('presignPut: size, type and hash are signed, and the page gets the headers to send', async () => {
+  const { url, headers } = await createS3Store(cfg).presignPut('waiting/a.zip', upload, 600);
+  const u = new URL(url);
+  assert.equal(u.pathname, '/my-bucket/waiting/a.zip');
+  assert.equal(u.searchParams.get('X-Amz-Expires'), '600');
+  assert.equal(u.searchParams.get('X-Amz-SignedHeaders'), 'host;content-length;content-type;x-amz-checksum-sha256'.split(';').sort().join(';'));
+  assert.deepEqual(headers, { 'Content-Type': 'application/zip', 'x-amz-checksum-sha256': Buffer.from(upload.sha256, 'hex').toString('base64') });
+  assert.ok(!url.includes('super-secret-value'));
+});
+
+test('presignPut: another size, hash, type or key has another signature', async () => {
+  const s = createS3Store(cfg);
+  // the same second for all: what differs is only the file
+  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17) });
+  try {
+    const sig = async (key: string, change = {}) => new URL((await s.presignPut(key, { ...upload, ...change }, 600)).url).searchParams.get('X-Amz-Signature');
+    const all = [await sig('a.zip'), await sig('b.zip'), await sig('a.zip', { size: 1235 }), await sig('a.zip', { sha256: 'cd'.repeat(32) }), await sig('a.zip', { contentType: 'text/html' })];
+    assert.equal(new Set(all).size, all.length);
+    assert.equal(await sig('a.zip'), all[0]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('getBytes with a limit stops reading there', async () => {
+  let sent = 0;
+  mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({ pull: (c) => void (sent++, c.enqueue(new Uint8Array(1000))) })));
+  try {
+    await assert.rejects(createS3Store(cfg).getBytes('a.zip', 5000), /longer than 5000 bytes/);
+    assert.ok(sent < 10, `${sent} parts of an endless answer`);
+  } finally {
+    mock.restoreAll();
+  }
 });
 
 test('presignGet is stable for a fixed date', async () => {

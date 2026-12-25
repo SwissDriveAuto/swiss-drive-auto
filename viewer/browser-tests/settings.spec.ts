@@ -24,7 +24,8 @@ test.describe('settings', () => {
           await control.click();
           changed[key] = !DEFAULT_OPTIONS[key];
         } else if (range === 'colour') {
-          await control.fill('#ffe000');
+          await control.click();
+          await page.locator(`#${id}-picker`).fill('#ffe000');
           changed[key] = 0xffe000;
         } else if (range === 'id') {
           const other = await control.evaluate((e, now) => [...(e as HTMLSelectElement).options].map((o) => o.value).find((v) => v !== now)!, String(DEFAULT_OPTIONS[key]));
@@ -66,7 +67,8 @@ test.describe('settings', () => {
   test('a colour shows as that of the model until one is chosen, and goes back to it', async ({ game }) => {
     await game.open();
     const page = await game.settings(text('settings.tab.driving'));
-    const bike = page.locator('#opt-bikePaint');
+    const bike = page.locator('#opt-bikePaint-picker');
+    await page.locator('#opt-bikePaint').click();
     await expect(bike).toHaveValue('#1f5fd8');
     await page.locator('#opt-bikeModel').selectOption('naked');
     await expect(bike, 'the colour of the other motorbike').toHaveValue('#c4141a');

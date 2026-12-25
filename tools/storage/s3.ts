@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { AwsClient } from 'aws4fetch';
 import { createLocalStore } from './local.ts';
-import { checkExpires, checkKey, type ObjectStore } from './types.ts';
+import { checkExpires, checkKey, checkUpload, tooLong, type ObjectStore, type ObjectUploads } from './types.ts';
 
 export interface S3Config {
   endpoint: string;
@@ -14,7 +14,7 @@ export interface S3Config {
   forcePathStyle: boolean;
 }
 
-export interface S3Store extends ObjectStore {
+export interface S3Store extends ObjectStore, ObjectUploads {
   /** Signed request to the bucket itself (`?query`), for the live check; returns the raw response. */
   bucketRequest(method: string, query: string, init?: { body?: string; headers?: Record<string, string> }): Promise<Response>;
   objectUrl(key: string): string;
@@ -49,6 +49,15 @@ export function createS3Store(cfg: S3Config): S3Store {
       const signed = await client.sign(url.toString(), { method: 'GET', aws: { signQuery: true } });
       return signed.url;
     },
+    async presignPut(key, file, expiresSeconds) {
+      const { size, sha256, contentType } = checkUpload(file);
+      const url = new URL(objectUrl(key));
+      url.searchParams.set('X-Amz-Expires', String(checkExpires(expiresSeconds)));
+      const headers = { 'Content-Type': contentType, 'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64') };
+      // allHeaders: the size and the type are signed too
+      const signed = await client.sign(url.toString(), { method: 'PUT', headers: { ...headers, 'Content-Length': String(size) }, aws: { signQuery: true, allHeaders: true } });
+      return { url: signed.url, headers };
+    },
     async head(key) {
       const res = await client.fetch(objectUrl(key), { method: 'HEAD' });
       if (res.status === 404) return undefined;
@@ -63,11 +72,20 @@ export function createS3Store(cfg: S3Config): S3Store {
       const res = await client.fetch(objectUrl(key), { method: 'PUT', headers, body: body as Uint8Array<ArrayBuffer> });
       if (!res.ok) throw await fail('PUT', key, res);
     },
-    async getBytes(key) {
+    async getBytes(key, maxBytes) {
       const res = await client.fetch(objectUrl(key), { method: 'GET' });
       if (res.status === 404) return undefined;
       if (!res.ok) throw await fail('GET', key, res);
-      return new Uint8Array(await res.arrayBuffer());
+      if (maxBytes === undefined || !res.body) return new Uint8Array(await res.arrayBuffer());
+      const parts: Uint8Array[] = [];
+      let length = 0;
+      // leaving the loop with an error also ends the download
+      for await (const part of res.body) {
+        length += part.length;
+        if (length > maxBytes) throw tooLong(key, maxBytes);
+        parts.push(part);
+      }
+      return new Uint8Array(Buffer.concat(parts));
     },
     bucketRequest(method, query, init = {}) {
       const u = base();
@@ -81,7 +99,7 @@ export function createS3Store(cfg: S3Config): S3Store {
 const processSecret = randomBytes(32).toString('hex');
 
 /** The store chosen by the environment. `runtime` is read-only in practice (its key should only allow GET); `publish` writes. */
-export function storeFromEnv(env: NodeJS.ProcessEnv, role: 'runtime' | 'publish'): ObjectStore {
+export function storeFromEnv(env: NodeJS.ProcessEnv, role: 'runtime' | 'publish'): ObjectStore & ObjectUploads {
   if (env.STORAGE === 'local') {
     const dir = env.LOCAL_STORAGE_DIR?.trim();
     if (!dir) throw new Error('STORAGE=local needs LOCAL_STORAGE_DIR');

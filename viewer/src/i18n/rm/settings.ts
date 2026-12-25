@@ -80,7 +80,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Enavos a {value}',
   'settings.colour.model': 'la colur dal model',
   'settings.colour.reset': 'Enavos a la colur dal model',
-  'settings.colour.default': 'Colur da standard',
+  'settings.colour.choose': 'Tscherner ina colur',
   'settings.colour.more': 'Dapli colurs',
   'settings.colour.fewer': 'Damain colurs',
   'settings.colour.code': 'Code u num da la colur',

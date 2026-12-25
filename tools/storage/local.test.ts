@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createLocalStore, serveLocalObject } from './local.ts';
+import { createLocalStore, receiveLocalObject, serveLocalObject } from './local.ts';
 import { testFolder } from '../lib/test-folder.ts';
 
 function setup() {
@@ -76,4 +77,52 @@ test('a symlink out of the folder is not served', async () => {
 test('missing object with a valid signature → 404', async () => {
   const { store } = setup();
   assert.equal((await get(store, await store.presignGet('x.json', 60))).status, 404);
+});
+
+const zip = new TextEncoder().encode('the bytes of a file');
+const zipFile = { size: zip.length, sha256: createHash('sha256').update(zip).digest('hex'), contentType: 'application/zip' };
+const send = (store: ReturnType<typeof createLocalStore>, { url, headers }: { url: string; headers: Record<string, string> }, body = zip) =>
+  receiveLocalObject(new Request(`http://localhost${url}`, { method: 'PUT', headers, body }), store);
+
+test('presignPut → send: exactly this file at this key', async () => {
+  const { store } = setup();
+  const signed = await store.presignPut('waiting/a.zip', zipFile, 60);
+  assert.equal((await send(store, signed)).status, 200);
+  assert.deepEqual(await store.getBytes('waiting/a.zip'), zip);
+  assert.deepEqual(await store.head('waiting/a.zip'), { size: zip.length, contentType: 'application/zip' });
+});
+
+test('presignPut: another file, size, key, type, or too late: refused, and nothing is written', async () => {
+  const { store } = setup();
+  const signed = await store.presignPut('waiting/a.zip', zipFile, 60);
+  const other = zip.slice();
+  other[0]! ^= 1;
+  assert.equal((await send(store, signed, other)).status, 400);
+  assert.equal((await send(store, signed, zip.slice(1))).status, 400);
+  assert.equal((await send(store, signed, new Uint8Array(zip.length + 1))).status, 400);
+  assert.equal((await send(store, { ...signed, url: signed.url.replace('a.zip', 'b.zip') })).status, 403);
+  assert.equal((await send(store, { ...signed, url: signed.url.replace(/size=\d+/, 'size=999') })).status, 403);
+  assert.equal((await send(store, { ...signed, headers: { 'Content-Type': 'text/html' } })).status, 403);
+  assert.equal((await get(store, signed.url)).status, 403, 'it is no address for reading');
+  assert.equal((await send(store, { ...signed, url: await store.presignGet('waiting/a.zip', 60) })).status, 403, 'and the other way round');
+  const t = Date.now();
+  store.now = () => t + 61_000;
+  assert.equal((await send(store, signed)).status, 403);
+  assert.equal(await store.head('waiting/a.zip'), undefined);
+  assert.equal(await store.head('waiting/b.zip'), undefined);
+});
+
+test('presignPut: a size, a hash or a type that is none', async () => {
+  const { store } = setup();
+  for (const wrong of [{ size: 0 }, { size: 1.5 }, { sha256: 'abc' }, { contentType: 'text/html; charset=utf-8' }]) await assert.rejects(store.presignPut('a.zip', { ...zipFile, ...wrong }, 60), /invalid upload/);
+  await assert.rejects(store.presignPut('../a.zip', zipFile, 60));
+  await assert.rejects(store.presignPut('a.zip', zipFile, 5));
+});
+
+test('getBytes with a limit', async () => {
+  const { store } = setup();
+  await store.put('a.zip', zip, { contentType: 'application/zip' });
+  assert.deepEqual(await store.getBytes('a.zip', zip.length), zip);
+  await assert.rejects(store.getBytes('a.zip', zip.length - 1), /longer than/);
+  assert.equal(await store.getBytes('b.zip', 5), undefined);
 });
