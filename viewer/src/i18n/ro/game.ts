@@ -111,6 +111,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Zbor / no-clip activat',
   'game.fly.off': 'Zbor dezactivat: mers pe jos',
   'game.fly.speed': 'Viteză de zbor {kmh} km/h (cu tasta de alergare până la {max} km/h)',
+  'game.hint.help': 'Apasă {key} pentru a vedea toate tastele',
   'game.hint.flying': 'Zbor: {fly} pentru a ateriza și a merge pe jos, {first}…{last} pentru a intra în casă',
   'game.hint.flyingNoHouse': 'Zbor: {fly} pentru a ateriza și a merge pe jos',
   'game.house.failed': 'Casa nu a putut fi încărcată. Jocul continuă fără ea.',

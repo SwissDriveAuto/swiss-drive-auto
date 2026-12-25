@@ -41,7 +41,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
-import { Hud } from './hud.ts';
+import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
@@ -57,6 +57,7 @@ import { DrawnRoute, roadUnder } from './road-middle.ts';
 import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
+import { HELP_TOLD_KEY } from './storage-keys.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
@@ -157,6 +158,8 @@ export interface HouseOptions {
 const PLACE_WAIT_MS = 30_000;
 /** At the start the picture near the player is waited for this long, ms. */
 const START_WAIT_MS = 30_000;
+/** How long the note at the first start says which key shows all keys, ms. */
+const HELP_NOTE_MS = 10_000;
 
 /** A start over an LV95 point instead of over the house or the site centre. */
 export interface StartPoint {
@@ -203,10 +206,12 @@ export interface GameFeatures {
   localPlayers?: boolean;
   /** Saving the settings to a file and loading them ("Export settings" and "Import settings" on the settings page). Optional (added in 0.3.0, default on). */
   settingsFile?: boolean;
+  /** The short note at the first start which key shows all keys; off: the host says it itself, for example on its loading screen. Optional (added in 0.3.0, default on). */
+  helpNote?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true, helpNote: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -230,6 +235,11 @@ export interface GameOptions {
   credits?: readonly WorkCredit[];
   /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
   gameName?: string;
+  /**
+   * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
+   * and cut when it is longer than 32 characters. Undefined or empty: no line.
+   */
+  versionText?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
   /** The house package, under a base URL or with a URL from the host for each file (`resolve`); undefined: no house. */
@@ -1367,7 +1377,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      if (walker.fly) showHint(touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
+      if (!tellHelpKey(opening) && opening) showHint(opening);
       if (houseError) hud.setNote(t('game.house.failed'));
     } else {
       const start = spawns[0]!;
@@ -3101,6 +3112,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (settings.options.notes === 0) hud.setNote(text);
   }
 
+  /**
+   * The note at the first start: which key shows all keys, for a few seconds, then `after`. False when it is not shown:
+   * told before, the full help is open or cannot be opened, notes are off, or a finger is used.
+   */
+  function tellHelpKey(after: string): boolean {
+    const o = effectiveOptions(settings, urlSettings);
+    const key = keys('help');
+    if (!features.helpNote || touch.inUse || coarsePointer || o.helpLevel === 2 || o.notes > 0 || !settings.bindings.help.keys.length) return false;
+    try {
+      if (settingsStorage?.getItem(HELP_TOLD_KEY)) return false;
+      settingsStorage?.setItem(HELP_TOLD_KEY, '1');
+    } catch {
+      // storage full or blocked: it is told again at the next start
+    }
+    const note = t('game.hint.help', { key });
+    hud.setNote(note);
+    const timer = setTimeout(() => hud.replaceNote(note, after), HELP_NOTE_MS);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    return true;
+  }
+
   /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
   function stepFlying(dir: 1 | -1): void {
     if (!scenery || !walker?.fly || driving?.active) return;
@@ -3526,7 +3558,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (q) top.push(t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }));
       const measured = measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : undefined;
       // the VR panel has room for seven lines: the details of the map come last
-      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? [])], q ? top.length - 1 : -1);
+      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? []), ...versionLines(options.versionText)], q ? top.length - 1 : -1);
     }
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)
@@ -3631,6 +3663,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const msg = err instanceof Error ? err.message : String(err);
     statusEl.textContent = t('game.loadFailed', { message: msg });
     statusEl.className = 'error';
+    // the line is in the help, which is closed at the start: a host without a loading screen has no other place for it
+    helpEl.hidden = false;
     splash.fail(msg);
     console.error('[viewer]', err);
     throw err;

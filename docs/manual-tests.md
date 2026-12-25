@@ -389,6 +389,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I13 | On a phone, move and zoom the map with one and two fingers. Tap a destination. | The map stays under your fingers. A tap hits, and moving never sets a destination. |
 | I14 | On a tablet, walk, drive and use the map. | You reach all controls with your thumbs while you hold it. |
 | I15 | Switch on the frame-rate box and drive. Click the small icon after the coordinates and paste the text somewhere. Do the same with only the coordinates switched on. | Both boxes are small and easy to read. The icon does not move while the numbers change. You see that the copy worked. |
+| I16 | Open the game in a browser profile that never ran it. Fly, land, and get into the car. Press H on foot. | No big box covers the picture. A short note says how to see all keys, and you had time to read it. H shows them at once. |
 
 ## G: Gamepad
 
