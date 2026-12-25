@@ -32,6 +32,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'objects.spec.ts': ['objects'],
   'panels.spec.ts': ['panels'],
   'parks.spec.ts': ['objects', 'ground'],
+  'pause.spec.ts': ['drive', 'walk', 'races', 'look'],
   'phone.spec.ts': ['phone', 'panels', 'settings', 'start', 'objects'],
   'pitches.spec.ts': ['objects', 'ground'],
   'players.spec.ts': ['races'],
@@ -93,6 +94,8 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   // (also the pitches and airports of the map, and what the grass, the races and the map see of them)
   ['game-objects.ts', 'objects', 'ground', 'map', 'races', 'roads', 'house'],
   ['game-placer.ts', 'objects', 'house'],
+  // (what stands still, and the boxes that it hides)
+  ['game-pause.ts', 'drive', 'walk', 'races', 'look', 'panels', 'phone'],
   ['user-data.ts', 'objects', 'races', 'roads'],
   ['landmark*.ts model-bake.ts model-folder.ts extra-object*.ts own-object-file.ts try-object.ts workshop-objects.ts workshop-page.ts /viewer/workshop-server.ts', 'objects', 'buildings'],
   ['/viewer/object.html /examples/custom-host/* /examples/objects/*', 'objects', 'map'],

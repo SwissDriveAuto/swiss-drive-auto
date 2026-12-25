@@ -53,6 +53,7 @@ const opens = (what: string, isOpen: (vt: Vt) => unknown): Check => async (game,
 const GENERAL: Partial<Record<ActionId, Check>> = {
   settings: opens('the settings', (vt) => vt.settings.open),
   map: opens('the map', (vt) => vt.nav.mapOpen),
+  pause: opens('the pause', (vt) => vt.pause.on),
   buildings: option('buildingLook'),
   ground: option('groundLook'),
   quality: option('quality'),
