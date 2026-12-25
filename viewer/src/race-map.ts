@@ -89,7 +89,7 @@ const toButton = (b: PluginButton): HTMLButtonElement => (b.icon ? iconButton(b.
 /** One breath of the glow of a button with `emphasis`, ms (map.css `race-glow`). */
 const GLOW_MS = 2800;
 
-/** A plugin's button with `place: 'first'`, as it stands before Start in a race's row and beside Save in the editor: icon and text. */
+/** A plugin's button with `place: 'first'`, as it stands before Start in a race's row and at the right of the race's name in the editor: icon and text. */
 function firstButton(b: PluginButton): HTMLButtonElement {
   const made = button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled);
   made.classList.add('race-first-button');
@@ -1168,7 +1168,9 @@ export class RaceMap implements MapOverlay {
     if (this.editedId !== r.id) this.nameField = undefined;
     const box = el('div', { className: 'race-edit' });
     // the editor's × is in the panel's title row ("Races"); here the race's name, changed by a click
-    box.append(el('div', { className: 'race-name-row' }, this.nameHead(e)));
+    // the host's first buttons at the right of it: they are about the saved race, so not while it has unsaved changes
+    const first = e.dirty || this.nameField ? [] : this.firstButtons({ id: r.id, name: r.name });
+    box.append(el('div', { className: 'race-name-row' }, this.nameHead(e), ...first));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings
@@ -1274,8 +1276,6 @@ export class RaceMap implements MapOverlay {
         button(t('races.button.undo'), t('races.button.undoTip'), () => e.undo(), !e.canUndo),
         button(t('races.button.redo'), t('races.button.redoTip'), () => e.redo(), !e.canRedo),
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.button.saveTip'), () => void this.host.races.save(), !e.dirty),
-        // they are about the saved race: not while it has unsaved changes
-        ...(e.dirty ? [] : this.firstButtons({ id: r.id, name: r.name })),
         button(t('races.button.edit3d'), t('races.button.edit3dTip'), () => this.host.design3d()),
         this.testButton(e),
       ),
@@ -1289,7 +1289,7 @@ export class RaceMap implements MapOverlay {
     const r = e.race;
     const field = this.nameField;
     if (!field) {
-      const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: t('races.edit.renameTip') });
+      const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: `${r.name}\n${t('races.edit.renameTip')}` });
       const rename = (): void => {
         this.nameField = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name, placeholder: r.name });
         this.nameField.setAttribute('aria-label', t('races.edit.renameTip'));
@@ -1324,7 +1324,7 @@ export class RaceMap implements MapOverlay {
     return el('div', { className: 'race-name-edit' }, field, ok, cancel);
   }
 
-  /** "Test from here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
+  /** "Test here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
   private testButton(e: RaceEditor): HTMLButtonElement {
     // the same road routes as the drive itself (a ramp's leg)
     const test = testTip(e.race, e.selection, { route: (a, b) => this.route(a, b) });

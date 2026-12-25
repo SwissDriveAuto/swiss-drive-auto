@@ -443,7 +443,7 @@ test.describe('races', () => {
     await expect(rows(game).getByRole('img', { name: text('races.marker.carNoTrees') }).first()).toBeVisible();
   });
 
-  test('"Test from here" drives from the chosen checkpoint or ramp without counting, and a ramp boosts', async ({ game }) => {
+  test('"Test here" drives from the chosen checkpoint or ramp without counting, and a ramp boosts', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', ramps: [{ x: 600, z: -20, yaw: -Math.PI / 2, length: 6, width: 8, angle: 0, boost: { mode: 'percent', value: 50 } }] });
     await game.open({ x: 420, y: 15 });
     await openRaces(game);
@@ -457,6 +457,31 @@ test.describe('races', () => {
     await expect(run(game)).toContainText(text('races.run.boost', { boost: '+50 %', speed: 0 }).split(':')[0]!);
     await game.driveUntil('the car reaches the finish', 80, (vt) => vt.races.run?.summary);
     await expect(run(game)).toContainText(text('races.finish.test', { time: '' }).split('  ').at(-1)!.trim().slice(-20));
+    expect(game.saved('results'), 'not counted').toEqual([]);
+  });
+
+  test('F3 in a test drive: car, motorbike, go-kart; each starts from the chosen checkpoint, and the editor stays', async ({ game }) => {
+    game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, finish: undefined });
+    await game.open({ x: 420, y: 15 });
+    await openRaces(game);
+    await edit(game);
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 1 }));
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('the test drive with the car', (vt) => vt.races.racing && vt.races.run.vehicle === 'car');
+    const place = () => game.vt((vt) => ({ next: vt.races.run.run.next, x: Math.round(vt.driving.x), counts: vt.races.run.counts, editing: vt.races.editor.race.id }));
+    const first = await place();
+    expect(first).toMatchObject({ counts: false, editing: 'round' });
+    for (const vehicle of ['bike', 'kart', 'car']) {
+      // away from the place where the test began
+      await game.hold('KeyW', 'some metres driven', (vt) => vt.races.run.elapsed > 1);
+      await game.press('F3');
+      await game.until(`the test starts again with the ${vehicle}`, (vt, v) => vt.races.run?.vehicle === v && vt.races.run.elapsed === undefined, vehicle);
+      const now = await place();
+      expect({ ...now, x: 0 }, `with the ${vehicle}`).toEqual({ ...first, x: 0 });
+      expect(Math.abs(now.x - first.x), `the ${vehicle} starts at the same place`).toBeLessThan(3);
+    }
+    await game.openMap(530, -60, 0.8);
+    await expect(list(game).locator('.race-edit')).toBeVisible();
     expect(game.saved('results'), 'not counted').toEqual([]);
   });
 
