@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3 } from 'three';
-import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
 function tile(): GroundTile {
@@ -30,12 +30,12 @@ test('plantTrees fills the forest only, deterministically, and keeps the single 
   const xs: number[] = [];
   const zs: number[] = [];
   for (const list of [p.broadleaf, p.conifer])
-    for (let i = 0; i < list.length; i += 6) {
+    for (let i = 0; i < list.length; i += STRIDE) {
       xs.push(list[i]!);
       zs.push(list[i + 2]!);
       assert.equal(list[i + 1], 500);
     }
-  assert.ok(all.length / 6 > 300, `${all.length / 6} trees`);
+  assert.ok(all.length / STRIDE > 300, `${all.length / STRIDE} trees`);
   // in the east only the single tree at (150, 50)
   const east = xs.map((x, i) => [x, zs[i]!]).filter(([x]) => x! > 100);
   assert.equal(east.length, 1);
@@ -43,20 +43,20 @@ test('plantTrees fills the forest only, deterministically, and keeps the single 
   // none in the water
   assert.ok(!xs.some((x, i) => x < 100 && zs[i]! > 101 && zs[i]! < 112));
   // sorted by rank
-  for (const list of [p.broadleaf, p.conifer]) for (let i = 6; i < list.length; i += 6) assert.ok(list[i + 5]! >= list[i - 1]!);
+  for (const list of [p.broadleaf, p.conifer]) for (let i = STRIDE; i < list.length; i += STRIDE) assert.ok(list[i + 5]! >= list[i - STRIDE + 5]!);
 });
 
 test('plantTrees waits for the terrain and keeps out of blocked ground', () => {
   assert.equal(plantTrees({ box, ground: tile(), heightAt: () => undefined }), undefined);
   const p = plantTrees({ box, ground: tile(), heightAt: () => 500, blocked: (x) => x < 50 })!;
-  for (const list of [p.broadleaf, p.conifer]) for (let i = 0; i < list.length; i += 6) assert.ok(list[i]! >= 50);
+  for (const list of [p.broadleaf, p.conifer]) for (let i = 0; i < list.length; i += STRIDE) assert.ok(list[i]! >= 50);
 });
 
 test('conifers grow higher up, and trees thin out with distance', () => {
   assert.ok(coniferShare(400) < 0.1 && coniferShare(1600) > 0.9);
   const p = plantTrees({ box, ground: tile(), heightAt: () => 500 })!;
   const b = TREE_BUDGETS.high;
-  const n = p.broadleaf.length / 6;
+  const n = p.broadleaf.length / STRIDE;
   assert.equal(visibleCount(p.broadleaf, 10, b), n);
   assert.ok(visibleCount(p.broadleaf, b.full * 2, b) < n / 2);
   assert.equal(visibleCount(p.broadleaf, b.radius, b), 0);
@@ -69,7 +69,7 @@ test('every tree level keeps all trees within 100 m of the camera, so the trunks
 /** The trees of a planting as "x,z,rank" strings. */
 const keys = (p: Planted): string[] =>
   [p.broadleaf, p.conifer]
-    .flatMap((list) => Array.from({ length: list.length / 6 }, (_, i) => `${list[i * 6]!.toFixed(3)},${list[i * 6 + 2]!.toFixed(3)},${list[i * 6 + 5]!.toFixed(6)}`))
+    .flatMap((list) => Array.from({ length: list.length / STRIDE }, (_, i) => `${list[i * STRIDE]!.toFixed(3)},${list[i * STRIDE + 2]!.toFixed(3)},${list[i * STRIDE + 5]!.toFixed(6)}`))
     .sort();
 
 test('a sparse planting is exactly the low ranks of the full one, and cells split anywhere plant the same trees', () => {
@@ -93,7 +93,7 @@ test('the ranks are spread evenly: a block of 4 × 4 grid points holds at most o
   const full = plantTrees({ box, ground: tile(), heightAt: () => 500 })!;
   const seen = new Map<string, number>();
   for (const list of [full.broadleaf, full.conifer])
-    for (let i = 0; i < list.length; i += 6) {
+    for (let i = 0; i < list.length; i += STRIDE) {
       if (list[i + 5]! >= 1 / 16) continue;
       const k = `${Math.floor(list[i]! / 6.3 / 4)},${Math.floor(list[i + 2]! / 6.3 / 4)}`;
       seen.set(k, (seen.get(k) ?? 0) + 1);
@@ -193,6 +193,26 @@ test('the clearance plants the same trees whatever the rank or the cell split (3
   assert.deepEqual([...keys(west), ...keys(east)].sort(), keys(full));
 });
 
+test('beside a road the generated trees have a smaller size for free drives, uneven; mapped and placed trees do not', () => {
+  const ground = clearedTile();
+  const at = [160, 107] as const;
+  const p = plantTrees({ box, ground, heightAt: () => 900, edits: { removed: [], placed: [{ x: at[0], z: at[1], species: 'conifer' }] } })!;
+  const near: number[] = [];
+  let far = 0;
+  for (const s of ['broadleaf', 'conifer'] as const)
+    for (let i = 0; i < p[s].length; i += STRIDE) {
+      const [x, , z, scale, , , low] = p[s].subarray(i, i + STRIDE) as unknown as number[];
+      const hand = (Math.abs(x! - 50) < 0.01 && Math.abs(z! - 100) < 0.01) || (x === at[0] && z === at[1]);
+      const off = Math.min(Math.abs(z! - 100) - 2.95, Math.hypot(Math.max(20 - x!, 0, x! - 30), Math.max(20 - z!, 0, z! - 30)));
+      if (hand) assert.equal(low, 1, 'mapped or placed');
+      else if (off > ROADSIDE + 0.2) assert.equal(low, 1, `${off.toFixed(1)} m off`), far++;
+      else if (off < 15.8) near.push(low!), assert.ok(low! >= 0.4 && low! < 0.9, `${low} of its size`);
+      assert.ok(scale! > 0.7, 'the planted size stays, and with it the trunk');
+    }
+  assert.ok(near.length > 50 && far > 50, `${near.length} near, ${far} far`);
+  assert.ok(Math.max(...near) - Math.min(...near) > 0.15, 'no even hedge');
+});
+
 test('edits: removed spots take any tree out, placed trees stand even on the road', () => {
   const g = clearedTile();
   const before = each(plantTrees({ box, ground: g, heightAt: () => 900 })!);
@@ -284,6 +304,34 @@ test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs 
   let n = 0;
   layer.trunksNear(50, 100, 10, () => n++);
   assert.ok(n > 0 && n < 50, `${n} trunks`);
+  layer.dispose();
+});
+
+test('the lower trees beside a road grow to their full size for a race, and no trunk changes', () => {
+  const layer = new TreeLayer();
+  const b = TREE_BUDGETS.high;
+  const src: TreeSource = { ...oneCell({ ground: 5 }), cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: clearedTile() }], groundLevel: 5 }] };
+  const trunks = () => {
+    const out: number[][] = [];
+    layer.trunksNear(100, 100, 100, (...t) => out.push(t));
+    return out;
+  };
+  const low = () => layer.uniforms.vtTreeLow.value;
+  layer.update(view(100, 100, 0), b, src);
+  layer.update(view(100, 100, FADE_MS), b, src);
+  assert.equal(low(), 1, 'a free drive');
+  const free = trunks();
+  assert.ok(free.length > 400);
+  layer.lowRoadside = false;
+  layer.update(view(100, 100, FADE_MS * 1.5), b, src);
+  assert.ok(Math.abs(low() - 0.5) < 1e-6, 'on the way');
+  assert.deepEqual(trunks(), free);
+  layer.update(view(100, 100, FADE_MS * 2), b, src);
+  assert.equal(low(), 0, 'a race');
+  assert.deepEqual(trunks(), free);
+  layer.lowRoadside = true;
+  layer.update({ ...view(100, 100, FADE_MS * 2 + 1), covered: true }, b, src);
+  assert.equal(low(), 1, 'at once behind a loading screen');
   layer.dispose();
 });
 

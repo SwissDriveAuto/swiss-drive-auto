@@ -1556,6 +1556,11 @@ export class WorldStreamer implements Scenery {
     return this.season;
   }
 
+  /** The generated trees beside the roads are drawn lower, so that one sees the mountains (a free drive), or in their full size (a race); near trees and far cards. The trunks stay. */
+  set lowRoadside(low: boolean) {
+    this.trees.lowRoadside = low;
+  }
+
   private showSeason(): void {
     const bare = this.season === 'winter';
     this.trees.setBare(bare);
