@@ -19,8 +19,15 @@
  *   plant from, so the 3D trees and the cards keep the same trees. Mapped
  *   single trees are real: they stay where mapped (the build only moves one
  *   whose trunk stands in a carriageway).
+ * - **Lower beside a road** (`roadsideSize`): in a wood the generated trees
+ *   next to a road are drawn smaller, as at a real edge of a wood, so the
+ *   mountains show over them. It is a look of the free drive only: the
+ *   planting and the trunks are the same, the size is a number of its own per
+ *   tree, and `vtTreeLow` says how much of it counts (0 while a race is in
+ *   play: every tree has its full size).
  * - **Edits** (`TreeEdits`): the hook for a designer tool: spots where no tree
- *   may stand, and trees placed by hand, which no rule removes.
+ *   may stand, and trees placed by hand, which no rule removes. Those are
+ *   only a picture: they have no trunk for the collision (`Planted.byHand`).
  * - **Ranks:** every tree has a rank, and density by distance keeps the
  *   trees whose rank is below `treeDensity(distance)`. The ranks are nested
  *   in blocks of 2 × 2, 4 × 4, … grid points (`representative`): each block
@@ -51,7 +58,7 @@
  *   keep the direction of their branch (bare-trees.ts). They have materials
  *   of their own, made when first needed; the cells keep their trees and only
  *   change their shapes.
- * - **Instances** carry their position, size, turn and rank only (24 bytes);
+ * - **Instances** carry their position, size, turn, rank and size beside a road only (28 bytes);
  *   the shader turns, scales and tints them, so building a cell is no work
  *   per tree.
  *
@@ -123,9 +130,14 @@ export const RANK_LEVELS = 8;
 export type Species = 'broadleaf' | 'conifer';
 export const SPECIES: readonly Species[] = ['broadleaf', 'conifer'];
 
-/** Per species, the planted trees: x, y, z, scale, turn (radians), rank, sorted by rank. */
-export type Planted = Record<Species, Float32Array>;
-export const STRIDE = 6;
+/** Per species, the planted trees: x, y, z, scale, turn (radians), rank, `roadsideSize`, sorted by rank. */
+export interface Planted extends Readonly<Record<Species, Float32Array>> {
+  /** The feet of those placed by hand (`footOf`): only a picture, without a trunk to drive into. Absent when there are none. */
+  byHand?: ReadonlySet<string>;
+}
+/** A tree's place as its list has it. */
+const footOf = (x: number, z: number): string => `${Math.fround(x)} ${Math.fround(z)}`;
+export const STRIDE = 7;
 
 export interface Box2 {
   minX: number;
@@ -140,7 +152,7 @@ export interface GroundPiece {
   ground: GroundTile;
 }
 
-/** A tree placed by hand (designer tool): planted whatever the land cover and the rules say. */
+/** A tree placed by hand (designer tool): planted whatever the land cover and the rules say. It is only a picture: nothing drives into its trunk. */
 export interface PlacedTree {
   x: number;
   z: number;
@@ -195,6 +207,25 @@ export const treeSpread = (turn: number): number => {
   const r = turn / (Math.PI * 2);
   return Math.max(0.88 + 0.24 * fract(r * 13.7), 0.88 + 0.24 * fract(r * 5.1));
 };
+
+/** Generated trees nearer than this to a road or a building are lower in a free drive, m (within the reach of the clearance plane). */
+export const ROADSIDE = 23.5;
+
+/**
+ * The share of its size that a generated tree at (x, z), `clear` m from the nearest road or building, keeps in a free drive.
+ * No even hedge: every tree has its own share, and in patches of about 60 m the trees stay taller.
+ */
+export function roadsideSize(clear: number, x: number, z: number): number {
+  if (clear >= ROADSIDE) return 1;
+  const u = x / 60;
+  const v = z / 60;
+  const [i, k] = [Math.floor(u), Math.floor(v)];
+  const [s, t] = [smoothstep(0, 1, u - i), smoothstep(0, 1, v - k)];
+  const h = (a: number, b: number) => hash(i + a, k + b, 401);
+  const patch = (h(0, 0) * (1 - s) + h(1, 0) * s) * (1 - t) + (h(0, 1) * (1 - s) + h(1, 1) * s) * t;
+  const low = 0.4 + 0.2 * hash(Math.round(x * 16), Math.round(z * 16), 402);
+  return 1 - (1 - low) * smoothstep(ROADSIDE, 16, clear) * (0.3 + 0.7 * smoothstep(0.15, 0.45, patch));
+}
 
 export interface PlantOptions {
   /** World-frame square to plant (trees whose position falls inside it). */
@@ -282,13 +313,13 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     for (const p of pieces) if (x >= p.box.minX && x < p.box.maxX && z >= p.box.minZ && z < p.box.maxZ) return p;
     return undefined;
   };
-  /** Whether a generated tree of this crown and trunk stands clear of roads, buildings and paths (true without the clearance plane). */
-  const clear = (p: GroundPiece, x: number, z: number, crown: number, trunk: number): boolean => {
+  /** How far a generated tree of this crown and trunk stands from the nearest road or building, m (Infinity without the clearance plane); undefined when it is not clear of them and of the paths. */
+  const clear = (p: GroundPiece, x: number, z: number, crown: number, trunk: number): number | undefined => {
     const u = (x - p.box.minX) / (p.box.maxX - p.box.minX);
     const v = (z - p.box.minZ) / (p.box.maxZ - p.box.minZ);
     const roads = clearanceAt(p.ground, u, v, 0);
-    if (roads === undefined) return true;
-    return roads >= crown + CLEARANCE_MARGIN && clearanceAt(p.ground, u, v, 1)! >= trunk + CLEARANCE_MARGIN;
+    if (roads === undefined) return Infinity;
+    return roads >= crown + CLEARANCE_MARGIN && clearanceAt(p.ground, u, v, 1)! >= trunk + CLEARANCE_MARGIN ? roads : undefined;
   };
   /** Adds a tree; false when the terrain under it is not loaded (the cell waits), undefined when the clearance rule leaves it out. */
   const add = (x: number, z: number, seed: number, rank: number, sizeScale: number, rule?: GroundPiece, fixed?: PlacedTree): boolean | undefined => {
@@ -298,8 +329,9 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     const species: Species = fixed?.species ?? (h(1) < coniferShare(y) ? 'conifer' : 'broadleaf');
     const scale = fixed ? (fixed.scale ?? 1) : (0.72 + 0.56 * h(2)) * sizeScale;
     const turn = fixed?.turn ?? h(3) * Math.PI * 2;
-    if (rule && !clear(rule, x, z, CROWN_RADIUS[species] * scale * treeSpread(turn), TRUNK_RADIUS[species] * scale)) return undefined;
-    lists[species].push(x, y, z, scale, turn, rank);
+    const off = rule ? clear(rule, x, z, CROWN_RADIUS[species] * scale * treeSpread(turn), TRUNK_RADIUS[species] * scale) : Infinity;
+    if (off === undefined) return undefined;
+    lists[species].push(x, y, z, scale, turn, rank, roadsideSize(off, x, z));
     return true;
   };
   const k0 = rankLevel(maxRank);
@@ -347,15 +379,15 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     }
   }
   // trees placed by hand: always (no rule, no removal), ranked like the single trees
+  const byHand = new Set<string>();
   for (const t of o.edits?.placed ?? []) {
     if (!inBox(t.x, t.z)) continue;
     const rank = hash(Math.round(t.x * 16), Math.round(t.z * 16), 304) * 0.4;
     if (rank >= maxRank) continue;
     if (add(t.x, t.z, 300, rank, 1, undefined, t) === false) return undefined;
+    byHand.add(footOf(t.x, t.z));
   }
-  const out = {} as Planted;
-  for (const s of SPECIES) out[s] = sortByRank(lists[s]);
-  return out;
+  return { broadleaf: sortByRank(lists.broadleaf), conifer: sortByRank(lists.conifer), ...(byHand.size ? { byHand } : {}) };
 }
 
 function sortByRank(list: number[]): Float32Array {
@@ -397,11 +429,14 @@ export interface TreeUniforms {
   vtTreeShadow: { value: number };
   /** Seconds, for the wind. */
   vtTreeTime: { value: number };
+  /** How much the lower trees beside the roads count (`roadsideSize`): 1 in a free drive, 0 in a race. */
+  vtTreeLow: { value: number };
 }
 
 export const DENSITY_GLSL = /* glsl */ `
 uniform vec3 vtTreeEye;
 uniform vec4 vtTreeBudget;
+uniform float vtTreeLow;
 float vtTreeDensity(float d) {
   d = max(d, 1.0);
   float near = min(1.0, pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0));
@@ -439,7 +474,7 @@ vec3 vtTurn(vec3 v, float a) {
 
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTree;
-attribute vec2 vtTree2;
+attribute vec3 vtTree2;
 attribute vec2 vtCell;
 uniform float vtTreeShadow;
 uniform float vtTreeTime;
@@ -456,12 +491,13 @@ const VERTEX_BODY = /* glsl */ `
     float vtD = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
     float vtDensity = vtTreeDensity(vtD);
     float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
-    transformed = vtTurn(transformed * vtTreeAxes(vtR) * (vtTree.w * vtGrow * vtTreeScale(vtD)), vtTree2.x) + vtTree.xyz - vec3(0.0, 0.3, 0.0);
+    float vtSize = vtTree.w * vtGrow * vtTreeScale(vtD) * mix(1.0, vtTree2.z, vtTreeLow);
+    transformed = vtTurn(transformed * vtTreeAxes(vtR) * vtSize, vtTree2.x) + vtTree.xyz - vec3(0.0, 0.3, 0.0);
     vtTwigUv = uv;
     if (uv.x > -0.5) {
       // a card of twigs turns towards the eye (in the shadow pass: the light)
       VT_FACING
-      transformed += (vtSide * twig.x + vtAbove * twig.y) * (vtTree.w * vtGrow * vtTreeScale(vtD));
+      transformed += (vtSide * twig.x + vtAbove * twig.y) * vtSize;
     }
     VT_LEAF
     // the wind: the crown leans and swings, more the higher, close by only
@@ -1275,11 +1311,11 @@ export function cellSphere(box: Box2, lists: Float32Array[], grow: number): Sphe
   return new Sphere(c, r);
 }
 
-/** Per-instance attributes from a planted list: vtTree (x, y, z, scale) and vtTree2 (turn, rank). */
+/** Per-instance attributes from a planted list: vtTree (x, y, z, scale) and vtTree2 (turn, rank, size beside a road). */
 export function instanceAttributes(geo: InstancedBufferGeometry, list: Float32Array | InstancedInterleavedBuffer): void {
   const buf = list instanceof InstancedInterleavedBuffer ? list : new InstancedInterleavedBuffer(list, STRIDE, 1);
   geo.setAttribute('vtTree', new InterleavedBufferAttribute(buf, 4, 0));
-  geo.setAttribute('vtTree2', new InterleavedBufferAttribute(buf, 2, 4));
+  geo.setAttribute('vtTree2', new InterleavedBufferAttribute(buf, 3, 4));
   geo.instanceCount = 0;
 }
 
@@ -1292,7 +1328,7 @@ export const TRUNK_COLLISION = { min: 0.2, max: 0.5 } as const;
 /** Side of the spatial hash's squares, m. */
 const TRUNK_GRID = 8;
 
-/** A cell's trunks for collision: x, z, foot, top, radius, rank per trunk, in squares of `TRUNK_GRID`. */
+/** A cell's trunks for collision (not those of the trees placed by hand): x, z, foot, top, radius, rank per trunk, in squares of `TRUNK_GRID`. */
 export class TrunkHash {
   readonly data: Float32Array;
   private readonly squares = new Map<number, number[]>();
@@ -1306,6 +1342,7 @@ export class TrunkHash {
       for (let i = 0; i < list.length; i += STRIDE) {
         const x = list[i]!;
         const z = list[i + 2]!;
+        if (planted.byHand?.has(footOf(x, z))) continue;
         const scale = list[i + 3]!;
         // the shader sinks the tree 0.3 m into the ground
         this.data.set([x, z, list[i + 1]! - 0.3, list[i + 1]! - 0.3 + TRUNK_HEIGHT[s] * scale, Math.min(TRUNK_COLLISION.max, Math.max(TRUNK_COLLISION.min, TRUNK_RADIUS[s] * scale)), list[i + 5]!], k * 6);
@@ -1388,7 +1425,7 @@ export class TrunkCollision implements CollisionWorld {
 
 export class TreeLayer implements TrunkSource {
   readonly root = new Group();
-  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 } };
+  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 }, vtTreeLow: { value: 1 } };
   private readonly leaf = { value: leafTexture() };
   private readonly twig = { value: twigTexture() };
   private plain = false;
@@ -1401,6 +1438,9 @@ export class TreeLayer implements TrunkSource {
   private readonly fade: ((m: Material) => void) | undefined;
   /** The broadleaf trees stand without leaves. */
   private bare = false;
+  /** The trees beside the roads are lower (a free drive); in a race every tree has its full size. It follows within `FADE_MS`. The trunks are the same. */
+  lowRoadside = true;
+  private updated = -Infinity;
   /** Their shapes and materials, made with the first cell that shows them. */
   private winter: { geometry: readonly BufferGeometry[]; material: MeshLambertMaterial; depth: MeshDepthMaterial; twig: DataTexture } | undefined;
 
@@ -1486,7 +1526,8 @@ export class TreeLayer implements TrunkSource {
   /**
    * The 3D tree drawn now (rank below the density at its distance) that the
    * ray from `o` along the unit `dir` meets first within `far` m, each tree
-   * taken as an upright cylinder of three quarters of its crown's reach.
+   * taken as an upright cylinder of three quarters of its crown's reach. One
+   * placed by hand is not found: it is not the map's.
    */
   pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
     const eye = this.uniforms.vtTreeEye.value;
@@ -1502,8 +1543,10 @@ export class TreeLayer implements TrunkSource {
           const z = list[i + 2]!;
           const ex = x - o.x;
           const ez = z - o.z;
+          if (cell.planted.byHand?.has(footOf(x, z))) continue;
           const scale = list[i + 3]!;
-          const r = CROWN_RADIUS[s] * scale * 0.75;
+          const shown = scale * (1 + (list[i + 6]! - 1) * this.uniforms.vtTreeLow.value);
+          const r = CROWN_RADIUS[s] * shown * 0.75;
           if (ex * ex + ez * ez > (far + r) ** 2 || list[i + 5]! >= treeDensity(Math.hypot(x - eye.x, z - eye.z), this.budget)) continue;
           // the part of the ray inside the infinite cylinder, then within its height
           let t0: number;
@@ -1521,7 +1564,7 @@ export class TreeLayer implements TrunkSource {
             t1 = (along + half) / hd;
           }
           const y0 = list[i + 1]!;
-          const y1 = y0 + TREE_HEIGHT[s] * scale;
+          const y1 = y0 + TREE_HEIGHT[s] * shown;
           if (Math.abs(dir.y) > 1e-9) {
             const a = (y0 - o.y) / dir.y;
             const b = (y1 - o.y) / dir.y;
@@ -1545,6 +1588,10 @@ export class TreeLayer implements TrunkSource {
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
     this.uniforms.vtTreeShadow.value = b.shadows;
     this.uniforms.vtTreeTime.value = view.now / 1000;
+    const low = this.uniforms.vtTreeLow;
+    const step = view.covered ? 1 : Math.max(0, view.now - this.updated) / FADE_MS;
+    low.value = Math.min(1, Math.max(0, low.value + (this.lowRoadside ? step : -step)));
+    this.updated = view.now;
     return this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
   }
 

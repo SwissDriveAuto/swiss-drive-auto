@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Ils objects allontanads n\'han betg pudì vegnir chargiads: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Nagin teleport durant ina cursa: interrumpa l\'emprim la cursa ({keys})',
   'game.teleport.howTo': 'Teleportar: avra la charta ({keys}), tscherna in punct e lura «Teleportar qua»',
   'game.race.cannotStart': 'Questa cursa na po betg vegnir startada',
   'game.race.noRoad': 'Entra l\'emprim en l\'auto: nagina via en la vischinanza',

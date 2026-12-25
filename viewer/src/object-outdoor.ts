@@ -1,7 +1,7 @@
 /**
- * The category "Street and garden" of the object catalogue (object-catalog.ts): a few simple things that prove the
- * lines, a fence and a hedge as continuous pieces, a bench and a post as single objects that can also stand in a row.
- * All are made in code. The ids are saved: a later category can take a type over, with its id.
+ * The category "Fences and hedges" of the object catalogue (object-catalog.ts): continuous pieces along a line. The
+ * bench and the post, single objects that can also stand in a row, are in the category "Street furniture"
+ * (object-street-types.ts). All are made in code.
  */
 import { CylinderGeometry, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -40,6 +40,7 @@ export const HEDGE: StripType = {
   name: 'edit.object.type.hedge',
   icon: lineDrawing('<path d="M3 20V9.5A2.5 2.5 0 0 1 6 7a3 3 0 0 1 5.5-1A3 3 0 0 1 17 7a2.5 2.5 0 0 1 4 2.5V20z"/><path d="M7.5 12v.01M12 10v.01M16.5 12.5v.01M10 15.5v.01M14.5 16v.01" stroke-width="2.4"/>'),
   width: 2 * HEDGE_SIZE.half,
+  offRoad: true,
   height: { standard: 1.5, range: [0.4, 4] },
   options: [HEDGE_COLOURS],
   strip: (height, options) => ({
@@ -67,7 +68,7 @@ const standing = (geometry: BufferGeometry): ObjectParts => ({ standing: [{ geom
 
 const BENCH_COLOURS = colourOf(WOOD, DARK_WOOD, WHITE, GREEN, RED);
 // its feet go on below the ground, for a steep slope
-const bench = shapes((rgb) => benchGeometry(rgb, 0.7));
+export const bench = shapes((rgb) => benchGeometry(rgb, 0.7));
 export const BENCH: PlotType = {
   id: 'bench',
   name: 'edit.object.type.bench',
@@ -95,4 +96,4 @@ export const POST: PlotType = {
   row: { every: { standard: 2, range: [0.5, 100] }, turn: 0 },
 };
 
-export const OUTDOOR: ObjectCategory = { id: 'outdoor', name: 'edit.object.group.outdoor', types: [FENCE, HEDGE, BENCH, POST] };
+export const OUTDOOR: ObjectCategory = { id: 'outdoor', name: 'edit.object.group.outdoor', types: [FENCE, HEDGE] };

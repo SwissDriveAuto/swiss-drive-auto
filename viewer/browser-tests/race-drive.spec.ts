@@ -1,8 +1,9 @@
 import type { PlayerResults, RaceDoc } from '../src/race-model.ts';
-import { expect, test, text, type Game } from './game.ts';
+import { expect, gate, test, text, type Game } from './game.ts';
 
 const run = (game: Game) => game.page.locator('#drive-run');
 const dialog = (game: Game) => game.page.locator('.confirm-dialog');
+const teleportButton = (game: Game) => game.page.locator('#map-screen .map-teleport');
 const results = (game: Game) => game.saved<{ players: Record<string, PlayerResults> }>('results')[0]?.players['player-1'];
 
 /** At the start of the race on the street, in the vehicle, on the line. */
@@ -72,6 +73,25 @@ test.describe('driving a race', () => {
     expect(await rules(), 'after the end of the run').toBe(false);
   });
 
+  test('the trees beside the roads are lower in a free drive only: full size on the line, the same trunks throughout', async ({ game }) => {
+    const low = () => game.vt((vt) => vt.worldStreamer.trees.uniforms.vtTreeLow.value);
+    const trunks = () => game.vt((vt) => vt.trunksNear(340, -293, 40).map((q: { x: number; z: number; r: number }) => [q.x, q.z, q.r]).sort());
+    // on the road through the forest
+    game.addRace({ id: 'forest', name: 'Forest race', start: gate(320, 293), checkpoints: [gate(370, 293)], finish: gate(420, 293) });
+    await game.open({ x: 320, y: 288 });
+    await expect.poll(low, { message: 'the free drive before' }).toBe(1);
+    const before = await trunks();
+    expect(before.length).toBeGreaterThan(20);
+    await expect(game.page.locator('#race-prompt')).toContainText('Forest race');
+    await game.press('Enter');
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+    await expect.poll(low, { message: 'on the line' }).toBe(0);
+    expect(await trunks()).toEqual(before);
+    await game.vt((vt) => vt.races.abort(''));
+    await expect.poll(low, { message: 'after the race' }).toBe(1);
+    expect(await trunks()).toEqual(before);
+  });
+
   test('a circuit counts all laps', async ({ game }) => {
     const gate = (x: number, z: number, yaw: number) => ({ x, z, yaw });
     // a straight "circuit": the laps are driven by putting the car back
@@ -114,15 +134,89 @@ test.describe('driving a race', () => {
     expect(await now(), 'after the run').toEqual([undefined, 'kart', false]);
   });
 
-  test('"Start" in the list drives there, and a teleport is refused during the race', async ({ game }) => {
+  test('"Start" in the list drives there; a point chosen on the map changes nothing in the race, a teleport ends it without a time', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race' });
     await game.open({ x: -590, y: 200 });
     await game.openMap(0, 0);
     await game.page.locator('.map-races-button').click();
     await game.page.locator('.map-races .race-start-button').click();
     await game.until('the race is ready on the line', (vt) => vt.races.racing && Math.abs(vt.driving.x - 420) < 5);
-    await game.vt((vt) => vt.teleportTo(0, 0, 'far'));
-    await game.note(text('game.teleport.racing', { keys: 'Backspace' }).slice(0, 25));
-    expect(await game.vt((vt) => Math.round(vt.driving.x))).toBeGreaterThan(400);
+    // a first run, so that the next one has a ghost
+    await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);
+    await expect.poll(() => game.saved('ghosts').length, { message: 'the ghost in the user folder' }).toBe(1);
+    const best = results(game)!.best;
+    await game.press('KeyN');
+    await game.until('a new start with the ghost', (vt) => vt.races.run && !vt.races.run.summary && vt.races.run.ghost);
+    await game.hold('KeyW', 'the clock runs', (vt) => vt.races.run.elapsed > 0);
+    // a click chooses a point: the list that was open is not in the way
+    await game.openMap(300, 0);
+    await expect(game.page.locator('.map-races .race-table')).toBeHidden();
+    await game.clickMap(300, 100);
+    await expect(teleportButton(game)).toBeEnabled();
+    await expect(teleportButton(game)).toHaveAttribute('title', new RegExp(text('map.button.teleport.endsRace')));
+    await game.press('KeyM');
+    await game.hold('KeyW', 'the race goes on', (vt) => vt.races.racing && vt.driving.x > 440);
+    // the teleport goes there and ends the race
+    await game.openMap(300, 0);
+    await teleportButton(game).click();
+    await expect(game.page.locator('#map-screen')).toBeHidden();
+    await game.note(text('races.run.ended'));
+    expect(await game.vt((vt) => vt.races.racing)).toBe(false);
+    await game.until('the car is there', (vt) => Math.hypot(vt.driving.x - 300, vt.driving.z + 100) < 90);
+    expect(results(game)!.best, 'no other time').toEqual(best);
+    expect(game.saved('ghosts').length).toBe(1);
+  });
+
+  test('a run goes on and counts after a look at the map with a chosen point', async ({ game }) => {
+    await atStart(game);
+    await game.hold('KeyW', 'the clock runs', (vt) => vt.races.run.elapsed > 0);
+    await game.openMap(300, 0);
+    await game.clickMap(300, 100);
+    await expect(teleportButton(game)).toBeEnabled();
+    await game.press('KeyM');
+    await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);
+    await expect.poll(() => results(game)?.best, { message: 'the time is saved' }).toBeTruthy();
+  });
+
+  test('in a test drive a click chooses a point and changes no gate; T teleports there, and the race is still edited', async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race' });
+    await game.open({ x: 420, y: 15 });
+    await game.openMap(420, 0);
+    await game.vt((vt) => vt.races.edit('street'));
+    const course = () => game.vt((vt) => JSON.stringify(vt.races.editor?.race));
+    const before = await course();
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 1 }));
+    await game.page.getByRole('button', { name: text('races.button.testFromHere') }).click();
+    await game.until('the test drive', (vt) => vt.races.racing && !vt.races.run.counts);
+    await game.openMap(300, 0);
+    await expect(game.page.locator('.race-edit')).toBeHidden();
+    await game.clickMap(300, 100);
+    await expect(teleportButton(game)).toBeEnabled();
+    expect(await course()).toBe(before);
+    await game.press('KeyT');
+    await game.note(text('races.run.ended'));
+    await game.until('the car is there', (vt) => !vt.races.racing && Math.hypot(vt.driving.x - 300, vt.driving.z + 100) < 90);
+    expect(await course(), 'still edited, and the same').toBe(before);
+    expect(game.saved('results'), 'not counted').toEqual([]);
+  });
+
+  test('during a race a place found by the search is teleported to, also in a narrow window', async ({ game }) => {
+    await atStart(game);
+    for (const width of [800, 400]) {
+      await game.page.setViewportSize({ width, height: 800 });
+      await game.openMap(300, 0);
+      await expect(game.page.locator('.race-running')).toBeVisible();
+      await expect(teleportButton(game), 'beside the box of the race').toBeVisible();
+      const [box, button] = await Promise.all(['.map-races', '.map-side'].map((s) => game.page.locator(`#map-screen ${s}`).boundingBox()));
+      expect(box!.x + box!.width, `${width} px: they do not lie on each other`).toBeLessThanOrEqual(button!.x);
+      expect(box!.height, 'the map stays free').toBeLessThan(200);
+      await game.press('KeyM');
+    }
+    await game.openMap(300, 0);
+    await game.page.locator('#map-screen .map-search').fill('ostwei');
+    await game.page.locator('#map-screen .map-results li').first().click();
+    await teleportButton(game).click();
+    await game.note(text('races.run.ended'));
+    expect(await game.vt((vt) => vt.races.racing)).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import { BLOCK_SIZE, GRID_ANCHOR, GRID_EXTENT, blockAt } from '../../tools/lib/b
 import { gridBlocks, type GridBlock } from '../../tools/blocks/grid-blocks.ts';
 import { decodeLine, OVERVIEW_FORMAT, type Overview } from '../../tools/blocks/overview-format.ts';
 import type { BlockDownloads, BlocksStatus, JobInfo } from '../blocks-server.ts';
-import { blockName } from './block-names.ts';
+import { blockFullName, blockName } from './block-names.ts';
 import { activeLocale, gameLocale, t, useLocale, type EngineKey } from './locale.ts';
 import { messages as english } from './i18n/en/index.ts';
 
@@ -353,7 +353,7 @@ function bind(): void {
     const built = status.built[id];
     const lines = [
       `${id} · ${b.cantons.join(', ')}`,
-      blockName(b.id),
+      blockFullName(b.id),
       t('world.blocks.tip.land', { area: b.land }),
       d ? t('world.blocks.tip.downloads', { terrain: d.tiles.terrain, land: b.land, low: d.tiles.imagery, high: d.tiles.imageryHigh, years: d.years.join(', ') }) : t('world.blocks.tip.nothing'),
       built ? [t('world.blocks.tip.built', { count: built.cells.length }), ...(built.aerial ? [t('world.blocks.tip.aerial')] : []), ...(built.built ? [new Date(built.built).toLocaleDateString(activeLocale())] : [])].join(', ') : t('world.blocks.tip.notBuilt'),

@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Impossibile caricare gli oggetti rimossi: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Niente teletrasporto durante una gara: prima interrompila ({keys})',
   'game.teleport.howTo': 'Teletrasporto: apri la mappa ({keys}), scegli un punto, poi Teletrasportati qui',
   'game.race.cannotStart': 'Questa gara non può essere avviata',
   'game.race.noRoad': 'Prima sali in auto: nessuna strada vicina',

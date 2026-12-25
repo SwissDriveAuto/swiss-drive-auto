@@ -36,7 +36,12 @@ for (const realistic of [false, true])
     await game.open({ x: 395, y: 20 }, { quality: 'medium' });
     // each row has a line more than places, and each line two pieces
     await expect.poll(async () => (await seen(game)).lines).toBe(2 * (OBJECTS.length + 2));
+    // few cars by default
+    await expect.poll(async () => (await seen(game)).cars).toBeGreaterThan(0);
+    expect((await seen(game)).cars).toBeLessThan(OBJECTS.length / 3);
+    await (await game.settings(text('settings.tab.graphics'))).locator('#opt-parkedCars').selectOption('0');
     await expect.poll(async () => (await seen(game)).cars).toBeGreaterThan(OBJECTS.length / 3);
+    await game.press('Escape');
     if (realistic) {
       await (await game.settings(text('settings.tab.driving'))).locator('#opt-realisticRaces').click();
       await game.press('Escape');

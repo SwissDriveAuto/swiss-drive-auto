@@ -17,18 +17,20 @@
  * What has a state is here; the geometry is in object-plot.ts and object-line.ts.
  */
 import { Color } from 'three';
+import type { RoadLinesFile } from '../../tools/map/types.ts';
 import { keyName } from './bindings.ts';
 import { t } from './locale.ts';
 import { newId } from './map-doc.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
 import { isRow, isStrip, lineType, nearestPreset, optionsOf, plotsOf, plotType, rowOf, type Amount, type ColourOption, type LineType, type ObjectType, type PlotType, type RowType } from './object-catalog.ts';
-import { AREA_OBJECTS, areaProblem, cleanName, lengthOf, LINE_LIMITS, lineProblem, MAX_ITEMS, MAX_SAVED, MAX_SEED, pathOf, type LineProblem, type ObjectGroup, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup, type Size, type Thing } from './object-doc.ts';
+import { AREA_OBJECTS, areaProblem, cleanName, lengthOf, LINE_LIMITS, lineProblem, MAX_ITEMS, MAX_SAVED, MAX_SEED, pathOf, type LineProblem, type ObjectGroup, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup, type Size, type Thing } from './object-doc.ts';
 import { boxOf, copiesOf, evenly, inLine, moved, placedGroup, savedGroup, type Motion } from './object-group.ts';
 import type { ObjectLayer } from './object-layer.ts';
 import { HANDLE, lineGrab, lineHandles, nearestOn, pulledLine, SMALL, startHeading, type LineGrab, type Point } from './object-line.ts';
 import { numberInput, showNumber, writer } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { clamp, cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, inRing, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, savedPoints, tidy, toWorld, worldPoints, type Corner, type Plot, type SizeLimits } from './object-plot.ts';
+import { onRoad, roadsNear, spotsOf } from './object-roads.ts';
 import { shortcutLetter } from './race-editor.ts';
 import { closeButton, iconButton, iconSvg, titleRow } from './ui-buttons.ts';
 
@@ -40,11 +42,13 @@ export interface ObjectEditorHost {
   /** Closes the other panels of the map before this one opens. */
   opening(): void;
   confirm(question: string, onYes: () => void): void;
+  /** The files with the drawn roads at a place; without it something that grows can stand on a road. */
+  roadsAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
 }
 
 type Line = PlacedLine | PlacedArea;
 /** What stopped the last change. */
-type Limit = LineProblem | 'items';
+type Limit = LineProblem | 'items' | 'road';
 
 const rowType = (id: string): boolean => {
   const type = plotType(id);
@@ -121,6 +125,8 @@ export class ObjectEditor implements MapOverlay {
   private drag: Drag | undefined;
   private lineDrag: LineDrag | undefined;
   private limit: Limit | undefined;
+  /** Counts what the player does: an answer about the roads that comes after something else is not used. */
+  private step = 0;
   /** m per pixel of the map, as last drawn or pressed. */
   private mpp = 1;
   /** Where the mouse is on the map, for the outline of what a click would place. */
@@ -223,6 +229,7 @@ export class ObjectEditor implements MapOverlay {
 
   /** Nothing is picked, placed or dragged. */
   private clear(): void {
+    this.step++;
     this.placing = this.stamp = this.picked = this.point = this.drag = this.lineDrag = this.groupDrag = this.limit = undefined;
     this.chosen = [];
     this.kept = false;
@@ -256,7 +263,8 @@ export class ObjectEditor implements MapOverlay {
   }
 
   private change(change: Partial<PlacedObject> | Partial<PlacedLine> | Partial<PlacedArea>): void {
-    if (this.item) this.host.layer.update(this.item.id, change);
+    const { item } = this;
+    if (item) this.offRoad([{ ...item, ...change } as Thing], () => this.host.layer.update(item.id, change));
   }
 
   /** Changes the picked line, unless it would go over a limit: the panel says so then. */
@@ -276,11 +284,41 @@ export class ObjectEditor implements MapOverlay {
       this.limit = 'items';
       return this.render();
     }
-    this.clear();
-    const ids = items.filter((i) => i.kind !== 'group').map((i) => i.id);
-    if (ids.length === 1) this.picked = ids[0];
-    else this.chosen = ids;
-    layer.add(...items);
+    this.offRoad(items, () => {
+      this.clear();
+      const ids = items.filter((i) => i.kind !== 'group').map((i) => i.id);
+      if (ids.length === 1) this.picked = ids[0];
+      else this.chosen = ids;
+      layer.add(...items);
+    });
+  }
+
+  /** Puts these things in the place of those with their ids. */
+  private replace(things: readonly Thing[]): void {
+    this.offRoad(things, () => this.host.layer.replace(things));
+  }
+
+  /** Goes on, unless one of these things grows and would come to stand on a road: the panel says so then. The roads may have to be read first; when they cannot be, nothing is refused. */
+  private offRoad(items: readonly ObjectItem[], go: () => void): void {
+    const { roadsAt, origin } = this.host;
+    const step = ++this.step;
+    if (this.limit === 'road') this.limit = undefined;
+    // (one that stands on a road already, from an older version, can still change its colour)
+    const before = new Map(this.things.map((thing) => [thing.id, thing]));
+    const spots = roadsAt ? items.flatMap((item) => {
+      const [now, was] = [spotsOf(item, origin), before.get(item.id)];
+      return was && JSON.stringify(spotsOf(was, origin)) === JSON.stringify(now) ? [] : now;
+    }) : [];
+    if (!spots.length) return go();
+    void roadsNear(spots, roadsAt!)
+      .catch(() => [])
+      .then((files) => {
+        if (step !== this.step || !this.isOpen) return;
+        if (!onRoad(spots, files)) return go();
+        this.limit = 'road';
+        this.render();
+        this.redraw?.();
+      });
   }
 
   // ---------------------------------------------------------------- the map
@@ -493,7 +531,7 @@ export class ObjectEditor implements MapOverlay {
   up(x: number, z: number, _e: PointerEvent, dragged: boolean): void {
     const [d, l, g] = [this.drag, this.lineDrag, this.groupDrag];
     this.drag = this.lineDrag = this.groupDrag = undefined;
-    if (g && dragged) return this.host.layer.replace(this.members.map((m) => moved(m, g.motion)));
+    if (g && dragged) return this.replace(this.members.map((m) => moved(m, g.motion)));
     if (g) return void this.pick(x, z);
     if (l) return this.lineUp(l, x, z, dragged);
     // a click, perhaps on something that lies on the picked object
@@ -694,6 +732,7 @@ export class ObjectEditor implements MapOverlay {
   }
 
   private limitText(limit: Limit): string {
+    if (limit === 'road') return t('edit.object.limit.road');
     if (limit === 'items') return t('edit.object.limit.items', { max: showNumber(MAX_ITEMS) });
     if (this.placing?.area || (this.line && isArea(this.line))) return t('edit.object.limit.area', { points: showNumber(LINE_LIMITS.points), length: showNumber(LINE_LIMITS.length), objects: showNumber(AREA_OBJECTS) });
     const max = showNumber(LINE_LIMITS[limit]);
@@ -758,7 +797,7 @@ export class ObjectEditor implements MapOverlay {
         el('strong', { textContent: t('edit.object.selected', { count }) }),
         // (two are always in one line)
         ...(this.units.length > 2
-          ? [iconButton('inLine', t('edit.object.inLine'), () => layer.replace(inLine(this.units))), iconButton('evenly', t('edit.object.evenly'), () => layer.replace(evenly(this.units)))]
+          ? [iconButton('inLine', t('edit.object.inLine'), () => this.replace(inLine(this.units))), iconButton('evenly', t('edit.object.evenly'), () => this.replace(evenly(this.units)))]
           : []),
         makeOrEnd,
         iconButton('keep', t('edit.object.saveGroup'), () => this.saveGroup(), this.kept || count > MAX_SAVED),
