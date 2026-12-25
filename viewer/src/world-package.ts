@@ -1352,26 +1352,26 @@ export class WorldStreamer implements Scenery {
     const g = it.walls!.geometry;
     const range = it.extras!.buildings[i]!.walls;
     const index = (solidOf(it).walls ?? g).index!.array;
-    if (!range[1]) return true;
     const count = g.getAttribute('position').count;
-    const [a, b] = GROUND_ATTRIBUTES.map((name) => (g.getAttribute(name) as BufferAttribute | undefined) ?? new BufferAttribute(new Int16Array(count * 4), 4)) as [BufferAttribute, BufferAttribute];
-    if (!groundFacades({ position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index }, range, this.finestHeight, [a.array as Int16Array, b.array as Int16Array])) return false;
     if (!g.hasAttribute(GROUND_ATTRIBUTES[0])) {
-      [a, b].forEach((x, k) => g.setAttribute(GROUND_ATTRIBUTES[k]!, x));
+      // (zeros: not known yet)
+      for (const name of GROUND_ATTRIBUTES) g.setAttribute(name, new BufferAttribute(new Int16Array(count * 4), 4));
       it.bytes += count * 16;
       this.loadedBytes += count * 16;
-    } else {
-      // only this building's corners go to the graphics card
-      let [from, to] = [Infinity, 0];
-      for (let k = range[0] * 3; k < (range[0] + range[1]) * 3; k++) {
-        from = Math.min(from, index[k]!);
-        to = Math.max(to, index[k]!);
-      }
+    }
+    const [a, b] = GROUND_ATTRIBUTES.map((name) => g.getAttribute(name) as BufferAttribute) as [BufferAttribute, BufferAttribute];
+    if (!groundFacades({ position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index }, range, this.finestHeight, [a.array as Int16Array, b.array as Int16Array])) return false;
+    // only this building's corners go to the graphics card
+    let [from, to] = [Infinity, -1];
+    for (let k = range[0] * 3; k < (range[0] + range[1]) * 3; k++) {
+      from = Math.min(from, index[k]!);
+      to = Math.max(to, index[k]!);
+    }
+    if (to >= from)
       for (const x of [a, b]) {
         x.addUpdateRange(from * 4, (to - from + 1) * 4);
         x.needsUpdate = true;
       }
-    }
     return true;
   }
 
@@ -1666,7 +1666,7 @@ export class WorldStreamer implements Scenery {
     it.removed = removed;
     it.gone = gone;
     delete it.spill;
-    // (a building that comes back was perhaps not there when the others got their ground)
+    // (a building that comes back was perhaps hidden when the others got their ground; the same values are written again)
     delete it.grounded;
     it.count = count;
     // collision per group of about 250 m, built on first use
