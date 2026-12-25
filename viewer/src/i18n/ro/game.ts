@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Cadre pe secundă',
+  'game.stats.title': 'Cadre pe secundă și poziție',
   'game.stats.close.title': 'Ascunde caseta cadrelor pe secundă (rămâne ascunsă; o reactivezi din setări)',
   'game.stats.close.label': 'Ascunde caseta cadrelor pe secundă',
   'game.dataWait.retry': 'Reîncearcă',
