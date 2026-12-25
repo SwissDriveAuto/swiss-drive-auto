@@ -391,7 +391,7 @@ export class Vehicle implements DriveVehicle {
           (g.height - p.y) / dt < this.vy - (CAR.gravity + CAR.suspension) * dt && g.height < p.y - 0.02
           ? this.vy
           : undefined
-        : this.takeOff.leaves(p.y, g.height, dt, CAR.gravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, CAR.gravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
       if (vy !== undefined) {
         // airborne
         this.grounded = false;
@@ -401,7 +401,7 @@ export class Vehicle implements DriveVehicle {
       } else {
         this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
-        this.takeOff.follow(this.vy, dt);
+        this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.settle(dt, g, 15);
         return;
       }
