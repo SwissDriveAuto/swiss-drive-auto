@@ -100,6 +100,8 @@ export class Driving {
   private readonly camLevelAt = new Vector3();
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
+  /** The height over the ground that the camera pulls back for: softened, since a bridge or a roof passes below at once, m. */
+  private airHeight = 0;
 
   constructor(world: DriveWorld) {
     this.world = world;
@@ -381,7 +383,8 @@ export class Driving {
     const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
     const under = air > 0 ? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
     const height = under === undefined ? 0 : Math.max(0, p.y - under);
-    const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, height / A.fullHeight));
+    this.airHeight += (height - this.airHeight) * (1 - Math.exp(-A.blendOut * dt));
+    const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, this.airHeight / A.fullHeight));
     const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
     const elev = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
     const tx = p.x;

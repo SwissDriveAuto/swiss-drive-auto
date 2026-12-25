@@ -18,10 +18,10 @@ const BASE = 100;
 const LENGTH = 60_000;
 
 /** A flat road that runs straight north. */
-function straight(kind: VehicleKind = 'car'): Driving {
+function straight(kind: VehicleKind = 'car', ground = (_x: number, _z: number) => BASE): Driving {
   const roads = new RoadNetwork([{ kind: '8m Strasse', surface: 'paved', width: 12, carried: false, points: [0, BASE, 0, 0, BASE, -LENGTH] }]);
   const free = { groundAt: () => BASE, pushOut: () => undefined };
-  const d = new Driving({ roads, terrainHeightAt: () => BASE, obstacles: free });
+  const d = new Driving({ roads, terrainHeightAt: ground, obstacles: free });
   d.switchTo(kind);
   const w = new Walker(free);
   w.position.set(0, BASE, -10);
@@ -193,6 +193,27 @@ describe('no movement is drawn that did not happen', () => {
     motion.run(CAR.step * 1.5, 1, () => (v.yaw = -3.14));
     assert.ok(Math.abs(Math.abs(motion.drawn.yaw) - Math.PI) < 0.002, `${motion.drawn.yaw}`);
   });
+});
+
+it('the chase camera does not jolt when a flight passes over a bridge', () => {
+  const d = straight('car', (_x, z) => (z < -550 && z > -565 ? BASE + 7 : BASE));
+  const v = d.vehicle;
+  v.place(0, -10, 0);
+  v.topSpeedScale = 3;
+  v.vz = -300 / 3.6;
+  v.position.y = BASE + 20;
+  v.grounded = false;
+  v.vy = 35;
+  const times = frames(60, 1, 435);
+  const points = times.map((dt) => {
+    d.update(dt, GAS);
+    const c = d.camera(dt);
+    return new Vector3(c.x, c.y, c.z);
+  });
+  assert.ok(!v.grounded && v.position.z < -575);
+  const settled = 180;
+  const { largest } = unevenness(points.slice(settled), times.slice(settled));
+  assert.ok(largest < 0.1, `${largest.toFixed(3)} m`);
 });
 
 it('the ghost, shown at the time of the picture, moves evenly beside the vehicle', () => {
