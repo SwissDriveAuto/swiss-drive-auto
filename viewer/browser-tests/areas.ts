@@ -151,7 +151,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['house-placer.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts'],
   // the whole map: all but the panels and the settings
   // (what is loaded, in which order, and what waits for it; the first note; the start without a map)
-  ['game-load.ts', 'start.spec.ts', 'house.spec.ts', 'house-place.spec.ts', 'last-place.spec.ts', 'boxes.spec.ts', 'phone.spec.ts', 'credits.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'objects.spec.ts', 'extra-objects.spec.ts', 'landmarks.spec.ts', 'workshop.spec.ts', 'road-styles.spec.ts', 'race-drive.spec.ts', 'look.spec.ts', 'vines.spec.ts'],
+  ['game-load.ts', 'start.spec.ts', 'house.spec.ts', 'house-place.spec.ts', 'last-place.spec.ts', 'boxes.spec.ts', 'phone.spec.ts', 'credits.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'objects.spec.ts', 'extra-objects.spec.ts', 'landmarks.spec.ts', 'workshop.spec.ts', 'road-styles.spec.ts', 'race-drive.spec.ts', 'look.spec.ts', 'vines.spec.ts', 'pitches.spec.ts', 'parks.spec.ts', 'airports.spec.ts'],
   ['world-package.ts tiles.ts terrain-cut.ts ground-material.ts materials.ts glb.ts', 'start', 'walk', 'drive', 'races', 'map', 'objects', 'roads', 'ground', 'buildings', 'house', 'look'],
   // what plugins and hosts can do
   ['plugins.ts', 'extra-objects.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'players.spec.ts', 'panels.spec.ts', 'map-menu.spec.ts', 'settings.spec.ts', 'workshop.spec.ts'],
