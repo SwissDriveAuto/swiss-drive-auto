@@ -879,10 +879,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function renderCredits(): void {
     credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], goTo: goToWork, sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
   }
-  /** The way from the page "Credits" to a landmark or an object of the host that stands in the map played now. */
+  /** The way from the page "Credits" to a landmark or an object of the host. One whose area is not in the map yet says so. */
   function goToWork({ object, title }: WorkCredit): ReturnType<GoToWork> {
     const at = object === undefined ? undefined : worldPkg?.landmarks?.placeOf(object);
-    if (!teleporter || !at || !hasMap(at.x, at.z)) return undefined;
+    if (!teleporter || !at) return undefined;
+    if (!hasMap(at.x, at.z)) return { title: t('map.button.teleport.noArea', { place: title }) };
     const name = t('map.button.teleport.title', { place: title });
     return {
       title: races?.racing ? `${name}\n${t('map.button.teleport.endsRace')}` : name,

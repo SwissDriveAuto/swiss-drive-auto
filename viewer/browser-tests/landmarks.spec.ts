@@ -23,14 +23,14 @@ const RECORD = {
 };
 
 /** The server gives this landmark instead of the engine's own; the model only once `give` is called. */
-async function serve(game: Game, id = ID): Promise<{ give(): void; asked: string[] }> {
+async function serve(game: Game, id = ID, more: object[] = []): Promise<{ give(): void; asked: string[] }> {
   let give = (): void => undefined;
   const ready = new Promise<void>((r) => (give = r));
   const asked: string[] = [];
   await game.page.route('**/models/landmarks/**', async (route) => {
     const file = new URL(route.request().url()).pathname.split('/models/landmarks/')[1]!;
     asked.push(file);
-    if (file === 'index.json') return route.fulfill({ json: [{ id, at: AT }] });
+    if (file === 'index.json') return route.fulfill({ json: [{ id, at: AT }, ...more] });
     if (file === `${id}/object.json`) return route.fulfill({ json: { ...RECORD, id } });
     await ready;
     return route.fulfill({ body: model(), contentType: 'model/gltf-binary' });
@@ -83,24 +83,44 @@ test('a landmark on free ground stops people also when its model cannot be read,
   expect(await game.vt((vt) => vt.walker.position.z), 'and not through it').toBeGreaterThan(-24.2);
 });
 
-test('the page "Credits" takes the player above a landmark that is in the map; the others have no button', async ({ game }) => {
+test('the page "Credits" takes the player above a landmark that is in the map; one whose area is not there is grey', async ({ game }) => {
   const { page } = game;
   await page.setViewportSize({ width: 400, height: 844 });
   // (stands for one that the engine credits)
-  const { give } = await serve(game, 'zytglogge');
+  const { give } = await serve(game, 'zytglogge', [{ id: 'kapellbruecke', at: [AT[0] + 60_000, AT[1]] }]);
   give();
   await game.open({ x: -400, y: 20 });
   await game.drive();
   await page.locator('#settings-button').click();
   await page.getByRole('menuitem', { name: text('credits.title') }).click();
   const buttons = page.locator('.credits-page .credits-go button');
-  await expect(buttons).toHaveCount(1);
-  await expect(buttons).toHaveAccessibleName(text('map.button.teleport.title', { place: 'Zytglogge' }));
-  await buttons.scrollIntoViewIfNeeded();
-  const [button, row] = [(await buttons.boundingBox())!, (await page.locator('.credits-go').boundingBox())!];
-  expect(Math.abs(button.x + button.width - row.x - row.width), 'at the right of its row').toBeLessThan(2);
+  await expect(buttons).toHaveCount(2);
+  const grey = page.getByRole('button', { name: text('map.button.teleport.noArea', { place: 'Kapellbrücke and Wasserturm' }) });
+  await expect(grey).toBeDisabled();
+  const button = page.getByRole('button', { name: text('map.button.teleport.title', { place: 'Zytglogge' }) });
+  await expect(button).toBeEnabled();
+  await button.scrollIntoViewIfNeeded();
+  // the look of the same button in the list of the races
+  const look = await button.evaluate((e) => {
+    const map = document.createElement('div');
+    map.id = 'map-screen';
+    const other = e.cloneNode(true) as HTMLElement;
+    map.append(other);
+    document.querySelector('.yourmap-game')!.append(map);
+    const of = (b: Element) => {
+      const [s, i] = [getComputedStyle(b), b.querySelector('svg')!];
+      return [s.width, s.height, s.padding, s.backgroundColor, s.border, s.borderRadius, getComputedStyle(i).width, getComputedStyle(i).height];
+    };
+    const both = [of(e), of(other)];
+    map.remove();
+    return both;
+  });
+  expect(look[0], 'as in the list of the races').toEqual(look[1]);
+  const [box, row] = [(await button.boundingBox())!, (await page.locator('.credits-go').filter({ has: button }).boundingBox())!];
+  expect(Math.abs(box.x + box.width - row.x - row.width), 'at the right of its row').toBeLessThan(2);
   expect(row.x + row.width, 'inside a narrow window').toBeLessThanOrEqual(400);
-  await buttons.click();
+  await page.screenshot({ path: test.info().outputPath('credits.png') });
+  await button.click();
   await expect(page.locator('.settings-panel')).toBeHidden();
   await game.until('the player flies above it and looks down at it', (vt, h) => {
     const { x, y, z } = vt.walker.position;

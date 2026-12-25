@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Сбросить пункт назначения (Delete; геймпад X)',
   'map.button.teleport.title': 'Телепортироваться: {place}',
   'map.button.teleport.titleKeys': 'Телепортироваться: {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: этого района в игре пока нет',
   'map.button.teleport.endsRace': 'Гонка на этом закончится',
   'map.button.teleport.choose': 'Сначала выбери точку: нажми на карту или воспользуйся поиском',
   'map.button.centre.title': 'Центрировать на твоей позиции (C; геймпад Y)',

@@ -5,6 +5,7 @@ export const map = {
   'map.button.clear.title': 'Clear the destination (Delete; pad X)',
   'map.button.teleport.title': 'Teleport to {place}',
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: this area is not in the game yet',
   'map.button.teleport.endsRace': 'This ends the race',
   'map.button.teleport.choose': 'Choose a point first: click the map or search',
   'map.button.centre.title': 'Centre on your position (C; pad Y)',

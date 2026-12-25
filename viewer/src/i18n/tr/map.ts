@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Hedefi temizle (Delete; kumanda X)',
   'map.button.teleport.title': 'Işınlan: {place}',
   'map.button.teleport.titleKeys': 'Işınlan: {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: bu bölge henüz oyunda yok',
   'map.button.teleport.endsRace': 'Bu, yarışı bitirir',
   'map.button.teleport.choose': 'Önce bir nokta seç: haritaya tıkla veya ara',
   'map.button.centre.title': 'Konumuna ortala (C; kumanda Y)',
