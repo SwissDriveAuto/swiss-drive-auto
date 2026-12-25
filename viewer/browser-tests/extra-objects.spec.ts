@@ -92,7 +92,7 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
     await expect(mark).toBeVisible();
 
-    // the host's button of a race: first in the race's row and beside Save in the editor, until it is used (`place: 'first'`)
+    // the host's button of a race: first in the race's row and at the right of the race's name in the editor, until it is used (`place: 'first'`)
     await vt(async (v) => {
       for (const [name, finish] of [['Whole race', true], ['Race without an end', false], ['Third race', true]] as const) {
         await v.races.create(name);
@@ -139,7 +139,23 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect(inEditor).toHaveCount(0);
     await races.getByRole('button', { name: text('races.button.save'), exact: true }).click();
     await expect(inEditor).toBeVisible();
-    await page.screenshot({ path: info.outputPath('row-button-editor.png') });
+    // a long name is cut, the button keeps its size at the right of the line; also on a phone
+    const size = async () => (await inEditor.boundingBox())!;
+    const before = await size();
+    await vt((v) => v.races.rename(v.races.editor.race.id, 'A race with a very long name that no panel of the map can show'));
+    await races.getByRole('button', { name: text('races.button.save'), exact: true }).click(); // a new name is a change like the others
+    await expect(inEditor).toBeVisible();
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(races.locator('.race-name-head')).toBeVisible();
+      const now = await size();
+      expect([Math.round(now.width), Math.round(now.height)], `the button at ${width} px`).toEqual([Math.round(before.width), Math.round(before.height)]);
+      const line = (await races.locator('.race-name-row').boundingBox())!;
+      expect(Math.abs(line.x + line.width - now.x - now.width), 'at the right end of the line').toBeLessThan(2);
+      expect(await races.locator('.race-name-head').evaluate((h) => h.scrollWidth > h.clientWidth), 'the name is cut').toBe(true);
+      await page.screenshot({ path: info.outputPath(`editor-button-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     await inEditor.click();
     await expect(inEditor).toHaveCount(0);
     await vt((v) => v.races.closeEditor());

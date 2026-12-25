@@ -88,7 +88,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
 
     // a button in the box of each of the player's races (a click on its name in the races list). Until its first click it
-    // also stands first in the race's row, and beside Save in the editor, with a border that glows
+    // also stands first in the race's row, and at the right of the race's name in the editor, with a border that glows
     const greeted = new Set<string>();
     ctx.slot('races.raceActions', {
       buttons: (race) => [

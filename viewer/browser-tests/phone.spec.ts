@@ -56,7 +56,8 @@ const faults = (game: Game, selector: string) =>
       if (r.width <= 1 || e.closest('svg') || getComputedStyle(e).visibility === 'hidden') continue;
       const style = getComputedStyle(e);
       if (r.left < -0.5 || r.right > innerWidth + 0.5) out.push(`over the side (${Math.round(r.left)} to ${Math.round(r.right)}): ${name(e)}`);
-      if (e.scrollWidth > e.clientWidth + 1 && (style.overflowX !== 'visible' || e.matches('pre, .panel')) && !e.matches('input, select, textarea, canvas')) out.push(`cut or scrolls sideways: ${name(e)}`);
+      // the race's name in the editor is cut with "…" on purpose: a tap on it opens the field with the whole name
+      if (e.scrollWidth > e.clientWidth + 1 && (style.overflowX !== 'visible' || e.matches('pre, .panel')) && !e.matches('input, select, textarea, canvas, .race-name-head')) out.push(`cut or scrolls sideways: ${name(e)}`);
       if (e.matches('input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea') && parseFloat(style.fontSize) < 16) out.push(`text of ${style.fontSize}: ${name(e)}`);
       if (!e.matches('button, input:not([type=file]), select, textarea, summary, a[href], label:has(> input), .race-link, .map-results li')) continue;
       // a link inside a sentence is as high as its line; a box to tick has its label as target too
