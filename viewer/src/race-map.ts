@@ -175,10 +175,13 @@ export function filterRaces<T extends { name: string }>(list: readonly T[], quer
   });
 }
 
-/** The races that start in the area (its edge counts), and those without a start, which have no place; all of them without an area. */
-export function racesIn<T extends { start?: { x: number; z: number } }>(list: readonly T[], area: Area | undefined): T[] {
+/**
+ * The races that start in the area (its edge counts); all of them without an area. Those without a start have no place:
+ * `unplaced` keeps them.
+ */
+export function racesIn<T extends { start?: { x: number; z: number } }>(list: readonly T[], area: Area | undefined, unplaced: boolean): T[] {
   if (!area) return [...list];
-  return list.filter(({ start: s }) => !s || (s.x >= area.minX && s.x <= area.maxX && s.z >= area.minZ && s.z <= area.maxZ));
+  return list.filter(({ start: s }) => (s ? s.x >= area.minX && s.x <= area.maxX && s.z >= area.minZ && s.z <= area.maxZ : unplaced));
 }
 
 /** Page `page` (from 0, kept within the pages there are) of `total` items: the page, the pages and the first and end index. */
@@ -465,6 +468,12 @@ export function raceTable(items: readonly RaceTableItem[], options: RaceTableOpt
   return tableOf(rows, cols);
 }
 
+/** What a list remembers for itself. */
+interface ListState {
+  /** "This area": only the races that start on the map on screen. */
+  byArea: boolean;
+}
+
 /** A race of the list's tab, as its row, its start flag and its box show it: one of the player's own (`own`) or of a plugin's tab (`tab`). */
 interface Entry {
   id: string;
@@ -507,7 +516,9 @@ export class RaceMap implements MapOverlay {
   private readonly search: HTMLInputElement;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
-  /** "This area" on "My races": only the races that start on the map on screen (on again in each session). */
+  /** What the player chose in each list, by tab, while the game is open (`listState`). */
+  private readonly listStates = new Map<string, ListState>();
+  /** The box "This area" of the current list (`ListState.byArea`). */
   private readonly areaBox: HTMLInputElement;
   private readonly area = new RaceArea();
   /** The ids of the races that the last render listed, on all pages. */
@@ -573,8 +584,9 @@ export class RaceMap implements MapOverlay {
     };
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
-    this.areaBox = el('input', { type: 'checkbox', checked: true });
+    this.areaBox = el('input', { type: 'checkbox' });
     this.areaBox.addEventListener('change', () => {
+      this.listState.byArea = this.areaBox.checked;
       this.area.take();
       refilter();
     });
@@ -656,14 +668,25 @@ export class RaceMap implements MapOverlay {
     return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
   }
 
-  /** Whether "This area" chooses the races: the map leads, and the list follows. Not in a plugin's tab, which chooses its races itself. */
+  /**
+   * The state of the current tab's list. "This area" starts on for "My races", and off for a plugin's list: the plugin
+   * chose its races, so the player sees all of them first, and the map goes to them.
+   */
+  private get listState(): ListState {
+    let state = this.listStates.get(this.tab);
+    if (!state) this.listStates.set(this.tab, (state = { byArea: this.tab === MY_RACES }));
+    return state;
+  }
+
+  /** Whether "This area" chooses the races: the map leads, and the list follows. */
   private get byArea(): boolean {
-    return this.areaBox.checked && !this.currentPage();
+    return this.listState.byArea;
   }
 
   /** The races the area, the search and the filters let through (all of them without any). */
   private shown(): Entry[] {
-    return this.matching(this.byArea ? racesIn(this.entries(), this.area.box) : this.entries());
+    // an unfinished race of the player's own stays in sight; in a plugin's list only a race that starts here counts
+    return this.matching(this.byArea ? racesIn(this.entries(), this.area.box, this.tab === MY_RACES) : this.entries());
   }
 
   /** The races of `list` the search and the filters let through. */
@@ -949,7 +972,7 @@ export class RaceMap implements MapOverlay {
     }
   }
 
-  /** The tabs, with New directly after "My races", and, with the table, "This area" (on "My races") and the filters by time and by kind, on one line. */
+  /** The tabs, with New directly after "My races", and, with the table, "This area" and the filters by time and by kind, on one line. */
   private tabBar(tabs: readonly { id: string; title: string }[], filters: boolean): HTMLElement {
     const line = el('div', { className: 'race-tab-line' });
     const bar = el('div', { className: 'race-tabs' });
@@ -959,7 +982,7 @@ export class RaceMap implements MapOverlay {
         if (id !== this.tab) {
           this.page = 0;
           this.picked = undefined;
-          // the plugin's tab moved the map to its races
+          // the other list may have moved the map to its races
           this.area.take();
         }
         this.tab = id;
@@ -977,8 +1000,9 @@ export class RaceMap implements MapOverlay {
     }
     line.append(bar);
     if (filters) {
-      const area = this.currentPage() ? [] : [el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }))];
-      line.append(el('div', { className: 'race-filters' }, ...area, this.timeFilter, this.lapFilter));
+      this.areaBox.checked = this.byArea;
+      const area = el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }));
+      line.append(el('div', { className: 'race-filters' }, area, this.timeFilter, this.lapFilter));
     }
     return line;
   }
