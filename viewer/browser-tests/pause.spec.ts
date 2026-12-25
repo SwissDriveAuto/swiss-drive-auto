@@ -45,7 +45,7 @@ async function jumpRace(game: Game, pause: boolean) {
     const frames: number[][] = [];
     const cameras: number[][] = [];
     let flying = 0;
-    const paused = { states: [] as number[][], worlds: [] as number[][], far: 0, before: [] as number[], after: [] as number[], fov: 0 };
+    const paused = { states: [] as number[][], worlds: [] as number[][], far: 0, before: [] as number[], after: [] as number[], jump: 0, fov: 0 };
     for (let i = 0; i < 3000 && !(window as unknown as { finished: unknown[] }).finished.length; i++) {
       await step();
       frames.push(state());
@@ -54,6 +54,7 @@ async function jumpRace(game: Game, pause: boolean) {
       if (!withPause || flying !== 12 || paused.states.length) continue;
       paused.before = world();
       const vehicle = state();
+      const from = eye();
       press('KeyJ');
       for (let k = 0; k < 400; k++) {
         if (k === 60) canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 4000, cancelable: true }));
@@ -65,6 +66,7 @@ async function jumpRace(game: Game, pause: boolean) {
         paused.states.push(state());
         paused.worlds.push(world());
         const e = eye();
+        if (!k) paused.jump = Math.hypot(...e.map((v, n) => v - from[n]!));
         paused.far = Math.max(paused.far, Math.hypot(e[0]! - vehicle[0]!, e[1]! - vehicle[1]!, e[2]! - vehicle[2]!));
       }
       paused.fov = vt.camera.fov;
@@ -92,6 +94,7 @@ test('a jump in a race lands at the same place with and without a pause in the a
   for (const s of paused.states) expect(s, 'nothing moves in the pause').toEqual(paused.states[0]);
   for (const w of paused.worlds) expect(w, 'the wind and the lights stand').toEqual(paused.before);
   expect(paused.after).toEqual(paused.before);
+  expect(paused.jump, 'the picture does not jump').toBeLessThan(1e-6);
   expect(paused.far, 'the camera went away').toBeGreaterThan(100);
   expect(paused.fov, 'and zoomed').toBeLessThan(60);
   expect(stopped.fov, 'as before').toBe(plain.fov);
@@ -100,7 +103,8 @@ test('a jump in a race lands at the same place with and without a pause in the a
   expect(stopped.frames.length).toBe(plain.frames.length);
   const camera = stopped.cameras.findIndex((f, i) => f.some((v, k) => Math.abs(v - plain.cameras[i]![k]!) > 1e-6));
   expect(camera, 'the camera of the game is the same, too').toBe(-1);
-  expect(stopped.finished).toEqual({ ...plain.finished, paused: true });
+  // (the first run is the best time already)
+  expect(stopped.finished).toEqual({ ...plain.finished, record: false, paused: true });
 });
 
 test('the pause hides all boxes and has the free camera; Escape, the key and the × go on', async ({ game }) => {
@@ -109,12 +113,9 @@ test('the pause hides all boxes and has the free camera; Escape, the key and the
   await game.drive();
   const shown = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.yourmap-game > *, .yourmap-game > * *')].filter((e) => !e.closest('#app, #pause-hint') && e.checkVisibility({ visibilityProperty: true })).map((e) => e.id || e.className));
   expect((await shown()).length).toBeGreaterThan(3);
-  const before = await game.vt(eye);
   await game.press('KeyJ');
   await expect(hint(game)).toBeVisible();
   expect(await shown(), 'only the picture and the hint').toEqual([]);
-  const start = await game.vt(eye);
-  expect(Math.hypot(...start.map((v, i) => v - before[i]!)), 'the picture does not jump').toBeLessThan(0.2);
   // the hint goes and comes with H, and by itself
   await game.press('KeyH');
   await expect(hint(game)).toHaveCount(0);
@@ -150,6 +151,7 @@ test('the pause hides all boxes and has the free camera; Escape, the key and the
 });
 
 test('the pause on foot starts with the own view; a teleport ends it, and an editor keeps it away', async ({ game }) => {
+  game.addRace({ id: 'street', name: 'Street race' });
   await game.open({ x: 0, y: -60 });
   await game.until('on the ground', (vt) => vt.walker.onGround);
   await game.press('Space');
@@ -162,6 +164,7 @@ test('the pause on foot starts with the own view; a teleport ends it, and an edi
   await game.vt((vt) => vt.teleport(20, 100, 60, 1));
   await game.until('put elsewhere, the player goes on', (vt) => !vt.pause.on);
   await expect(hint(game)).toHaveCount(0);
+  await game.vt((vt) => vt.races.edit('street'));
   await game.press('F2');
   await game.until('the designer is on', (vt) => vt.designer.on);
   await game.press('KeyJ');
