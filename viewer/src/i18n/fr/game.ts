@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Impossible de charger les objets supprimés : {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Pas de téléportation pendant une course : abandonne-la d’abord ({keys})',
   'game.teleport.howTo': 'Téléportation : ouvre la carte ({keys}), choisis un point, puis Se téléporter ici',
   'game.race.cannotStart': 'Cette course ne peut pas être lancée',
   'game.race.noRoad': 'Monte d’abord en voiture : aucune route à proximité',

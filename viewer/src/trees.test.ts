@@ -361,3 +361,47 @@ test('a tree is picked by a ray, and a removal at its trunk plants it away', () 
   assert.equal(trunks, 0, 'its trunk no longer collides');
   layer.dispose();
 });
+
+test('a tree placed by hand is a picture only: no trunk to drive into, and the tool that removes trees does not find it', () => {
+  const layer = new TreeLayer();
+  const b = TREE_BUDGETS.high;
+  let edits: TreeEdits = { removed: [], placed: [] };
+  const src: TreeSource = { ...oneCell({ ground: 4 }), edits: () => edits };
+  const trunks = () => {
+    const out: string[] = [];
+    layer.trunksNear(100, 100, 1000, (...t) => out.push(t.join(' ')));
+    return out.sort();
+  };
+  layer.update(view(50, 100, 0), b, src);
+  const [before, count] = [trunks(), layer.count];
+  assert.ok(before.length > 100);
+  // on open grass, the first with a place that its list cannot hold exactly; and one in the wood
+  const placed = [{ x: 150.123456789, z: 150.1, species: 'broadleaf' as const }, { x: 170, z: 120, species: 'conifer' as const, scale: 2 }, { x: 40, z: 60, species: 'conifer' as const }];
+  edits = { removed: [], placed };
+  layer.replant();
+  layer.update({ ...view(50, 100, FADE_MS + 1), covered: true }, b, src);
+  layer.update({ ...view(50, 100, 2 * FADE_MS + 2), covered: true }, b, src);
+  assert.equal(layer.count, count + 3, 'they are drawn');
+  assert.deepEqual(trunks(), before, 'the trunks of the map, and no other');
+  const collision = new TrunkCollision(layer, () => true);
+  for (const { x, z } of placed.slice(0, 2)) {
+    assert.equal(collision.pushOut(new Vector3(x + 0.05, 500, z), new Vector3(x + 0.05, 502, z), 1), undefined);
+    assert.equal(layer.pickTree(new Vector3(x, 600, z), new Vector3(0, -1, 0), 1000), undefined);
+  }
+  layer.dispose();
+});
+
+test('trees placed by hand change no other tree, and without them nothing is another than before', () => {
+  const plain = { box, ground: tile(), heightAt: (x: number, z: number) => 700 + x + z / 3 };
+  const p = plantTrees(plain)!;
+  assert.deepEqual(plantTrees({ ...plain, edits: { removed: [], placed: [] } }), p);
+  const byHand = [{ x: 150, z: 150, species: 'broadleaf' as const }, { x: 40, z: 60, species: 'conifer' as const }];
+  const q = plantTrees({ ...plain, edits: { removed: [], placed: byHand } })!;
+  for (const s of ['broadleaf', 'conifer'] as const) {
+    const rows = (list: Float32Array) => Array.from({ length: list.length / STRIDE }, (_, i) => list.slice(i * STRIDE, (i + 1) * STRIDE).join(' '));
+    const hand = byHand.find((t) => t.species === s)!;
+    const others = rows(q[s]).filter((r) => !(r.startsWith(`${hand.x} `) && r.split(' ')[2] === String(hand.z)));
+    assert.equal(others.length, rows(q[s]).length - 1);
+    assert.deepEqual(others, rows(p[s]));
+  }
+});

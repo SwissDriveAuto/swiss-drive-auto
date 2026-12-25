@@ -3,9 +3,11 @@ import { beforeEach, describe, it } from 'node:test';
 import { AREA_OBJECTS, LINE_LIMITS, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
 import { STREET } from './object-street-types.ts';
 import { edit as en } from './i18n/en/edit.ts';
+import { ROAD_LINES_FORMAT, type RoadLinesFile } from '../../tools/map/types.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { FakeEvent, fakePage, type FakeNode } from './test-dom.ts';
 import { MemoryUserStore } from './user-store.ts';
+import type { ObjectEditorHost } from './object-editor.ts';
 
 const page = fakePage();
 const { ObjectEditor } = await import('./object-editor.ts');
@@ -51,12 +53,12 @@ describe('the object designer', () => {
   const line = () => layer.lines.at(-1)!;
   /** East and south of the origin of the map. */
   const points = (l: PlacedLine = line()) => l.points.map(([e, n]) => [e - 1000, 1000 - n]);
-  const start = async (from: PlacedObjectsStore['store'] = store) => {
+  const start = async (from: PlacedObjectsStore['store'] = store, roadsAt?: ObjectEditorHost['roadsAt']) => {
     layer?.close();
     layer = await ObjectLayer.open({ store: from });
     layer.changed = () => editor.layerChanged();
     asked = undefined;
-    editor = new ObjectEditor({ layer, origin: { e0: 1000, n0: 1000 }, busy: () => false, opening: () => {}, confirm: (question, yes) => (asked = { question, yes }) });
+    editor = new ObjectEditor({ layer, origin: { e0: 1000, n0: 1000 }, busy: () => false, opening: () => {}, confirm: (question, yes) => (asked = { question, yes }), ...(roadsAt ? { roadsAt } : {}) });
     page.body.replaceChildren(panel());
     editor.mapTools()[0]?.open();
   };
@@ -83,6 +85,71 @@ describe('the object designer', () => {
     assert.equal(all('White')[0]!.getAttribute('aria-pressed'), 'true');
     write('Height (m)', '100');
     assert.equal(line().height, 2.2);
+  });
+
+  describe('beside a road', () => {
+    /** A road 7 m wide to the south, 50 m east of the origin. */
+    const road: RoadLinesFile = { format: ROAD_LINES_FORMAT, version: 1, lines: [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [50, 500, -100, 50, 500, 100] }] };
+    const settled = () => new Promise((done) => setImmediate(done));
+    const refused = () => panel().textContent.includes(en['edit.object.limit.road'] as string);
+
+    it('places a shrub and a hedge beside it, not on it, and moves none onto it', async () => {
+      await start(store, async () => [road]);
+      press('Shrub');
+      click([51, 0]);
+      await settled();
+      assert.deepEqual([layer.objects.length, refused()], [0, true]);
+      click([56, 0]);
+      await settled();
+      assert.deepEqual([layer.objects.length, refused()], [1, false]);
+      const at = layer.objects[0]!.at;
+      drag([56, 0], [49, 0]);
+      await settled();
+      assert.deepEqual([layer.objects[0]!.at, refused()], [at, true]);
+      drag([56, 0], [60, 0]);
+      await settled();
+      assert.deepEqual([layer.objects[0]!.at[0], refused()], [1060, false]);
+      key('Escape');
+      press('Hedge');
+      click([40, 20], [60, 20], [60, 20]);
+      await settled();
+      assert.deepEqual([layer.lines.length, refused()], [0, true]);
+      key('Backspace');
+      click([40, 40], [40, 40]);
+      await settled();
+      assert.equal(layer.lines.length, 1);
+    });
+
+    it('lets a hedge that stands on it already change its look, and a bench stand anywhere', async () => {
+      press('Hedge');
+      click([40, 0], [60, 0], [60, 0]);
+      await layer.settled();
+      await start(store, async () => [road]);
+      tap(50, 0);
+      write('Height (m)', '1,5');
+      await settled();
+      assert.equal(line().height, 1.5);
+      key('Escape');
+      press('Rock');
+      click([50, 30]);
+      assert.equal(layer.objects.length, 1);
+    });
+
+    it('drops an answer about the roads that comes after something else was chosen, and refuses nothing when they cannot be read', async () => {
+      let answer: ((files: RoadLinesFile[]) => void) | undefined;
+      await start(store, () => new Promise((done) => (answer = done)));
+      press('Shrub');
+      click([0, 0]);
+      key('Escape');
+      answer!([]);
+      await settled();
+      assert.equal(layer.objects.length, 0);
+      await start(store, () => Promise.reject(new Error('offline')));
+      press('Shrub');
+      click([50, 0]);
+      await settled();
+      assert.equal(layer.objects.length, 1);
+    });
   });
 
   it('closes a line at its first point, and ends one with Enter', () => {

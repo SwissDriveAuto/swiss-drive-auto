@@ -31,6 +31,14 @@ describe('credits of works by others', () => {
     for (const f of assets) assert.ok(credited(f), `no row in CREDITS.md for ${f}`);
   });
 
+  it('names the landmark of each row as the list of the map does, for the teleport to it', () => {
+    const listed = (JSON.parse(read('viewer/public/models/landmarks/index.json')) as { id: string }[]).map((l) => l.id);
+    const named = credits.filter((c) => c.kind === 'landmark').map((c) => c.object);
+    assert.ok(named.length > 0);
+    for (const id of named) assert.ok(id && listed.includes(id), `${id} is not in the list`);
+    assert.ok(credits.every((c) => c.kind === 'landmark' || !c.object));
+  });
+
   it('has a credit for every sound pack', () => {
     const packs = JSON.parse(read('viewer/public/sounds/packs.json')) as { name: string; loops: { file: string }[] }[];
     for (const p of packs) for (const l of p.loops) assert.ok(credited(`viewer/public/sounds/${l.file}`), `no row in CREDITS.md for the pack "${p.name}" (${l.file})`);

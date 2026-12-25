@@ -363,7 +363,7 @@ export interface PluginRaces {
   addShared(race: RaceDoc): Promise<string>;
   /** Takes a shared race away again (its best times and ghosts stay in the store). */
   removeShared(id: string): void;
-  /** Teleports to the start of race `id` (own or shared) and shows its start panel; false when it did not arrive. */
+  /** Teleports to the start of race `id` (own or shared) and shows its start panel; a race being driven ends. False when it did not arrive. */
   goToStart(id: string): Promise<boolean>;
   /** What the Start button of the races list does: to the start in the current vehicle, then the run is armed. */
   start(id: string): Promise<void>;
