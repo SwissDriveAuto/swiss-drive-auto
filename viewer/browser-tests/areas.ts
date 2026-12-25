@@ -90,6 +90,9 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['touch-*.ts', 'phone', 'panels', 'hud', 'map'],
   // objects and landmarks
   ['object-*.ts fence-panels.ts', 'objects'],
+  // (also the pitches and airports of the map, and what the grass, the races and the map see of them)
+  ['game-objects.ts', 'objects', 'ground', 'map', 'races', 'roads', 'house'],
+  ['game-placer.ts', 'objects', 'house'],
   ['user-data.ts', 'objects', 'races', 'roads'],
   ['landmark*.ts model-bake.ts model-folder.ts extra-object*.ts own-object-file.ts try-object.ts workshop-objects.ts workshop-page.ts /viewer/workshop-server.ts', 'objects', 'buildings'],
   ['/viewer/object.html /examples/custom-host/* /examples/objects/*', 'objects', 'map'],
