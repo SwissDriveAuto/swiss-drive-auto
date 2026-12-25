@@ -100,7 +100,7 @@ import { STREET_REACH, crossingsNear, StreetLife, type Crossing, type StreetGrou
 import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
-import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
@@ -274,6 +274,8 @@ const LINES_RADIUS = 1500;
 /** Files of road lines kept for the road tool (`roadLinesAt`). */
 const LINE_FILES_KEPT = 12;
 const HYSTERESIS = 1.2;
+/** Side of the squares whose trees are planted again when a placed one in them changes, m. */
+const PLACED_SQUARE = 50;
 /** Fitted terrain levels start here (posts of 8 m and finer): roads are drawn only over them. */
 const ROADS_FITTED_LEVEL_DEFAULT = 3;
 
@@ -793,8 +795,9 @@ export class WorldStreamer implements Scenery {
   private readonly fences = new AirportFences((x, z) => this.terrainHeightAt(x, z));
   /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
   drawnVersion = 0;
-  /** The lamps that the player placed. */
-  placedLamps: { readonly lamps: readonly PlacedLamp[] } | undefined;
+  /** The lamps and the trees that the player placed; each list is another one when it changes. */
+  placed: { readonly lamps: readonly PlacedLamp[]; readonly trees: readonly PlacedTree[] } | undefined;
+  private treesPlaced: readonly PlacedTree[] = [];
   /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
   grassMask: { bare(x: number, z: number): boolean; readonly version: number } | undefined;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
@@ -863,7 +866,7 @@ export class WorldStreamer implements Scenery {
       levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
       blocked: (x, z) => this.closedAt(x, z) || this.islandCleared(x, z),
-      edits: () => this.treeEdits,
+      edits: () => (this.treesPlaced.length ? { removed: this.treeEdits?.removed ?? [], placed: [...(this.treeEdits?.placed ?? []), ...this.treesPlaced] } : this.treeEdits),
     };
     // the trunks of the trees drawn near the player: a collision part over the whole area
     const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.plantsTrees);
@@ -1595,6 +1598,22 @@ export class WorldStreamer implements Scenery {
     }
   }
 
+  /** Plants the trees of `placed` when they changed: the cells over the new ones and those that are gone. */
+  private takePlacedTrees(): void {
+    const trees = this.placed?.trees ?? [];
+    const before = this.treesPlaced;
+    if (trees === before || (!trees.length && !before.length)) return;
+    this.treesPlaced = trees;
+    const [now, was] = [new Set(trees), new Set(before)];
+    // (once for all in a square: a long row is one change)
+    const boxes = new Map<string, Box2>();
+    for (const t of [...trees.filter((t) => !was.has(t)), ...before.filter((t) => !now.has(t))]) {
+      const [i, j] = [Math.floor(t.x / PLACED_SQUARE), Math.floor(t.z / PLACED_SQUARE)];
+      boxes.set(`${i} ${j}`, { minX: i * PLACED_SQUARE, maxX: (i + 1) * PLACED_SQUARE, minZ: j * PLACED_SQUARE, maxZ: (j + 1) * PLACED_SQUARE });
+    }
+    this.setTreeEdits(this.treeEdits, [...boxes.values()]);
+  }
+
   // ---------------------------------------------------------------- removed objects
 
   /** The 3D tree drawn now that the ray from `o` along the unit `dir` meets first within `far` m (game look only). */
@@ -2205,6 +2224,7 @@ export class WorldStreamer implements Scenery {
     this.applyVisibility(wanted, p, focal);
     this.tunnels?.update(this.camPos.x, this.camPos.z, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.tracks?.update(this.camPos, this.opts.quality());
+    this.takePlacedTrees();
     if (this.plantsTrees) {
       const tb = this.treeBudget();
       // planting shares about 2 ms per frame, the 3D trees first
@@ -2218,7 +2238,7 @@ export class WorldStreamer implements Scenery {
     this.speedTableLayer.update(this.camPos, STREET_REACH[this.opts.quality()], this.linesVersion);
     if (this.lampsShine) {
       this.lights.setSpills(this.spillsNear());
-      this.lights.setPlaced(this.placedLamps?.lamps ?? []);
+      this.lights.setPlaced(this.placed?.lamps ?? []);
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
     if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
