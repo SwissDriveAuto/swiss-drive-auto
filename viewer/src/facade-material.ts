@@ -300,7 +300,7 @@ const WALL_FRAGMENT_BODY = `
       if (high) {
         vec3 second = mix(VT_HALL[int(mod(floor(seed / 12.0), 6.0))] * foot, base, mapColour);
         // (the walls of swissBUILDINGS3D reach about 3 m into the ground)
-        float split = 3.0 + (E - 3.0) * mix(0.3, 0.55, rnd);
+        float split = 3.0 + min(4.5, (E - 3.0) * mix(0.3, 0.55, rnd));
         float under = E - ${f(WINDOW_SIZES.hall.below + WINDOW_SIZES.hall.height)};
         float part = hallLook == 1 ? vtBox(v, -50.0, split, pv) : hallLook == 2 ? max(vtBox(v, under - 1.3, under - 0.3, pv), vtBox(v, split - 0.4, split, pv)) : 0.0;
         // (a stripe on the lower part has the colour of the upper one)

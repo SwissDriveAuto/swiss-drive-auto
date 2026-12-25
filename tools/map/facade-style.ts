@@ -89,12 +89,12 @@ export const MODERN_COLOURS: readonly (readonly [Rgb, Rgb, Rgb])[] = [
  * keep the colour of the palette above.
  */
 export const HALL_ACCENTS: readonly Rgb[] = [
-  [92, 104, 116],
-  [122, 128, 130],
-  [104, 116, 100],
-  [142, 88, 72],
-  [84, 88, 92],
-  [136, 114, 84],
+  [112, 122, 132],
+  [132, 137, 138],
+  [126, 136, 120],
+  [150, 104, 88],
+  [104, 108, 112],
+  [140, 122, 96],
 ];
 /** A hall is high from this eave height on, m above its lowest wall point. */
 export const HALL_HIGH = 9;
