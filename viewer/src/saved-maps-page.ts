@@ -6,7 +6,7 @@
  */
 import { blockRect, parseBlockId } from '../../tools/lib/blocks.ts';
 import type { Rect } from '../../tools/lib/geometry.ts';
-import { blockName, blockPlaces } from './block-names.ts';
+import { blockCantons, blockFullName, blockName, isCantonLetters } from './block-names.ts';
 import type { PluginContext, GamePlugin } from './plugins.ts';
 import { t } from './locale.ts';
 import { formatBytes, SavedMapsError, type SavedBlock, type SavedMaps } from './saved-maps.ts';
@@ -63,8 +63,11 @@ export function byDistance<T extends { block: string }>(blocks: readonly T[], at
 }
 
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-/** Whether a block is one that the player looks for: every word is in its name or its number. */
-export const matchesBlock = (id: string, query: string): boolean => plain(query).split(/\s+/).every((word) => plain(`${blockName(id)} ${id}`).includes(word));
+/** Whether a block is one that the player looks for: every word is in its name, also with the cantons as words, or its number; the letters of a canton find only its blocks ("ti", and not "Martigny"). */
+export const matchesBlock = (id: string, query: string): boolean =>
+  plain(query)
+    .split(/\s+/)
+    .every((word) => (isCantonLetters(word) ? blockCantons(id).some((c) => c.toLowerCase() === word) : plain(`${blockFullName(id)} ${id}`).includes(word)));
 
 /** The settings page "Saved maps" for `maps`. */
 export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}): GamePlugin {
@@ -133,7 +136,7 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         const name = blockName(block);
         const area = rectOf(block);
         const show = ctx.showOnMap;
-        const title = show && area ? button(name, t('world.savedMaps.showOnMap', { place: blockPlaces(block) }), () => show(area), `show:${block}`) : el('span', '', name);
+        const title = show && area ? button(name, t('world.savedMaps.showOnMap', { place: blockFullName(block) }), () => show(area), `show:${block}`) : el('span', '', name);
         title.classList.add('saved-maps-name');
         return el('td', 'saved-maps-block', title, ...(name === block ? [] : [' ', el('span', 'saved-maps-number', block)]), ...(here ? [' ', el('span', 'saved-maps-here', t('world.savedMaps.here'))] : []));
       };

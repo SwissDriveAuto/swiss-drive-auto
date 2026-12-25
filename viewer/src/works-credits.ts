@@ -5,6 +5,7 @@
  */
 import { webLink } from './credits.ts';
 import { t } from './locale.ts';
+import { iconButton } from './ui-buttons.ts';
 
 /** What a work is: its group on the credits page. */
 export type WorkKind = 'landmark' | 'model' | 'sound' | 'object' | 'software';
@@ -24,7 +25,12 @@ export interface WorkCredit {
   changes?: string;
   /** Undefined: listed under "More works". `object`: a 3D object of the community that stands in the map. */
   kind?: WorkKind;
+  /** The id of the landmark or the extra object that it is in the map: the game offers a teleport to it. */
+  object?: string;
 }
+
+/** The way to where a work stands in the map that is played, with the words of its button; undefined: it stands nowhere there. */
+export type GoToWork = (work: WorkCredit) => { title: string; go(): void } | undefined;
 
 /** A row of CREDITS.md: a work and its files or folders in the repository. */
 export interface CreditRow extends WorkCredit {
@@ -51,6 +57,7 @@ export function parseCredits(markdown: string): CreditRow[] {
       const [name = '', note] = work.split('<br>');
       const url = linkOf(work);
       const licenceUrl = linkOf(licence);
+      const object = /\/landmarks\/([^/`]+)\//.exec(files)?.[1];
       rows.push({
         title: plain(name),
         ...(note ? { note: plain(note) } : {}),
@@ -58,6 +65,7 @@ export function parseCredits(markdown: string): CreditRow[] {
         licence: plain(licence),
         kind: files.includes('/landmarks/') ? 'landmark' : kind,
         files: [...files.matchAll(/`([^`]+)`/g)].map((m) => m[1]!),
+        ...(object ? { object } : {}),
         ...(url ? { url } : {}),
         ...(licenceUrl ? { licenceUrl } : {}),
         ...(changes ? { changes: plain(changes) } : {}),
@@ -67,8 +75,8 @@ export function parseCredits(markdown: string): CreditRow[] {
   return rows;
 }
 
-/** The list of works: the title with the licence as a small label, the author, the changes. */
-export function creditsList(works: readonly WorkCredit[]): HTMLElement {
+/** The list of works: the title with the licence as a small label, the author, the changes, and at the right the way to it. */
+export function creditsList(works: readonly WorkCredit[], goTo?: GoToWork): HTMLElement {
   const list = document.createElement('ul');
   list.className = 'credits-list';
   const add = (parent: HTMLElement, tag: string, className: string, ...content: (Node | string)[]) => {
@@ -84,6 +92,11 @@ export function creditsList(works: readonly WorkCredit[]): HTMLElement {
     add(title, 'span', 'credits-licence', webLink(w.licence, w.licenceUrl));
     if (w.note) add(item, 'div', 'small', w.note);
     add(item, 'div', 'small', w.author);
+    const way = goTo?.(w);
+    if (way) {
+      item.classList.add('credits-go');
+      item.append(iconButton('teleport', way.title, way.go));
+    }
     if (w.changes) add(item, 'div', 'small credits-changes', t('credits.work.changes', { changes: w.changes }));
   }
   return list;

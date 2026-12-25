@@ -37,7 +37,7 @@ Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells)
 
 ## Names of the blocks
 
-A player reads a name in place of a number: `2720-1072` is "Como, Mendrisio, Chiasso · Ticino, Italy". `names` makes them for every block with Swiss land and the ones beside it, and writes `viewer/src/block-names-data.ts`, which is part of the game. Run it again after a new swissBOUNDARIES3D or swissTLM3D.
+A player reads a name in place of a number: `2720-1072` is "Como, Mendrisio, Chiasso · TI, Italy". `names` makes them for every block with Swiss land and the ones beside it, and writes `viewer/src/block-names-data.ts`, which is part of the game. Run it again after a new swissBOUNDARIES3D or swissTLM3D.
 
 - **Up to three places, the most important first.** Important is the number of inhabitants (swissBOUNDARIES3D). Of places that are about as large, those further apart win.
 - **Mountains:** a peak or pass of swissTLM3D counts as many inhabitants as the number of its articles in Wikipedia and its sister projects, squared. So a well-known pass wins against a village, but not against a town. At most two peaks or passes are in a name.

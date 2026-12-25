@@ -5,6 +5,7 @@ export const map = {
   'map.button.clear.title': 'Clear the destination (Delete; pad X)',
   'map.button.teleport.title': 'Teleport to {place}',
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
+  'map.button.teleport.endsRace': 'This ends the race',
   'map.button.teleport.choose': 'Choose a point first: click the map or search',
   'map.button.centre.title': 'Centre on your position (C; pad Y)',
   'map.title': 'Map',
@@ -98,13 +99,14 @@ export const map = {
   'map.nav.offRouteBy': '{distance} off the route',
 
   // teleport notes (teleport.ts)
-  'map.teleport.racing': 'No teleport during a race: abort it first',
   'map.teleport.done': 'Teleported',
   'map.teleport.doneTo': 'Teleported to {place}',
   'map.teleport.vehicle': 'Teleported with the vehicle',
   'map.teleport.vehicleTo': 'Teleported with the vehicle to {place}',
   'map.teleport.flying': 'Teleported, flying',
   'map.teleport.flyingTo': 'Teleported to {place}, flying',
+  'map.teleport.backToCar': '{keys}: back into the vehicle',
+  'map.teleport.backToWalk': '{keys}: land and walk',
   'map.teleport.details': '{text} ({details})',
   'map.teleport.how.road': 'on the road',
   'map.teleport.how.outside': 'just outside the building at the point',

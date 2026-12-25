@@ -179,14 +179,17 @@ function isIn(b: ObjectArea, raw: unknown): boolean {
 /** The credits of these objects, each work once: the object, and the works of others that are in it. */
 export function objectCredits(objects: readonly ExtraObject[]): WorkCredit[] {
   const out = new Map<string, WorkCredit>();
-  const add = (title: string, author: string, id: string, url?: string): void => {
+  const add = (title: string, author: string, id: string, url?: string, object?: string): void => {
     const name = LICENCES[id]!.name;
     // (the terms of open data are not on the list of licences)
     const licence = id.startsWith('LicenseRef-') ? { licence: name } : { licence: name, licenceUrl: `https://spdx.org/licenses/${id}.html` };
-    out.set([title, author, id].join('\n'), { title, author, ...licence, ...(url ? { url } : {}) });
+    const key = [title, author, id].join('\n');
+    // (the nearest of several is the one to go to)
+    const at = out.get(key)?.object ?? object;
+    out.set(key, { title, author, ...licence, ...(url ? { url } : {}), ...(at ? { object: at } : {}) });
   };
-  for (const { name, author, licence, sources } of objects) {
-    add(name, author, licence);
+  for (const { id, name, author, licence, sources } of objects) {
+    add(name, author, licence, undefined, id);
     for (const s of sources) if (s.use !== 'measure') add(s.title, s.author!, s.licence!, s.url);
   }
   return [...out.values()];

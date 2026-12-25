@@ -24,6 +24,16 @@ export function shapesGeometry(shapes: readonly CollisionShape[], x: number, z: 
   return mergeGeometries(parts).rotateY(turnOf(heading)).translate(x, 0, z);
 }
 
+/** Whether the place (dx, dz) from the origin of a landmark, in the frame of the world, lies on one of its shapes. */
+export function onShapes(shapes: readonly CollisionShape[], dx: number, dz: number, heading: number): boolean {
+  const a = turnOf(heading);
+  const [x, z] = [dx * Math.cos(a) - dz * Math.sin(a), dx * Math.sin(a) + dz * Math.cos(a)];
+  return shapes.some((s) => {
+    const [px, pz] = [x - s.at[0], z - s.at[1]];
+    return s.shape === 'cylinder' ? Math.hypot(px, pz) <= s.radius : Math.abs(px) <= s.width / 2 && Math.abs(pz) <= s.length / 2;
+  });
+}
+
 /** Lowers the top of a box at the side across from `up`. */
 function slope(g: BufferGeometry, { low, up }: Extract<CollisionShape, { shape: 'ramp' }>): void {
   const p = g.getAttribute('position');

@@ -70,7 +70,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Nepavyko įkelti pašalintų objektų: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Lenktynių metu teleportuotis negalima: pirma jas nutrauk ({keys})',
   'game.teleport.howTo': 'Teleportas: atverk žemėlapį ({keys}), pasirink tašką, tada spausk „Teleportuotis čia“',
   'game.race.cannotStart': 'Šių lenktynių pradėti negalima',
   'game.race.noRoad': 'Pirma įsėsk į automobilį: netoliese nėra kelio',
