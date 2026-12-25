@@ -6,12 +6,9 @@
  */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, UnsignedByteType } from 'three';
 
-/** A hash of an integer lattice point to 0…1. */
-export const hash = (x: number, y: number, seed: number): number => {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
+import { hash } from './hash.ts';
+
+export { hash };
 export const smooth = (t: number) => t * t * (3 - 2 * t);
 export const wrap = (i: number, n: number) => ((i % n) + n) % n;
 

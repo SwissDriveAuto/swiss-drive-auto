@@ -90,3 +90,6 @@ The game's terms in every language. Use these words in every namespace so the sa
 | hedge | siepe | haie | Hecke | seto | sebe | gard viu | saiv viva | живая изгородь | gardh i gjelbër | živa ograda | gyvatvorė | çalı çiti |
 | line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
+| area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
+| disorder (of the objects in an area) | disordine | désordre | Unordnung | desorden | desordem | dezordine | dischurden | беспорядок | çrregullim | nered | netvarka | düzensizlik |
+| group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |

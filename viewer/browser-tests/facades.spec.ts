@@ -52,3 +52,20 @@ test('a wall over a roof or a bridge has windows but no door', async ({ page }) 
   expect(over.onGround).toHaveLength(0);
   expect(over.above.length).toBeGreaterThan(100);
 });
+
+test('fronts down a street keep their windows, until a pixel is as wide as a window', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const share = (metres: number) =>
+    page.evaluate(
+      ([m, materials]) => {
+        const { openShare } = window as unknown as { openShare(w: MadeWall, metres: number): number };
+        const all = materials.flatMap((material) => Array.from({ length: 12 }, (_, i) => openShare({ material, seed: i * 10 + 3, ground: [0, 0] }, m)));
+        return all.reduce((a, b) => a + b) / all.length;
+      },
+      [metres, [PLASTER, MODERN]] as const,
+    );
+  const front = await share(0.025);
+  expect(front, 'the windows seen from the front').toBeGreaterThan(0.1);
+  expect(await share(0.4), 'seen at an angle').toBeGreaterThan(0.7 * front);
+  expect(await share(1.2), 'the mean of the wall from afar').toBeLessThan(0.02);
+});

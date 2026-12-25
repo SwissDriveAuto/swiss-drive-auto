@@ -1,4 +1,4 @@
-import type { ObjectsDoc, PlacedLine, PlacedObject } from '../src/object-doc.ts';
+import type { ObjectsDoc, PlacedArea, PlacedLine, PlacedObject } from '../src/object-doc.ts';
 import { expect, test, text, type Game } from './game.ts';
 
 const panel = (game: Game) => game.page.locator('.object-editor');
@@ -6,8 +6,8 @@ const panel = (game: Game) => game.page.locator('.object-editor');
 const problem = (game: Game) => game.page.locator('.save-problem');
 const objects = (game: Game) => (game.saved<ObjectsDoc>('objects')[0]?.items ?? []) as PlacedObject[];
 const lines = (game: Game) => objects(game).filter((o) => (o.kind as string) === 'line') as unknown as PlacedLine[];
-const field = (game: Game, name: 'name' | 'width' | 'length' | 'heading' | 'size' | 'option.goals' | 'placement' | 'height' | 'every') => panel(game).getByLabel(text(`edit.object.${name}`));
-const act = (game: Game, name: 'undo' | 'redo' | 'delete' | 'deletePoint' | 'duplicate' | 'colour.white') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
+const field = (game: Game, name: 'name' | 'width' | 'length' | 'heading' | 'size' | 'option.goals' | 'placement' | 'height' | 'every' | 'scatter' | 'seed' | 'visible') => panel(game).getByLabel(text(`edit.object.${name}`));
+const act = (game: Game, name: 'undo' | 'redo' | 'delete' | 'deletePoint' | 'duplicate' | 'colour.white' | 'makeGroup' | 'saveGroup') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
 /** A place of the test map on the map's middle. */
 const HERE = { x: 420, y: -200 };
 const drawn = (n: number) => `(vt) => vt.objects.count.objects === ${n} && vt.objects.count.waiting === 0`;
@@ -271,4 +271,63 @@ test('objects: draw a fence and a row of benches, load again, and change them', 
     return vt.walk([[v.x + 5, -(v.y + 12)], [v.x + 5, -(v.y - 14)]], 4, 20);
   }, { x, y });
   expect(through, 'the way is free').toBe(true);
+});
+
+test('objects: fill an area with benches, load again, and find the same disorder', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game, 0.1);
+  const { x, y } = HERE;
+  const area = () => objects(game)[0] as unknown as PlacedArea | undefined;
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+  await field(game, 'placement').selectOption({ label: text('edit.object.placement.area') });
+  await expect(panel(game)).toContainText(text('edit.object.hint.areaStart'));
+  for (const [dx, dy] of [[0, 10], [30, 10], [30, -10], [0, -10], [0, 10]] as const) await game.clickMap(x + dx, y + dy);
+  await expect.poll(() => area()).toMatchObject({ kind: 'area', type: 'bench', every: 10 });
+  await field(game, 'every').fill('5');
+  await game.press('Tab');
+  await field(game, 'scatter').fill('60');
+  await game.press('Tab');
+  await field(game, 'seed').fill('12');
+  await game.press('Tab');
+  await expect.poll(() => area()).toMatchObject({ every: 5, scatter: 0.6, seed: 12 });
+  const drawn24 = '(vt) => vt.objects.count.standing === 24 && vt.objects.count.waiting === 0';
+  await game.until('24 benches are drawn', drawn24);
+  const places = () => game.vt((vt) => vt.objects.root.children.filter((c: { name: string }) => c.name === 'placed-parts').map((c: { count: number; instanceMatrix: { array: Float32Array } }) => [...c.instanceMatrix.array.slice(0, c.count * 16)].map((v) => Math.round(v * 100))));
+  const before = await places();
+  await game.reload();
+  await game.until('24 benches are drawn again', drawn24);
+  expect(await places()).toEqual(before);
+});
+
+test('objects: make a group, keep it, place it again after a reload, and hide one', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game, 0.1);
+  const { x, y } = HERE;
+  for (const dx of [0, 6]) {
+    await panel(game).getByRole('button', { name: text('edit.object.type.bench') }).click();
+    await game.clickMap(x + dx, y);
+    await game.press('Escape');
+  }
+  await game.clickMap(x, y);
+  await panel(game).getByLabel(text('edit.object.several')).check();
+  await game.clickMap(x + 6, y);
+  await act(game, 'makeGroup').click();
+  await panel(game).getByLabel(text('edit.object.several')).uncheck();
+  await field(game, 'name').fill('Invented corner');
+  await game.press('Tab');
+  await drag(game, [x + 6, y], [x + 6, y + 4]);
+  const places = () => objects(game).filter((o) => o.kind === 'object').map((o) => [Math.round(o.at[0] - 2601000 - x), Math.round(o.at[1] - 1201000 - y)]);
+  await expect.poll(places).toEqual([[0, 4], [6, 4]]);
+  await act(game, 'saveGroup').click();
+  await expect.poll(() => objects(game).map((o) => o.kind as string)).toEqual(['object', 'object', 'group', 'saved-group']);
+
+  await game.reload();
+  await game.until('two benches are drawn', '(vt) => vt.objects.count.standing === 2 && vt.objects.count.waiting === 0');
+  await openTool(game, 0.1);
+  await panel(game).getByRole('button', { name: 'Invented corner', exact: true }).click();
+  await game.clickMap(x + 3, y - 10);
+  await expect.poll(places).toEqual([[0, 4], [6, 4], [0, -10], [6, -10]]);
+  await game.until('four benches are drawn', '(vt) => vt.objects.count.standing === 4 && vt.objects.count.waiting === 0');
+  await field(game, 'visible').uncheck();
+  await game.until('the second group is gone', '(vt) => vt.objects.count.standing === 2 && vt.objects.count.waiting === 0');
 });
