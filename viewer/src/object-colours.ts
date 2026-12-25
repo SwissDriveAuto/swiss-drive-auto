@@ -13,6 +13,8 @@ export const RED: Colour = { id: 'red', name: 'edit.object.colour.red', rgb: [0.
 export const BLUE: Colour = { id: 'blue', name: 'edit.object.colour.blue', rgb: [0.02, 0.09, 0.32] };
 export const YELLOW: Colour = { id: 'yellow', name: 'edit.object.colour.yellow', rgb: [0.52, 0.3, 0.02] };
 
+export const PURPLE: Colour = { id: 'purple', name: 'edit.object.colour.purple', rgb: [0.2, 0.05, 0.36] };
+
 /** The option "Colour"; the first is the standard one. */
 export const colourOf = (first: Colour, ...more: Colour[]): ColourOption => ({ sort: 'colour', id: 'colour', name: 'edit.object.option.colour', standard: first.id, colours: [first, ...more] });
 export const chosen = (option: ColourOption, options: ObjectOptions): Rgb => option.colours.find((c) => c.id === options.colour)!.rgb;

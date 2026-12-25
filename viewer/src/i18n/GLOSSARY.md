@@ -88,6 +88,9 @@ The game's terms in every language. Use these words in every namespace so the sa
 | zebra crossing | strisce pedonali | passage piéton | Zebrastreifen | paso de peatones | passadeira | trecere de pietoni | strivlas da zebra | пешеходный переход | vijat e bardha | pešački prelaz | pėsčiųjų perėja | yaya geçidi |
 | fence (placed on the map) | recinzione | clôture | Zaun | valla | cerca | gard | saiv | забор | gardh | ograda | tvora | çit |
 | hedge | siepe | haie | Hecke | seto | sebe | gard viu | saiv viva | живая изгородь | gardh i gjelbër | živa ograda | gyvatvorė | çalı çiti |
+| shrub | arbusto | arbuste | Strauch | arbusto | arbusto | arbust | chagliom | куст | shkurre | žbun | krūmas | çalı |
+| flower bed | aiuola | massif de fleurs | Blumenbeet | parterre de flores | canteiro de flores | strat de flori | era da flurs | клумба | lulishte | cvetna leja | gėlynas | çiçek tarhı |
+| fruit tree | albero da frutto | arbre fruitier | Obstbaum | árbol frutal | árvore de fruto | pom fructifer | pumer | плодовое дерево | pemë frutore | voćka | vaismedis | meyve ağacı |
 | line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
 | area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
