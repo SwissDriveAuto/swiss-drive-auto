@@ -155,6 +155,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R10 | Open "All times" of a race that you drove some times. | You understand the table without help. |
 | R11 | Open the race list on the map. Click a point-to-point race, then a circuit. | You see at once where each race goes and in which direction. |
 | R12 | Open the race list on the map. Move and zoom the map over a region with some races, then click a race. | The list follows soon after the map stops, and does not flicker or distract. It stays the same when you click a race. |
+| R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
 
 ## E: Race editor
 
@@ -390,6 +391,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I14 | On a tablet, walk, drive and use the map. | You reach all controls with your thumbs while you hold it. |
 | I15 | Switch on the frame-rate box and drive. Click the small icon after the coordinates and paste the text somewhere. Do the same with only the coordinates switched on. | Both boxes are small and easy to read. The icon does not move while the numbers change. You see that the copy worked. |
 | I16 | Open the game in a browser profile that never ran it. Fly, land, and get into the car. Press H on foot. | No big box covers the picture. A short note says how to see all keys, and you had time to read it. H shows them at once. |
+| I17 | Switch on the frame-rate box. Fly, then drive fast. Then make the window half as wide. | The box is wide and low and easy to read. It does not tremble while the numbers change, and it never lies under the compass or the menu. |
 
 ## G: Gamepad
 

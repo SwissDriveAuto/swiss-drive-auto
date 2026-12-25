@@ -2954,16 +2954,17 @@ export class WorldStreamer implements Scenery {
     return { terrain, shown: this.display.size, imagery, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round((this.loadedBytes + this.trees.bytes + this.cards.bytes) / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
-  stats(): string[] {
+  stats(): { load: string; groups: string[][] } {
     const i = this.info();
-// short lines: the frame-rate box does not wrap them
-    return [
-      `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB`,
-      ...(i.tau > this.budget.tau * 1.01 ? ['detail cut: budget'] : []),
-      `tiles ${i.terrain.join('/')} (${i.shown} shown)${i.imagery ? `  img ${i.imagery}` : ''}`,
-      `bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}`,
-      ...(i.look === 'game' ? [`ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far`] : []),
-    ];
+    return {
+      load: `gpu ~${String(i.gpuMB).padStart(4)} MB  loading ${String(i.loading).padStart(3)}${i.parsed ? ` +${i.parsed} to upload` : ''}`,
+      groups: [
+        ...(i.tau > this.budget.tau * 1.01 ? [['detail cut: budget']] : []),
+        [`tiles ${i.terrain.join('/')} (${i.shown} shown)${i.imagery ? `  img ${i.imagery}` : ''}`],
+        [`bld ${i.buildings}+${i.far} far`, `roads ${i.roads}/${i.lines}`],
+        ...(i.look === 'game' ? [[`ground ${i.ground}`, `trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far`]] : []),
+      ],
+    };
   }
 }
 
