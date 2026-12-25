@@ -1,8 +1,8 @@
 /**
  * Driving sounds, made in the browser with Web Audio: the engine, the tyres
- * and the wind of the car and the motorbike. The engines are recorded loops
+ * and the wind of the car, the motorbike and the go-kart. The engines are recorded loops
  * (`SoundPack`, listed in `sounds/packs.json`); one engine per vehicle is
- * built in (no sound files): it gives the recorded engines their gearbox and
+ * built in (no sound files; the go-kart has only that one): it gives the recorded engines their gearbox and
  * plays while their loops load, or where a host ships no recordings.
  *
  * `SoundModel` (pure, tested) reads the vehicle and the controls each frame
@@ -16,7 +16,7 @@
  * a distortion and a filter that open with the load, and filtered noise for
  * tyres and wind.
  */
-import { SURFACES, type DriveVehicle, type Surface, type VehicleInput } from './vehicle.ts';
+import { SURFACES, type DriveKind, type DriveVehicle, type Surface, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import { t } from './locale.ts';
 
 /** How a vehicle's engine sounds and shifts. */
@@ -38,6 +38,10 @@ export interface EngineVoice {
   ring: number;
   /** Share of noise in a pulse (0 clean, 1 raw). */
   rough: number;
+  /** Every pulse rings alike and in time: a clear, singing note. Else each one is a little different (a burble, a thump). */
+  even?: boolean;
+  /** How loud the tyres squeal beside this engine; 1 when not given. */
+  squeal?: number;
   /** Distortion, 1 mild to 8 raw. */
   drive: number;
   /** The top of each gear as a share of the paved top speed, from first up. */
@@ -55,6 +59,14 @@ export const CAR_VOICE: EngineVoice = { name: 'V8 sports car (built in)', idle: 
 const BIKE_GEARS = [0.24, 0.42, 0.6, 0.8, 1.04];
 /** The built-in motorbike engine: the gearbox of the recorded motorbike engines, and the motorbike's sound without them. */
 export const BIKE_VOICE: EngineVoice = { name: 'Motocross single (built in)', idle: 1600, redline: 11500, pulses: 0.5, firing: [0], pipes: [130, 330, 900], ring: 0.012, rough: 0.45, drive: 6, gears: BIKE_GEARS, shiftTime: 0.08 };
+
+/**
+ * The go-kart's engine: one small two-stroke cylinder that fires at every turn, screams up to its redline, and has no
+ * gearbox (a clutch lets it rev while the kart pulls away).
+ */
+export const KART_VOICE: EngineVoice = { name: 'Kart two-stroke (built in)', idle: 2200, redline: 15500, pulses: 1, firing: [0, 360], accents: [1, 0.86, 0.95, 0.9, 1, 0.8, 0.97], pipes: [105, 255, 640], ring: 0.0055, rough: 0.2, even: true, squeal: 5, drive: 5, gears: [1], shiftTime: 0 };
+
+const VOICES: Readonly<Record<DriveKind, EngineVoice>> = { car: CAR_VOICE, bike: BIKE_VOICE, kart: KART_VOICE };
 
 /** The engine speed the pulse loops are made for, rpm (they are played faster or slower). */
 export const LOOP_RPM = 3000;
@@ -87,11 +99,11 @@ export function engineLoop(v: EngineVoice, sampleRate: number): Float32Array<Arr
   let k = 0;
   for (let c = 0; c < LOOP_CYCLES; c++) {
     for (const angle of v.firing) {
-      const t0 = (c + angle / 720) * cycle + (rnd() - 0.5) * 0.0004;
+      const t0 = (c + angle / 720) * cycle + (rnd() - 0.5) * (v.even ? 0.0001 : 0.0004);
       const amp = accents[k++ % accents.length]! * (0.85 + rnd() * 0.3);
       const len = Math.min(n, Math.ceil(v.ring * 8 * sampleRate));
       const start = Math.round(t0 * sampleRate);
-      const phase = v.pipes.map(() => rnd() * Math.PI * 2);
+      const phase = v.pipes.map(() => (v.even ? 0 : rnd() * Math.PI * 2));
       for (let i = 0; i < len; i++) {
         const t = i / sampleRate;
         const env = Math.exp(-t / v.ring) * Math.min(1, t * sampleRate / 12);
@@ -112,7 +124,7 @@ export function engineLoop(v: EngineVoice, sampleRate: number): Float32Array<Arr
 /** A recorded engine: loops at known engine speeds, listed in `sounds/packs.json` (see `viewer/public/sounds/README.md`). */
 export interface SoundPack {
   name: string;
-  vehicle: 'car' | 'bike';
+  vehicle: VehicleKind;
   /** Where it came from and its licence (shown on the settings page). */
   loops: { file: string; rpm: number }[];
   /** Idle and redline, rpm (default: the lowest and highest loop). */
@@ -121,15 +133,15 @@ export interface SoundPack {
 }
 
 /** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. */
-export function engineChoices(kind: 'car' | 'bike', packs: readonly SoundPack[]): string[] {
+export function engineChoices(kind: VehicleKind, packs: readonly SoundPack[]): string[] {
   const own = packs.filter((p) => p.vehicle === kind);
   return own.length ? own.map((p) => t('game.sound.recorded', { name: p.name })) : [t(kind === 'car' ? 'game.sound.builtin.car' : 'game.sound.builtin.bike')];
 }
 
 /** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */
-export function engineAt(kind: 'car' | 'bike', packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
+export function engineAt(kind: DriveKind, packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
   const own = packs.filter((p) => p.vehicle === kind);
-  return { pack: own[choice] ?? own[0], voice: kind === 'car' ? CAR_VOICE : BIKE_VOICE };
+  return { pack: own[choice] ?? own[0], voice: VOICES[kind] };
 }
 
 /** What is heard in one frame. */
@@ -246,7 +258,7 @@ function surfaceRoughness(s: Surface): number {
 
 /** An engine being played: its sources, and the filter and gain the load and revs move. */
 interface Engine {
-  kind: 'car' | 'bike';
+  kind: DriveKind;
   choice: number;
   model: SoundModel;
   /** The pulse loop of a built-in engine, or the loops of a recorded pack with their engine speeds. */
@@ -292,7 +304,7 @@ export class EngineSound {
   /** 0–1; 0 is off. */
   volume = 0.6;
   /** The chosen engine of each vehicle: an index into `engineChoices`. */
-  choice = { car: 0, bike: 0 };
+  choice: Record<VehicleKind, number> = { car: 0, bike: 0 };
   /** The recorded packs found (sounds/packs.json); `onPacks` hears when they are known. */
   packs: SoundPack[] = [];
   onPacks: (() => void) | undefined;
@@ -390,8 +402,8 @@ export class EngineSound {
   }
 
   /** The engine of this vehicle and choice (built again on a switch). */
-  private engineFor(kind: 'car' | 'bike'): Engine {
-    const choice = this.choice[kind];
+  private engineFor(kind: DriveKind): Engine {
+    const choice = kind === 'kart' ? 0 : this.choice[kind];
     const e = this.engine;
     if (e && e.kind === kind && e.choice === choice) return e;
     this.engine = this.drop(e);
@@ -470,7 +482,7 @@ export class EngineSound {
     e.push.gain.setTargetAtTime(e.recorded ? 0.9 : 0.5 + 1.3 * f.load, t, k);
     e.filter.frequency.setTargetAtTime(e.recorded ? 2500 + 9000 * f.load : 700 + 2200 * f.load + 3500 * f.rev * (0.4 + 0.6 * f.load), t, k);
     e.out.gain.setTargetAtTime((e.recorded ? 0.35 + 0.4 * f.load : 0.28 + 0.22 * f.load) * (0.85 + 0.3 * f.rev), t, k);
-    this.skid!.gain.gain.setTargetAtTime(0.45 * f.skid, t, 0.05);
+    this.skid!.gain.gain.setTargetAtTime(0.45 * (e.model.voice.squeal ?? 1) * f.skid, t, 0.05);
     this.skid!.filter.frequency.setTargetAtTime(1100 + 900 * f.skid, t, 0.05);
     this.crunch!.gain.gain.setTargetAtTime(0.5 * f.crunch, t, 0.05);
     this.wind!.gain.gain.setTargetAtTime(0.35 * f.wind, t, 0.1);
