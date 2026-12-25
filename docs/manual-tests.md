@@ -91,6 +91,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D16 | Settings, "Driving and sound": choose the car "Marmotta". Drive it and look at it from all sides, in the sun and in the shade. | It looks as good as the game's own car. The wheels turn and steer, and stand on the road. |
 | D17 | Do D16 at night, and brake. | The headlights light the road. The rear lights shine, and shine more when you brake. |
 | D18 | Settings, "Driving and sound": click the colour of the car and find one that you like, without help. Open "More colours" too. Go back to the first colour. Do it on a phone too. | You find a colour fast, and see at once which one is chosen. The way back to the first colour is easy to see. |
+| D19 | Drive on a motorway at 300 km/h for some minutes. Press X and do it again. Do both with the motorbike too. | The road, the walls and the car move evenly. Nothing trembles or jumps back. |
+| D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
 
 ## B: Motorbike
 
