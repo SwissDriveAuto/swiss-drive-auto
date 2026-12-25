@@ -792,7 +792,7 @@ On a new Linux computer the browser may need libraries of the system: `npx playw
 
 ### Only the tests of a change
 
-`npm run test:browser:changed` compares the branch with `origin/main` (what is not committed included), prints for each changed file the areas and why, and runs the tests of these areas and the **core**: ten tests with the tag `@core` (the game starts, walk, drive, open the map, teleport, a race to its finish, make and save a race, settings after a reload, the panels, a picture).
+`npm run test:browser:changed` compares the branch with `origin/main` (what is not committed included), prints for each changed file the areas and test files that it needs, and runs these and the **core**: ten tests with the tag `@core` (the game starts, walk, drive, open the map, teleport, a race to its finish, make and save a race, settings after a reload, the panels, a picture).
 
 ```sh
 npm run test:browser:changed -- --list            # only says what would run, and why
@@ -800,8 +800,9 @@ npm run test:browser:changed -- --base <ref>      # compares with another branch
 npm run test:browser:changed -- --areas panels,settings   # these areas and the core, whatever changed
 ```
 
-- **The table** is `viewer/browser-tests/areas.ts`, and only there: the areas of each `*.spec.ts` file, and the areas of the source files. A source file counts for the areas of every file that imports it, too, so the table needs only what a file itself is about.
-- **All tests run** when it is not sure: for a file that is not in the table (a new one, too), a file that joins everything (`src/game.ts`, `src/engine.ts`, …), the options and the storage of the settings, the style sheets, the helpers of the tests, everything that makes the map, and the dependencies. Put a new source file into the table only when you know which tests see it.
+- **The table** is `viewer/browser-tests/areas.ts`, and only there: the areas of each `*.spec.ts` file, and what each source file needs: areas, or single test files where an area would be too wide (the large files that touch a bit of everything). A source file also needs what every file that imports it needs, so a row says only what a file itself is about. Two lists limit this: `JOINING` has the files that join everything (`game.ts` and its areas `game-*.ts`, the settings, …): what they import has a row of its own. `HELPERS` has the imports that take only a small helper of a large file.
+- **To make a row smaller**, break the file on purpose in a few places, one after the other, and see that a test which the row chooses fails each time. When in doubt, leave the test in the row: a row that is too small hides a fault until the daily run of all tests.
+- **All tests run** when it is not sure: for a file that is not in the table (a new one, too), a file that joins everything (`src/game.ts`, `src/engine.ts`, …), the options and the storage of the settings, the style sheet `style.css`, the helpers of the tests, everything that makes the map, and the dependencies. Put a new source file into the table only when you know which tests see it.
 - **No test runs** for documents, unit tests, and tools that neither the game nor its test map uses.
 - `--areas` is for a small release whose change is in a shared file, for example one colour in `style.css` (`CONTRIBUTING.md`, "Small and large releases"). Everything else goes by the comparison.
 
