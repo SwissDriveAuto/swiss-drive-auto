@@ -101,6 +101,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
 | D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
 | D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
+| D29 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
 
 ## B: Motorbike
 

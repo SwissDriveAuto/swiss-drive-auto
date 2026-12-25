@@ -117,6 +117,7 @@ The on-screen help (H) shows the keys in use; the settings page (comma key, or t
 | F | Fly on / off (Space up, Z down; = and − change the speed) |
 | V | Get into a car on the nearest road, and out again; F3 switches car, motorbike and go-kart |
 | M | Map: search, destination, routes, teleport; the races panel and race designer |
+| J or Pause | Pause with a free camera, for a screenshot |
 | Y | Ground look: game textures, or the aerial imagery |
 | O | Graphics quality |
 

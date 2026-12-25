@@ -15,6 +15,7 @@ import type { makeGameLoad } from './game-load.ts';
 import type { GameMenu } from './game-menu.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GameOptions } from './game-options.ts';
+import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
@@ -74,18 +75,19 @@ export interface GameFrameHost {
   objectArea: ReturnType<typeof makeGameObjects>;
   vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateRide'>;
   walkArea: Pick<ReturnType<typeof makeGameWalk>, 'updateDesktop' | 'updateXr' | 'levelLabel'>;
-  controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad'>;
+  controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad' | 'padIntent'>;
   displayArea: ReturnType<typeof makeGameDisplays>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
+  pause: Pick<GamePause, 'frame' | 'time'>;
   /** Whether the vehicle must wait for the map data under it. */
   waitForData(now: number, active: boolean): boolean;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, camera, rig, eyeHeight, graphics, desktop, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -195,6 +197,7 @@ export function makeGameFrame(host: GameFrameHost) {
 
   /** One frame of the game. */
   function frame(time: number): void {
+    const before = last;
     const frameMs = time - last;
     last = time;
     if (frameMs > 0 && frameMs < 1000) {
@@ -214,9 +217,13 @@ export function makeGameFrame(host: GameFrameHost) {
     confirmDialog.update(padHeld);
     if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     game.nav?.update(performance.now());
-    // the map pauses the game: nothing moves and the 3D view is not drawn behind it
-    const paused = !!game.nav?.mapOpen;
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
+    // the pause: nothing moves, and the free camera is drawn
+    const still = pause.frame(before, dt, host.controlArea.padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const worldTime = pause.time(time);
+    // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
+    const mapOpen = !!game.nav?.mapOpen;
+    const paused = mapOpen || still;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!game.walker && !paused && !held && !renderer.xr.isPresenting && !!game.driving?.active);
     const benchPose = game.walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
@@ -232,7 +239,7 @@ export function makeGameFrame(host: GameFrameHost) {
     } else if (game.walker && !paused) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (game.driving?.active) updateDriving(dt, time / 1000, dataHold);
+      else if (game.driving?.active) updateDriving(dt, worldTime / 1000, dataHold);
       else if (game.ride) updateRide(game.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
@@ -246,13 +253,15 @@ export function makeGameFrame(host: GameFrameHost) {
         }
       }
     }
+    // (the trains stand, and are drawn for the free camera)
+    if (still) updateTrains(0);
     if (!paused && !held && !dialogOpen) (objectArea.placer ?? houseArea.placer)?.update(performance.now());
     if (game.scenery?.update) {
-      if (game.worldPkg && game.walker && !game.driving?.active && !benchPose) keepInside(game.worldPkg, time);
+      if (game.worldPkg && game.walker && !game.driving?.active && !benchPose && !still) keepInside(game.worldPkg, time);
       if (game.loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       jumps.coverWorld();
-      game.scenery.update(camera, game.driving?.active ? game.driving.vehicle.position : (game.walker?.position ?? rig.position), performance.now());
+      game.scenery.update(camera, game.driving?.active ? game.driving.vehicle.position : (game.walker?.position ?? rig.position), performance.now(), pause.time(performance.now()));
     }
     // (also once more after the last one is gone)
     if (options.extraObjects || objectArea.ownObjects.size || !previewEl.hidden) objectArea.markPreview();
@@ -264,25 +273,25 @@ export function makeGameFrame(host: GameFrameHost) {
     }
     if (game.races && game.walker) {
       camera.getWorldPosition(camPos);
-      game.races.update(time / 1000, camPos.x, camPos.z, camPos.y);
+      game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
     }
     game.removals?.update();
     engineSound.update(dt, soundInput && game.driving?.active ? game.driving.vehicle : undefined, soundInput, game.driving?.kind === 'bike' && !!game.driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt, still ? 0 : dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
     // a jump that waits keeps the last picture until its screen is there
-    if ((!paused && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
     placeArea.update();
     const jsMs = performance.now() - t0;
     cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-    if (bench.measuring && game.walker && frameMs > 0) {
+    if (bench.measuring && game.walker && frameMs > 0 && !still) {
       camera.getWorldPosition(camPos);
       const car = game.driving?.active ? game.driving.vehicle : undefined;
       const waiting = bench.running ? bench.waits && !!game.worldPkg && !game.worldPkg.drivableAt(camPos.x, camPos.z).ok : dataHold;

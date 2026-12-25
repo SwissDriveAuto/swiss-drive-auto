@@ -13,14 +13,18 @@ export interface GameDisplaysHost {
   game: Pick<GameState, 'scenery' | 'walker' | 'driving' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
   camera: PerspectiveCamera;
+  /** The eyes above the feet, m. */
+  eyeHeight: number;
   desktop: DesktopInput;
   hud: Hud;
   compass: Compass;
   minimap: Minimap;
+  /** The pause: the view is that of its free camera. */
+  paused(): boolean;
 }
 
 export function makeGameDisplays(host: GameDisplaysHost) {
-  const { game, renderer, camera, desktop, hud, compass, minimap } = host;
+  const { game, renderer, camera, eyeHeight, desktop, hud, compass, minimap, paused: inPause } = host;
   const camPos = new Vector3();
 
   /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
@@ -75,8 +79,10 @@ export function makeGameDisplays(host: GameDisplaysHost) {
   }
 
   function heightAboveGround(): number {
-    if (!game.scenery || !game.walker?.fly) return 0;
+    if (!game.scenery || !(game.walker?.fly || inPause())) return 0;
     camera.getWorldPosition(camPos);
+    // the free camera beside a vehicle or a walker: the ground right below it, so that shadows and haze start as they were
+    if (!game.walker?.fly) return Math.max(0, camPos.y - (game.scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - eyeHeight);
     const g = game.scenery.groundBelow(camPos.x, camPos.z);
     return g !== undefined ? camPos.y - g : 0;
   }

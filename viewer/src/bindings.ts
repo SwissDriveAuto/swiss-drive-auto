@@ -175,6 +175,8 @@ export const ACTIONS = [
   { id: 'coords', group: 'general', kind: 'button' },
   { id: 'address', group: 'general', kind: 'button' },
   { id: 'tree-collisions', group: 'general', kind: 'button' },
+  // (no button while flying: all of them are taken there)
+  { id: 'pause', group: 'general', kind: 'button', keys: ['Pause', 'KeyJ'], pad: ['b5'], padModes: ['walk', 'drive'] },
   { id: 'mouse-lock', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
   { id: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
   { id: 'settings', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },

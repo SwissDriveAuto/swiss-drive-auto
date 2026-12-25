@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'lingia da posiziun',
   'bindings.action.treeCollisions.label': 'Collisiuns cun plantas activas / inactivas (ils troncs ferman il pedun e l’auto)',
   'bindings.action.treeCollisions.short': 'collisiuns cun plantas',
+  'bindings.action.pause.label': 'Pausa: il mund stat airi e la camera è libra',
+  'bindings.action.pause.short': 'pausa',
   'bindings.action.mouseLock.label': 'Bloccar la mieur per guardar (Esc la libera)',
   'bindings.action.mouseLock.short': 'bloccar la mieur',
   'bindings.action.help.label': 'Agid: cumplet, mo tastas da manischar, nagin (passa d’in a l’auter; vegn memorisà)',

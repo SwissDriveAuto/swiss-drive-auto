@@ -2,6 +2,7 @@
 import type { Group, WebGLRenderer } from 'three';
 import type { Benchmark } from './benchmark-run.ts';
 import type { ActionId } from './bindings.ts';
+import type { GamePause } from './game-pause.ts';
 import { chosenVehicle, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -29,6 +30,7 @@ export interface GameLastPlaceHost {
   applied: Pick<ReturnType<typeof makeGameSettings>, 'applySettings'>;
   jumps: GameTeleport;
   bench: Pick<Benchmark, 'running'>;
+  pause: Pick<GamePause, 'on'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   /** A key hint that shows up on its own: only with all notes on. */
@@ -45,7 +47,7 @@ export interface GameLastPlaceHost {
 }
 
 export function makeGameLastPlace(host: GameLastPlaceHost) {
-  const { store, game, signal, renderer, rig, desktop, touch, prefs, applied, jumps, bench, keys, showHint, playerPosition, overHouse, placing, alive, toggleDriving } = host;
+  const { store, game, signal, renderer, rig, desktop, touch, prefs, applied, jumps, bench, pause, keys, showHint, playerPosition, overHouse, placing, alive, toggleDriving } = host;
   const { applySettings } = applied;
 
   /** Puts the player back where an earlier visit ended: (x, z) in the world, at the level of the saved height. */
@@ -97,6 +99,8 @@ export function makeGameLastPlace(host: GameLastPlaceHost) {
   const placeSaver = store && new LastPlaceSaver(store);
   let placeSaved = -Infinity;
   function savePlace(): void {
+    // (saved when the pause began; the view is that of the free camera)
+    if (pause.on) return;
     const place = placeSaver && goodPlace();
     if (!place) return;
     placeSaved = performance.now();
@@ -112,5 +116,5 @@ export function makeGameLastPlace(host: GameLastPlaceHost) {
     if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
   }
 
-  return { placeBack, update };
+  return { placeBack, update, save: savePlace };
 }

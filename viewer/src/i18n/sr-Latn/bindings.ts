@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'linija lokacije',
   'bindings.action.treeCollisions.label': 'Sudari sa drvećem uklj. / isklj. (stabla zaustavljaju pešaka i auto)',
   'bindings.action.treeCollisions.short': 'sudari sa drvećem',
+  'bindings.action.pause.label': 'Pauza: svet stoji, a kamera je slobodna',
+  'bindings.action.pause.short': 'pauza',
   'bindings.action.mouseLock.label': 'Zaključaj miš za pogled (Esc ga oslobađa)',
   'bindings.action.mouseLock.short': 'zaključaj miš',
   'bindings.action.help.label': 'Pomoć: puna, samo tasteri za vožnju, bez (redom; pamti se)',

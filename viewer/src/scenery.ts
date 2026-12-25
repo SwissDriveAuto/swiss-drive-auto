@@ -89,8 +89,8 @@ export interface Scenery {
   settleCut(): void;
   /** Leaves out the buildings with these EGIDs (the house replaces them), from afar those inside `outline`; call before the first update. */
   hideEgids?(egids: readonly number[], outline?: readonly Vec2[]): void;
-  /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car). */
-  update?(camera: Camera, focus: Vector3, now: number): void;
+  /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car); `worldNow` is the time of the wind and the traffic lights, which stand still in a pause (default `now`). */
+  update?(camera: Camera, focus: Vector3, now: number, worldNow?: number): void;
   /** For the stats overlay: what is on its way, and what is loaded (one group of numbers per line of the VR panel). */
   stats?(): { load: string; groups: string[][] };
   /** The roads to drive on, or why there are none. */

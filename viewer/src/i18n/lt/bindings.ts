@@ -174,6 +174,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.address.short': 'vietos eilutė',
   'bindings.action.treeCollisions.label': 'Susidūrimai su medžiais: įjungti / išjungti (kamienai sustabdo pėsčiąjį ir automobilį)',
   'bindings.action.treeCollisions.short': 'susidūrimai su medžiais',
+  'bindings.action.pause.label': 'Pauzė: pasaulis sustoja, o kamera laisva',
+  'bindings.action.pause.short': 'pauzė',
   'bindings.action.mouseLock.label': 'Užrakinti pelę dairymuisi (Esc atrakina)',
   'bindings.action.mouseLock.short': 'užrakinti pelę',
   'bindings.action.help.label': 'Pagalba: visa, tik vairavimo klavišai, jokios (perjungia paeiliui; įsimenama)',

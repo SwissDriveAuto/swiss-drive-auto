@@ -325,11 +325,18 @@ export class Driving {
     walker.teleport(x, g + 0.2, z);
     // the vehicle stays parked where it was left, with its whole rider (hidden in the rider's own view)
     this.active = false;
-    if (this.bikeModel.firstPerson || this.kartModel.firstPerson) {
-      this.bikeModel.firstPerson = this.kartModel.firstPerson = false;
-      this.syncModel(0);
-    }
+    this.showWhole();
     return v.yaw;
+  }
+
+  /** Whether the whole rider is drawn, also in the rider's own view (a camera looks from outside); the next `update` decides again. */
+  showWhole(whole = true): void {
+    const inside = !whole && this.view === 'hood';
+    const bike = inside && !this.bike.crash;
+    if (this.bikeModel.firstPerson === bike && this.kartModel.firstPerson === inside) return;
+    this.bikeModel.firstPerson = bike;
+    this.kartModel.firstPerson = inside;
+    this.syncModel(0);
   }
 
   /** Back onto the nearest road (stuck, flipped or lost), facing along it. */

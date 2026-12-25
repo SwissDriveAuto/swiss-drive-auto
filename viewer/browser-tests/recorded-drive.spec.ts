@@ -7,45 +7,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SETTINGS_KEY } from '../src/storage-keys.ts';
 import { expect, test, type Game } from './game.ts';
+import { stoppedClock, type ClockWindow } from './stopped-clock.ts';
 
 const folder = process.env.DRIVE_RECORD;
-
-interface Clock {
-  start(): void;
-  /** Draws the next frame, 1/60 s after the one before. */
-  step(): Promise<void>;
-}
-type ClockWindow = Window & { testClock: Clock };
-
-/** From `start` on, time goes on only with `step`: each run then has the same frames. */
-function stoppedClock(): void {
-  const now = performance.now.bind(performance);
-  const draw = window.requestAnimationFrame.bind(window);
-  const waiting = new Map<number, FrameRequestCallback>();
-  let stopped = false;
-  let time = 0;
-  let id = 1e6;
-  const later = (f: FrameRequestCallback): number => (waiting.set(++id, f), id);
-  (window as unknown as ClockWindow).testClock = {
-    start() {
-      time = Math.ceil(now());
-      stopped = true;
-    },
-    step() {
-      time += 1000 / 60;
-      const frames = [...waiting.values()];
-      waiting.clear();
-      for (const f of frames) f(time);
-      return new Promise((done) => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => done();
-        channel.port2.postMessage(0);
-      });
-    },
-  };
-  performance.now = () => (stopped ? time : now());
-  window.requestAnimationFrame = (f) => (stopped ? later(f) : draw((t) => (stopped ? void later(f) : f(t))));
-}
 
 interface Recording {
   /** The vehicle and its rules in the race and after it. */
