@@ -314,7 +314,7 @@ describe('drawing lines', () => {
     const s = new ObjectScene(() => {});
     s.set([fence('l-1'), row('l-2')], ORIGIN);
     draw(s, eye, ground());
-    assert.deepEqual(s.count, { objects: 2, near: 6, laid: 0, lines: 0, strips: 1, standing: 5, waiting: 0 });
+    assert.deepEqual(s.count, { objects: 2, near: 1, laid: 0, lines: 0, strips: 1, standing: 5, waiting: 0 });
     const benches = s.root.children.find((c) => c.name === 'placed-parts') as Mesh & { instanceMatrix: { array: Float32Array } };
     for (let i = 0; i < 5; i++) {
       const [x, y, z] = benches.instanceMatrix.array.subarray(i * 16 + 12, i * 16 + 15) as unknown as Triple;

@@ -239,21 +239,24 @@ function boxOf(w: number, h: number, l: number): BufferGeometry {
 
 /** The parts of the last sizes and options of each type: equal objects share them. */
 const made = new WeakMap<PlotType, Map<string, ObjectParts>>();
-const MADE_LIMIT = 50;
+const MADE_LIMIT = 100;
 
 /** What an object is made of. Equal objects get the same parts: do not change them. */
 export function partsOf(type: PlotType, size: Size, options: PlacedObject['options']): ObjectParts {
   const b = type.builder;
   if (b.sort === 'file') return { standing: [{ geometry: boxOf(size[0], b.height, size[1]), material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] };
-  const chosen = optionsOf(type, options);
-  const key = JSON.stringify([size, chosen]);
   let known = made.get(type);
   if (!known) made.set(type, (known = new Map()));
-  let parts = known.get(key);
-  if (!parts) {
-    // (while the player pulls a corner, each step has a size of its own)
-    if (known.size >= MADE_LIMIT) known.clear();
-    known.set(key, (parts = b.build(size, chosen)));
-  }
+  const keyOf = (o: PlacedObject['options']): string => `${size[0]} ${size[1]} ${o ? JSON.stringify(o) : ''}`;
+  // as it was asked for, which is quick for thousands of objects, else with the standard options filled in
+  const asked = keyOf(options);
+  let parts = known.get(asked);
+  if (parts) return parts;
+  const chosen = optionsOf(type, options);
+  const full = keyOf(chosen);
+  parts = known.get(full) ?? b.build(size, chosen);
+  // (while the player pulls a corner, each step has a size of its own)
+  if (known.size >= MADE_LIMIT) known.clear();
+  known.set(full, parts).set(asked, parts);
   return parts;
 }
