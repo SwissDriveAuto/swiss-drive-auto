@@ -191,12 +191,15 @@ export interface PluginButton {
   icon?: string;
   disabled?: boolean;
   /**
-   * Kept for hosts written for earlier versions; both values do the same now. The buttons of `races.raceActions` show
-   * only in the race's box (the box that opens on a click on the race's name or start flag); a row of the list has only
-   * start, teleport and route.
-   * @deprecated leave it out
+   * Where a button of a race shows (`races.raceActions`, `TabRace.buttons`). Always in the race's box, which opens on a
+   * click on the race's name or start flag. With `first` also as the first button of the race's row, before Start, and
+   * for a race of the player's own beside Save in the race editor while nothing is unsaved: there with `icon` and
+   * `label`. For the one action that a player should not miss. `both` and `box` are kept for hosts written for earlier
+   * versions and do the same as leaving it out.
    */
-  place?: 'both' | 'box';
+  place?: 'both' | 'box' | 'first';
+  /** A button with `place: 'first'` has a yellow border that glows softly in the row and in the editor (it does not move with `prefers-reduced-motion`); not while it is disabled. */
+  emphasis?: boolean;
   onClick(): void;
 }
 
@@ -268,7 +271,7 @@ export interface SlotSpecs {
   'menu.actions': PluginAction;
   /** An extra tab of the map's races list, beside "My races". */
   'races.tabs': PluginPage;
-  /** Extra buttons in each row of the races list and in the box of a picked start flag. */
+  /** Extra buttons of the player's own races, in the race's box; with `place: 'first'` also in the race's row and in the editor. */
   'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
   /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
   'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };
