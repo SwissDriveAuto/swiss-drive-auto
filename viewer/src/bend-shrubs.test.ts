@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import { BendShrubs, HIGHEST, plantCell, SHRUB_REACH, shrubGeometry, SHRUBS_BY_QUALITY, STEEP, STRIDE, tallest, TREE_LINE, VERGE, type ShrubGround } from './bend-shrubs.ts';
 import { detailLevel } from './graphics.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
-import type { RoadCentreline } from '../../tools/map/lib/world-format.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
 
 const HALF = 3;
 /** A paved road through these places (x, z), at height 0. */
