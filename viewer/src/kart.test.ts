@@ -62,13 +62,13 @@ function curve(kind: 'car' | 'kart', r: number, frame: () => number = EVEN): { s
 }
 
 describe('the go-kart', () => {
-  it('reaches about 120 km/h on a paved road and starts quicker than the car', () => {
+  it('reaches 130 km/h on a paved road and starts quicker than the car', () => {
     const [kart, car] = [make('kart'), make('car')];
     run(kart, 2, () => gas());
     run(car, 2, () => gas());
     assert.ok(kmh(kart) > 60 && kmh(kart) > kmh(car) * 1.3, `after 2 s: kart ${kmh(kart)}, car ${kmh(car)}`);
     run(kart, 30, () => gas());
-    assert.ok(Math.abs(kmh(kart) - 120) < 6, `top speed ${kmh(kart)}`);
+    assert.ok(Math.abs(kmh(kart) - 130) < 1.5, `top speed ${kmh(kart)}`);
   });
 
   it('is slow and shaken off the road, but stays on the ground', () => {
@@ -95,7 +95,7 @@ describe('the go-kart', () => {
       for (const v of [kart, car]) run(v, 40, () => gas());
       const top = { kart: kmh(kart), car: kmh(car) };
       const most = { kart: 0, car: 0 };
-      run(kart, 5, () => gas(0.336), frame(), () => void (most.kart = Math.max(most.kart, slip(kart))));
+      run(kart, 5, () => gas(0.354), frame(), () => void (most.kart = Math.max(most.kart, slip(kart))));
       run(car, 5, () => gas(1), frame(), () => void (most.car = Math.max(most.car, slip(car))));
       const turned = (v: Vehicle) => Math.abs(v.yaw);
       assert.ok(Math.abs(turned(kart) / turned(car) - 1) < 0.05, `the same curve: ${turned(kart)}, ${turned(car)}`);
@@ -112,7 +112,7 @@ describe('the go-kart', () => {
     });
 
     it(`never spins by itself, and the slide ends when the wheel is straight, at ${name} frame rates`, () => {
-      for (const speed of [30, 60, 90, 120]) {
+      for (const speed of [30, 60, 90, 130]) {
         const v = make('kart', speed);
         // the wheel thrown from side to side, on and off the throttle
         run(v, 12, (t) => ({ throttle: t % 5 > 4 ? 0 : 1, steer: Math.sign(Math.sin(t * 2.2)), handbrake: false }), frame(), () => assert.ok(slip(v) < 16 * DEG, `${speed} km/h: ${slip(v) / DEG}°`));
@@ -171,7 +171,11 @@ describe('the sound of the go-kart', () => {
     };
     assert.ok(at(1, gas(0, { throttle: 0 })).rpm < voice.idle * 1.05, 'idle');
     const start = at(1, gas());
+    // (the highest tone only near the top speed: not yet at 120 km/h)
+    const quick = at(4, gas());
+    assert.ok(kmh(v) > 110 && kmh(v) < 125 && quick.rpm < voice.redline * 0.96, `${quick.rpm} rpm at ${kmh(v)} km/h`);
     const fast = at(15, gas());
+    assert.ok(fast.rpm > voice.redline * 0.99, `${fast.rpm} rpm at the top speed`);
     assert.ok(fast.rpm > 13000 && fast.rpm > start.rpm && fast.skid === 0, `${start.rpm} then ${fast.rpm} rpm`);
     assert.equal(fast.freq, fast.rpm / 60, 'a two-stroke single fires at every turn');
     assert.equal(m.gear, 1);

@@ -115,9 +115,9 @@ export const CAR = {
   surfaces: SURFACES,
 } as const satisfies DriveSpecs & Record<string, unknown>;
 
-/** The go-kart on each surface: as fast as the car on a paved road, slow off it. */
+/** The go-kart on each surface: a little faster than the car on a paved road, slow off it. */
 export const KART_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
-  paved: { topSpeed: 36, grip: 1, rolling: 0.2 },
+  paved: { topSpeed: 38, grip: 1, rolling: 0.2 },
   track: { topSpeed: 13, grip: 0.6, rolling: 1 },
   path: { topSpeed: 11, grip: 0.55, rolling: 1.2 },
   off: { topSpeed: 8, grip: 0.5, rolling: 1.6 },

@@ -91,6 +91,16 @@ The game's terms in every language. Use these words in every namespace so the sa
 | shrub | arbusto | arbuste | Strauch | arbusto | arbusto | arbust | chagliom | куст | shkurre | žbun | krūmas | çalı |
 | flower bed | aiuola | massif de fleurs | Blumenbeet | parterre de flores | canteiro de flores | strat de flori | era da flurs | клумба | lulishte | cvetna leja | gėlynas | çiçek tarhı |
 | fruit tree | albero da frutto | arbre fruitier | Obstbaum | árbol frutal | árvore de fruto | pom fructifer | pumer | плодовое дерево | pemë frutore | voćka | vaismedis | meyve ağacı |
+| terrace (of a garden) | terrazza | terrasse | Terrasse | terraza | terraço | terasă | terrassa | терраса | tarracë | terasa | terasa | teras |
+| garden shed | casetta da giardino | abri de jardin | Gartenhaus | caseta de jardín | abrigo de jardim | căsuță de grădină | chasetta da curtin | садовый сарай | kasolle kopshti | baštenska kućica | sodo namelis | bahçe kulübesi |
+| pergola | pergola | pergola | Pergola | pérgola | pérgola | pergolă | pergola | пергола | pergolë | pergola | pergolė | pergola |
+| gazebo | gazebo | kiosque de jardin | Gartenpavillon | cenador | gazebo | foișor | pavigliun da curtin | беседка | kioskë kopshti | senica | pavėsinė | kameriye |
+| sun lounger | lettino da sole | chaise longue | Sonnenliege | tumbona | espreguiçadeira | șezlong | sutga da sulegl | шезлонг | shezlong | ležaljka | gultas | şezlong |
+| parasol | ombrellone | parasol | Sonnenschirm | sombrilla | guarda-sol | umbrelă de soare | parasol | зонт от солнца | çadër dielli | suncobran | skėtis nuo saulės | güneş şemsiyesi |
+| barbecue | barbecue | barbecue | Grill | barbacoa | churrasqueira | grătar | gril | гриль | skarë | roštilj | kepsninė | barbekü |
+| planter | fioriera | bac à plantes | Pflanzkübel | jardinera | floreira | jardinieră | vasch da plantas | кашпо | vazo e madhe | žardinjera | vazonas | saksı |
+| fire bowl | braciere | brasero | Feuerschale | brasero | braseiro | vatră de foc | cuppa da fieu | чаша для костра | vatër zjarri | posuda za vatru | laužavietės dubuo | ateş çanağı |
+| privacy fence | recinzione frangivista | clôture brise-vue | Sichtschutzzaun | valla de ocultación | vedação de privacidade | gard de intimitate | saiv da protecziun | глухой забор | gardh për privatësi | ograda za privatnost | aklina tvora | mahremiyet çiti |
 | line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
 | area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |

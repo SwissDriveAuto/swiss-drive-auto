@@ -118,6 +118,8 @@ export class ObjectEditor implements MapOverlay {
   private groupDrag: GroupDrag | undefined;
   /** The saved group that the next click places. */
   private stamp: SavedGroup | undefined;
+  /** The player saved it; the others are of the catalogue. */
+  private stampSaved = false;
   /** The selection was just saved as a group. */
   private kept = false;
   /** The picked point of the picked line. */
@@ -156,7 +158,8 @@ export class ObjectEditor implements MapOverlay {
     if (this.picked && !this.item) this.picked = undefined;
     const there = this.members;
     if (there.length !== this.chosen.length) this.choose(there.map((m) => m.id));
-    if (this.stamp && !this.host.layer.savedGroups.includes(this.stamp)) this.stamp = undefined;
+    // (one that the player removed from their groups; those of the catalogue stay)
+    if (this.stamp && this.stampSaved && !this.host.layer.savedGroups.includes(this.stamp)) this.stamp = undefined;
     if (this.point !== undefined && this.point >= (this.line?.points.length ?? 0)) this.point = undefined;
     if (this.isOpen) this.render();
     this.redraw?.();
@@ -252,6 +255,7 @@ export class ObjectEditor implements MapOverlay {
   private placeGroup(group: SavedGroup): void {
     this.clear();
     this.stamp = group;
+    this.stampSaved = this.host.layer.savedGroups.includes(group);
     this.render();
     this.redraw?.();
   }

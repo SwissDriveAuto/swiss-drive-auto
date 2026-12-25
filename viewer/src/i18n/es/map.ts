@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Borrar el destino (Supr; mando X)',
   'map.button.teleport.title': 'Teletransportarse a {place}',
   'map.button.teleport.titleKeys': 'Teletransportarse a {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: esta zona aún no está en el juego',
   'map.button.teleport.endsRace': 'Esto termina la carrera',
   'map.button.teleport.choose': 'Primero elige un punto: haz clic en el mapa o busca',
   'map.button.centre.title': 'Centrar en tu posición (C; mando Y)',
