@@ -33,6 +33,8 @@ How the loops were made is in [viewer/public/sounds/README.md](viewer/public/sou
 |---|---|---|---|---|
 | [Car Engine Loop 96kHz, 4s](https://opengameart.org/content/car-engine-loop-96khz-4s) | qubodup | `viewer/public/sounds/oga-car-2/` | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Mixed down to mono |
 | [Motorcycle Engine_50Km/h.wav](https://freesound.org/s/518178/) | Cmart94 | `viewer/public/sounds/fs-bike/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Looped, mono, level changed |
+| [Gilera Runner 2007 revs backfire cold idle](https://freesound.org/s/140384/)<br>A small two-stroke scooter, for the go-kart | lovretta | `viewer/public/sounds/fs-kart-2stroke/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, held at one engine speed, looped, mono, level changed |
+| [Go kart start.wav](https://freesound.org/s/178666/) | Hanbaal | `viewer/public/sounds/fs-kart-4stroke/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, looped, faster loops built from its single strokes, mono, level changed |
 | [racing car engine sound loops](https://opengameart.org/content/racing-car-engine-sound-loops) | domasx2 | `viewer/public/sounds/oga-car/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Files renamed |
 | [Mercedes-Benz 190E-16V](https://freesound.org/people/Chippy569/packs/9658/) | Chippy569 | `viewer/public/sounds/fs-car-4cyl/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, looped, mono, level changed |
 

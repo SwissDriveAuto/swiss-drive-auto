@@ -315,7 +315,7 @@ export function mix(f: SoundFrame, voice: EngineVoice, recorded: boolean) {
   return {
     // more load drives the engine harder into the distortion and opens the filter; calm closes it
     push: recorded ? 0.9 : 0.5 + 1.3 * f.load,
-    tone: (recorded ? 2500 + 9000 * f.load : 700 + 2200 * f.load + 3500 * f.rev * (0.4 + 0.6 * f.load)) * (1 - 0.5 * f.calm),
+    tone: (recorded ? 2500 + 9000 * f.load : 700 + 2200 * f.load + 3500 * f.rev * (0.4 + 0.6 * f.load)) * (1 - (recorded ? 0.7 : 0.5) * f.calm),
     engine: (recorded ? 0.35 + 0.4 * f.load : 0.28 + 0.22 * f.load) * (0.85 + 0.3 * f.rev) * (1 - 0.4 * f.calm),
     skid: 0.45 * (voice.squeal ?? 1) * f.skid,
     skidTone: 1100 + 900 * f.skid,

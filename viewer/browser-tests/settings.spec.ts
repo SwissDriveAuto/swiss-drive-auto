@@ -55,6 +55,22 @@ test.describe('settings', () => {
     expect(await game.savedOptions(), 'Reset all').toEqual({});
   });
 
+  test('the engine of the go-kart changes at once, also while it drives with the settings open', async ({ game }) => {
+    await game.open({ x: 420, y: 20, heading: 90 });
+    for (const _ of ['bike', 'kart']) await game.press('F3');
+    await game.drive();
+    await game.driveUntil('it is fast', 60, (vt) => vt.driving.speedKmh > 40);
+    const page = await game.settings(text('settings.tab.driving'));
+    const engine = page.locator('#opt-kartSound');
+    await expect(engine.locator('option')).toHaveText([text('game.sound.builtin.kart'), text('game.sound.builtin.kartCalm'), /Two-stroke with gears/, /Rental kart/]);
+    await expect(engine, 'the sound of always').toHaveValue('0');
+    // its recordings load only when the engine is built: the go-kart is heard with the settings open
+    const loop = game.page.waitForRequest(/fs-kart-4stroke/);
+    await engine.selectOption('3');
+    await loop;
+    expect(await game.savedOptions()).toMatchObject({ kartSound: 3 });
+  });
+
   test('"default" sets one option back', async ({ game }) => {
     await game.open();
     const page = await game.settings(text('settings.tab.world'));

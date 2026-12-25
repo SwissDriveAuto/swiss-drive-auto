@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, loopWeights, SoundModel } from './engine-sound.ts';
+import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, KART_CALM_VOICE, KART_VOICE, loopWeights, mix, packVoice, SoundModel, type EngineVoice, type SoundPack } from './engine-sound.ts';
 import { SURFACES, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 
 /** A vehicle heading north (yaw 0: forward is −z) at `speed` m/s, sliding sideways at `side` m/s. */
@@ -64,7 +66,7 @@ describe('engine sound', () => {
 
 describe('engine voices', () => {
   it('makes a loop of firing pulses for every built-in engine, loud and without gaps or overflow', () => {
-    for (const v of [CAR_VOICE, BIKE_VOICE]) {
+    for (const v of [CAR_VOICE, BIKE_VOICE, KART_VOICE, KART_CALM_VOICE]) {
       const loop = engineLoop(v, 8000);
       assert.ok(loop.length > 1000, v.name);
       let peak = 0;
@@ -100,5 +102,84 @@ describe('engine voices', () => {
     assert.equal(engineAt('car', packs, 6).pack?.name, 'Test saloon', 'an old saved built-in choice: the default');
     assert.equal(engineAt('car', [], 0).pack, undefined, 'no packs: the built-in engine');
     assert.equal(engineAt('bike', packs, 0).voice, BIKE_VOICE);
+  });
+});
+
+describe('the engines of the go-kart', () => {
+  const kart = (speed: number, opts: Parameters<typeof vehicle>[1] = {}) => vehicle(speed, { kind: 'kart', ...opts });
+  const packs = JSON.parse(readFileSync(new URL('../public/sounds/packs.json', import.meta.url), 'utf8')) as SoundPack[];
+  const hash = (values: Iterable<number>, digits: number) => createHash('sha256').update(Array.from(values, (x) => (Math.round(x * 10 ** digits) + 0).toString()).join()).digest('hex').slice(0, 16);
+  /** The last frame after `seconds` at one speed. */
+  const hold = (m: SoundModel, seconds: number, speed = 36, input = gas, opts: Parameters<typeof vehicle>[1] = {}) => {
+    let f = m.step(0, kart(speed, opts), input);
+    for (let i = 0; i < seconds * 60; i++) f = m.step(1 / 60, kart(speed, opts), input);
+    return f;
+  };
+
+  it('offers the sound of always first, also for settings without a choice or with one past the end, then the calm one and the recordings', () => {
+    assert.deepEqual(engineChoices('kart', packs), [KART_VOICE.name, KART_CALM_VOICE.name, 'Two-stroke with gears (recorded)', 'Rental kart, four-stroke (recorded)']);
+    assert.deepEqual(engineChoices('kart', []), [KART_VOICE.name, KART_CALM_VOICE.name]);
+    for (const choice of [0, 9]) assert.deepEqual(engineAt('kart', packs, choice), { pack: undefined, voice: KART_VOICE });
+    assert.equal(engineAt('kart', packs, 1).voice, KART_CALM_VOICE);
+    assert.equal(engineAt('kart', packs, 2).pack?.name, 'Two-stroke with gears');
+    assert.equal(engineAt('kart', packs, 3).pack?.name, 'Rental kart, four-stroke');
+    assert.equal(engineAt('kart', [], 3).voice, KART_VOICE);
+  });
+
+  it('does not change the sound of always: the same loop, the same frames, the same filters', () => {
+    assert.equal(hash(engineLoop(KART_VOICE, 8000), 4), 'b1fcfa3f36b95504');
+    const m = new SoundModel(KART_VOICE);
+    const heard: number[] = [];
+    for (let i = 0; i < 3600; i++) {
+      const t = i / 60;
+      const speed = Math.min(36, t * 4) * (t > 50 ? (60 - t) / 10 : 1);
+      const f = m.step(1 / 60, kart(speed, { side: t > 40 && t < 43 ? 5 : 0, grounded: !(t > 45 && t < 46), braking: t > 50, surface: t > 47 && t < 49 ? 'off' : 'paved' }), t < 1 || t > 50 ? coast : gas);
+      if (i % 30 === 0) heard.push(f.rpm, f.rev, f.load, f.skid, f.crunch, f.wind, f.thump, ...Object.values(mix(f, KART_VOICE, false)));
+    }
+    assert.equal(hash(heard, 5), '0b08e0cb2a4294e4');
+    const [now, later] = [hold(m, 1), hold(m, 60)];
+    assert.ok(later.calm === 0 && later.roll === 0 && Math.abs(later.rpm - now.rpm) < 1, 'an even tone at the top speed');
+  });
+
+  const voices: [string, EngineVoice, boolean][] = [[KART_CALM_VOICE.name, KART_CALM_VOICE, false], ...packs.filter((p) => p.vehicle === 'kart').map((p): [string, EngineVoice, boolean] => [p.name, packVoice(KART_VOICE, p), true])];
+  for (const [name, voice, recorded] of voices)
+    it(`eases at a steady speed and is full again with the throttle: ${name}`, () => {
+      const m = new SoundModel(voice);
+      const full = hold(m, 2);
+      assert.equal(full.calm, 0, 'not yet');
+      const calm = hold(m, 20);
+      const [loud, soft] = [mix(full, voice, recorded), mix(calm, voice, recorded)];
+      assert.ok(calm.calm > 0.95 && calm.rpm < full.rpm * 0.95 && calm.roll > 0.9);
+      assert.ok(soft.engine < loud.engine * 0.6 && soft.tone < loud.tone * 0.6, 'softer and duller');
+      const tones = Array.from({ length: 10 }, () => hold(m, 1).rpm);
+      const spread = (Math.max(...tones) - Math.min(...tones)) / calm.rpm;
+      assert.ok(spread > 0.01 && spread < 0.08, `small changes of the tone: ${spread}`);
+      hold(m, 1, 36, coast);
+      const again = hold(m, 0.5);
+      assert.ok(again.calm < 0.05 && mix(again, voice, recorded).engine > loud.engine * 0.95, 'the throttle');
+      hold(m, 20);
+      assert.ok(hold(m, 0.5, 36, gas, { side: 5 }).calm < 0.05, 'a slide');
+      hold(m, 20);
+      assert.ok(hold(m, 0.5, 30).calm < 0.05, 'another speed');
+    });
+
+  it('never eases on foot pace', () => {
+    assert.equal(hold(new SoundModel(KART_CALM_VOICE), 20, 0, coast).calm, 0);
+  });
+
+  it('shifts up through all gears of the recorded two-stroke, and turns below its redline at the top speed', () => {
+    const voice = packVoice(KART_VOICE, packs.find((p) => p.name === 'Two-stroke with gears')!);
+    const m = new SoundModel(voice);
+    const gears = new Set<number>();
+    for (let t = 0; t < 20; t += 1 / 60) {
+      m.step(1 / 60, kart(Math.min(36, t * 3)), gas);
+      gears.add(m.gear);
+    }
+    assert.deepEqual([...gears], [1, 2, 3, 4, 5, 6]);
+    assert.ok(m.rpm < voice.redline * 0.85);
+  });
+
+  it('has the file of every loop in packs.json', () => {
+    for (const { file } of packs.flatMap((p) => p.loops)) assert.ok(existsSync(new URL(`../public/sounds/${file}`, import.meta.url)), file);
   });
 });
