@@ -1572,6 +1572,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: teleportTo,
+      racing: () => !!races?.racing,
       mapAt,
       held: () => !!teleporter?.holding,
       teleportBinding() {
@@ -1880,6 +1881,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The teleport asked for last took the player along: held over its point, or placed at once. */
   let taken = false;
   let teleporter: Teleporter | undefined;
+  /** The teleport on its way ended a race: its notes say so. */
+  let raceLeft = false;
   let teleportQueries: PlaceQueries | undefined;
 
   /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
@@ -1956,7 +1959,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const p = d?.position ?? walker!.position;
         return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw };
       },
-      racing: () => !!races?.racing,
+      leave() {
+        if (!races?.racing) return;
+        races.abort('');
+        raceLeft = true;
+      },
       extent: v.extent,
       covers,
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
@@ -1993,6 +2000,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         }
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
+        nav?.teleported();
         xrRecentre = true;
         // the `teleported` event reports this point, not where the player has moved by the time it is sent
         const at = navPlayer();
@@ -2002,17 +2010,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         walker!.position.y = y;
         rig.position.y = y;
       },
-      note: (text) => hud.setNote(text),
+      note: (text) => hud.setNote(raceLeft ? `${t('races.run.ended')} · ${text}` : text),
     });
   }
 
-  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
+  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. A race being driven ends, without a time. */
   function teleportTo(x: number, z: number, label: string, arrival?: Arrival): void {
     if (!teleporter) return;
-    if (races?.racing) {
-      hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
-      return;
-    }
     if (nav?.mapOpen) nav.toggleMap();
     void teleportGo(x, z, { ...arrival, label });
   }
@@ -2033,6 +2037,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       lastNear = -Infinity;
     }
     const ok = await going;
+    raceLeft = false;
     if (ok && !disposed) {
       const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
@@ -2056,7 +2061,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     // (also while a teleport holds the player over its point: the race's own replaces it)
     const far = teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
+    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
@@ -3652,12 +3657,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     async goToStart(id) {
       const race = await races?.whole(id);
       if (!races || !race?.start) return false;
-      if (races.racing) {
-        hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
-        return false;
-      }
       if (nav?.mapOpen) nav.toggleMap();
-      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) });
+      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
     async courseLength(race) {

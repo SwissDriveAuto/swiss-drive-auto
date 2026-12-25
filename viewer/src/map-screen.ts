@@ -46,6 +46,8 @@ export interface MapScreenHost {
   clearDestination(): void;
   /** Teleports the player to the destination (and closes the map); undefined: no teleport here. */
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
+  /** Whether a race is being driven, which a teleport ends (the button says so). */
+  racing?(): boolean;
   /** The world's map at (x, z), for a pasted position (absent: taken as there). */
   mapAt?(x: number, z: number): MapAt;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
@@ -533,7 +535,8 @@ export class MapScreen {
   private teleportTitle(place: string): string {
     const { key, pad } = this.teleportKeys();
     const keys = key && pad ? t('map.binding.keyPad', { key, pad }) : pad ? t('map.binding.pad', { pad }) : key;
-    return keys ? t('map.button.teleport.titleKeys', { place, keys }) : t('map.button.teleport.title', { place });
+    const title = keys ? t('map.button.teleport.titleKeys', { place, keys }) : t('map.button.teleport.title', { place });
+    return this.host.racing?.() ? `${title}\n${t('map.button.teleport.endsRace')}` : title;
   }
 
   private dashed(x0: number, y0: number, x1: number, y1: number): void {

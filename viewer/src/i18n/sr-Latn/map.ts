@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Obriši odredište (Delete; gejmped X)',
   'map.button.teleport.title': 'Teleportuj se: {place}',
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
+  'map.button.teleport.endsRace': 'Ovo završava trku',
   'map.button.teleport.choose': 'Prvo izaberi tačku: klikni na mapu ili pretraži',
   'map.button.centre.title': 'Centriraj na svoj položaj (C; gejmped Y)',
   'map.title': 'Mapa',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Odredište napred, {distance} od puta',
   'map.nav.offRouteBy': '{distance} od rute',
 
-  'map.teleport.racing': 'Nema teleportovanja tokom trke: prvo je prekini',
   'map.teleport.done': 'Teleportovanje završeno',
   'map.teleport.doneTo': 'Teleportovanje: {place}',
   'map.teleport.vehicle': 'Teleportovanje sa vozilom',

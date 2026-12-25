@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Das Ziel löschen (Entf; Gamepad X)',
   'map.button.teleport.title': 'Nach {place} teleportieren',
   'map.button.teleport.titleKeys': 'Nach {place} teleportieren ({keys})',
+  'map.button.teleport.endsRace': 'Das beendet das Rennen',
   'map.button.teleport.choose': 'Wähle zuerst einen Punkt: klicke auf die Karte oder suche',
   'map.button.centre.title': 'Auf deine Position zentrieren (C; Gamepad Y)',
   'map.title': 'Karte',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Ziel voraus, {distance} abseits der Strasse',
   'map.nav.offRouteBy': '{distance} abseits der Route',
 
-  'map.teleport.racing': 'Kein Teleportieren während eines Rennens: brich es zuerst ab',
   'map.teleport.done': 'Teleportiert',
   'map.teleport.doneTo': 'Teleportiert: {place}',
   'map.teleport.vehicle': 'Mit dem Fahrzeug teleportiert',

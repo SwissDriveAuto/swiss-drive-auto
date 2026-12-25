@@ -26,7 +26,7 @@
  * block of a published map not open yet) is not kept inside the extent: the
  * player, flying too, is held there up to `TELEPORT.farHoldMs` while the block
  * opens, and put back where they were if it never loads.
- * During a race a teleport is refused. Pure apart from the host: tested
+ * A teleport during a race ends it first (`leave`). Pure apart from the host: tested
  * under `node:test`.
  */
 
@@ -179,7 +179,8 @@ export function placementText(p: Placement, place?: string, more: readonly strin
 export interface TeleportHost {
   mode(): MoveMode;
   player(): { x: number; y: number; z: number; yaw: number };
-  racing(): boolean;
+  /** Called when a teleport goes, before the player is moved: ends the race being driven, so that its way is never part of one. Not for a refused one. */
+  leave?(): void;
   /** The area one can be in. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Whether the world has ground at (x, z); absent: everywhere in `extent`. */
@@ -213,8 +214,6 @@ export interface Arrival {
 export interface TeleportOptions extends Arrival {
   /** Wait for the road centrelines too (a race start needs them to put the car on the line). */
   roads?: boolean;
-  /** Also during a race (starting another race from the list aborts the run first). */
-  force?: boolean;
   /** Name of the place, for the note. */
   label?: string;
 }
@@ -294,10 +293,6 @@ export class Teleporter {
   /** Teleports to (x, z); resolves with whether it happened (false: refused, or replaced by another). */
   go(x: number, z: number, opts: TeleportOptions = {}): Promise<boolean> {
     const h = this.host;
-    if (h.racing() && !opts.force) {
-      h.note(t('map.teleport.racing'));
-      return Promise.resolve(false);
-    }
     const e = h.extent;
     const m = TELEPORT.edge;
     const outside = x < e.minX + m || x > e.maxX - m || z < e.minZ + m || z > e.maxZ - m;
@@ -314,6 +309,7 @@ export class Teleporter {
       x = Math.min(e.maxX - m, Math.max(e.minX + m, x));
       z = Math.min(e.maxZ - m, Math.max(e.minZ + m, z));
     }
+    h.leave?.();
     const mode = h.mode();
     const p = h.player();
     const yaw = opts.yaw ?? p.yaw;

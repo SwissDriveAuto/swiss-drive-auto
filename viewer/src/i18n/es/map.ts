@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Borrar el destino (Supr; mando X)',
   'map.button.teleport.title': 'Teletransportarse a {place}',
   'map.button.teleport.titleKeys': 'Teletransportarse a {place} ({keys})',
+  'map.button.teleport.endsRace': 'Esto termina la carrera',
   'map.button.teleport.choose': 'Primero elige un punto: haz clic en el mapa o busca',
   'map.button.centre.title': 'Centrar en tu posición (C; mando Y)',
   'map.title': 'Mapa',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Destino adelante, a {distance} de la carretera',
   'map.nav.offRouteBy': 'a {distance} de la ruta',
 
-  'map.teleport.racing': 'No puedes teletransportarte durante una carrera: abandónala primero',
   'map.teleport.done': 'Teletransporte completado',
   'map.teleport.doneTo': 'Teletransporte a {place}',
   'map.teleport.vehicle': 'Teletransporte con el vehículo',

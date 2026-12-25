@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Kaldırılan nesneler yüklenemedi: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Yarış sırasında ışınlanma yok: önce yarışı iptal et ({keys})',
   'game.teleport.howTo': 'Işınlanma: haritayı aç ({keys}), bir nokta seç, ardından Buraya ışınlan',
   'game.race.cannotStart': 'Bu yarış başlatılamıyor',
   'game.race.noRoad': 'Önce arabaya bin: yakında yol yok',

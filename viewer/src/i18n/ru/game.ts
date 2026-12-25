@@ -70,7 +70,6 @@ export const game: Messages<typeof en> = {
   'game.removed.loadFailed': 'Не удалось загрузить убранные объекты: {message}',
 
   // teleports and races
-  'game.teleport.racing': 'Во время гонки телепортироваться нельзя: сначала прерви её ({keys})',
   'game.teleport.howTo': 'Телепорт: открой карту ({keys}), выбери точку и нажми «Телепортироваться сюда»',
   'game.race.cannotStart': 'Эту гонку нельзя начать',
   'game.race.noRoad': 'Сначала сядь в машину: рядом нет дороги',

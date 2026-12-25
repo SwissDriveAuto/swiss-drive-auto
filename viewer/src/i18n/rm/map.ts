@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Stizzar la destinaziun (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportar a {place}',
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
+  'map.button.teleport.endsRace': 'Quai finescha la cursa',
   'map.button.teleport.choose': 'Tscherna l’emprim in punct: clicca sin la charta u tschertga',
   'map.button.centre.title': 'Centrar sin tia posiziun (C; gamepad Y)',
   'map.title': 'Charta',
@@ -93,7 +94,6 @@ export const map: Messages<typeof en> = {
   'map.nav.destinationOffRoad': 'Destinaziun avant, {distance} davent da la via',
   'map.nav.offRouteBy': '{distance} davent da l’itinerari',
 
-  'map.teleport.racing': 'Nagin teleport durant ina cursa: interrumpa l’emprim la cursa',
   'map.teleport.done': 'Teleportà',
   'map.teleport.doneTo': 'Teleportà a {place}',
   'map.teleport.vehicle': 'Teleportà cun il vehichel',
