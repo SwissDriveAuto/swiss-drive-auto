@@ -2,9 +2,9 @@
  * Draws made-up walls with the real wall shader, for facades.spec.ts: `openings(walls)` answers which pixels of each wall
  * are a part of a door, its steps or a window. They are found by comparing it with the same wall without openings.
  */
-import { AmbientLight, BufferAttribute, BufferGeometry, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
+import { AmbientLight, BufferAttribute, BufferGeometry, Color, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
 import { FACADE_UNIT, packStyle } from '../../tools/map/facade-style.ts';
-import { GROUND_ATTRIBUTES, groundFacades } from '../src/facade-ground.ts';
+import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from '../src/facade-ground.ts';
 import { createFacadeMaterials } from '../src/facade-material.ts';
 
 /** A wall of 12 × 11 m seen from the front, its lower edge `edge` m above the lowest point of the building. */
@@ -14,6 +14,8 @@ export interface MadeWall {
   /** The ground at both ends of it, above the lowest point of the building; none: the terrain is not loaded. */
   ground?: [number, number];
   edge?: number;
+  /** The right half of the wall ends at this height: the map data gives it for the whole wall. */
+  low?: number;
 }
 export const WALL = { length: 12, height: 11, pixels: 40 } as const;
 
@@ -23,31 +25,40 @@ const renderer = new WebGLRenderer({ preserveDrawingBuffer: true });
 renderer.setSize(W, H, false);
 const camera = new OrthographicCamera(0, WALL.length, WALL.height, 0, 1, 1000);
 camera.position.z = 200;
+/** The light of the rooms: black by day. */
+const rooms = { value: new Color(0, 0, 0) };
 const mats = createFacadeMaterials(1, (m) => {
   // the place in the world and the light of the windows, as lighting.ts gives them
   const compile = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, r) => {
     compile(shader, r);
+    shader.uniforms.vtWindowLight = rooms;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = transformed;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;\nuniform vec3 vtWindowLight;');
   };
 });
 
 /** The pixels of the picture of a wall, `across` wide. */
-function draw({ seed, material, ground, edge = 0 }: MadeWall, across: number = W): Uint8Array {
+function draw({ seed, material, ground, edge = 0, low }: MadeWall, across: number = W): Uint8Array {
   const { length: l, height: h } = WALL;
   const u = (m: number) => Math.round(m / FACADE_UNIT);
-  const corners = [[0, edge], [l, edge], [l, h], [0, edge], [l, h], [0, h]] as const;
+  const part = (from: number, to: number, top: number) => [[from, edge], [to, edge], [to, top], [from, edge], [to, top], [from, top]] as const;
+  const corners = low === undefined ? part(0, l, h) : [...part(0, l / 2, h), ...part(l / 2, l, low)];
+  const eave = low ?? h;
   const g = new BufferGeometry();
   const put = (name: string, size: number, values: number[], short = true) => g.setAttribute(name, new BufferAttribute(short ? new Int16Array(values) : new Float32Array(values), size));
   put('position', 3, corners.flatMap(([x, y]) => [x, y, 0]), false);
   put('normal', 3, corners.flatMap(() => [0, 0, 1]), false);
   put('color', 3, corners.flatMap(() => [0.8, 0.8, 0.75]), false);
   put('vtFacade', 4, corners.flatMap(([x, y]) => [u(x), u(y), u(edge), u(l)]));
-  put('vtFacadeShape', 4, corners.flatMap(() => [u(h), u(l / 2), u(h), packStyle(material, 6, seed)]));
-  const out = [new Int16Array(24), new Int16Array(24)] as const;
-  const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: [0, 1, 2, 3, 4, 5] };
-  if (groundFacades(walls, [0, 2], (x) => ground && ground[0] + ((ground[1] - ground[0]) * x) / l, out)) GROUND_ATTRIBUTES.forEach((name, i) => g.setAttribute(name, new BufferAttribute(out[i]!, 4)));
+  put('vtFacadeShape', 4, corners.flatMap(() => [u(eave), u(l / 2), u(eave), packStyle(material, 6, seed)]));
+  const out = [0, 1].map(() => new Int16Array(corners.length * 4)) as [Int16Array, Int16Array];
+  const tops = new Int16Array(corners.length * 4);
+  const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: corners.map((_, i) => i) };
+  if (groundFacades(walls, [0, corners.length / 3], (x) => ground && ground[0] + ((ground[1] - ground[0]) * x) / l, out, tops)) {
+    GROUND_ATTRIBUTES.forEach((name, i) => g.setAttribute(name, new BufferAttribute(out[i]!, 4)));
+    g.setAttribute(TOPS_ATTRIBUTE, new BufferAttribute(tops, 4));
+  }
   const scene = new Scene().add(new Mesh(g, mats.walls), new AmbientLight(0xffffff, 3));
   renderer.setViewport(0, 0, across, H);
   renderer.render(scene, camera);
@@ -110,6 +121,46 @@ export function openShare(w: MadeWall, metres: number): number {
   for (let i = 0; i < now.length; i += 4) if (Math.abs(now[i]! - bare[i]!) + Math.abs(now[i + 1]! - bare[i + 1]!) + Math.abs(now[i + 2]! - bare[i + 2]!) > 24) open++;
   return open / (now.length / 4);
 }
+/** The mean colour of a wall without its openings, 0 to 255. */
+export function wallColour(w: MadeWall): number[] {
+  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
+  const sum = [0, 0, 0];
+  for (let i = 0; i < bare.length; i++) if (i % 4 < 3) sum[i % 4]! += bare[i]!;
+  return sum.map((v) => v / (W * H));
+}
+/** The longest part of a wall, up from the ground, without an opening or another colour across it, m. */
+export function plainHeight(w: MadeWall): number {
+  const now = draw(w);
+  // the mean colour of each row of pixels
+  const rows = Array.from({ length: H }, (_, y) => [0, 1, 2].map((c) => { let s = 0; for (let x = 0; x < W; x++) s += now[(y * W + x) * 4 + c]!; return s / W; }));
+  // over 80 cm, so that the joints of the panels do not count, only what is wider
+  const n = 0.8 * WALL.pixels;
+  const mean = (y: number) => [0, 1, 2].map((c) => rows.slice(y, y + n).reduce((s, row) => s + row[c]!, 0) / n);
+  let [run, most] = [0, 0];
+  for (let y = Math.max(...(w.ground ?? [0, 0])) * WALL.pixels; y < H - 2 * n; y++) {
+    const [a, b] = [mean(y), mean(y + n)];
+    run = Math.max(...a.map((v, c) => Math.abs(v - b[c]!) / v)) > 0.07 ? 0 : run + 1;
+    most = Math.max(most, run);
+  }
+  return most / WALL.pixels;
+}
+/** The pixels that shine by night, and how many of them are not in or next to a window or a door of the same wall by day. */
+export function lights(w: MadeWall): { lit: number; beside: number } {
+  const day = draw(w);
+  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
+  rooms.value.set(1, 1, 1);
+  const night = draw(w);
+  rooms.value.set(0, 0, 0);
+  const differ = (a: Uint8Array, b: Uint8Array, i: number) => Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!) > 24;
+  let [lit, beside] = [0, 0];
+  for (let i = 0; i < day.length; i += 4) {
+    if (!differ(night, day, i)) continue;
+    lit++;
+    // (the edge of a frame is mixed with the wall and can have its colour: the pixel next to it counts too)
+    if (![0, -4, 4, -4 * W, 4 * W, -4 * W - 4, -4 * W + 4, 4 * W - 4, 4 * W + 4].some((d) => i + d >= 0 && i + d < day.length && differ(day, bare, i + d))) beside++;
+  }
+  return { lit, beside };
+}
 /** A picture of the wall, to look at. */
 const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
-Object.assign(window, { openings, openShare, canvasOf });
+Object.assign(window, { openings, openShare, wallColour, plainHeight, lights, canvasOf });
