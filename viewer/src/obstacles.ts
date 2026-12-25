@@ -6,6 +6,7 @@
  * Trees are not in this list: they have their own setting and their own part of the race class (race-model.ts `RaceClass`).
  * Those on a roundabout also need `roundabouts`.
  */
+import { PARKED_CARS_CHOICES } from './graphics.ts';
 import type { Options } from './settings.ts';
 
 /** What the vehicle drives in: a free drive, an arcade race (a clear road) or a realistic one (every object stands). */
@@ -27,8 +28,7 @@ const SHOWN: ObstacleRule = { share: 1, solid: false };
 /** What does not stop the vehicle in an arcade race is not drawn either. */
 const GONE: ObstacleRule = { share: 0, solid: false };
 
-/** The `parkedCars` choices, and the share of the parking places in use that each keeps. */
-export const PARKED_CARS_CHOICES = ['many', 'few', 'none'] as const;
+/** The share of the parking places in use that each of the `parkedCars` choices keeps. */
 export const PARKED_CARS_SHARE: Readonly<Record<(typeof PARKED_CARS_CHOICES)[number], number>> = { many: 1, few: 0.3, none: 0 };
 
 /** The settings of the free drive that the kinds follow, and whether it is night, which counts in every mode but never for what is solid. */
