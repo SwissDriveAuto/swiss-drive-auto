@@ -134,8 +134,17 @@ function namedSources(sources: MapCredits | undefined): [name: string, url: stri
   ];
 }
 
-/** The names of the short line as a text, for a picture. */
-export const creditText = (sources: MapCredits): string => namedSources(sources).map(([name]) => name).join(' · ');
+/**
+ * The credits in a picture, one for each source: in the shortest form that its terms allow (`SourceTerms.picture`), or
+ * its notices word for word. More than the short line has, because a picture has no link to the page with the others.
+ */
+export const pictureCredits = (sources: MapCredits): string[] =>
+  creditedSources(sources).flatMap((s) => {
+    // the notices are those of the whole map; the datasets only of what the game loads (`mapCredits`)
+    if (s.id === 'sentinel-2' && !s.datasets.length) return [];
+    const short = SOURCE_TERMS.find((x) => x.id === s.id && x.canton === s.canton)?.picture;
+    return short === undefined ? s.notices : short ? [short] : [];
+  });
 
 /** The short line of credits: "© swisstopo · © OpenStreetMap contributors · Credits". The names lead to their terms. */
 export function creditLine({ sources, credits }: CreditLineOptions = {}): HTMLElement {

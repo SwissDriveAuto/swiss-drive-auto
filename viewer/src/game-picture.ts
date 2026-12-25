@@ -59,8 +59,8 @@ export interface GamePictureHost {
   logo: string | undefined;
   /** For the name of the file. */
   gameName: string;
-  /** The sources of the map, as its short line of credits names them. */
-  credits(): string;
+  /** The credits of the map for a picture, one for each source. */
+  credits(): readonly string[];
   /** The view of the pause; undefined when there is none. */
   view(): PauseView | undefined;
   signal: AbortSignal;
@@ -279,6 +279,8 @@ export function makeGamePicture(host: GamePictureHost) {
 
   function choose(f: PictureFormat): void {
     if (job) return;
+    // the line about the last picture has its size
+    if (f !== format) say('');
     format = f;
     box?.formats.forEach((b, i) => b.setAttribute('aria-checked', String(PICTURE_FORMATS[i] === f)));
     showFrame();

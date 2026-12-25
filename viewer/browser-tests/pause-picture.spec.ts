@@ -40,7 +40,7 @@ interface Pixels {
 /** Reads a PNG in the browser. */
 const pixels = (game: Game, png: Buffer, boxes: { x: number; y: number; width: number; height: number }[]): Promise<Pixels> =>
   game.page.evaluate(async ([data, areas]) => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data!), (c) => c.charCodeAt(0))]));
     const canvas = new OffscreenCanvas(image.width, image.height);
     const pen = canvas.getContext('2d')!;
     pen.drawImage(image, 0, 0);
@@ -85,15 +85,15 @@ test('a picture of each format: its size, the scene, the logo and the credits, n
   const before = await state(game);
   for (const format of FORMATS) {
     const size = SIZES[format];
-    await box(game).getByRole('radio', { name: format === 'screen' ? text('game.picture.screen') : format }).click();
+    await box(game).getByRole('radio', { name: format === 'screen' ? text('game.picture.screen') : format, exact: true }).click();
     await expect(box(game)).toContainText(`${size.width} × ${size.height}`);
     const download = page.waitForEvent('download');
     await box(game).getByRole('button', { name: text('game.picture.save'), exact: true }).click();
     const file = await download;
     expect(file.suggestedFilename()).toMatch(new RegExp(`^swiss-drive-auto-\\d{8}-\\d{6}-${size.width}x${size.height}\\.png$`));
     const png = await readFile(await file.path());
-    // the credits of this map are © swisstopo alone or with OpenStreetMap: the line ends at the right edge
-    const marks = pictureMarks(size, { width: 200, height: 100 }, 5);
+    // where the last line of the credits ends: at the right edge, however many sources this map has
+    const marks = pictureMarks(size, { width: 200, height: 100 }, ['© swisstopo'], () => 5);
     const logo = marks.logo!;
     const line = { x: marks.credits!.x - marks.credits!.font * 5, y: marks.credits!.y - marks.credits!.font * 1.1, width: marks.credits!.font * 5, height: marks.credits!.font };
     const inside = { x: logo.x + 2, y: logo.y + 2, width: logo.width - 4, height: logo.height - 4 };
@@ -134,7 +134,7 @@ test('the picture of the whole screen looks like the screen', async ({ game }) =
   });
   const far = await page.evaluate(async ([a, b]) => {
     const read = async (data: string) => {
-      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data!), (c) => c.charCodeAt(0))]));
       const pen = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
       pen.drawImage(image, 0, 0);
       // (without the lowest part, where the logo and the credits are)

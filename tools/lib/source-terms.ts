@@ -26,6 +26,11 @@ export interface SourceTerms {
   creditsFor: (dates: readonly string[]) => readonly string[];
   /** Whether an attribution says it, for data of these years (`dates` of the dataset). */
   credited: (attribution: string, years: readonly string[]) => boolean;
+  /**
+   * The shortest credit for a picture made with the data, which has no link to the credits page. Empty: its terms ask
+   * for none there. Undefined: the notice as it is.
+   */
+  picture?: string;
   /** Pages with the terms of use, for people. */
   terms: readonly string[];
   /** Set when a layer that holds this source falls under its licence as a whole. */
@@ -51,6 +56,7 @@ const SWISSTOPO: SourceTerms = {
   name: 'swisstopo',
   credit: '© swisstopo',
   creditsFor: () => ['© swisstopo'],
+  picture: '© swisstopo',
   // (the terms name both forms)
   credited: (a) => a.includes('© swisstopo') || a.includes('Federal Office of Topography swisstopo'),
   terms: ['https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'],
@@ -60,6 +66,8 @@ const OPENSTREETMAP: SourceTerms = {
   name: 'OpenStreetMap',
   credit: OSM_CREDIT,
   creditsFor: () => [OSM_CREDIT],
+  // where no link is possible, the address is written out (https://osmfoundation.org/wiki/Licence/Attribution_Guidelines, "Static images" and "Books, magazines, and printed maps"); it leads to the licence
+  picture: '© OpenStreetMap (openstreetmap.org/copyright)',
   credited: (a) => a.includes(OSM_CREDIT),
   terms: ['https://www.openstreetmap.org/copyright'],
   shareAlike: { licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' },
@@ -69,6 +77,8 @@ const COPERNICUS_DEM: SourceTerms = {
   name: 'Copernicus DEM GLO-30',
   credit: COPERNICUS_DEM_CREDIT,
   creditsFor: () => [COPERNICUS_DEM_CREDIT],
+  // article 6 is about passing on the heights, changed or not: nobody gets them from a picture of a landscape
+  picture: '',
   credited: (a) => a.includes(COPERNICUS_DEM_CREDIT),
   terms: ['https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf'],
 };
@@ -89,6 +99,8 @@ const WORLDCOVER: SourceTerms = {
   name: 'ESA WorldCover',
   credit: WORLDCOVER_CREDIT,
   creditsFor: () => [WORLDCOVER_CREDIT],
+  // CC BY 4.0, 3(a)(2): in any reasonable manner for the medium
+  picture: '© ESA WorldCover project 2021 (CC BY 4.0)',
   credited: (a) => a.includes(WORLDCOVER_CREDIT),
   terms: ['https://esa-worldcover.org/en/data-access', 'https://creativecommons.org/licenses/by/4.0/'],
 };
@@ -119,13 +131,14 @@ const OPEN_DATASETS: Readonly<Record<string, readonly SourceTerms[]>> = {
 /** The cadastral survey of the cantons (tools/survey): the canton's code follows, as `ch.geodienste.av.TI`. */
 export const SURVEY_COLLECTION = 'ch.geodienste.av';
 
-const survey = (canton: string, terms: readonly string[], credit: (date: string) => string): SourceTerms => ({
+const survey = (canton: string, terms: readonly string[], credit: (date: string) => string, picture?: string): SourceTerms => ({
   id: 'survey',
   canton,
   name: `cadastral survey ${canton}`,
   credit: credit('<date of the extract>'),
   creditsFor: (dates) => dates.map(credit),
   credited: (a, dates) => dates.length > 0 && dates.every((d) => a.includes(credit(d))),
+  ...(picture === undefined ? {} : { picture }),
   terms,
 });
 
@@ -152,9 +165,9 @@ const SURVEY_DATASET = 'https://www.geodienste.ch/services/av';
  */
 const SURVEY_TERMS: Readonly<Record<string, SourceTerms>> = {
   GE: survey('GE', ['https://sitg.ge.ch/ressources/conditions-utilisation-donnees'], SURVEY_CREDITS.GE!),
-  TI: survey('TI', ['https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/'], SURVEY_CREDITS.TI!),
-  UR: survey('UR', ['https://www.lisag.ch/nutzungsbestimmungen-gis-uri', SURVEY_DATASET], SURVEY_CREDITS.UR!),
-  ZG: survey('ZG', ['https://zg.ch/de/planen-bauen/geoinformation/geoinformationen-nutzen/nutzungsbedingungen', SURVEY_DATASET], SURVEY_CREDITS.ZG!),
+  TI: survey('TI', ['https://www4.ti.ch/dt/sg/sai/ugeo/temi/geoportale-ticino/geoportale/condizioni-utilizzo/'], SURVEY_CREDITS.TI!, 'Fonte: Amministrazione cantonale - Canton Ticino'),
+  UR: survey('UR', ['https://www.lisag.ch/nutzungsbestimmungen-gis-uri', SURVEY_DATASET], SURVEY_CREDITS.UR!, 'Quelle: Lisag AG'),
+  ZG: survey('ZG', ['https://zg.ch/de/planen-bauen/geoinformation/geoinformationen-nutzen/nutzungsbedingungen', SURVEY_DATASET], SURVEY_CREDITS.ZG!, 'Quelle: GIS Kanton Zug'),
   ZH: survey('ZH', ['https://geo.zh.ch/terms-of-use'], SURVEY_CREDITS.ZH!),
 };
 
