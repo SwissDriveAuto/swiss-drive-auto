@@ -40,6 +40,7 @@ export const HEDGE: StripType = {
   name: 'edit.object.type.hedge',
   icon: lineDrawing('<path d="M3 20V9.5A2.5 2.5 0 0 1 6 7a3 3 0 0 1 5.5-1A3 3 0 0 1 17 7a2.5 2.5 0 0 1 4 2.5V20z"/><path d="M7.5 12v.01M12 10v.01M16.5 12.5v.01M10 15.5v.01M14.5 16v.01" stroke-width="2.4"/>'),
   width: 2 * HEDGE_SIZE.half,
+  offRoad: true,
   height: { standard: 1.5, range: [0.4, 4] },
   options: [HEDGE_COLOURS],
   strip: (height, options) => ({
