@@ -519,6 +519,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U20 | Set `WORKSHOP_URL` and start the game. Open the settings, "Workshop objects", and take all objects. Load the game again as it says, and go to one of them. | You always know what happens. The object has the right size, and stands on the ground at its real place. |
 | U21 | Drive a race that you know past an object that is an obstacle. | It fits the street, you see it early enough, and the picture stays smooth. |
 | U22 | Do U20 on a phone, in another language of the game. Open "Authors and licences" too. | The texts are clear and natural in that language. You reach every button with a finger. |
+| U23 | Start the example host as in U7 and make a race. Look at the button "Hello" in its row of "My races", and beside "Save" in the editor. Do it on a phone too. | You see it at once, and its glow is calm. The row is still easy to read. |
 
 ## Change this guide
 
