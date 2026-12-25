@@ -8,7 +8,6 @@
 import { Group, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Light } from 'three';
-import type { CreditsSection } from './credits-page.ts';
 import { toLocal } from './placement.ts';
 import { insideConvex } from './footprint.ts';
 import { disposeObject, type WorldStreamer, type TileSource } from './world-package.ts';
@@ -23,18 +22,22 @@ import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput } from './gamepad.ts';
 import { keyText, type ActionId } from './bindings.ts';
 import { TrainRide } from './train-ride.ts';
-import { cloneSettings, VEHICLE_CHOICES, type Options } from './settings.ts';
+import { cloneSettings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
 import { makeGameControls } from './game-controls.ts';
 import { makeGameCredits } from './game-credits.ts';
+import { makeGameDataWait } from './game-data-wait.ts';
+import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
 import { makeGameHouse } from './game-house.ts';
+import { makeGameLastPlace } from './game-last-place.ts';
 import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
 import { makeGamePlacer } from './game-placer.ts';
+import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions, type LoadingScreen } from './game-options.ts';
 import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
@@ -42,237 +45,35 @@ import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from '.
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
 import { makeGameWalk } from './game-walk.ts';
-import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
-import type { HouseSource } from './house-package.ts';
-import type { ColourMode } from './materials.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { Walker } from './walker.ts';
-import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput } from './vehicle.ts';
-import type { ExtraObject, ExtraObjects } from './extra-objects.ts';
-import type { LandmarkSource } from './landmark-layer.ts';
-import { VehicleList, type VehicleSource } from './vehicle-list.ts';
+import { VehicleList } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, parseQuality, QUALITIES } from './graphics.ts';
+import { DEFAULT_QUALITY, QUALITIES } from './graphics.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp } from './races.ts';
-import type { PlacedObjectsStore } from './object-layer.ts';
-import type { RoadStorage, RoadStore } from './road-design.ts';
-import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { Minimap } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { type AddressTiles, headingOf, lv95Of, yawOf } from './location.ts';
+import { type AddressTiles, headingOf, lv95Of } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
-import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
-import type { JumpScreen } from './jump-wait.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type GamePlugin } from './plugins.ts';
-import type { BenchmarkOptions } from './benchmark-run.ts';
-import type { BenchmarkReport, SweepItem } from './benchmark-report.ts';
+import { PluginHost } from './plugins.ts';
+import type { SweepItem } from './benchmark-report.ts';
 
 const EYE_HEIGHT = 1.6;
 const MEASURE_MS = 30_000;
 
-/** Where the house package is served, and whether to load its furniture: `interior.glb`, or the file that is named. */
-export interface HouseOptions {
-  /** Base URL of the package, ending in `/` (its manifest is `manifest.json` there). */
-  url: string;
-  interior: boolean | string;
-}
-
-/** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
-const PLACE_WAIT_MS = 30_000;
-
-/** A start over an LV95 point instead of over the house or the site centre. */
-export interface StartPoint {
-  e: number;
-  n: number;
-  /** Above the ground, m. */
-  height: number;
-  /** Degrees from north, clockwise. */
-  heading: number;
-}
-
-/** Choices for one visit that do not go into the stored settings (the local app takes them from the URL). */
-export interface VisitOptions {
-  /** Options that win over the stored settings for this visit (settings.ts `urlOptions`). */
-  settings?: Partial<Options>;
-  /** Graphics quality for this visit: lowest, low, medium or high (graphics.ts `parseQuality`); default the saved setting. */
-  quality?: string | null;
-  /** A reversed floating-point depth buffer (default true). */
-  reversedDepth?: boolean;
-  /** WebXR eye buffer scale and foveation (default 1 and 1). */
-  framebufferScale?: number;
-  foveation?: number;
-  /** House colours: by surface kind (default) or from the plan finishes. */
-  colours?: ColourMode;
-  /** Roads and paths drawn (default true). */
-  roads?: boolean;
-  /** Building look for this visit: facades, coloured or plain (scenery.ts `startBuildingStyle`); else the stored one. */
-  buildings?: string | null;
-  /** Ground look for this visit: game, low or high (scenery.ts `startGroundLook`); else the stored one. */
-  ground?: string | null;
-}
-
-/** Optional features. Off: the feature's UI does not appear and its code does not run. */
-export interface GameFeatures {
-  /** The aerial imagery looks of the ground (Y, the settings choice); off: the game look only. */
-  imagery: boolean;
-  /** Removing buildings and trees for good (the designers' "everywhere", the settings tab); needs a user store. */
-  removals: boolean;
-  /** WebXR (the Enter VR button where a headset can be used). */
-  xr: boolean;
-  /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. Optional (added in 0.1.1, default on), so features typed against 0.1.0 still compile. */
-  addresses?: boolean;
-  /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept: turn it on only for a store that stays on the player's computer. Off: one player, no names. Optional (added in 0.3.0, default off). */
-  localPlayers?: boolean;
-  /** Saving the settings to a file and loading them ("Export settings" and "Import settings" on the settings page). Optional (added in 0.3.0, default on). */
-  settingsFile?: boolean;
-  /** The short note at the first start which key shows all keys; off: the host says it itself, for example on its loading screen. Optional (added in 0.3.0, default on). */
-  helpNote?: boolean;
-}
-
-/** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true, helpNote: true };
-
-/** The loading screen the engine reports to (splash.ts `Splash` is one). */
-export interface LoadingScreen {
-  /** A step: its label, its span [from, to] of the whole bar, and the share done within it (0…1). */
-  step(label: string, from: number, to: number, share?: number): void;
-  done(): void;
-  fail(message: string): void;
-  /**
-   * A jump (a teleport, the start of a race far away) waits for the world: show a screen that covers the game, also
-   * after `done`. `label` names the place, '' when it has no name. The engine calls it only when the wait is not short,
-   * takes the screen away with its `done`, and holds the player's input meanwhile (viewer/ENGINE.md, "Jumps").
-   * Without this method the world is seen while it loads.
-   */
-  jump?(label: string): JumpScreen;
-}
-
-export interface GameOptions {
-  /** The element the game builds its screen in (it gets the class `yourmap-game`; the HUD is fixed to the window). */
-  container: HTMLElement;
-  /** The host's own works by others (its models, textures, sounds), listed after the engine's on the page "Credits". */
-  credits?: readonly WorkCredit[];
-  /** The host's own sections on the page "Credits", after the sources of the map: for example where its map data can be had. */
-  creditsSections?: readonly CreditsSection[];
-  /** Something of the host at the top of the page "Credits", above the introduction, for example its logo. */
-  creditsTop?: Element;
-  /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
-  gameName?: string;
-  /**
-   * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
-   * and cut when it is longer than 32 characters. Undefined or empty: no line.
-   */
-  versionText?: string;
-  /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
-  source?: TileSource;
-  /** The house package, under a base URL or with a URL from the host for each file (`resolve`); undefined: no house. */
-  house?: HouseOptions | HouseSource;
-  /**
-   * The country outline for the full-screen map: the URL of an overview map file (`yourmap-overview`, e.g. the
-   * engine's own `ch-overview.json`, package export `./engine/ch-overview.json`). Drawn where the world's map tiles
-   * do not reach, and the map may be panned over all of it; undefined: the map shows the loaded area only.
-   */
-  outline?: string;
-  /**
-   * The country's places for the map's search and labels: the URL of a places file with an LV95 `origin` (e.g. the
-   * engine's own `ch-places.json`, package export `./engine/ch-places.json`). Places the loaded area and the source's
-   * place overview do not list are found too: where the world can reach them choosing one teleports there, elsewhere
-   * the map shows them with "no map yet". Undefined: the search covers what the world has.
-   */
-  countryPlaces?: string;
-  /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
-  userStore?: UserStore;
-  /**
-   * The player's road styles (surfaces and markings): in a user store (`{ store }`, collection `roads`), or as a text in
-   * a storage of the page (`{ mapId, storage }`; without `setItem` they are only shown). Undefined: none.
-   */
-  roadStyles?: RoadStorage | RoadStore;
-  /** Where the objects that the player places on the map are kept (`{ store }`, collection `objects`; a store without `put` only shows them). Undefined: none. */
-  placedObjects?: PlacedObjectsStore;
-  /**
-   * Where the vehicles from model files come from (docs/make-a-vehicle.md), for the lists "Car" and "Motorbike" of the
-   * settings; the first source that has an id wins. `vehicleFolder(url)` reads a folder of a web server, such as the
-   * engine's own `models/vehicles/`. Undefined: the built-in vehicles only.
-   */
-  vehicles?: readonly VehicleSource[];
-  /**
-   * Where the landmarks come from: models that take the place of plain buildings on a map in Swiss coordinates
-   * (viewer/ENGINE.md, "Landmarks"); the first source that has an id wins. `landmarkFolder(url)` reads a folder of a
-   * web server, such as the engine's own `models/landmarks/`. Undefined: every building is plain.
-   */
-  landmarks?: readonly LandmarkSource[];
-  /**
-   * Objects of the host that are not in the map: a list, or a function that is asked for the areas around the player
-   * (viewer/ENGINE.md, "Extra objects"). Drawn like the landmarks, also only on a map in Swiss coordinates. Undefined: none.
-   */
-  extraObjects?: ExtraObjects;
-  /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
-  settingsStorage?: Storage;
-  /** Optional features; missing ones take `DEFAULT_FEATURES`. */
-  features?: Partial<GameFeatures>;
-  /**
-   * Where to start; undefined: over the house or the site centre. A function is called once, when the world's manifest
-   * has been read (a source that opens on its first read has opened by then), so a host can decide from what it learned
-   * while opening; it returns the point, or undefined for the default. A last place (`readLastPlace`) puts the player
-   * back there: in the same vehicle at rest, on foot or flying; one outside the map is the default.
-   */
-  start?: StartPoint | LastPlace | (() => StartPoint | LastPlace | undefined);
-  /**
-   * Where the player's place is saved while they play (last-place.ts), for the `start` of the next visit; undefined:
-   * nowhere. Races, trains, teleports on their way, falls and editors are left out: the last good place stays.
-   */
-  lastPlace?: LastPlaceStore;
-  visit?: VisitOptions;
-  /** The loading screen to report progress to; undefined: none. */
-  loading?: LoadingScreen;
-  /** Plugins (plugins.ts, viewer/ENGINE.md), set up in this order before the world loads. */
-  plugins?: readonly GamePlugin<GameHandle>[];
-  /**
-   * The language of the game's texts (i18n.ts `LOCALES`); undefined: the player's choice on the settings page, else
-   * the browser's first supported language, else English (`gameLocale(settingsStorage)`).
-   */
-  locale?: Locale;
-  /**
-   * The host's own text for a message about map data on its way (data-wait.ts `DataMessage`: what it says, whether the
-   * vehicle waits, the block ahead, why the last try failed); '' shows nothing, undefined the engine's text. Asked each
-   * time the message changes.
-   */
-  dataMessage?: (message: DataMessage) => string | undefined;
-}
-
-export interface GameHandle {
-  /** Resolves once the world (or the house) is loaded and the first view is ready. */
-  readonly ready: Promise<void>;
-  /** Stops the game and releases it (the container is emptied); `startGame` may then be called again. */
-  dispose(): Promise<void>;
-  /**
-   * Holds the game's input while the host's own screen is over the game: keyboard, mouse, gamepad and VR controllers do
-   * nothing, the picture goes on. Returns the release of this hold (several at once work; calling one again does
-   * nothing). After the last release, a key or button still down acts only once it is pressed again.
-   */
-  holdInput(): () => void;
-  /** The extra objects (`extraObjects`) that are drawn now, the nearest first: for credits of the host's own. */
-  shownExtraObjects(): readonly ExtraObject[];
-  /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
-  readonly debug: Record<string, unknown>;
-  /**
-   * Runs the benchmark (viewer/ENGINE.md, "Benchmark") once the game is ready: the three parts of the map, the sweep
-   * or an own route. Resolves with the report, which is also saved in the user store's `benchmarks` (or offered as a
-   * download) unless `save: false`; rejects when it cannot run (a race, no map) or is stopped.
-   */
-  benchmark(options?: BenchmarkOptions): Promise<BenchmarkReport>;
-}
+export { DEFAULT_FEATURES } from './game-options.ts';
+export type { GameFeatures, GameHandle, GameOptions, HouseOptions, LoadingScreen, StartPoint, VisitOptions } from './game-options.ts';
 
 /** Thrown inside a load that `dispose` overtook. */
 class GameDisposed extends Error {}
@@ -833,7 +634,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     tellHelpKey: (after) => controlArea.tellHelpKey(after),
     showHint: (text) => controlArea.showHint(text),
     setLevel: (i) => walkArea.setLevel(i),
-    placeBack,
+    placeBack: (last, x, z) => placeArea.placeBack(last, x, z),
     overHouse,
     playerPosition,
   });
@@ -1047,99 +848,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
-  // ---------------------------------------------------------------- the last place (last-place.ts)
-
-  /** Puts the player back where an earlier visit ended: (x, z) in the world, at the level of the saved height. */
-  async function placeBack(last: LastPlace, x: number, z: number): Promise<void> {
-    const w = worldPkg!;
-    const yaw = yawOf(last.heading);
-    jumps.put(x, last.y, z, yaw);
-    desktop.pitch = (last.pitch * Math.PI) / 180;
-    if (last.mode === 'fly') return;
-    // what the player stands on: the finest ground, the bridges and the tunnels
-    const ready = () => w.readyAt(x, z, true) && w.drivableAt(x, z).ok;
-    for (const until = performance.now() + PLACE_WAIT_MS; !ready() && performance.now() < until; ) await new Promise((r) => setTimeout(r, 50));
-    alive();
-    const ground = w.terrainHeightAt(x, z);
-    // (nothing to stand on: the player stays in the air there)
-    if (ground === undefined || !ready()) return;
-    if (last.mode !== 'walk') {
-      const vehicle = VEHICLE_CHOICES.indexOf(last.mode);
-      if (prefs.settings.options.vehicle !== vehicle) applySettings({ ...prefs.settings, options: { ...prefs.settings.options, vehicle } });
-      return toggleDriving({ x, y: last.y, z, yaw });
-    }
-    walker!.fly = false;
-    walker!.teleport(x, last.y, z);
-    // the floor there moved: the tunnel at about that height, else the ground (nobody stands on a bridge on foot: its deck carries vehicles only)
-    if (!walker!.onGround) walker!.teleport(x, (w.network.tunnelAt(x, z, last.y, ground, 3)?.deck ?? ground) + 0.05, z);
-    rig.position.copy(walker!.position);
-    showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
-  }
-
-  /** The place of the player now, if they can start there again: undefined in a race, on a train, in an editor, falling, or while the map there loads. */
-  function goodPlace(): LastPlace | undefined {
-    const w = worldPkg;
-    const p = playerPosition();
-    if (!w || !walker || !p || !loaded || renderer.xr.isPresenting) return undefined;
-    if (game.races?.racing || ride || bench.running || jumps.hold || jumps.teleporter?.holding || game.designer?.on || placing()) return undefined;
-    if (w.outside(p.x, p.z, 0) || !w.drivableAt(p.x, p.z).ok) return undefined;
-    const d = driving?.active ? driving : undefined;
-    if (d ? !d.vehicle.grounded || (d.kind === 'bike' && !!d.bike.crash) : !walker.fly && !walker.onGround) return undefined;
-    // under the ground, and neither in a tunnel nor in the cellar
-    const ground = w.terrainHeightAt(p.x, p.z);
-    if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
-    const { origin } = w;
-    const degrees = (rad: number) => (rad * 180) / Math.PI;
-    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (game.races?.run ? chosenVehicle(prefs.options()) : d.kind) : walker.fly ? 'fly' : 'walk' };
-  }
-
-  /** Not at every frame; and when the page is hidden, closed or loaded again. */
-  const SAVE_PLACE_MS = 2000;
-  const placeSaver = options.lastPlace && new LastPlaceSaver(options.lastPlace);
-  let placeSaved = -Infinity;
-  function savePlace(): void {
-    const place = placeSaver && goodPlace();
-    if (!place) return;
-    placeSaved = performance.now();
-    placeSaver.save(place);
-  }
-  if (placeSaver) {
-    window.addEventListener('pagehide', savePlace, { signal });
-    document.addEventListener('visibilitychange', () => document.hidden && savePlace(), { signal });
-  }
-
-  // ---------------------------------------------------------------- waiting for map data
-
-  /** A block that is being opened is named to a driver within this distance of it, m. */
-  const JOINING_NEAR = 1000;
-  const askAgain = () => {
-    options.source?.retry?.();
-    worldPkg?.retryFailed();
-  };
-  const dataWait = new DataWaitPanel(container, options.dataMessage, askAgain, signal);
-  window.addEventListener('online', askAgain, { signal });
-  /** The vehicle waited since the obstacles around it were last placed for it. */
-  let dataWaited = false;
-
-  /**
-   * Whether the vehicle must wait: the terrain or the roads under it are not loaded yet. It then stands still where it
-   * is (never falls through the ground), and after a moment a panel says why (data-wait.ts; failed files are tried
-   * again by themselves).
-   */
-  function waitForData(now: number, active: boolean): boolean {
-    const v = active && driving?.active && worldPkg ? driving.vehicle.position : undefined;
-    const state = v && worldPkg!.drivableAt(v.x, v.z);
-    const block = v && state!.ok && scenery ? options.source?.joining?.(scenery.origin.e0 + v.x, scenery.origin.n0 - v.z, JOINING_NEAR) : undefined;
-    dataWait.update(now, state && { waiting: !state.ok, online: navigator.onLine, networkErrors: state.networkErrors, reason: state.reason, lost: state.lost, block });
-    if (state && !state.ok) return (dataWaited = true);
-    if (v && dataWaited) {
-      // what stands there is placed before the vehicle drives on
-      dataWaited = false;
-      worldPkg!.placeObstacles(v.x, v.z);
-      game.races?.dataReady();
-    }
-    return false;
-  }
+  const placeArea = makeGameLastPlace({
+    store: options.lastPlace,
+    game,
+    signal,
+    renderer,
+    rig,
+    desktop,
+    touch,
+    prefs,
+    applied,
+    jumps,
+    bench,
+    keys,
+    showHint,
+    playerPosition,
+    overHouse,
+    placing,
+    alive,
+    toggleDriving,
+  });
+  const waitForData = makeGameDataWait({ options, container, game, signal });
 
   /** Whether `load` has finished (the loading screen is gone): the frame loop then marks the first frame and the first drivable moment. */
   let loaded = false;
@@ -1249,7 +978,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if ((!paused && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
-    if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
+    placeArea.update();
     const jsMs = performance.now() - t0;
     cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
@@ -1416,206 +1145,33 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     benchmark: startBenchmark,
     holdInput,
     shownExtraObjects: () => objectArea.shownExtraObjects(),
-    debug: {
+    debug: gameDebug({
+      game,
       ready,
       dispose,
       plugins,
       renderer,
       scene,
       camera,
-      get walker() {
-        return walker;
-      },
-      get plan() {
-        return houseArea.plan;
-      },
-      get village() {
-        return scenery && { kind: scenery.kind, manifest: worldPkg?.manifest ?? (scenery as { manifest?: unknown }).manifest, buildings: scenery.buildings, hidden: scenery.hidden, terrainHeightAt: scenery.terrainHeightAt, extent: scenery.extent };
-      },
-      /** Tile counts and memory of a world package (tests). */
-      get world() {
-        return worldPkg?.info();
-      },
-      /** The road network of the loaded centreline tiles of a world package (tests). */
-      get worldRoads() {
-        return worldPkg?.network;
-      },
-      /** The road tunnels of a world package (tests). */
-      get worldTunnels() {
-        return worldPkg?.tunnels;
-      },
-      /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
-      worldLevelAt(x: number, z: number) {
-        return worldPkg?.levelAt(x, z);
-      },
-      get placement() {
-        return houseArea.placement;
-      },
-      /** Placing the house by hand (tests). */
-      get housePlacer() {
-        return houseArea.placer;
-      },
-      /** Placing an object of a plugin's own (tests). */
-      get objectPlacer() {
-        return objectArea.placer;
-      },
-      get buildingStyle() {
-        return scenery?.buildingStyle;
-      },
-      get collisionParts() {
-        return world.built;
-      },
-      get spawns() {
-        return houseArea.spawns;
-      },
-      /** Driving mode state (undefined before the first V press). */
-      get driving() {
-        if (!driving) return undefined;
-        const v = driving.vehicle;
-        return {
-          active: driving.active,
-          view: driving.view,
-          kind: driving.kind,
-          wheelie: driving.bike.wheelie,
-          crash: driving.bike.crash?.cause,
-          lastLanding: driving.bike.lastLanding,
-          x: v.position.x,
-          y: v.position.y,
-          z: v.position.z,
-          yaw: v.yaw,
-          pitch: v.pitch,
-          roll: v.roll,
-          speedKmh: v.speed * 3.6,
-          surface: v.surface,
-          grounded: v.grounded,
-          hit: v.hit,
-          ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
-          /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
-          topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
-          /** All vehicles leave the ground as in every race before. */
-          raceRules: driving.car.raceRules && driving.bike.raceRules && driving.kart.raceRules,
-          treeCollisions: worldPkg?.treeCollisions,
-        };
-      },
-      /** The nearest drivable road point `ahead` m in front of the car, with its direction (tests steer along it). */
-      roadAhead(ahead: number) {
-        if (!driving) return undefined;
-        const v = driving.vehicle;
-        const h = driving.world.roads.nearest(v.position.x - Math.sin(v.yaw) * ahead, v.position.z - Math.cos(v.yaw) * ahead, 100, v.yaw);
-        return h && { x: h.x, z: h.z, yaw: h.yaw, distance: h.distance };
-      },
-      /** Push out of the obstacles (buildings, house) of a vertical capsule at the car, from `low` to `high` m above its wheels (tests). */
-      probeObstacles(low: number, high: number, radius: number) {
-        if (!driving) return undefined;
-        const p = driving.vehicle.position;
-        return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
-      },
-      /** The tree trunks that collide now within `reach` of (x, z), in the game look of a world package (tests). */
-      trunksNear(x: number, z: number, reach: number) {
-        return worldPkg?.trunksNear(x, z, reach) ?? [];
-      },
-      /** The stored settings (bindings and options) and whether the settings page is open (tests). */
-      get settings() {
-        return { ...prefs.settings, open: settingsPage.isOpen };
-      },
-      /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
-      get gamepad() {
-        return { active: gamepad.active, name: gamepad.name, intent: gamepad.intent };
-      },
-      /** The touch controls: whether they show, and what the fingers want (tests). */
-      get touch() {
-        return { shown: touch.shown, inUse: touch.inUse, intent: touch.intent };
-      },
-      /** Puts the car at (x, z) facing `yaw` (tests). */
-      placeCar(x: number, z: number, yaw: number) {
-        driving?.vehicle.place(x, z, yaw);
-      },
-      toggleDriving,
-      /** The trains of a world package: `vt.trains.test(5, vt.walker.position)` puts five moving trains on the tracks near the player, `test(0, …)` takes them away. */
-      get trains() {
-        return worldPkg?.trains;
-      },
-      /** The train the player goes with (tests). */
-      get ride() {
-        return ride;
-      },
-      /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
-      teleportTo: jumps.to,
-      startRace: raceArea.startRace,
-      get teleporter() {
-        return jumps.teleporter;
-      },
-      /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
-      get teleportQueries() {
-        return jumps.queries;
-      },
-      /** Races, the 3D designer and the map's race panel (tests). */
-      get players() {
-        return players;
-      },
-      get races() {
-        return game.races;
-      },
-      get designer() {
-        return game.designer;
-      },
-      get raceMap() {
-        return game.raceMap;
-      },
-      /** Removed buildings and trees (tests). */
-      get removals() {
-        return game.removals;
-      },
-      /** What is drawn of the placed objects (tests). */
-      get objects() {
-        return objectArea.scene;
-      },
-      /** What is drawn of the sports pitches of the map (tests). */
-      get pitches() {
-        return objectArea.mappedPitches?.scene;
-      },
-      /** What is drawn of the airports of the map (tests). */
-      get airports() {
-        return objectArea.mappedAirports?.scene;
-      },
-      get airportLights() {
-        return objectArea.mappedAirports?.lights;
-      },
-      /** The world package's streamer (tests). */
-      get worldStreamer() {
-        return worldPkg;
-      },
-      /** The map and route state, with the map screen and place search (tests). */
-      get nav() {
-        return game.nav;
-      },
-      get floors() {
-        return houseArea.floors.map((f) => ({ level: f.level, name: f.name }));
-      },
-      setLevel,
-      teleport: jumps.put,
-      walk,
-      walkStairs,
-      measure,
-      /** Runs the benchmark (`{ kind: 'sweep' }`, `{ kind: 'route', route: id }`): resolves with its report. */
-      benchmark: startBenchmark,
-      /** Stops a benchmark run. */
-      stopBenchmark: () => bench.stop(),
-      /** Starts a recording while playing, or stops it and saves the report and the route (the record action). */
-      record: toggleRecording,
-      action: onAction,
-      setView(yaw: number, pitch = 0) {
-        desktop.yaw = yaw;
-        desktop.pitch = pitch;
-      },
-      stats: () => ({ ...frames.summary(), ...lastRender, cpuMs }),
-      /** Graphics quality shown now, and a setter (tests). */
-      get quality() {
-        return graphics.quality;
-      },
-      setQuality: (q: string) => graphics.setQuality(parseQuality(q, graphics.quality)),
+      world,
       graphics,
-    },
+      desktop,
+      gamepad,
+      touch,
+      settingsPage,
+      prefs,
+      players,
+      jumps,
+      houseArea,
+      objectArea,
+      raceArea,
+      walkArea,
+      benchArea,
+      toggleDriving,
+      measure,
+      onAction,
+      stats: () => ({ ...frames.summary(), ...lastRender, cpuMs }),
+    }),
   };
   return handle;
 }

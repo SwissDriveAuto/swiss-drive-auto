@@ -66,6 +66,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['drive-hud.ts engine-sound.ts guide.ts', 'drive', 'races', 'hud'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
+  ['game-last-place.ts', 'start', 'drive', 'walk', 'house'],
   // on foot
   // (also the levels of the house, and what stops a walk)
   ['game-walk.ts', 'walk', 'start', 'house', 'objects', 'map', 'phone', 'settings'],
@@ -86,6 +87,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['teleport*.ts finished-view.ts jump-wait.ts', 'map', 'start', 'races', 'house', 'objects'],
   ['game-map.ts', 'map', 'races', 'roads', 'objects', 'house', 'panels', 'hud', 'settings', 'phone'],
   ['game-teleport.ts', 'map', 'start', 'walk', 'drive', 'races', 'house', 'objects'],
+  ['game-data-wait.ts', 'map', 'drive', 'races', 'panels'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud', 'objects'],
   // settings, panels and phones
