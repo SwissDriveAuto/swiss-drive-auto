@@ -79,9 +79,9 @@ export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' 
  */
 export const MODERN_COLOURS: readonly (readonly [Rgb, Rgb, Rgb])[] = [
   [FACADE_PALETTES.modern[0]!, [234, 221, 190], [212, 222, 228]],
-  [FACADE_PALETTES.modern[1]!, [224, 196, 166], [198, 208, 188]],
-  [FACADE_PALETTES.modern[2]!, [190, 146, 122], [158, 170, 178]],
-  [FACADE_PALETTES.modern[3]!, [226, 204, 194], [210, 194, 156]],
+  [FACADE_PALETTES.modern[1]!, [222, 202, 178], [200, 208, 191]],
+  [FACADE_PALETTES.modern[2]!, [184, 152, 134], [162, 171, 177]],
+  [FACADE_PALETTES.modern[3]!, [225, 207, 198], [208, 196, 166]],
 ];
 
 /**
@@ -90,7 +90,7 @@ export const MODERN_COLOURS: readonly (readonly [Rgb, Rgb, Rgb])[] = [
  */
 export const HALL_ACCENTS: readonly Rgb[] = [
   [112, 122, 132],
-  [132, 137, 138],
+  [122, 128, 132],
   [126, 136, 120],
   [150, 104, 88],
   [104, 108, 112],

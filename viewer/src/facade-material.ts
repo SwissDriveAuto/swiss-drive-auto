@@ -508,7 +508,8 @@ const WALL_FRAGMENT_BODY = `
     bool balconies = mat == 4 && !airport && E > ${f(BALCONY.eave)} && L > ${f(BALCONY.length)} && vtHash(vec2(seed, 5.9)) < ${f(BALCONY.share)};
     if ((mat == 6 || balconies) && L > 6.0 && n > 2.5) {
       vec3 tints[4] = vec3[4](vec3(1.02, 0.80, 0.56), vec3(0.72, 0.84, 0.94), vec3(0.78, 0.92, 0.74), vec3(0.98, 0.70, 0.58));
-      vec3 accent = base * tints[int(mod(floor(seed / 4.0), 4.0))];
+      // (light on the modern houses that have a colour)
+      vec3 accent = mat == 4 && mod(floor(seed / 4.0), 3.0) > 0.5 ? vec3(0.76, 0.75, 0.71) * foot : base * tints[int(mod(floor(seed / 4.0), 4.0))];
       float period = h2 > 0.5 ? 3.0 : 4.0;
       loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= max(E + 0.1, higher ? topAt : 0.0);
       // not in the ground, nor over the door
