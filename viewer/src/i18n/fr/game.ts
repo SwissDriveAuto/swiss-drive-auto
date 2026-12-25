@@ -46,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'monde {width} × {height} km, {tiles} tuiles de terrain sur {levels} niveaux, premières tuiles en {seconds} s',
   'game.status.house': '{floors} étage(s), {surfaces} surfaces',
   'game.status.houseRoof': '{floors} étage(s) + toit, {surfaces} surfaces',
-  'game.credits.terms': 'conditions d’utilisation',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Oui',

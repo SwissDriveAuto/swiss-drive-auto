@@ -48,7 +48,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'pasaulis {width} × {height} km, reljefo plytelių: {tiles}, lygių: {levels}, pirmosios plytelės per {seconds} s',
   'game.status.house': 'aukštų: {floors}, paviršių: {surfaces}',
   'game.status.houseRoof': 'aukštų: {floors} + stogas, paviršių: {surfaces}',
-  'game.credits.terms': 'naudojimo sąlygos',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Taip',

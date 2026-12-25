@@ -44,7 +44,6 @@ export const game = {
   'game.status.world': 'world {width} × {height} km, {tiles} terrain tiles in {levels} levels, first tiles in {seconds} s',
   'game.status.house': '{floors} floor(s), {surfaces} surfaces',
   'game.status.houseRoof': '{floors} floor(s) + roof, {surfaces} surfaces',
-  'game.credits.terms': 'terms of use',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Yes',

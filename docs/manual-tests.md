@@ -133,7 +133,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M24 | Go to the football stadium of Lugano (`lugano-stadium` in the same list). Walk up the long ramp in the south-west, over the terrace, into a stand and down to the pitch. Do it again at night. | You can walk all the way, and up the stairs beside the pitch again. The seats, the roof and the glass look right from inside. At night the floodlights shine and the pitch is bright. |
 | M25 | Run `npm run example:dev` with a map, as in U7. Add `MAP_START=<block>` for a block with open grass in its middle, because the start is there. Look at the two fountains in front of the start, from near and from 100 m. | They look alike, stand well on the ground and fit the place. |
 | M26 | Read the text "Preview" at the top left. Walk into both fountains. | You understand that one fountain is not final. It lets you through, the other one stops you where you see it. |
-| M27 | Open the settings, "Credits". Go to the end of the list. | You understand who made the fountains and what the licence is. |
+| M27 | Open the menu at the top right, "Credits". Go to "Objects of the community". | You understand who made the fountains and what the licence is. |
 | M28 | Drag `examples/objects/wooden-fountain/model.glb` from a folder of your computer onto the ground in the game. Move it with the mouse, turn it with the wheel, and save. | It lands where you let it go. Moving and turning feel easy, and you always know what to do next. |
 | M29 | Open the settings, "Try an object". Read the page and the row of the fountain. Then drop a photo, and a 3D model from the internet, on the game. | You understand what the page is for. When a file is refused, you understand why and what to change. |
 | M30 | Drop a large model, for example `viewer/public/models/landmarks/<name>/model.glb`, on the ground right in front of you. Walk around it, by day and at night. | You do not stand inside it. It fits the place, its light and its shadow look right. |
@@ -392,6 +392,9 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I15 | Switch on the frame-rate box and drive. Click the small icon after the coordinates and paste the text somewhere. Do the same with only the coordinates switched on. | Both boxes are small and easy to read. The icon does not move while the numbers change. You see that the copy worked. |
 | I16 | Open the game in a browser profile that never ran it. Fly, land, and get into the car. Press H on foot. | No big box covers the picture. A short note says how to see all keys, and you had time to read it. H shows them at once. |
 | I17 | Switch on the frame-rate box. Fly, then drive fast. Then make the window half as wide. | The box is wide and low and easy to read. It does not tremble while the numbers change, and it never lies under the compass or the menu. |
+| I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
+| I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
+| I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
 
 ## G: Gamepad
 

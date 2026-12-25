@@ -36,6 +36,12 @@ export interface NavigationHost {
   parent: HTMLElement;
   /** The credits of the data, shown on the map. */
   credits: MapCredits;
+  /** Opens the page with all credits, over the map. */
+  openCredits(): void;
+  /** The button of the game's menu for the top line of the map (game-menu.ts). */
+  menuButton?: HTMLButtonElement;
+  /** Whether a page or the menu of the game is open over the map. */
+  covered(): boolean;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
   origin?: { e0: number; n0: number };
@@ -177,6 +183,9 @@ export class Navigation {
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         credits: this.host.credits,
+        openCredits: () => this.host.openCredits(),
+        ...(this.host.menuButton ? { menuButton: this.host.menuButton } : {}),
+        covered: () => this.host.covered(),
         extent: this.host.extent,
         outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),

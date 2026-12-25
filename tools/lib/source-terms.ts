@@ -1,20 +1,29 @@
-import { BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
-import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../swisstopo-download/profiles.ts';
 import type { OsmRecord, SurveyRecord } from '../map/world/types.ts';
 
 /**
  * The terms of use of the map's source data: the credit each source asks for,
  * its terms pages and, for a share-alike source, the licence of the layers
  * that hold it. The import writes the credits (tools/osm-import), the
- * publisher checks them and names the terms (tools/blocks/publish.ts).
+ * publisher checks them and names the terms (tools/blocks/publish.ts), and the
+ * game's credits page has a section for each source (viewer/src/credits.ts), so
+ * nothing here may need Node.
  *
- * The pages were read on 2026-12-23 and 24, for GE and TI also the general conditions they link. Not legal advice (LICENSE-DATA.md).
+ * The pages were read on 2026-12-23 and 24, for GE and TI also the general conditions they link, and again on 2026-12-25 (but not that of ZH). Not legal advice (LICENSE-DATA.md).
  */
 
+/** A source of map data; `survey` is the cadastral survey of a canton (`SourceTerms.canton`). */
+export type SourceId = 'swisstopo' | 'openstreetmap' | 'survey' | 'copernicus-dem' | 'sentinel-2' | 'worldcover';
+
 export interface SourceTerms {
+  id: SourceId;
+  /** The code of the canton, for the cadastral survey. */
+  canton?: string;
   name: string;
   /** What a map with this source must say, for a person to read. */
   credit: string;
+  /** The credit for data of these years or days: one for each day of a survey. */
+  creditsFor: (dates: readonly string[]) => readonly string[];
   /** Whether an attribution says it, for data of these years (`dates` of the dataset). */
   credited: (attribution: string, years: readonly string[]) => boolean;
   /** Pages with the terms of use, for people. */
@@ -38,28 +47,36 @@ export const WORLDCOVER_CREDIT = '© ESA WorldCover project 2021 / Contains modi
 export const sentinelCredit = (years: readonly string[]): string => `Contains modified Copernicus Sentinel data ${years.join(', ')}`;
 
 const SWISSTOPO: SourceTerms = {
+  id: 'swisstopo',
   name: 'swisstopo',
   credit: '© swisstopo',
+  creditsFor: () => ['© swisstopo'],
   // (the terms name both forms)
   credited: (a) => a.includes('© swisstopo') || a.includes('Federal Office of Topography swisstopo'),
   terms: ['https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'],
 };
 const OPENSTREETMAP: SourceTerms = {
+  id: 'openstreetmap',
   name: 'OpenStreetMap',
   credit: OSM_CREDIT,
+  creditsFor: () => [OSM_CREDIT],
   credited: (a) => a.includes(OSM_CREDIT),
   terms: ['https://www.openstreetmap.org/copyright'],
   shareAlike: { licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' },
 };
 const COPERNICUS_DEM: SourceTerms = {
+  id: 'copernicus-dem',
   name: 'Copernicus DEM GLO-30',
   credit: COPERNICUS_DEM_CREDIT,
+  creditsFor: () => [COPERNICUS_DEM_CREDIT],
   credited: (a) => a.includes(COPERNICUS_DEM_CREDIT),
   terms: ['https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf'],
 };
 const SENTINEL_2: SourceTerms = {
+  id: 'sentinel-2',
   name: 'Sentinel-2',
   credit: sentinelCredit(['<year>']),
+  creditsFor: (years) => [sentinelCredit(years)],
   // every year of the images; more are fine, as one import covers several blocks (WorldCover's credit has its year in brackets)
   credited: (a, years) => {
     const named = [...a.matchAll(/Contains modified Copernicus Sentinel data (\d{4}(?:, \d{4})*)/g)].flatMap((m) => m[1]!.split(', '));
@@ -68,8 +85,10 @@ const SENTINEL_2: SourceTerms = {
   terms: ['https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice'],
 };
 const WORLDCOVER: SourceTerms = {
+  id: 'worldcover',
   name: 'ESA WorldCover',
   credit: WORLDCOVER_CREDIT,
+  creditsFor: () => [WORLDCOVER_CREDIT],
   credited: (a) => a.includes(WORLDCOVER_CREDIT),
   terms: ['https://esa-worldcover.org/en/data-access', 'https://creativecommons.org/licenses/by/4.0/'],
 };
@@ -100,9 +119,12 @@ const OPEN_DATASETS: Readonly<Record<string, readonly SourceTerms[]>> = {
 /** The cadastral survey of the cantons (tools/survey): the canton's code follows, as `ch.geodienste.av.TI`. */
 export const SURVEY_COLLECTION = 'ch.geodienste.av';
 
-const survey = (name: string, terms: readonly string[], credit: (date: string) => string): SourceTerms => ({
-  name: `cadastral survey ${name}`,
+const survey = (canton: string, terms: readonly string[], credit: (date: string) => string): SourceTerms => ({
+  id: 'survey',
+  canton,
+  name: `cadastral survey ${canton}`,
   credit: credit('<date of the extract>'),
+  creditsFor: (dates) => dates.map(credit),
   credited: (a, dates) => dates.length > 0 && dates.every((d) => a.includes(credit(d))),
   terms,
 });
@@ -172,6 +194,28 @@ export function osmDatasets(record: OsmRecord | undefined): { dataset: string; c
 
 /** An attribution with the credit of OpenStreetMap when the package has data added from there. */
 export const withOsmCredit = (attribution: string, record: OsmRecord | undefined): string => (osmDatasets(record).length && !attribution.includes(OSM_CREDIT) ? `${attribution}; ${OSM_CREDIT}` : attribution);
+
+/** Every source whose terms are known. */
+export const SOURCE_TERMS: readonly SourceTerms[] = [SWISSTOPO, OPENSTREETMAP, COPERNICUS_DEM, SENTINEL_2, WORLDCOVER, ...Object.values(SURVEY_TERMS)];
+
+/** The datasets our builds use and a package can name, except the surveys: the collection, or for open data the name. */
+export const KNOWN_DATASETS: readonly { dataset: string; collection: string }[] = [
+  ...SWISSTOPO_COLLECTIONS.map((collection) => ({ dataset: collection, collection })),
+  { dataset: 'OpenStreetMap', collection: OSM_COLLECTION },
+  ...Object.keys(OPEN_DATASETS).map((dataset) => ({ dataset, collection: OPEN_DATA_COLLECTION })),
+];
+
+/** The source that a single credit names, also in the shorter forms of earlier builds; undefined for one that is not known here. A canton may be one whose terms were not read. */
+export function sourceOfCredit(credit: string): { id: SourceId; canton?: string } | undefined {
+  const canton = /^Amtliche Vermessung, Kanton ([A-Z]{2}) \(/.exec(credit)?.[1] ?? Object.keys(SURVEY_CREDITS).find((c) => credit.startsWith(SURVEY_CREDITS[c]!('\n').split('\n')[0]!));
+  if (canton) return { id: 'survey', canton };
+  // WorldCover's credit names Sentinel too
+  if (credit.includes('WorldCover')) return { id: 'worldcover' };
+  if (/Copernicus (World)?DEM/.test(credit)) return { id: 'copernicus-dem' };
+  if (credit.includes('Copernicus Sentinel data')) return { id: 'sentinel-2' };
+  if (credit.includes('OpenStreetMap')) return { id: 'openstreetmap' };
+  return credit.includes('swisstopo') ? { id: 'swisstopo' } : undefined;
+}
 
 /** The sources a dataset of a package is made of; undefined when its terms are not known. */
 export function termsOf(d: { dataset: string; collection: string }): readonly SourceTerms[] | undefined {

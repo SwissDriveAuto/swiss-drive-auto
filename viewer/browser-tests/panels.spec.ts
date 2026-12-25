@@ -6,8 +6,9 @@ import { expect, test, text, type Game } from './game.ts';
 /** Each panel of the game: how it opens. The next one opens over or after the one before. */
 const PANELS: { name: string; box: string; open(game: Game): Promise<unknown> }[] = [
   { name: 'the settings', box: '.settings-panel', open: (game) => game.press('Comma') },
+  { name: 'the credits', box: '.settings-panel', open: async (game) => { await game.press('Escape'); await game.page.locator('#settings-button').click(); await game.page.locator('#game-menu button').nth(1).click(); } },
   { name: 'the map', box: '#map-screen .map-side', open: async (game) => { await game.press('Escape'); await game.openMap(530, -60, 0.8); } },
-  { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-top-line button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },
+  { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-menu button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },
   { name: 'the list of races', box: '.map-races', open: (game) => game.page.locator('.map-races-button').click() },
   { name: 'one race', box: '.race-picked', open: (game) => game.page.locator('.race-table .race-title').click() },
   { name: 'the race editor', box: '.map-races', open: (game) => game.page.locator('.race-picked .race-actions button:nth-last-child(2)').click() },
@@ -39,7 +40,7 @@ async function checkPanels(game: Game): Promise<void> {
   for (const p of PANELS) {
     await p.open(game);
     await expect(game.page.locator(p.box), p.name).toBeVisible();
-    const tabs = game.page.locator(`${p.box} [role=tab]`);
+    const tabs = game.page.locator(`${p.box} [role=tab]:visible`);
     for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
       if (await tabs.count()) await tabs.nth(i).click();
       expect.soft(await faults(game, p.box), `${p.name}, page ${i + 1}`).toEqual([]);
@@ -78,7 +79,7 @@ for (const locale of LOCALES)
     await checkPanels(game);
     expect(await game.page.evaluate(() => document.documentElement.lang)).toBe(locale);
     const shown = await game.page.evaluate(() => document.body.textContent ?? '');
-    expect(shown.match(/\b(game|map|races|settings|bindings|edit|world)\.[a-z][\w]*\.[\w.]+/g), 'keys without a text').toBeNull();
+    expect(shown.match(/\b(game|map|races|settings|bindings|edit|world|credits)\.[a-z][\w]*\.[\w.]+/g), 'keys without a text').toBeNull();
   });
 
 test.describe('on a phone', () => {
@@ -102,7 +103,7 @@ test.describe('the language of the browser', () => {
     await expect(game.page.locator('html'), 'the page loads again in English').toHaveAttribute('lang', 'en');
     await game.ready();
     await game.reload();
-    await expect(game.page.locator('#settings-button')).toHaveAttribute('aria-label', text('game.settingsButton.label'));
+    await expect(game.page.locator('#settings-button')).toHaveAttribute('aria-label', text('game.menu.label'));
   });
 });
 

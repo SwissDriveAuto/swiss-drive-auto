@@ -189,18 +189,15 @@ test.describe('settings: keys, closing, pages', () => {
     await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['KeyJ'], help: before.help, pad: before.pad });
   });
 
-  test('× and a click beside the page close it, the credits tab names the works, and numbers follow the language', async ({ game }) => {
+  test('× and a click beside the page close it, and numbers follow the language', async ({ game }) => {
     await game.open({ x: 0, y: -60 });
     const panel = game.page.locator('.settings-panel');
     await game.settings(text('settings.tab.world'));
-    await game.page.getByRole('button', { name: text('settings.close.title'), exact: true }).click();
+    await game.page.getByRole('button', { name: text('settings.close.titleMenu'), exact: true }).click();
     await expect(panel).toBeHidden();
     await game.settings(text('settings.tab.world'));
     await game.page.mouse.click(5, 360);
     await expect(panel, 'a click beside it').toBeHidden();
-    await game.settings(text('settings.tab.credits'));
-    await expect(panel.locator('li').first()).toBeVisible();
-    await expect(panel.getByRole('link').first()).toBeVisible();
     // a number with decimals: a point in English, a comma in German
     const value = panel.locator('[data-key="opt-moveCurve"] + output');
     await game.settings(text('settings.tab.pad'));

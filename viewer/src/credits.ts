@@ -1,19 +1,42 @@
 /**
- * The credits of the map data on screen: on the map screen (M), or over the 3D view of a world without a map. Several
- * joined blocks, or one across a border, have many of them, so each has its own line and none is shortened.
+ * The credits of the map data: which sources a map has, with the notices their terms ask for, and the short line that
+ * names swisstopo and OpenStreetMap on the map (M), over the 3D view of a world without a map, and on a host's own
+ * screens. The line leads to the credits page (credits-page.ts), which has every notice word for word. Nothing here
+ * loads the game: a host's page can use it alone (`./credits`, credits-entry.ts).
  */
-import { creditsIn, mergeAttributions } from '../../tools/lib/credits.ts';
+import { creditsIn, mergeCredits } from '../../tools/lib/credits.ts';
+import { osmDatasets, SOURCE_TERMS, sourceOfCredit, SURVEY_COLLECTION, surveyDatasets, termsOf, type SourceId, type SourceTerms } from '../../tools/lib/source-terms.ts';
+import { ADDRESSES_COLLECTION, IMAGERY_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
 import type { SourceDataset } from '../../tools/map/types.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { t } from './locale.ts';
-import { ADDRESSES_COLLECTION, IMAGERY_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
 import type { GameFeatures } from './game.ts';
+import { t } from './locale.ts';
 import type { SourceCredits } from './world-package.ts';
 
+/** A dataset of a map, with its years, or the days of its extracts. */
+export interface CreditDataset {
+  dataset: string;
+  collection: string;
+  dates: readonly string[];
+}
+
+/** What a map is made of. The `credits` of a published block's index have this form (tools/blocks/publish-format.ts). */
 export interface MapCredits {
-  /** One credit per line, word for word as the data's terms ask for it. */
-  lines: string[];
-  /** Links to the terms of use. */
+  /** The notices of the sources, joined with "; ". */
+  attribution?: string;
+  datasets?: readonly CreditDataset[];
+  /** Pages with the terms of use; those of the known sources are added. */
+  terms?: readonly string[];
+}
+
+/** One source of a map, for its section on the credits page. `other`: what no known source covers. */
+export interface CreditedSource {
+  id: SourceId | 'other';
+  /** The code of the canton, for the cadastral survey. */
+  canton?: string;
+  /** Word for word: what the map says, and what the source's terms ask for where the map says less. */
+  notices: string[];
+  datasets: CreditDataset[];
   terms: string[];
 }
 
@@ -21,38 +44,102 @@ type LayerSwitches = Partial<Pick<GameFeatures, 'imagery' | 'addresses'>>;
 
 /**
  * Whether the game loads the layer a dataset is for. Only a dataset known to be of one optional layer can be left out;
- * every other, also an unknown one, is named. (A version 1 package has its imagery inside the terrain tiles.)
+ * every other, also an unknown one, is named. (A version 1 package has its imagery inside the terrain tiles.) SWISSIMAGE
+ * always stays: the colours of the roofs come from it too.
  */
 function isLoaded(s: SourceDataset, m: WorldManifest, features: LayerSwitches): boolean {
   const open = s.collection === 'open-data';
-  if (s.collection === IMAGERY_COLLECTION || (open && s.dataset === 'Sentinel-2')) return m.version === 1 || (!!m.imagery && features.imagery !== false);
+  if (open && s.dataset === 'Sentinel-2') return showsImagery(m, features);
   if (s.collection === ADDRESSES_COLLECTION || (open && s.dataset === 'OpenStreetMap addresses')) return !!m.address && features.addresses !== false;
-  return true;
+  return s.collection !== IMAGERY_COLLECTION || showsImagery(m, features) || !!m.buildings;
 }
+
+const showsImagery = (m: WorldManifest, features: LayerSwitches): boolean => m.version === 1 || (!!m.imagery && features.imagery !== false);
 
 /**
- * The credits of a world as it is now (joined blocks included), with those of its source. The list of datasets names
- * those of the layers the game loads (`features`); the credits the data's terms ask for are all shown, whatever is loaded.
+ * The credits of a world as it is now (joined blocks included), with those of its source. The datasets are those of the
+ * layers the game loads (`features`); the notices are all there, whatever is loaded.
  */
 export function mapCredits(m: WorldManifest, source?: SourceCredits, features: LayerSwitches = {}): MapCredits {
-  const credits = creditsIn(mergeAttributions([m.attribution, ...(source?.attribution ? [source.attribution] : [])]));
-  // (open data in LV95 has no projection of its own; its datasets say so; blocks across the border hold both)
-  const open = m.sources.filter((s) => s.collection === 'open-data').length;
-  const mapSource = !open ? 'swissTLM3D' : open === m.sources.length ? 'OpenStreetMap' : 'swissTLM3D and OpenStreetMap';
-  const datasets = m.sources.filter((s) => isLoaded(s, m, features)).map((s) => `${s.dataset} ${s.dates.join('/')}`.trim()).join(', ');
-  return {
-    lines: [...credits, [datasets && `Geodata: ${datasets}`, m.map && `map, roads and names: ${mapSource}`].filter(Boolean).join('; ')].filter(Boolean),
-    terms: [...new Set(source?.terms ?? [])].filter((url) => /^https?:\/\//.test(url) && URL.canParse(url)),
-  };
+  return joinCredits([
+    { attribution: m.attribution, datasets: [...m.sources.filter((s) => isLoaded(s, m, features)), ...surveyDatasets(m.survey), ...osmDatasets(m.osm)] },
+    { attribution: source?.attribution, terms: source?.terms },
+  ]);
 }
 
-/** The credits as elements: a line for each, and one with the terms pages, each named by its site. */
-export function creditElements({ lines, terms }: MapCredits): HTMLElement[] {
-  const line = (...content: (Node | string)[]) => {
-    const div = document.createElement('div');
-    div.append(...content);
-    return div;
+/** The credits of several maps as one: every notice, dataset and page once. */
+export const joinCredits = (list: readonly { [K in keyof MapCredits]: MapCredits[K] | undefined }[]): Required<MapCredits> =>
+  mergeCredits([...list, {}].map((c) => ({ attribution: c.attribution ?? '', datasets: (c.datasets ?? []).map((d) => ({ dataset: d.dataset, collection: d.collection, dates: [...d.dates] })), terms: [...(c.terms ?? [])] })));
+
+const ORDER: readonly CreditedSource['id'][] = ['swisstopo', 'openstreetmap', 'survey', 'copernicus-dem', 'sentinel-2', 'worldcover', 'other'];
+
+/**
+ * The sources of a map, each once (the survey once for each canton), with every notice, dataset and terms page of the
+ * map: what no known source covers is in `other`.
+ */
+export function creditedSources(credits: MapCredits): CreditedSource[] {
+  const found = new Map<string, CreditedSource & { asks?: SourceTerms }>();
+  const source = (id: CreditedSource['id'], canton?: string) => {
+    const key = `${id} ${canton ?? ''}`;
+    let s = found.get(key);
+    if (!s) {
+      const asks = SOURCE_TERMS.find((x) => x.id === id && x.canton === canton);
+      s = { id, ...(canton ? { canton } : {}), notices: [], datasets: [], terms: [...(asks?.terms ?? [])], ...(asks ? { asks } : {}) };
+      found.set(key, s);
+    }
+    return s;
   };
-  const links = terms.flatMap((url) => [' · ', Object.assign(document.createElement('a'), { href: url, title: url, target: '_blank', rel: 'noopener noreferrer', textContent: new URL(url).hostname.replace(/^www\d*\./, '') })]);
-  return [...lines.map((l) => line(l)), ...(links.length ? [line(t('game.credits.terms'), ...links)] : [])];
+  for (const notice of creditsIn(credits.attribution ?? '')) {
+    const of = sourceOfCredit(notice);
+    source(of?.id ?? 'other', of?.canton).notices.push(notice);
+  }
+  for (const d of credits.datasets ?? []) {
+    // a canton whose terms were not read has its section too
+    const canton = d.collection.startsWith(`${SURVEY_COLLECTION}.`) ? d.collection.slice(SURVEY_COLLECTION.length + 1) : undefined;
+    if (canton) source('survey', canton).datasets.push(d);
+    else for (const s of termsOf(d) ?? [{ id: 'other' as const }]) source(s.id).datasets.push(d);
+  }
+  for (const s of found.values())
+    for (const d of s.datasets)
+      if (s.asks && !s.asks.credited(s.notices.join('; '), d.dates)) s.notices.push(...s.asks.creditsFor(d.dates).filter((c) => !s.notices.includes(c)));
+  const known = new Set([...found.values()].flatMap((s) => s.terms));
+  const more = (credits.terms ?? []).filter((url) => !known.has(url) && webAddress(url));
+  if (more.length) source('other').terms.push(...new Set(more));
+  return [...found.values()]
+    .map(({ asks: _asks, ...s }) => s)
+    .sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id) || (a.canton ?? '').localeCompare(b.canton ?? ''));
+}
+
+/** Whether a text is an http(s) address, the only ones that become links. */
+export const webAddress = (url: string | undefined): url is string => !!url && /^https?:\/\//i.test(url) && URL.canParse(url);
+
+/** A link that opens in a new tab; its text alone when the address is none for the web. */
+export function webLink(text: string, url: string | undefined): HTMLElement | string {
+  return webAddress(url) ? Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: text }) : text;
+}
+
+export interface CreditLineOptions {
+  /** The sources of the map that is open: the line names only those of swisstopo and OpenStreetMap that it has. Undefined, before a map is open: both. */
+  sources?: MapCredits;
+  /** What "Credits" at the end of the line does: a function, or the address of a page. Undefined: no "Credits". */
+  credits?: string | (() => void);
+}
+
+/** The short line of credits: "© swisstopo · © OpenStreetMap contributors · Credits". The names lead to their terms. */
+export function creditLine({ sources, credits }: CreditLineOptions = {}): HTMLElement {
+  const has = sources && new Set(creditedSources(sources).map((s) => s.id));
+  const parts: (HTMLElement | string)[] = [];
+  // the names of the sources are never translated
+  if (!has || has.has('swisstopo')) parts.push(webLink('© swisstopo', 'https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'));
+  if (!has || has.has('openstreetmap')) parts.push(webLink('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'));
+  if (typeof credits === 'string') parts.push(Object.assign(document.createElement('a'), { href: credits, title: t('credits.open'), textContent: t('credits.title') }));
+  else if (credits) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', title: t('credits.open'), textContent: t('credits.title') });
+    button.addEventListener('click', credits);
+    parts.push(button);
+  }
+  const line = document.createElement('div');
+  line.className = 'credit-line';
+  line.append(...parts.flatMap((p, i) => (i ? [' · ', p] : [p])));
+  return line;
 }

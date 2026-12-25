@@ -17,7 +17,7 @@ import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './location.ts';
 import type { Route } from './route.ts';
-import { creditElements, type MapCredits } from './credits.ts';
+import { creditLine, type MapCredits } from './credits.ts';
 import { t } from './locale.ts';
 import { pinch } from './touch-mapper.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
@@ -52,8 +52,14 @@ export interface MapScreenHost {
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
-  /** The data's credits, shown at the bottom right of the map (the game shows them only there while a map exists). */
+  /** The sources of the data: the short line of credits at the bottom right names them (the game shows it only there while a map exists). */
   credits: MapCredits;
+  /** Opens the page with all credits, over the map. */
+  openCredits(): void;
+  /** The button of the game's menu (game-menu.ts), in the top line before "Races". */
+  menuButton?: HTMLButtonElement;
+  /** Whether a page or the menu of the game is open over the map: the keys are not the map's then. */
+  covered(): boolean;
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The country outline drawn outside the loaded area (map-overview.ts); with it the view may cover its whole extent. */
@@ -176,7 +182,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export class MapScreen {
   readonly root: HTMLElement;
   private readonly host: MapScreenHost;
-  private readonly canvas: HTMLCanvasElement;
+  /** What the map is drawn on. */
+  readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private painter: MapPainter;
   private readonly search: HTMLInputElement;
@@ -260,10 +267,10 @@ export class MapScreen {
       'div',
       { id: 'map-screen', hidden: true },
       this.canvas,
-      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
+      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.menuButton ? [host.menuButton] : []), ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
       el('div', { className: 'map-panel map-side' }, titleRow(t('map.title'), close), this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
-      // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it
+      // the bottom right: the scale in the corner, the credits to its left, or above it on a narrow screen
       el('div', { className: 'map-corner' }, this.scale, this.credits),
     );
     if (host.overlay) {
@@ -292,7 +299,7 @@ export class MapScreen {
 
   /** The credits of the data on the map now (again when a block joined). */
   setCredits(credits: MapCredits): void {
-    this.credits.replaceChildren(...creditElements(credits));
+    this.credits.replaceChildren(creditLine({ sources: credits, credits: () => this.host.openCredits() }));
   }
 
   /** The map's tiles of a world that grew: painted again from them, the view, search and destination kept. */
@@ -324,6 +331,12 @@ export class MapScreen {
     this.search.blur();
     this.drag = this.second = undefined;
     this.host.onClose();
+  }
+
+  /** The player's settings changed, maybe from the menu over the open map: what the map shows of them follows. */
+  settingsChanged(): void {
+    this.keysHelp.textContent = this.keysText();
+    this.dirty = true;
   }
 
   /** The keys line at the bottom (with the teleport's current binding). */
@@ -931,7 +944,8 @@ export class MapScreen {
     });
     // keys while the map is open (the viewer's own keys are paused)
     window.addEventListener('keydown', (e) => {
-      if (!this.open || inputHeld(this.root) || e.target === this.search || e.timeStamp < this.openedAt) return;
+      // (the press that closed what was over the map is spent too)
+      if (!this.open || inputHeld(this.root) || e.target === this.search || e.timeStamp < this.openedAt || e.defaultPrevented || this.host.covered()) return;
       // the open menu is on top: Escape closes it first
       if (e.code === 'Escape' && this.editMenu.isOpen) {
         e.preventDefault();

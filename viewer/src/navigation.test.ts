@@ -32,13 +32,15 @@ const grown = buildGraph([line([[0, 0], [100, 0]]), line([[100, 0], [1000, 0]])]
 const places = { format: PLACES_FORMAT, version: 1, places: [] };
 const map = { graph: 'nav/graph.json', places: 'nav/places.json' } as MapManifest;
 
-const NO_CREDITS = { lines: [], terms: [] };
+const NO_CREDITS = {};
 
 function host(source: TileSource): NavigationHost {
   return {
     map,
     source,
     credits: NO_CREDITS,
+    openCredits: () => undefined,
+    covered: () => false,
     extent: { minX: -8000, maxX: 8000, minZ: -8000, maxZ: 8000 },
     parent: new Element() as unknown as HTMLElement,
     scene: new Object3D(),

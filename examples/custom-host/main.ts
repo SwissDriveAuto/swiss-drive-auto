@@ -239,9 +239,23 @@ function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
 }
 
 const store = new MemoryUserStore();
+/** What stands at the top of the page "Credits": a made-up sign, two hills and a road. Your logo goes here. */
+function exampleSign(): Element {
+  const sign = new DOMParser().parseFromString(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
+      <rect width="240" height="120" rx="16" fill="#23465c"/>
+      <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
+      <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
+    </svg>`,
+    'image/svg+xml',
+  );
+  return document.importNode(sign.documentElement, true);
+}
+
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
+  creditsTop: exampleSign(),
   source: new PackageSource('./map/'),
   ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,

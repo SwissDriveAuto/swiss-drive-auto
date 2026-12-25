@@ -46,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'bota {width} × {height} km, {tiles} pllaka terreni në {levels} nivele, pllakat e para në {seconds} s',
   'game.status.house': '{floors} kat(e), {surfaces} sipërfaqe',
   'game.status.houseRoof': '{floors} kat(e) + çati, {surfaces} sipërfaqe',
-  'game.credits.terms': 'kushtet e përdorimit',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Po',
