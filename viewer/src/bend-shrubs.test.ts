@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { BendShrubs, HIGHEST, plantCell, SHRUB_REACH, shrubGeometry, SHRUBS_BY_QUALITY, STRIDE, tallest, TREE_LINE, VERGE, type ShrubGround } from './bend-shrubs.ts';
+import { BendShrubs, HIGHEST, plantCell, SHRUB_REACH, shrubGeometry, SHRUBS_BY_QUALITY, STEEP, STRIDE, tallest, TREE_LINE, VERGE, type ShrubGround } from './bend-shrubs.ts';
 import { detailLevel } from './graphics.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import type { RoadCentreline } from '../../tools/map/lib/world-format.ts';
@@ -73,13 +73,18 @@ test('none where another road comes to that side: a junction and the next bend s
   assert.equal(plant([bend, side]).filter((s) => Math.hypot(s.x - R * 0.3, s.z + R * 0.72) < 20).length, 0);
 });
 
-test('none on rock, on paving, in a park, near a building or above the tree line, and lower on the way there', () => {
-  assert.equal(plant([bend], { green: 0.4 }).length, 0);
+test('none on rock, on paving, near a building, on a steep bank or above the tree line, and lower on the way there', () => {
+  const all = plant([bend]);
+  assert.equal(plant([bend], { green: 0.3 }).length, 0);
   assert.equal(plant([bend], { clear: 1 }).length, 0);
   assert.equal(plant([bend], { y: TREE_LINE.to + 1 }).length, 0);
-  assert.ok(tallest(10, 2200) < 0.6 * tallest(10, 500));
+  assert.ok(tallest(10, TREE_LINE.to) < 0.6 * tallest(10, 500));
   const segments = segmentsOf(new RoadNetwork([bend]));
   assert.equal(plantCell(BOX, segments, () => undefined, NOWHERE).length, 0);
+  // a bank, and a gentle slope
+  const on = (rise: number) => plantCell(BOX, segments, (x, z) => ({ ...meadow(segments)(x, z), y: 500 + rise * x }), NOWHERE).length;
+  assert.equal(on(STEEP + 0.05), 0);
+  assert.equal(on(0.2), all.length * STRIDE);
 });
 
 test('a track and a tunnel have none', () => {

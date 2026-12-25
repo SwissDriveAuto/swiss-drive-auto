@@ -30,28 +30,38 @@ export const SHRUB_REACH: Record<Quality, number> = { lowest: 60, low: 90, mediu
 export const SHRUBS_BY_QUALITY: Partial<Record<Quality, Detail>> = { lowest: 'off' };
 /** Side of a cell, and of the squares in it that have a shrub at most, m. */
 export const CELL = 24;
-const STEP = 2;
+const STEP = 1.5;
 /** They stand this far from the edge of the road, m. */
-export const VERGE = { min: 2.5, max: 13 } as const;
+export const VERGE = { min: 2.5, max: 9 } as const;
 /** Height of the highest one, m. */
-export const HIGHEST = 1.9;
+export const HIGHEST = 2.1;
 /** They get smaller from here, and there are none above, m over the sea. */
-export const TREE_LINE = { from: 1700, to: 2350 } as const;
+export const TREE_LINE = { from: 1800, to: 2500 } as const;
 /** Paved roads at least this wide have them, m. */
 const ROAD_WIDTH = 4.4;
 /** The road is looked at this far on both sides of a place, m, at points this far from each other. */
 const LOOK = 40;
 const POINTS = 4;
-/** The land cover has to be meadow or wood by this share. */
-const GREEN = 0.7;
+/** The land cover has to be meadow or wood by this share: also the ground with single rocks or loose stones in it. */
+const GREEN = 0.4;
 /** Numbers per shrub: x, y, z, height, seed. */
 export const STRIDE = 5;
+/** None on ground steeper than this (rise per metre): a bank is no empty bend, and on it single shrubs stand like shelves. */
+export const STEEP = 0.7;
 const BUDGET = 1;
 
 const smoothstep = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/** Smooth noise over the squares of the map, 0 … 1. */
+function patches(u: number, v: number): number {
+  const [i, j] = [Math.floor(u), Math.floor(v)];
+  const [s, t] = [smoothstep(0, 1, u - i), smoothstep(0, 1, v - j)];
+  const h = (a: number, b: number): number => hash((i + a) & 0xffff, (j + b) & 0xffff, 1405);
+  return (h(0, 0) * (1 - s) + h(1, 0) * s) * (1 - t) + (h(0, 1) * (1 - s) + h(1, 1) * s) * t;
+}
 
 /** The land at a point: the share of meadow and wood, the room to roads, buildings and paths (m), the height; undefined where it is not loaded. */
 export interface ShrubGround {
@@ -61,7 +71,7 @@ export interface ShrubGround {
 }
 
 /** The highest shrub `clear` m from the road, at a height over the sea. */
-export const tallest = (clear: number, y: number): number => Math.min(HIGHEST, 0.6 + 0.16 * clear) * (1 - 0.6 * smoothstep(TREE_LINE.from, TREE_LINE.to, y));
+export const tallest = (clear: number, y: number): number => Math.min(HIGHEST, 0.5 + 0.23 * clear) * (1 - 0.5 * smoothstep(TREE_LINE.from, TREE_LINE.to, y));
 
 /** The points of the paved roads near a cell, for `outsideOf`. */
 export function roadPoints(segments: readonly Segment[]): number[] {
@@ -116,15 +126,19 @@ export function plantCell(cell: Box2, roads: readonly Segment[], ground: (x: num
       const x = (i + h(1401)) * STEP - origin.e0;
       const z = (j + h(1403)) * STEP + origin.n0;
       if (x < cell.minX || x >= cell.maxX || z < cell.minZ || z >= cell.maxZ) continue;
-      // groups of about 8 m with gaps between them
-      const group = hash((i >> 2) & 0xffff, (j >> 2) & 0xffff, 1405);
-      const chance = group < 0.35 ? 0 : 0.25 + 0.4 * group;
-      if (h(1407) >= chance) continue;
+      // thickets with gaps between them: close together, and lower towards their edge
+      const thick = smoothstep(0.28, 0.42, patches(i / 4, j / 4));
+      if (h(1407) >= thick) continue;
       const bend = outsideOf(x, z, near, points);
-      if (h(1407) >= chance * bend) continue;
+      if (h(1407) >= thick * bend) continue;
       const g = ground(x, z);
       if (!g || g.green < GREEN || g.clear < VERGE.min || g.clear > VERGE.max || g.y > TREE_LINE.to) continue;
-      out.push(x, g.y, z, tallest(g.clear, g.y) * (0.55 + 0.45 * h(1409)), h(1411));
+      const [east, south] = [ground(x + 1, z), ground(x, z + 1)];
+      const slope = east && south ? Math.hypot(east.y - g.y, south.y - g.y) : Infinity;
+      if (slope > STEEP) continue;
+      const height = tallest(g.clear, g.y) * (0.6 + 0.4 * h(1409)) * (0.6 + 0.4 * thick);
+      // (on a slope its lower side reaches the ground too)
+      out.push(x, g.y - 0.4 * slope * height, z, height, h(1411));
     }
   return new Float32Array(out);
 }
@@ -136,7 +150,7 @@ const LOBES: readonly (readonly [number, number, number, number])[] = [
   [-0.3, 0.36, 0.22, 0.29],
   [-0.08, 0.32, -0.36, 0.28],
 ];
-const TWIGS_PER_LOBE = 5;
+const TWIGS_PER_LOBE = 7;
 
 /**
  * A shrub at the origin, one unit high. `uv`: a point of a card of twigs, or -1 on the dark heart. `twig`: half the
@@ -159,7 +173,7 @@ export function shrubGeometry(): BufferGeometry {
       const s = Math.sqrt(1 - u * u);
       const n = [s * Math.cos(a), u, s * Math.sin(a)] as const;
       const p = [lx + n[0] * r * 0.7, ly + n[1] * r * 0.7, lz + n[2] * r * 0.7] as const;
-      const size = [0.2 + 0.07 * hash(k, l, 1421), hash(k, l, 1423) * Math.PI * 2] as const;
+      const size = [0.16 + 0.05 * hash(k, l, 1421), hash(k, l, 1423) * Math.PI * 2] as const;
       for (const [cu, cv] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
         data.position.push(...p);
         data.normal.push(n[0] * 0.8, n[1] * 0.6 + 0.5, n[2] * 0.8);
@@ -200,7 +214,7 @@ const VERTEX_BODY = /* glsl */ `
     bool card = uv.x > -0.5;
     // without leaves there is no dark heart
     if (!card) q = mix(q, vec3(0.0, 0.1, 0.0), vtBare);
-    q *= vec3(0.95 + 0.5 * fract(s * 13.7), 1.0, 0.95 + 0.5 * fract(s * 5.1));
+    q *= vec3(1.35 + 0.5 * fract(s * 13.7), 1.0, 1.35 + 0.5 * fract(s * 5.1));
     q.xz = vtSpin * q.xz;
     vec3 at = vtShrub.xyz + q * size - vec3(0.0, 0.08 * size, 0.0);
     if (card) {
@@ -225,7 +239,7 @@ const VERTEX_BODY = /* glsl */ `
     vtCard = fract(s * 31.0 + twig.y);
     vtShrubUp = clamp(up / max(vtShrub.w, 0.01), 0.0, 1.0);
     // from a dark to a fresh and to a yellowish green
-    vtShrubTint = mix(vec3(0.036, 0.062, 0.021), vec3(0.082, 0.1, 0.027), fract(s * 7.3)) * (0.85 + 0.35 * fract(s * 53.0));
+    vtShrubTint = mix(vec3(0.05, 0.082, 0.026), vec3(0.115, 0.135, 0.036), fract(s * 7.3)) * (0.85 + 0.35 * fract(s * 53.0));
   }`;
 
 const FRAGMENT_HEAD = /* glsl */ `
@@ -243,7 +257,7 @@ const FRAGMENT_COLOUR = /* glsl */ `
     vec4 leaves = texture2D(vtTwigTex, vtTwigUv);
     vec4 twigs = texture2D(vtBareTex, vtTwigUv);
     bool card = vtTwigUv.x > -0.5;
-    float shade = mix(0.45, 1.25, vtShrubUp);
+    float shade = mix(0.55, 1.3, vtShrubUp);
     if (vtBare > 0.5) {
       diffuseColor.rgb = vec3(0.105, 0.082, 0.062) * shade * 2.0 * twigs.r;
       diffuseColor.a = card ? vtBareAlpha(twigs.a, vtCard) : 1.0;
@@ -251,7 +265,7 @@ const FRAGMENT_COLOUR = /* glsl */ `
       diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, 0.4 * vtSnow);
     } else {
       if (card && leaves.a < 0.5) discard;
-      diffuseColor.rgb = vtShrubTint * shade * (card ? 0.35 + 1.25 * leaves.r : 0.4);
+      diffuseColor.rgb = vtShrubTint * shade * (card ? 0.35 + 1.25 * leaves.r : 0.5);
       diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, vtSnow * 0.75 * smoothstep(0.45, 0.95, vtShrubUp));
     }
   }`;
