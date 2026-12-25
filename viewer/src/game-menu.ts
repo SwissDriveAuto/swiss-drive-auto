@@ -2,7 +2,7 @@
  * The menu button at the top right (three lines), and one in the top line of
  * the map (`addButton`), with the same small menu under it:
  * the plugins' pages in the order they were added, the settings, the credits,
- * then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
+ * the pause (not on the map), then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B); the viewer's own input is paused while it is open.
@@ -21,6 +21,8 @@ export interface GameMenuHost {
   openPage(page: PluginPage): void;
   openSettings(): void;
   openCredits(): void;
+  /** Pauses the game (game-pause.ts); undefined: there is no pause now, and no entry. */
+  pause?(): (() => void) | undefined;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
   /** The 3D view and the map: a press on them that closes the menu does nothing else there. */
@@ -33,7 +35,7 @@ export interface GameMenuHost {
 
 /** An entry of the menu; `of`: the plugin's page or action, or which of the engine's own. */
 interface Entry {
-  of: PluginPage | PluginAction | 'settings' | 'credits';
+  of: PluginPage | PluginAction | 'settings' | 'credits' | 'pause';
   button: HTMLButtonElement;
 }
 
@@ -200,10 +202,15 @@ export class GameMenu {
   private render(): void {
     const at = this.focused();
     const before = this.entries[at];
+    const pause = this.host.pause?.();
     this.entries = [
       ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page)),
       this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings()), 'settings'),
       this.entry(t('credits.title'), t('credits.open'), this.opens(() => this.host.openCredits()), 'credits'),
+      ...(pause ? [this.entry(t('game.pause.title'), t('game.pause.open'), () => {
+        this.close(false);
+        pause();
+      }, 'pause')] : []),
       ...this.host.actions().map((action) => this.entry(action.title, action.title, () => {
         this.close();
         action.run();

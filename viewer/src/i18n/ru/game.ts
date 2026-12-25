@@ -110,6 +110,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Сначала выйди из машины ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Пауза',
+  'game.pause.open': 'Пауза со свободной камерой',
+  'game.pause.continue': 'Продолжить',
+  'game.pause.editor': 'Сначала закрой редактор гонок, потом игру можно поставить на паузу.',
+  'game.pause.drag': 'Перетаскивание',
+  'game.pause.tap': 'Касание',
+  'game.pause.turn': 'Повернуть камеру',
+  'game.pause.distance': 'Ближе, дальше',
+  'game.pause.height': 'Вверх, вниз',
+  'game.pause.zoom': 'Увеличить, уменьшить',
+  'game.pause.hint': 'Показать или скрыть это окно',
   'game.fly.on': 'Полёт / сквозь стены: вкл.',
   'game.fly.off': 'Полёт выкл.: идёшь пешком',
   'game.fly.speed': 'Скорость полёта {kmh} km/h (с клавишей бега до {max} km/h)',
@@ -173,7 +185,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Спорткар V8 (встроенный)',
   'game.sound.builtin.bike': 'Кроссовый одноцилиндровый (встроенный)',
+  'game.sound.builtin.kart': 'Двухтактный карт (встроенный)',
+  'game.sound.builtin.kartCalm': 'Спокойный двухтактный (встроенный)',
   'game.sound.recorded': '{name} (запись)',
+  'game.sound.now': 'Двигатель: {name}',
+  'game.sound.off': 'Звук при вождении выключен в настройках',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Загружается карта впереди… Транспорт ждёт.',

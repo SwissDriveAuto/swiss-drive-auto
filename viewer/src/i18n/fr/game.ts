@@ -108,6 +108,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Descends d’abord de la voiture ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pause',
+  'game.pause.open': 'Pause avec une caméra libre',
+  'game.pause.continue': 'Continuer',
+  'game.pause.editor': 'Ferme d’abord l’éditeur de courses : tu pourras ensuite mettre le jeu en pause.',
+  'game.pause.drag': 'Glisser',
+  'game.pause.tap': 'Toucher',
+  'game.pause.turn': 'Tourner la caméra',
+  'game.pause.distance': 'Plus près, plus loin',
+  'game.pause.height': 'Monter, descendre',
+  'game.pause.zoom': 'Zoomer, dézoomer',
+  'game.pause.hint': 'Afficher ou masquer cet encadré',
   'game.fly.on': 'Vol / no-clip activé',
   'game.fly.off': 'Vol désactivé : à pied',
   'game.fly.speed': 'Vitesse de vol {kmh} km/h (avec la touche de course jusqu’à {max} km/h)',
@@ -171,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Voiture de sport V8 (intégré)',
   'game.sound.builtin.bike': 'Monocylindre de motocross (intégré)',
+  'game.sound.builtin.kart': 'Kart deux-temps (intégré)',
+  'game.sound.builtin.kartCalm': 'Deux-temps calme (intégré)',
   'game.sound.recorded': '{name} (enregistré)',
+  'game.sound.now': 'Moteur : {name}',
+  'game.sound.off': 'Le son de conduite est désactivé dans les réglages',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Chargement de la carte devant toi… Le véhicule attend.',

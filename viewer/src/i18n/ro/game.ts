@@ -109,6 +109,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Coboară mai întâi din mașină ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pauză',
+  'game.pause.open': 'Pauză cu cameră liberă',
+  'game.pause.continue': 'Continuă',
+  'game.pause.editor': 'Închide mai întâi editorul de curse, apoi poți pune jocul în pauză.',
+  'game.pause.drag': 'Trage',
+  'game.pause.tap': 'Atinge',
+  'game.pause.turn': 'Rotește camera',
+  'game.pause.distance': 'Mai aproape, mai departe',
+  'game.pause.height': 'Sus, jos',
+  'game.pause.zoom': 'Mărește, micșorează',
+  'game.pause.hint': 'Arată sau ascunde această casetă',
   'game.fly.on': 'Zbor / no-clip activat',
   'game.fly.off': 'Zbor dezactivat: mers pe jos',
   'game.fly.speed': 'Viteză de zbor {kmh} km/h (cu tasta de alergare până la {max} km/h)',
@@ -172,7 +184,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Mașină sport V8 (inclus)',
   'game.sound.builtin.bike': 'Motocros monocilindru (inclus)',
+  'game.sound.builtin.kart': 'Kart în doi timpi (inclus)',
+  'game.sound.builtin.kartCalm': 'Motor în doi timpi, liniștit (inclus)',
   'game.sound.recorded': '{name} (înregistrat)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Sunetul la condus este dezactivat în setări',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',

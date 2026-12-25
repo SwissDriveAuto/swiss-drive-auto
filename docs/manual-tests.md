@@ -101,6 +101,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
 | D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
 | D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
+| D29 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
 
 ## B: Motorbike
 
@@ -275,7 +276,8 @@ All switches are in the settings, "World".
 | A4 | Ride the motorbike. Do a jump. | It sounds like a motorbike. The engine and the landing fit what you see. |
 | A5 | Slide with the handbrake. Drive over gravel. Drive fast. | Tyres and wind fit what you do. They are not too loud. |
 | A6 | Drive. Open the map, then the settings. Get out of the car. | The sound does not go on in a disturbing way. |
-| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small racing kart: high, rough, without gears. The tyres squeal in bends and are not too loud. |
+| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small kart with a two-stroke, without gears, and is pleasant to hear. At a steady full speed it gets softer after some seconds. The tyres squeal in bends and are not too loud. |
+| A8 | Settings, Keyboard and mouse, Driving: give "Next engine sound" a key. Drive the go-kart and press it for each of the four sounds. With each one drive as in A7, stay at full speed for 30 seconds, then release the throttle and press it again. | You know at once which sound is on. After some seconds at full speed it is softer and does not annoy you, and with the throttle the full sound is back, without a jolt. Only "Kart two-stroke" stays loud and high all the time. |
 
 ## J: Roads and junctions
 

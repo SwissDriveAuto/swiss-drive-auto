@@ -4,6 +4,7 @@ import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameHouse } from './game-house.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GameHandle } from './game-options.ts';
+import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import type { makeGameRaces } from './game-races.ts';
 import type { GameSettings } from './game-settings.ts';
@@ -42,6 +43,7 @@ export interface GameDebugHost {
   raceArea: ReturnType<typeof makeGameRaces>;
   walkArea: ReturnType<typeof makeGameWalk>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
+  pause: GamePause;
   toggleDriving(): Promise<void>;
   /** Measures the frame rate for `ms`. */
   measure(ms?: number): Promise<FrameSummary>;
@@ -51,7 +53,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -242,6 +244,8 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     /** Starts a recording while playing, or stops it and saves the report and the route (the record action). */
     record: toggleRecording,
     action: onAction,
+    /** The pause (game-pause.ts): `begin`, `end`, `on`, and the picture as data, `view()` (tests). */
+    pause,
     setView(yaw: number, pitch = 0) {
       desktop.yaw = yaw;
       desktop.pitch = pitch;

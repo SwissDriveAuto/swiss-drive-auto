@@ -33,6 +33,8 @@ The game's terms in every language. Use these words in every namespace so the sa
 | settings | impostazioni | réglages | Einstellungen | ajustes | definições | setări | parameters | настройки | cilësimet | podešavanja | nustatymai | ayarlar |
 | menu (of the game) | menu | menu | Menü | menú | menu | meniu | menu | меню | menyja | meni | meniu | menü |
 | help | aiuto | aide | Hilfe | ayuda | ajuda | ajutor | agid | справка | ndihmë | pomoć | pagalba | yardım |
+| pause | pausa | pause | Pause | pausa | pausa | pauză | pausa | пауза | pauzë | pauza | pauzė | duraklat |
+| camera (the view) | telecamera | caméra | Kamera | cámara | câmara | cameră | camera | камера | kamerë | kamera | kamera | kamera |
 | note (message at the top) | nota | note | Hinweis | nota | nota | notă | nota | подсказка | shënim | napomena | pastaba | not |
 | key (keyboard) | tasto | touche | Taste | tecla | tecla | tastă | tasta | клавиша | tast | taster | klavišas | tuş |
 | gamepad | gamepad | manette | Gamepad | mando | comando | gamepad | gamepad | геймпад | levë loje | gejmped | žaidimų pultas | oyun kumandası |

@@ -1,0 +1,527 @@
+/**
+ * The pause: the world stands still, all panels are hidden, and the player moves a free camera around the vehicle, the
+ * train or the place where they stand. "Continue" goes on from exactly the same state.
+ *
+ * What stands still: while `frame` is true, the frame loop (game-frame.ts) takes no step of the vehicles, the player, the
+ * trains and the doors, so there is nothing to put back. What moves by the clock (the wind, the traffic lights, the
+ * water, the snow, the ghost, the beacons) gets the time of the world (`time`), which stops for as long. Loading, the
+ * fading in of trees and the camera keep the real clock.
+ */
+import type { PerspectiveCamera, Group, WebGLRenderer } from 'three';
+import { keyChips, keyValue, padName, padText, type Action, type ActionId } from './bindings.ts';
+import { chipsNode } from './controls-help.ts';
+import type { GameSettings } from './game-settings.ts';
+import type { GameState } from './game-state.ts';
+import { BUTTON, type GamepadInput, type PadIntent } from './gamepad.ts';
+import type { Hud } from './hud.ts';
+import { inputHeld } from './input-hold.ts';
+import type { DesktopInput } from './input.ts';
+import { t } from './locale.ts';
+import type { PackageStamp } from './race-model.ts';
+import { treeSeason, type TreeSeason } from './settings.ts';
+import type { TouchControls } from './touch-controls.ts';
+import { closeButton, titleRow } from './ui-buttons.ts';
+import { ENGINE_API_VERSION } from './version.ts';
+
+/** The game's container has this class during the pause (style.css hides all but the picture and the hint). */
+export const PAUSED_CLASS = 'game-paused';
+
+/** The free camera: m, radians and degrees (`fov`). */
+export const FREE_CAMERA = { nearest: 2.5, farthest: 120, lowest: -1, highest: 40, fovMin: 12, fovMax: 90, clearance: 0.5, vehicleHeight: 1.1, distance: 7.5, pitch: -0.2 } as const;
+/** The hint goes away after this long, ms. */
+const HINT_MS = 9000;
+/** Keyboard and stick turn rates, radians per second. */
+const TURN = 1.4;
+const PAD_TURN = 2;
+
+interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** The time of the world, ms: the real one without the pauses. The very same number while there was no pause. */
+export class WorldClock {
+  private lost = 0;
+  private since: number | undefined;
+
+  at(now: number): number {
+    return (this.since ?? now) - this.lost;
+  }
+
+  get stopped(): boolean {
+    return this.since !== undefined;
+  }
+
+  stop(now: number): void {
+    this.since ??= now;
+  }
+
+  /** Goes on; returns how long it stood, ms. */
+  go(now: number): number {
+    const stood = this.since === undefined ? 0 : now - this.since;
+    this.lost += stood;
+    this.since = undefined;
+    return stood;
+  }
+}
+
+/** What the free camera must not go through. */
+export interface FreeCameraGround {
+  /** The ground, or a bridge deck within reach above y; undefined where none is loaded. */
+  floor(x: number, z: number, y: number): number | undefined;
+  /** The deck and the roof of the tunnel at a point in it. */
+  tunnel(x: number, z: number, y: number): { deck: number; roof: number } | undefined;
+  /** The nearest place with a map. */
+  inside(x: number, z: number): { x: number; z: number };
+}
+
+export interface CameraPose extends Point {
+  yaw: number;
+  pitch: number;
+}
+
+/** A camera on a sphere around a point: it looks at the point, also where the ground lifts it. */
+export class FreeCamera {
+  private readonly centre: Point;
+  private readonly nearest: number;
+  distance: number;
+  /** The point and the camera are moved up by this, m. */
+  up = 0;
+  fov: number;
+  /** Where the camera looks at the start. */
+  readonly yaw: number;
+  readonly pitch: number;
+
+  /** From the camera of the game, so that the picture does not jump. `vehicle`: what stands in the middle; undefined: the player's own eyes. */
+  constructor(eye: CameraPose, fov: number, vehicle?: Point) {
+    this.fov = fov;
+    this.yaw = eye.yaw;
+    this.pitch = eye.pitch;
+    this.nearest = vehicle ? FREE_CAMERA.nearest : 0;
+    this.centre = { x: eye.x, y: eye.y, z: eye.z };
+    this.distance = 0;
+    if (!vehicle) return;
+    // the point of the line of sight that is nearest to the vehicle
+    const f = { x: -Math.sin(eye.yaw) * Math.cos(eye.pitch), y: Math.sin(eye.pitch), z: -Math.cos(eye.yaw) * Math.cos(eye.pitch) };
+    const far = (vehicle.x - eye.x) * f.x + (vehicle.y - eye.y) * f.y + (vehicle.z - eye.z) * f.z;
+    const at = { x: eye.x + f.x * far, y: eye.y + f.y * far, z: eye.z + f.z * far };
+    if (far >= this.nearest && Math.hypot(at.x - vehicle.x, at.y - vehicle.y, at.z - vehicle.z) < 3) {
+      this.centre = at;
+      this.distance = far;
+    } else {
+      // a view from inside the vehicle, or past it: from behind
+      this.centre = { ...vehicle };
+      this.distance = FREE_CAMERA.distance;
+      this.pitch = FREE_CAMERA.pitch;
+    }
+  }
+
+  /** Nearer (positive) or farther, up or down and zoom, each −1…1 (more with a run key). */
+  move(dt: number, nearer: number, climb: number, zoom: number): void {
+    const { farthest, lowest, highest, fovMin, fovMax } = FREE_CAMERA;
+    this.distance = clamp(this.distance - nearer * (2 + this.distance) * dt, this.nearest, farthest);
+    this.up = clamp(this.up + climb * (2 + this.distance / 3) * dt, lowest, highest);
+    this.fov = clamp(this.fov * Math.exp(-zoom * 0.8 * dt), fovMin, fovMax);
+  }
+
+  /** A turn of the mouse wheel, in pixels. */
+  wheel(delta: number): void {
+    this.distance = clamp((this.distance + 1) * Math.exp(delta * 0.0012) - 1, this.nearest, FREE_CAMERA.farthest);
+  }
+
+  /** The camera when the player looks along `yaw` and `pitch`. */
+  pose(yaw: number, pitch: number, ground: FreeCameraGround): CameraPose {
+    const { x, z } = this.centre;
+    const y = this.centre.y + this.up;
+    const flat = Math.cos(pitch) * this.distance;
+    const eye = clear({ x, y, z }, { x: x + Math.sin(yaw) * flat, y: y - Math.sin(pitch) * this.distance, z: z + Math.cos(yaw) * flat }, ground);
+    const [dx, dy, dz] = [x - eye.x, y - eye.y, z - eye.z];
+    const level = Math.hypot(dx, dz);
+    // (from almost straight above, and in the point itself, there is no direction to it)
+    if (this.distance < 0.5 || level < 0.01) return { ...eye, yaw, pitch };
+    return { ...eye, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, level) };
+  }
+}
+
+const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
+
+/** `want`, or where a camera that comes from `from` stays above the ground, inside a tunnel and on the map. */
+function clear(from: Point, want: Point, ground: FreeCameraGround): Point {
+  const { clearance } = FREE_CAMERA;
+  const way = Math.hypot(want.x - from.x, want.y - from.y, want.z - from.z);
+  if (way < 0.01) return want;
+  let tunnel = ground.tunnel(from.x, from.z, from.y);
+  if (tunnel) {
+    // on the way out of the point: between the deck and the roof, and out through a mouth only
+    let last = from;
+    const steps = Math.ceil(way / 0.5);
+    for (let i = 1; i <= steps && tunnel; i++) {
+      const k = i / steps;
+      const p = { x: from.x + (want.x - from.x) * k, y: from.y + (want.y - from.y) * k, z: from.z + (want.z - from.z) * k };
+      const next = ground.tunnel(p.x, p.z, clamp(p.y, tunnel.deck, tunnel.roof));
+      if (next) p.y = clamp(p.y, next.deck + clearance, Math.max(next.deck + clearance, next.roof - clearance));
+      else if (p.y < (ground.floor(p.x, p.z, p.y) ?? Infinity)) return last;
+      tunnel = next;
+      last = p;
+    }
+    if (tunnel) return last;
+  }
+  const { x, z } = ground.inside(want.x, want.z);
+  // a cellar is below the ground, and stays so
+  if (from.y < (ground.floor(from.x, from.z, from.y) ?? -Infinity)) return { x, y: want.y, z };
+  // (where no ground is loaded the camera does not go below the point)
+  const floor = ground.floor(x, z, want.y);
+  return { x, y: Math.max(want.y, floor === undefined ? from.y : floor + clearance), z };
+}
+
+/** The picture of a pause as data, with all that is needed to make the same one again. Raise `version` when a field changes its meaning. */
+export interface PauseView {
+  version: 1;
+  /** `game`: the engine's version; `map`: the stamp of the map package. */
+  game: string;
+  map?: PackageStamp;
+  /** Where the player is: LV95 (or the projection of the map) and the height, m. */
+  place: { e: number; n: number; height: number };
+  /** Its place; `heading` in degrees from north, `pitch` and `fov` (from the top to the bottom of the picture) in degrees. */
+  camera: { e: number; n: number; height: number; heading: number; pitch: number; fov: number };
+  /** The vehicle in use or left standing: `model` and `paint` as the settings name them, the angles in degrees, `speed` in m/s. */
+  vehicle?: { kind: string; model?: string; paint: number; e: number; n: number; height: number; heading: number; pitch: number; roll: number; speed: number };
+  season: TreeSeason;
+  time: 'day' | 'night';
+  weather: 'sunny' | 'snowing';
+  /** Snow lies on the ground. */
+  snow: boolean;
+  /** The time of the world that moves the wind and the water, s. */
+  clock: number;
+}
+
+export interface GamePauseHost {
+  container: HTMLElement;
+  game: Pick<GameState, 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'designer'>;
+  renderer: WebGLRenderer;
+  rig: Group;
+  camera: PerspectiveCamera;
+  eyeHeight: number;
+  desktop: DesktopInput;
+  gamepad: GamepadInput;
+  touch: TouchControls;
+  hud: Hud;
+  prefs: GameSettings;
+  keyLayout(): ReadonlyMap<string, string> | undefined;
+  /** The game runs and shows the 3D view: nothing is over it, no jump is on its way, no headset, no benchmark. */
+  canPause(): boolean;
+  /** Something is placed by hand: says that this must end first. */
+  placingHouse(): boolean;
+  /** The front of the train that the player goes with. */
+  train(): Point | undefined;
+  stamp(): PackageStamp | undefined;
+  /** Just before the world stops. */
+  onPause(): void;
+  /** The world goes on after `ms` of pause, with the next step. */
+  onContinue(ms: number): void;
+  signal: AbortSignal;
+}
+
+/** What the player had before the pause. */
+interface Before {
+  yaw: number;
+  pitch: number;
+  rig: Point & { yaw: number };
+  camera: Point & { pitch: number; roll: number; fov: number };
+}
+
+export function makeGamePause(host: GamePauseHost) {
+  const { container, game, renderer, rig, camera, desktop, gamepad, touch, signal } = host;
+  const clock = new WorldClock();
+  let free: FreeCamera | undefined;
+  let before: Before | undefined;
+  /** The player goes on: one more frame puts the camera back, and the world loads what is seen there; then the next step is taken. */
+  let leaving: 'asked' | 'back' | undefined;
+  /** Keys that were down at the start do nothing until they are released (the throttle is not "nearer"). */
+  let staleKeys = new Set<string>();
+  /** The same for the sticks and triggers. */
+  let staleAxes = new Set<string>();
+  /** The gamepad has been read as in the pause. */
+  let padRead = false;
+  let backHeld = true;
+  /** Where the player is; the world stands still, so a player who is somewhere else was put there (a race that a plugin started, a teleport). */
+  let place = '';
+  let hint: HTMLElement | undefined;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const ground: FreeCameraGround = {
+    floor(x, z, y) {
+      const terrain = game.scenery?.terrainHeightAt(x, z);
+      const road = game.worldPkg?.network.groundAt(x, z, y, terrain);
+      return terrain === undefined ? road : Math.max(terrain, road ?? terrain);
+    },
+    tunnel: (x, z, y) => game.worldPkg?.network.tubeAt(x, z, y, 1.5, true),
+    inside: (x, z) => (game.worldPkg?.outside(x, z, 2) ? game.worldPkg.nearestInside(x, z, 2) : { x, z }),
+  };
+
+  function placeNow(): string {
+    const p = game.driving?.active ? game.driving.vehicle.position : game.walker!.position;
+    return [!!game.driving?.active, p.x, p.y, p.z].join();
+  }
+
+  function begin(): void {
+    if (free || !host.canPause()) return;
+    if (host.placingHouse()) return;
+    if (game.designer?.on) return host.hud.setNote(t('game.pause.editor'));
+    host.onPause();
+    place = placeNow();
+    const d = game.driving?.active ? game.driving : undefined;
+    const p = d?.vehicle.drawn.position;
+    const eye = { x: rig.position.x, y: rig.position.y + camera.position.y, z: rig.position.z, yaw: rig.rotation.y, pitch: camera.rotation.x };
+    before = {
+      yaw: desktop.yaw,
+      pitch: desktop.pitch,
+      rig: { x: rig.position.x, y: rig.position.y, z: rig.position.z, yaw: rig.rotation.y },
+      camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, pitch: camera.rotation.x, roll: camera.rotation.z, fov: camera.fov },
+    };
+    free = new FreeCamera(eye, camera.fov, p ? { x: p.x, y: p.y + FREE_CAMERA.vehicleHeight, z: p.z } : host.train());
+    desktop.yaw = free.yaw;
+    desktop.pitch = free.pitch;
+    staleKeys = new Set(desktop.keys);
+    staleAxes = new Set(['nearer', 'climb', 'turn', 'look']);
+    padRead = false;
+    backHeld = true;
+    leaving = undefined;
+    d?.showWhole();
+    game.races?.markPaused();
+    if (document.pointerLockElement) document.exitPointerLock();
+    container.classList.add(PAUSED_CLASS);
+    showHint();
+  }
+
+  /** "Continue": the world goes on in the next frame but one. */
+  function end(): void {
+    if (free) leaving ??= 'asked';
+  }
+
+  /** `moved`: the player is somewhere else now, and looks where they were made to look. */
+  function putBack(moved = false): void {
+    if (!before) return;
+    const b = before;
+    before = undefined;
+    if (!moved) {
+      desktop.yaw = b.yaw;
+      desktop.pitch = b.pitch;
+    }
+    rig.position.set(b.rig.x, b.rig.y, b.rig.z);
+    rig.rotation.y = b.rig.yaw;
+    camera.position.set(b.camera.x, b.camera.y, b.camera.z);
+    camera.rotation.set(b.camera.pitch, 0, b.camera.roll);
+    setFov(b.camera.fov);
+    if (!moved && game.driving?.active) game.driving.showWhole(false);
+    container.classList.remove(PAUSED_CLASS);
+    hideHint();
+  }
+
+  function setFov(fov: number): void {
+    if (camera.fov === fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Once per frame: whether the world stands still in it; then the free camera is where the player moved it. `last`: the
+   * time of the frame before, ms. `ended`: something else took over the view (a jump, a headset).
+   */
+  function frame(last: number, dt: number, pad: PadIntent, ended: boolean): boolean {
+    if (!free) return false;
+    clock.stop(last);
+    const moved = place !== placeNow();
+    if (ended || moved || leaving === 'back') {
+      putBack(moved);
+      free = leaving = undefined;
+      host.onContinue(clock.go(last));
+      return false;
+    }
+    if (leaving) {
+      putBack();
+      leaving = 'back';
+      return true;
+    }
+    moveCamera(free, dt, pad);
+    return true;
+  }
+
+  function moveCamera(cam: FreeCamera, dt: number, pad: PadIntent): void {
+    // (while a host holds the input nothing moves)
+    const held = inputHeld(container);
+    for (const k of staleKeys) if (!desktop.keys.has(k)) staleKeys.delete(k);
+    const keys = new Set([...desktop.keys].filter((k) => !staleKeys.has(k)));
+    const { bindings } = host.prefs.settings;
+    const key = (id: ActionId) => Math.sign(keyValue(bindings, id, keys));
+    const axis = (name: string, value: number) => {
+      if (padRead && Math.abs(value) < 0.05) staleAxes.delete(name);
+      return held || staleAxes.has(name) ? 0 : value;
+    };
+    const padMoves = { nearer: axis('nearer', pad.move.y), climb: axis('climb', pad.climb), turn: axis('turn', pad.look.x), look: axis('look', pad.look.y) };
+    // (the intent of the frame in which the pause began was still that of the vehicle)
+    padRead = true;
+    const down = !!gamepad.raw?.buttons[BUTTON.east]?.pressed;
+    if (down && !backHeld && !held && gamepad.active) end();
+    backHeld = down;
+    const fast = key('run') ? 3 : 1;
+    desktop.yaw -= (key('turn') * TURN + padMoves.turn * PAD_TURN) * dt;
+    desktop.tilt(key('look') * TURN * 0.6 * dt + padMoves.look * PAD_TURN * 0.6 * dt);
+    if (cam.distance > 1) desktop.pitch = Math.min(0.7, desktop.pitch);
+    const steps = gamepad.raw?.buttons;
+    const zoomPad = held || !gamepad.active ? 0 : (steps?.[BUTTON.up]?.pressed ? 1 : 0) - (steps?.[BUTTON.down]?.pressed ? 1 : 0);
+    cam.move(dt, key('forward') * fast + padMoves.nearer, key('climb') * fast + padMoves.climb, key('fly-faster') - key('fly-slower') + zoomPad);
+    const p = cam.pose(desktop.yaw, desktop.pitch, ground);
+    rig.position.set(p.x, p.y - host.eyeHeight, p.z);
+    rig.rotation.y = p.yaw;
+    camera.position.set(0, host.eyeHeight, 0);
+    camera.rotation.set(p.pitch, 0, 0);
+    setFov(cam.fov);
+  }
+
+  // ---------------------------------------------------------------- the hint
+
+  const padButton = (index: number): string => padName({ type: 'button', index });
+  /** How each control is named for the keyboard, the gamepad or a finger. */
+  function hintRows(): [input: string | Node, does: string][] {
+    if (touch.inUse) return [[t('game.pause.drag'), t('game.pause.turn')], [t('game.pause.tap'), t('game.pause.hint')]];
+    const { bindings } = host.prefs.settings;
+    if (gamepad.active)
+      return [
+        [padText(bindings, 'turn'), t('game.pause.turn')],
+        [padText(bindings, 'forward'), t('game.pause.distance')],
+        [padText(bindings, 'climb'), t('game.pause.height')],
+        [`${padButton(BUTTON.up)} ${padButton(BUTTON.down)}`, t('game.pause.zoom')],
+        [padButton(BUTTON.east), t('game.pause.continue')],
+        [padText(bindings, 'help'), t('game.pause.hint')],
+      ];
+    const chips = (id: ActionId) => keyChips(bindings, id, host.keyLayout());
+    return [
+      [t('game.pause.drag'), t('game.pause.turn')],
+      [chipsNode(chips('forward')), t('game.pause.distance')],
+      [chipsNode(chips('climb')), t('game.pause.height')],
+      [chipsNode([[...chips('fly-faster').flat().slice(0, 1), ...chips('fly-slower').flat().slice(0, 1)]]), t('game.pause.zoom')],
+      [chipsNode([...chips('pause'), ['Esc']]), t('game.pause.continue')],
+      [chipsNode(chips('help')), t('game.pause.hint')],
+    ];
+  }
+
+  function showHint(): void {
+    hideHint();
+    hint = Object.assign(document.createElement('div'), { id: 'pause-hint', className: 'panel' });
+    hint.setAttribute('role', 'status');
+    const table = document.createElement('table');
+    for (const [input, does] of hintRows()) {
+      // (a control without a key has no line)
+      if (!(typeof input === 'string' ? input : input.textContent)) continue;
+      const tr = table.insertRow();
+      tr.insertCell().append(input);
+      tr.insertCell().append(does);
+    }
+    hint.append(titleRow(t('game.pause.title'), closeButton(t('game.pause.continue'), end)), table);
+    container.append(hint);
+    hintTimer = setTimeout(hideHint, HINT_MS);
+  }
+
+  function hideHint(): void {
+    clearTimeout(hintTimer);
+    hint?.remove();
+    hint = undefined;
+  }
+
+  const toggleHint = (): void => (hint ? hideHint() : showHint());
+
+  // ---------------------------------------------------------------- keys, mouse and finger
+
+  const listens = (): boolean => !!free && !leaving && !inputHeld(container);
+
+  /** A key or a button of the gamepad: true when the pause took it (all of them during a pause). */
+  function action(a: Action): boolean {
+    if (!free) {
+      if (a !== 'pause') return false;
+      begin();
+      return true;
+    }
+    if (!listens()) return true;
+    if (a === 'pause') end();
+    else if (a === 'help') toggleHint();
+    return true;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || !listens()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    end();
+  }, { capture: true, signal });
+  const canvas = renderer.domElement;
+  canvas.addEventListener('wheel', (e) => {
+    if (!listens()) return;
+    e.preventDefault();
+    // (some browsers count in lines)
+    free!.wheel(e.deltaY * (e.deltaMode ? 33 : 1));
+  }, { passive: false, signal });
+  let tap: { x: number; y: number } | undefined;
+  canvas.addEventListener('pointerdown', (e) => void (tap = listens() && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined), { signal });
+  canvas.addEventListener('pointerup', (e) => {
+    if (tap && listens() && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) toggleHint();
+    tap = undefined;
+  }, { signal });
+  signal.addEventListener('abort', hideHint, { once: true });
+
+  /** The picture as data; undefined without a pause or a map. */
+  function view(): PauseView | undefined {
+    const origin = game.scenery?.origin;
+    const { walker, driving } = game;
+    if (!free || !origin || !walker) return undefined;
+    const o = host.prefs.options();
+    const at = (p: Point) => ({ e: origin.e0 + p.x, n: origin.n0 - p.z, height: p.y });
+    const degrees = (rad: number) => (rad * 180) / Math.PI;
+    const heading = (yaw: number) => ((degrees(-yaw) % 360) + 360) % 360;
+    const v = driving?.placed ? driving.vehicle : undefined;
+    const map = host.stamp();
+    return {
+      version: 1,
+      game: ENGINE_API_VERSION,
+      ...(map ? { map } : {}),
+      place: at(driving?.active ? driving.vehicle.position : walker.position),
+      camera: { ...at({ x: rig.position.x, y: rig.position.y + camera.position.y, z: rig.position.z }), heading: heading(rig.rotation.y), pitch: degrees(camera.rotation.x), fov: camera.fov },
+      ...(v
+        ? {
+            vehicle: {
+              kind: driving!.kind,
+              ...(driving!.kind === 'kart' ? {} : { model: driving!.kind === 'car' ? o.carModel : o.bikeModel }),
+              paint: driving!.kind === 'car' ? o.carPaint : driving!.kind === 'bike' ? o.bikePaint : o.kartPaint,
+              ...at(v.drawn.position),
+              heading: heading(v.drawn.yaw),
+              pitch: degrees(v.drawn.pitch),
+              roll: degrees(v.drawn.roll),
+              speed: v.speed,
+            },
+          }
+        : {}),
+      season: treeSeason(o),
+      time: o.night ? 'night' : 'day',
+      weather: o.snowing ? 'snowing' : 'sunny',
+      snow: o.xmasEdition,
+      clock: clock.at(performance.now()) / 1000,
+    };
+  }
+
+  return {
+    /** From the key press to the frame before the next step. */
+    get on() {
+      return !!free;
+    },
+    begin,
+    end,
+    action,
+    frame,
+    view,
+    /** The time of the world for a real one, ms. */
+    time: (now: number): number => clock.at(now),
+  };
+}
+
+export type GamePause = ReturnType<typeof makeGamePause>;

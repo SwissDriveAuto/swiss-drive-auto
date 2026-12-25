@@ -109,6 +109,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Prvo izađi iz auta ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pauza',
+  'game.pause.open': 'Pauza sa slobodnom kamerom',
+  'game.pause.continue': 'Nastavi',
+  'game.pause.editor': 'Prvo zatvori uređivač trka, a zatim možeš da pauziraš igru.',
+  'game.pause.drag': 'Prevlačenje',
+  'game.pause.tap': 'Dodir',
+  'game.pause.turn': 'Okreni kameru',
+  'game.pause.distance': 'Bliže, dalje',
+  'game.pause.height': 'Gore, dole',
+  'game.pause.zoom': 'Uvećaj, umanji',
+  'game.pause.hint': 'Prikaži ili sakrij ovaj okvir',
   'game.fly.on': 'Letenje / prolaz kroz zidove uključeno',
   'game.fly.off': 'Letenje isključeno: hodaš',
   'game.fly.speed': 'Brzina letenja {kmh} km/h (sa tasterom za trčanje do {max} km/h)',
@@ -172,7 +184,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8 sportski auto (ugrađen)',
   'game.sound.builtin.bike': 'Motokros jednocilindraš (ugrađen)',
+  'game.sound.builtin.kart': 'Dvotaktni gokart (ugrađen)',
+  'game.sound.builtin.kartCalm': 'Mirni dvotaktni motor (ugrađen)',
   'game.sound.recorded': '{name} (snimljen)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Zvuk vožnje je isključen u podešavanjima',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Učitava se mapa ispred tebe… Vozilo čeka.',

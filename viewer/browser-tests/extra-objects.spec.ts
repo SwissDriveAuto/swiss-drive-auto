@@ -53,7 +53,7 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     // the host's action is the last entry of the menu: it opens the card, with the mouse and the keyboard (`menu.actions`)
     const card = page.locator('dialog', { hasText: 'example host' });
     await menuButton.click();
-    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), text('game.pause.title'), 'How to play']);
     await page.screenshot({ path: info.outputPath('menu.png') });
     await entries.last().click();
     await expect(card).toBeVisible();

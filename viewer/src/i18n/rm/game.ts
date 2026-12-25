@@ -108,6 +108,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Sorta l\'emprim da l\'auto ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pausa',
+  'game.pause.open': 'Pausa cun camera libra',
+  'game.pause.continue': 'Cuntinuar',
+  'game.pause.editor': 'Serra l’emprim l’editur da cursas, lura po il gieu far pausa.',
+  'game.pause.drag': 'Trair',
+  'game.pause.tap': 'Tutgar',
+  'game.pause.turn': 'Volver la camera',
+  'game.pause.distance': 'Pli datiers, pli davent',
+  'game.pause.height': 'Ensi, engiu',
+  'game.pause.zoom': 'Zoomar viers, zoomar davent',
+  'game.pause.hint': 'Mussar u zuppentar questa chascha',
   'game.fly.on': 'Sgular / no-clip activà',
   'game.fly.off': 'Sgular deactivà: ti vas a pe',
   'game.fly.speed': 'Sveltezza da sgular {kmh} km/h (cun la tasta da currer fin {max} km/h)',
@@ -171,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Auto da sport V8 (integrà)',
   'game.sound.builtin.bike': 'Motocross cun in cilinder (integrà)',
+  'game.sound.builtin.kart': 'Kart cun motor a dus temps (integrà)',
+  'game.sound.builtin.kartCalm': 'Motor a dus temps ruassaivel (integrà)',
   'game.sound.recorded': '{name} (registrà)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Il tun da manischar è deactivà en ils parameters',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',

@@ -730,10 +730,10 @@ export class Graphics {
     this.lightAtNight(mat);
   }
 
-  /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
-  update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
+  /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. `worldDt`: the step of the world, 0 while it stands still. */
+  update(camera: Camera & { far: number }, state: FrameState, dt: number, worldDt = dt): void {
     const s = this.settings;
-    this.uniforms.vtTime.value += dt;
+    this.uniforms.vtTime.value += worldDt;
     this.uniforms.vtSnow.value = state.gameGround ? this.snow : 0;
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
@@ -769,7 +769,7 @@ export class Graphics {
     this.lamps.rooms.beam.value = this.lamps.rooms.street.value = 1 - k;
     this.lamps.vehicle.street.value = 1 - this.inTunnel;
     this.headlights.update(state.headlights, night?.headlights, dt, night?.tail);
-    if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
+    if (this.look.flakes) this.snowfall?.update(camera, worldDt, state.shelters);
   }
 
   private apply(): void {

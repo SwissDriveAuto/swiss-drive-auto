@@ -249,6 +249,10 @@ export function makeGameWalk(host: GameWalkHost) {
       autopilot?.resolve(false);
       autopilot = undefined;
     },
+    /** The world stood still for `ms`: that walk may take as much longer. */
+    delayAutopilot(ms: number) {
+      if (autopilot) autopilot.until += ms;
+    },
     /** The next frame in VR puts the head on the walker. */
     recentreXr: () => void (xrRecentre = true),
   };

@@ -219,6 +219,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Araba motoru',
   'settings.option.bikeSound.label': 'Motosiklet motoru',
   'settings.option.bikeSound.note': 'kaydedilmiş motor sesleri dosya olarak eklenir: bkz. {path}',
+  'settings.option.kartSound.label': 'Gokart motoru',
   'settings.option.flySpeed.label': 'Harita üzerinde uçma hızı',
   'settings.option.flySpeed.note': 'ayrıca daha hızlı / daha yavaş uçma tuşları; koşma tuşuyla beş kat hızlı uçulur, 2000 km/h’e kadar',
   'settings.option.quality.label': 'Grafik kalitesi',

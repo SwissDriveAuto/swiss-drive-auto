@@ -19,7 +19,7 @@ import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput } from './gamepad.ts';
 import { keyText, type ActionId } from './bindings.ts';
 import { TrainRide } from './train-ride.ts';
-import { cloneSettings } from './settings.ts';
+import { cloneSettings, VEHICLE_CHOICES } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
@@ -34,6 +34,7 @@ import { makeGameLastPlace } from './game-last-place.ts';
 import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
+import { makeGamePause, PAUSED_CLASS } from './game-pause.ts';
 import { makeGamePlacer } from './game-placer.ts';
 import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions, type LoadingScreen } from './game-options.ts';
 import type { GameState } from './game-state.ts';
@@ -47,7 +48,7 @@ import { ConfirmDialog } from './confirm-dialog.ts';
 import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
 import type { Walker } from './walker.ts';
 import { Driving } from './drive.ts';
-import { engineChoices, EngineSound } from './engine-sound.ts';
+import { ENGINE_OPTION, engineChoices, EngineSound } from './engine-sound.ts';
 import { VehicleList } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { WheelieMeter } from './bike-hud.ts';
@@ -381,7 +382,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return (key === 'carPaint' ? vehicles.car(o.carModel) : key === 'bikePaint' ? vehicles.bike(o.bikeModel) : undefined)?.paint;
     },
     benchmark: { running: () => bench.running, routes: () => benchArea.routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
-    choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
+    choices: (key) => {
+      const kind = VEHICLE_CHOICES.find((k) => ENGINE_OPTION[k] === key);
+      return kind && engineChoices(kind, engineSound.packs);
+    },
   });
   engineSound.onPacks = () => settingsPage.refresh();
   const credits = makeGameCredits({
@@ -408,6 +412,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     panelOpen: () => settingsPage.isOpen,
     views: () => [app, game.nav?.mapScreen?.canvas],
     openCredits: credits.open,
+    pause: () => (loaded && !!walker && !game.nav?.mapOpen && !renderer.xr.isPresenting ? pause.begin : undefined),
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
       updatePause();
@@ -419,6 +424,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function openMenuPage(id: string): boolean {
     const page = plugins.slots.get('menu.pages').find((p) => p.id === id);
     if (disposed || !page) return false;
+    pause.end();
     menu.close(false);
     boardDialog.close();
     playersDialog?.close();
@@ -426,7 +432,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.openPage(page);
     return true;
   }
-  const displayArea = makeGameDisplays({ game, renderer, camera, desktop, hud, compass, minimap });
+  const displayArea = makeGameDisplays({ game, renderer, camera, eyeHeight: EYE_HEIGHT, desktop, hud, compass, minimap, paused: () => pause.on });
   const { playerPosition, navPlayer, heightToCopy } = displayArea;
   // (before the settings are used: they reach the races)
   const jumps = makeGameTeleport({
@@ -572,6 +578,34 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placerView,
     leaveCar: () => vehicleArea.leaveCar(),
     leaveTrain: () => void (ride = undefined),
+  });
+  const pause = makeGamePause({
+    container,
+    game,
+    renderer,
+    rig,
+    camera,
+    eyeHeight: EYE_HEIGHT,
+    desktop,
+    gamepad,
+    touch,
+    hud,
+    prefs,
+    keyLayout: () => applied.keyLayout,
+    canPause: () => loaded && !!walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    placingHouse,
+    train() {
+      const p = ride?.train.end(ride.train.dir);
+      return p && { x: p.x, y: p.y + 2.5, z: p.z };
+    },
+    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
+    onPause: () => placeArea.save(),
+    onContinue(ms) {
+      walkArea.delayAutopilot(ms);
+      // the street's objects around the vehicle again, before its next step: the camera was elsewhere
+      if (worldPkg && driving?.active) worldPkg.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z);
+    },
+    signal,
   });
   applied.start();
   /** The train the player goes with. */
@@ -745,6 +779,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     mapArea,
     objectArea,
     bench,
+    pause,
     keys,
     askConfirm,
     trainAction,
@@ -768,6 +803,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     applied,
     jumps,
     bench,
+    pause,
     keys,
     showHint,
     playerPosition,
@@ -816,6 +852,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     benchArea,
     loadArea,
     placeArea,
+    pause,
     waitForData,
   });
   const { measure } = frameArea;
@@ -934,7 +971,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderer.dispose();
     renderer.forceContextLoss();
     container.replaceChildren();
-    container.classList.remove('yourmap-game', HELD_CLASS, 'driving', 'gamepad', 'settings-open', 'cursor-idle');
+    container.classList.remove('yourmap-game', HELD_CLASS, 'driving', 'gamepad', 'settings-open', 'cursor-idle', PAUSED_CLASS);
   }
 
   const handle: GameHandle = {
@@ -965,6 +1002,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       raceArea,
       walkArea,
       benchArea,
+      pause,
       toggleDriving,
       measure,
       onAction,

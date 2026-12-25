@@ -2336,3 +2336,28 @@ kbd {
     bottom: var(--controls);
   }
 }
+
+/*
+ * The pause (game-pause.ts): only the picture stays, and the hint that goes away by itself. The boxes keep their places
+ * and their state.
+ */
+.yourmap-game.game-paused > :not(#app, #pause-hint) {
+  visibility: hidden !important;
+}
+#pause-hint {
+  left: 50%;
+  bottom: 24px;
+  z-index: 2;
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+#pause-hint td {
+  padding: 1px 0;
+}
+#pause-hint td:first-child {
+  padding-right: 14px;
+  text-align: right;
+  white-space: nowrap;
+}

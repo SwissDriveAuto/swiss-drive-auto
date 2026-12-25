@@ -224,6 +224,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Двигатель машины',
   'settings.option.bikeSound.label': 'Двигатель мотоцикла',
   'settings.option.bikeSound.note': 'записанные двигатели добавляются файлами: см. {path}',
+  'settings.option.kartSound.label': 'Двигатель карта',
   'settings.option.flySpeed.label': 'Скорость полёта над картой',
   'settings.option.flySpeed.note': 'также клавиши «быстрее / медленнее» в полёте; клавиша бега ускоряет полёт в пять раз, до 2000 km/h',
   'settings.option.quality.label': 'Качество графики',

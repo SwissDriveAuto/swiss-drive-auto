@@ -35,6 +35,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'objects.spec.ts': ['objects'],
   'panels.spec.ts': ['panels'],
   'parks.spec.ts': ['objects', 'ground'],
+  'pause.spec.ts': ['drive', 'walk', 'races', 'look'],
   'phone.spec.ts': ['phone', 'panels', 'settings', 'start', 'objects'],
   'pitches.spec.ts': ['objects', 'ground'],
   'players.spec.ts': ['races'],
@@ -69,18 +70,18 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains have no browser test)
   ['game-vehicles.ts', 'drive', 'races.spec.ts', 'race-edit.spec.ts', 'map.spec.ts', 'boxes.spec.ts', 'start.spec.ts', 'jump.spec.ts'],
   ['drive-hud.ts guide.ts', 'drive', 'races', 'hud'],
-  ['engine-sound.ts', 'drive', 'races'],
+  ['engine-sound.ts', 'drive', 'races', 'settings.spec.ts'],
   ['bike-hud.ts', 'drive', 'boxes.spec.ts', 'races.spec.ts', 'panels.spec.ts'],
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
-  ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts'],
+  ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
   // on foot
   // (also the levels of the house, and what stops a walk)
   ['game-walk.ts', 'walk', 'start.spec.ts', 'house-place.spec.ts', 'phone.spec.ts', 'race-3d.spec.ts', 'last-place.spec.ts'],
   // (every key, and the first note; `keys` presses each key of the help)
   ['game-controls.ts', 'walk', 'hud', 'phone.spec.ts', 'touch.spec.ts', 'panels.spec.ts', 'settings.spec.ts', 'map.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'drive.spec.ts', 'race-drive.spec.ts', 'race-3d.spec.ts', 'races.spec.ts', 'players.spec.ts'],
   // (the position of the player goes to the map, the races and the last place)
-  ['game-displays.ts', 'boxes.spec.ts', 'map.spec.ts', 'last-place.spec.ts', 'race-drive.spec.ts', 'move.spec.ts', 'look.spec.ts'],
+  ['game-displays.ts', 'boxes.spec.ts', 'map.spec.ts', 'last-place.spec.ts', 'race-drive.spec.ts', 'move.spec.ts', 'look.spec.ts', 'pause.spec.ts'],
   ['walker.ts', 'walk', 'start'],
   // races
   ['race-*.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
@@ -104,7 +105,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'credits.spec.ts', 'landmarks.spec.ts', 'map-menu.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'workshop.spec.ts', 'extra-objects.spec.ts'],
   // settings, panels and phones
   // (what each setting does at once, and the keys of the settings)
-  ['game-settings.ts', 'settings.spec.ts', 'vehicles.spec.ts', 'keys.spec.ts', 'look.spec.ts', 'boxes.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'drive.spec.ts', 'roundabout.spec.ts', 'speed-tables.spec.ts', 'vines.spec.ts', 'race-drive.spec.ts', 'last-place.spec.ts'],
+  ['game-settings.ts', 'settings.spec.ts', 'vehicles.spec.ts', 'keys.spec.ts', 'look.spec.ts', 'boxes.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'drive.spec.ts', 'roundabout.spec.ts', 'speed-tables.spec.ts', 'vines.spec.ts', 'race-drive.spec.ts', 'last-place.spec.ts', 'pause.spec.ts'],
   ['benchmark-*.ts game-benchmark.ts', 'settings.spec.ts', 'panels.spec.ts'],
   ['settings-page.ts', 'settings', 'panels'],
   ['location.ts hud.ts location-hud.ts compass.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
@@ -116,6 +117,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (also the pitches, parks and airports of the map, and what the races and the map see of them)
   ['game-objects.ts', 'objects', 'airports.spec.ts', 'speed-tables.spec.ts', 'car-parks.spec.ts', 'race-edit.spec.ts', 'map-menu.spec.ts'],
   ['game-placer.ts', 'objects', 'house'],
+  // (what stands still, and the boxes that it hides)
+  ['game-pause.ts', 'drive', 'walk', 'races', 'look', 'panels', 'phone'],
   ['user-data.ts', 'races', 'objects.spec.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'last-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts'],
   ['landmark*.ts model-bake.ts model-folder.ts', 'landmarks.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'look.spec.ts', 'airports.spec.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'credits.spec.ts'],
   ['extra-object*.ts own-object-file.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'landmarks.spec.ts', 'credits.spec.ts', 'map-menu.spec.ts'],
@@ -129,7 +132,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['road-!(editor).ts roadnet.ts paving.ts roundabouts.ts speed-tables.ts bridge*.ts tunnel*.ts walls.ts barrier-material.ts wall-material.ts', 'roads', 'drive', 'races'],
   ['road-editor.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'objects.spec.ts', 'house-place.spec.ts'],
   ['street-!(life|lights).ts obstacles.ts', 'roads', 'objects', 'races'],
-  ['street-life.ts', 'roads', 'objects.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'vehicles.spec.ts'],
+  ['street-life.ts', 'roads', 'objects.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'vehicles.spec.ts', 'pause.spec.ts'],
   ['street-lights.ts lamp-light.ts', 'look.spec.ts', 'objects.spec.ts', 'airports.spec.ts', 'settings.spec.ts', 'car-parks.spec.ts'],
   // the ground and what grows or stands on it
   ['tree-impostors.ts bare-trees.ts trees.ts', 'ground', 'races', 'roads'],
@@ -166,7 +169,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // `boxes` and `map-menu` measure the boxes and the buttons of the map in the longest languages.
   // The other tests ask for a text by its key; areas.test.ts finds the test files that have one word for word.
   ['/viewer/src/i18n/*/settings.ts', 'panels.spec.ts', 'phone.spec.ts', 'settings.spec.ts'],
-  ['/viewer/src/i18n/*/bindings.ts', 'panels.spec.ts', 'boxes.spec.ts', 'map-menu.spec.ts', 'phone.spec.ts', 'settings.spec.ts', 'keys.spec.ts', 'drive.spec.ts', 'house-place.spec.ts', 'last-place.spec.ts', 'map.spec.ts', 'move.spec.ts', 'parks.spec.ts', 'touch.spec.ts'],
+  ['/viewer/src/i18n/*/bindings.ts', 'panels.spec.ts', 'boxes.spec.ts', 'map-menu.spec.ts', 'phone.spec.ts', 'settings.spec.ts', 'keys.spec.ts', 'drive.spec.ts', 'house-place.spec.ts', 'last-place.spec.ts', 'map.spec.ts', 'move.spec.ts', 'parks.spec.ts', 'touch.spec.ts', 'pause.spec.ts'],
   ['/viewer/src/i18n/*/credits.ts', 'panels.spec.ts', 'map-menu.spec.ts', 'credits.spec.ts'],
   ['/viewer/src/i18n/*/edit.ts', 'panels.spec.ts', 'phone.spec.ts', 'objects.spec.ts', 'race-3d.spec.ts', 'road-styles.spec.ts'],
   ['/viewer/src/i18n/*/map.ts', 'panels.spec.ts', 'boxes.spec.ts', 'map-menu.spec.ts', 'phone.spec.ts', 'map.spec.ts', 'credits.spec.ts'],

@@ -108,6 +108,18 @@ export const game: Messages<typeof en> = {
 
   // walking, flying and driving
   'game.leaveCar': 'Dil më parë nga makina ({keys})',
+  // the pause with the free camera (game-pause.ts)
+  'game.pause.title': 'Pauzë',
+  'game.pause.open': 'Pauzë me kamerë të lirë',
+  'game.pause.continue': 'Vazhdo',
+  'game.pause.editor': 'Mbyll më parë projektuesin e garave, pastaj loja mund të ndalet në pauzë.',
+  'game.pause.drag': 'Tërhiq',
+  'game.pause.tap': 'Prek',
+  'game.pause.turn': 'Rrotullo kamerën',
+  'game.pause.distance': 'Më afër, më larg',
+  'game.pause.height': 'Lart, poshtë',
+  'game.pause.zoom': 'Zmadho, zvogëlo',
+  'game.pause.hint': 'Shfaq ose fshih këtë kuti',
   'game.fly.on': 'Fluturimi / no-clip aktiv',
   'game.fly.off': 'Fluturimi joaktiv: në këmbë',
   'game.fly.speed': 'Shpejtësia e fluturimit {kmh} km/h (me tastin e vrapimit deri në {max} km/h)',
@@ -171,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Makinë sportive V8 (e integruar)',
   'game.sound.builtin.bike': 'Motokros njëcilindërsh (i integruar)',
+  'game.sound.builtin.kart': 'Kart dykohësh (i integruar)',
+  'game.sound.builtin.kartCalm': 'Dykohësh i qetë (i integruar)',
   'game.sound.recorded': '{name} (i regjistruar)',
+  'game.sound.now': 'Motori: {name}',
+  'game.sound.off': 'Zëri i ngasjes është joaktiv te cilësimet',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Po ngarkohet harta përpara… Mjeti pret.',

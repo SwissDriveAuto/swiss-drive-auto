@@ -223,6 +223,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Motorul mașinii',
   'settings.option.bikeSound.label': 'Motorul motocicletei',
   'settings.option.bikeSound.note': 'motoarele înregistrate se adaugă ca fișiere: vezi {path}',
+  'settings.option.kartSound.label': 'Motorul kartului',
   'settings.option.flySpeed.label': 'Viteza de zbor deasupra hărții',
   'settings.option.flySpeed.note': 'și tastele de zbor mai rapid / mai lent; tasta de alergare zboară de cinci ori mai repede, până la 2000 km/h',
   'settings.option.quality.label': 'Calitate grafică',
