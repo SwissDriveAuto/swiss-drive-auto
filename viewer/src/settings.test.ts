@@ -87,6 +87,17 @@ describe('settings storage', () => {
     assert.equal(odd.bikeTopSpeed, 300);
   });
 
+  it('has few parked cars by default, also for settings saved before that, and keeps "Many" and "None"', () => {
+    assert.equal(DEFAULT_OPTIONS.parkedCars, 1);
+    assert.equal(fromStored({ version: 1, options: {} }).settings.options.parkedCars, 1);
+    for (const parkedCars of [0, 2]) {
+      const s = defaultSettings();
+      s.options.parkedCars = parkedCars;
+      assert.deepEqual(toStored(s).options, { parkedCars });
+      assert.equal(fromStored(JSON.parse(JSON.stringify(toStored(s)))).settings.options.parkedCars, parkedCars);
+    }
+  });
+
   it('keeps the graphics options: high quality, full resolution and everything on by default, clamped when stored', () => {
     assert.deepEqual(
       [DEFAULT_OPTIONS.quality, DEFAULT_OPTIONS.resolution, DEFAULT_OPTIONS.trees, DEFAULT_OPTIONS.farBuildings, DEFAULT_OPTIONS.shadows, DEFAULT_OPTIONS.antialias],
