@@ -3,7 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { messages } from '../src/i18n/en/index.ts';
-import { CORE, grepOf, JOINING, neededBy, patternsOf, planOf, readImporters, SOURCES, TESTS, testsOf, type Needed } from './areas.ts';
+import { CORE, grepOf, HELPERS, JOINING, isTestFile, neededBy, patternsOf, planOf, readImporters, SOURCES, TESTS, testsOf, type Needed } from './areas.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const importers = readImporters(root);
@@ -18,11 +18,17 @@ describe('the table of the browser tests', () => {
     for (const [test, areas] of Object.entries(TESTS)) assert.ok(areas.length, test);
   });
 
-  it('names only source files that exist, and only areas that have a test', () => {
-    for (const [files, ...areas] of SOURCES) {
-      assert.ok(areas.length, files);
+  it('names only source files and test files that exist, and only areas that have a test', () => {
+    for (const [files, ...needs] of SOURCES) {
+      assert.ok(needs.length, files);
       for (const p of patternsOf(files)) assert.ok(globSync(p, { cwd: root }).length, `no file is like ${p}`);
-      for (const a of areas) assert.ok(testsOf([a]).length, a);
+      for (const n of needs) assert.ok(isTestFile(n) ? specs.includes(n) : testsOf([n]).length, n);
+      const twice = needs.filter((n) => isTestFile(n) && testsOf(needs.filter((a) => !isTestFile(a))).includes(n));
+      assert.deepEqual(twice, [], `${files}: an area of the row has these already`);
+    }
+    for (const [by, from, names] of HELPERS) {
+      const taken = [...readFileSync(path.join(root, by), 'utf8').matchAll(new RegExp(`import (?!type)\\{([^}]*)\\} from '\\./${path.basename(from)}'`, 'g'))].map((m) => m[1]!.trim());
+      assert.deepEqual(taken, [names], `${by} takes other things of ${from} now: look at its line in HELPERS`);
     }
     for (const f of JOINING) assert.ok(globSync(f, { cwd: root }).length, f);
   });
