@@ -208,7 +208,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeModel.label': 'Mota',
   'settings.option.bikeModel.note': 'a mota e o seu condutor; só muda o aspeto: todas as motas se conduzem da mesma forma',
   'settings.option.bikeModel.choice.motocross': 'Motocross',
-  'settings.option.bikeModel.choice.naked': 'Naked, condutor com gorro de Pai Natal',
+  'settings.option.bikeModel.choice.naked': 'Naked',
   'settings.option.carPaint.label': 'Cor do carro',
   'settings.option.bikePaint.label': 'Cor da mota',
   'settings.option.sound.label': 'Som de condução: motor, pneus e vento',

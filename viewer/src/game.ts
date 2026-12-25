@@ -978,11 +978,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
     if (driving) {
       driving.night = o.night;
+      driving.bikeModel.xmas = o.xmasEdition;
       paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
       paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
       if (driving.active) tellVehicleProblem(driving.kind, o);
     }
-    if (races) races.scene.ghost.night = o.night;
+    if (races) {
+      races.scene.ghost.night = o.night;
+      races.scene.ghost.bike.xmas = o.xmasEdition;
+    }
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */

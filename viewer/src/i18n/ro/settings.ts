@@ -212,7 +212,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeModel.label': 'Motocicletă',
   'settings.option.bikeModel.note': 'motocicleta și pilotul ei; diferă doar aspectul: toate motocicletele se conduc la fel',
   'settings.option.bikeModel.choice.motocross': 'Motocros',
-  'settings.option.bikeModel.choice.naked': 'Naked, pilot cu căciulă de Moș Crăciun',
+  'settings.option.bikeModel.choice.naked': 'Naked',
   'settings.option.carPaint.label': 'Culoarea mașinii',
   'settings.option.bikePaint.label': 'Culoarea motocicletei',
   'settings.option.sound.label': 'Sunetul la condus: motor, anvelope și vânt',

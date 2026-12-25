@@ -1,5 +1,5 @@
 /**
- * The red naked street bike and its rider with a Santa hat, built in code: an
+ * The red naked street bike and its rider, built in code: an
  * original design in the style of a mid-2000s Japanese four-cylinder, not a
  * copy of any real bike or brand, no logos. A small angular headlight cowl
  * and no fairing, a wide handlebar with mirrors, a muscular tank, a stepped
@@ -7,11 +7,13 @@
  * join into one silencer, a dark frame, cast wheels with smooth road tyres
  * and two front brake discs. The rider leans a little forward with the feet
  * further back than on the motocross bike, in a leather jacket, trousers,
- * gloves and boots, and wears the hat over a sporty full-face helmet; its
- * tip trails in the wind. Posed by bike-model.ts.
+ * gloves and boots, and wears a closed racing helmet (bike-helmet.ts). In the
+ * Xmas Edition a Santa hat sits on it; its tip trails in the wind. Posed by
+ * bike-model.ts.
  */
 import { CapsuleGeometry, CylinderGeometry, Group, LatheGeometry, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Vector3 } from 'three';
 import type { BikeBuild, BikeDesign, RiderLimbs } from './bike-model.ts';
+import { racingHelmet } from './bike-helmet.ts';
 import { at, shell, skin, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
@@ -27,7 +29,9 @@ const STEEL = 0xc3c6ca;
 const SEAT = 0x1d1e21;
 const LEATHER = 0x26282d;
 const TROUSERS = 0x2f343e;
-const HELMET = 0xaeb4bd;
+/** The helmet: red with a white flash on this bike, silver with a dark one on the bikes from files, which have any colour. */
+const RACING = { shell: 0xb80f16, flash: 0xf2f3f4 };
+const SILVER = { shell: 0xaeb4bd, flash: 0x26282d };
 const HAT = 0xd01218;
 const FUR = 0xf6f5f1;
 
@@ -56,7 +60,7 @@ export const NAKED: BikeDesign = {
   toeDown: 0.22,
   build(b) {
     buildBike(b);
-    return buildRider(b);
+    return buildRider(b, RACING, true);
   },
 };
 
@@ -326,17 +330,14 @@ function buildBike(b: BikeBuild): void {
   }
 }
 
-/** The rider of the bikes from model files: the same without the hat. */
-export const roadRider = (b: BikeBuild): ReturnType<BikeDesign['build']> => buildRider(b, false);
+/** The rider of the bikes from model files: the same with another helmet, and never a hat. */
+export const roadRider = (b: BikeBuild): ReturnType<BikeDesign['build']> => buildRider(b, SILVER, false);
 
-function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (speed: number, time: number) => void } {
+function buildRider(b: BikeBuild, colours: typeof RACING, hat: boolean): ReturnType<BikeDesign['build']> {
   const { parts: p, phong, lambert, geo, torso } = b;
   const leather = phong(LEATHER, 35, 0x4a4a4a);
   const trousers = phong(TROUSERS, 15, 0x333333);
-  const helmet = phong(HELMET, 100, 0xaaaaaa);
   const black = phong(0x111214, 30, 0x444444);
-  const visor = phong(0x0c1016, 140, 0xb8ccdc);
-  mirrorSky(visor, 0.12, 0.75);
   /** The hat, and the red of the jacket. */
   const felt = lambert(HAT);
   const fur = lambert(FUR);
@@ -353,21 +354,13 @@ function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (spee
   }
   p.add(torso, new TorusGeometry(0.15, 0.014, 6, 28).rotateX(Math.PI / 2), felt, at(0, 0.33, 0, 0, 0, 0, 1.175, 2, 0.79));
 
-  // the helmet, looking ahead over the leaning back: a shell, a pointed chin bar, a dark wrap-round visor, vents
+  // the helmet, looking ahead over the leaning back
   const head = new Group();
   head.position.set(0, 0.665, -0.035);
   head.rotation.x = 0.4;
   torso.add(head);
   head.updateMatrix();
-  p.inside(head.matrix, () => {
-    p.add(torso, new SphereGeometry(0.15, 22, 16), helmet, at(0, 0.02, 0.005, 0, 0, 0, 0.92, 1.02, 1.1));
-    const chin = (z: number, w: number, low: number, high: number) => [v3(-w * 0.75, low, z), v3(-w, (low + high) / 2, z), v3(-w * 0.9, high, z), v3(w * 0.9, high, z), v3(w, (low + high) / 2, z), v3(w * 0.75, low, z)];
-    p.add(torso, skin([chin(0.03, 0.125, -0.125, -0.02), chin(-0.08, 0.122, -0.132, -0.025), chin(-0.15, 0.088, -0.122, -0.035), chin(-0.188, 0.04, -0.105, -0.05)], true), helmet);
-    p.add(torso, new SphereGeometry(0.153, 20, 8, Math.PI * 1.5 - 1.15, 2.3, 1.2, 0.62), visor, at(0, 0.02, 0.0, 0, 0, 0, 0.93, 1.02, 1.12));
-    p.box(torso, 0.05, 0.016, 0.012, black, at(0, -0.075, -0.184));
-    for (const s of [-1, 1]) p.box(torso, 0.036, 0.014, 0.012, black, at(s * 0.062, -0.082, -0.163, 0, s * -0.75));
-    p.add(torso, new TorusGeometry(0.118, 0.014, 6, 20).rotateX(Math.PI / 2), black, at(0, -0.112, 0, 0, 0, 0, 0.95, 1, 1.05));
-  });
+  p.inside(head.matrix, () => racingHelmet(b, torso, colours, black));
 
   const limbs: RiderLimbs = {
     arm: [geo(new CylinderGeometry(0.056, 0.046, 1, 12)), leather],
@@ -381,8 +374,9 @@ function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (spee
   };
   if (!hat) return { limbs };
 
-  // the Santa hat over it: a white band around the crown, a red cone that bends back, and the tip with its pompom
+  // the Santa hat over it, in a group of its own that can be hidden: a white band around the crown, a red cone that bends back, and the tip with its pompom
   const cap = new Group();
+  cap.name = 'santa-hat';
   cap.position.set(0, 0.095, 0.012);
   cap.rotation.x = 0.16;
   head.add(cap);
@@ -392,11 +386,8 @@ function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (spee
       const a = (i / 16) * Math.PI * 2;
       return v3(Math.cos(a) * r, y - Math.sin(a) * r * Math.sin(bend), z + Math.sin(a) * r * Math.cos(bend));
     })));
-  cap.updateMatrix();
-  p.inside(head.matrix.clone().multiply(cap.matrix), () => {
-    p.add(torso, new TorusGeometry(0.128, 0.027, 10, 28).rotateX(Math.PI / 2), fur, at(0, 0, 0, 0, 0, 0, 0.95, 1.15, 1.1));
-    p.add(torso, cone([[-0.01, 0, 0.128, 0], [0.05, 0.003, 0.122, 0.1], [0.1, 0.018, 0.1, 0.35], [0.135, 0.045, 0.078, 0.7], [0.152, 0.075, 0.062, 1.0], [0.156, 0.095, 0.05, 1.2]]), felt);
-  });
+  p.add(cap, new TorusGeometry(0.128, 0.027, 10, 28).rotateX(Math.PI / 2), fur, at(0, 0, 0, 0, 0, 0, 0.95, 1.15, 1.1));
+  p.add(cap, cone([[-0.01, 0, 0.128, 0], [0.05, 0.003, 0.122, 0.1], [0.1, 0.018, 0.1, 0.35], [0.135, 0.045, 0.078, 0.7], [0.152, 0.075, 0.062, 1.0], [0.156, 0.095, 0.05, 1.2]]), felt);
   const tip = new Group();
   tip.position.set(0, 0.15, 0.08);
   cap.add(tip);
@@ -406,6 +397,7 @@ function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (spee
 
   return {
     limbs,
+    hat: cap,
     wind(speed, time) {
       // hangs down behind at rest; the faster the ride, the straighter it trails, with a quick small flutter
       const w = Math.min(1, Math.max(0, speed) / 22);

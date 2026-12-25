@@ -6,11 +6,12 @@
  * number boards, an upswept rear mudguard, a twin-spar frame, a
  * single-cylinder engine with its exhaust wrapping round to a silencer under
  * the seat, and a swingarm with a shock. Blue and white, so it never looks
- * like the red car. The rider wears a helmet with a peak, chin bar and
- * goggles, a jersey, trousers, boots and gloves. Posed by bike-model.ts.
+ * like the red car. The rider wears a closed helmet with a peak
+ * (bike-helmet.ts), a jersey, trousers, boots and gloves. Posed by bike-model.ts.
  */
 import { BoxGeometry, CapsuleGeometry, CylinderGeometry, Euler, Group, Matrix4, Quaternion, SphereGeometry, TorusGeometry, type Material, type Vector3 } from 'three';
 import type { BikeBuild, BikeDesign, RiderLimbs } from './bike-model.ts';
+import { racingHelmet } from './bike-helmet.ts';
 import { at, shell, steeringHead, v3, type Parts } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
@@ -202,28 +203,19 @@ function buildBike({ parts: p, phong, lambert, tail, sprung: S, steer, slide, sw
   p.box(slide, 0.04, 0.1, 0.08, dark, at(-0.08, -FORK + 0.08, 0.08));
 }
 
-function buildRider({ parts: p, phong: gloss, geo, torso }: BikeBuild): RiderLimbs {
+function buildRider(b: BikeBuild): RiderLimbs {
+  const { parts: p, phong: gloss, geo, torso } = b;
   const phong = (color: number, shininess = 40) => gloss(color, shininess, 0x555555);
   const jersey = phong(JERSEY, 20);
   const pants = phong(PANTS, 20);
-  const helmet = phong(WHITE, 90);
-  const trim = phong(MODEL_PAINT.motocross, 60);
   const boot = phong(BOOT, 40);
   const black = phong(0x16171a, 30);
-  const lens = phong(0x2a3b52, 120);
   // torso: a jersey over a chest protector, a number on the back
   p.add(torso, new CapsuleGeometry(0.15, 0.26, 4, 12), jersey, at(0, 0.3, 0, 0, 0, 0, 1.2, 1, 0.82));
   p.add(torso, new SphereGeometry(0.14, 12, 8), pants, at(0, 0.02, 0.01, 0, 0, 0, 1.15, 0.7, 0.9));
   digits(p, torso, black, v3(0, 0.36, 0.123), 0.09, Math.PI, 1);
-  // helmet: shell, peak, chin bar, goggles with a strap, a stripe over the top
-  const head = new Group();
-  head.position.set(0, 0.66, -0.03);
-  torso.add(head);
-  p.add(head, new SphereGeometry(0.15, 16, 12), helmet, at(0, 0.02, 0, 0, 0, 0, 0.95, 1.02, 1.1));
-  p.box(head, 0.23, 0.014, 0.19, trim, at(0, 0.1, -0.17, 0.22));
-  p.add(head, new SphereGeometry(0.085, 12, 8), helmet, at(0, -0.075, -0.115, 0.35, 0, 0, 0.95, 0.75, 1.35));
-  p.box(head, 0.2, 0.055, 0.04, lens, at(0, 0.02, -0.155));
-  p.add(head, new TorusGeometry(0.148, 0.012, 4, 24).rotateX(Math.PI / 2), black, at(0, 0.02, 0, 0, 0, 0, 1, 1, 1.08));
+  // the helmet, looking ahead over the leaning back
+  p.inside(at(0, 0.665, -0.035, 0.3), () => racingHelmet(b, torso, { shell: WHITE, flash: MODEL_PAINT.motocross }, black, true));
   // limbs: posed every frame
   const armGeo = geo(new CylinderGeometry(0.048, 0.042, 1, 10));
   const foreGeo = geo(new CylinderGeometry(0.042, 0.036, 1, 10));

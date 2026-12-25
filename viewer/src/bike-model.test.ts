@@ -20,6 +20,12 @@ const meshes = (o: Object3D): Mesh[] => {
   return out;
 };
 const triangles = (o: Object3D) => meshes(o).reduce((n, m) => n + m.geometry.index!.count / 3, 0);
+/** The meshes that are drawn: neither they nor a group around them is hidden. */
+const shown = (root: Object3D): Mesh[] =>
+  meshes(root).filter((m) => {
+    for (let o: Object3D | null = m; o; o = o === root ? null : o.parent) if (!o.visible) return false;
+    return true;
+  });
 /** World positions of the vertices of the meshes of one colour. */
 function points(root: Object3D, hex: number): Vector3[] {
   root.updateMatrixWorld(true);
@@ -30,6 +36,10 @@ function points(root: Object3D, hex: number): Vector3[] {
       return Array.from({ length: p.count }, (_, i) => new Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
     });
 }
+
+const FUR = 0xf6f5f1;
+/** The red of the racing helmet. */
+const HELMET = 0xb80f16;
 
 const POSES: Record<string, Partial<Bike>> = {
   straight: {},
@@ -69,13 +79,12 @@ describe('the looks of the motorbike', () => {
   });
 
   it('keeps the hat on the helmet in every pose and in a crash, and out of the view over the bars', () => {
-    const FUR = 0xf6f5f1;
-    const HELMET = 0xaeb4bd;
     const crash: Partial<Bike> = { crash: { t: 1, cause: 'loop', side: 1, rider: { x: 2, y: 0.5, z: 1, vx: 0, vy: 0, vz: 0, spin: 1 } } };
     for (const [name, pose] of Object.entries({ ...POSES, crash })) {
       const m = new BikeModel('naked');
       const b = make();
       Object.assign(b, pose);
+      m.xmas = true;
       m.sync(b, 0);
       const helmet = new Box3().setFromPoints(points(m.root, HELMET)).getCenter(new Vector3());
       const fur = points(m.root, FUR);
@@ -94,6 +103,38 @@ describe('the looks of the motorbike', () => {
       }
       m.dispose();
     }
+  });
+
+  it('shows the hat only in the Xmas Edition, at once, also on a new model and on the ghost', () => {
+    const hats = (m: BikeModel) => shown(m.root).filter((mesh) => (mesh.material as unknown as { color: { getHex(): number } }).color.getHex() === FUR).length;
+    const m = new BikeModel('naked');
+    m.sync(make(), 0);
+    assert.equal(hats(m), 0, 'not without the setting');
+    m.xmas = true;
+    assert.equal(hats(m), 2, 'the band and the pompom');
+    assert.equal(hats(m.replaceBy('motocross')), 0);
+    assert.equal(hats(m.replaceBy('motocross').replaceBy('naked')), 2, 'the setting stays with another look');
+    m.xmas = false;
+    assert.equal(hats(m), 0);
+    const ghost = new GhostCar();
+    ghost.setBikeLook('naked');
+    ghost.show({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }, 'bike');
+    // its colours are paler
+    const without = shown(ghost.bike.root).length;
+    ghost.bike.xmas = true;
+    assert.equal(shown(ghost.bike.root).length, without + 4);
+  });
+
+  it('covers the helmet with the hat: nothing of it comes through', () => {
+    const m = new BikeModel('naked');
+    m.xmas = true;
+    m.sync(make(), 0);
+    const top = (hex: number) => new Box3().setFromPoints(points(m.root, hex)).max.y;
+    assert.ok(top(0xd01218) > top(HELMET) + 0.05);
+    // from above, no part of the helmet lies outside of the hat's band
+    const band = new Box3().setFromPoints(points(m.root, FUR));
+    const over = points(m.root, HELMET).filter((p) => p.y > band.max.y);
+    assert.ok(over.every((p) => band.containsPoint(p.clone().setY(band.min.y))));
   });
 
   it('draws no more meshes with the naked bike than with the motocross bike, all closed shapes in a sane size', () => {

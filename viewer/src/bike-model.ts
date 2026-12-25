@@ -102,7 +102,7 @@ export interface BikeDesign {
   /** The boots' tilt, toes down. */
   toeDown: number;
   /** Builds the bike and the rider. `wind` moves what flutters: the riding speed (m/s) and a running time (s). */
-  build(b: BikeBuild): { limbs: RiderLimbs; wind?: (speed: number, time: number) => void };
+  build(b: BikeBuild): { limbs: RiderLimbs; wind?: (speed: number, time: number) => void; /** What the rider wears in the Xmas Edition only. */ hat?: Group };
 }
 
 export const BIKE_DESIGNS: Readonly<Record<BikeLook, BikeDesign>> = { motocross: MOTOCROSS, naked: NAKED };
@@ -144,6 +144,8 @@ export class BikeModel {
   /** The rear light (every design makes one). */
   tail = new TailLight();
   private readonly wind: ((speed: number, time: number) => void) | undefined;
+  private readonly hat: Group | undefined;
+  private isXmas = false;
   private windTime = 0;
   /** The view over the bars: the rider's torso and head are hidden (the camera is there). */
   firstPerson = false;
@@ -181,7 +183,7 @@ export class BikeModel {
 
     const mat = <T extends Material>(m: T): T => (this.owned.push(m), m);
     const parts = new Parts(this.owned);
-    const { limbs, wind } = d.build({
+    const { limbs, wind, hat } = d.build({
       parts,
       phong: (color, shininess = 60, specular = 0x777777) => mat(new MeshPhongMaterial({ color, shininess, specular })),
       lambert: (color) => mat(new MeshLambertMaterial({ color })),
@@ -200,6 +202,8 @@ export class BikeModel {
     parts.build();
     this.wind = wind;
     wind?.(0, 0);
+    this.hat = hat;
+    this.xmas = false;
     this.addLimbs(limbs);
 
     // the contact shadow, on the ground under the wheels
@@ -210,6 +214,15 @@ export class BikeModel {
     this.shadow.rotation.order = 'YXZ';
     this.shadow.renderOrder = 1;
     this.root.add(this.shadow);
+  }
+
+  /** The Xmas Edition: the rider wears the Santa hat, where the look has one. */
+  get xmas(): boolean {
+    return this.isXmas;
+  }
+  set xmas(on: boolean) {
+    this.isXmas = on;
+    if (this.hat) this.hat.visible = on;
   }
 
   private geo<T extends BufferGeometry>(g: T): T {
@@ -343,10 +356,11 @@ export class BikeModel {
     l.boot.position.set(foot.x, foot.y - 0.02, foot.z - 0.04);
   }
 
-  /** A model with another look in this one's place (parent, name, visibility); this one is disposed. */
+  /** A model with another look in this one's place (parent, name, visibility, Santa hat); this one is disposed. */
   replaceBy(look: BikeLook | BikeDesign): BikeModel {
     const next = new BikeModel(look);
     next.firstPerson = this.firstPerson;
+    next.xmas = this.xmas;
     return takePlace(this, next);
   }
 
