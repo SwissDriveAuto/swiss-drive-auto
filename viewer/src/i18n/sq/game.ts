@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kuadro për sekondë',
+  'game.stats.title': 'Kuadro për sekondë dhe pozicioni',
   'game.stats.close.title': 'Fshih kutinë e kuadrove për sekondë (mbetet e fshehur; e aktivizon sërish te cilësimet)',
   'game.stats.close.label': 'Fshih kutinë e kuadrove për sekondë',
   'game.dataWait.retry': 'Provo sërish',

@@ -91,8 +91,8 @@ export interface Scenery {
   hideEgids?(egids: readonly number[], outline?: readonly Vec2[]): void;
   /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car). */
   update?(camera: Camera, focus: Vector3, now: number): void;
-  /** Lines for the stats overlay. */
-  stats?(): string[];
+  /** For the stats overlay: what is on its way, and what is loaded (one group of numbers per line of the VR panel). */
+  stats?(): { load: string; groups: string[][] };
   /** The roads to drive on, or why there are none. */
   driveRoads(): Promise<DriveRoads | string>;
   /** Resolves when the tiles needed around the camera are loaded (start-up, after a teleport). */

@@ -9,6 +9,7 @@ test('the line: the sources of this map, in one line to the left of the scale; t
   await game.openMap();
   const line = page.locator('#map-screen .map-attribution');
   await expect(line).toHaveText(`© swisstopo · ${text('credits.title')}`);
+  await expect(line.getByRole('button'), 'a word, not a button of the map').toHaveCSS('border-top-width', '0px');
   await expect(line.getByRole('link', { name: 'swisstopo' })).toHaveAttribute('href', /swisstopo\.admin\.ch.*terms/);
   // the longest line that a map can have
   await line.locator('.credit-line').evaluate((e) => e.prepend('© OpenStreetMap contributors · '));

@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Частота кадров',
+  'game.stats.title': 'Частота кадров и позиция',
   'game.stats.close.title': 'Скрыть окно частоты кадров (оно останется скрытым; снова включить можно в настройках)',
   'game.stats.close.label': 'Скрыть окно частоты кадров',
   'game.dataWait.retry': 'Повторить',

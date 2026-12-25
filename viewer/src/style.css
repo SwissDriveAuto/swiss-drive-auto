@@ -65,9 +65,43 @@ body {
   pointer-events: auto;
 }
 #stats {
-  margin: 0;
-  font: 13px/1.35 ui-monospace, monospace;
+  font: 12px/1.45 ui-monospace, monospace;
+}
+/* three wide lines: one width while the numbers change, narrower only where the window is */
+#stats.with-map {
+  width: 104ch;
+  max-width: 100%;
+}
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1ch;
+}
+.stats-row[hidden],
+.stats-row > [hidden] {
+  display: none;
+}
+/* a group is never broken: the line wraps between two */
+.stats-row > span {
   white-space: pre;
+}
+.stats-speed > :not(:last-child)::after,
+.stats-place > :not(:last-child)::after {
+  content: ' ·';
+}
+.stats-map {
+  column-gap: 1ch;
+}
+/* the host's version, quiet, beside the title */
+#stats-version {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font: 12px ui-monospace, monospace;
+  color: #aab6bf;
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
@@ -137,18 +171,24 @@ body {
     overflow: hidden;
   }
 }
-/* the column between the edge and the compass is narrower than the frame-rate box: it begins below the compass, and the box may be wider */
-@media (max-width: 1200px) {
-  #stats {
-    font-size: 12px;
+/*
+ * The frame-rate box may be wider than the column: up to the compass where there is room for three lines (from
+ * 1900 px); else it begins below the compass and goes up to the note at the top right.
+ */
+@media (min-width: 961px) {
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #hud-tl {
+    max-width: none;
+  }
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #stats-box {
+    max-width: calc(50vw - 175px);
   }
 }
-@media (min-width: 961px) and (max-width: 1200px) {
+@media (min-width: 961px) and (max-width: 1899px) {
   .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #hud-left {
     top: 58px;
   }
-  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) :is(#hud-tl, #stats-box) {
-    max-width: none;
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #stats-box {
+    max-width: calc(50vw + 140px);
   }
 }
 #message {

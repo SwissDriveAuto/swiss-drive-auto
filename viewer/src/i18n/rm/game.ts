@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Maletgs per secunda',
+  'game.stats.title': 'Maletgs per secunda e posiziun',
   'game.stats.close.title': 'Zuppar l\'indicatur dals maletgs per secunda (el resta zuppà; reactivescha el en ils parameters)',
   'game.stats.close.label': 'Zuppar l\'indicatur dals maletgs per secunda',
   'game.dataWait.retry': 'Empruvar anc ina giada',

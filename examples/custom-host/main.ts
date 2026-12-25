@@ -87,7 +87,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
     renderList();
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
 
-    // a button in every row of the races list
+    // a button in the box of each of the player's races (a click on its name in the races list)
     ctx.slot('races.raceActions', {
       buttons: (race) => [{ label: 'Hello', title: 'A button from the example host', onClick: () => ctx.note(`Hello from the example host: ${race.name}`) }],
     });
