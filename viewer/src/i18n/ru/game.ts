@@ -56,10 +56,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Теперь ты на машине',
   'game.vehicle.now.bike': 'Теперь ты на мотоцикле',
+  'game.vehicle.now.kart': 'Теперь ты в карте',
   'game.vehicle.chosen.car': 'Транспорт: машина',
   'game.vehicle.chosen.bike': 'Транспорт: мотоцикл',
+  'game.vehicle.chosen.kart': 'Транспорт: карт',
   'game.vehicle.chosenKeys.car': 'Транспорт: машина ({keys} — сесть)',
   'game.vehicle.chosenKeys.bike': 'Транспорт: мотоцикл ({keys} — сесть)',
+  'game.vehicle.chosenKeys.kart': 'Транспорт: карт ({keys} — сесть)',
   'game.vehicle.failed': 'Транспорт «{name}» нельзя показать, поэтому виден встроенный',
 
   // the settings page's tab of removed objects without a world package
@@ -139,6 +142,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'В радиусе {m} m нет дороги: сначала подойди ближе к дороге',
   'game.drive.hint.car': 'Вождение: {list}',
   'game.drive.hint.bike': 'Мотоцикл: {list}',
+  'game.drive.hint.kart': 'Карт: {list}',
   'game.drive.hint.throttle': '{keys} — газ и тормоз',
   'game.drive.hint.steer': '{keys} — руль',
   'game.drive.hint.leanPad': 'Правый стик ↓ ↑ — наклон назад / вперёд (вилли)',
@@ -148,6 +152,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} — камера',
   'game.drive.hint.toCar': '{keys} — машина',
   'game.drive.hint.toBike': '{keys} — мотоцикл',
+  'game.drive.hint.toKart': '{keys} — карт',
   'game.drive.hint.reset': '{keys} — обратно на дорогу',
   'game.drive.hint.exit': '{keys} — выйти',
   'game.crash.loop': 'Авария: переворот назад на вилли. Мотоцикл сейчас снова поставят на колёса',
@@ -156,6 +161,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Авария: удар о стену. Мотоцикл сейчас снова поставят на колёса',
   'game.crash.fast': 'Авария: слишком быстрое приземление. Мотоцикл сейчас снова поставят на колёса',
   'game.crash.carFast': 'Авария: слишком быстрое приземление. Тормози в воздухе, чтобы приземлиться на скорости, которую машина выдержит',
+  'game.crash.kartFast': 'Авария: слишком быстрое приземление. Тормози в воздухе, чтобы приземлиться на скорости, которую карт выдержит',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Авария: сейчас продолжишь',

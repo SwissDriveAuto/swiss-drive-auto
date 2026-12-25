@@ -7,8 +7,8 @@
  * place: the player never sees an error for it.
  */
 
-/** How the player moved there: driving the car or the motorbike, on foot, or flying. */
-export const PLACE_MODES = ['car', 'bike', 'walk', 'fly'] as const;
+/** How the player moved there: driving the car, the motorbike or the go-kart, on foot, or flying. */
+export const PLACE_MODES = ['car', 'bike', 'kart', 'walk', 'fly'] as const;
 export type PlaceMode = (typeof PLACE_MODES)[number];
 
 export interface LastPlace {

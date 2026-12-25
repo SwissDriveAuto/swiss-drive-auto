@@ -292,6 +292,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: несохранённые изменения сохранены в черновике. {how}: будет предложено их сохранить',
   'races.closed.ready': 'Гонка {name} готова: {how}',
   'races.run.ready': '{name}: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',
+  'races.run.kartUsesCar': 'Эта гонка проходит на машине: для карта гонок пока нет',
   'races.run.readyLaps': {
     one: '{name}, {count} круг: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',
     few: '{name}, {count} круга: отсчёт пойдёт, когда ты тронешься. {restart} — заново, {abort} — прервать',
