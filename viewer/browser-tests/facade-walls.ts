@@ -24,12 +24,12 @@ renderer.setSize(W, H, false);
 const camera = new OrthographicCamera(0, WALL.length, WALL.height, 0, 1, 1000);
 camera.position.z = 200;
 const mats = createFacadeMaterials(1, (m) => {
-  // the place in the world, as lighting.ts gives it
+  // the place in the world and the light of the windows, as lighting.ts gives them
   const compile = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, r) => {
     compile(shader, r);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = transformed;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;\nuniform vec3 vtWindowLight;');
   };
 });
 
@@ -99,4 +99,6 @@ export function openings(w: MadeWall, standsOn: [number, number] = w.ground ?? [
   }
   return parts;
 }
-Object.assign(window, { openings });
+/** A picture of the wall, to look at. */
+const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
+Object.assign(window, { openings, canvasOf });

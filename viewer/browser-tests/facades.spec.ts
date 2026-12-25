@@ -35,8 +35,9 @@ function expectDoors({ onGround, above, most }: Awaited<ReturnType<typeof look>>
 
 test('on flat ground a door stands on it and no window is cut', async ({ page }) => {
   expectDoors(await look(page, { ground: [3, 3] }));
+  expectDoors(await look(page, { ground: [2, 2] }));
   // the test sees the fault: with the ground line of the data alone the ground cuts windows, and no door is whole
-  const before = await look(page, {}, [3, 3]);
+  const before = await look(page, {}, [2, 2]);
   expect(before.onGround.length).toBeGreaterThan(10);
   expect(before.onGround.filter((p) => p.high > 1.8 && p.to - p.from < 1.7)).toHaveLength(0);
 });
