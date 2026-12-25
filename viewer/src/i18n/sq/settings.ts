@@ -77,7 +77,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Kthehu te {value}',
   'settings.colour.model': 'ngjyra e modelit',
   'settings.colour.reset': 'Kthehu te ngjyra e modelit',
-  'settings.colour.default': 'Ngjyra e parazgjedhur',
+  'settings.colour.choose': 'Zgjidh një ngjyrë',
   'settings.colour.more': 'Më shumë ngjyra',
   'settings.colour.fewer': 'Më pak ngjyra',
   'settings.colour.code': 'Kodi ose emri i ngjyrës',

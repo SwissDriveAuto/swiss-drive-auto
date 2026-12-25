@@ -77,7 +77,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Nazad na {value}',
   'settings.colour.model': 'boja modela',
   'settings.colour.reset': 'Nazad na boju modela',
-  'settings.colour.default': 'Podrazumevana boja',
+  'settings.colour.choose': 'Izaberi boju',
   'settings.colour.more': 'Više boja',
   'settings.colour.fewer': 'Manje boja',
   'settings.colour.code': 'Kod ili naziv boje',

@@ -77,7 +77,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Вернуть {value}',
   'settings.colour.model': 'цвет модели',
   'settings.colour.reset': 'Вернуть цвет модели',
-  'settings.colour.default': 'Цвет по умолчанию',
+  'settings.colour.choose': 'Выбрать цвет',
   'settings.colour.more': 'Больше цветов',
   'settings.colour.fewer': 'Меньше цветов',
   'settings.colour.code': 'Код или название цвета',
