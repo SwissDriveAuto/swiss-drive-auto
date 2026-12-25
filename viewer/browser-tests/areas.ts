@@ -88,7 +88,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-races.ts', 'races', 'jump.spec.ts', 'phone.spec.ts', 'last-place.spec.ts', 'car-parks.spec.ts', 'pitches.spec.ts', 'roundabout.spec.ts', 'speed-tables.spec.ts', 'touch.spec.ts', 'map-menu.spec.ts', 'road-styles.spec.ts', 'objects.spec.ts', 'try-object.spec.ts', 'extra-objects.spec.ts'],
   ['game-race-dialogs.ts', 'races', 'panels.spec.ts'],
   // (the menu for editing the map)
-  ['race-map.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'phone.spec.ts'],
+  ['race-map.ts', 'objects.spec.ts', 'phone.spec.ts'],
   ['design-pick.ts gate-level.ts', 'races', 'objects', 'roads'],
   ['removal-tool.ts', 'races', 'objects.spec.ts', 'map-menu.spec.ts', 'panels.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'house-place.spec.ts'],
   ['removals.ts', 'races', 'ground', 'objects.spec.ts'],
