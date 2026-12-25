@@ -1617,7 +1617,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objectScene = drawn;
     scene.add(drawn.root);
     w.grassMask ??= drawn;
-    w.placedLamps = drawn;
+    w.placed = drawn;
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,
@@ -1627,6 +1627,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         roadEditor?.close();
       },
       confirm: askConfirm,
+      roadsAt: (x, z) => w.roadLinesAt(x, z),
     });
     let shown: typeof layer.items | undefined;
     const show = () => {

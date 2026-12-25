@@ -143,6 +143,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M34 | Place five benches roughly in a row and select them. Click "Put them in one line", then "Space them evenly", then Undo twice. | The benches do what the two icons promise. You find the icons without help. |
 | M35 | Place each thing of "Street furniture" on a square. Look at them from near, by day and at night. | You see at once what each is. They fit the street furniture of the map. The posters show no real brand. |
 | M36 | At night: place a row of street lamps along a road on a slope and two park lamps at the entrance of a park. Then turn a street lamp. | The lamps stand upright and light the ground around them. The light moves with the lamp. They look like the lamps of the map. |
+| M37 | Place each thing of "Trees and gardens" on a meadow, a row of trees along a road and an area of fruit trees. Look from near and from 1 km, in summer and in winter. | The trees look like those of the map beside them. The row looks like an avenue, the area like an orchard. Nothing pops up or disappears on the way. |
+| M38 | Try to place a tree, and a hedge across, on a road. Then drive with the car through a tree that you placed on a meadow. | The tool says why it does not place them. The car drives through the placed tree. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
@@ -420,7 +422,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
 | I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
 | I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
-| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know, and click one. | Each name fits its area: you would call it so. The map shows the area. |
+| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know. Search a canton by its two letters, then click an area. | Each name fits its area: you would call it so. The canton is in two letters, like "TI". The map shows the area. |
 
 ## G: Gamepad
 
