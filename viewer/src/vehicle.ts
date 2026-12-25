@@ -5,7 +5,8 @@
  *
  * - Longitudinal: engine force that fades out towards the surface's top
  *   speed, brakes, reverse, rolling resistance, air drag, and the slope's
- *   share of gravity.
+ *   share of gravity. Off the road only races are slow (`raceRules`);
+ *   outside them the vehicle stays fast there (car-specs.ts `openGround`).
  * - Steering: a bicycle model (yaw rate = v / wheelbase · tan steer) with
  *   less steering lock at speed, and the yaw rate capped by the surface grip
  *   (understeer). The velocity follows the heading through a lateral grip
@@ -34,7 +35,7 @@
  */
 import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { CAR, KART, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip } from './car-specs.ts';
+import { CAR, KART, onSlope, steepness, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
@@ -149,9 +150,11 @@ export interface DriveVehicle {
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
   /**
-   * In a race (races.ts sets it): the vehicle leaves the ground by the rule that all race times, records and ghosts were
-   * driven with, only where the ground falls below its height. Off: by its flight (take-off.ts). It counts on the ground
-   * only, so a change during a flight does nothing before the landing.
+   * In a race (races.ts sets it, from before the vehicle stands on the line until the finish) the vehicle keeps the rules
+   * that all race times, records and ghosts were driven with: gravel, paths and grass are slow, and it leaves the ground
+   * only where that falls below its height. Off: it stays fast on every ground (car-specs.ts `openGround`) and takes off
+   * by its flight (take-off.ts). It counts on the ground only, so a change during a flight does nothing before the
+   * landing, and it changes how the vehicle speeds up and slows down, never its speed.
    */
   raceRules: boolean;
   readonly speed: number;
@@ -282,7 +285,7 @@ export class Vehicle implements DriveVehicle {
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = S.surfaces[surface];
+    const s = this.raceRules ? S.surfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 
@@ -298,9 +301,10 @@ export class Vehicle implements DriveVehicle {
       let a = 0;
       if (throttle > 0 && vf >= -0.5) a += S.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
       else if (throttle < 0 && vf <= 0.5) a += S.engine * 0.6 * throttle * Math.max(0, 1 - (vf / S.reverseTop) ** 2);
-      // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
+      // over the surface's top speed (e.g. leaving the road fast in a race) the ground slows the car hard
       // (not while a boost lifts it over that speed)
-      let resist = s.rolling + (S.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
+      const hardOver = s.hardOver === undefined ? top : s.hardOver * this.topSpeedScale;
+      let resist = s.rolling + (S.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - hardOver) * 0.5)));
       if (this.braking && !input.handbrake) resist += S.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
       if (input.handbrake) resist += S.handbrake * s.grip;
       // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)
