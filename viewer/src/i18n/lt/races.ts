@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Automobilis · be medžių',
   'races.marker.bikeTrees': 'Motociklas · su medžiais',
   'races.marker.bikeNoTrees': 'Motociklas · be medžių',
+  'races.marker.kartTrees': 'Kartingas · su medžiais',
+  'races.marker.kartNoTrees': 'Kartingas · be medžių',
   'races.marker.carTreesRealistic': 'Automobilis · su medžiais · realistinės lenktynės',
   'races.marker.carNoTreesRealistic': 'Automobilis · be medžių · realistinės lenktynės',
   'races.marker.bikeTreesRealistic': 'Motociklas · su medžiais · realistinės lenktynės',
   'races.marker.bikeNoTreesRealistic': 'Motociklas · be medžių · realistinės lenktynės',
+  'races.marker.kartTreesRealistic': 'Kartingas · su medžiais · realistinės lenktynės',
+  'races.marker.kartNoTreesRealistic': 'Kartingas · be medžių · realistinės lenktynės',
   'races.table.race': 'Lenktynės',
   'races.table.kind': 'Rūšis',
   'races.table.gates': 'Kontroliniai taškai',
@@ -225,6 +229,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'be medžių, realistinės lenktynės',
   'races.class.bikeRealistic': 'motociklu, realistinės lenktynės',
   'races.class.bikeNoTreesRealistic': 'motociklu, be medžių, realistinės lenktynės',
+  'races.class.kart': 'kartingu',
+  'races.class.kartNoTrees': 'kartingu, be medžių',
+  'races.class.kartRealistic': 'kartingu, realistinės lenktynės',
+  'races.class.kartNoTreesRealistic': 'kartingu, be medžių, realistinės lenktynės',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'apie {seconds} s',
@@ -237,6 +245,12 @@ export const races: Messages<typeof en> = {
     few: '{count} ratai po {length}, {how}; numatomas laikas automobiliu iki {speed} km/h, stabdant posūkiuose',
     other: '{count} ratų po {length}, {how}; numatomas laikas automobiliu iki {speed} km/h, stabdant posūkiuose',
   },
+  'races.estimate.detailKart': '{how}; numatomas laikas kartingu iki {speed} km/h, stabdant posūkiuose',
+  'races.estimate.detailLapsKart': {
+    one: '{count} ratas po {length}, {how}; numatomas laikas kartingu iki {speed} km/h, stabdant posūkiuose',
+    few: '{count} ratai po {length}, {how}; numatomas laikas kartingu iki {speed} km/h, stabdant posūkiuose',
+    other: '{count} ratų po {length}, {how}; numatomas laikas kartingu iki {speed} km/h, stabdant posūkiuose',
+  },
   'races.estimate.tip': 'Apytikslis įvertis: visu greičiu tiesiose atkarpose, stabdant prieš kiekvieną posūkį; tramplinai, pagreičiai ir šlaitai neįskaičiuoti',
 
   // the start panel (race-prompt.ts)
@@ -246,10 +260,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'geriausias automobiliu be medžių {time}',
   'races.prompt.bestBike': 'geriausias motociklu {time}',
   'races.prompt.bestBikeNoTrees': 'geriausias motociklu be medžių {time}',
+  'races.prompt.bestKart': 'geriausias kartingu {time}',
+  'races.prompt.bestKartNoTrees': 'geriausias kartingu be medžių {time}',
   'races.prompt.noBestCar': 'geriausio laiko automobiliu dar nėra',
   'races.prompt.noBestCarNoTrees': 'geriausio laiko automobiliu be medžių dar nėra',
   'races.prompt.noBestBike': 'geriausio laiko motociklu dar nėra',
   'races.prompt.noBestBikeNoTrees': 'geriausio laiko motociklu be medžių dar nėra',
+  'races.prompt.noBestKart': 'geriausio laiko kartingu dar nėra',
+  'races.prompt.noBestKartNoTrees': 'geriausio laiko kartingu be medžių dar nėra',
   'races.prompt.realistic': 'realistinės lenktynės',
   'races.prompt.noRoads': 'Lenktynėms reikia kelių, o šiame pakete jų nėra',
   'races.prompt.editorProblem': 'Vis dar atidarytos redaktoriuje ir jomis dar negalima važiuoti: {problem}',
@@ -266,6 +284,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Startuoti',
   'races.prompt.getInCar': 'Įsėsti ir startuoti (automobilis)',
   'races.prompt.getInBike': 'Užsėsti ir startuoti (motociklas)',
+  'races.prompt.getInKart': 'Įsėsti ir startuoti (kartingas)',
   'races.prompt.gamepad': 'Žaidimų pultas: {button}',
 
   // notes and the run (races.ts)
@@ -293,7 +312,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: neišsaugoti pakeitimai laikomi juodraštyje. {how}: bus pasiūlyta juos išsaugoti',
   'races.closed.ready': 'Lenktynės {name} paruoštos: {how}',
   'races.run.ready': '{name}: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',
-  'races.run.kartUsesCar': 'Šiose lenktynėse važiuojama automobiliu: kartingui lenktynių dar nėra',
+  'races.run.kartLoose': 'Apie {percent} % šių lenktynių eina žvyru ar žole: ten kartingas lėtas',
   'races.run.readyLaps': {
     one: '{name}, {count} ratas: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',
     few: '{name}, {count} ratai: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',

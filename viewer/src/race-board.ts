@@ -6,6 +6,7 @@
  * way, for a host that has its rows at hand.
  */
 import { classKey, classResults, formatRaceTime, sameClass, type RaceClass, type ResultDoc } from './race-model.ts';
+import { isVehicleKind } from './car-specs.ts';
 import type { RunBuild } from './race-build.ts';
 import type { Player } from './players.ts';
 import { RACE_CLASSES, classMarker, type RaceRow } from './race-rows.ts';
@@ -24,7 +25,7 @@ export interface RaceStats {
 /** A `races.stats` loader: the stats of the races of one drawn page, by race id (a race left out has none). */
 export type RaceStatsLoader = (ids: readonly string[]) => Promise<Readonly<Record<string, RaceStats>>>;
 
-const isClass = (c: unknown): c is RaceClass => !!c && typeof c === 'object' && ((c as RaceClass).vehicle === 'car' || (c as RaceClass).vehicle === 'bike') && typeof (c as RaceClass).trees === 'boolean' && ['boolean', 'undefined'].includes(typeof (c as RaceClass).realistic);
+const isClass = (c: unknown): c is RaceClass => !!c && typeof c === 'object' && isVehicleKind((c as RaceClass).vehicle) && typeof (c as RaceClass).trees === 'boolean' && ['boolean', 'undefined'].includes(typeof (c as RaceClass).realistic);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 /** A host's stats as the list uses them: plays a whole number from 0, a typical time with its category, a last play that is a date; undefined when it is not stats at all. */

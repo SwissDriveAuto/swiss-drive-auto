@@ -97,7 +97,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
 | D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It stays fast, shakes and slides a little more, and you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
-| D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D25 | Drive a race on roads with the go-kart to the finish. Press N and drive it again. | It is a good race also at 130 km/h, and the estimated time is about right. The ghost is a go-kart and looks real when you drive beside it. |
+| D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
 | D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
 | D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
 
@@ -149,6 +150,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M38 | Try to place a tree, and a hedge across, on a road. Then drive with the car through a tree that you placed on a meadow. | The tool says why it does not place them. The car drives through the placed tree. |
 | M39 | Click a church, a tall building and a landmark on the map and teleport: on foot, in the car, and flying low. Go back with the key of the note. | You arrive above it and see it below you. You are never inside it. You understand how to go back to the car or on foot. |
 | M40 | Menu → Credits: use the button at the right of a landmark, once near it and once in another part of the map. | You see the landmark below you, also when it is far away. A landmark whose area is not in the game yet has a grey button, and you understand why. |
+| M41 | Place each thing of "Patio" and a privacy fence on a meadow. Walk around them, also by night. | You see at once what each is. The sizes fit a person and a house. Nothing flickers or hangs in the air. |
+| M42 | Place the group "Garden with a pool" beside a house. Move the parasol, turn the whole group and remove the shed. | It looks like a garden that somebody uses. Each thing can be changed alone, and the rest stays together. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |

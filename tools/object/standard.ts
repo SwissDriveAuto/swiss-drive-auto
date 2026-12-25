@@ -80,7 +80,7 @@ export const MAX_SIDE = 500;
 /** How far a part may go into the ground, m, so that the object also stands on a slope. */
 export const MAX_FOOT = 5;
 
-/** The types of vehicles, by the ids that the game has for them (viewer/src/vehicle.ts `VehicleKind`). */
+/** The types of vehicles that can come from a model file, by the ids that the game has for them (viewer/src/car-specs.ts `VehicleKind`, which has the go-kart too). */
 export type VehicleType = 'car' | 'bike';
 
 type Range = readonly [min: number, max: number];

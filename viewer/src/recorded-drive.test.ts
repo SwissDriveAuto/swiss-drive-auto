@@ -1,5 +1,5 @@
 /**
- * The physics of the car and the motorbike stays the same, so that race times, records and ghosts stay valid: a drive over
+ * The physics of the car, the motorbike and the go-kart (since it drives races) stays the same, so that race times, records and ghosts stay valid: a drive over
  * hills with bends, a jump, a boost, a wall and (the motorbike) crashes, with uneven frame times, against the places
  * recorded with the engine before the picture was drawn between the steps (step-motion.ts); and a drive downhill over
  * bumps and off a ramp, recorded before the vehicles took off by their flight outside races (take-off.ts); and a drive
@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { Bike } from './bike.ts';
 import { LaunchTracker, rampGround, type Ramp } from './ramp.ts';
-import { Vehicle, type VehicleEnv, type VehicleInput } from './vehicle.ts';
+import { Vehicle, type VehicleEnv, type VehicleInput, type VehicleKind } from './vehicle.ts';
 
 /** Hills, a bump that throws the vehicle into the air, and a wall across the way. */
 const env: VehicleEnv = {
@@ -55,7 +55,8 @@ function drive(make: (e: VehicleEnv) => Vehicle | Bike, course: VehicleEnv, scal
   const places: number[][] = [];
   let steps = 0;
   let jumps = 0;
-  v.topSpeedScale = scale;
+  // (the go-kart has one top speed only)
+  v.topSpeedScale = v.kind === 'kart' ? 1 : scale;
   v.onStep = (dt) => {
     steps++;
     const p = v.position;
@@ -190,6 +191,30 @@ const RECORDED: Record<string, number[][]> = {
     [13139, -57.85997295417325, 100.33514093576665, -1490.1695466422636, 0.09923861137898554],
     [14576, -59.49689117816464, 99.86512603826242, -1499.0500866882019, 0.0186215688859112],
   ],
+  'kart downhill': [
+    [483, 41.00952359681198, 295.5369316625477, -55.74907788751621, -0.5048273971624131],
+    [1663, 186.31288326062793, 281.6912027752886, -273.28240118430693, -0.6223111286251951],
+    [2689, 295.10338845158276, 261.9079700411912, -476.2141983770933, -0.7179240033992326],
+    [3167, 288.860277308234, 256.8909501725154, -545.4649868375961, 0.0008733779977037168],
+    [3641, 279.9099855790241, 247.98901227151634, -653.4302759242421, 0.2486916019627041],
+    [4456, 275.41280107018895, 236.87441680856756, -789.0660752615414, 0.20684256131803372],
+    [5200, 268.6106230211018, 226.62525674419652, -917.5784339724727, 0.11860986463993259],
+    [5952, 254.78523918425137, 215.99219176339832, -1050.0499967972223, -0.03092813193691003],
+    [6836, 237.71274223975212, 204.83417755332238, -1189.6293185616437, -0.06586945087316741],
+    [7487, 223.16449664311668, 194.9204988821992, -1313.4364427317496, 0.08440602614017718],
+  ],
+  kart: [
+    [483, 40.15031280425131, 97.56064610386649, -56.01571235839251, -0.49087363745825585],
+    [1533, 164.3653463609244, 103.900501693392, -279.3157700240467, -0.5157769049671461],
+    [2585, 266.1960664566728, 110.12052976814859, -499.6073688410315, -0.675098386301717],
+    [3138, 290.9713757548261, 99.42328991757068, -543.6480504223117, -0.5666503896745451],
+    [3612, 301.23183534885527, 100.33171531238128, -558.0762484209024, -0.5898995913840539],
+    [4089, 323.2920815967904, 101.20549161600846, -574.830546525177, -0.49446951640561976],
+    [4567, 336.42901499049896, 101.5727150778382, -587.4593702717737, -1.0519458447699488],
+    [5049, 360.3386579520732, 101.46235485691459, -601.0901307765555, -1.354262273873441],
+    [5526, 380.4374439757962, 101.50780750541273, -614.99524960406, -1.317729769677467],
+    [6007, 396.4150592130543, 101.85305272645296, -630.6278172869846, -0.956306498138392],
+  ],
 };
 
 function same(places: number[][], recorded: number[][]): void {
@@ -198,7 +223,7 @@ function same(places: number[][], recorded: number[][]): void {
 }
 
 describe('a recorded drive', () => {
-  for (const [kind, make] of [['car', (e: VehicleEnv) => new Vehicle(e)], ['bike', (e: VehicleEnv) => new Bike(e)]] as const)
+  for (const [kind, make] of [['car', (e: VehicleEnv) => new Vehicle(e)], ['bike', (e: VehicleEnv) => new Bike(e)], ['kart', (e: VehicleEnv) => new Vehicle(e, 'kart')]] as const)
     for (const [name, course] of [[kind, env], [`${kind} downhill`, downhill]] as const)
       it(`in a race is the same as before, step by step: ${name}`, () => {
         const { places, hash } = drive(make, course);

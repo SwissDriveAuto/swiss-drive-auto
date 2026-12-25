@@ -28,6 +28,8 @@ export interface PhysicsOptions {
   /** Top speeds on paved roads, km/h (settings.ts `carTopSpeed`, `bikeTopSpeed`). */
   carTopSpeed: number;
   bikeTopSpeed: number;
+  /** Always the same: the go-kart has no setting (car-specs.ts `KART_TOP_SPEED_KMH`). */
+  kartTopSpeed: number;
   /** Tree trunks stop the vehicle (in races: the trees stand). */
   treeCollisions: boolean;
 }
@@ -347,6 +349,8 @@ export interface BeforeRunEvent {
   raceId: string;
   /** A copy of the race as it will be driven. */
   race: RaceDoc;
+  /** The vehicle the player has now. Changing it during the run starts the run again without asking: `raceReady` and `raceFinished` name the vehicle too. */
+  vehicle: VehicleKind;
   /** `normal` or `teleport` (a test drive and a restart do not ask). */
   start: RaceStartKind;
 }

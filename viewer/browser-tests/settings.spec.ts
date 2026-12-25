@@ -6,7 +6,7 @@ import { expect, test, text } from './game.ts';
 const TABS = ['settings.tab.graphics', 'settings.tab.driving', 'settings.tab.world', 'settings.tab.keys', 'settings.tab.pad'] as const;
 
 test.describe('settings', () => {
-  test('each option is kept for the next visit, and "Reset all" sets it back', async ({ game }) => {
+  test('each option is kept for the next visit, and "Reset all" sets it back', { tag: '@core' }, async ({ game }) => {
     // the longest test: each option of every page, one after the other
     test.slow();
     await game.open(undefined, { quality: '' });

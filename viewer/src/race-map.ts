@@ -198,7 +198,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 export function estimateBox(races: Races, r: RaceDoc): HTMLElement | undefined {
   const e = races.estimate(r.id);
   if (!e) return undefined;
-  const text = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.carTopSpeed);
+  const text = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.estimateVehicle);
   return el('div', { className: 'race-estimate', title: t('races.estimate.tip') }, el('strong', { textContent: text.head }), el('small', { textContent: text.detail }));
 }
 

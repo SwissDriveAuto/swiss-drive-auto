@@ -23,6 +23,9 @@ describe('ghost car', () => {
     assert.ok(isSlug(bike.id));
     assert.equal(ghostVehicle(checkGhost(bike)), 'bike');
     assert.equal(ghostId('x'.repeat(64), { vehicle: 'bike', trees: true }).length, 63, 'a long id still fits');
+    const kart = makeGhost('hill-climb-a1b2c', 11, samples, STAMP, new Date(), { vehicle: 'kart', trees: false, realistic: true });
+    assert.equal(kart.id, 'hill-climb-a1b2c-kart-notrees-obs');
+    assert.equal(ghostVehicle(checkGhost(kart)), 'kart');
     assert.throws(() => checkGhost({ ...bike, vehicle: 'tractor' }), /vehicle/);
   });
 

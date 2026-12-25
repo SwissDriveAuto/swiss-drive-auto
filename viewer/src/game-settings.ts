@@ -1,0 +1,412 @@
+/**
+ * The settings in the game: what is loaded at the start, what each change does at once (the picture, the ground, the
+ * buildings, the vehicles, the help, the sound), and the keys that change one setting and remember it. The settings
+ * themselves are in settings.ts, their page in settings-page.ts.
+ */
+import type { WebGLRenderer } from 'three';
+import type { SweepItem } from './benchmark-report.ts';
+import type { ActionId, Bindings } from './bindings.ts';
+import { readKeyboardLayout } from './control-text.ts';
+import { helpHidden, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import type { Driving } from './drive.ts';
+import type { DriveHud } from './drive-hud.ts';
+import type { EngineSound } from './engine-sound.ts';
+import type { GameFeatures, GameHandle, VisitOptions } from './game.ts';
+import { physicsOf } from './game-races.ts';
+import type { GameState } from './game-state.ts';
+import type { GamepadInput, PadOptions } from './gamepad.ts';
+import { DEFAULT_QUALITY, deviceQuality, nextQuality, QUALITIES, type Quality } from './graphics.ts';
+import type { Hud } from './hud.ts';
+import { MOUSE_SENSITIVITY, type DesktopInput } from './input.ts';
+import type { Graphics } from './lighting.ts';
+import { t, type EngineKey } from './locale.ts';
+import { obstacleRules } from './obstacles.ts';
+import type { PluginHost } from './plugins.ts';
+import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle } from './scenery.ts';
+import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import type { VehicleKind } from './vehicle.ts';
+import type { VehicleList } from './vehicle-list.ts';
+import { paintOf, paintVehicle } from './vehicle-paint.ts';
+import type { GroundLookId } from './world-package.ts';
+
+const FLY_SPEED = 4;
+/** Shift multiplies any fly speed by FAST_FLY (over the map the speed is the `flySpeed` option, up to FLY_SPEED_MAX). */
+export const FAST_FLY = 5;
+
+/** The settings of the player, and those of this visit. */
+export interface GameSettings {
+  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`), and a device used with a finger without the key help and the frame rate, which would lie over the picture; what is saved, or a visit's quality, wins. */
+  readonly defaults: Readonly<Options>;
+  /** The player's settings (the URL's options win over them for this visit, see settings.ts). */
+  settings: Settings;
+  /** The options that the visit sets. */
+  readonly url: Partial<Options>;
+  /** The options now, with those of the visit. */
+  options(): Options;
+}
+
+/** Reads the saved settings (before the renderer: its antialiasing, resolution and quality). */
+export function loadGameSettings({ storage, visit, coarsePointer }: { storage: Storage | undefined; visit: Pick<VisitOptions, 'settings' | 'quality'>; coarsePointer: boolean }): GameSettings {
+  const defaults = defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer);
+  const stored = loadSettings(storage, defaults);
+  // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
+  if (stored.warnings.length) console.warn(`[viewer] saved settings: ${stored.warnings.join('; ')}`);
+  /** The visit's own quality (`?quality=lowest`), held like the URL's options: shown on the settings page as set by the address. */
+  const visitQuality = QUALITIES.indexOf((visit.quality ?? '').trim().toLowerCase() as Quality);
+  const url: Partial<Options> = { ...(visit.settings ?? {}), ...(visitQuality >= 0 ? { quality: visitQuality } : {}) };
+  return {
+    defaults,
+    settings: stored.settings,
+    url,
+    options() {
+      return effectiveOptions(this.settings, url);
+    },
+  };
+}
+
+/** The vehicle chosen in the settings. */
+export const chosenVehicle = (o: Options): VehicleKind => VEHICLE_CHOICES[o.vehicle] ?? 'car';
+
+export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
+
+export interface GameSettingsHost {
+  /** An element of the game's page, by its id. */
+  $<T extends HTMLElement = HTMLElement>(id: string): T;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races' | 'removals' | 'objectScene'>;
+  features: Pick<GameFeatures, 'imagery'>;
+  renderer: WebGLRenderer;
+  graphics: Graphics;
+  desktop: DesktopInput;
+  gamepad: GamepadInput;
+  hud: Hud;
+  driveHud: DriveHud;
+  helpEl: HTMLElement;
+  driveKeysEl: HTMLElement;
+  engineSound: EngineSound;
+  vehicles: VehicleList;
+  plugins: PluginHost<GameHandle>;
+  storage: Storage | undefined;
+  prefs: GameSettings;
+  /** The render resolution now. */
+  drawn: { resolution: number };
+  /** The pixel ratio to draw with: the screen's and the render resolution. */
+  pixelRatio(): number;
+  /** What the benchmark's sweep has switched off now. */
+  sweptOff: ReadonlySet<SweepItem>;
+  /** The look of the buildings for this visit. */
+  visitBuildings: string | null;
+  /** Actions of features this game runs without. */
+  hiddenActions(): ReadonlySet<ActionId>;
+  /** Whether the house loaded to the end. */
+  houseReady(): boolean;
+  leaveTrain(): void;
+  /** The key of an action for a note: the sign on a touch screen, else the key. */
+  keys(id: ActionId): string;
+}
+
+export function makeGameSettings(host: GameSettingsHost) {
+  const { $, game, features, renderer, graphics, desktop, gamepad, hud, driveHud, helpEl, driveKeysEl, engineSound, vehicles, plugins } = host;
+  const { storage, prefs, drawn, pixelRatio, sweptOff, visitBuildings, hiddenActions, houseReady, leaveTrain, keys } = host;
+  const options = () => prefs.options();
+  /** Key names of the keyboard layout, where the browser tells them (Chromium). */
+  let keyLayout: ReadonlyMap<string, string> | undefined;
+  /** Building look; `visitBuildings` (facades, coloured, plain) sets it for one visit, else the stored choice, else facades (set once the settings are read). */
+  let buildingStyle: BuildingStyle = 'facades';
+  /** The speed of flying now, m/s. */
+  let flySpeed = FLY_SPEED;
+
+  /** The ground look of the settings last applied (see useSettings). */
+  let storedGround = -1;
+  /** The building look of the settings last applied. */
+  let storedBuilding = -1;
+  /** The quality last taken from the settings (a change on the settings page applies it; `visit.quality` holds otherwise). */
+  let storedQuality = options().quality;
+
+  /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
+  function useSettings(s: Settings): void {
+    const before = options();
+    const wasRealistic = before.realisticRaces;
+    prefs.settings = s;
+    const o = options();
+    if (o.showRemoved !== before.showRemoved) game.removals?.refresh();
+    game.nav?.mapScreen?.settingsChanged();
+    desktop.bindings = s.bindings;
+    desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
+    desktop.invertY = o.invertMouseY;
+    hud.statsVisible = o.showStats;
+    hud.notesOff = o.notes === 2;
+    if (hud.notesOff) hud.setNote('');
+    // the full help also hides while the mouse is locked and in VR; the setting only says what H last chose
+    if (o.helpLevel < 2) helpEl.hidden = true;
+    else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
+    driveKeysEl.hidden = o.helpLevel < 1;
+    // the ground look when it was changed on the settings page (not otherwise: `visit.ground` holds for the visit)
+    if (o.groundLook !== storedGround) {
+      storedGround = o.groundLook;
+      const look = features.imagery ? (GROUND_LOOKS[o.groundLook] ?? 'game') : 'game';
+      if (game.worldPkg && look !== game.worldPkg.look) showGround(look, false);
+    }
+    if (game.worldPkg) {
+      const before = game.worldPkg.treesStand;
+      game.worldPkg.showTrees = o.trees;
+      if (game.worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) game.races?.classChanged();
+      game.worldPkg.farBuildings = o.farBuildings;
+      game.worldPkg.treeDetail = o.treeDetail;
+      game.worldPkg.grassDetail = o.grassDetail;
+      game.worldPkg.treeSeason = treeSeason(o);
+    }
+    if (o.quality !== storedQuality) {
+      storedQuality = o.quality;
+      // Graphics keeps the desktop choice through a WebXR session and shows it afterwards
+      graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
+    }
+    graphics.setShadows(o.shadows);
+    graphics.setSky(o.sky);
+    graphics.setSnow(o.xmasEdition ? 1 : 0);
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
+    if (o.resolution !== drawn.resolution) {
+      drawn.resolution = o.resolution;
+      // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
+      if (!renderer.xr.isPresenting) {
+        renderer.setPixelRatio(pixelRatio());
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+    }
+    if (game.scenery) flySpeed = o.flySpeed / 3.6;
+    usePhysics(o);
+    useVehicleLooks(o);
+    if (game.driving) useVehicleOptions(game.driving, o);
+    // the lists and panels of races show the times and the estimate of the vehicle
+    if (o.vehicle !== before.vehicle) game.races?.classChanged();
+    engineSound.volume = o.sound ? o.soundVolume : 0;
+    engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+    driveHud.showMap = o.minimap;
+    // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
+    if (o.buildingLook !== storedBuilding) {
+      const first = storedBuilding < 0;
+      storedBuilding = o.buildingLook;
+      const look = BUILDING_LOOKS[o.buildingLook];
+      if (!first && look && look !== buildingStyle) {
+        // before the world is loaded (a plugin's settings at the start): the load puts it on
+        if (!game.scenery) buildingStyle = look;
+        else if (game.scenery.hasBuildingColours) buildingStyle = game.scenery.setBuildingStyle(look);
+      }
+    }
+    gamepad.mapper.bindings = s.bindings;
+    Object.assign(gamepad.mapper.options, padOptions(o));
+    renderHelpPanels(s.bindings);
+    renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+  }
+
+  /** The help and the pad layout; without a house (also: not loaded yet, or failed to load) they name none of its keys. */
+  function renderHelpPanels(b: Bindings): void {
+    const hide = helpHidden(hiddenActions(), houseReady());
+    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), b, keyLayout, hide);
+    renderPadLayout($<HTMLTableElement>('help-pad-keys'), b, hide);
+    // the engine's own catalog text, with its <kbd> tags
+    $('help-vr').innerHTML = t(houseReady() ? 'game.help.vr' : 'game.help.vrNoHouse');
+  }
+
+  /** Applies and saves settings (the settings page, plugins) and tells the plugins. */
+  function applySettings(s: Settings): boolean {
+    useSettings(s);
+    const saved = saveSettings(storage, s, prefs.defaults);
+    plugins.events.emit('settingsChanged', { settings: s, options: options() });
+    return saved;
+  }
+
+  /** The first use of the settings; again with the key names of the keyboard, when the browser tells them. */
+  function start(): void {
+    useSettings(prefs.settings);
+    buildingStyle = startBuildingStyle(visitBuildings, options().buildingLook);
+    void readKeyboardLayout()
+      .then((m) => {
+        if (game.disposed || !m) return;
+        keyLayout = m;
+        useSettings(prefs.settings);
+      })
+      .catch(() => undefined);
+  }
+
+  /** Top speeds and tree collisions as `physicsOf` says, and the obstacles that stand (again when a race begins, changes its class or ends). */
+  function usePhysics(o: Options): void {
+    const p = physicsOf(o, !!game.races?.raceRules);
+    if (game.worldPkg) {
+      game.worldPkg.treeCollisions = p.treeCollisions;
+      const mode = game.races?.obstacleMode ?? 'free';
+      const rules = obstacleRules(mode, o);
+      // the benchmark's sweep takes some kinds away for one step, never in a race
+      const gone = { share: 0, solid: false };
+      const swept = mode === 'free' ? sweptOff : new Set<SweepItem>();
+      game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
+      // a race is the same for everyone: no trains
+      game.worldPkg.trains.enabled = o.trains && mode === 'free';
+      if (!game.worldPkg.trains.enabled) leaveTrain();
+      // nor the objects that this player placed
+      if (game.objectScene) game.objectScene.shown = mode === 'free';
+      // nor what nobody has reviewed
+      if (game.worldPkg.landmarks) game.worldPkg.landmarks.previews = mode === 'free';
+    }
+    if (game.driving) {
+      game.driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
+      game.driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
+    }
+  }
+
+  /**
+   * The looks and the rear lights, on the player's vehicles and on the ghost; the paint, and a look from a model file, on
+   * the player's alone: the ghost is a built-in one, whoever drove the run.
+   */
+  function useVehicleLooks(o: Options): void {
+    const car = vehicles.car(o.carModel);
+    const bike = vehicles.bike(o.bikeModel);
+    if (game.driving?.setCarLook(car)) graphics.adopt(game.driving.model.root, { lamps: 'vehicle' });
+    if (game.driving?.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(game.driving.bikeModel.root, { lamps: 'vehicle' });
+    game.races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
+    if (game.driving) {
+      game.driving.night = o.night;
+      game.driving.bikeModel.xmas = game.driving.kartModel.xmas = o.xmasEdition;
+      paintVehicle(game.driving.model.root, paintOf('carPaint', o, car?.paint));
+      paintVehicle(game.driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
+      paintVehicle(game.driving.kartModel.root, paintOf('kartPaint', o));
+      if (game.driving.active) tellVehicleProblem(game.driving.kind, o);
+    }
+    if (game.races) {
+      game.races.scene.ghost.night = o.night;
+      game.races.scene.ghost.bike.xmas = game.races.scene.ghost.kart.xmas = o.xmasEdition;
+    }
+  }
+
+  /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
+  function tellVehicleProblem(kind: VehicleKind, o: Options): boolean {
+    if (kind === 'kart') return false;
+    const name = vehicles.problemOf(kind, kind === 'car' ? o.carModel : o.bikeModel);
+    if (name) hud.setNote(t('game.vehicle.failed', { name }));
+    return !!name;
+  }
+
+  /** The chosen vehicle (switching mid-race restarts the race with the other one). */
+  function useVehicleOptions(d: Driving, o: Options): void {
+    if (d.switchTo(chosenVehicle(o)) && game.races?.racing) game.races.restart();
+  }
+
+  /** The switch-vehicle key: the next vehicle, remembered in the settings; while driving it takes the place of the one in use. */
+  function switchVehicle(): void {
+    const vehicle = (VEHICLE_CHOICES.indexOf(chosenVehicle(prefs.settings.options)) + 1) % VEHICLE_CHOICES.length;
+    const next = { ...prefs.settings, options: { ...prefs.settings.options, vehicle } };
+    applySettings(next);
+    const kind = chosenVehicle(next.options);
+    hud.setNote(game.driving?.active ? t(`game.vehicle.now.${kind}`) : prefs.settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
+  }
+
+  /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
+  function stepFlying(dir: 1 | -1): void {
+    if (!game.scenery || !game.walker?.fly || game.driving?.active) return;
+    const kmh = stepFlySpeed(prefs.settings.options.flySpeed, dir);
+    const next = { ...prefs.settings, options: { ...prefs.settings.options, flySpeed: kmh } };
+    applySettings(next);
+    hud.setNote(t('game.fly.speed', { kmh, max: Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX)) }));
+  }
+
+  /** The help key: the next help level, kept in the settings (see nextHelpLevel). */
+  function stepHelp(): void {
+    const level = prefs.settings.options.helpLevel;
+    const shown = helpEl.hidden ? Math.min(level, 1) : level;
+    const next = nextHelpLevel(shown, !!game.driving?.active);
+    const s = { ...prefs.settings, options: { ...prefs.settings.options, helpLevel: next } };
+    applySettings(s);
+    helpEl.hidden = next < 2;
+    // no note: the level is visible on screen and in Settings → World
+  }
+
+  /** Switches a display option on or off and remembers it in the settings. */
+  function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: EngineKey): void {
+    const next = { ...prefs.settings, options: { ...prefs.settings.options, [key]: !prefs.settings.options[key] } };
+    applySettings(next);
+    hud.setNote(t(next.options[key] ? 'game.toggle.on' : 'game.toggle.off', { label: t(label) }));
+  }
+
+  /** The note of a ground look. */
+  const groundNote = (look: GroundLookId): string => t(`game.ground.${look}`);
+
+  /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
+  function showGround(look: GroundLookId, remember: boolean): void {
+    if (!game.worldPkg) return;
+    const before = { trees: game.worldPkg.treesStand, obstacles: game.worldPkg.obstaclesStand };
+    const shown = game.worldPkg.setLook(look);
+    if (game.worldPkg.treesStand !== before.trees || game.worldPkg.obstaclesStand !== before.obstacles) game.races?.classChanged();
+    const note = groundNote(shown);
+    hud.setNote(!game.worldPkg.hasGround ? t('game.ground.noLandCover', { note }) : !game.worldPkg.looks.includes('low') ? t('game.ground.oneImagery', { note }) : note);
+    if (!remember) return;
+    const next = { ...prefs.settings, options: { ...prefs.settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
+    applySettings(next);
+  }
+
+  /** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
+  function toggleGround(): void {
+    if (!features.imagery) {
+      hud.setNote(t('game.ground.noImagery', { note: groundNote('game') }));
+      return;
+    }
+    if (!game.worldPkg) {
+      hud.setNote(game.scenery ? t('game.ground.needsWorld') : t('game.ground.noWorld'));
+      return;
+    }
+    showGround(nextGroundLook(game.worldPkg.look, game.worldPkg.looks), true);
+  }
+
+  /** The next look of the buildings, remembered in the settings. */
+  function nextBuildings(): void {
+    if (!game.scenery) return;
+    if (!game.scenery.hasBuildingColours) {
+      hud.setNote(t('game.buildings.noColours'));
+      return;
+    }
+    buildingStyle = game.scenery.setBuildingStyle(nextBuildingStyle(buildingStyle, game.scenery.hasFacades));
+    hud.setNote(
+      buildingStyle === 'facades'
+        ? game.worldPkg && game.worldPkg.facadeTiles === 0 && game.worldPkg.buildings > 0
+          ? t('game.buildings.facadesRoofs')
+          : t('game.buildings.facades')
+        : buildingStyle === 'coloured'
+          ? t('game.buildings.coloured')
+          : t('game.buildings.plain'),
+    );
+    const next = { ...prefs.settings, options: { ...prefs.settings.options, buildingLook: BUILDING_LOOKS.indexOf(buildingStyle) } };
+    applySettings(next);
+  }
+
+  /** The next graphics quality. */
+  function stepQuality(): void {
+    graphics.setQuality(nextQuality(graphics.quality));
+    hud.setNote(t(`game.quality.note.${graphics.quality}`));
+    // remembered in the settings, like the ground look (not while the address sets it for the visit)
+    if ('quality' in prefs.url) return;
+    storedQuality = QUALITIES.indexOf(graphics.quality);
+    applySettings({ ...prefs.settings, options: { ...prefs.settings.options, quality: storedQuality } });
+  }
+
+  return {
+    get keyLayout() { return keyLayout; },
+    /** The look of the buildings now; the load of a world package sets what that has. */
+    get buildingStyle() { return buildingStyle; },
+    set buildingStyle(style: BuildingStyle) { buildingStyle = style; },
+    /** The speed of flying now, m/s. */
+    get flySpeed() { return flySpeed; },
+    set flySpeed(speed: number) { flySpeed = speed; },
+    start,
+    applySettings,
+    renderHelpPanels,
+    usePhysics,
+    useVehicleLooks,
+    useVehicleOptions,
+    tellVehicleProblem,
+    switchVehicle,
+    toggleOption,
+    toggleGround,
+    nextBuildings,
+    stepFlying,
+    stepHelp,
+    stepQuality,
+  };
+}

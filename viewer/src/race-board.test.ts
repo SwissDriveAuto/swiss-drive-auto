@@ -157,7 +157,7 @@ describe('the leaderboard', () => {
     const results = runs([70, 66, 68], bike, runs([100, 98], carTrees));
     const source = localLeaderboard(results, [sampleA], FIRST_PLAYER);
     const categories = await source.categories(signal);
-    assert.deepEqual(categories.map((c) => c.plays), [2, 0, 0, 3, 0, 0, 0, 0]);
+    assert.deepEqual(categories.map((c) => c.plays), [2, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert.equal(categories[3]!.last, '2026-01-01T00:02:00.000Z');
     assert.equal(categories[1]!.last, undefined);
     const page = await source.page({ page: 0, size: 20, signal });
