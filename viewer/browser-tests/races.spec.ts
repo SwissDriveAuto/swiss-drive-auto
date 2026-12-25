@@ -220,24 +220,56 @@ test.describe('races', () => {
     await expect(rows(game)).toHaveCount(3);
   });
 
-  test('"This area": a place without races says what to do, and a plugin\'s tab has no such box', async ({ game }) => {
-    const far = game.addRace({ id: 'far', name: 'Far race' });
+  test('"This area" in the list of a host: off at first, a choice of its own, and with it on the map leads', async ({ game }) => {
+    const mine = game.addRace({ id: 'mine-east', name: 'My race', start: gate(600), checkpoints: [], finish: gate(800) });
+    const others = [
+      { ...mine, id: 's-west', name: 'Public west', start: gate(-600), finish: gate(-560) },
+      { ...mine, id: 's-east', name: 'Public east', start: gate(650), finish: gate(690) },
+      { ...mine, id: 's-none', name: 'Public without start', start: undefined, finish: undefined },
+    ];
     await game.open({ x: 420, y: 320 });
+    const view = () => game.vt((vt) => [vt.nav.map.state.cx, vt.nav.map.state.cz, vt.nav.map.state.mpp]) as Promise<number[]>;
+    const tab = (name: string) => list(game).getByRole('tab', { name }).click();
     await openRaces(game, -700, -700, 0.5);
     await expect(rows(game)).toHaveCount(0);
     await expect(list(game)).toContainText(text('races.list.noneInArea'));
-    await game.vt((vt, doc) => {
-      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Others', content: document.createElement('div'), races: () => [{ doc, start() {}, goToStart() {} }] }];
+    await game.vt((vt, docs) => {
+      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => docs.map((doc: unknown) => ({ doc, start() {}, goToStart() {} })) }];
       vt.raceMap.render();
-    }, far);
-    const cx = () => game.vt((vt) => Math.round(vt.nav.map.state.cx));
-    await list(game).getByRole('tab', { name: 'Others' }).click();
-    await expect(rows(game)).toHaveText([/Far race/]);
-    await expect(areaBox(game)).toHaveCount(0);
-    expect(await cx(), 'the map shows the page of the tab').toBeGreaterThan(0);
-    await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
+    }, others);
+    // off: every race, and the map goes to them
+    await tab('Public races');
+    await expect(areaBox(game), 'off by default').not.toBeChecked();
+    await expect(rows(game)).toHaveText([/Public west/, /Public east/, /Public without start/]);
+    expect(await view(), 'the map shows the page of the tab').not.toEqual([-700, -700, 0.5]);
+    // on: those that start on the map on screen; one without a start is not among them
+    await game.openMap(700, 0, 1);
+    await areaBox(game).check();
+    await expect(rows(game)).toHaveText([/Public east/]);
+    await game.openMap(-600, 0, 1);
+    await expect(rows(game), 'the list follows the map').toHaveText([/Public west/]);
+    await game.openMap(-700, -700, 0.5);
+    await expect(rows(game)).toHaveCount(0);
+    await expect(list(game)).toContainText(text('races.list.noneInArea'));
+    // each list keeps its own choice
+    await tab(text('races.tab.mine'));
+    await expect(areaBox(game), 'my races: on').toBeChecked();
+    await game.openMap(700, 0, 1);
+    await expect(rows(game)).toHaveText([/My race/]);
+    await areaBox(game).uncheck();
+    await game.openMap(-600, 0, 1);
+    await tab('Public races');
+    await expect(areaBox(game), 'the list of the host: still on').toBeChecked();
+    await expect(rows(game)).toHaveText([/Public west/]);
+    expect(await view(), 'the map stays where it is').toEqual([-600, 0, 1]);
+    // closed and opened again: the choices stay
+    await game.page.locator('.map-races-button').click();
+    await game.page.locator('.map-races-button').click();
+    await expect(areaBox(game), 'my races: still off').not.toBeChecked();
+    await tab('Public races');
     await expect(areaBox(game)).toBeChecked();
-    await expect(rows(game), 'the map is at the race now').toHaveText([/Far race/]);
+    await areaBox(game).uncheck();
+    await expect(rows(game)).toHaveCount(3);
   });
 
   for (const others of [0, 20])

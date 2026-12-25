@@ -31,11 +31,15 @@ describe('the race list by area', () => {
   const list = [at('inside', 0, 0), at('east', 101, 0), at('corner', 100, -50), at('south', 0, 51), { name: 'no start' }, at('west', -101, 0), at('north', 0, -51)];
 
   it('lists the races that start in the area or on its edge, in their order, and those without a start', () => {
-    assert.deepEqual(racesIn(list, area).map((r) => r.name), ['inside', 'corner', 'no start']);
+    assert.deepEqual(racesIn(list, area, true).map((r) => r.name), ['inside', 'corner', 'no start']);
+  });
+
+  it('leaves out those without a start where they do not count', () => {
+    assert.deepEqual(racesIn(list, area, false).map((r) => r.name), ['inside', 'corner']);
   });
 
   it('lists every race while there is no area', () => {
-    assert.deepEqual(racesIn(list, undefined), list);
+    assert.deepEqual(racesIn(list, undefined, false), list);
   });
 });
 
