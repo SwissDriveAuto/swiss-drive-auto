@@ -37,6 +37,15 @@ test('a wall with lit windows lights the ground before it', () => {
   assert.equal(windowSpill(wall().position, wall().facade, wall().shape, wall().index, () => undefined).length, 0);
 });
 
+test('a wall that reaches into the ground lights the terrain, where a window is left above it', () => {
+  const at = (foot: number, height = 9): number[] => [...spillOf(wall({ foot, height }))];
+  // as in swissBUILDINGS3D: 3 m and more of the wall are in the ground
+  assert.equal(at(2)[4], 5);
+  assert.equal(at(-1)[4], 5);
+  assert.equal(at(2).length, 8);
+  assert.deepEqual(at(0, 5.5), [], 'the ground covers its windows');
+});
+
 test('the walls of airports throw no light on the ground', () => {
   const w = wall();
   assert.equal(spillOf({ ...w, shape: w.shape.map((v, i) => (i % 4 === 3 ? packAirport({ look: 'terminal' }, 1) : v)) }).length, 0);
