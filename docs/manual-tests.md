@@ -131,6 +131,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
 | M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
 | M16 | On a phone: draw a hedge, move a point and remove one. | You can do it with your finger. The panel leaves enough of the map free. |
+| M19 | Fill a meadow with posts: "Placement", "An area". Try the spacing, the direction, 30 % disorder and another arrangement. Pull a corner, then look at them from the ground. | You always know what the next click does. The disorder looks natural. The posts stay where they are when you pull a corner. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |

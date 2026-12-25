@@ -3,7 +3,7 @@
  * saved whole, with undo and redo for the visit. object-doc.ts has the format.
  */
 import { mapDocId, Revisions } from './map-doc.ts';
-import { asLine, asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedLine, type PlacedObject } from './object-doc.ts';
+import { asArea, asLine, asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
 import { getListed, type UserStore } from './user-store.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 
@@ -76,6 +76,10 @@ export class ObjectLayer {
   get lines(): PlacedLine[] {
     return this.list.flatMap((i) => asLine(i) ?? []);
   }
+  /** The filled areas, those of unknown types too. */
+  get areas(): PlacedArea[] {
+    return this.list.flatMap((i) => asArea(i) ?? []);
+  }
   /** The host lets the player change them (the store may still be unreadable). */
   get editable(): boolean {
     return !!this.store.put;
@@ -90,12 +94,12 @@ export class ObjectLayer {
     return this.writable && this.redoList.length > 0;
   }
 
-  add(item: PlacedObject | PlacedLine): void {
+  add(item: PlacedObject | PlacedLine | PlacedArea): void {
     this.apply([...this.list, item]);
   }
 
   /** Changes an item; its other fields stay, also those this engine does not know. A field set to undefined is dropped. */
-  update(id: string, change: Partial<PlacedObject> | Partial<PlacedLine>): void {
+  update(id: string, change: Partial<PlacedObject> | Partial<PlacedLine> | Partial<PlacedArea>): void {
     this.apply(this.list.map((i) => (i.id === id ? (Object.fromEntries(Object.entries({ ...i, ...change }).filter(([, v]) => v !== undefined)) as unknown as ObjectItem) : i)));
   }
 

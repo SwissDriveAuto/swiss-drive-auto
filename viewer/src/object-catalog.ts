@@ -10,7 +10,7 @@
  *
  * **How a type can be placed** is what it has: a `PlotType` stands on a plot, one at a time, and with `row` also several
  * along a line; a `StripType` is one continuous piece along a line, such as a fence, and nothing else. So a football
- * pitch without `row` cannot be a line. A further way to place (an area) is one more optional field.
+ * pitch without `row` cannot be a line. What can stand in a row can also fill an area.
  *
  * **Two sorts of builders** of a `PlotType` give the same thing, a list of parts, so nothing else has to know the sort:
  *
@@ -21,10 +21,11 @@
  */
 import { BoxGeometry, type BufferGeometry, type Material } from 'three';
 import type { EngineKey } from './locale.ts';
-import type { OptionValue, PlacedLine, PlacedObject, Size } from './object-doc.ts';
+import { areaPlots } from './object-area.ts';
+import { AREA_OBJECTS, LINE_LIMITS, pathOf, type OptionValue, type PlacedArea, type PlacedLine, type PlacedObject, type Size } from './object-doc.ts';
 import { OUTDOOR } from './object-outdoor.ts';
-import type { Row } from './object-line.ts';
-import type { SizeLimits } from './object-plot.ts';
+import { rowPlots, type Point, type Row } from './object-line.ts';
+import type { Plot, SizeLimits } from './object-plot.ts';
 import { PLAYGROUND } from './object-playground-types.ts';
 import { SPORTS } from './object-sports-types.ts';
 import { coloured } from './street-furniture.ts';
@@ -148,7 +149,7 @@ export interface PlotType extends TypeBase {
   /** Something round other places: whether a point of its own frame is on it, for an object of this size. The rest of its plot belongs to what lies there. */
   on?(size: Size, x: number, z: number): boolean;
   builder: CodeBuilder | FileBuilder;
-  /** Several of it can stand along a line. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
+  /** Several of it can stand along a line or fill an area. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
   row?: { every: Amount; turn: number };
 }
 export type RowType = PlotType & Required<Pick<PlotType, 'row'>>;
@@ -220,6 +221,13 @@ export const rowOf = (type: RowType, line: PlacedLine): Row => ({
   heading: line.heading ?? type.row.turn,
   along: line.along ?? line.heading === undefined,
 });
+
+/** The plots of the single objects along a line or in an area with these points. */
+export function plotsOf(type: RowType, item: PlacedLine | PlacedArea, points: readonly Point[]): Plot[] {
+  if (item.kind === 'line') return rowPlots(pathOf(points, item.closed), rowOf(type, item), LINE_LIMITS.objects);
+  const { every, heading, size = type.presets[0], scatter = 0, seed = 0 } = item;
+  return areaPlots(points, { every, heading, size, scatter, seed }, AREA_OBJECTS);
+}
 
 /** The preset that is nearest a size. */
 export const nearestPreset = (type: PlotType, [w, l]: Size): Size => [...type.presets].sort((a, b) => Math.hypot(a[0] - w, a[1] - l) - Math.hypot(b[0] - w, b[1] - l))[0]!;
