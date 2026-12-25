@@ -462,7 +462,7 @@ describe('drawing placed objects', () => {
     assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
   });
 
-  it('lays more in each frame when the frames are slow, up to a limit', (t) => {
+  it('lays more in each frame when the frames are slow, up to a limit, but not after a pause', (t) => {
     /** The time laid in a frame that comes `gap` ms after the last one; each step takes 0.5 ms. */
     const laidIn = (gap: number): number => {
       let now = 1000;
@@ -477,8 +477,8 @@ describe('drawing placed objects', () => {
       assert.ok(s.count.waiting > 0);
       return now - from;
     };
-    const [fast, slow, stuck] = [laidIn(16), laidIn(60), laidIn(5000)];
-    assert.ok(fast < 4.5 && slow > 7 && slow < 10 && stuck > 9 && stuck < 12, `${fast} ${slow} ${stuck}`);
+    const [fast, slow, stuck, pause] = [laidIn(16), laidIn(60), laidIn(500), laidIn(5000)];
+    assert.ok(fast < 4.5 && slow > 7 && slow < 10 && stuck > 9 && stuck < 12 && pause < 4.5, `${fast} ${slow} ${stuck} ${pause}`);
   });
 
   it('does not lay the turf again when only the lines come or go', () => {
@@ -495,6 +495,38 @@ describe('drawing placed objects', () => {
     // (they stay a little longer than where they came)
     assert.deepEqual(at(550), [1, first]);
     assert.deepEqual(at(700), [0, first]);
+  });
+
+  it('stands thousands of small things over several frames, and again only where other terrain is drawn', (t) => {
+    let now = 0;
+    const clock = t.mock.method(performance, 'now', () => ++now);
+    const s = make();
+    // 40 × 50 benches over two squares of the map
+    s.set(Array.from({ length: 2000 }, (_, i) => pitch(`o-${i}`, { type: 'bench', size: [1.8, 0.6], at: [2_600_000 + 100 + (i % 40) * 2.5, 1_199_998 - Math.floor(i / 40) * 2] })), ORIGIN);
+    let asked = 0;
+    let west = 'a';
+    const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [{ id: minX < 0 ? west : 'east', heights: field }], drawnVersion: 1, terrainHeightAt: () => (asked++, 500) };
+    const eye = new Vector3(150, 500, 50);
+    s.update(eye, g);
+    assert.ok(asked > 0 && asked < 1000, `${asked} in the first frame`);
+    assert.ok(s.laying);
+    // (what waits does not hold up a race, which hides it)
+    s.shown = false;
+    assert.ok(!s.laying);
+    s.shown = true;
+    assert.ok(draw(s, eye, g) > 3);
+    assert.deepEqual([asked, s.count.standing, s.laying], [2000, 2000, false]);
+    // other terrain, but not here
+    g.drawnVersion++;
+    draw(s, eye, g);
+    assert.equal(asked, 2000);
+    west = 'b';
+    g.drawnVersion++;
+    draw(s, eye, g);
+    assert.equal(asked, 3000);
+    clock.mock.restore();
+    s.set([], ORIGIN);
+    assert.equal(s.root.children.length, 0);
   });
 
   it('asks only the objects near a point about the grass', () => {
