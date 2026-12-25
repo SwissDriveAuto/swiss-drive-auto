@@ -32,8 +32,8 @@ test('shrubs stand at the outside of a bend, not at its inside nor beside the st
   const all = plant([bend]);
   assert.ok(all.length > 20, `${all.length} shrubs`);
   for (const s of all) {
-    // the inside is the side of the middle of the bend
-    assert.ok(s.x < 0 || s.z < -R, `${s.x}, ${s.z} is at the outside`);
+    // the bend turns about (R, 0)
+    assert.ok(s.x < 0 || s.z < -R || Math.hypot(s.x - R, s.z) > R + HALF, `${s.x}, ${s.z} is at the outside`);
     assert.ok(s.z < 45 && s.x < R + 45, `${s.x}, ${s.z} is at the bend`);
   }
   assert.deepEqual(plant([bend]), all);
