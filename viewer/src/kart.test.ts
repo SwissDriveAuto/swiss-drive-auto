@@ -1,4 +1,4 @@
-/** The go-kart: quick, fast through curves with a soft slide, slow off the road. */
+/** The go-kart: quick, fast through curves with a soft slide, shaken off the road. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Vector3, type Mesh, type Object3D } from 'three';
@@ -73,9 +73,10 @@ describe('the go-kart', () => {
     assert.ok(Math.abs(kmh(kart) - 130) < 1.5, `top speed ${kmh(kart)}`);
   });
 
-  it('is slow and shaken off the road, but stays on the ground', () => {
+  it('is slow and shaken off the road with the race rules, but stays on the ground', () => {
     for (const surface of ['track', 'path', 'off'] as const) {
       const v = make('kart', 0, surface);
+      v.raceRules = true;
       let [low, high, tilt] = [Infinity, -Infinity, 0];
       run(v, 15, () => gas(), EVEN, () => {
         [low, high, tilt] = [Math.min(low, v.position.y), Math.max(high, v.position.y), Math.max(tilt, Math.abs(v.pitch), Math.abs(v.roll))];

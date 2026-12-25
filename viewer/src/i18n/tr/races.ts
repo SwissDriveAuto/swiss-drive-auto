@@ -134,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'Harita olmadan da: {keys}.',
   'races.run.end': 'Yarışı bitir',
   'races.run.endTip': 'Yarışı bitir (önce sorar)',
+  'races.run.endTest': 'Testi bitir',
+  'races.run.endTestTip': 'Test sürüşünü bitir ve yarışı düzenlemeye devam et',
 
   // the map's race editor
   'races.edit.title': 'Düzenleniyor: {name}',

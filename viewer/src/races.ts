@@ -610,7 +610,8 @@ export class Races {
     if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
     // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
-    if (this.active?.race.id === id) this.abort(t('races.run.courseChanged'));
+    // (a test drive records none and goes on)
+    if (this.active?.counts && this.active.race.id === id) this.abort(t('races.run.courseChanged'));
     await this.dropTimes(id);
     return true;
   }
@@ -734,8 +735,9 @@ export class Races {
   private refreshScene(): void {
     const want = new Map<string, RaceDoc>();
     for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
-    if (this.active) want.set(this.active.race.id, this.active.race);
     if (this.editor) want.set(this.editor.race.id, this.editor.race);
+    // last: a test drive keeps the ramps that it started with
+    if (this.active) want.set(this.active.race.id, this.active.race);
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
     for (const [id, r] of want) this.scene.setRamps(id, r.ramps, r.ramps.map((_, i) => rampGates(r, i)));
     this.boosts.reset();
@@ -798,6 +800,11 @@ export class Races {
 
   get racing(): boolean {
     return !!this.active;
+  }
+
+  /** The run is a test drive of the race that is open in the editor: the race can be edited meanwhile, the run keeps its own copy. */
+  get testing(): boolean {
+    return !!this.active?.opts.test && this.active.race.id === this.editor?.race.id;
   }
 
   /**
@@ -1080,6 +1087,8 @@ export class Races {
    * car moves.
    */
   async start(race: RaceDoc, opts: StartOptions = {}): Promise<boolean> {
+    // the editor's race can change while the test drive runs
+    if (opts.test) race = structuredClone(race);
     const problem = problemText(race);
     if (problem) {
       this.host.note(t('races.note.notDrivable', { name: race.name, problem }));
@@ -1396,7 +1405,7 @@ export class Races {
     const e = this.editor;
     if (e && e.dirty && !this.draftSaved && now - this.lastEdit > DRAFT_DELAY) void this.saveDraft();
     if (this.sceneDirty) {
-      if (e) this.scene.setRamps(e.race.id, e.race.ramps);
+      if (e && !this.testing) this.scene.setRamps(e.race.id, e.race.ramps);
       this.styleGates();
     }
     this.scene.markersVisible = this.host.canDrive() && !this.active;
