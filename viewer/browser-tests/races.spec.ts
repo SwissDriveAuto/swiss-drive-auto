@@ -460,6 +460,34 @@ test.describe('races', () => {
     expect(game.saved('results'), 'not counted').toEqual([]);
   });
 
+  test('F3 in a test drive: car, motorbike, go-kart; each starts from the chosen checkpoint, and the editor stays', async ({ game }) => {
+    game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, finish: null });
+    await game.open({ x: 420, y: 15 });
+    await openRaces(game);
+    await edit(game);
+    await game.vt((vt) => vt.races.editor.select({ kind: 'checkpoint', index: 1 }));
+    await button(game, text('races.button.testFromHere')).click();
+    await game.until('the test drive with the car', (vt) => vt.races.racing && vt.races.run.vehicle === 'car');
+    const place = () => game.vt((vt) => ({ next: vt.races.run.run.next, x: Math.round(vt.driving.x), counts: vt.races.run.counts, editing: vt.races.editor.race.id }));
+    const first = await place();
+    expect(first).toMatchObject({ counts: false, editing: 'round' });
+    for (const vehicle of ['bike', 'kart', 'car']) {
+      // away from the place where the test began
+      await game.hold('KeyW', 'some metres driven', (vt) => vt.races.run.elapsed > 1);
+      await game.press('F3');
+      await game.page.waitForFunction((v) => {
+        const run = (window as unknown as { __vt: { races: { run?: { vehicle: string; elapsed?: number } } } }).__vt.races.run;
+        return run?.vehicle === v && run.elapsed === undefined;
+      }, vehicle);
+      const now = await place();
+      expect({ ...now, x: 0 }, `with the ${vehicle}`).toEqual({ ...first, x: 0 });
+      expect(Math.abs(now.x - first.x), `the ${vehicle} starts at the same place`).toBeLessThan(3);
+    }
+    await game.openMap(530, -60, 0.8);
+    await expect(list(game).locator('.race-edit')).toBeVisible();
+    expect(game.saved('results'), 'not counted').toEqual([]);
+  });
+
   test('gates on a bridge and in a tunnel are passed on the road, not on what is above or below', async ({ game }) => {
     for (const [id, y, from, middle, to] of [['bridge', -600, -40, 50, 100], ['tunnel', 600, -250, -200, -170]] as const) {
       game.addRace({ id, name: id, start: gate(from, y), checkpoints: [gate(middle, y)], finish: gate(to, y) });
