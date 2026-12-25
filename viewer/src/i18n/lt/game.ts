@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kadrų dažnis',
+  'game.stats.title': 'Kadrų dažnis ir padėtis',
   'game.stats.close.title': 'Slėpti kadrų dažnio langelį (jis liks paslėptas; vėl įjungti galėsi nustatymuose)',
   'game.stats.close.label': 'Slėpti kadrų dažnio langelį',
   'game.dataWait.retry': 'Bandyti dar kartą',

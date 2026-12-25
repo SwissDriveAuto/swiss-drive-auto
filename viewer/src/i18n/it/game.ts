@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Frame rate',
+  'game.stats.title': 'Frame rate e posizione',
   'game.stats.close.title': 'Nascondi il riquadro del frame rate (resta nascosto; lo riattivi nelle impostazioni)',
   'game.stats.close.label': 'Nascondi il riquadro del frame rate',
   'game.dataWait.retry': 'Riprova',

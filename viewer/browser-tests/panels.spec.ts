@@ -216,3 +216,53 @@ test.describe('the position', () => {
       }
     });
 });
+
+/** How many lines of text the groups of the frame-rate box stand on. */
+const statsLines = (game: Game) =>
+  game.page.evaluate(() => {
+    const tops = [...document.querySelectorAll('#stats .stats-row > span')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().top);
+    return tops.sort((a, b) => a - b).filter((top, i) => i === 0 || top - tops[i - 1]! > 8).length;
+  });
+
+/**
+ * Puts very large numbers into the box's groups (7 digits of triangles, below sea level, 120 files on their way), and
+ * stops the drawing first, so that the game does not write its own over them.
+ */
+const largeNumbers = async (game: Game) => {
+  await game.page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
+  // the frame that was asked for before
+  await game.page.waitForTimeout(300);
+  await game.page.evaluate(() => {
+    const set = (selector: string, texts: string[]) => document.querySelectorAll(selector).forEach((e, i) => texts[i] && (e.textContent = texts[i]!));
+    set('.stats-speed > span', ['144 fps  121.3 ms  (cpu 111.4 ms)', '4304 draws  4692.6k tris  gfx high', 'gpu ~1312 MB  loading 120']);
+    document.querySelector('.stats-place > span')!.firstChild!.textContent = 'E 2713242 N 1095695   -24 m  heading 325°';
+    document.querySelector('.stats-place > span:last-child')!.textContent = 'x -11242 z -10305 y 2323.53  FLY  DRIVE';
+    set('.stats-map > span', ['tiles 5/20/16/16/16/16 (56 shown)', 'bld 131+140 far', 'roads 114/136', 'ground 104', 'trees 112.1k + 157.9k far']);
+  });
+};
+
+for (const [width, height, most] of [[1920, 1080, 3], [1280, 720, 4]] as const)
+  test.describe(`the frame-rate box at ${width} × ${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test(`at most ${most} lines, one width, under no other box, flying and in the car`, async ({ game }) => {
+      await game.open({ x: 420, y: 20, up: 40 });
+      const box = game.page.locator('#stats-box');
+      await expect(game.page.locator('#compass')).toBeVisible();
+      await expect.poll(() => statsLines(game), { message: 'flying' }).toBeLessThanOrEqual(most);
+      await expect.poll(() => covered(game), { message: 'flying' }).toEqual([]);
+      const wide = (await box.boundingBox())!.width;
+      await game.open({ x: 420, y: 20 });
+      await game.drive();
+      await expect(game.page.locator('#drive-keys')).toBeVisible();
+      await expect.poll(() => statsLines(game), { message: 'in the car' }).toBeLessThanOrEqual(most);
+      await expect.poll(() => covered(game), { message: 'in the car' }).toEqual([]);
+      expect((await box.boundingBox())!.width, 'the width does not change').toBeCloseTo(wide, 0);
+      await largeNumbers(game);
+      expect(await statsLines(game), 'with large numbers').toBeLessThanOrEqual(most);
+      expect(await covered(game), 'with large numbers').toEqual([]);
+      const right = await box.evaluate((e) => e.getBoundingClientRect().right);
+      if (width === 1920) expect(right, 'it ends before the compass').toBeLessThanOrEqual(785);
+    });
+  });
