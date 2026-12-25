@@ -72,6 +72,24 @@ test.describe('driving a race', () => {
     expect(await rules(), 'after the end of the run').toBe(false);
   });
 
+  test('the trees beside the roads are lower in a free drive only: full size on the line, the same trunks throughout', async ({ game }) => {
+    const low = () => game.vt((vt) => vt.worldStreamer.trees.uniforms.vtTreeLow.value);
+    const trunks = () => game.vt((vt) => vt.trunksNear(30, 40, 60).map((q: { x: number; z: number; r: number }) => [q.x, q.z, q.r]).sort());
+    game.addRace({ id: 'street', name: 'Street race' });
+    await game.open({ x: 420, y: 15 });
+    await expect.poll(low, { message: 'the free drive before' }).toBe(1);
+    const before = await trunks();
+    expect(before.length).toBeGreaterThan(0);
+    await expect(game.page.locator('#race-prompt')).toContainText('Street race');
+    await game.press('Enter');
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+    await expect.poll(low, { message: 'on the line' }).toBe(0);
+    expect(await trunks()).toEqual(before);
+    await game.vt((vt) => vt.races.abort(''));
+    await expect.poll(low, { message: 'after the race' }).toBe(1);
+    expect(await trunks()).toEqual(before);
+  });
+
   test('a circuit counts all laps', async ({ game }) => {
     const gate = (x: number, z: number, yaw: number) => ({ x, z, yaw });
     // a straight "circuit": the laps are driven by putting the car back

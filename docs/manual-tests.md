@@ -165,6 +165,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R11 | Open the race list on the map. Click a point-to-point race, then a circuit. | You see at once where each race goes and in which direction. |
 | R12 | Open the race list on the map. Move and zoom the map over a region with some races, then click a race. | The list follows soon after the map stops, and does not flicker or distract. It stays the same when you click a race. |
 | R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
+| R14 | Start a race on a road through a wood. Watch the trees beside the road when the car is put on the line, and after the finish. | The trees grow to their full size before you drive off, and get lower again after the race. It does not disturb you. |
 
 ## E: Race editor
 
@@ -219,6 +220,8 @@ Use the quality "High", if the test says nothing else.
 | L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
 | L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
 | L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | Doors and windows do not jump or flicker when you come near. |
+| L20 | Drive roads through woods below high mountains, with both cameras. | You often see the mountains over the trees. The wood still looks like a wood, not like a cut hedge. |
+| L21 | Drive the same roads at 100 km/h. Then fly over them. | No tree changes its size in front of you. From above, the lower trees beside the roads look natural. |
 
 ## N: Snow and night
 
