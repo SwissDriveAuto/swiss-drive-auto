@@ -93,6 +93,10 @@ const ATMOS = {
 
 /** Height of the clouds above the sea, m. */
 const CLOUD_HEIGHT = 1900;
+/** The clouds stay at least this far above the camera, m, so the roads over the high passes have them too; above `CLOUD_LEAVE` … `CLOUD_GONE` (only a flight gets there) they fade away. */
+const CLOUD_ABOVE = 700;
+const CLOUD_LEAVE = 2800;
+const CLOUD_GONE = 3400;
 /** How much of the direct sun the middle of a cloud takes away from the ground. */
 const CLOUD_SHADE = 0.4;
 
@@ -114,6 +118,9 @@ float vtCloudCover(vec2 p) {
   float small = texture2D(vtCloudTex, mat2(0.8, 0.6, -0.6, 0.8) * q * 4.3 + 0.31).g;
   return smoothstep(0.56, 0.92, big * 0.72 + small * 0.34);
 }`;
+
+/** GLSL: the share of the direct sun that the clouds leave at the place `at`. */
+const cloudSun = (at: string): string => `1.0 - vtCloudShade * vtCloudCover(${at}.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - ${at}.y))`;
 
 /** The clouds' noise: two fractal fields, tiling (14 km of sky). */
 function cloudTexture(): ReturnType<typeof tilingTexture> {
@@ -198,7 +205,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
       fragment = fragment.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-  if (vtCloudShade > 0.0) reflectedLight.directDiffuse *= 1.0 - vtCloudShade * vtCloudCover(vtWorldPos.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - vtWorldPos.y));`,
+  if (vtCloudShade > 0.0) reflectedLight.directDiffuse *= ${cloudSun('vtWorldPos')};`,
       );
     if (mode !== 'lit') {
       // Terrain and roads only receive shadows. Offsetting the lookup along
@@ -236,6 +243,30 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
   material.needsUpdate = true;
 }
 
+/** Lets the clouds dim the sun on a lit material that is not patched like the world's own (the vehicle), as on the road beside it. */
+function shadeByClouds(material: Material, uniforms: WorldUniforms): void {
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\nuniform float vtCloudShade;${CLOUD_GLSL}`)
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+  if (vtCloudShade > 0.0) {
+    vec3 vtAt = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
+    float vtSun = ${cloudSun('vtAt')};
+    reflectedLight.directDiffuse *= vtSun;
+    reflectedLight.directSpecular *= vtSun;
+  }`,
+      );
+  };
+  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-clouds`;
+  material.needsUpdate = true;
+}
+
 /** A Lambert copy of an unlit material that shows its colour unlit times the sun's shadow term (see `patchWorldMaterial`). */
 function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): MeshLambertMaterial {
   const m = new MeshLambertMaterial();
@@ -251,6 +282,12 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   lightAtNight(m, uniforms, { unlit: true });
   return m;
 }
+
+/** Whether a material is one of the lit ones that the patches know. */
+const takesLight = (mat: Material): boolean => {
+  const lit = mat as { isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshStandardMaterial?: boolean };
+  return !!(lit.isMeshLambertMaterial || lit.isMeshPhongMaterial || lit.isMeshStandardMaterial);
+};
 
 const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 }, street: { value: 1 } });
 
@@ -336,15 +373,18 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
           c += starlight(d, pixel) * stars * (1.0 - disc) * smoothstep(0.02, 0.3, d.y);
         }
         // clouds on a plane above: bright where the sun comes through, grey in the thick middle and on the side away from it
-        float above = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
-        if (d.y > 0.015 && above > 0.0) {
-          vec2 p = cameraPosition.xz + d.xz / d.y * above;
+        float height = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
+        float above = max(height, ${CLOUD_ABOVE}.0);
+        float near = 1.0 - smoothstep(${CLOUD_LEAVE}.0, ${CLOUD_GONE}.0, cameraPosition.y);
+        if (d.y > 0.015 && near > 0.0) {
+          // (also where they are lifted, the cloud before the sun is the one whose shadow lies on the camera)
+          vec2 p = cameraPosition.xz + d.xz / d.y * above + sunDir.xz / sunDir.y * (height - above);
           float cover = vtCloudCover(p);
           float behind = vtCloudCover(p + sunDir.xz * 420.0);
           vec3 cloud = mix(cloudLit, cloudThick, clamp(0.35 * cover + 1.1 * (behind - 0.5 * cover), 0.0, 1.0));
           cloud += sunColour * sunGlow * 0.12 * pow(s, 12.0) * (1.0 - cover);
           // they dissolve into the haze towards the horizon
-          float a = (1.0 - exp(-3.2 * cover)) * smoothstep(0.015, 0.2, d.y);
+          float a = (1.0 - exp(-3.2 * cover)) * smoothstep(0.015, 0.2, d.y) * near;
           c = mix(c, cloud, a);
           disc *= 1.0 - a;
         }
@@ -454,6 +494,7 @@ export class Graphics {
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private readonly nightly = new WeakSet<Material>();
+  private readonly shaded = new WeakSet<Material>();
   private readonly snowy = new WeakSet<Material>();
   private indoor = 0;
   private inTunnel = 0;
@@ -655,14 +696,22 @@ export class Graphics {
       if (mesh.castShadow && kind.startsWith('roof')) mat.shadowSide = DoubleSide;
       if (kind === 'roof-top') this.snowOn(mat);
       if (opts.edge) this.patch(mat);
-      else this.lightAtNight(mat, opts.lamps);
+      else {
+        if (opts.lamps === 'vehicle') this.shadeByClouds(mat);
+        this.lightAtNight(mat, opts.lamps);
+      }
     });
+  }
+
+  private shadeByClouds(mat: Material): void {
+    if (this.shaded.has(mat) || this.patched.has(mat) || !takesLight(mat)) return;
+    this.shaded.add(mat);
+    shadeByClouds(mat, this.uniforms);
   }
 
   /** Lets the headlights, and `lamps`, light a material that is not patched like the world's own (what takes no light stays as it is). */
   lightAtNight(mat: Material, lamps?: NightLamps): void {
-    const lit = mat as { isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshStandardMaterial?: boolean };
-    if (this.nightly.has(mat) || !(lit.isMeshLambertMaterial || lit.isMeshPhongMaterial || lit.isMeshStandardMaterial)) return;
+    if (this.nightly.has(mat) || !takesLight(mat)) return;
     this.nightly.add(mat);
     lightAtNight(mat, this.uniforms, { lamps: lamps && this.lamps[lamps] });
   }
