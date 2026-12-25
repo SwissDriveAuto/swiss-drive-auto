@@ -131,9 +131,10 @@ describe('vehicle', () => {
     assert.ok(sliding.speed < normal.speed, 'and it slows the car');
   });
 
-  it('is slower and less grippy off the road', () => {
+  it('is slower and less grippy off the road in a race', () => {
     const top = (surface: Surface) => {
       const v = new Vehicle(env({ surface }));
+      v.raceRules = true;
       v.place(0, 0, 0);
       drive(v, 40, full);
       return v.speed;
@@ -144,6 +145,7 @@ describe('vehicle', () => {
     assert.ok(top('track') > off && top('track') < road);
     // leaving the road at speed slows the car down
     const v = new Vehicle(env({ surface: 'off' }));
+    v.raceRules = true;
     v.place(0, 0, 0);
     v.vz = -30;
     drive(v, 4, full);

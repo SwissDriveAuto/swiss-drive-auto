@@ -132,6 +132,8 @@ export const races = {
   'races.run.alsoKeys': 'Also without the map: {keys}.',
   'races.run.end': 'End race',
   'races.run.endTip': 'End the race (asks first)',
+  'races.run.endTest': 'End test',
+  'races.run.endTestTip': 'End the test drive and go on editing',
 
   // the map's race editor
   'races.edit.title': 'Editing: {name}',
