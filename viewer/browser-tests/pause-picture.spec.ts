@@ -222,7 +222,7 @@ test('a host gets the picture and the view; a device that cannot make it says so
   });
   expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, view: { version: 1, vehicle: { kind: 'car', model: 'coupe' }, season: 'summer', time: 'day', weather: 'sunny' } });
   expect(got.bytes).toBeGreaterThan(20_000);
-  const attribution = await game.vt((vt) => vt.scenery.manifest.attribution as string);
+  const attribution = await game.vt((vt) => vt.village.manifest.attribution as string);
   expect(attribution).toContain('© swisstopo');
   expect(got.credits.split('\n'), 'every notice of the map, whole').toEqual(expect.arrayContaining(creditsIn(attribution)));
   const fov = await game.vt((vt) => vt.camera.fov);
