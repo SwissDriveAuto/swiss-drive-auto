@@ -36,6 +36,7 @@ import {
 } from 'three';
 import { beaconOpacity, columnGeometry } from './beacon.ts';
 import { BikeModel } from './bike-model.ts';
+import { KartModel } from './kart-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
@@ -293,11 +294,12 @@ function makeGhostly(root: Object3D): void {
   });
 }
 
-/** A translucent copy of the car (or the motorbike) that replays the best run. */
+/** A translucent copy of the car, the motorbike or the go-kart that replays the best run. */
 export class GhostCar {
   readonly model = new CarModel();
   /** Replaced by `setBikeLook`. */
   bike = new BikeModel();
+  readonly kart = new KartModel();
   private readonly keepBright: (root: Object3D) => void;
 
   /** `keepBright`: lets a new model stay visible at night. */
@@ -307,7 +309,9 @@ export class GhostCar {
     this.model.root.visible = false;
     this.bike.root.name = 'ghost-bike';
     this.bike.root.visible = false;
-    for (const root of [this.model.root, this.bike.root]) {
+    this.kart.root.name = 'ghost-kart';
+    this.kart.root.visible = false;
+    for (const root of [this.model.root, this.bike.root, this.kart.root]) {
       makeGhostly(root);
       keepBright(root);
     }
@@ -327,14 +331,17 @@ export class GhostCar {
   set night(on: boolean) {
     this.model.tail.set({ night: on });
     this.bike.tail.set({ night: on });
+    this.kart.tail.set({ night: on });
   }
 
   show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {
     const root = this.model.root;
     root.visible = !!p && vehicle === 'car';
     this.bike.root.visible = !!p && vehicle === 'bike';
+    this.kart.root.visible = !!p && vehicle === 'kart';
     if (!p) return;
     if (vehicle === 'bike') return this.bike.showPose(p);
+    if (vehicle === 'kart') return this.kart.showPose(p);
     root.position.set(p.x, p.y, p.z);
     root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
@@ -378,7 +385,7 @@ export class RaceScene {
     // taller than a plain beacon column, so the next gate shows from far over roofs and trees
     this.column.scale.set(1.2, 2.6, 1.2);
     this.column.visible = false;
-    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root, this.ghost.bike.root);
+    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root, this.ghost.bike.root, this.ghost.kart.root);
   }
 
   // ---------------------------------------------------------------- gates

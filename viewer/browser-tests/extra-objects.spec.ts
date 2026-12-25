@@ -92,6 +92,59 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
     await expect(mark).toBeVisible();
 
+    // the host's button of a race: first in the race's row and beside Save in the editor, until it is used (`place: 'first'`)
+    await vt(async (v) => {
+      for (const [name, finish] of [['Whole race', true], ['Race without an end', false], ['Third race', true]] as const) {
+        await v.races.create(name);
+        v.races.editor.setStart({ x: 420, z: 0, yaw: 0 });
+        if (finish) v.races.editor.setFinish({ x: 460, z: 0, yaw: 0 });
+        await v.races.save();
+        v.races.closeEditor();
+      }
+    });
+    await page.keyboard.press('KeyM');
+    await page.locator('.map-races-button').click();
+    const races = page.locator('.map-races');
+    await races.getByRole('tab', { name: text('races.tab.mine') }).click();
+    await races.getByRole('checkbox', { name: text('races.filter.area') }).uncheck();
+    const row = (name: string) => races.locator('.race-table tbody tr', { hasText: name });
+    const hello = (name: string) => row(name).getByRole('button', { name: 'Hello' });
+    await expect(row('Whole race').locator('.race-actions button').first()).toHaveText('Hello');
+    await expect(row('Whole race').locator('.race-actions button').nth(1)).toHaveClass(/race-start-button/);
+    await expect(hello('Whole race').locator('svg')).toBeVisible();
+    const glow = (name: string) => hello(name).evaluate((b) => getComputedStyle(b, '::after').animationName);
+    expect(await glow('Whole race')).toBe('race-glow');
+    await expect(hello('Race without an end')).toBeDisabled();
+    expect(await glow('Race without an end')).toBe('none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await glow('Whole race'), 'less motion: the border stays, nothing moves').toBe('none');
+    expect(await hello('Whole race').evaluate((b) => getComputedStyle(b).borderTopColor)).toBe('rgb(255, 210, 26)');
+    await page.emulateMedia({ reducedMotion: null });
+    await page.screenshot({ path: info.outputPath('row-button.png') });
+    await page.setViewportSize({ width: 360, height: 740 });
+    const fits = await races.evaluate((panel) => [...panel.querySelectorAll('.race-table button')].every((b) => b.getBoundingClientRect().right <= panel.getBoundingClientRect().right));
+    expect(fits, 'the buttons stay inside the panel of a phone').toBe(true);
+    await page.screenshot({ path: info.outputPath('row-button-phone.png') });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await hello('Whole race').click();
+    await expect(hello('Whole race')).toHaveCount(0);
+    await row('Whole race').locator('.race-title').click();
+    await expect(races.locator('.race-picked').getByRole('button', { name: 'A button from the example host' }), 'in the box as before').toBeVisible();
+    // in the editor: only while the race is saved as it is
+    await row('Third race').locator('.race-title').click();
+    await races.locator('.race-picked').getByRole('button', { name: text('races.button.editTip') }).click();
+    const inEditor = races.locator('.race-edit').getByRole('button', { name: 'Hello' });
+    await expect(inEditor).toBeVisible();
+    await vt((v) => v.races.editor.setDefaultWidth(20));
+    await expect(inEditor).toHaveCount(0);
+    await races.getByRole('button', { name: text('races.button.save'), exact: true }).click();
+    await expect(inEditor).toBeVisible();
+    await page.screenshot({ path: info.outputPath('row-button-editor.png') });
+    await inEditor.click();
+    await expect(inEditor).toHaveCount(0);
+    await vt((v) => v.races.closeEditor());
+    await page.keyboard.press('KeyM');
+
     // the model of the fountain stays in the browser: only the preview is asked for again
     models.length = 0;
     await page.reload();

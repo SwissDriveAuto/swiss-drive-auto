@@ -19,7 +19,7 @@ import type { SettingsPage } from './settings-page.ts';
 import type { GameState } from './game-state.ts';
 import { padHintText } from './controls-help.ts';
 import type { Driving } from './drive.ts';
-import type { DriveKind } from './vehicle.ts';
+import { KART_TOP_SPEED_KMH, type VehicleKind } from './car-specs.ts';
 import type { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
 import { RaceMap } from './race-map.ts';
@@ -47,7 +47,7 @@ import type { GameFeatures, GameHandle } from './game.ts';
  * trees, take their trunks with them: such a run is in the class without trees, race-model.ts `RaceClass`).
  */
 export const physicsOf = (o: Options, racing: boolean): PhysicsOptions =>
-  racing ? { carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, treeCollisions: true } : { carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions };
+  racing ? { carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, kartTopSpeed: KART_TOP_SPEED_KMH, treeCollisions: true } : { carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, kartTopSpeed: KART_TOP_SPEED_KMH, treeCollisions: o.treeCollisions };
 
 export interface GameRacesHost {
   container: HTMLElement;
@@ -86,17 +86,16 @@ export interface GameRacesHost {
   /** Where the player is on the map. */
   navPlayer(): { x: number; z: number; yaw: number };
   placingHouse(): boolean;
-  chosenVehicle(o: Options): DriveKind;
+  chosenVehicle(o: Options): VehicleKind;
   usePhysics(o: Options): void;
   useVehicleLooks(o: Options): void;
-  useVehicleOptions(d: Driving, o: Options): void;
   toggleDriving(): Promise<void>;
   leaveCar(): void;
 }
 
 export function makeGameRaces(host: GameRacesHost) {
   const { container, game, features, renderer, scene, camera, rig, desktop, gamepad, touch, graphics, world, hud, plugins, jumps, settingsPage, players, playersDialog, openBoard, finishedEl, removedTab } = host;
-  const { options, bindings, keys, boundKeys, askConfirm, navPlayer, placingHouse, chosenVehicle, usePhysics, useVehicleLooks, useVehicleOptions, toggleDriving, leaveCar } = host;
+  const { options, bindings, keys, boundKeys, askConfirm, navPlayer, placingHouse, chosenVehicle, usePhysics, useVehicleLooks, toggleDriving, leaveCar } = host;
   /** User-made races (races.ts), their designer on the map and in the world; made once the scenery is loaded. */
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
@@ -160,6 +159,7 @@ export function makeGameRaces(host: GameRacesHost) {
       return at(tube && !roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near) ?? t;
     };
     // the road of a gate; the route's answers are kept, the gates near the camera ask every second
+    let graphAsked = false;
     let routed: { graph?: NavGraph; levels: Map<string, RoadLevel | undefined> } = { levels: new Map() };
     const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined => {
       const roads = roadsNow();
@@ -260,7 +260,16 @@ export function makeGameRaces(host: GameRacesHost) {
         // told after the earlier runs are saved: the player may have left or started again meanwhile
         if (r.run?.run.state === 'finished') showFinished(ev);
       },
-      beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
+      beforeRun: (race, how, vehicle) => plugins.beforeRun({ raceId: race.id, race, vehicle, start: how === 'teleport' ? 'teleport' : 'normal' }),
+      roadGraph() {
+        // it comes with the map otherwise; asked for once, for who stands at a start with the go-kart (after a failure the map tries again)
+        if (game.nav && !game.nav.roads && !graphAsked) {
+          graphAsked = true;
+          void game.nav.load();
+        }
+        return game.nav?.roads;
+      },
+      roadLinesAt: async (x, z) => (game.worldPkg?.coverage()(x, z) ? game.worldPkg.roadLinesAt(x, z) : undefined),
       openBoard: (id) => void r.whole(id).then((race) => race && !game.disposed && openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(race) })),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
@@ -268,10 +277,7 @@ export function makeGameRaces(host: GameRacesHost) {
     useVehicleLooks(options());
     // the finished box goes with the run (aborted, left the car, a new run)
     r.subscribe(() => {
-      if (r.racing) return;
-      showFinished(undefined);
-      // the go-kart comes back when its race with the car is over
-      if (game.driving) useVehicleOptions(game.driving, options());
+      if (!r.racing) showFinished(undefined);
     });
     const testDrive = (sel?: Selection) => {
       if (game.nav?.mapOpen) game.nav.toggleMap();

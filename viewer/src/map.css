@@ -446,6 +446,9 @@
     width: auto;
     margin-left: auto;
   }
+  #map-screen .race-table .race-actions {
+    flex-wrap: wrap;
+  }
   #map-screen .race-table td.rc-kind,
   #map-screen .race-table td.rc-gates,
   #map-screen .race-table td.rc-best {
@@ -550,6 +553,50 @@
   border-color: #ff4fd8;
   font-weight: 600;
 }
+/* a host's button that stands first in a race's row and beside Save in the editor (race-map.ts `firstButton`): short labels on one line, long ones on two */
+#map-screen .race-first-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: max-content;
+  max-width: 17em;
+  white-space: normal;
+  text-align: left;
+}
+#map-screen .race-first-button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+#map-screen .race-first-button.glow {
+  border-color: #ffd21a;
+}
+/* only the opacity moves: no new layout or shadow for each picture */
+#map-screen .race-first-button.glow::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 7px 1px rgba(255, 210, 26, 0.75);
+  pointer-events: none;
+  animation: race-glow 2.8s ease-in-out var(--glow-from, 0s) infinite;
+}
+@keyframes race-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #map-screen .race-first-button.glow::after {
+    content: none;
+    animation: none;
+  }
+}
 #map-screen .race-picked {
   margin: 6px 0;
   padding: 8px;
@@ -584,6 +631,29 @@
 }
 #map-screen .race-picked .race-actions {
   margin-top: 6px;
+}
+/* the editor while its race is test-driven: in sight also when the panel is scrolled down to "Test from here" */
+#map-screen .race-testing {
+  position: sticky;
+  /* over the padding of the panel */
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border: 1px solid #ff4fd8;
+  border-radius: 6px;
+  background: #33203a;
+}
+#map-screen .race-testing span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-testing button {
+  flex: none;
 }
 #map-screen .race-name-row {
   margin: 2px 0 6px;

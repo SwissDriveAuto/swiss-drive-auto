@@ -81,6 +81,13 @@ describe('race time estimate', () => {
     assert.equal(estimateRace(r, 300), undefined);
   });
 
+  it('the go-kart has its own top speed, and is faster than the car where one bend follows the other', () => {
+    const e = estimateLine(straight(10_000), 130, 'kart');
+    assert.ok(e.top * 3.6 > 125 && e.top * 3.6 < 137, `${e.top * 3.6} km/h`);
+    assert.ok(e.seconds > estimateLine(straight(10_000), 300).seconds * 1.5);
+    assert.ok(estimateLine(square(40, 5), 130, 'kart').seconds < estimateLine(square(40, 5), 300).seconds);
+  });
+
   it('a route far longer than the gap between the gates is a detour', () => {
     assert.equal(isDetour(224, 121), false);
     assert.equal(isDetour(1131, 208), true);

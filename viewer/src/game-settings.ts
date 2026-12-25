@@ -24,7 +24,7 @@ import { obstacleRules } from './obstacles.ts';
 import type { PluginHost } from './plugins.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle } from './scenery.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
-import { raceKind, type DriveKind } from './vehicle.ts';
+import type { VehicleKind } from './vehicle.ts';
 import type { VehicleList } from './vehicle-list.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
 import type { GroundLookId } from './world-package.ts';
@@ -65,7 +65,7 @@ export function loadGameSettings({ storage, visit, coarsePointer }: { storage: S
 }
 
 /** The vehicle chosen in the settings. */
-export const chosenVehicle = (o: Options): DriveKind => VEHICLE_CHOICES[o.vehicle] ?? 'car';
+export const chosenVehicle = (o: Options): VehicleKind => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 
 export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
@@ -176,6 +176,8 @@ export function makeGameSettings(host: GameSettingsHost) {
     usePhysics(o);
     useVehicleLooks(o);
     if (game.driving) useVehicleOptions(game.driving, o);
+    // the lists and panels of races show the times and the estimate of the vehicle
+    if (o.vehicle !== before.vehicle) game.races?.classChanged();
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound };
     driveHud.showMap = o.minimap;
@@ -271,29 +273,26 @@ export function makeGameSettings(host: GameSettingsHost) {
     }
     if (game.races) {
       game.races.scene.ghost.night = o.night;
-      game.races.scene.ghost.bike.xmas = o.xmasEdition;
+      game.races.scene.ghost.bike.xmas = game.races.scene.ghost.kart.xmas = o.xmasEdition;
     }
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
-  function tellVehicleProblem(kind: DriveKind, o: Options): boolean {
+  function tellVehicleProblem(kind: VehicleKind, o: Options): boolean {
     if (kind === 'kart') return false;
     const name = vehicles.problemOf(kind, kind === 'car' ? o.carModel : o.bikeModel);
     if (name) hud.setNote(t('game.vehicle.failed', { name }));
     return !!name;
   }
 
-  /** The chosen vehicle, or in a run the one that a race has in its place (switching mid-race restarts the race with the other one). */
+  /** The chosen vehicle (switching mid-race restarts the race with the other one). */
   function useVehicleOptions(d: Driving, o: Options): void {
-    const kind = chosenVehicle(o);
-    if (d.switchTo(game.races?.racing ? raceKind(kind) : kind) && game.races?.racing) game.races.restart();
+    if (d.switchTo(chosenVehicle(o)) && game.races?.racing) game.races.restart();
   }
 
-  /** The switch-vehicle key: the next vehicle (in a run only those of races), remembered in the settings; while driving it takes the place of the one in use. */
+  /** The switch-vehicle key: the next vehicle, remembered in the settings; while driving it takes the place of the one in use. */
   function switchVehicle(): void {
-    const all = VEHICLE_CHOICES.filter((k) => !game.races?.racing || k === raceKind(k));
-    const now = game.races?.racing ? raceKind(chosenVehicle(prefs.settings.options)) : chosenVehicle(prefs.settings.options);
-    const vehicle = VEHICLE_CHOICES.indexOf(all[(all.indexOf(now) + 1) % all.length]!);
+    const vehicle = (VEHICLE_CHOICES.indexOf(chosenVehicle(prefs.settings.options)) + 1) % VEHICLE_CHOICES.length;
     const next = { ...prefs.settings, options: { ...prefs.settings.options, vehicle } };
     applySettings(next);
     const kind = chosenVehicle(next.options);

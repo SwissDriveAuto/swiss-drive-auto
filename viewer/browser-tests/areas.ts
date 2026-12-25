@@ -76,6 +76,7 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   // the map
   ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts minimap.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'races', 'roads', 'objects', 'panels', 'hud'],
   ['teleport*.ts finished-view.ts jump-wait.ts', 'map', 'start', 'races', 'house', 'objects'],
+  ['game-map.ts', 'map', 'races', 'roads', 'objects', 'house', 'panels', 'hud', 'settings', 'phone'],
   ['game-teleport.ts', 'map', 'start', 'walk', 'drive', 'races', 'house', 'objects'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],
   ['credits*.ts game-credits.ts credits.css engine-credits.ts works-credits.ts /CREDITS.md', 'map', 'settings', 'panels', 'hud', 'objects'],
@@ -89,6 +90,9 @@ export const SOURCES: readonly (readonly [files: string, ...areas: Area[]])[] = 
   ['touch-*.ts', 'phone', 'panels', 'hud', 'map'],
   // objects and landmarks
   ['object-*.ts fence-panels.ts', 'objects'],
+  // (also the pitches and airports of the map, and what the grass, the races and the map see of them)
+  ['game-objects.ts', 'objects', 'ground', 'map', 'races', 'roads', 'house'],
+  ['game-placer.ts', 'objects', 'house'],
   ['user-data.ts', 'objects', 'races', 'roads'],
   ['landmark*.ts model-bake.ts model-folder.ts extra-object*.ts own-object-file.ts try-object.ts workshop-objects.ts workshop-page.ts /viewer/workshop-server.ts', 'objects', 'buildings'],
   ['/viewer/object.html /examples/custom-host/* /examples/objects/*', 'objects', 'map'],

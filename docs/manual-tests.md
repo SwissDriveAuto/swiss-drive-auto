@@ -78,7 +78,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D3 | Drive at 60 km/h. Steer and hold Space. | The back of the car slides. You can catch it. |
 | D4 | Drive on a motorway at 300 km/h. | You can still read the road. The world is there before you arrive. |
 | D5 | Drive over hills and a sharp crest. | The car tilts with the road. The wheels touch the road. It lands softly after the crest. |
-| D6 | Leave the road onto grass, a gravel road and a path. | You feel the difference: less grip, less speed. |
+| D6 | Leave the road onto grass, a gravel road and a path. | You feel and hear the difference: a little less grip. The car stays nearly as fast as on the road. |
 | D7 | Drive into a wall, first slowly, then fast. | The car stops or slides along. The camera does not go into the wall. |
 | D8 | Press X. Drive some bends. Press X again. | Both views are good to drive with. |
 | D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
@@ -95,9 +95,12 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
 | D21 | Drive over a bump or a small hill in the road at about 120 km/h: uphill, on the flat and downhill. Then drive some normal roads. | The car jumps each time, about as high, and lands softly. It does not hop on a normal road. |
 | D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
-| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
+| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It stays fast, shakes and slides a little more, and you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
-| D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D25 | Drive a race on roads with the go-kart to the finish. Press N and drive it again. | It is a good race also at 130 km/h, and the estimated time is about right. The ghost is a go-kart and looks real when you drive beside it. |
+| D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
+| D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
+| D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
 
 ## B: Motorbike
 
@@ -193,6 +196,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | E5 | Add a ramp in 3D. Change its length, steepness and boost. | The ramp changes at once. The numbers fit what you see. |
 | E6 | Select a checkpoint. Press "Test from here". | You start a little before it, on the road, in the right direction. |
 | E7 | In 3D, click a tree near the road. Press Delete two times. | The tree that you clicked gets the red outline, and only this tree goes. |
+| E8 | Make a new race and press "Test from here". Press M during the drive and add a checkpoint. Press "End test". | You always know that the test runs and where your race is. The editor is as you left it, with the new checkpoint. |
 
 ## S: Road styles
 
@@ -521,6 +525,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U20 | Set `WORKSHOP_URL` and start the game. Open the settings, "Workshop objects", and take all objects. Load the game again as it says, and go to one of them. | You always know what happens. The object has the right size, and stands on the ground at its real place. |
 | U21 | Drive a race that you know past an object that is an obstacle. | It fits the street, you see it early enough, and the picture stays smooth. |
 | U22 | Do U20 on a phone, in another language of the game. Open "Authors and licences" too. | The texts are clear and natural in that language. You reach every button with a finger. |
+| U23 | Start the example host as in U7 and make a race. Look at the button "Hello" in its row of "My races", and beside "Save" in the editor. Do it on a phone too. | You see it at once, and its glow is calm. The row is still easy to read. |
 
 ## Change this guide
 

@@ -30,10 +30,14 @@ export const races: Messages<typeof en> = {
   'races.marker.carNoTrees': 'Coche · sin árboles',
   'races.marker.bikeTrees': 'Moto · con árboles',
   'races.marker.bikeNoTrees': 'Moto · sin árboles',
+  'races.marker.kartTrees': 'Kart · con árboles',
+  'races.marker.kartNoTrees': 'Kart · sin árboles',
   'races.marker.carTreesRealistic': 'Coche · con árboles · carrera realista',
   'races.marker.carNoTreesRealistic': 'Coche · sin árboles · carrera realista',
   'races.marker.bikeTreesRealistic': 'Moto · con árboles · carrera realista',
   'races.marker.bikeNoTreesRealistic': 'Moto · sin árboles · carrera realista',
+  'races.marker.kartTreesRealistic': 'Kart · con árboles · carrera realista',
+  'races.marker.kartNoTreesRealistic': 'Kart · sin árboles · carrera realista',
   'races.table.race': 'Carrera',
   'races.table.kind': 'Tipo',
   'races.table.gates': 'Puntos de control',
@@ -130,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'También sin el mapa: {keys}.',
   'races.run.end': 'Terminar carrera',
   'races.run.endTip': 'Termina la carrera (pide confirmación)',
+  'races.run.endTest': 'Terminar prueba',
+  'races.run.endTestTip': 'Termina la prueba y sigue editando la carrera',
 
   // the map's race editor
   'races.edit.title': 'Editando: {name}',
@@ -223,6 +229,10 @@ export const races: Messages<typeof en> = {
   'races.class.noTreesRealistic': 'sin árboles, carrera realista',
   'races.class.bikeRealistic': 'en moto, carrera realista',
   'races.class.bikeNoTreesRealistic': 'en moto, sin árboles, carrera realista',
+  'races.class.kart': 'en kart',
+  'races.class.kartNoTrees': 'en kart, sin árboles',
+  'races.class.kartRealistic': 'en kart, carrera realista',
+  'races.class.kartNoTreesRealistic': 'en kart, sin árboles, carrera realista',
 
   // the estimate (race-time.ts)
   'races.estimate.seconds': 'unos {seconds} s',
@@ -231,6 +241,8 @@ export const races: Messages<typeof en> = {
   'races.estimate.straight': 'en parte en línea recta, donde las carreteras no ofrecen una ruta directa',
   'races.estimate.detail': '{how}; tiempo estimado en coche a un máximo de {speed} km/h, frenando en las curvas',
   'races.estimate.detailLaps': { one: '{count} vuelta de {length}, {how}; tiempo estimado en coche a un máximo de {speed} km/h, frenando en las curvas', other: '{count} vueltas de {length}, {how}; tiempo estimado en coche a un máximo de {speed} km/h, frenando en las curvas' },
+  'races.estimate.detailKart': '{how}; tiempo estimado en kart a un máximo de {speed} km/h, frenando en las curvas',
+  'races.estimate.detailLapsKart': { one: '{count} vuelta de {length}, {how}; tiempo estimado en kart a un máximo de {speed} km/h, frenando en las curvas', other: '{count} vueltas de {length}, {how}; tiempo estimado en kart a un máximo de {speed} km/h, frenando en las curvas' },
   'races.estimate.tip': 'Una estimación: a fondo en las rectas y frenando en cada curva; no se tienen en cuenta rampas, turbos ni pendientes',
 
   // the start panel (race-prompt.ts)
@@ -240,10 +252,14 @@ export const races: Messages<typeof en> = {
   'races.prompt.bestCarNoTrees': 'mejor tiempo en coche sin árboles {time}',
   'races.prompt.bestBike': 'mejor tiempo en moto {time}',
   'races.prompt.bestBikeNoTrees': 'mejor tiempo en moto sin árboles {time}',
+  'races.prompt.bestKart': 'mejor tiempo en kart {time}',
+  'races.prompt.bestKartNoTrees': 'mejor tiempo en kart sin árboles {time}',
   'races.prompt.noBestCar': 'aún sin mejor tiempo en coche',
   'races.prompt.noBestCarNoTrees': 'aún sin mejor tiempo en coche sin árboles',
   'races.prompt.noBestBike': 'aún sin mejor tiempo en moto',
   'races.prompt.noBestBikeNoTrees': 'aún sin mejor tiempo en moto sin árboles',
+  'races.prompt.noBestKart': 'aún sin mejor tiempo en kart',
+  'races.prompt.noBestKartNoTrees': 'aún sin mejor tiempo en kart sin árboles',
   'races.prompt.realistic': 'carrera realista',
   'races.prompt.noRoads': 'Las carreras necesitan carreteras por las que conducir: este paquete no tiene ninguna',
   'races.prompt.editorProblem': 'Aún abierta en el editor y todavía no se puede correr: {problem}',
@@ -260,6 +276,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.start': 'Empezar',
   'races.prompt.getInCar': 'Subir y empezar (coche)',
   'races.prompt.getInBike': 'Subir y empezar (moto)',
+  'races.prompt.getInKart': 'Subir y empezar (kart)',
   'races.prompt.gamepad': 'Mando {button}',
 
   // notes and the run (races.ts)
@@ -287,7 +304,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: cambios sin guardar conservados en un borrador. {how}: te ofrecerá guardarlos',
   'races.closed.ready': '{name} está lista: {how}',
   'races.run.ready': '{name}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',
-  'races.run.kartUsesCar': 'Esta carrera se corre con el coche: el kart aún no tiene carreras',
+  'races.run.kartLoose': 'Cerca del {percent} % de esta carrera va por grava o hierba: ahí el kart es lento',
   'races.run.readyLaps': { one: '{name}, {count} vuelta: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona', other: '{name}, {count} vueltas: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona' },
   'races.run.readyTestCheckpoint': 'Prueba de {name} desde el punto de control {n}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',
   'races.run.readyTestRamp': 'Prueba de {name} desde la rampa {n}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',

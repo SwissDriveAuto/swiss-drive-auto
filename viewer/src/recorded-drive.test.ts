@@ -1,8 +1,10 @@
 /**
- * The physics of the car and the motorbike stays the same, so that race times, records and ghosts stay valid: a drive over
+ * The physics of the car, the motorbike and the go-kart (since it drives races) stays the same, so that race times, records and ghosts stay valid: a drive over
  * hills with bends, a jump, a boost, a wall and (the motorbike) crashes, with uneven frame times, against the places
  * recorded with the engine before the picture was drawn between the steps (step-motion.ts); and a drive downhill over
- * bumps and off a ramp, recorded before the vehicles took off by their flight outside races (take-off.ts).
+ * bumps and off a ramp, recorded before the vehicles took off by their flight outside races (take-off.ts); and a drive
+ * from ground to ground, also up and down a steep bank and at the speed of a setting, recorded before all grounds became
+ * fast outside races (car-specs.ts `openGround`).
  *
  * `RECORD=1 node --test viewer/src/recorded-drive.test.ts` prints the places and a hash over every bit of every step. A
  * change of the physics on purpose needs new numbers here, and is a change of the race times for every player.
@@ -12,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { Bike } from './bike.ts';
 import { LaunchTracker, rampGround, type Ramp } from './ramp.ts';
-import { Vehicle, type VehicleEnv, type VehicleInput } from './vehicle.ts';
+import { Vehicle, type VehicleEnv, type VehicleInput, type VehicleKind } from './vehicle.ts';
 
 /** Hills, a bump that throws the vehicle into the air, and a wall across the way. */
 const env: VehicleEnv = {
@@ -38,7 +40,14 @@ const downhill: VehicleEnv = {
   surfaceAt: () => 'paved',
 };
 
-function drive(make: (e: VehicleEnv) => Vehicle | Bike, course: VehicleEnv): { places: number[][]; hash: string } {
+/** Every ground in turn, over hills, banks of up to 40° and a kink that throws the vehicle into the air. */
+const GROUNDS = ['paved', 'track', 'off', 'path'] as const;
+const grounds: VehicleEnv = {
+  groundAt: (x, z) => 100 + 4 * Math.sin(z / 50) + 1.5 * Math.cos(x / 25) + 12 * Math.max(0, Math.sin(z / 180)) ** 8 * (1 - Math.cos(z / 15)) + (z < -200 && z > -215 ? (-200 - z) * 0.2 : 0),
+  surfaceAt: (x, z) => GROUNDS[Math.abs(Math.floor(z / 45) + Math.floor(x / 60)) % 4]!,
+};
+
+function drive(make: (e: VehicleEnv) => Vehicle | Bike, course: VehicleEnv, scale = 2.5): { places: number[][]; hash: string } {
   const v = make(course);
   v.raceRules = true;
   const launches = new LaunchTracker();
@@ -46,7 +55,8 @@ function drive(make: (e: VehicleEnv) => Vehicle | Bike, course: VehicleEnv): { p
   const places: number[][] = [];
   let steps = 0;
   let jumps = 0;
-  v.topSpeedScale = 2.5;
+  // (the go-kart has one top speed only)
+  v.topSpeedScale = v.kind === 'kart' ? 1 : scale;
   v.onStep = (dt) => {
     steps++;
     const p = v.position;
@@ -72,7 +82,67 @@ function drive(make: (e: VehicleEnv) => Vehicle | Bike, course: VehicleEnv): { p
   return { places, hash: hash.digest('hex') };
 }
 
-const RECORDED: Record<'car' | 'bike' | 'car downhill' | 'bike downhill', number[][]> = {
+const RECORDED: Record<string, number[][]> = {
+  'car grounds 2.5': [
+    [1449, 9.01896568724849, 98.08552660831364, -48.91860470713286, 0.058440304042811704],
+    [3108, 15.905128072618108, 124.95886195192774, -302.3011438123638, -0.008466802941807114],
+    [4551, -24.83377745600835, 108.94570284369686, -580.3382619434958, -0.1096004858312168],
+    [5985, -34.40319208275191, 117.57981663289462, -827.7639688137106, -0.04620527811934838],
+    [7407, -36.47619653148813, 97.2720374265028, -1000.6461788077472, 0.16799746471152857],
+    [8838, -35.17289538592793, 104.1993530903953, -1170.6801430654984, 0.1572187025231323],
+    [10272, -29.364898887473853, 96.59136548513064, -1331.3974034580185, -0.015438155807606916],
+    [11718, -26.614541719540092, 104.71839615401831, -1489.253031830886, -0.13741272314341185],
+    [13149, -32.5557380469737, 96.4077436686223, -1652.61051982848, -0.10408017558162039],
+    [14592, -47.05622443775413, 103.54398161306136, -1801.354201921865, 0.08456926746794316],
+  ],
+  'car grounds 1.1': [
+    [966, 7.323720518540624, 98.42704391830372, -42.58010477273244, 0.12733117623345916],
+    [2292, 8.6152861502383, 119.92689180466905, -272.64839936484725, 0.01872203601668276],
+    [3356, -32.00946128859044, 110.37395706988822, -528.3886626884712, -0.0824116468727281],
+    [4312, -33.30016015554592, 104.01507591898958, -570.4909834861088, -0.15811756592571305],
+    [5260, -28.291280249449535, 102.03238493724766, -610.505739242468, -0.004111121384502404],
+    [6214, -10.412644738290084, 98.0288753410748, -686.0101682110163, 0.13788393649373906],
+    [7170, -3.463254945755861, 99.56160252176504, -757.9449489283277, -0.10281457121979232],
+    [8134, 0.3464274289263979, 119.75691618541137, -797.9346330814614, -0.31703426194427037],
+    [9088, 5.997397751201388, 105.40104520775783, -849.7999838650098, -0.4486062802688521],
+    [10050, 14.62227291845112, 118.94655929038456, -903.9989983651386, -0.2429325100762194],
+  ],
+  'bike grounds 3': [
+    [1449, 33.00347101033684, 96.62021229228614, -60.848661436351456, -0.26851710718814337],
+    [3094, 107.98335459754543, 129.03260433492852, -329.61516846219473, -0.25571404077452675],
+    [4537, 136.86798839013827, 123.5851181344477, -601.7247677661336, -0.3568477236639366],
+    [5965, 182.21718041032858, 121.02516083530735, -809.6510934904608, -0.3284001047695224],
+    [7387, 182.88800173166018, 114.44975849640804, -869.6261004260457, 0.3388567772342095],
+    [8818, 139.11439234048441, 97.68882086900302, -1007.686054632626, 0.5867174239651476],
+    [10252, 70.10221179686562, 102.52421135733732, -1186.7762492807722, 0.3561932600405559],
+    [11698, 4.342264839381294, 99.37885430204136, -1386.0989469122158, 0.19328154263356234],
+    [13129, -76.91667045760727, 96.16053072347047, -1602.0851067130516, 0.21419826127168362],
+    [14569, -162.60937465309846, 105.46187831122762, -1800.9853241107744, 0.37717277527718884],
+  ],
+  'bike grounds 1.3': [
+    [966, 27.166828065288954, 97.19125345875142, -53.45988860083711, -0.16755377537799288],
+    [2300, 61.936056370645325, 123.7223332259852, -297.77969641502415, -0.11590494533508756],
+    [3358, 52.12386553244074, 125.51981792096024, -548.3076181224727, -0.2170386282244973],
+    [4312, 61.94673161173065, 96.96429635680431, -717.4197811366204, -0.12725566302918923],
+    [5260, 62.56394366145771, 96.31977646225273, -750.2868661509901, 0.19139132039324483],
+    [6212, 43.40539506803586, 113.95599536363028, -824.3901064229998, 0.8626750555728203],
+    [7168, 6.406394162324514, 123.59164529136044, -890.6606867574679, 0.218647367185305],
+    [8134, -1.4110433187612132, 100.24512584617258, -985.308123525088, -0.07616314184419469],
+    [9086, -35.80098926212207, 99.96407605953286, -1096.5123859222174, 0.06455178018824813],
+    [10048, -76.4509889082973, 102.47830270815956, -1172.32108579168, 0.40168278142968206],
+  ],
+  'kart grounds 1': [
+    [483, 17.405057797603572, 98.65232872808781, -33.80019595228812, -0.2808023599394987],
+    [1539, 118.59236281257577, 108.70040418590669, -223.83404492645428, -0.5005983783401708],
+    [2584, 204.09756497264303, 110.57419496668105, -446.4083222928121, -0.6017320612295799],
+    [3129, 219.90082102696752, 101.55735139439226, -509.4959960076903, -0.15641240683234334],
+    [3603, 218.4633261114035, 102.81387579714142, -545.7153526945818, 0.41022609390900794],
+    [4080, 215.1671359879827, 102.48482026945504, -574.4840538395728, 0.5277132405936482],
+    [4558, 211.22748127428787, 101.58708288017856, -595.8196461444873, 0.08180492570535468],
+    [5040, 207.40656496449938, 98.69848245236226, -636.6742346669608, -0.10336610934147232],
+    [5517, 190.23828961264968, 98.47173770175152, -716.597593329558, -0.01060372469386922],
+    [5998, 181.3590477303051, 98.4901222003626, -744.892388858931, 0.22908618421271001],
+  ],
   'car downhill': [
     [1449, 9.752761057854885, 295.7566319109736, -53.09608419548475, 0.11379601771371153],
     [3108, 14.080351617119575, 289.5212648733551, -321.1178499433968, -0.038400121139945884],
@@ -121,15 +191,53 @@ const RECORDED: Record<'car' | 'bike' | 'car downhill' | 'bike downhill', number
     [13139, -57.85997295417325, 100.33514093576665, -1490.1695466422636, 0.09923861137898554],
     [14576, -59.49689117816464, 99.86512603826242, -1499.0500866882019, 0.0186215688859112],
   ],
+  'kart downhill': [
+    [483, 41.00952359681198, 295.5369316625477, -55.74907788751621, -0.5048273971624131],
+    [1663, 186.31288326062793, 281.6912027752886, -273.28240118430693, -0.6223111286251951],
+    [2689, 295.10338845158276, 261.9079700411912, -476.2141983770933, -0.7179240033992326],
+    [3167, 288.860277308234, 256.8909501725154, -545.4649868375961, 0.0008733779977037168],
+    [3641, 279.9099855790241, 247.98901227151634, -653.4302759242421, 0.2486916019627041],
+    [4456, 275.41280107018895, 236.87441680856756, -789.0660752615414, 0.20684256131803372],
+    [5200, 268.6106230211018, 226.62525674419652, -917.5784339724727, 0.11860986463993259],
+    [5952, 254.78523918425137, 215.99219176339832, -1050.0499967972223, -0.03092813193691003],
+    [6836, 237.71274223975212, 204.83417755332238, -1189.6293185616437, -0.06586945087316741],
+    [7487, 223.16449664311668, 194.9204988821992, -1313.4364427317496, 0.08440602614017718],
+  ],
+  kart: [
+    [483, 40.15031280425131, 97.56064610386649, -56.01571235839251, -0.49087363745825585],
+    [1533, 164.3653463609244, 103.900501693392, -279.3157700240467, -0.5157769049671461],
+    [2585, 266.1960664566728, 110.12052976814859, -499.6073688410315, -0.675098386301717],
+    [3138, 290.9713757548261, 99.42328991757068, -543.6480504223117, -0.5666503896745451],
+    [3612, 301.23183534885527, 100.33171531238128, -558.0762484209024, -0.5898995913840539],
+    [4089, 323.2920815967904, 101.20549161600846, -574.830546525177, -0.49446951640561976],
+    [4567, 336.42901499049896, 101.5727150778382, -587.4593702717737, -1.0519458447699488],
+    [5049, 360.3386579520732, 101.46235485691459, -601.0901307765555, -1.354262273873441],
+    [5526, 380.4374439757962, 101.50780750541273, -614.99524960406, -1.317729769677467],
+    [6007, 396.4150592130543, 101.85305272645296, -630.6278172869846, -0.956306498138392],
+  ],
 };
 
+function same(places: number[][], recorded: number[][]): void {
+  assert.equal(places.length, recorded.length);
+  places.forEach((p, i) => p.forEach((n, j) => assert.ok(Math.abs(n - recorded[i]![j]!) < 1e-6, `after ${p[0]} steps: ${p.join(', ')}, recorded ${recorded[i]!.join(', ')}`)));
+}
+
 describe('a recorded drive', () => {
-  for (const [kind, make] of [['car', (e: VehicleEnv) => new Vehicle(e)], ['bike', (e: VehicleEnv) => new Bike(e)]] as const)
+  for (const [kind, make] of [['car', (e: VehicleEnv) => new Vehicle(e)], ['bike', (e: VehicleEnv) => new Bike(e)], ['kart', (e: VehicleEnv) => new Vehicle(e, 'kart')]] as const)
     for (const [name, course] of [[kind, env], [`${kind} downhill`, downhill]] as const)
       it(`in a race is the same as before, step by step: ${name}`, () => {
         const { places, hash } = drive(make, course);
         if (process.env.RECORD) return console.log(name, hash, `[\n${places.map((p) => `    [${p.join(', ')}],`).join('\n')}\n  ]`);
-        assert.equal(places.length, RECORDED[name].length);
-        places.forEach((p, i) => p.forEach((n, j) => assert.ok(Math.abs(n - RECORDED[name][i]![j]!) < 1e-6, `after ${p[0]} steps: ${p.join(', ')}, recorded ${RECORDED[name][i]!.join(', ')}`)));
+        same(places, RECORDED[name]!);
       });
+
+  // the go-kart has no top speed setting
+  for (const [kind, make, scale] of [['car', (e: VehicleEnv) => new Vehicle(e), 2.5], ['car', (e: VehicleEnv) => new Vehicle(e), 1.1], ['bike', (e: VehicleEnv) => new Bike(e), 3], ['bike', (e: VehicleEnv) => new Bike(e), 1.3], ['kart', (e: VehicleEnv) => new Vehicle(e, 'kart'), 1]] as const) {
+    const name = `${kind} grounds ${scale}`;
+    it(`in a race is the same as before on every ground, step by step: ${name}`, () => {
+      const { places, hash } = drive(make, grounds, scale);
+      if (process.env.RECORD) return console.log(name, hash, `[\n${places.map((p) => `    [${p.join(', ')}],`).join('\n')}\n  ]`);
+      same(places, RECORDED[name]!);
+    });
+  }
 });
