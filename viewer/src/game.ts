@@ -6,37 +6,32 @@
  * starts it. See viewer/README.md, "Architecture".
  */
 import { Group, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import type { CreditsSection } from './credits-page.ts';
-import { anchorWorld, toLocal, toWorld } from './placement.ts';
+import { toLocal, toWorld } from './placement.ts';
 import { insideConvex } from './footprint.ts';
-import { TerrainCut } from './terrain-cut.ts';
-import { startGroundLook } from './scenery.ts';
-import { checkWorld, disposeObject, isWorldManifest, projectionOf, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import { disposeObject, type WorldStreamer, type TileSource } from './world-package.ts';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
-import { RoomTracker } from './rooms.ts';
 import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput, NO_PAD_INTENT, type PadMode } from './gamepad.ts';
 import { keyText, padText, type ActionId } from './bindings.ts';
-import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
-import { cloneSettings, FLY_SPEED_MAX, treeSeason, VEHICLE_CHOICES, type Options } from './settings.ts';
+import { cloneSettings, FLY_SPEED_MAX, VEHICLE_CHOICES, type Options } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
 import { makeGameCredits } from './game-credits.ts';
 import { makeGameHouse } from './game-house.ts';
+import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
 import { makeGamePlacer } from './game-placer.ts';
@@ -49,11 +44,10 @@ import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
 import type { HouseSource } from './house-package.ts';
-import { packageFiles } from './manifest.ts';
 import type { ColourMode } from './materials.ts';
 import { stairPath } from './spawn.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
-import { PathFollower, Walker } from './walker.ts';
+import { PathFollower, type Walker } from './walker.ts';
 import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
@@ -72,14 +66,12 @@ import type { PlacedObjectsStore } from './object-layer.ts';
 import type { RoadStorage, RoadStore } from './road-design.ts';
 import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
-import type { MapAt } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
+import { type AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
-import { FINISHED_VIEW } from './finished-view.ts';
 import type { JumpScreen } from './jump-wait.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
@@ -107,8 +99,6 @@ export interface HouseOptions {
 
 /** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
 const PLACE_WAIT_MS = 30_000;
-/** At the start the picture near the player is waited for this long, ms. */
-const START_WAIT_MS = 30_000;
 /** How long the note at the first start says which key shows all keys, ms. */
 const HELP_NOTE_MS = 10_000;
 
@@ -303,14 +293,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const visit = options.visit ?? {};
   // a feature given as undefined keeps its default
   const features: Required<GameFeatures> = { ...DEFAULT_FEATURES, ...Object.fromEntries(Object.entries(options.features ?? {}).filter(([, v]) => v !== undefined)) };
-  /** The address layer of a package as this game uses it (none without the feature). */
-  const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
-  /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
-  let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
   const houseUrl = options.house && 'url' in options.house ? options.house.url : '';
-  /** The host gives the URL of each file of the house instead. */
-  const houseSource = options.house && 'resolve' in options.house ? options.house : undefined;
   /** Aborted by `dispose`: removes every window and document listener the engine added itself. */
   const listening = new AbortController();
   const { signal } = listening;
@@ -416,8 +400,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const world = new CompositeWorld();
   /** Roads and paths over the aerial imagery (`visit.roads: false` starts without them). */
   let showRoads = visit.roads ?? true;
-  /** Look of a world package's ground (Y): `visit.ground` (game, low, high; `imagery` is high) for one visit, else the stored choice, else the game look; only the game look without the imagery feature. */
-  const groundParam = features.imagery ? (visit.ground ?? null) : 'game';
   let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
   let measurement: Measurement | undefined;
   let lastSummary: FrameSummary | undefined;
@@ -637,7 +619,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     world: () => worldPkg,
     extraObjects: () => objectArea.shownExtraObjects(),
     canTeleport: () => !!jumps.teleporter,
-    hasMap,
+    hasMap: (x, z) => loadArea.hasMap(x, z),
     racing: () => !!game.races?.racing,
     teleportTo: (...at) => jumps.to(...at),
   });
@@ -685,8 +667,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     world,
     plugins,
     boundKeys,
-    covers,
-    worldReaches,
+    covers: (x, z) => loadArea.covers(x, z),
+    worldReaches: (x, z) => loadArea.worldReaches(x, z),
     position: playerPosition,
     place: navPlayer,
     drawnObjects: () => [objectArea.scene, objectArea.mappedPitches?.scene, objectArea.mappedAirports?.scene].filter((s) => s !== undefined),
@@ -697,7 +679,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       autopilot = undefined;
     },
     recentreXr: () => void (xrRecentre = true),
-    reportSoon: () => void (lastNear = -Infinity),
+    reportSoon: () => loadArea.reportSoon(),
   });
   const raceArea = makeGameRaces({
     container,
@@ -762,8 +744,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     house: () => (houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : undefined),
     housePlacer: () => houseArea.placer,
     openHousePlacer: (placer) => houseArea.openPlacer(placer),
-    hasMap,
-    mapAt,
+    hasMap: (x, z) => loadArea.hasMap(x, z),
+    mapAt: (x, z) => loadArea.mapAt(x, z),
   });
   const { rayAt, aheadOf, placerView } = makeGamePlacer({ app, container, game, renderer, camera, desktop, gamepad, hud, prefs, keyLayout: () => applied.keyLayout, viewCovered: () => viewCovered(), askConfirm });
   const houseArea = makeGameHouse({
@@ -781,12 +763,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     jumps,
     alive,
     isDisposal: (err) => err instanceof GameDisposed,
-    startsElsewhere: () => !!atParam,
+    startsElsewhere: () => loadArea.startsElsewhere,
     objectPlacer: () => objectArea.placer,
     rayAt,
     aheadOf,
     placerView,
-    covers,
+    covers: (x, z) => loadArea.covers(x, z),
     leaveCar,
     leaveTrain: () => void (ride = undefined),
   });
@@ -836,247 +818,54 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- loading
 
-  /** The JSON at `url`, or undefined when the server does not have it (404). */
-  async function fetchOptionalJson(url: string): Promise<unknown> {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (res.status === 404) return undefined;
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-    return res.json();
-  }
-
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
   function alive(): void {
     if (disposed) throw new GameDisposed();
   }
 
-  async function load(): Promise<void> {
-    splash.step(t('game.loading.packages'), 0, 0.05);
-    const [checkedHouse, houseAtUrl, mapJson] = await Promise.all([
-      houseSource ? houseArea.readChecked(houseSource) : undefined,
-      options.house && !houseSource ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
-      worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
-    ]);
-    alive();
-    if (typeof options.start === 'function') {
-      try {
-        atParam = options.start();
-      } catch (err) {
-        console.error('[viewer] the start option failed; starting at the default place', err);
-      }
-    }
-    const houseJson = checkedHouse?.manifest ?? houseAtUrl;
-    if (!houseJson && !mapJson) throw houseArea.error ?? new Error('the server has neither a house nor a map package');
-    const houseFiles = checkedHouse?.files ?? (houseJson ? packageFiles(houseJson, houseUrl) : undefined);
-    const houseManifest = await houseArea.open(checkedHouse, houseJson, houseFiles, !!mapJson);
-    const loader = new GLTFLoader();
-    const info: string[] = [];
-
-    if (mapJson && worldSource && isWorldManifest(mapJson)) {
-      const egid = houseManifest?.building?.egid;
-      const t0 = performance.now();
-      const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ownObjects: !!options.plugins?.length, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
-      // (where the package puts the house: the building it replaces stands there also when the player moved the house)
-      if (typeof egid === 'number') w.hideEgids([egid], houseArea.ownOutline(m.origin));
-      scenery = worldPkg = w;
-      void objectArea.showOwnObjects();
-      const wo = prefs.options();
-      w.treeCollisions = wo.treeCollisions;
-      w.setObstacles(obstacleRules('free', wo));
-      w.trains.enabled = wo.trains;
-      w.showTrees = wo.trees;
-      w.farBuildings = wo.farBuildings;
-      w.treeDetail = wo.treeDetail;
-      w.grassDetail = wo.grassDetail;
-      w.treeSeason = treeSeason(wo);
-      w.roads.visible = showRoads;
-      applied.buildingStyle = w.setBuildingStyle(applied.buildingStyle);
-      if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
-      w.setLook(startGroundLook(groundParam, prefs.options().groundLook));
-      scene.add(w.root);
-      const e = w.extent;
-      // a large area: a thinner haze, a wide fade at its edge, a far horizon
-      const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
-      // the haze thins out with the area (3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
-      worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
-      graphics.setArea(size, e, worldArea.atmosphere);
-      worldEdge = new WorldEdge();
-      graphics.dimAtNight(worldEdge.material);
-      worldEdge.update(w);
-      scene.add(worldEdge.root);
-      camera.far = 60000;
-      camera.updateProjectionMatrix();
-      applied.flySpeed = prefs.options().flySpeed / 3.6;
-      credits.show(w);
-      if (atParam && 'mode' in atParam && w.outside(atParam.e - w.origin.e0, w.origin.n0 - atParam.n, 0)) atParam = undefined;
-      // the tiles under the house (or the site centre) first: the house stands on them
-      const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
-      rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
-      statusEl.textContent = t('game.loading.tiles');
-      await jumps.pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
-      alive();
-      info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
-      if (houseManifest) {
-        houseArea.placeOnTerrain(w, houseManifest);
-        w.settleCut();
-      }
-    } else if (mapJson) {
-      throw new Error('the map package is not a world package (the single-square package of earlier versions is no longer read): build one with npm run map:world');
-    }
-    if (houseFiles && houseArea.plan) {
-      splash.step(t('game.loading.house'), 0.7, 0.8);
-      const surfaces = await houseArea.load(houseFiles, houseArea.plan, checkedHouse, loader);
-      applied.renderHelpPanels(prefs.settings.bindings);
-      info.push(t(houseArea.roof ? 'game.status.houseRoof' : 'game.status.house', { floors: houseArea.floors.length, surfaces }));
-    }
-
-    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source, projectionOf(worldPkg.manifest));
-    const tunnels = worldPkg?.tunnels;
-    locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
-    const rooms = houseArea.house && houseArea.plan?.rooms?.length ? new RoomTracker(houseArea.plan) : undefined;
-    locationHud.roomAt = rooms
-      ? (x, y, z) => {
-          const local = toLocal(houseArea.placement, x, y, z);
-          return rooms.nameAt(local.x, local.y, local.z);
-        }
-      : undefined;
-    walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
-    const addresses = addressLayer(worldPkg);
-    if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
-    if (scenery) jumps.setup(scenery);
-    // races are saved in the user store: without one there are none (no list, no designers, no start flags)
-    if (worldPkg?.manifest.map && options.roadStyles) await mapArea.setupRoadTool(worldPkg, options.roadStyles);
-    if (worldPkg?.manifest.objects) objectArea.drawMapped(worldPkg);
-    if (worldPkg?.manifest.map && options.placedObjects) await objectArea.setup(worldPkg, options.placedObjects);
-    if (scenery && userStore) raceArea.setup(scenery, userStore);
-    if (worldPkg && userStore && houseManifest) houseArea.setupPlacer(userStore, houseManifest);
-    if (worldPkg) mapArea.setup(worldPkg);
-    if (worldPkg && options.source?.watch) {
-      const w = worldPkg;
-      const area = worldArea!;
-      const stop = options.source.watch((m) => {
-        if (disposed || worldPkg !== w) return;
-        try {
-          growWorld(w, checkWorld(m), area);
-        } catch (err) {
-          console.error('[world] the grown map could not be added', err);
-        }
-      });
-      signal.addEventListener('abort', stop, { once: true });
-    }
-    if (scenery) {
-      // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
-      const v = scenery;
-      walker.flyFloor = (x, z, y) => {
-        if (overHouse(x, z)) return undefined;
-        // in a road tunnel its deck, not the hill above
-        const g = v.terrainHeightAt(x, z);
-        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
-        if (tube) return tube.deck + FLY_CLEARANCE;
-        return g === undefined ? undefined : g + FLY_CLEARANCE;
-      };
-    }
-    if (scenery) {
-      // fly in over the site centre (a world package: the house), looking north at it
-      const c = atParam ? { x: atParam.e - scenery.origin.e0, z: scenery.origin.n0 - atParam.n } : worldPkg && houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : { x: 0, z: 0 };
-      const ground = scenery.terrainHeightAt(c.x, c.z) ?? 0;
-      const e = scenery.extent;
-      const back = Math.min(400, (e.maxZ - e.minZ) / 8);
-      walker.respawnTo.set(c.x, ground + 2, c.z);
-      walker.fly = true;
-      if (atParam && 'mode' in atParam) await placeBack(atParam, c.x, c.z);
-      else if (atParam) {
-        // yaw 0 looks north (−z); a heading turns clockwise seen from above
-        jumps.put(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
-        desktop.pitch = -0.15;
-      } else {
-        jumps.put(c.x, ground + 180, c.z + back, 0);
-        desktop.pitch = -Math.atan2(180, back);
-      }
-      const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseArea.ready ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
-      if (!tellHelpKey(opening) && opening) showHint(opening);
-      if (houseArea.error) hud.setNote(t('game.house.failed'));
-    } else {
-      const start = houseArea.spawns[0]!;
-      walker.respawnTo.set(start.x, start.y, start.z);
-      setLevel(0);
-    }
-    if (worldPkg) {
-      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash; what
-      // is near the player is waited for longer
-      lastNear = -Infinity;
-      reportPosition(performance.now());
-      const near = jumps.pictureFinished(START_WAIT_MS, () => undefined);
-      await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
-      await near;
-      alive();
-    }
-    splash.done();
-    statusEl.textContent = t('game.status.loaded', { info: info.join('; ') });
-    console.info(`[viewer] loaded ${info.join('; ')}`);
-  }
-
-  /**
-   * A neighbouring block joined the world (a published map that grows, published-world.ts): its tiles are added to the
-   * streamer, and the haze's edge, the map, the routes and the address lookup cover the larger area. The player stays
-   * where they are; the haze keeps the density it started with.
-   */
-  function growWorld(w: WorldStreamer, m: WorldManifest, area: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } }): void {
-    const before = w.tree.roots.length;
-    // a manifest heard twice (a block that joined while the game was loading) adds nothing
-    if (!w.extend(m)) return;
-    // the fall limit follows the lowest ground of the larger world
-    if (walker) walker.options.killY = Math.min(walker.options.killY, w.lowest - 50);
-    graphics.setArea(area.size, w.extent, area.atmosphere);
-    worldEdge?.update(w);
-    const layer = addressLayer(w);
-    locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
-    addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    game.nav?.setWorld(w.manifest.map, credits.show(w));
-    minimap.border?.add(w.manifest.map?.border);
-    console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
-  }
-
-  /** Whether a world that grows can grow to (x, z) (a published map's block not open yet, or one open). */
-  function worldReaches(x: number, z: number): boolean {
-    if (!options.source?.reaches || !scenery) return false;
-    // not rounded: a point just beside a seam is in its own block; a block that joined but has no ground yet counts too
-    return !!worldPkg?.loadingAt(x, z) || options.source.reaches(scenery.origin.e0 + x, scenery.origin.n0 - z);
-  }
-
-  /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
-  function hasMap(x: number, z: number): boolean {
-    return mapAt(x, z) !== 'none';
-  }
-
-  /** Whether the world has a block at (x, z) that has ground (its extent may have gaps between blocks). */
-  function covers(x: number, z: number): boolean {
-    // (a source that does not say what it reaches: a block still loading its ground counts, there is no `far` for it)
-    if (worldPkg) return !worldPkg.outside(x, z, 0) || (!options.source?.reaches && worldPkg.loadingAt(x, z));
-    const e = scenery?.extent;
-    return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
-  }
-
-  function mapAt(x: number, z: number): MapAt {
-    return covers(x, z) ? 'here' : worldReaches(x, z) ? 'far' : 'none';
-  }
-
-  /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
-  let lastNear = -Infinity;
-  function reportPosition(time: number): void {
-    if (!options.source?.near || !scenery || time - lastNear < 500) return;
-    const p = playerPosition();
-    if (!p) return;
-    lastNear = time;
-    const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-    // (behind a screen only the blocks that the picture needs: the connection is for its files)
-    options.source.near(e, n, jumps.jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
-  }
-
-  /** The size and haze the world started with (a world that grows keeps them). */
-  let worldArea: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } } | undefined;
-  /** The edge of the world's data, drawn where it ends (world-edge.ts). */
-  let worldEdge: WorldEdge | undefined;
+  const loadArea = makeGameLoad({
+    options,
+    features,
+    houseUrl,
+    worldSource,
+    visitGround: visit.ground ?? null,
+    game,
+    signal,
+    splash,
+    statusEl,
+    renderer,
+    scene,
+    camera,
+    rig,
+    world,
+    graphics,
+    desktop,
+    touch,
+    hud,
+    locationHud,
+    minimap,
+    credits,
+    prefs,
+    applied,
+    jumps,
+    houseArea,
+    objectArea,
+    mapArea,
+    raceArea,
+    useWorld: (w) => void (scenery = worldPkg = w),
+    useWalker: (w) => void (walker = w),
+    useAddresses: (tiles) => void (addressTiles = tiles),
+    showRoads: () => showRoads,
+    alive,
+    keys,
+    tellHelpKey,
+    showHint,
+    setLevel,
+    placeBack,
+    overHouse,
+    playerPosition,
+  });
+  const { worldReaches, reportPosition } = loadArea;
 
   /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
   const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
@@ -1860,14 +1649,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return found;
   }
 
-  /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
-  const FLY_CLEARANCE = 0.3;
 
   let last = performance.now();
   let lastHud = 0;
   let lastEdgeNote = 0;
-  /** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
-  const WORLD_FOG = 7e-5;
 
   /** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
   function keepInside(w: WorldStreamer, time: number): void {
@@ -2189,7 +1974,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const aborted = new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })));
     await Promise.race([beforeStart(), aborted]);
     alive();
-    await load();
+    await loadArea.load();
     loaded = true;
     const origin = scenery?.origin;
     plugins.events.emit('worldReady', { world: !!scenery, house: !!houseArea.house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
