@@ -653,7 +653,7 @@ test('a race time and a ghost are the same with and without a preview object on 
 test('the credits of extra objects: each work once, with the works that are in it', () => {
   const sources = [{ use: 'measure', title: 'My photos' }, { use: 'model', title: 'Old well', author: 'Somebody', url: 'https://example.org/old', licence: 'CC-BY-4.0' }] as const;
   assert.deepEqual(objectCredits([extra({ sources }), extra({ id: 'well-2', sources })]), [
-    { title: 'Well', author: 'A test', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html' },
+    { title: 'Well', author: 'A test', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html', object: 'well' },
     { title: 'Old well', author: 'Somebody', licence: 'CC BY 4.0', licenceUrl: 'https://spdx.org/licenses/CC-BY-4.0.html', url: 'https://example.org/old' },
   ]);
 });

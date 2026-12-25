@@ -63,7 +63,7 @@ import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { worksCredits } from './engine-credits.ts';
-import type { WorkCredit } from './works-credits.ts';
+import type { GoToWork, WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -877,7 +877,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The link that opened the page with the keyboard: it gets the focus back. */
   let creditsFrom: HTMLElement | undefined;
   function renderCredits(): void {
-    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
+    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], goTo: goToWork, sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
+  }
+  /** The way from the page "Credits" to a landmark or an object of the host that stands in the map played now. */
+  function goToWork({ object, title }: WorkCredit): ReturnType<GoToWork> {
+    const at = object === undefined ? undefined : worldPkg?.landmarks?.placeOf(object);
+    if (!teleporter || !at || !hasMap(at.x, at.z)) return undefined;
+    const name = t('map.button.teleport.title', { place: title });
+    return {
+      title: races?.racing ? `${name}\n${t('map.button.teleport.endsRace')}` : name,
+      go() {
+        settingsPage.close();
+        teleportTo(at.x, at.z, title, { aim: 'object' });
+      },
+    };
   }
   function openCredits(): void {
     const from = document.activeElement;
@@ -2239,9 +2252,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       roads: () => nav?.roads,
       linesAt: async (x, z) => (await worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { ground: true }),
+      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }),
       startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => teleportTo(x, z, label, { ground: true }),
+      teleport: (x, z, label) => teleportTo(x, z, label, { aim: 'ground' }),
       design3d() {
         if (nav?.mapOpen) nav.toggleMap();
         if (!placingHouse()) void designer?.toggle(true);

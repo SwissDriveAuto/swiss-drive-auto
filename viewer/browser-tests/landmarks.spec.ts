@@ -2,7 +2,7 @@
 import { BoxGeometry, Vector3 } from 'three';
 import { FIXTURE_CENTRE, fixtureHeight } from '../../tools/map/test-helpers.ts';
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
-import { expect, test, type Game, type Vt } from './game.ts';
+import { expect, test, text, type Game, type Vt } from './game.ts';
 
 /** The first house on the north side of the street (make-map.ts), its middle in metres from the centre of the map. */
 const HOUSE = { x: 356, y: 37, w: 12, d: 10 };
@@ -23,15 +23,15 @@ const RECORD = {
 };
 
 /** The server gives this landmark instead of the engine's own; the model only once `give` is called. */
-async function serve(game: Game): Promise<{ give(): void; asked: string[] }> {
+async function serve(game: Game, id = ID): Promise<{ give(): void; asked: string[] }> {
   let give = (): void => undefined;
   const ready = new Promise<void>((r) => (give = r));
   const asked: string[] = [];
   await game.page.route('**/models/landmarks/**', async (route) => {
     const file = new URL(route.request().url()).pathname.split('/models/landmarks/')[1]!;
     asked.push(file);
-    if (file === 'index.json') return route.fulfill({ json: [{ id: ID, at: AT }] });
-    if (file === `${ID}/object.json`) return route.fulfill({ json: RECORD });
+    if (file === 'index.json') return route.fulfill({ json: [{ id, at: AT }] });
+    if (file === `${id}/object.json`) return route.fulfill({ json: { ...RECORD, id } });
     await ready;
     return route.fulfill({ body: model(), contentType: 'model/gltf-binary' });
   });
@@ -81,4 +81,31 @@ test('a landmark on free ground stops people also when its model cannot be read,
   await game.page.waitForTimeout(700);
   await game.page.keyboard.up('KeyW');
   expect(await game.vt((vt) => vt.walker.position.z), 'and not through it').toBeGreaterThan(-24.2);
+});
+
+test('the page "Credits" takes the player above a landmark that is in the map; the others have no button', async ({ game }) => {
+  const { page } = game;
+  await page.setViewportSize({ width: 400, height: 844 });
+  // (stands for one that the engine credits)
+  const { give } = await serve(game, 'zytglogge');
+  give();
+  await game.open({ x: -400, y: 20 });
+  await game.drive();
+  await page.locator('#settings-button').click();
+  await page.getByRole('menuitem', { name: text('credits.title') }).click();
+  const buttons = page.locator('.credits-page .credits-go button');
+  await expect(buttons).toHaveCount(1);
+  await expect(buttons).toHaveAccessibleName(text('map.button.teleport.title', { place: 'Zytglogge' }));
+  await buttons.scrollIntoViewIfNeeded();
+  const [button, row] = [(await buttons.boundingBox())!, (await page.locator('.credits-go').boundingBox())!];
+  expect(Math.abs(button.x + button.width - row.x - row.width), 'at the right of its row').toBeLessThan(2);
+  expect(row.x + row.width, 'inside a narrow window').toBeLessThanOrEqual(400);
+  await buttons.click();
+  await expect(page.locator('.settings-panel')).toBeHidden();
+  await game.until('the player flies above it and looks down at it', (vt, h) => {
+    const { x, y, z } = vt.walker.position;
+    const top = vt.worldStreamer.objectTopAt(h.x, -h.y);
+    return !vt.driving?.active && vt.walker.fly && Math.hypot(x - h.x, z + h.y) < 1 && top !== undefined && Math.abs(y - top - 30) < 0.5 && vt.camera.rotation.x < -0.5;
+  }, HOUSE);
+  await game.until('the landmark is there', shown);
 });
