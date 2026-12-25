@@ -52,10 +52,13 @@ export const game = {
   // vehicles
   'game.vehicle.now.car': 'Now on the car',
   'game.vehicle.now.bike': 'Now on the motorbike',
+  'game.vehicle.now.kart': 'Now in the go-kart',
   'game.vehicle.chosen.car': 'Vehicle: car',
   'game.vehicle.chosen.bike': 'Vehicle: motorbike',
+  'game.vehicle.chosen.kart': 'Vehicle: go-kart',
   'game.vehicle.chosenKeys.car': 'Vehicle: car ({keys} gets on)',
   'game.vehicle.chosenKeys.bike': 'Vehicle: motorbike ({keys} gets on)',
+  'game.vehicle.chosenKeys.kart': 'Vehicle: go-kart ({keys} gets in)',
   'game.vehicle.failed': 'The vehicle “{name}” cannot be shown, so you see a built-in one',
 
   // the settings page's tab of removed objects without a world package
@@ -136,6 +139,7 @@ export const game = {
   'game.drive.noRoad': 'No road within {m} m: get closer to a road first',
   'game.drive.hint.car': 'Driving: {list}',
   'game.drive.hint.bike': 'Motorbike: {list}',
+  'game.drive.hint.kart': 'Go-kart: {list}',
   'game.drive.hint.throttle': '{keys} throttle and brake',
   'game.drive.hint.steer': '{keys} steers',
   'game.drive.hint.leanPad': 'Right stick ↓ ↑ leans back / forward (wheelie)',
@@ -145,6 +149,7 @@ export const game = {
   'game.drive.hint.camera': '{keys} camera',
   'game.drive.hint.toCar': '{keys} car',
   'game.drive.hint.toBike': '{keys} motorbike',
+  'game.drive.hint.toKart': '{keys} go-kart',
   'game.drive.hint.reset': '{keys} back on the road',
   'game.drive.hint.exit': '{keys} get out',
   'game.crash.loop': 'Crash: looped out of the wheelie. The bike is put back up in a moment',
@@ -153,6 +158,7 @@ export const game = {
   'game.crash.wall': 'Crash: into a wall. The bike is put back up in a moment',
   'game.crash.fast': 'Crash: landed too fast. The bike is put back up in a moment',
   'game.crash.carFast': 'Crash: landed too fast. Brake in the air to land at a speed the car can hold',
+  'game.crash.kartFast': 'Crash: landed too fast. Brake in the air to land at a speed the go-kart can hold',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Crashed: back up in a moment',

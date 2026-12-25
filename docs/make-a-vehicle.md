@@ -2,7 +2,7 @@
 
 You can make a car or a motorbike for the game as a model file. Read [Make a 3D object](make-an-object.md) first: a vehicle is an object of the kind `vehicle`, with the same two files (`object.json` and `model.glb`), the same licences and the same check. This page has the rules that only a vehicle has.
 
-**A vehicle is a look only.** Every car drives in the same way, and so does every motorbike: speed, grip, weight, collisions and race times do not change. The game reads no such values from the files.
+**A vehicle is a look only.** Every car drives in the same way, and so does every motorbike (the go-kart of the game has one look, and you cannot make another one): speed, grip, weight, collisions and race times do not change. The game reads no such values from the files.
 
 ## Names and brands
 
@@ -98,3 +98,12 @@ All other materials may have any name. Give shiny things (metal) a small roughne
 ## Vehicles that come with the game
 
 They are in `viewer/public/models/vehicles/<id>/`, with a line in `index.json` there and a line in [CREDITS.md](../CREDITS.md). The two first ones are made by scripts, which you can use as an example: `tools/object/vehicles/marmotta.mjs` (a car) and `tools/object/vehicles/lucertola.mjs` (a motorbike).
+
+## A new kind of vehicle
+
+For the engine itself, not for a model file. The go-kart is the example:
+
+- **How it drives** is a table of values, not new physics: `KART` in `viewer/src/car-specs.ts`, for the class of the car in `viewer/src/vehicle.ts`. The car and the motorbikes must stay the same to the last bit, or all race times lose their meaning: `viewer/src/recorded-drive.test.ts`.
+- **How it looks:** `viewer/src/kart-model.ts`. The driver is the one of the motorbikes (`viewer/src/rider.ts`).
+- **What it needs besides:** a place in `DriveKind`, a camera (`viewer/src/drive.ts`), a sound (`viewer/src/engine-sound.ts`), lamps (`viewer/src/headlights.ts`), a colour (`viewer/src/vehicle-paint.ts`), and its name in every language.
+- **Races:** `VehicleKind` is what races, results and ghosts know. A vehicle outside it is for free drives only: `raceKind` says which one a race has in its place.

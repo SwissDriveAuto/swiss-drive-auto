@@ -29,10 +29,11 @@ import {
 } from 'three';
 import { MOTOCROSS } from './bike-motocross.ts';
 import { NAKED } from './bike-naked.ts';
-import { Limb, Parts, solveLimb, steeringHead, v3 } from './bike-parts.ts';
+import { Parts, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE, type Bike } from './bike.ts';
 import { takePlace } from './car.ts';
 import { TailLight } from './headlights.ts';
+import { Rider, type RiderLimbs } from './rider.ts';
 import type { BikeLook } from './settings.ts';
 import type { VehiclePose } from './vehicle.ts';
 
@@ -61,20 +62,6 @@ export interface BikeBuild {
   rear: Group;
   /** The rider's upper body: origin at the hips, y up along the spine. */
   torso: Group;
-}
-
-type Piece = readonly [BufferGeometry, Material];
-
-/** The rider's limbs: cylinders 1 m long along y, a boot (origin a little over the peg, forward −z) and the joints' materials. */
-export interface RiderLimbs {
-  arm: Piece;
-  forearm: Piece;
-  thigh: Piece;
-  shin: Piece;
-  boot: Piece;
-  glove: Material;
-  elbow: Material;
-  knee: Material;
 }
 
 /** One look of the motorbike: its measures (m, rad; right side) and its meshes. */
@@ -112,10 +99,6 @@ const R = BIKE.wheelbase / 2;
 const AXLES = { front: v3(0, BIKE.wheelRadius, -R), rear: v3(0, BIKE.wheelRadius, R), radius: { front: BIKE.wheelRadius, rear: BIKE.wheelRadius } };
 /** Most the suspension sinks, m. */
 const TRAVEL = 0.12;
-export const UPPER_ARM = 0.3;
-export const FOREARM = 0.3;
-const THIGH = 0.44;
-const SHIN = 0.46;
 /** The hips of a rider lying on the ground, in the rider's own frame. */
 const LYING = v3(0, 1.0, 0.14);
 
@@ -137,18 +120,16 @@ export class BikeModel {
   private readonly shadow: Mesh;
   private readonly owned: (BufferGeometry | Material)[] = [];
   // the rider
-  private readonly rider = new Group();
-  private readonly pelvis = new Group();
-  private readonly torso = new Group();
-  private readonly limbs: { upper: Limb; fore: Limb; thigh: Limb; shin: Limb; hand: Mesh; knee: Mesh; elbow: Mesh; boot: Mesh }[] = [];
+  private readonly person = new Rider();
+  private readonly rider = this.person.root;
+  private readonly pelvis = this.person.pelvis;
+  private readonly torso = this.person.torso;
   /** The rear light (every design makes one). */
   tail = new TailLight();
   private readonly wind: ((speed: number, time: number) => void) | undefined;
   private readonly hat: Group | undefined;
   private isXmas = false;
   private windTime = 0;
-  /** The view over the bars: the rider's torso and head are hidden (the camera is there). */
-  firstPerson = false;
   private stand = 0;
   private back = 0;
   private readonly tmp = new Vector3();
@@ -176,10 +157,7 @@ export class BikeModel {
     this.sprung.add(this.swingarm);
     this.rear.position.set(0, rear.y - d.pivot.y, rear.z - d.pivot.z);
     this.swingarm.add(this.rear);
-    this.rider.name = 'rider';
     this.sprung.add(this.rider);
-    this.rider.add(this.pelvis);
-    this.pelvis.add(this.torso);
 
     const mat = <T extends Material>(m: T): T => (this.owned.push(m), m);
     const parts = new Parts(this.owned);
@@ -204,7 +182,7 @@ export class BikeModel {
     wind?.(0, 0);
     this.hat = hat;
     this.xmas = false;
-    this.addLimbs(limbs);
+    this.person.addLimbs(limbs, this.geo(new SphereGeometry(1, 10, 8)), d.toeDown);
 
     // the contact shadow, on the ground under the wheels
     this.shadow = new Mesh(
@@ -230,22 +208,12 @@ export class BikeModel {
     return g;
   }
 
-  /** The rider's arms and legs, posed every frame. */
-  private addLimbs(r: RiderLimbs): void {
-    const ball = this.geo(new SphereGeometry(1, 10, 8));
-    for (let i = 0; i < 2; i++) {
-      const hand = new Mesh(ball, r.glove);
-      hand.scale.setScalar(0.048);
-      const elbow = new Mesh(ball, r.elbow);
-      elbow.scale.setScalar(0.046);
-      const knee = new Mesh(ball, r.knee);
-      knee.scale.set(0.062, 0.066, 0.062);
-      const boot = new Mesh(...r.boot);
-      boot.rotation.x = -this.design.toeDown;
-      const limb = { upper: new Limb(...r.arm), fore: new Limb(...r.forearm), thigh: new Limb(...r.thigh), shin: new Limb(...r.shin), hand, knee, elbow, boot };
-      this.rider.add(limb.upper.mesh, limb.fore.mesh, limb.thigh.mesh, limb.shin.mesh, hand, knee, elbow, boot);
-      this.limbs.push(limb);
-    }
+  /** The view over the bars: the rider's torso and head are hidden (the camera is there). */
+  get firstPerson(): boolean {
+    return this.person.firstPerson;
+  }
+  set firstPerson(on: boolean) {
+    this.person.firstPerson = on;
   }
 
   /** Moves the bike to the motorbike's state: pose, steering, wheels, suspension and the rider. `dt` smooths the rider's moves (0: at once). */
@@ -314,7 +282,7 @@ export class BikeModel {
       const s = i ? 1 : -1;
       const grip = this.steer.localToWorld(this.tmp2.set(s * d.grip.x, d.grip.y, d.grip.z)).applyMatrix4(this.inv);
       const peg = v3(s * d.peg.x, d.peg.y + 0.06, d.peg.z);
-      this.reach(i, grip, peg, v3(s, -0.6, 0.4), v3(s * d.kneeOut, 0.2, -1));
+      this.person.reach(i, grip, peg, v3(s, -0.6, 0.4), v3(s * d.kneeOut, 0.2, -1));
     }
   }
 
@@ -331,29 +299,8 @@ export class BikeModel {
     this.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1;
-      this.reach(i, v3(s * 0.55, 1.3, 0.05), v3(s * 0.3, 0.05, 0.15), v3(s, 0, 1), v3(0, 0, -1));
+      this.person.reach(i, v3(s * 0.55, 1.3, 0.05), v3(s * 0.3, 0.05, 0.15), v3(s, 0, 1), v3(0, 0, -1));
     }
-  }
-
-  /** One side's arm and leg, in the rider's frame: the hand at `hand`, the foot at `foot`, elbow and knee bent towards their poles. */
-  private reach(i: number, hand: Vector3, foot: Vector3, elbowPole: Vector3, kneePole: Vector3): void {
-    const s = i ? 1 : -1;
-    const l = this.limbs[i]!;
-    this.torso.updateMatrixWorld(true);
-    const toRider = this.inv.copy(this.rider.matrixWorld).invert();
-    const shoulder = this.torso.localToWorld(v3(s * 0.2, 0.5, 0.0)).applyMatrix4(toRider);
-    const hip = this.pelvis.localToWorld(v3(s * 0.11, 0, 0)).applyMatrix4(toRider);
-    const elbow = solveLimb(shoulder, hand, UPPER_ARM, FOREARM, elbowPole);
-    l.upper.set(shoulder, elbow);
-    l.upper.mesh.visible = l.elbow.visible = !this.firstPerson;
-    l.fore.set(elbow, hand);
-    l.elbow.position.copy(elbow);
-    l.hand.position.copy(hand);
-    const knee = solveLimb(hip, foot, THIGH, SHIN, kneePole);
-    l.thigh.set(hip, knee);
-    l.shin.set(knee, foot);
-    l.knee.position.copy(knee);
-    l.boot.position.set(foot.x, foot.y - 0.02, foot.z - 0.04);
   }
 
   /** A model with another look in this one's place (parent, name, visibility, Santa hat); this one is disposed. */

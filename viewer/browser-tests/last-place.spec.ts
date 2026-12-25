@@ -28,13 +28,14 @@ async function comesBack(game: Game, reach = 0.3): Promise<void> {
 test.describe('the last place', () => {
   for (const [where, vehicle, from, until] of [
     ['on the street', 'bike', { x: 420, y: 20, heading: 90 }, (vt) => vt.driving.x > 460],
+    ['on the street', 'kart', { x: 420, y: 20, heading: 90 }, (vt) => vt.driving.x > 440],
     ['on the bridge', 'car', { x: -20, y: -600, heading: 90 }, (vt) => vt.driving.x > 35],
     ['below the bridge', 'car', { x: 50, y: -660, heading: 0 }, (vt) => -vt.driving.z > -608],
     ['in the tunnel', 'car', { x: -260, y: 600, heading: 90 }, (vt) => vt.driving.x > -60],
   ] as [string, string, { x: number; y: number; heading: number }, (vt: any) => boolean][])
     test(`the ${vehicle} is ${where} again after a reload`, async ({ game }) => {
       await game.open(from, LAST);
-      if (vehicle === 'bike') await game.press('F3');
+      for (const _ of Array(['car', 'bike', 'kart'].indexOf(vehicle))) await game.press('F3');
       await game.drive(from);
       await game.driveUntil('it drives there', 40, until);
       await game.page.keyboard.down('Space');
