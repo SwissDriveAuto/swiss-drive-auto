@@ -17,6 +17,7 @@
  *   revisions it was made on), whatever the catalog's active ones are; blocks outside it are not added. A world plays
  *   one release: to play another, the host disposes the game and starts it again with a world opened on that release.
  */
+import { blockPlaces } from './block-names.ts';
 import { blockOf, blockRect, parseBlockId, blocksAround } from '../../tools/lib/blocks.ts';
 import { checkCatalog, type Catalog, type Credits } from '../../tools/blocks/publish-format.ts';
 import { PLACE_OVERVIEW_PATH, placesInFrame } from '../../tools/blocks/place-overview.ts';
@@ -150,7 +151,7 @@ export class PublishedWorld implements TileSource {
     // these reach the loading screen: in the player's language, the catalog's own error for the console
     if (!start && !catalog) console.warn(`[published] no start block named, and the catalog cannot be read (${offline instanceof Error ? offline.message : String(offline)})`);
     if (!start) throw new PublishedError(catalog ? t('world.published.noActiveBlock') : t('world.published.offline'));
-    if (o.release && !Object.hasOwn(o.release, start)) throw new PublishedError(t('world.published.notInRelease', { block: start }));
+    if (o.release && !Object.hasOwn(o.release, start)) throw new PublishedError(t('world.published.notInRelease', { block: blockPlaces(start) }));
     const storeId = o.storeId ?? (typeof o.catalog === 'string' ? new URL(o.catalog, globalThis.location?.href).href : 'default');
     const records = o.records === undefined ? indexedDbRecords() : o.records;
     const base: PublishedSourceOptions = { ...o, block: start, catalog: catalog ?? o.catalog, storeId, records: records ?? null, ...(offline !== undefined ? { offline } : {}) };

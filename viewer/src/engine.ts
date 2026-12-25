@@ -77,6 +77,7 @@ export { defaultRunner, inlineRunner, workerRunner } from './stitch-jobs.ts';
 export type { StitchRunner, StitchJob } from './stitch-jobs.ts';
 export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects, unreferenced, formatBytes } from './saved-maps.ts';
 export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
+export { blockName, blockPlaces } from './block-names.ts';
 export { savedMapsPlugin, savedMapsNotes } from './saved-maps-page.ts';
 export { tryObjectPlugin } from './try-object.ts';
 export type { OwnObject, OwnObjectStore } from './try-object.ts';
