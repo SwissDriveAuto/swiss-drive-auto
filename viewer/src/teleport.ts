@@ -26,7 +26,7 @@
  * block of a published map not open yet) is not kept inside the extent: the
  * player, flying too, is held there up to `TELEPORT.farHoldMs` while the block
  * opens, and put back where they were if it never loads.
- * During a race a teleport is refused. Pure apart from the host: tested
+ * A teleport during a race ends it first (`leave`). Pure apart from the host: tested
  * under `node:test`.
  */
 
