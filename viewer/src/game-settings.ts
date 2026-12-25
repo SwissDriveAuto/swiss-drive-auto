@@ -10,7 +10,7 @@ import { readKeyboardLayout } from './control-text.ts';
 import { helpHidden, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import type { Driving } from './drive.ts';
 import type { DriveHud } from './drive-hud.ts';
-import type { EngineSound } from './engine-sound.ts';
+import { ENGINE_OPTION, engineChoices, nextEngine, type EngineSound } from './engine-sound.ts';
 import type { GameFeatures, GameHandle, VisitOptions } from './game.ts';
 import { physicsOf } from './game-races.ts';
 import type { GameState } from './game-state.ts';
@@ -179,7 +179,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     // the lists and panels of races show the times and the estimate of the vehicle
     if (o.vehicle !== before.vehicle) game.races?.classChanged();
     engineSound.volume = o.sound ? o.soundVolume : 0;
-    engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+    engineSound.choice = { car: o.carSound, bike: o.bikeSound, kart: o.kartSound };
     driveHud.showMap = o.minimap;
     // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
     if (o.buildingLook !== storedBuilding) {
@@ -299,6 +299,17 @@ export function makeGameSettings(host: GameSettingsHost) {
     hud.setNote(game.driving?.active ? t(`game.vehicle.now.${kind}`) : prefs.settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
   }
 
+  /** The key for the next engine sound of the vehicle in use, remembered in the settings; on foot it does nothing. */
+  function nextEngineSound(): void {
+    if (!game.driving?.active) return;
+    if (!prefs.options().sound) return hud.setNote(t('game.sound.off'));
+    const key = ENGINE_OPTION[game.driving.kind];
+    const names = engineChoices(game.driving.kind, engineSound.packs);
+    const choice = nextEngine(names.length, prefs.settings.options[key]);
+    applySettings({ ...prefs.settings, options: { ...prefs.settings.options, [key]: choice } });
+    hud.setNote(t('game.sound.now', { name: names[choice]! }));
+  }
+
   /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
   function stepFlying(dir: 1 | -1): void {
     if (!game.scenery || !game.walker?.fly || game.driving?.active) return;
@@ -402,6 +413,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     useVehicleOptions,
     tellVehicleProblem,
     switchVehicle,
+    nextEngineSound,
     toggleOption,
     toggleGround,
     nextBuildings,

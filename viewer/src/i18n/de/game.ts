@@ -183,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8-Sportwagen (eingebaut)',
   'game.sound.builtin.bike': 'Motocross-Einzylinder (eingebaut)',
+  'game.sound.builtin.kart': 'Kart-Zweitakter (eingebaut)',
+  'game.sound.builtin.kartCalm': 'Ruhiger Zweitakter (eingebaut)',
   'game.sound.recorded': '{name} (aufgenommen)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Das Fahrgeräusch ist in den Einstellungen ausgeschaltet',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Die Karte vor dir wird geladen… Das Fahrzeug wartet.',

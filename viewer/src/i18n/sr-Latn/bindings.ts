@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'kamera',
   'bindings.action.vehicle.label': 'Promeni vozilo: auto / motor / gokart (i pre ulaska)',
   'bindings.action.vehicle.short': 'auto / motor / gokart',
+  'bindings.action.engineSound.label': 'Sledeći zvuk motora vozila',
+  'bindings.action.engineSound.short': 'sledeći zvuk motora',
   'bindings.action.driveReset.label': 'Nazad na najbliži put',
   'bindings.action.driveReset.short': 'nazad na put',
   'bindings.action.driveRun.label': 'Ponovo pokreni trku',

@@ -159,7 +159,7 @@ describe('the go-kart', () => {
 
 describe('the sound of the go-kart', () => {
   it('has no gears: the revs follow the speed and the throttle, and the tyres squeal in a curve', () => {
-    const { voice, pack } = engineAt('kart', [{ name: 'x', vehicle: 'car', loops: [{ file: 'a', rpm: 1000 }] }], 0);
+    const { voice, pack } = engineAt('kart', [{ name: 'x', vehicle: 'car', loops: [{ file: 'a', rpm: 1000 }] }], 1);
     assert.equal(voice, KART_VOICE);
     assert.equal(pack, undefined);
     const m = new SoundModel(voice);

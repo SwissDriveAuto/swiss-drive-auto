@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'camera',
   'bindings.action.vehicle.label': 'Midar il vehichel: auto / moto / kart (er avant ch’entrar)',
   'bindings.action.vehicle.short': 'auto / moto / kart',
+  'bindings.action.engineSound.label': 'Proxim tun dal motor dal vehichel',
+  'bindings.action.engineSound.short': 'proxim tun dal motor',
   'bindings.action.driveReset.label': 'Enavos sin la proxima via',
   'bindings.action.driveReset.short': 'enavos sin la via',
   'bindings.action.driveRun.label': 'Cumenzar la cursa da nov',

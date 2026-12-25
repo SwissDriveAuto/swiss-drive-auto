@@ -183,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8 spor araba (yerleşik)',
   'game.sound.builtin.bike': 'Tek silindirli motokros (yerleşik)',
+  'game.sound.builtin.kart': 'İki zamanlı gokart (yerleşik)',
+  'game.sound.builtin.kartCalm': 'Sakin iki zamanlı motor (yerleşik)',
   'game.sound.recorded': '{name} (kaydedilmiş)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Sürüş sesi ayarlarda kapalı',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'İlerideki harita yükleniyor… Araç bekliyor.',

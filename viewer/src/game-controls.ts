@@ -144,6 +144,9 @@ export function makeGameControls(host: GameControlsHost) {
       case 'vehicle':
         applied.switchVehicle();
         break;
+      case 'engine-sound':
+        applied.nextEngineSound();
+        break;
       case 'drive-view':
         if (!game.driving?.active) break;
         game.driving.view = game.driving.view === 'chase' ? 'hood' : 'chase';

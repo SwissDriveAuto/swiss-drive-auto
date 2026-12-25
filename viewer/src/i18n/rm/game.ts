@@ -183,7 +183,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Auto da sport V8 (integrà)',
   'game.sound.builtin.bike': 'Motocross cun in cilinder (integrà)',
+  'game.sound.builtin.kart': 'Kart cun motor a dus temps (integrà)',
+  'game.sound.builtin.kartCalm': 'Motor a dus temps ruassaivel (integrà)',
   'game.sound.recorded': '{name} (registrà)',
+  'game.sound.now': 'Motor: {name}',
+  'game.sound.off': 'Il tun da manischar è deactivà en ils parameters',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',

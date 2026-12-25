@@ -68,6 +68,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveView.short': 'kamera',
   'bindings.action.vehicle.label': 'Ndrysho mjetin: makinë / motor / kart (edhe para se të hysh)',
   'bindings.action.vehicle.short': 'makinë / motor / kart',
+  'bindings.action.engineSound.label': 'Zëri tjetër i motorit të mjetit',
+  'bindings.action.engineSound.short': 'zëri tjetër i motorit',
   'bindings.action.driveReset.label': 'Kthehu në rrugën më të afërt',
   'bindings.action.driveReset.short': 'kthehu në rrugë',
   'bindings.action.driveRun.label': 'Rifillo garën',

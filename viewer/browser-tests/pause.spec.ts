@@ -150,6 +150,22 @@ test('the pause hides all boxes and has the free camera; Escape, the key and the
   await game.hold('KeyW', 'the car drives', (vt) => vt.driving.speedKmh > 20);
 });
 
+test('the key for the next engine sound does nothing in the pause, and works again after it', async ({ game }) => {
+  await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 2 }, bindings: { 'engine-sound': { keys: ['F7'], neg: [], pad: [] } } })));
+  await game.open({ x: 420, y: 20 });
+  await game.drive();
+  await game.until('the go-kart', (vt) => vt.driving.kind === 'kart');
+  await game.press('KeyJ');
+  await game.until('paused', (vt) => vt.pause.on);
+  await game.press('F7');
+  await expect(hint(game)).toBeVisible();
+  expect(await game.vt((vt) => [vt.pause.on, vt.settings.options.kartSound])).toEqual([true, 0]);
+  await game.press('Escape');
+  await game.until('Escape goes on', (vt) => !vt.pause.on);
+  await game.press('F7');
+  await expect.poll(() => game.option('kartSound')).toBe(1);
+});
+
 test('the pause on foot starts with the own view; a teleport ends it, and an editor keeps it away', async ({ game }) => {
   game.addRace({ id: 'street', name: 'Street race' });
   await game.open({ x: 0, y: -60 });

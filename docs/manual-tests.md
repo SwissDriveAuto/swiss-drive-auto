@@ -276,7 +276,8 @@ All switches are in the settings, "World".
 | A4 | Ride the motorbike. Do a jump. | It sounds like a motorbike. The engine and the landing fit what you see. |
 | A5 | Slide with the handbrake. Drive over gravel. Drive fast. | Tyres and wind fit what you do. They are not too loud. |
 | A6 | Drive. Open the map, then the settings. Get out of the car. | The sound does not go on in a disturbing way. |
-| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small racing kart: high, rough, without gears. The tyres squeal in bends and are not too loud. |
+| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small kart with a two-stroke, without gears, and is pleasant to hear. At a steady full speed it gets softer after some seconds. The tyres squeal in bends and are not too loud. |
+| A8 | Settings, Keyboard and mouse, Driving: give "Next engine sound" a key. Drive the go-kart and press it for each of the four sounds. With each one drive as in A7, stay at full speed for 30 seconds, then release the throttle and press it again. | You know at once which sound is on. After some seconds at full speed it is softer and does not annoy you, and with the throttle the full sound is back, without a jolt. Only "Kart two-stroke" stays loud and high all the time. |
 
 ## J: Roads and junctions
 

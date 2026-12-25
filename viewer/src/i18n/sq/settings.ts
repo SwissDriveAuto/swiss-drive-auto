@@ -219,6 +219,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Motori i makinës',
   'settings.option.bikeSound.label': 'Motori i motoçikletës',
   'settings.option.bikeSound.note': 'motorët e regjistruar shtohen si skedarë: shih {path}',
+  'settings.option.kartSound.label': 'Motori i kartit',
   'settings.option.flySpeed.label': 'Shpejtësia e fluturimit mbi hartë',
   'settings.option.flySpeed.note': 'edhe tastet e fluturimit më shpejt / më ngadalë; tasti i vrapimit fluturon pesë herë më shpejt, deri në 2000 km/h',
   'settings.option.quality.label': 'Cilësia grafike',

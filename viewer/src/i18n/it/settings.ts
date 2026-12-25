@@ -219,6 +219,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Motore dell’auto',
   'settings.option.bikeSound.label': 'Motore della moto',
   'settings.option.bikeSound.note': 'i motori registrati si aggiungono come file: vedi {path}',
+  'settings.option.kartSound.label': 'Motore del kart',
   'settings.option.flySpeed.label': 'Velocità di volo sulla mappa',
   'settings.option.flySpeed.note': 'anche i tasti di volo più veloce / più lento; il tasto per correre vola cinque volte più veloce, fino a 2000 km/h',
   'settings.option.quality.label': 'Qualità grafica',

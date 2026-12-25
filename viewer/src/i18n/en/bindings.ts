@@ -66,6 +66,8 @@ export const bindings = {
   'bindings.action.driveView.short': 'camera',
   'bindings.action.vehicle.label': 'Switch vehicle: car / motorbike / go-kart (also before getting in)',
   'bindings.action.vehicle.short': 'car / motorbike / go-kart',
+  'bindings.action.engineSound.label': 'Next engine sound of the vehicle',
+  'bindings.action.engineSound.short': 'next engine sound',
   'bindings.action.driveReset.label': 'Back onto the nearest road',
   'bindings.action.driveReset.short': 'back on the road',
   'bindings.action.driveRun.label': 'Restart the race',

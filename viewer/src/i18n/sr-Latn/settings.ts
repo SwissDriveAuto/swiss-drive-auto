@@ -223,6 +223,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Motor auta',
   'settings.option.bikeSound.label': 'Motor motocikla',
   'settings.option.bikeSound.note': 'snimljeni motori se dodaju kao fajlovi: vidi {path}',
+  'settings.option.kartSound.label': 'Motor gokarta',
   'settings.option.flySpeed.label': 'Brzina letenja iznad mape',
   'settings.option.flySpeed.note': 'i tasteri za brže / sporije letenje; taster za trčanje leti pet puta brže, do 2000 km/h',
   'settings.option.quality.label': 'Kvalitet grafike',

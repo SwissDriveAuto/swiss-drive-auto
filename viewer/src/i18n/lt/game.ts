@@ -185,7 +185,11 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8 sportinis automobilis (integruotas)',
   'game.sound.builtin.bike': 'Vieno cilindro motokroso motociklas (integruotas)',
+  'game.sound.builtin.kart': 'Dvitaktis kartingas (integruotas)',
+  'game.sound.builtin.kartCalm': 'Ramus dvitaktis variklis (integruotas)',
   'game.sound.recorded': '{name} (įrašytas)',
+  'game.sound.now': 'Variklis: {name}',
+  'game.sound.off': 'Vairavimo garsas išjungtas nustatymuose',
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Įkeliamas žemėlapis priekyje… Transporto priemonė laukia.',

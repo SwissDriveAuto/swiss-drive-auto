@@ -168,6 +168,34 @@ test('keys: driving', async ({ game }) => {
   await pressAll(game, DRIVE, () => game.drive());
 });
 
+test('keys: the next engine sound has no key at first; with one it changes the engine of the vehicle in use, also in a race', async ({ game }) => {
+  game.addRace({ id: 'street' });
+  await game.open({ x: 420, y: 20 });
+  const hint = game.page.locator('#drive-keys', { hasText: text('bindings.action.engineSound.short') });
+  await game.drive();
+  await expect(hint, 'not in the help without a key').toHaveCount(0);
+  const page = await game.settings(text('settings.tab.keys'));
+  await page.locator('[data-key="k:engine-sound:keys:0"]').click();
+  await game.press('F7');
+  await expect.poll(() => game.vt((vt) => vt.settings.bindings['engine-sound'].keys)).toEqual(['F7']);
+  await game.press('Escape');
+  await expect(hint).toHaveCount(1);
+  const choices = () => game.vt((vt) => ['carSound', 'bikeSound', 'kartSound'].map((k) => vt.settings.options[k]));
+  await game.press('F7');
+  await expect.poll(choices, 'the car').toEqual([1, 0, 0]);
+  await game.press('F3', 'F3');
+  await game.until('the go-kart', (vt) => vt.driving.kind === 'kart');
+  await game.press('F7');
+  await expect.poll(choices, 'the go-kart has its own').toEqual([1, 0, 1]);
+  await game.note(text('game.sound.now', { name: text('game.sound.builtin.kart') }));
+  await game.vt((vt) => vt.startRace('street'));
+  await game.until('the race', (vt) => vt.races.racing && vt.driving?.active);
+  await game.press('F7');
+  await expect.poll(choices, 'in a race').toEqual([1, 0, 2]);
+  expect(await game.vt((vt) => vt.races.racing), 'the race goes on').toBe(true);
+  expect(await game.savedOptions()).toMatchObject({ carSound: 1, kartSound: 2 });
+});
+
 test('keys: in every mode', async ({ game }) => {
   // without ?quality=, which wins over the key
   await game.open({ x: 420, y: 20 }, { quality: '' });
