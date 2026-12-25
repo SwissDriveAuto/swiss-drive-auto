@@ -9,9 +9,10 @@
  *   visual lean (`roll`) follows the cornering: atan(v · yaw rate / g).
  * - Quicker acceleration, a lower top speed (about 100 km/h on paved roads,
  *   scaled by `topSpeedScale`), more grip off the road than the car.
- * - Lighter: the suspension follows less of a falling ground (it leaves crests
- *   sooner), the springs add a little to the take-off off a lip, and gravity
- *   in the air is a bit lower (an arcade float), so it flies further.
+ * - Lighter: the springs add a little to the take-off off a lip, and gravity
+ *   in the air is a bit lower (an arcade float), so it flies further. When it
+ *   takes off is one rule with the car (take-off.ts); in a race (`raceRules`)
+ *   the suspension follows less of a falling ground than the car's.
  * - Wheelie: `wheelie` is the angle of the bike over the ground, pivoting
  *   about the rear contact (negative: a stoppie about the front). Leaning
  *   back with throttle sets a target angle (more of both, higher; less as
@@ -65,12 +66,12 @@ export const BIKE = {
   drag: 0.0006,
   /** Gravity in the air, m/s² (an arcade float; the car falls with 9.81). */
   airGravity: 8.3,
-  /** Extra downward acceleration the suspension follows before the bike leaves the ground (the car: 8). */
+  /** In a race: extra downward acceleration the suspension follows before the bike leaves the ground (the car: 8). */
   suspension: 4,
   /** The springs' rebound: the upward speed off a lip is multiplied by this. */
   pop: 1.1,
   /**
-   * The arcade kick: the suspension keeps the fastest upward speed the ground gave it, losing this much a
+   * The arcade kick in a race: the suspension keeps the fastest upward speed the ground gave it, losing this much a
    * second (m/s²), and a take-off at a crest leaves with what is left of it, so a bike ridden fast up a
    * bank or over a hump flies off the top instead of tipping over it.
    */

@@ -93,6 +93,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D18 | Settings, "Driving and sound": click the colour of the car and find one that you like, without help. Open "More colours" too. Go back to the first colour. Do it on a phone too. | You find a colour fast, and see at once which one is chosen. The way back to the first colour is easy to see. |
 | D19 | Drive on a motorway at 300 km/h for some minutes. Press X and do it again. Do both with the motorbike too. | The road, the walls and the car move evenly. Nothing trembles or jumps back. |
 | D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
+| D21 | Drive over a bump or a small hill in the road at about 120 km/h: uphill, on the flat and downhill. Then drive some normal roads. | The car jumps each time, about as high, and lands softly. It does not hop on a normal road. |
 
 ## B: Motorbike
 
@@ -108,6 +109,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B8 | Settings, "Driving and sound": choose the motorbike "Lucertola". Ride curves and lift the front wheel. | The rider sits well: hands on the grips, feet on the pegs. The bike leans and steers like the others. |
 | B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
 | B10 | Choose the red motorbike and look at the rider from all sides. Switch "Xmas Edition" on and off. | The helmet looks like one of a real race, without a face. The Santa hat comes and goes at once, sits well and moves in the wind. |
+| B11 | Do D21 with the motorbike. | It jumps a little higher than the car. The jump looks right for the size of the bump. |
 
 ## M: Map and routes
 

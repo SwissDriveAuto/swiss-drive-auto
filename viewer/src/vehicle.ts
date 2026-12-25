@@ -10,9 +10,10 @@
  *   (understeer). The velocity follows the heading through a lateral grip
  *   that the handbrake mostly takes away, so the car slides.
  * - Vertical: the four wheels sample the ground; the body takes their mean
- *   height, pitch and roll. Where the ground falls away faster than the
- *   suspension can follow (a crest at speed) the car leaves it and falls
- *   with gravity until it lands. In the air steering turns the car and its
+ *   height, pitch and roll. Where the ground falls away below the
+ *   flight the car would make from there (a bump or a crest at speed, on
+ *   any slope: take-off.ts; in a race an older rule, `raceRules`) it leaves
+ *   the ground and falls with gravity until it lands. In the air steering turns the car and its
  *   flight together, braking slows it and the throttle speeds it up under
  *   its top speed (arcade, as the motorbike, `AIR`); landing a jump far too
  *   fast stops it dead.
