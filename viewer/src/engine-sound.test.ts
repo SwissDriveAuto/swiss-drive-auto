@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, KART_CALM_VOICE, KART_VOICE, loopWeights, mix, nextEngine, packVoice, SoundModel, type EngineVoice, type SoundPack } from './engine-sound.ts';
+import { BIKE_VOICE, CAR_VOICE, engineAt, engineChoices, engineLoop, EngineSound, KART_CALM_VOICE, KART_VOICE, loopWeights, mix, nextEngine, packVoice, SoundModel, type EngineVoice, type SoundPack } from './engine-sound.ts';
 import { SURFACES, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 
 /** A vehicle heading north (yaw 0: forward is −z) at `speed` m/s, sliding sideways at `side` m/s. */
@@ -183,6 +183,66 @@ describe('the engines of the go-kart', () => {
     assert.deepEqual([0, 1, 2, 3, 9].map((c) => nextEngine(4, c)), [1, 2, 3, 0, 1]);
     assert.equal(nextEngine(1, 0), 0, 'the only engine stays');
   });
+
+  /** An audio context that only keeps the last value each gain was sent to, in the order they were made. */
+  class SilentContext {
+    static gains: { value: number }[] = [];
+    sampleRate = 8000;
+    currentTime = 0;
+    state = 'running';
+    destination = {};
+    node(value = { value: 0 }) {
+      const param = Object.assign(value, { setTargetAtTime: (v: number) => void (value.value = v) });
+      const node = { gain: param, frequency: { value: 0, setTargetAtTime: () => undefined }, playbackRate: { setTargetAtTime: () => undefined }, Q: { value: 0 }, start: () => undefined, stop: () => undefined, disconnect: () => undefined, connect: (to: unknown) => to };
+      return node;
+    }
+    createGain() {
+      const value = { value: 0 };
+      SilentContext.gains.push(value);
+      return this.node(value);
+    }
+    createDynamicsCompressor = () => this.node();
+    createBiquadFilter = () => this.node();
+    createWaveShaper = () => this.node();
+    createBufferSource = () => this.node();
+    createBuffer = (_: number, length: number) => ({ duration: 1, getChannelData: () => new Float32Array(length), copyToChannel: () => undefined });
+    decodeAudioData = () => Promise.resolve(this.createBuffer(1, 8000));
+    resume = () => Promise.resolve();
+    suspend = () => Promise.resolve();
+    close = () => Promise.resolve();
+  }
+
+  for (const [name, choice] of [['the calm two-stroke', 0], ['the loud two-stroke', 1], ['a recording', 3]] as const)
+    it(`is silent in a pause, which does not count as time at a steady speed: ${name}`, async (context) => {
+      SilentContext.gains = [];
+      const g = globalThis as { AudioContext?: unknown };
+      const real = g.AudioContext;
+      g.AudioContext = SilentContext;
+      context.after(() => void (g.AudioContext = real));
+      context.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(new ArrayBuffer(8))));
+      const sound = new EngineSound(new EventTarget());
+      sound.packs = packs;
+      sound.choice.kart = choice;
+      const run = (seconds: number, driving = true) => {
+        for (let i = 0; i < seconds * 60; i++) sound.update(1 / 60, driving ? kart(36) : undefined, driving ? gas : undefined);
+      };
+      // the loops of a recording load at the first frame
+      run(0.1);
+      await new Promise((r) => setTimeout(r, 20));
+      run(2.5);
+      const master = SilentContext.gains[0]!;
+      const engine = () => SilentContext.gains.findLast((_, i, all) => i === all.length - (choice > 1 ? packs.find((p) => p.name.startsWith('Rental'))!.loops.length : 1) - 1)!.value;
+      const before = engine();
+      assert.ok(master.value > 0 && before > 0.3, `heard: ${before}`);
+      run(20, false);
+      assert.equal(master.value, 0, 'silent');
+      run(0.3);
+      assert.ok(master.value > 0, 'it goes on');
+      assert.ok(Math.abs(engine() - before) < 0.01, 'as it was, not eased by the pause');
+      run(10);
+      assert.equal(engine() < before * 0.6, choice !== 1, 'only the time of the drive counts');
+      sound.dispose();
+    });
 
   it('has the file of every loop in packs.json', () => {
     for (const { file } of packs.flatMap((p) => p.loops)) assert.ok(existsSync(new URL(`../public/sounds/${file}`, import.meta.url)), file);
