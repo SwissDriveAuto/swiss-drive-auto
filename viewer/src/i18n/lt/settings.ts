@@ -213,7 +213,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeModel.label': 'Motociklas',
   'settings.option.bikeModel.note': 'motociklas ir jo vairuotojas; skiriasi tik išvaizda: visi motociklai važiuoja vienodai',
   'settings.option.bikeModel.choice.motocross': 'Motokroso',
-  'settings.option.bikeModel.choice.naked': '„Naked“ motociklas, vairuotojas su Kalėdų Senelio kepure',
+  'settings.option.bikeModel.choice.naked': '„Naked“ motociklas',
   'settings.option.carPaint.label': 'Automobilio spalva',
   'settings.option.bikePaint.label': 'Motociklo spalva',
   'settings.option.sound.label': 'Vairavimo garsas: variklis, padangos ir vėjas',

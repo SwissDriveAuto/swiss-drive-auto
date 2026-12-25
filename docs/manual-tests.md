@@ -107,6 +107,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B7 | Press X and ride. | The view over the bars is good to ride with. |
 | B8 | Settings, "Driving and sound": choose the motorbike "Lucertola". Ride curves and lift the front wheel. | The rider sits well: hands on the grips, feet on the pegs. The bike leans and steers like the others. |
 | B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
+| B10 | Choose the red motorbike and look at the rider from all sides. Switch "Xmas Edition" on and off. | The helmet looks like one of a real race, without a face. The Santa hat comes and goes at once, sits well and moves in the wind. |
 
 ## M: Map and routes
 

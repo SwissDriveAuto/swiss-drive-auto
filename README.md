@@ -7,7 +7,7 @@ Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source 
 ## What you can do today
 
 - **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form.
-- **Drive** a car or a motorbike (motocross, or a red naked bike with a Santa hat rider) on the real road network, tunnels included.
+- **Drive** a car or a motorbike (motocross, or a red naked bike) on the real road network, tunnels included.
 - **Race:** design your own races on the map or in the world (checkpoints, ramps), drive them against the clock and against your ghost.
 - **Map:** a full-screen map with place search, routes and teleport to any point.
 - **Your own house:** import a Sweet Home 3D model of your house and walk through it, placed in the world: [build your own house, step by step](docs/build-your-house.md) (details in [house schema and tools](docs/house-schema.md)).
