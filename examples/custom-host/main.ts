@@ -6,7 +6,8 @@
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
- * same one as a preview (`extraObjects`). Players can drop an object of their own on the game (`tryObjectPlugin`).
+ * same one as a preview (`extraObjects`). Pictures saved in the pause have a made-up logo, and the box for them has a
+ * button of this host. Players can drop an object of their own on the game (`tryObjectPlugin`).
  */
 import {
   controlText,
@@ -26,6 +27,7 @@ import {
   type GamePlugin,
   type HouseSource,
   type LoadingScreen,
+  type PausePicture,
   type RaceDoc,
   type RaceFinishedEvent,
   type RaceStats,
@@ -39,6 +41,8 @@ import fountainHash from './fountain-hash.json';
 
 /** Every finish this visit (the plugin's page lists them; test scripts read them). */
 const finishes: RaceFinishedEvent[] = [];
+/** The pictures that the player shared this visit. */
+const pictures: Omit<PausePicture, 'fileName'>[] = [];
 
 const examplePlugin: GamePlugin<GameHandle> = {
   name: 'example',
@@ -114,6 +118,26 @@ const examplePlugin: GamePlugin<GameHandle> = {
     });
     ctx.slot('race.finished', {
       render: (f) => Object.assign(document.createElement('div'), { textContent: `Example host: ${f.race.name} finished in ${f.time.toFixed(2)} s${f.counts ? '' : ' (test drive)'}` }),
+    });
+
+    // a button beside "Save" in the pause: a real host sends the picture to its server, or opens a share dialog
+    ctx.slot('pause.picture', {
+      render: (picture) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Share', title: 'Share the picture (example host)' });
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const { blob, format, width, height, view } = await picture.take();
+            pictures.push({ blob, format, width, height, view });
+            button.textContent = `Shared ${pictures.length}`;
+          } catch (err) {
+            // the player closed the box or went on, or the device cannot make it
+            console.info('[example] no picture to share', err);
+          }
+          button.disabled = false;
+        });
+        return button;
+      },
     });
 
     // a status line in the corner
@@ -255,23 +279,20 @@ function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
 }
 
 const store = new MemoryUserStore();
-/** What stands at the top of the page "Credits": a made-up sign, two hills and a road. Your logo goes here. */
-function exampleSign(): Element {
-  const sign = new DOMParser().parseFromString(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
-      <rect width="240" height="120" rx="16" fill="#23465c"/>
-      <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
-      <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
-    </svg>`,
-    'image/svg+xml',
-  );
-  return document.importNode(sign.documentElement, true);
-}
+/** What stands at the top of the page "Credits" and in the pictures of the pause: a made-up sign, two hills and a road. Your logo goes here. */
+const EXAMPLE_SIGN = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
+  <rect width="240" height="120" rx="16" fill="#23465c"/>
+  <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
+  <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
+</svg>`;
+const exampleSign = (): Element => document.importNode(new DOMParser().parseFromString(EXAMPLE_SIGN, 'image/svg+xml').documentElement, true);
 
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
   creditsTop: exampleSign(),
+  // an address of an image; a host has a file for it
+  pictureLogo: `data:image/svg+xml,${encodeURIComponent(EXAMPLE_SIGN)}`,
   source: new PackageSource('./map/'),
   ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,
@@ -287,4 +308,4 @@ const handle = await startGame({
   loading: loadingScreen(),
 });
 // for the console and test scripts
-Object.assign(window, { example: { handle, store, finishes } });
+Object.assign(window, { example: { handle, store, finishes, pictures } });

@@ -716,6 +716,8 @@ export class WorldStreamer implements Scenery {
   private settledCutBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
   /** The outline of the building that the house replaces, at the place of the house package. */
   private replaced: Vec2[] | undefined;
+  /** The terrain is as fine as a picture of this height asks, pixels (a picture that is saved can have more of them than the screen); undefined: the screen's. */
+  viewHeight: number | undefined;
   private readonly frustum = new Frustum();
   private readonly projView = new Matrix4();
   private readonly camPos = new Vector3();
@@ -2058,7 +2060,7 @@ export class WorldStreamer implements Scenery {
     this.lastFocus.copy(focus);
     const b = this.budget;
     const r = this.opts.renderer;
-    const focal = r.getDrawingBufferSize(this.size).y / 2 / Math.tan(((cam.fov ?? 70) * Math.PI) / 360);
+    const focal = (this.viewHeight ?? r.getDrawingBufferSize(this.size).y) / 2 / Math.tan(((cam.fov ?? 70) * Math.PI) / 360);
     // this frame's view (the renderer updates matrixWorldInverse only when it renders)
     this.projView.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix);
     this.frustum.setFromProjectionMatrix(this.projView, WebGLCoordinateSystem, cam.reversedDepth);

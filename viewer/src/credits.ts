@@ -125,13 +125,21 @@ export interface CreditLineOptions {
   credits?: string | (() => void);
 }
 
+/** The sources that the short line names, and their pages: those of swisstopo and OpenStreetMap that the map has; before a map is open both. (The names are never translated.) */
+function namedSources(sources: MapCredits | undefined): [name: string, url: string][] {
+  const has = sources && new Set(creditedSources(sources).map((s) => s.id));
+  return [
+    ...(!has || has.has('swisstopo') ? [['© swisstopo', 'https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'] as [string, string]] : []),
+    ...(!has || has.has('openstreetmap') ? [['© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'] as [string, string]] : []),
+  ];
+}
+
+/** The names of the short line as a text, for a picture. */
+export const creditText = (sources: MapCredits): string => namedSources(sources).map(([name]) => name).join(' · ');
+
 /** The short line of credits: "© swisstopo · © OpenStreetMap contributors · Credits". The names lead to their terms. */
 export function creditLine({ sources, credits }: CreditLineOptions = {}): HTMLElement {
-  const has = sources && new Set(creditedSources(sources).map((s) => s.id));
-  const parts: (HTMLElement | string)[] = [];
-  // the names of the sources are never translated
-  if (!has || has.has('swisstopo')) parts.push(webLink('© swisstopo', 'https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'));
-  if (!has || has.has('openstreetmap')) parts.push(webLink('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'));
+  const parts: (HTMLElement | string)[] = namedSources(sources).map(([name, url]) => webLink(name, url));
   if (typeof credits === 'string') parts.push(Object.assign(document.createElement('a'), { href: credits, title: t('credits.open'), textContent: t('credits.title') }));
   else if (credits) {
     const button = Object.assign(document.createElement('button'), { type: 'button', title: t('credits.open'), textContent: t('credits.title') });
