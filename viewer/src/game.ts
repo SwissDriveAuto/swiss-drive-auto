@@ -1612,10 +1612,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function setupObjects(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
     const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
     alive();
-    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m));
+    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m), graphics.night.vtStreetLight);
     objectScene = drawn;
     scene.add(drawn.root);
     w.grassMask ??= drawn;
+    w.placedLamps = drawn;
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,

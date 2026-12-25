@@ -28,6 +28,8 @@ export interface LampHead {
   /** Unit vector in plan from the post over the street. */
   dx: number;
   dz: number;
+  /** It lights the ground alike on all sides, this far, m; undefined: as over a street (`POOL`). */
+  round?: number | undefined;
 }
 
 /** Light from the windows of a wall, per piece (`SPILL_STRIDE` numbers): the wall's foot from (x0, z0) to (x1, z1), the ground's height, the way out of the wall, and how strong. */
@@ -76,7 +78,8 @@ float vtLampsAt(sampler2D map, vec4 at, vec3 p, vec3 n) {
   // nothing above the lamps, and not what lies deep under the street
   float level = smoothstep(0.0, 1.2, to.y) * smoothstep(14.0, 10.5, to.y);
   float facing = dot(n, normalize(to));
-  return s.r * level * smoothstep(-0.15, 0.1, facing) * (0.35 + 0.65 * max(facing, 0.0));
+  // (many lamps close together dazzle nobody)
+  return min(s.r, 2.5) * level * smoothstep(-0.15, 0.1, facing) * (0.35 + 0.65 * max(facing, 0.0));
 }
 float vtWindowsAt(vec3 p, vec3 n) {
   vec2 s = textureLod(vtLightWindows, (p.xz - vtLightNearAt.xy) * vtLightNearAt.z, 0.0).rg;
@@ -225,7 +228,7 @@ export class LightMap {
       each(h.x - r, h.x + r, h.z - r, h.z + r, (texel, px, pz) => {
         const ex = px - h.x;
         const ez = pz - h.z;
-        const w = poolLight(-ex * h.dz + ez * h.dx, ex * h.dx + ez * h.dz);
+        const w = h.round ? poolLight((Math.hypot(ex, ez) * POOL.along) / h.round, 0) : poolLight(-ex * h.dz + ez * h.dx, ex * h.dx + ez * h.dz);
         if (!w) return;
         const o = texel * 4;
         sum[o]! += w;

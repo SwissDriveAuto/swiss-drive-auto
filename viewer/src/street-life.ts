@@ -54,7 +54,7 @@ import { hash } from './procedural.ts';
 import { CROSSING_MIN_WIDTH, type PlacedCrossing } from './road-crossings.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import { facing, type StreetObjects } from './street-objects.ts';
-import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
+import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lampGeometry, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, shineAtNight, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
 import type { TrunkSource } from './trees.ts';
 
 /** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in realistic races too. */
@@ -148,9 +148,6 @@ const seed = (o: MapOrigin, x: number, z: number, size: number, salt: number): n
 const placeSeed = (o: MapOrigin, x: number, z: number, salt: number): number => seed(o, x, z, 10, salt);
 /** By the stretch of street, 45 m: how full it is. */
 const stretchSeed = (o: MapOrigin, x: number, z: number): number => seed(o, x, z, 4500, 961);
-
-/** Where the head of a lamp is, m from the foot of its post: out over the street and up. */
-export const LAMP_HEAD = { out: 2.15, up: 7.55 } as const;
 
 /** The middle of the street at each step of `step` m along a segment, for what stands beside it: the same places whatever part of the street is asked for. */
 function eachSlot(roads: Pick<RoadNetwork, 'junctionAt'>, s: Segment, step: number, within: (x: number, z: number) => boolean, fn: (d: number) => void): void {
@@ -718,33 +715,6 @@ function bayLines(o: MapObject, hx: number, hz: number, terrain: (x: number, z: 
   });
 }
 
-/** The glass of a lamp, the one bright part of it. */
-const LENS = [0.8, 0.8, 0.74] as const;
-
-/** Lets the lamps' glass shine at night. */
-function shine(m: Material, light: { value: Vector3 }): void {
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.vtLens = light;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 vtLens;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vtLens * (1.6 * step(0.5, vColor.r));');
-  };
-  m.customProgramCacheKey = () => 'vt-lamps';
-}
-
-/** A street lamp 7.5 m high at the origin, its arm towards +x. */
-export function lampGeometry(): BufferGeometry {
-  const steel = [0.2, 0.205, 0.21] as const;
-  const arm = new CylinderGeometry(0.035, 0.05, 2, 5, 1, true).rotateZ(-Math.PI / 2 + 0.12).translate(0.98, 7.5, 0);
-  return mergeGeometries([
-    coloured(new CylinderGeometry(0.055, 0.1, 7.4, 6, 1, true).translate(0, 3.7, 0), steel),
-    coloured(new CylinderGeometry(0.13, 0.14, 0.9, 6).translate(0, 0.45, 0), steel),
-    coloured(arm, steel),
-    coloured(new BoxGeometry(0.75, 0.1, 0.24).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.08, 0), [0.12, 0.125, 0.13]),
-    coloured(new BoxGeometry(0.6, 0.03, 0.18).translate(LAMP_HEAD.out, LAMP_HEAD.up + 0.02, 0), LENS),
-  ])!;
-}
-
 /** A kerb stone 2 m long along z, its foot below the street; scaled to its piece. */
 export function kerbGeometry(): BufferGeometry {
   const g = new BoxGeometry(KERB.width, 0.3, 2).translate(0, KERB.height - 0.15, 0);
@@ -903,7 +873,7 @@ export class StreetLife implements TrunkSource {
     };
     mirrorSky(paint, 0.05, 0.75);
     mirrorSky(trim, 0.1, 0.75);
-    shine(this.materials.lamps, light);
+    shineAtNight(this.materials.lamps, light);
     lightSignals(this.materials['traffic-lights'], this.cycle);
     for (const m of new Set(Object.values(this.materials))) {
       // (kerbs, crossings and the lines of car parks are part of the street, which stays clear)

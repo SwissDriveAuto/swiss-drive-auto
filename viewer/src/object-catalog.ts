@@ -29,6 +29,7 @@ import type { Plot, SizeLimits } from './object-plot.ts';
 import { PLAYGROUND } from './object-playground-types.ts';
 import { POOLS } from './object-pools-types.ts';
 import { SPORTS } from './object-sports-types.ts';
+import { STREET } from './object-street-types.ts';
 import { coloured } from './street-furniture.ts';
 import { foldName } from '../../tools/map/world/nav-format.ts';
 
@@ -57,8 +58,8 @@ export interface Foot {
   turn: number;
 }
 
-/** The materials that the game has for shapes made in code; all take the colours of the corners. `leaves` breaks them up like foliage. */
-export type SharedMaterial = 'solid' | 'net' | 'leaves';
+/** The materials that the game has for shapes made in code; all take the colours of the corners. `leaves` breaks them up like foliage, `lamp` lets the glass of a lamp shine at night (street-furniture.ts `LAMP_GLASS`). */
+export type SharedMaterial = 'solid' | 'net' | 'leaves' | 'lamp';
 
 /** Something that stands upright. Equal parts of all objects are drawn as instances: give the same geometry object for the same shape. */
 export interface StandingPart {
@@ -96,7 +97,7 @@ export interface StripBar {
 
 /** What a continuous piece is made of. */
 export interface StripParts {
-  material: Exclude<SharedMaterial, 'net'>;
+  material: 'solid' | 'leaves';
   bars: readonly StripBar[];
   /** Square posts at both ends of each straight part and at most about `every` m apart, `half` m to each side, `from` … `to` m above the ground. The bars are straight between them; without posts they follow each dent of the ground. */
   posts?: { every: number; half: number; from: number; to: number; colour: Rgb };
@@ -151,6 +152,8 @@ export interface PlotType extends TypeBase {
   bare?: number;
   /** Something round other places: whether a point of its own frame is on it, for an object of this size. The rest of its plot belongs to what lies there. */
   on?(size: Size, x: number, z: number): boolean;
+  /** It gives light at night: how far to its right and how high above the ground its light is, m, and how far it lights the ground when that is alike on all sides; undefined: as a lamp over a street, to its right. */
+  light?: { out: number; up: number; round?: number };
   builder: CodeBuilder | FileBuilder;
   /** Several of it can stand along a line or fill an area. `every`: from the middle of one to the next, m. `turn`: how each is turned from the direction of the line, degrees clockwise. */
   row?: { every: Amount; turn: number };
@@ -179,7 +182,7 @@ export interface ObjectCategory {
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, OUTDOOR, POOLS];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, STREET, OUTDOOR, POOLS];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 
