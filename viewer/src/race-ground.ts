@@ -59,8 +59,9 @@ export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLi
         if (!files.length) continue;
         const surface = surfaceIn(files, x, z);
         all++;
-        // on a route there is a road, also where none is drawn (a junction, a connector)
-        if (surface ? surface !== 'paved' : !line) loose++;
+        // on a route there is a road, also where none is drawn (a junction, a connector); not between it and a gate beside it
+        const onRoute = line && i > 1 && i < way.length - 1;
+        if (surface ? surface !== 'paved' : !onRoute) loose++;
       }
       next -= length;
     }

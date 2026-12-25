@@ -129,24 +129,53 @@ test.describe('driving a race', () => {
     expect(await now(), 'the settings of the player again').toEqual({ vehicle: 'bike', speed: 0.5, rules: false, trunks: false });
   });
 
-  test('with the go-kart a race is driven with the car, says so, and gives the kart back', async ({ game }) => {
+  test('the go-kart has its own best time and a ghost that is a go-kart, and F3 starts the race again with the next vehicle', async ({ game }) => {
     await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 2 } })));
     game.addRace({ id: 'street', name: 'Street race' });
+    game.addResults('street', ['player-1', 500]);
     await game.open({ x: 420, y: 15 });
-    await expect(game.page.locator('#race-prompt')).toContainText(text('races.run.kartUsesCar'));
+    const prompt = game.page.locator('#race-prompt');
+    await expect(prompt).toContainText(text('races.prompt.noBestKart'));
+    await expect(prompt, 'the whole way is a road').not.toContainText('gravel');
     await game.press('Enter');
     await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
-    await game.note(text('races.run.kartUsesCar'));
     const now = () => game.vt((vt) => [vt.races.run?.vehicle, vt.driving.kind, vt.driving.raceRules]);
-    expect(await now()).toEqual(['car', 'car', true]);
+    expect(await now()).toEqual(['kart', 'kart', true]);
+    await game.driveUntil('the go-kart reaches the finish', 120, (vt) => vt.races.run?.summary);
+    await expect(run(game)).toContainText(text('races.finish.firstClass', { class: text('races.class.kart') }));
+    await expect.poll(() => results(game)?.classes?.kart?.best?.splits.length, { message: 'the best time of the go-kart' }).toBe(3);
+    expect([results(game)!.best?.time, results(game)!.bike], 'the others stay').toEqual([500, undefined]);
+    await expect.poll(() => game.saved<{ vehicle?: string }>('ghosts').map((g) => g.vehicle), { message: 'its ghost' }).toEqual(['kart']);
     await game.press('KeyN');
-    await game.until('a new start', (vt) => vt.races.racing);
-    expect(await now(), 'after a new start').toEqual(['car', 'car', true]);
-    await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);
-    await expect.poll(() => results(game)?.best, { message: 'a best time of the car' }).toBeTruthy();
-    expect(await game.option('vehicle'), 'the choice stays').toBe(2);
+    await game.until('N starts again with the ghost', (vt) => vt.races.run && !vt.races.run.summary && vt.races.run.ghost);
+    await game.hold('KeyW', 'the ghost is a go-kart', (vt) => ['ghost-kart', 'ghost-car', 'ghost-bike'].map((n) => vt.scene.getObjectByName(n).visible).join() === 'true,false,false');
+    await game.press('F3');
+    await game.until('the race starts again with the car', (vt) => vt.races.run?.vehicle === 'car' && vt.races.run.elapsed === undefined);
+    expect(await now()).toEqual(['car', 'car', true]);
     await game.vt((vt) => vt.races.abort(''));
-    expect(await now(), 'after the run').toEqual([undefined, 'kart', false]);
+    expect(await now(), 'after the run').toEqual([undefined, 'car', false]);
+    // the table of all times has both
+    await game.page.locator('#race-prompt').getByRole('button', { name: text('races.board.openTip') }).click();
+    await expect(game.page.locator('.board-dialog')).toContainText('🏎️');
+  });
+
+  test('a race over grass: the driver of the go-kart is told before the start, and comes to the finish', async ({ game }) => {
+    await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 2 } })));
+    game.addRace({ id: 'meadow', name: 'Meadow race', start: gate(200, -150), checkpoints: [gate(240, -150)], finish: gate(280, -150) });
+    await game.open({ x: 200, y: -155 });
+    const loose = text('races.run.kartLoose', { percent: 100 });
+    await expect(game.page.locator('#race-prompt')).toContainText(loose);
+    await game.press('Enter');
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+    await game.note(loose);
+    expect(await game.vt((vt) => vt.driving.surface)).toBe('off');
+    await game.hold('KeyW', 'the finish', (vt) => vt.races.run?.summary);
+    await expect.poll(() => results(game)?.classes?.kart?.best?.time, { message: 'the time is saved' }).toBeGreaterThan(8);
+    await game.press('F3');
+    await game.until('the race starts again with the car', (vt) => vt.races.run?.vehicle === 'car');
+    await game.vt((vt) => vt.races.abort(''));
+    await expect(game.page.locator('#race-prompt')).toContainText('Meadow race');
+    await expect(game.page.locator('#race-prompt'), 'the car is not slow there').not.toContainText('gravel');
   });
 
   test('"Start" in the list drives there; a point chosen on the map changes nothing in the race, a teleport ends it without a time', async ({ game }) => {

@@ -310,6 +310,17 @@ describe('race files', () => {
     assert.throws(() => checkResult({ ...bare.doc, version: 3 }), /version/);
   });
 
+  it('keep the times of the go-kart in classes of its own, in a file that older versions read', () => {
+    const before = addResult(addResult(undefined, 'sample-race', STAMP, 50, []).doc, 'sample-race', STAMP, 48, [], new Date(), { vehicle: 'bike', trees: true }).doc;
+    const { doc, record } = addResult(before, 'sample-race', STAMP, 40, [], new Date(), { vehicle: 'kart', trees: true });
+    assert.equal(record, true, 'its first time, whatever the others drove');
+    const r = playerResults(checkResult(JSON.parse(JSON.stringify(doc))), FIRST_PLAYER)!;
+    assert.deepEqual([r.best?.time, r.bike?.best?.time, classResults(r, { vehicle: 'kart', trees: true })?.best?.time], [50, 48, 40]);
+    // the place of the other classes since version 1: who does not know a key leaves it alone
+    assert.deepEqual(Object.keys(r.classes!), ['kart']);
+    assert.equal(fastestBest(doc, { vehicle: 'car', trees: true })?.time, 50);
+  });
+
   it('keep arcade and realistic runs apart, and read old results as arcade runs', () => {
     const t = new Date('2026-01-01T00:00:00Z');
     const old = addResult(undefined, 'r-1', STAMP, 60, [60], t).doc;
