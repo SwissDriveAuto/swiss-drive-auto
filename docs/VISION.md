@@ -1,6 +1,6 @@
 # Swiss Drive Auto: vision
 
-Race, fly and explore the place you live, built from open map data. This page says where the project is going. The work itself is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones).
+Race, fly and explore the place you live, built from open map data. This page says where the project is going. The work itself is planned on the [project board](https://github.com/orgs/SwissDriveAuto/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones).
 
 ## Principles
 
