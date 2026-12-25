@@ -83,7 +83,7 @@ export const HALL_ACCENTS: readonly Rgb[] = [
   [104, 116, 100],
   [142, 88, 72],
   [84, 88, 92],
-  [168, 150, 118],
+  [136, 114, 84],
 ];
 /** A hall is high from this eave height on, m above its lowest wall point. */
 export const HALL_HIGH = 9;
