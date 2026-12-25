@@ -30,6 +30,8 @@ const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
 const REFRESH = 20;
 /** Time to lay areas on the ground, per frame, ms. */
 const LAY_MS = 3;
+/** While a screen covers the game nobody sees the slower frames, ms. */
+const COVERED_LAY_MS = 10;
 /** Lines and stretches that are drawn stay until this much farther away, m: a player who moves to and fro there does not lay them each time. */
 const KEEP = 60;
 /** The side of the squares that tell which objects may be at a point (`bare`), m. */
@@ -222,6 +224,8 @@ function leavesMaterial(): MeshLambertMaterial {
 }
 
 export class ObjectScene {
+  /** A screen covers the game: what lies on the ground is laid quickly. */
+  covered = false;
   readonly root = new Group();
   private readonly fade: (m: Material) => void;
   private readonly materials: Readonly<Record<SharedMaterial | 'ground', Material>>;
@@ -419,9 +423,14 @@ export class ObjectScene {
     }
   }
 
+  /** Something near the camera does not lie on the ground that is drawn now. */
+  get laying(): boolean {
+    return this.jobs.length > 0;
+  }
+
   /** Goes on laying for as long as there is time in this frame. */
   private lay(): void {
-    const end = performance.now() + LAY_MS;
+    const end = performance.now() + (this.covered ? COVERED_LAY_MS : LAY_MS);
     while (this.jobs.length && performance.now() < end) {
       const job = this.jobs[0]!;
       job.steps ??= this.steps(job);

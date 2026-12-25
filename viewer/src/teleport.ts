@@ -250,6 +250,8 @@ interface Watch {
   since: number | undefined;
   readySince: number | undefined;
   last: number;
+  /** The altitude is the rule's, over all that stands there. */
+  rests?: boolean;
 }
 
 export class Teleporter {
@@ -271,6 +273,16 @@ export class Teleporter {
   /** Whether the player is held while the world loads (main.ts skips moving them). */
   get holding(): boolean {
     return !!this.pending;
+  }
+
+  /** The player is held over a point beyond the extent, while its block opens. */
+  get far(): boolean {
+    return !!this.pending?.far;
+  }
+
+  /** The altitude after a flight's teleport will still change when all is loaded (`update` with `finished` sets it). */
+  get rising(): boolean {
+    return !!this.watch && !this.watch.rests;
   }
 
   /** The altitude wanted at (x, z): `above` the ground there once it is known, else `kept`. */
@@ -332,13 +344,15 @@ export class Teleporter {
     });
   }
 
-  /** Per frame (`now` in ms): ends a hold when the world is ready, corrects a flight's altitude. Returns whether the player is held. */
-  update(now: number): boolean {
+  /** Per frame (`now` in ms): ends a hold when the world is ready, corrects a flight's altitude (`finished`: all that stands there is there, the trees too: at once). Returns whether the player is held. */
+  update(now: number, finished = false): boolean {
     const hold = this.pending;
     if (hold) {
       hold.since ??= now;
       const limit = hold.far ? TELEPORT.farHoldMs : TELEPORT.holdMs;
-      if (!this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < limit) {
+      // its block could not be opened: no use in waiting for it
+      const lost = hold.far && this.host.ground(hold.x, hold.z) === undefined && !this.host.reaches!(hold.x, hold.z);
+      if (!lost && !this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < limit) {
         // the ground under a far point arrives with its block, coarse first: held just over it (the camera there makes the
         // fine tiles load; nothing known before the block joined counts)
         if (hold.far) {
@@ -355,7 +369,7 @@ export class Teleporter {
         this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'point' });
         this.host.note(hold.label ? t('map.teleport.failedTo', { place: hold.label }) : t('map.teleport.failed'));
         hold.resolve(false);
-        this.follow(now);
+        this.follow(now, finished);
         return false;
       }
       // the way one moves now (one may have got in or out meanwhile)
@@ -368,12 +382,12 @@ export class Teleporter {
       if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, above: hold.above, y: p.y!, since: now, readySince: undefined, last: -Infinity };
       hold.resolve(true);
     }
-    this.follow(now);
+    this.follow(now, finished);
     return false;
   }
 
   /** Flying after a teleport: the altitude follows the rule as the tiles at the point load, until the player moves. */
-  private follow(now: number): void {
+  private follow(now: number, finished: boolean): void {
     const w = this.watch;
     if (!w) return;
     w.since ??= now;
@@ -382,16 +396,17 @@ export class Teleporter {
       this.watch = undefined;
       return;
     }
-    if (now - w.last < 250) return;
+    if (now - w.last < 250 && (!finished || w.rests)) return;
     w.last = now;
     if (!this.host.ready(w.x, w.z, false)) return;
     w.readySince ??= now;
     const y = flyAltitude(this.wanted(w.x, w.z, w.above, w.kept), this.host.queries.top(w.x, w.z));
     // up at once; down (from the safe bound to the rule) only once the trees there have had time to appear
-    if (y > w.y + 0.3 || (y < w.y - 0.3 && now - w.readySince >= TELEPORT.settleMs)) {
+    if (y > w.y + 0.3 || (y < w.y - 0.3 && (finished || now - w.readySince >= TELEPORT.settleMs))) {
       this.host.setFlyY(y);
       w.y = y;
     }
+    w.rests = finished;
   }
 
   /** The flight being corrected (tests). */

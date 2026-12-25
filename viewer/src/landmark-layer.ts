@@ -328,6 +328,11 @@ export class LandmarkLayer {
     if (next && !this.loading(false)) this.load(next.item);
   }
 
+  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn. */
+  comingNear(x: number, z: number, within: number): boolean {
+    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra)) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
+  }
+
   private loading(extra: boolean): number {
     return this.items.filter((i) => i.state instanceof AbortController && !!i.extra === extra).length;
   }

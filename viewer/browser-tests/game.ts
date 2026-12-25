@@ -119,6 +119,7 @@ export class Game {
   /** Gets into the car (or onto the motorbike) on the street or at another place, facing `heading`, degrees from north. */
   async drive(at: Omit<Place, 'up'> = { x: 420, y: 20, heading: 90 }): Promise<void> {
     if (!(await this.vt((vt) => vt.driving?.active))) {
+      await this.until('no jump holds the input', () => !document.querySelector('.input-held'));
       await this.press('KeyV');
       await this.until('V gets into the vehicle', (vt) => vt.driving?.active);
     }

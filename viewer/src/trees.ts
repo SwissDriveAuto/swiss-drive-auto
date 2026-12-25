@@ -1018,6 +1018,8 @@ export interface TreeView {
   ahead: { x: number; z: number };
   /** ms (performance.now). */
   now: number;
+  /** A screen covers the game: new trees stand at once, nobody sees them come. */
+  covered?: boolean;
 }
 
 export const boxDist = (b: Box2, p: { x: number; z: number }): number => Math.hypot(Math.max(b.minX - p.x, 0, p.x - b.maxX), Math.max(b.minZ - p.z, 0, p.z - b.maxZ));
@@ -1089,7 +1091,7 @@ export class CellSet {
   /** `need(near, far)`: the rank needed by a cell whose nearest and farthest points are that far away (0: none). Returns the time spent planting, ms. */
   update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
-    const { eye, ahead, now } = view;
+    const { eye, ahead, now, covered } = view;
     let spent = 0;
     const version = src.version();
     const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH_DISTANCE;
@@ -1123,8 +1125,8 @@ export class CellSet {
         const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
         const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
         if (p) {
-          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
-          if (cell) this.replace(cell, fresh, now);
+          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+          if (cell) this.replace(cell, fresh, now, covered);
           this.equip(fresh);
           this.cells.set(c.id, fresh);
           this.setFade(fresh, now);
@@ -1155,6 +1157,11 @@ export class CellSet {
     return spent;
   }
 
+  /** Cells wait to be planted, or an old planting still fades out. */
+  get planting(): boolean {
+    return this.pending || this.leaving.size > 0;
+  }
+
   /** Builds a cell's meshes and their fade attributes. */
   private equip(cell: TreeCell): void {
     cell.meshes = this.build(cell);
@@ -1178,7 +1185,7 @@ export class CellSet {
   }
 
   /** A cell planted again: with more ranks from the same inputs, the new one keeps the old one's fade and fades in only its new ranks; from other inputs it crossfades. */
-  private replace(old: TreeCell, fresh: TreeCell, now: number): void {
+  private replace(old: TreeCell, fresh: TreeCell, now: number, covered?: boolean): void {
     const t = fadeAt(old.born, now);
     if (!old.stale && fresh.detail === old.detail) {
       if (t >= 1) fresh.shownRank = old.rank;
@@ -1190,7 +1197,7 @@ export class CellSet {
       return;
     }
     this.cells.delete(old.id);
-    if (t < 0.05) {
+    if (t < 0.05 || covered) {
       this.dispose(old);
       return;
     }
@@ -1539,6 +1546,11 @@ export class TreeLayer implements TrunkSource {
     this.uniforms.vtTreeShadow.value = b.shadows;
     this.uniforms.vtTreeTime.value = view.now / 1000;
     return this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
+  }
+
+  /** Trees are still to come where the ground is there (`CellSet.planting`). */
+  get planting(): boolean {
+    return this.cells.planting;
   }
 
   /** Plants the cells over `box` (all without) again (the tree edits changed); see `CellSet.replant`. */

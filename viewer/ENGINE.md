@@ -56,7 +56,7 @@ Only what `src/engine.ts`, `src/user-data.ts` and `src/settings-data.ts` export 
 | `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. Also a last place from `readLastPlace` ([below](#the-last-place)). |
 | `lastPlace` | `{ storage, key }`: where the game saves the player's place while they play, so that the next visit can start there ([below](#the-last-place)). Undefined: nowhere. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
-| `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
+| `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to; with the optional `jump` it also covers the wait after a jump ("Jumps" below). |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
@@ -116,6 +116,31 @@ A vehicle holds still while the terrain or the roads under it are not loaded. Af
 - **Errors of your own source or resolver.** Throw a `LoadError(message, { status })` or `{ reason, retryAfterMs? }`, so the engine knows the reason; a `fetch` that rejects (a `TypeError`) counts as `network`, any other error as `other`. A file is asked for again after 2 s, doubling to 30 s, and not before `retryAfterMs` (at most 60 s). A resolver whose signing API answers 429 throws `new LoadError('…', { status: 429, retryAfterMs })`: that pauses the downloads as an answer of the storage does.
 - **Busy servers.** After a 429 or 503, `PublishedSource`, `PublishedWorld` and `PackageSource` send nothing for the time in `Retry-After` (seconds or a date, at most 60 s; without it 1 s, doubling to 30 s), then one request, and the others once the server has answered that one; when it has no answer after 10 s, another one goes. A file is tried 4 times. Reads of the game fail at once when the pause is longer than 5 s, and preloads and saved maps too after 5 busy answers in a row; the engine asks again after the pause. Retry and the browser's `online` event let one request through at once (`TileSource.retry`, optional for a source of your own that keeps such a pause).
 - **CORS.** On another origin, error answers need `Access-Control-Allow-Origin` too: without it the browser reports a 429 or 403 as a network error, and the player reads "Connection lost?". For `Retry-After` to be read, the storage sends `Access-Control-Expose-Headers: Retry-After`.
+
+## Jumps
+
+After a jump to a place that is not loaded yet (a teleport, the start of a race far away) the player waits until the world is there. With the optional method `jump(label)` of your `LoadingScreen`, your own screen covers the game meanwhile:
+
+```ts
+jump(label) {
+  // `label` names the place, '' when it has no name
+  const screen = showMyScreen(label);
+  return {
+    progress: (share) => screen.setBar(share), // 0…1, never goes back
+    done: () => screen.fadeOut(), // may return a promise: the screen is gone
+  };
+}
+```
+
+- The engine decides when (`JUMP_WAIT` in `src/jump-wait.ts`). The last picture stays for 0.3 s, after a jump of up to 300 m for 1 s. When the place is ready by then, `jump` is not called. Otherwise the screen stays for at least 0.8 s and at most 15 s after the jump. Into a block of a published map that must be opened first it stays for up to 60 s (`TELEPORT.farHoldMs`); when the block cannot be opened, the player is back where they were at once. The world is drawn under the screen.
+- The screen goes when the player is placed and the picture near them is finished (`src/finished-view.ts`): the finest ground with its land cover, the roads drawn on it, walls, buildings, trees, grass and street objects within 250 m, and in view also farther (roads 800 m, buildings and trees 600 m, the ground as far as it would look coarse). High above the ground small things are not waited for. The neighbouring blocks of a published map within 5 km are open too. The far world may come later. A file that is missing or fails holds nothing up.
+- While the screen is there, these files are loaded first and nothing else beside them.
+- `progress` counts these files. Into a block that must be opened first, the opening is the first quarter (the source's `openShare`; a source without it starts at that quarter).
+- While the player waits, the engine holds the input (as `holdInput`) and releases it when it calls `done`. `done` is called once for each `jump`. A second jump ends the first screen, then asks for a new one: both may be the same element.
+- A race starts when the promise of `done` has ended, or after 1 s.
+- **Flying** is different with a screen: the player waits until the picture is finished, and their altitude over the roofs and trees there is final. Without one they fly on at once.
+- The first loading screen of the game (`done` of the `LoadingScreen`) follows the same rule, also at the last place, for up to 30 s.
+- In VR there is no screen. When the files do not come (no connection), the screen goes, and the messages above appear.
 
 ## A house from your own storage
 
@@ -202,7 +227,7 @@ const handle = await startGame({ container, source: world, features: { imagery: 
 ```
 
 - **Frame.** The start block's frame is the world's and never moves. Every other block is placed by the 16 km grid (negative columns and rows west and north of the start block). Terrain, land cover and imagery are read as they are; building and road meshes, road lines, street objects, map and address tiles, tunnel and rail files are shifted into the start frame, and the road graph and place index of all joined blocks are merged. The bytes are the same as the local server's for the same blocks (both use `viewer/src/block-stitch.ts`).
-- **Neighbours.** The engine calls `near(e, n)` (LV95) about every half second. A catalog block with an active revision whose square is within `reach` (default 10 000 m: from about the middle of a block, its eight neighbours) is opened: its index and manifest are read in the background lane, two blocks at a time, nearest first. When it fits the start block's grid it joins and the engine hears the grown manifest through `watch` (a listener added after blocks joined, while the game was loading, hears the grown manifest at once): it adds the tiles, and the map, routes and the address lookup cover the larger area. Nothing loaded is dropped and the player is not moved. `neighbours: false` plays the start block only.
+- **Neighbours.** The engine calls `near(e, n)` (LV95) about every half second; while a loading screen covers a jump, with a third argument `within`: only the blocks this near, m, for now. A catalog block with an active revision whose square is within `reach` (default 10 000 m: from about the middle of a block, its eight neighbours) is opened: its index and manifest are read in the background lane, two blocks at a time, nearest first. When it fits the start block's grid it joins and the engine hears the grown manifest through `watch` (a listener added after blocks joined, while the game was loading, hears the grown manifest at once): it adds the tiles, and the map, routes and the address lookup cover the larger area. Nothing loaded is dropped and the player is not moved. `neighbours: false` plays the start block only.
 - **The edge.** A block that is not published, cannot be opened (tried again after 30 s, doubling up to 5 min) or does not fit the grid (`left out`) does not join; the engine draws a translucent curtain on each side of a block with no block next to it (it shows from 1 km on, fully from 300 m) and keeps an invisible floor beyond it. `joining(e, n, within)` names the nearest block being opened within `within` m (`TileSource.joining`, optional for any source: the engine tells a driver who comes near it). `blocks` lists every block tried with its state (`open`, `opening`, `unavailable`, `left out`) and why.
 - **Worker.** Shifts and merges run in a Web Worker (`defaultRunner()`; the page's CSP needs `worker-src 'self'`, which the engine's bundle uses). `runner: inlineRunner()` runs them on the calling thread; `workerRunner(make)` takes a worker you create. Raw files are cached by their hash as with one block; shifted files and merged graphs are not stored (a shift takes a few milliseconds; the merged graph is kept in memory until the next block joins).
 - **Pinned release.** `release: { '<block>': { revision, indexSha256? }, … }` plays those revisions instead of the catalog's active ones, and only those blocks join: what a shared race was made on. `revisions` gives the revisions played now (save it with a race). A game plays one release: to play a race made on another, dispose the game and the world, and start again with a world opened on the race's release (tell the player why the map reloads).

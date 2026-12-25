@@ -917,6 +917,11 @@ export class StreetLife implements TrunkSource {
     return Object.fromEntries(Object.entries(this.items).map(([kind, list]) => [kind, (list as unknown[]).length])) as Record<keyof Furniture, number>;
   }
 
+  /** Whether what stands is from all that is loaded now. */
+  current(src: StreetSource): boolean {
+    return src.version() === this.lastVersion || !this.lastReach;
+  }
+
   /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
   update(eye: Vector3, quality: Quality, src: StreetSource, now: number, force = false): void {
     this.cycle.value = (now / 1000 / CYCLE.seconds) % 1;

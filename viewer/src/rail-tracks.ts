@@ -245,6 +245,11 @@ export class RailTracks {
     return { tiles: this.tiles.size, shown: this.shown.size, rails: [...this.shown].filter((t) => t.rails).length };
   }
 
+  /** Tracks near the camera are still to be laid. */
+  get laying(): boolean {
+    return this.tiles.size > 0 && (this.pending || this.rows < BED_TEXELS);
+  }
+
   /** Makes and drops tiles around the camera, at most one made per call. */
   update(eye: Vector3, quality: Quality): void {
     if (!this.drawTexture()) return;
