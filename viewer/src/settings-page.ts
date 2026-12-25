@@ -292,6 +292,8 @@ export class SettingsPage {
   private readonly unfolded = new Set<string>(OPEN_GROUPS.flatMap((g) => [`keys:${g}`, `pad:${g}`]));
   /** The colour options that show all web colours (remembered while the page lives). */
   private readonly allColours = new Set<keyof Options>();
+  /** The colour option whose choice is open. */
+  private openColour: keyof Options | undefined;
   private capture: Capture | undefined;
   private dialog: { root: HTMLElement; cancel: () => void } | undefined;
   private padView: { name: HTMLElement; buttons: HTMLElement; axes: HTMLElement; preview: HTMLElement } | undefined;
@@ -506,6 +508,7 @@ export class SettingsPage {
 
   private show(tab: Tab): void {
     this.tab = tab;
+    this.openColour = undefined;
     for (const [t, b] of this.tabs) {
       b.setAttribute('aria-selected', String(t === tab));
       b.classList.toggle('active', t === tab);
@@ -877,18 +880,25 @@ export class SettingsPage {
       } else if (range === 'colour') {
         const model = this.host.modelPaint?.(key as PaintOption) ?? modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
         const chosen = value as number;
-        cell.append(
-          colourChoice({
-            id,
-            label,
-            value: chosen < 0 ? undefined : chosen,
-            own: model,
-            disabled: fromUrl,
-            all: this.allColours.has(key),
-            onAll: (all) => void (all ? this.allColours.add(key) : this.allColours.delete(key)),
-            choose: (colour) => commit(colour ?? MODEL_COLOUR),
-          }),
-        );
+        const { line, panel } = colourChoice({
+          id,
+          label,
+          value: chosen < 0 ? undefined : chosen,
+          own: model,
+          disabled: fromUrl,
+          open: this.openColour === key,
+          onOpen: (open) => this.showColours(key, open),
+          all: this.allColours.has(key),
+          onAll: (all) => void (all ? this.allColours.add(key) : this.allColours.delete(key)),
+          choose: (colour) => commit(colour ?? MODEL_COLOUR),
+        });
+        cell.append(line);
+        if (panel) {
+          tr.className = 'colour-open';
+          const wide = table.insertRow().insertCell();
+          wide.colSpan = 2;
+          wide.append(panel);
+        }
       } else if (range !== 'id') {
         const out = el('output', { className: 'option-value' }, format(value as number));
         const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });
@@ -907,6 +917,23 @@ export class SettingsPage {
       }
     }
     return table;
+  }
+
+  /** Opens or closes the choice of a colour; only one is open. Its swatch has the focus then, and stays where it was on the screen. */
+  private showColours(key: keyof Options, open: boolean): void {
+    const swatch = () => this.body.querySelector<HTMLElement>(`#opt-${key}`)!;
+    const top = swatch().getBoundingClientRect().top;
+    this.openColour = open ? key : undefined;
+    this.render();
+    swatch().focus({ preventScroll: true });
+    this.panel.scrollTop += swatch().getBoundingClientRect().top - top;
+  }
+
+  /** Back (Escape, or B on a gamepad): closes what is on top. */
+  private back(): void {
+    if (this.dialog) this.dialog.cancel();
+    else if (this.openColour) this.showColours(this.openColour, false);
+    else this.close();
   }
 
   private updatePreview(pad: Pad | undefined): void {
@@ -1099,8 +1126,7 @@ export class SettingsPage {
     if (e.code === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (this.dialog) this.dialog.cancel();
-      else this.close();
+      this.back();
       return;
     }
     if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox')) {
@@ -1239,10 +1265,8 @@ export class SettingsPage {
           slider.dispatchEvent(new Event('input'));
         } else this.moveFocus(step);
       } else if (x === 'b0') active?.click();
-      else if (x === 'b1') {
-        if (this.dialog) this.dialog.cancel();
-        else this.close();
-      } else if (x === 'b9' && !this.dialog) {
+      else if (x === 'b1') this.back();
+      else if (x === 'b9' && !this.dialog) {
         this.close();
         if (this.host.menu?.hasPages) this.host.menu.open();
       } else if ((x === 'b4' || x === 'b5') && !this.dialog && !this.page) {

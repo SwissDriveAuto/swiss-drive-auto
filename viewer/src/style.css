@@ -818,21 +818,27 @@ kbd {
   cursor: pointer;
 }
 /* a colour option (colour-choice.ts) */
-.colour-choice {
+.colour-line {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
-  padding: 4px 0;
-  min-width: 0;
 }
-.colour-default {
+.settings-panel .colour-swatch {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
-.colour-default[aria-pressed='true'] {
-  outline: 2px solid #ffd75e;
+.colour-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0 8px;
+}
+.settings-panel .settings-table .colour-open,
+.settings-panel .settings-table .colour-open td {
+  border-bottom: 0;
 }
 .colour-sample {
   width: 16px;
@@ -845,7 +851,6 @@ kbd {
   grid-template-columns: repeat(auto-fill, 24px);
   gap: 4px;
   width: 100%;
-  max-width: 332px;
 }
 .colour-grid input[type='radio'] {
   appearance: none;
@@ -877,10 +882,6 @@ kbd {
   background: #1c222c;
   border: 1px solid #4a5568;
   border-radius: 6px;
-}
-.settings-table tr:has(.colour-choice) td:first-child {
-  vertical-align: top;
-  padding-top: 10px;
 }
 .option-value {
   display: inline-block;

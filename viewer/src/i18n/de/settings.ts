@@ -80,7 +80,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Zurück auf {value}',
   'settings.colour.model': 'die Farbe des Modells',
   'settings.colour.reset': 'Zurück zur Farbe des Modells',
-  'settings.colour.default': 'Standardfarbe',
+  'settings.colour.choose': 'Farbe wählen',
   'settings.colour.more': 'Mehr Farben',
   'settings.colour.fewer': 'Weniger Farben',
   'settings.colour.code': 'Code oder Name der Farbe',

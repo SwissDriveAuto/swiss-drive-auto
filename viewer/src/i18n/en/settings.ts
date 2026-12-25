@@ -78,7 +78,7 @@ export const settings = {
   'settings.option.default.title': 'Back to {value}',
   'settings.colour.model': 'the colour of the model',
   'settings.colour.reset': 'Back to the colour of the model',
-  'settings.colour.default': 'Default colour',
+  'settings.colour.choose': 'Choose a colour',
   'settings.colour.more': 'More colours',
   'settings.colour.fewer': 'Fewer colours',
   'settings.colour.code': 'Code or name of the colour',

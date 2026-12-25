@@ -80,7 +80,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.default.title': 'Grąžinti į {value}',
   'settings.colour.model': 'modelio spalva',
   'settings.colour.reset': 'Grąžinti modelio spalvą',
-  'settings.colour.default': 'Numatytoji spalva',
+  'settings.colour.choose': 'Pasirinkti spalvą',
   'settings.colour.more': 'Daugiau spalvų',
   'settings.colour.fewer': 'Mažiau spalvų',
   'settings.colour.code': 'Spalvos kodas arba pavadinimas',
