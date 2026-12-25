@@ -37,10 +37,11 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { colourChoice } from './colour-choice.ts';
 import { decimal } from './route.ts';
 import { closeButton, iconButton } from './ui-buttons.ts';
 import { modelPaint, type PaintOption } from './vehicle-paint.ts';
-import { creditsList, type WorkCredit } from './works-credits.ts';
+import { colourCode } from './web-colours.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -84,23 +85,21 @@ export interface SettingsHost {
   hiddenActions?: ReadonlySet<ActionId>;
   /** The language picker: the active language, the stored choice (undefined: the browser's) and choosing one (saves it and reloads the page); undefined: no picker (no storage). */
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
-  /** The works by others the game uses (works-credits.ts): the "Credits" tab; none: no tab. */
-  credits?: readonly WorkCredit[];
-  /** After them those of the host's objects that are drawn now. */
-  objectCredits?(): readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
   /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
   benchmark?: { running(): boolean; routes(): readonly string[]; run(opts: { kind: 'run' | 'sweep' } | { kind: 'route'; route: string }): void; stop(): void };
-  /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
-  menu?: { readonly hasPages: boolean; open(): void };
+  /** Without the buttons that save the settings to a file and load them. */
+  noFile?: boolean;
+  /** The menu that holds the pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
+  menu?: { open(): void };
 }
 
 /** What choosing a language led to: the page reloads, or nothing changed (the race draft or the choice could not be saved). */
 export type LanguageChange = 'reloading' | 'draft-failed' | 'not-saved';
 
 /** A page of the engine's own, or `plugin:<id>`. */
-type Tab = 'driving' | 'graphics' | 'world' | 'keys' | 'pad' | 'removed' | 'credits' | `plugin:${string}`;
+type Tab = 'driving' | 'graphics' | 'world' | 'keys' | 'pad' | 'removed' | `plugin:${string}`;
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -184,8 +183,6 @@ function optionChoices(key: keyof Options): string[] | undefined {
   if (DETAIL_OPTIONS.has(key) && typeof range !== 'string') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
   return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
 }
-/** A colour as the browser's colour picker has it. */
-const hexColour = (v: number): string => `#${v.toString(16).padStart(6, '0')}`;
 /**
  * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
  * the language's way, and its unit.
@@ -194,7 +191,7 @@ export function formatOption(key: keyof Options, v: number): string {
   const { percent, unit } = OPTION_META[key];
   if (percent) return `${Math.round(v * 100)} %`;
   const range = OPTION_RANGES[key];
-  if (range === 'colour') return v < 0 ? t('settings.colour.model') : hexColour(v);
+  if (range === 'colour') return v < 0 ? t('settings.colour.model') : colourCode(v);
   const digits = typeof range === 'string' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
@@ -288,6 +285,10 @@ export class SettingsPage {
   private tab: Tab = 'driving';
   /** The key groups unfolded on the keyboard and gamepad pages. */
   private readonly unfolded = new Set<string>(OPEN_GROUPS.flatMap((g) => [`keys:${g}`, `pad:${g}`]));
+  /** The colour options that show all web colours (remembered while the page lives). */
+  private readonly allColours = new Set<keyof Options>();
+  /** The colour option whose choice is open. */
+  private openColour: keyof Options | undefined;
   private capture: Capture | undefined;
   private dialog: { root: HTMLElement; cancel: () => void } | undefined;
   private padView: { name: HTMLElement; buttons: HTMLElement; axes: HTMLElement; preview: HTMLElement } | undefined;
@@ -318,8 +319,12 @@ export class SettingsPage {
         el(
           'span',
           { className: 'settings-actions' },
-          button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
-          button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+          ...(host.noFile
+            ? []
+            : [
+                button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
+                button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+              ]),
           button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
         ),
       ),
@@ -370,7 +375,6 @@ export class SettingsPage {
       ['keys', t('settings.tab.keys')],
       ['pad', t('settings.tab.pad')],
       ...(this.host.removed ? ([['removed', t('settings.tab.removed')]] as [Tab, string][]) : []),
-      ...(this.host.credits?.length ? ([['credits', t('settings.tab.credits')]] as [Tab, string][]) : []),
       ...pages.map((p): [Tab, string] => [`plugin:${p.id}`, p.title]),
     ];
     this.tabBar.replaceChildren(
@@ -446,7 +450,7 @@ export class SettingsPage {
     this.panel.classList.toggle('menu-page', !!page);
     this.tabBar.hidden = this.bottom.hidden = !!page;
     for (const edge of this.edges) edge.hidden = !page;
-    const menu = !!this.host.menu?.hasPages;
+    const menu = !!this.host.menu;
     this.menuHint.hidden = !menu;
     this.closeX.title = page ? t('settings.page.close.title', { name: title }) : t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
     this.closeX.setAttribute('aria-label', this.closeX.title);
@@ -498,6 +502,7 @@ export class SettingsPage {
 
   private show(tab: Tab): void {
     this.tab = tab;
+    this.openColour = undefined;
     for (const [t, b] of this.tabs) {
       b.setAttribute('aria-selected', String(t === tab));
       b.classList.toggle('active', t === tab);
@@ -527,7 +532,6 @@ export class SettingsPage {
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
-    else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList([...(this.host.credits ?? []), ...(this.host.objectCredits?.() ?? [])]));
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'graphics') this.body.replaceChildren(...this.graphicsTab(s));
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
@@ -868,15 +872,26 @@ export class SettingsPage {
         cell.append(box);
       } else if (range === 'colour') {
         const model = this.host.modelPaint?.(key as PaintOption) ?? modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
-        const picker = el('input', { type: 'color', id, value: hexColour((value as number) < 0 ? model : (value as number)), disabled: fromUrl });
-        picker.dataset.key = id;
-        picker.addEventListener('input', () => commit(parseInt(picker.value.slice(1), 16)));
-        const reset = iconButton('restore', t('settings.colour.reset'), () => {
-          commit(MODEL_COLOUR);
-          this.render();
-        }, fromUrl);
-        reset.dataset.key = `${id}:d`;
-        cell.append(picker, reset);
+        const chosen = value as number;
+        const { line, panel } = colourChoice({
+          id,
+          label,
+          value: chosen < 0 ? undefined : chosen,
+          own: model,
+          disabled: fromUrl,
+          open: this.openColour === key,
+          onOpen: (open) => this.showColours(key, open),
+          all: this.allColours.has(key),
+          onAll: (all) => void (all ? this.allColours.add(key) : this.allColours.delete(key)),
+          choose: (colour) => commit(colour ?? MODEL_COLOUR),
+        });
+        cell.append(line);
+        if (panel) {
+          tr.className = 'colour-open';
+          const wide = table.insertRow().insertCell();
+          wide.colSpan = 2;
+          wide.append(panel);
+        }
       } else if (range !== 'id') {
         const out = el('output', { className: 'option-value' }, format(value as number));
         const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });
@@ -895,6 +910,23 @@ export class SettingsPage {
       }
     }
     return table;
+  }
+
+  /** Opens or closes the choice of a colour; only one is open. Its swatch has the focus then, and stays where it was on the screen. */
+  private showColours(key: keyof Options, open: boolean): void {
+    const swatch = () => this.body.querySelector<HTMLElement>(`#opt-${key}`)!;
+    const top = swatch().getBoundingClientRect().top;
+    this.openColour = open ? key : undefined;
+    this.render();
+    swatch().focus({ preventScroll: true });
+    this.panel.scrollTop += swatch().getBoundingClientRect().top - top;
+  }
+
+  /** Back (Escape, or B on a gamepad): closes what is on top. */
+  private back(): void {
+    if (this.dialog) this.dialog.cancel();
+    else if (this.openColour) this.showColours(this.openColour, false);
+    else this.close();
   }
 
   private updatePreview(pad: Pad | undefined): void {
@@ -1087,8 +1119,7 @@ export class SettingsPage {
     if (e.code === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (this.dialog) this.dialog.cancel();
-      else this.close();
+      this.back();
       return;
     }
     if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox')) {
@@ -1227,12 +1258,10 @@ export class SettingsPage {
           slider.dispatchEvent(new Event('input'));
         } else this.moveFocus(step);
       } else if (x === 'b0') active?.click();
-      else if (x === 'b1') {
-        if (this.dialog) this.dialog.cancel();
-        else this.close();
-      } else if (x === 'b9' && !this.dialog) {
+      else if (x === 'b1') this.back();
+      else if (x === 'b9' && !this.dialog) {
         this.close();
-        if (this.host.menu?.hasPages) this.host.menu.open();
+        if (this.host.menu) this.host.menu.open();
       } else if ((x === 'b4' || x === 'b5') && !this.dialog && !this.page) {
         const order = [...this.tabs.keys()];
         this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : order.length - 1)) % order.length]!);

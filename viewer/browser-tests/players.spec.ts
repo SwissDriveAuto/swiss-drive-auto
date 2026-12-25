@@ -59,7 +59,8 @@ test('players: each has their best time, the ghost is the fastest of all, "All t
   await game.until('the run is over', (vt) => !vt.races.racing);
   await game.openMap(440, 20, 1);
   await game.page.locator('.map-races-button').click();
-  await game.page.locator('.map-races .race-table').getByRole('button', { name: text('races.board.openTip') }).click();
+  await game.page.locator('.map-races .race-table .race-title').click();
+  await game.page.locator('.race-picked').getByRole('button', { name: text('races.board.openTip') }).click();
   const board = game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Street race' }) });
   await expect(board.locator('tbody tr')).toHaveText([/Alex.*0:01\.50/, /Sam/]);
   await game.press('Escape');

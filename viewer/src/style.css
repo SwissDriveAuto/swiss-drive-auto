@@ -1,3 +1,4 @@
+@import './credits.css';
 html,
 body {
   margin: 0;
@@ -64,9 +65,43 @@ body {
   pointer-events: auto;
 }
 #stats {
-  margin: 0;
-  font: 13px/1.35 ui-monospace, monospace;
-  white-space: pre-wrap;
+  font: 12px/1.45 ui-monospace, monospace;
+}
+/* three wide lines: one width while the numbers change, narrower only where the window is */
+#stats.with-map {
+  width: 104ch;
+  max-width: 100%;
+}
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1ch;
+}
+.stats-row[hidden],
+.stats-row > [hidden] {
+  display: none;
+}
+/* a group is never broken: the line wraps between two */
+.stats-row > span {
+  white-space: pre;
+}
+.stats-speed > :not(:last-child)::after,
+.stats-place > :not(:last-child)::after {
+  content: ' ·';
+}
+.stats-map {
+  column-gap: 1ch;
+}
+/* the host's version, quiet, beside the title */
+#stats-version {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font: 12px ui-monospace, monospace;
+  color: #aab6bf;
 }
 /* the frame-rate box's close button: the panels let clicks through, this one takes them */
 #stats-close {
@@ -82,19 +117,28 @@ body {
   cursor: pointer;
   pointer-events: auto;
 }
-/* the frame-rate box's Copy position button: takes clicks like the close button */
-#stats-copy {
+/* the icon after the coordinates, in the frame-rate box and in the location panel: takes clicks, and makes its line no higher */
+.icon-button.position-copy {
+  width: 20px;
+  height: 18px;
+  margin: -2px 0 -2px 6px;
+  vertical-align: middle;
   pointer-events: auto;
-  margin-top: 4px;
-  padding: 2px 8px;
-  font: 12px system-ui, sans-serif;
   color: #dde6ec;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 4px;
   cursor: pointer;
 }
-#stats-copy:hover {
+.icon-button.position-copy[hidden],
+#stats-box:not([hidden]) ~ #location .position-copy {
+  display: none;
+}
+.icon-button.position-copy svg {
+  width: 13px;
+  height: 13px;
+}
+.icon-button.position-copy:hover {
   background: rgba(255, 255, 255, 0.18);
 }
 #stats-close:hover {
@@ -103,7 +147,7 @@ body {
 }
 #location {
   font: 15px/1.35 system-ui, sans-serif;
-  max-width: min(60ch, 100%);
+  max-width: min(70ch, 100%);
 }
 #preview-mark {
   font-weight: 600;
@@ -113,10 +157,39 @@ body {
 #location-coords {
   font: 12px/1.35 ui-monospace, monospace;
   color: #c9d4db;
+  white-space: pre;
 }
 #location-address:empty,
-#location-coords:empty {
+#location-coords[hidden] {
   display: none;
+}
+/* where the column is narrower than the coordinates: degrees above, grid and height below */
+@media (max-width: 1500px) {
+  #location-coords > .coords-separator {
+    display: block;
+    height: 0;
+    overflow: hidden;
+  }
+}
+/*
+ * The frame-rate box may be wider than the column: up to the compass where there is room for three lines (from
+ * 1900 px); else it begins below the compass and goes up to the note at the top right.
+ */
+@media (min-width: 961px) {
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #hud-tl {
+    max-width: none;
+  }
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #stats-box {
+    max-width: calc(50vw - 175px);
+  }
+}
+@media (min-width: 961px) and (max-width: 1899px) {
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #hud-left {
+    top: 58px;
+  }
+  .yourmap-game:not(:has(#race-finished:not([hidden], :empty))) #stats-box {
+    max-width: calc(50vw + 140px);
+  }
 }
 #message {
   top: 10px;
@@ -449,7 +522,6 @@ kbd {
   background: rgba(0, 0, 0, 0.8);
   outline: 2px solid #ffd23f;
 }
-/* with a host's pages the gear is a menu button (game-menu.ts) */
 #settings-button svg {
   display: block;
   width: 24px;
@@ -508,6 +580,13 @@ kbd {
 #settings[hidden] {
   display: none;
 }
+/* over the map screen, under a question and the other dialogs; the map has a menu button of its own */
+.yourmap-game:has(> #map-screen:not([hidden])) :is(#settings, #game-menu) {
+  z-index: 2100;
+}
+.yourmap-game:has(> #map-screen:not([hidden])) #settings-button {
+  visibility: hidden;
+}
 .yourmap-game.settings-open #help,
 .yourmap-game.settings-open #help-pad,
 .yourmap-game.settings-open #VRButton {
@@ -545,15 +624,6 @@ kbd {
   flex-wrap: wrap;
   gap: 4px;
   flex: 1;
-}
-.credits-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.credits-list li {
-  padding: 6px 0;
-  overflow-wrap: anywhere;
 }
 .settings-tabs[hidden],
 .settings-bottom[hidden] {
@@ -743,12 +813,73 @@ kbd {
   width: 56px;
   height: 26px;
   padding: 2px;
-  margin-right: 6px;
-  vertical-align: middle;
   cursor: pointer;
 }
-.settings-table input[type='color'] + .icon-button {
-  vertical-align: middle;
+/* a colour option (colour-choice.ts) */
+.colour-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-panel .colour-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.colour-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0 8px;
+}
+.settings-panel .settings-table .colour-open,
+.settings-panel .settings-table .colour-open td {
+  border-bottom: 0;
+}
+.colour-sample {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 3px;
+}
+.colour-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 24px);
+  gap: 4px;
+  width: 100%;
+}
+.colour-grid input[type='radio'] {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+/* a dark ring inside a light one: it shows on every colour */
+.colour-grid input[type='radio']:checked {
+  outline: 2px solid #ffd75e;
+  box-shadow: inset 0 0 0 2px #11151c;
+}
+.colour-grid input[type='radio']:focus-visible {
+  outline: 3px solid #fff;
+}
+.colour-own {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-panel .colour-code {
+  width: 16ch;
+  padding: 4px 6px;
+  font: 13px ui-monospace, monospace;
+  color: #f3f3f3;
+  background: #1c222c;
+  border: 1px solid #4a5568;
+  border-radius: 6px;
 }
 .option-value {
   display: inline-block;
@@ -1411,9 +1542,8 @@ kbd {
   border-radius: 4px;
   cursor: pointer;
 }
-/* the terms of use of a published map's data: the attribution line takes clicks only on its links */
-#attribution a {
-  color: inherit;
+/* the short line of credits: it takes clicks only on its links */
+#attribution :is(a, button) {
   pointer-events: auto;
 }
 /* empty (a plugin's content took itself away after rendering): no box at all */
@@ -1879,7 +2009,7 @@ kbd {
     min-height: 44px !important;
   }
   .yourmap-game .map-buttons button,
-  .yourmap-game #settings-button {
+  .yourmap-game :is(#settings-button, .map-menu-button) {
     min-width: 44px !important;
   }
   .yourmap-game #settings-button {

@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Cadre pe secundă',
+  'game.stats.title': 'Cadre pe secundă și poziție',
   'game.stats.close.title': 'Ascunde caseta cadrelor pe secundă (rămâne ascunsă; o reactivezi din setări)',
   'game.stats.close.label': 'Ascunde caseta cadrelor pe secundă',
   'game.dataWait.retry': 'Reîncearcă',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gamepad</strong> (nume Xbox; PlayStation: <kbd>A</kbd> = Cruce, <kbd>B</kbd> = Cerc, <kbd>X</kbd> = Pătrat, <kbd>Y</kbd> = Triunghi, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ține apăsat <kbd>Menu</kbd> pentru setări.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copiază poziția',
   'game.stats.copy.title': 'Copiază poziția (coordonatele hărții, altitudine, direcție și un link care deschide vizualizatorul aici)',
   'game.stats.noPosition': 'încă nicio poziție',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -48,7 +47,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'lume {width} × {height} km, {tiles} dale de teren pe {levels} niveluri, primele dale în {seconds} s',
   'game.status.house': '{floors} etaj(e), {surfaces} suprafețe',
   'game.status.houseRoof': '{floors} etaj(e) + acoperiș, {surfaces} suprafețe',
-  'game.credits.terms': 'condiții de utilizare',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Da',
@@ -112,6 +110,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Zbor / no-clip activat',
   'game.fly.off': 'Zbor dezactivat: mers pe jos',
   'game.fly.speed': 'Viteză de zbor {kmh} km/h (cu tasta de alergare până la {max} km/h)',
+  'game.hint.help': 'Apasă {key} pentru a vedea toate tastele',
   'game.hint.flying': 'Zbor: {fly} pentru a ateriza și a merge pe jos, {first}…{last} pentru a intra în casă',
   'game.hint.flyingNoHouse': 'Zbor: {fly} pentru a ateriza și a merge pe jos',
   'game.house.failed': 'Casa nu a putut fi încărcată. Jocul continuă fără ea.',

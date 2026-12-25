@@ -111,7 +111,7 @@ For your house, follow [Build your own house, step by step](docs/build-your-hous
 
 ### 6. Controls
 
-The on-screen help (H) shows the keys in use; the settings page (comma key, or ⚙ top right) re-maps the keyboard and the gamepad.
+The on-screen help (H) shows the keys in use; the settings page (comma key, or the menu ☰ top right) re-maps the keyboard and the gamepad.
 
 | Key | Action |
 |---|---|

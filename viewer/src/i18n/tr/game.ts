@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kare hızı',
+  'game.stats.title': 'Kare hızı ve konum',
   'game.stats.close.title': 'Kare hızı kutusunu gizle (gizli kalır; ayarlardan yeniden açabilirsin)',
   'game.stats.close.label': 'Kare hızı kutusunu gizle',
   'game.dataWait.retry': 'Tekrar dene',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Oyun kumandası</strong> (Xbox adları; PlayStation: <kbd>A</kbd> = Çarpı, <kbd>B</kbd> = Daire, <kbd>X</kbd> = Kare, <kbd>Y</kbd> = Üçgen, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Ayarlar için <kbd>Menu</kbd> düğmesini basılı tut.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Konumu kopyala',
   'game.stats.copy.title': 'Konumu kopyala (harita koordinatları, yükseklik, yön ve görüntüleyiciyi burada açan bir bağlantı)',
   'game.stats.noPosition': 'henüz konum yok',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -47,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'dünya {width} × {height} km, arazi karosu: {tiles}, seviye: {levels}, ilk karolar: {seconds} s',
   'game.status.house': '{floors} kat, {surfaces} yüzey',
   'game.status.houseRoof': '{floors} kat + çatı, {surfaces} yüzey',
-  'game.credits.terms': 'kullanım koşulları',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Evet',
@@ -111,6 +109,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Uçuş / no-clip açık',
   'game.fly.off': 'Uçuş kapalı: yürüyorsun',
   'game.fly.speed': 'Uçuş hızı {kmh} km/h (koşma tuşuyla en fazla {max} km/h)',
+  'game.hint.help': 'Tüm tuşları görmek için {key} tuşuna bas',
   'game.hint.flying': 'Uçuyorsun: inip yürümek için {fly}, eve girmek için {first}…{last}',
   'game.hint.flyingNoHouse': 'Uçuyorsun: inip yürümek için {fly}',
   'game.house.failed': 'Ev yüklenemedi. Oyun onsuz devam ediyor.',

@@ -37,6 +37,19 @@ test.describe('driving', () => {
     expect(await game.vt((vt) => vt.driving.y - vt.village.terrainHeightAt(vt.driving.x, vt.driving.z)), 'on the ground, not on the bridge').toBeLessThan(1);
   });
 
+  test('the rider of the red motorbike wears the Santa hat only in the Xmas Edition, at once', async ({ game }) => {
+    await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 1, bikeModel: 'naked' } })));
+    await game.open({ x: 420, y: 20 });
+    await game.drive();
+    const hat = () => game.vt((vt) => vt.scene.getObjectByName('bike').getObjectByName('santa-hat').visible);
+    expect(await hat(), 'without the setting').toBe(false);
+    const page = await game.settings('World');
+    await page.locator('#opt-xmasEdition').check();
+    expect(await hat(), 'with the setting').toBe(true);
+    await page.locator('#opt-xmasEdition').uncheck();
+    expect(await hat(), 'without it again').toBe(false);
+  });
+
   test('U puts the car back on the road', async ({ game }) => {
     await game.open({ x: 420, y: 20 });
     await game.drive({ x: 420, y: 60, heading: 0 });

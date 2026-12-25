@@ -10,7 +10,12 @@ export { ENGINE_API_VERSION } from './version.ts';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export { worksCredits } from './engine-credits.ts';
-export type { WorkCredit } from './works-credits.ts';
+export { creditLine } from './credits.ts';
+export { creditsPage } from './credits-page.ts';
+export type { CreditDataset, CreditLineOptions, MapCredits } from './credits.ts';
+export type { CreditsPageOptions, CreditsSection } from './credits-page.ts';
+export type { WorkCredit, WorkKind } from './works-credits.ts';
+export type { JumpScreen } from './jump-wait.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
 
 export { LOCALES, LOCALE_NAMES, DEFAULT_LOCALE, isLocale, matchLocale, acceptLanguages, format, formatList, translator } from './i18n.ts';
@@ -41,6 +46,7 @@ export type {
   SlotSpecs,
   SlotName,
   PluginPage,
+  PluginAction,
   PluginButton,
   RaceRef,
   PluginRaces,
@@ -58,6 +64,8 @@ export { PackageSource } from './world-package.ts';
 export type { TileSource, FetchOptions, SourceCredits } from './world-package.ts';
 export type { HouseSource } from './house-package.ts';
 export { LoadError } from './load-failure.ts';
+export { readLastPlace } from './last-place.ts';
+export type { LastPlace, LastPlaceStore, PlaceMode } from './last-place.ts';
 export type { LoadFailure, LoadFailureReason } from './load-failure.ts';
 export type { DataMessage, DataMessageKind } from './data-wait.ts';
 

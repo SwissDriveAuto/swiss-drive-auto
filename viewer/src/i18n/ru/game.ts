@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Частота кадров',
+  'game.stats.title': 'Частота кадров и позиция',
   'game.stats.close.title': 'Скрыть окно частоты кадров (оно останется скрытым; снова включить можно в настройках)',
   'game.stats.close.label': 'Скрыть окно частоты кадров',
   'game.dataWait.retry': 'Повторить',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Геймпад</strong> (названия Xbox; PlayStation: <kbd>A</kbd> = Крест, <kbd>B</kbd> = Круг, <kbd>X</kbd> = Квадрат, <kbd>Y</kbd> = Треугольник, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Удерживай <kbd>Menu</kbd>, чтобы открыть настройки.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Копировать позицию',
   'game.stats.copy.title': 'Скопировать позицию (координаты карты, высота, курс и ссылка, которая открывает просмотрщик в этом месте)',
   'game.stats.noPosition': 'позиции пока нет',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -49,7 +48,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'мир {width} × {height} km, тайлов рельефа: {tiles}, уровней: {levels}, первые тайлы за {seconds} s',
   'game.status.house': 'этажей: {floors}, поверхностей: {surfaces}',
   'game.status.houseRoof': 'этажей: {floors} + крыша, поверхностей: {surfaces}',
-  'game.credits.terms': 'условия использования',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Да',
@@ -113,6 +111,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Полёт / сквозь стены: вкл.',
   'game.fly.off': 'Полёт выкл.: идёшь пешком',
   'game.fly.speed': 'Скорость полёта {kmh} km/h (с клавишей бега до {max} km/h)',
+  'game.hint.help': 'Нажми {key}, чтобы увидеть все клавиши',
   'game.hint.flying': 'Полёт: {fly} — приземлиться и идти пешком, {first}…{last} — войти в дом',
   'game.hint.flyingNoHouse': 'Полёт: {fly} — приземлиться и идти пешком',
   'game.house.failed': 'Не удалось загрузить дом. Игра продолжается без него.',

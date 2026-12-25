@@ -66,3 +66,37 @@ test('a lower level plants fewer tufts, and off none', () => {
   assert.equal(counts[4], 0);
   for (let k = 0; k < 3; k++) assert.ok(counts[k]! > 0 && counts[k]! < counts[k + 1]!, `${counts}`);
 });
+
+test('behind a loading screen the grass is planted at once, and says when it is done', () => {
+  const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
+  const eye = new Vector3(0, 13, 0);
+  const slow = new Grass();
+  slow.update(eye, 'high', src);
+  assert.equal(slow.planting, true);
+  const quick = new Grass();
+  quick.update(eye, 'high', src, 60_000);
+  assert.equal(quick.planting, false);
+  for (let i = 0; i < 300; i++) slow.update(eye, 'high', src);
+  assert.equal(slow.planting, false);
+  assert.equal(quick.count, slow.count);
+  // nothing to wait for without grass, or high above it
+  slow.update(eye, 'off', src);
+  assert.equal(slow.planting, false);
+  const high = new Grass();
+  high.update(new Vector3(0, 500, 0), 'high', src);
+  assert.equal(high.planting, false);
+});
+
+test('grass far from the camera is forgotten: its ground may have loaded again meanwhile', () => {
+  let y = 0;
+  const src = { detail: () => new Texture(), version: () => 1, ground: () => ({ ...lawn, y }) };
+  const grass = new Grass();
+  const height = () => (grass.mesh.geometry.getAttribute('vtTuft').array as Float32Array)[1];
+  grass.update(new Vector3(0, 13, 0), 'high', src, 60_000);
+  assert.equal(height(), 0);
+  y = 3;
+  // high above the ground no grass is drawn, on the way there and back
+  grass.update(new Vector3(400, 500, 0), 'high', src, 60_000);
+  grass.update(new Vector3(0, 13, 0), 'high', src, 60_000);
+  assert.equal(height(), 3);
+});

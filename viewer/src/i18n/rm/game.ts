@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Maletgs per secunda',
+  'game.stats.title': 'Maletgs per secunda e posiziun',
   'game.stats.close.title': 'Zuppar l\'indicatur dals maletgs per secunda (el resta zuppà; reactivescha el en ils parameters)',
   'game.stats.close.label': 'Zuppar l\'indicatur dals maletgs per secunda',
   'game.dataWait.retry': 'Empruvar anc ina giada',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gamepad</strong> (nums Xbox; PlayStation: <kbd>A</kbd> = Crusch, <kbd>B</kbd> = Rudè, <kbd>X</kbd> = Quadrat, <kbd>Y</kbd> = Triangul, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Tegna smatgà <kbd>Menu</kbd> per ils parameters.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copiar la posiziun',
   'game.stats.copy.title': 'Copiar la posiziun (coordinatas da la charta, autezza, direcziun ed ina colliaziun che avra il viewer qua)',
   'game.stats.noPosition': 'anc nagina posiziun',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -47,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'mund {width} × {height} km, {tiles} quadrels da terren en {levels} nivels, emprims quadrels suenter {seconds} s',
   'game.status.house': '{floors} plaun(s), {surfaces} surfatschas',
   'game.status.houseRoof': '{floors} plaun(s) + tetg, {surfaces} surfatschas',
-  'game.credits.terms': 'cundiziuns d\'utilisaziun',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Gea',
@@ -111,6 +109,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Sgular / no-clip activà',
   'game.fly.off': 'Sgular deactivà: ti vas a pe',
   'game.fly.speed': 'Sveltezza da sgular {kmh} km/h (cun la tasta da currer fin {max} km/h)',
+  'game.hint.help': 'Smatga {key} per vesair tut las tastas',
   'game.hint.flying': 'Sgular: {fly} per atterrar ed ir a pe, {first}…{last} per entrar en la chasa',
   'game.hint.flyingNoHouse': 'Sgular: {fly} per atterrar ed ir a pe',
   'game.house.failed': 'I n’è betg stà pussaivel da chargiar la chasa. Il gieu cuntinuescha senza ella.',

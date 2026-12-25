@@ -3,21 +3,29 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
-import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, headingOf, LocationTracker, parsePosition, positionText, yawOf, type AddressTile, type Where } from './location.ts';
+import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, headingOf, LocationTracker, parsePosition, positionText, yawOf, type AddressTile, type Coordinates, type Where } from './location.ts';
 import { useLocale } from './locale.ts';
 import { jsonBytes } from './test-source.ts';
+
+/** Both parts as a wide window shows them. */
+const line = (c: Coordinates): string => `${c.degrees}  ·  ${c.grid}`;
 
 describe('coordinates', () => {
   it('shows WGS84 and LV95 with the height, from the world frame', () => {
     // swisstopo's published example: E 2 700 000, N 1 100 000 is 46° 02' 38.86" N, 8° 43' 49.80" E
-    assert.equal(formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, 600.4, 1000), "46.04413° N  8.73050° E  ·  E 2'700'000  N 1'100'000  ·  600 m");
+    assert.equal(line(formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, 600.4, 1000)), "46.04413° N  8.73050° E  ·  E 2'700'000  N 1'100'000  ·  600 m");
+  });
+
+  it('keeps its width at a height of 1000 m', () => {
+    const at = (y: number) => formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, y, 1000).grid.length;
+    assert.equal(at(999), at(1000));
   });
 
   it('writes the hemisphere letters in the language of the player, the grid axes unchanged', async () => {
     // a frame centred south of the equator and west of Greenwich: its origin is at exactly 30° south, 60° west
     const southWest = { kind: 'tmerc', lat0: -30, lon0: -60, e0: 500000, n0: 500000 } as const;
-    const northEast = () => formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, 600.4, 1000);
-    const south = () => formatCoordinates({ e0: 500000, n0: 500000 }, 0, 600, 0, southWest);
+    const northEast = () => line(formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, 600.4, 1000));
+    const south = () => line(formatCoordinates({ e0: 500000, n0: 500000 }, 0, 600, 0, southWest));
     assert.equal(south(), "30.00000° S  60.00000° W  ·  E 500'000  N 500'000  ·  600 m");
     try {
       await useLocale('tr');

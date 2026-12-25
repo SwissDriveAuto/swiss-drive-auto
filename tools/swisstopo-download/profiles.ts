@@ -49,6 +49,12 @@ export interface Profile {
   datasets: DatasetSpec[];
 }
 
+/** The heights (swissALTI3D), the buildings, the roads and names (swissTLM3D), and the borders. */
+export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
+export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
+export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
+export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
+
 /** The official directory of building addresses (Amtliches Verzeichnis der Gebäudeadressen). */
 export const ADDRESSES_COLLECTION = 'ch.swisstopo.amtliches-gebaeudeadressverzeichnis';
 

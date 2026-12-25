@@ -1,0 +1,214 @@
+/*
+ * The short line of credits (credits.ts `creditLine`) and the content of the credits page (credits-page.ts). Part of the
+ * engine's style.css; a page without the game loads this file alone. Both take the font and the colour of what is
+ * around them: a host can set the --credits-… colours for a light page.
+ */
+.credit-line {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.credit-line :is(a, button) {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.credit-line button,
+.credit-line a:last-child {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.credit-line :is(a, button):hover {
+  text-decoration: underline;
+}
+.credit-line :is(a, button):focus-visible {
+  outline: 2px solid var(--credits-accent, #ffd23f);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.credits-page {
+  --quiet: var(--credits-quiet, #aeb9c7);
+  --line: var(--credits-line, rgba(255, 255, 255, 0.12));
+  --accent: var(--credits-accent, #ffe680);
+  max-width: 70ch;
+  margin: 0 auto;
+  padding: 6px 0 28px;
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+.credits-page p {
+  margin: 0 0 10px;
+}
+/* the host's own, such as its logo: square, or wide and low. :where(): every rule and style of the host wins, for example `margin: 0` for the left edge of the text */
+.credits-top {
+  display: flex;
+  margin: 10px 0 22px;
+}
+:where(.credits-top > *) {
+  margin: 0 auto;
+}
+:where(.credits-top) :where(img, svg, picture) {
+  display: block;
+  width: auto;
+  height: auto;
+}
+.credits-top :is(img, svg, picture) {
+  max-width: 100%;
+  max-height: var(--credits-top-height, 120px);
+}
+.credits-page .credits-thanks {
+  margin: 14px 0 0;
+  font-size: 19px;
+  line-height: 1.45;
+}
+.credits-page .credits-thanks-more {
+  margin: 10px 0 0;
+}
+.credits-page.credits-page h3 {
+  margin: 38px 0 8px;
+  font-size: 21px;
+  line-height: 1.3;
+  color: var(--accent);
+}
+.credits-page h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.credits-page h5 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.credits-page ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.credits-page :is(.credits-source, .credits-works) {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.credits-page .credits-data {
+  margin: 0 0 12px;
+}
+.credits-page .credits-data li {
+  position: relative;
+  padding: 3px 0 3px 18px;
+}
+.credits-page .credits-data li::before {
+  position: absolute;
+  top: 0.95em;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  content: '';
+  background: var(--accent);
+  border-radius: 50%;
+}
+.credits-date {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--quiet, #aeb9c7);
+  white-space: nowrap;
+}
+/* the licence as a small label */
+.credits-licence {
+  flex: none;
+  max-width: 100%;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--quiet, #aeb9c7);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.2));
+  border-radius: 999px;
+}
+.credits-licence a {
+  color: inherit;
+  text-decoration: none;
+}
+.credits-licence a:hover {
+  text-decoration: underline;
+}
+/* what the terms of a source ask for: quieter, and always whole */
+.credits-page .credits-notice {
+  margin: 14px 0 10px;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--line);
+}
+.credits-page .credits-notice figcaption {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.credits-page .credits-notice blockquote {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--quiet);
+}
+.credits-page .credits-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  font-size: 13.5px;
+}
+.credits-page .credits-canton {
+  margin-top: 18px;
+}
+.credits-page.credits-page a {
+  color: var(--credits-link, #9cc7ff);
+  text-underline-offset: 2px;
+}
+.credits-page.credits-page .credits-licence a {
+  color: inherit;
+}
+.credits-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.credits-list li {
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+.credits-list .credits-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+}
+.credits-list .credits-changes {
+  opacity: 0.75;
+}
+.credits-page .credits-list .small {
+  opacity: 1;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--quiet);
+}
+@media (max-width: 600px) {
+  .credits-top {
+    --credits-top-height: 80px;
+  }
+  .credits-page .credits-links {
+    display: grid;
+    gap: 6px;
+  }
+}

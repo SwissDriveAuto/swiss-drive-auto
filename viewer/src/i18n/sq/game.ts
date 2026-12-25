@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kuadro për sekondë',
+  'game.stats.title': 'Kuadro për sekondë dhe pozicioni',
   'game.stats.close.title': 'Fshih kutinë e kuadrove për sekondë (mbetet e fshehur; e aktivizon sërish te cilësimet)',
   'game.stats.close.label': 'Fshih kutinë e kuadrove për sekondë',
   'game.dataWait.retry': 'Provo sërish',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Leva e lojës</strong> (emrat e Xbox; PlayStation: <kbd>A</kbd> = Kryq, <kbd>B</kbd> = Rreth, <kbd>X</kbd> = Katror, <kbd>Y</kbd> = Trekëndësh, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Mbaj shtypur <kbd>Menu</kbd> për cilësimet.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopjo pozicionin',
   'game.stats.copy.title': 'Kopjo pozicionin (koordinatat e hartës, lartësia, drejtimi dhe një lidhje që hap shikuesin këtu)',
   'game.stats.noPosition': 'ende pa pozicion',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -47,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'bota {width} × {height} km, {tiles} pllaka terreni në {levels} nivele, pllakat e para në {seconds} s',
   'game.status.house': '{floors} kat(e), {surfaces} sipërfaqe',
   'game.status.houseRoof': '{floors} kat(e) + çati, {surfaces} sipërfaqe',
-  'game.credits.terms': 'kushtet e përdorimit',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Po',
@@ -111,6 +109,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Fluturimi / no-clip aktiv',
   'game.fly.off': 'Fluturimi joaktiv: në këmbë',
   'game.fly.speed': 'Shpejtësia e fluturimit {kmh} km/h (me tastin e vrapimit deri në {max} km/h)',
+  'game.hint.help': 'Shtyp {key} për të parë të gjitha tastet',
   'game.hint.flying': 'Fluturim: {fly} për t’u ulur dhe për të ecur, {first}…{last} për të hyrë në shtëpi',
   'game.hint.flyingNoHouse': 'Fluturim: {fly} për t’u ulur dhe për të ecur',
   'game.house.failed': 'Shtëpia nuk u ngarkua dot. Loja vazhdon pa të.',

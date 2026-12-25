@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Bildrate',
+  'game.stats.title': 'Bildrate & Position',
   'game.stats.close.title': 'Bildraten-Anzeige ausblenden (sie bleibt ausgeblendet; in den Einstellungen wieder einschalten)',
   'game.stats.close.label': 'Bildraten-Anzeige ausblenden',
   'game.dataWait.retry': 'Erneut versuchen',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gamepad</strong> (Xbox-Bezeichnungen; PlayStation: <kbd>A</kbd> = Kreuz, <kbd>B</kbd> = Kreis, <kbd>X</kbd> = Quadrat, <kbd>Y</kbd> = Dreieck, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Halte <kbd>Menu</kbd> gedrückt für die Einstellungen.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Position kopieren',
   'game.stats.copy.title': 'Position kopieren (Kartenkoordinaten, Höhe, Richtung und ein Link, der den Viewer hier öffnet)',
   'game.stats.noPosition': 'noch keine Position',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -47,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'Welt {width} × {height} km, {tiles} Geländekacheln in {levels} Stufen, erste Kacheln nach {seconds} s',
   'game.status.house': '{floors} Stockwerk(e), {surfaces} Flächen',
   'game.status.houseRoof': '{floors} Stockwerk(e) + Dach, {surfaces} Flächen',
-  'game.credits.terms': 'Nutzungsbedingungen',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Ja',
@@ -111,6 +109,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Fliegen / No-Clip ein',
   'game.fly.off': 'Fliegen aus: Du gehst',
   'game.fly.speed': 'Fluggeschwindigkeit {kmh} km/h (mit der Sprinttaste bis {max} km/h)',
+  'game.hint.help': '{key} zeigt alle Tasten',
   'game.hint.flying': 'Fliegen: {fly} zum Landen und Gehen, {first}…{last} zum Betreten des Hauses',
   'game.hint.flyingNoHouse': 'Fliegen: {fly} zum Landen und Gehen',
   'game.house.failed': 'Das Haus konnte nicht geladen werden. Das Spiel läuft ohne es.',

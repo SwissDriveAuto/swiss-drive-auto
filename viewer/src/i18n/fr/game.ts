@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Images par seconde',
+  'game.stats.title': 'Images par seconde et position',
   'game.stats.close.title': 'Masquer le cadre des images par seconde (il reste masqué ; réactive-le dans les réglages)',
   'game.stats.close.label': 'Masquer le cadre des images par seconde',
   'game.dataWait.retry': 'Réessayer',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Manette</strong> (noms Xbox ; PlayStation : <kbd>A</kbd> = Croix, <kbd>B</kbd> = Rond, <kbd>X</kbd> = Carré, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Maintiens <kbd>Menu</kbd> pour les réglages.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copier la position',
   'game.stats.copy.title': 'Copier la position (coordonnées de la carte, altitude, cap et un lien qui ouvre la visionneuse ici)',
   'game.stats.noPosition': 'pas encore de position',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -47,7 +46,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'monde {width} × {height} km, {tiles} tuiles de terrain sur {levels} niveaux, premières tuiles en {seconds} s',
   'game.status.house': '{floors} étage(s), {surfaces} surfaces',
   'game.status.houseRoof': '{floors} étage(s) + toit, {surfaces} surfaces',
-  'game.credits.terms': 'conditions d’utilisation',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Oui',
@@ -111,6 +109,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Vol / no-clip activé',
   'game.fly.off': 'Vol désactivé : à pied',
   'game.fly.speed': 'Vitesse de vol {kmh} km/h (avec la touche de course jusqu’à {max} km/h)',
+  'game.hint.help': 'Appuie sur {key} pour voir toutes les touches',
   'game.hint.flying': 'En vol : {fly} pour atterrir et marcher, {first}…{last} pour entrer dans la maison',
   'game.hint.flyingNoHouse': 'En vol : {fly} pour atterrir et marcher',
   'game.house.failed': 'La maison n’a pas pu être chargée. Le jeu continue sans elle.',

@@ -1,7 +1,7 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
+ * menu page (a profile, beside "Settings" in the menu at the top right), an entry below "Settings" that opens the card again, a settings page, a button per race, a line in
  * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
@@ -87,7 +87,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
     renderList();
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
 
-    // a button in every row of the races list
+    // a button in the box of each of the player's races (a click on its name in the races list)
     ctx.slot('races.raceActions', {
       buttons: (race) => [{ label: 'Hello', title: 'A button from the example host', onClick: () => ctx.note(`Hello from the example host: ${race.name}`) }],
     });
@@ -123,6 +123,9 @@ const examplePlugin: GamePlugin<GameHandle> = {
       ctx.note(`Hello ${playerName}`);
     });
     ctx.slot('menu.pages', { id: 'example-profile', title: 'Profile', content: profile, onShow: () => (nameInput.value = playerName) });
+
+    // an entry of the menu that runs something: it stands below "Settings"
+    ctx.slot('menu.actions', { id: 'example-how-to', title: 'How to play', run: showHowTo });
 
     // made-up stats and leaderboards, the same for a race on every visit (a host's server gives real ones)
     ctx.slot('races.stats', { load: async (ids) => Object.fromEntries(ids.map((id) => [id, madeUpStats(id)])) });
@@ -236,9 +239,23 @@ function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
 }
 
 const store = new MemoryUserStore();
+/** What stands at the top of the page "Credits": a made-up sign, two hills and a road. Your logo goes here. */
+function exampleSign(): Element {
+  const sign = new DOMParser().parseFromString(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
+      <rect width="240" height="120" rx="16" fill="#23465c"/>
+      <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
+      <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
+    </svg>`,
+    'image/svg+xml',
+  );
+  return document.importNode(sign.documentElement, true);
+}
+
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
+  creditsTop: exampleSign(),
   source: new PackageSource('./map/'),
   ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,
@@ -247,8 +264,8 @@ const handle = await startGame({
   // a list; a host with many objects gives a function, which is asked for the areas around the player
   ...(middle ? { extraObjects: extraObjects(middle) } : {}),
   ...(middle && !served.house ? { start: { e: middle.e0, n: middle.n0, height: 3, heading: 0 } } : {}),
-  // settings last for the visit only; no imagery and no removals, as a hosted game might run
-  features: { imagery: false, removals: false, xr: false, addresses: true },
+  // settings last for the visit only; no imagery, no removals and no file of the settings, as a hosted game might run
+  features: { imagery: false, removals: false, xr: false, addresses: true, settingsFile: false },
   // with a file of their own, players see how it looks in the map (it stays in their browser)
   plugins: [examplePlugin, tryObjectPlugin()],
   loading: loadingScreen(),

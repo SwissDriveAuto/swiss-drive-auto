@@ -13,6 +13,8 @@ export const ICONS = {
   teleport: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
   edit: '<path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3 3"/>',
   duplicate: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+  copy: '<rect x="5" y="5" width="14" height="15.5" rx="2"/><path d="M9 3.5h6V7H9z"/><path d="M9 12h6M9 15.5h4"/>',
+  done: '<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/>',
   delete: '<path d="M4.5 7h15"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   publish: '<path d="M12 16V4.5M7 9l5-5 5 5"/><path d="M5 15v4.5h14V15"/>',

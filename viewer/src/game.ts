@@ -26,7 +26,8 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import { mergeFurniture, prepareHinges, prepareInterior } from './interior.ts';
-import { creditElements, mapCredits, type MapCredits } from './credits.ts';
+import { creditLine, mapCredits, type MapCredits } from './credits.ts';
+import { creditsPage, type CreditsSection } from './credits-page.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
@@ -41,7 +42,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
-import { Hud } from './hud.ts';
+import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
@@ -57,6 +58,7 @@ import { DrawnRoute, roadUnder } from './road-middle.ts';
 import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
+import { HELP_TOLD_KEY } from './storage-keys.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
@@ -117,11 +119,14 @@ import { AddressTiles, describeLocation, headingOf, lv95Of, positionText, yawOf 
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
-import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
+import { FINISHED_VIEW } from './finished-view.ts';
+import { JUMP_WAIT, JumpWait, type JumpScreen } from './jump-wait.ts';
+import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
+import { PluginHost, type GamePlugin, type PluginPage, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
 import { iconButton, titleRow } from './ui-buttons.ts';
 import { Benchmark, type BenchmarkOptions } from './benchmark-run.ts';
 import type { BenchmarkReport, MoveMode as PlayMode, SweepItem } from './benchmark-report.ts';
@@ -149,6 +154,13 @@ export interface HouseOptions {
   url: string;
   interior: boolean | string;
 }
+
+/** A player who comes back to their last place waits at most this long for the ground there, ms; then they start in the air over it. */
+const PLACE_WAIT_MS = 30_000;
+/** At the start the picture near the player is waited for this long, ms. */
+const START_WAIT_MS = 30_000;
+/** How long the note at the first start says which key shows all keys, ms. */
+const HELP_NOTE_MS = 10_000;
 
 /** A start over an LV95 point instead of over the house or the site centre. */
 export interface StartPoint {
@@ -193,10 +205,14 @@ export interface GameFeatures {
   addresses?: boolean;
   /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept: turn it on only for a store that stays on the player's computer. Off: one player, no names. Optional (added in 0.3.0, default off). */
   localPlayers?: boolean;
+  /** Saving the settings to a file and loading them ("Export settings" and "Import settings" on the settings page). Optional (added in 0.3.0, default on). */
+  settingsFile?: boolean;
+  /** The short note at the first start which key shows all keys; off: the host says it itself, for example on its loading screen. Optional (added in 0.3.0, default on). */
+  helpNote?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false, settingsFile: true, helpNote: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -204,15 +220,31 @@ export interface LoadingScreen {
   step(label: string, from: number, to: number, share?: number): void;
   done(): void;
   fail(message: string): void;
+  /**
+   * A jump (a teleport, the start of a race far away) waits for the world: show a screen that covers the game, also
+   * after `done`. `label` names the place, '' when it has no name. The engine calls it only when the wait is not short,
+   * takes the screen away with its `done`, and holds the player's input meanwhile (viewer/ENGINE.md, "Jumps").
+   * Without this method the world is seen while it loads.
+   */
+  jump?(label: string): JumpScreen;
 }
 
 export interface GameOptions {
   /** The element the game builds its screen in (it gets the class `yourmap-game`; the HUD is fixed to the window). */
   container: HTMLElement;
-  /** The host's own works by others (its models, textures, sounds), listed after the engine's on the settings page's "Credits" tab. */
+  /** The host's own works by others (its models, textures, sounds), listed after the engine's on the page "Credits". */
   credits?: readonly WorkCredit[];
+  /** The host's own sections on the page "Credits", after the sources of the map: for example where its map data can be had. */
+  creditsSections?: readonly CreditsSection[];
+  /** Something of the host at the top of the page "Credits", above the introduction, for example its logo. */
+  creditsTop?: Element;
   /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
   gameName?: string;
+  /**
+   * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
+   * and cut when it is longer than 32 characters. Undefined or empty: no line.
+   */
+  versionText?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
   /** The house package, under a base URL or with a URL from the host for each file (`resolve`); undefined: no house. */
@@ -263,9 +295,15 @@ export interface GameOptions {
   /**
    * Where to start; undefined: over the house or the site centre. A function is called once, when the world's manifest
    * has been read (a source that opens on its first read has opened by then), so a host can decide from what it learned
-   * while opening; it returns the point, or undefined for the default.
+   * while opening; it returns the point, or undefined for the default. A last place (`readLastPlace`) puts the player
+   * back there: in the same vehicle at rest, on foot or flying; one outside the map is the default.
    */
-  start?: StartPoint | (() => StartPoint | undefined);
+  start?: StartPoint | LastPlace | (() => StartPoint | LastPlace | undefined);
+  /**
+   * Where the player's place is saved while they play (last-place.ts), for the `start` of the next visit; undefined:
+   * nowhere. Races, trains, teleports on their way, falls and editors are left out: the last good place stays.
+   */
+  lastPlace?: LastPlaceStore;
   visit?: VisitOptions;
   /** The loading screen to report progress to; undefined: none. */
   loading?: LoadingScreen;
@@ -326,7 +364,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The address layer of a package as this game uses it (none without the feature). */
   const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
   /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
-  let atParam: StartPoint | undefined = typeof options.start === 'function' ? undefined : options.start;
+  let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
   const houseUrl = options.house && 'url' in options.house ? options.house.url : '';
   /** The host gives the URL of each file of the house instead. */
@@ -359,6 +397,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const attributionEl = $('attribution');
   const previewEl = $('preview-mark');
   const hud = new Hud($('stats'), $('stats-box'), $('message'), $('location'));
+  const version = versionLines(options.versionText);
+  $('stats-version').textContent = version[0] ?? '';
   const locationHud = new LocationHud(hud);
   const minimap = new Minimap($<HTMLCanvasElement>('minimap'));
   const compass = new Compass($<HTMLCanvasElement>('compass'));
@@ -603,6 +643,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settings = s;
     const o = effectiveOptions(s, urlSettings);
     if (o.showRemoved !== before.showRemoved) removals?.refresh();
+    nav?.mapScreen?.settingsChanged();
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
     desktop.invertY = o.invertMouseY;
@@ -657,7 +698,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const first = storedBuilding < 0;
       storedBuilding = o.buildingLook;
       const look = BUILDING_LOOKS[o.buildingLook];
-      if (!first && scenery?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = scenery.setBuildingStyle(look);
+      if (!first && look && look !== buildingStyle) {
+        // before the world is loaded (a plugin's settings at the start): the load puts it on
+        if (!scenery) buildingStyle = look;
+        else if (scenery.hasBuildingColours) buildingStyle = scenery.setBuildingStyle(look);
+      }
     }
     gamepad.mapper.bindings = s.bindings;
     Object.assign(gamepad.mapper.options, padOptions(o));
@@ -758,12 +803,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
   const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const)), ...(options.house && userStore ? [] : HOUSE_PLACE_ACTIONS)]);
-  /** The works by others on the "Credits" tab: the host's, and before them the engine's once they are read. */
+  /** The works by others on the page "Credits": the host's, and before them the engine's once they are read. */
   const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
-    credits: works,
-    objectCredits: () => objectCredits(shownExtraObjects()),
+    noFile: !features.settingsFile,
     settings: () => settings,
     url: urlSettings,
     defaults,
@@ -797,11 +841,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       updatePause();
       container.classList.remove('settings-open');
       menu.returnFocus();
+      creditsFrom?.focus();
+      creditsFrom = undefined;
     },
     onPage(shown) {
       for (const e of behindPage) e.inert = shown;
+      if (nav?.mapScreen) nav.mapScreen.root.inert = shown;
     },
-    menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
+    menu: { open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
     vehicles: (key) => vehicles.of(key === 'carModel' ? 'car' : 'bike'),
@@ -816,26 +863,46 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   void worksCredits()
     .then((own) => {
       works.unshift(...own);
-      settingsPage.refreshTabs();
+      if (credits.content.isConnected) renderCredits();
     })
     .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
   void engineSound.loadPacks();
   void vehicles.load();
   container.appendChild(settingsPage.root);
-  /** The button at the top right: the gear, or the menu with the plugins' pages. */
+  /** The sources of the world now. */
+  let mapSources: MapCredits = {};
+  /** The page "Credits" of the menu, which the short line on the map opens too. */
+  const credits: PluginPage = { id: 'credits', title: t('credits.title'), content: document.createElement('div'), onShow: renderCredits };
+  /** The link that opened the page with the keyboard: it gets the focus back. */
+  let creditsFrom: HTMLElement | undefined;
+  function renderCredits(): void {
+    credits.content.replaceChildren(creditsPage({ sources: mapSources, works: [...works, ...objectCredits(shownExtraObjects()).map((w) => ({ ...w, kind: 'object' as const }))], sections: options.creditsSections ?? [], ...(options.creditsTop ? { top: options.creditsTop } : {}) }));
+  }
+  function openCredits(): void {
+    const from = document.activeElement;
+    creditsFrom = from instanceof HTMLElement && from.closest('.credit-line') && from.matches(':focus-visible') ? from : undefined;
+    settingsPage.openPage(credits);
+  }
+  /** The button at the top right with the settings, the credits, and the plugins' pages and actions. */
   const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
     pages: () => plugins.slots.get('menu.pages'),
+    actions: () => plugins.slots.get('menu.actions'),
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
-    view: app,
-    toggleSettings: () => settingsPage.toggle(),
+    views: () => [app, nav?.mapScreen?.canvas],
+    openCredits,
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
       updatePause();
     },
   });
   container.appendChild(menu.root);
+  /** The same menu in the top line of the map, which covers the button at the top right. */
+  const mapMenuButton = document.createElement('button');
+  mapMenuButton.type = 'button';
+  mapMenuButton.className = 'map-menu-button';
+  menu.addButton(mapMenuButton, () => !!nav?.mapOpen);
 
   /** Opens a plugin's menu page over the game (`PluginContext.openMenuPage`): what would cover it closes first. */
   function openMenuPage(id: string): boolean {
@@ -911,11 +978,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
     if (driving) {
       driving.night = o.night;
+      driving.bikeModel.xmas = o.xmasEdition;
       paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
       paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
       if (driving.active) tellVehicleProblem(driving.kind, o);
     }
-    if (races) races.scene.ghost.night = o.night;
+    if (races) {
+      races.scene.ghost.night = o.night;
+      races.scene.ghost.bike.xmas = o.xmasEdition;
+    }
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
@@ -1121,13 +1192,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     previewEl.hidden = !text;
   }
 
-  /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
+  /** The sources of every block in the world now: their short line on screen, and all of them on the page "Credits". Again when the world grows. */
   function showCredits(w: WorldStreamer): MapCredits {
-    const credits = mapCredits(w.manifest, options.source?.credits, features);
-    attributionEl.replaceChildren(...creditElements(credits));
+    mapSources = mapCredits(w.manifest, options.source?.credits, features);
+    attributionEl.replaceChildren(creditLine({ sources: mapSources, credits: openCredits }));
+    if (credits.content.isConnected) renderCredits();
     // with a map the credits are on the map (M), not over the 3D view
     attributionEl.hidden = !!w.manifest.map;
-    return credits;
+    return mapSources;
   }
 
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
@@ -1219,11 +1291,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.updateProjectionMatrix();
       flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
       showCredits(w);
+      if (atParam && 'mode' in atParam && w.outside(atParam.e - w.origin.e0, w.origin.n0 - atParam.n, 0)) atParam = undefined;
       // the tiles under the house (or the site centre) first: the house stands on them
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
       statusEl.textContent = t('game.loading.tiles');
-      await w.settled(30000, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
+      await pictureFinished(START_WAIT_MS, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
       alive();
       info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
       if (houseManifest) {
@@ -1328,7 +1401,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const back = Math.min(400, (e.maxZ - e.minZ) / 8);
       walker.respawnTo.set(c.x, ground + 2, c.z);
       walker.fly = true;
-      if (atParam) {
+      if (atParam && 'mode' in atParam) await placeBack(atParam, c.x, c.z);
+      else if (atParam) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
         teleport(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
@@ -1336,7 +1410,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
+      if (!tellHelpKey(opening) && opening) showHint(opening);
       if (houseError) hud.setNote(t('game.house.failed'));
     } else {
       const start = spawns[0]!;
@@ -1344,8 +1419,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       setLevel(0);
     }
     if (worldPkg) {
-      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash
+      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash; what
+      // is near the player is waited for longer
+      lastNear = -Infinity;
+      reportPosition(performance.now());
+      const near = pictureFinished(START_WAIT_MS, () => undefined);
       await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
+      await near;
       alive();
     }
     splash.done();
@@ -1369,8 +1449,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const layer = addressLayer(w);
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    const credits = showCredits(w);
-    nav?.setWorld(w.manifest.map, credits);
+    nav?.setWorld(w.manifest.map, showCredits(w));
     minimap.border?.add(w.manifest.map?.border);
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
@@ -1407,7 +1486,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!p) return;
     lastNear = time;
     const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-    options.source.near(e, n);
+    // (behind a screen only the blocks that the picture needs: the connection is for its files)
+    options.source.near(e, n, jumpWait?.waiting || !loaded ? FINISHED_VIEW.blocks : undefined);
   }
 
   /** The size and haze the world started with (a world that grows keeps them). */
@@ -1453,7 +1533,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      credits: mapCredits(v.manifest, options.source?.credits, features),
+      credits: mapSources,
+      openCredits,
+      menuButton: mapMenuButton,
+      covered: () => settingsPage.isOpen || menu.isOpen,
       extent: v.extent,
       scene,
       roads: worldPkg?.network,
@@ -1470,6 +1553,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
       isMapKey: (code) => settings.bindings.map.keys.includes(code),
       onMapOpen(open) {
+        menu.close(false);
         if (open && document.pointerLockElement) document.exitPointerLock();
         if (open && roadEditor?.open) roadEditor.render();
         updatePause();
@@ -1784,8 +1868,65 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
   /** Where the last teleport put the player, and how they moved then. */
   let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
+  /** The teleport asked for last took the player along: held over its point, or placed at once. */
+  let taken = false;
   let teleporter: Teleporter | undefined;
   let teleportQueries: PlaceQueries | undefined;
+
+  /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
+  const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => splash.jump!(label), holdInput });
+  /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
+  let opens = false;
+  const OPENING_SHARE = 0.25;
+  /** The picture near the player was finished behind the screen, at the last frame. */
+  let pictureReady = false;
+
+  /** What the engine draws of the placed and the mapped objects, near the ground. */
+  const drawnObjects = () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined);
+
+  /** A screen covers the game: the world makes the picture near the player first, and quickly. */
+  function coverWorld(): void {
+    const covered = !loaded || !!jumpWait?.waiting;
+    worldPkg?.coverView(covered);
+    for (const s of drawnObjects()) s.covered = covered;
+  }
+
+  /** Whether nothing near the player changes any more, after a jump and at the start, and how many of its files are there (finished-view.ts). */
+  function pictureNear(): { ready: boolean; done: number; total: number } {
+    const view = worldPkg!.view;
+    const p = playerPosition();
+    const at = p && lv95Of(worldPkg!.origin, p.x, p.z);
+    // a hill behind the place may belong to a block that is on its way
+    const joins = at && options.source?.joining?.(at.e, at.n, FINISHED_VIEW.blocks) !== undefined;
+    return { ...view, ready: view.ready && !joins && !drawnObjects().some((s) => s.laying) };
+  }
+
+  /** Resolves when the picture near the player is finished, or after `limitMs`. */
+  async function pictureFinished(limitMs: number, onProgress: (done: number, total: number) => void): Promise<void> {
+    for (const until = performance.now() + limitMs; performance.now() < until && !disposed; ) {
+      const { ready, done, total } = pictureNear();
+      onProgress(done, total);
+      if (ready) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  /** Every frame, after the world has heard where the player is. */
+  function updateJump(now: number): void {
+    if (!jumpWait) return;
+    // there is no page to see in VR
+    if (renderer.xr.isPresenting) return jumpWait.end();
+    const p = playerPosition();
+    if (!p || !worldPkg) return jumpWait.update(now, !teleporter?.holding, 0);
+    if (!jumpWait.waiting) return void (pictureReady = false);
+    const { ready, done, total } = pictureNear();
+    pictureReady = ready;
+    // (while its block opens, its files are not known yet)
+    const { e, n } = lv95Of(worldPkg.origin, p.x, p.z);
+    const opened = opens ? (options.source?.openShare?.(e, n) ?? 1) : 1;
+    const files = opened < 1 || !total || worldPkg.outside(p.x, p.z) ? 0 : done / total;
+    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
+  }
 
   function moveMode(): MoveMode {
     return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
@@ -1812,6 +1953,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
+        taken = true;
         teleportHold = { x, y, z, yaw };
         ride = undefined;
         autopilot?.resolve(false);
@@ -1822,6 +1964,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (driving?.active) driving.vehicle.position.set(x, y, z);
       },
       place(p) {
+        taken = true;
         teleportHold = undefined;
         const w = walker!;
         if (p.mode === 'drive' && driving?.active) {
@@ -1865,15 +2008,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     void teleportGo(x, z, { ...arrival, label });
   }
 
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
   async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !scenery) return false;
     placedAt = undefined;
-    const ok = await teleporter.go(x, z, opts);
+    taken = false;
+    const from = playerPosition();
+    const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
+    const going = teleporter.go(x, z, opts);
+    // (a refused one takes the player nowhere)
+    if (taken) {
+      // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
+      opens = teleporter.far;
+      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
+      lastNear = -Infinity;
+    }
+    const ok = await going;
     if (ok && !disposed) {
       const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
       plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
+      await jumpWait?.over();
     }
     return ok;
   }
@@ -2481,7 +2636,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return d;
   }
 
-  async function toggleDriving(): Promise<void> {
+  /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
+  async function toggleDriving(back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
     if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
     if (driving?.active) return leaveCar();
@@ -2507,7 +2663,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     usePhysics(effectiveOptions(settings, urlSettings));
     useVehicleLooks(effectiveOptions(settings, urlSettings));
     useVehicleOptions(d, effectiveOptions(settings, urlSettings));
-    const msg = d.enter(walker, desktop.yaw);
+    const msg = d.enter(walker, desktop.yaw, back);
     if (msg) {
       hud.setNote(msg);
       return;
@@ -2994,6 +3150,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (settings.options.notes === 0) hud.setNote(text);
   }
 
+  /**
+   * The note at the first start: which key shows all keys, for a few seconds, then `after`. False when it is not shown:
+   * told before, the full help is open or cannot be opened, notes are off, or a finger is used.
+   */
+  function tellHelpKey(after: string): boolean {
+    const o = effectiveOptions(settings, urlSettings);
+    const key = keys('help');
+    if (!features.helpNote || touch.inUse || coarsePointer || o.helpLevel === 2 || o.notes > 0 || !settings.bindings.help.keys.length) return false;
+    try {
+      if (settingsStorage?.getItem(HELP_TOLD_KEY)) return false;
+      settingsStorage?.setItem(HELP_TOLD_KEY, '1');
+    } catch {
+      // storage full or blocked: it is told again at the next start
+    }
+    const note = t('game.hint.help', { key });
+    hud.setNote(note);
+    const timer = setTimeout(() => hud.replaceNote(note, after), HELP_NOTE_MS);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    return true;
+  }
+
   /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
   function stepFlying(dir: 1 | -1): void {
     if (!scenery || !walker?.fly || driving?.active) return;
@@ -3092,7 +3269,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return p && { x: p.x, y: p.y, z: p.z, yaw: car ? car.yaw : desktop.yaw };
   }
 
-  // the frame-rate box's Copy button: the position with a link that opens the viewer there
+  // the copy icons after the coordinates: the position with a link that opens the viewer there
   hud.copyText = () => {
     const p = playerPosition();
     if (!p || !scenery) return t('game.stats.noPosition');
@@ -3180,6 +3357,67 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
+  // ---------------------------------------------------------------- the last place (last-place.ts)
+
+  /** Puts the player back where an earlier visit ended: (x, z) in the world, at the level of the saved height. */
+  async function placeBack(last: LastPlace, x: number, z: number): Promise<void> {
+    const w = worldPkg!;
+    const yaw = yawOf(last.heading);
+    teleport(x, last.y, z, yaw);
+    desktop.pitch = (last.pitch * Math.PI) / 180;
+    if (last.mode === 'fly') return;
+    // what the player stands on: the finest ground, the bridges and the tunnels
+    const ready = () => w.readyAt(x, z, true) && w.drivableAt(x, z).ok;
+    for (const until = performance.now() + PLACE_WAIT_MS; !ready() && performance.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    alive();
+    const ground = w.terrainHeightAt(x, z);
+    // (nothing to stand on: the player stays in the air there)
+    if (ground === undefined || !ready()) return;
+    if (last.mode !== 'walk') {
+      const vehicle = VEHICLE_CHOICES.indexOf(last.mode);
+      if (settings.options.vehicle !== vehicle) applySettings({ ...settings, options: { ...settings.options, vehicle } });
+      return toggleDriving({ x, y: last.y, z, yaw });
+    }
+    walker!.fly = false;
+    walker!.teleport(x, last.y, z);
+    // the floor there moved: the tunnel at about that height, else the ground (nobody stands on a bridge on foot: its deck carries vehicles only)
+    if (!walker!.onGround) walker!.teleport(x, (w.network.tunnelAt(x, z, last.y, ground, 3)?.deck ?? ground) + 0.05, z);
+    rig.position.copy(walker!.position);
+    showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
+  }
+
+  /** The place of the player now, if they can start there again: undefined in a race, on a train, in an editor, falling, or while the map there loads. */
+  function goodPlace(): LastPlace | undefined {
+    const w = worldPkg;
+    const p = playerPosition();
+    if (!w || !walker || !p || !loaded || renderer.xr.isPresenting) return undefined;
+    if (races?.racing || ride || bench.running || teleportHold || teleporter?.holding || designer?.on || placing()) return undefined;
+    if (w.outside(p.x, p.z, 0) || !w.drivableAt(p.x, p.z).ok) return undefined;
+    const d = driving?.active ? driving : undefined;
+    if (d ? !d.vehicle.grounded || (d.kind === 'bike' && !!d.bike.crash) : !walker.fly && !walker.onGround) return undefined;
+    // under the ground, and neither in a tunnel nor in the cellar
+    const ground = w.terrainHeightAt(p.x, p.z);
+    if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
+    const { origin } = w;
+    const degrees = (rad: number) => (rad * 180) / Math.PI;
+    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? d.kind : walker.fly ? 'fly' : 'walk' };
+  }
+
+  /** Not at every frame; and when the page is hidden, closed or loaded again. */
+  const SAVE_PLACE_MS = 2000;
+  const placeSaver = options.lastPlace && new LastPlaceSaver(options.lastPlace);
+  let placeSaved = -Infinity;
+  function savePlace(): void {
+    const place = placeSaver && goodPlace();
+    if (!place) return;
+    placeSaved = performance.now();
+    placeSaver.save(place);
+  }
+  if (placeSaver) {
+    window.addEventListener('pagehide', savePlace, { signal });
+    document.addEventListener('visibilitychange', () => document.hidden && savePlace(), { signal });
+  }
+
   // ---------------------------------------------------------------- waiting for map data
 
   /** A block that is being opened is named to a driver within this distance of it, m. */
@@ -3255,11 +3493,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
     confirmDialog.update(padHeld);
-    if (nav?.mapScreen) nav.mapScreen.padPaused = padHeld || dialogOpen;
+    if (nav?.mapScreen) nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
-    const held = !!teleporter?.update(performance.now()) && !!teleportHold;
+    const held = !!teleporter?.update(performance.now(), pictureReady) && !!teleportHold;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
     const benchPose = walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
@@ -3268,7 +3506,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // held over a teleport's point while the world there loads: nothing moves, the camera looks on
       const h = teleportHold!;
       rig.position.set(h.x, h.y, h.z);
-      rig.rotation.y = desktop.yaw = driving?.active ? h.yaw : desktop.yaw;
+      // (behind a screen nobody looks round: what they will see is loaded)
+      rig.rotation.y = desktop.yaw = driving?.active || jumpWait ? h.yaw : desktop.yaw;
       camera.position.y = EYE_HEIGHT;
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
@@ -3293,6 +3532,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
+      coverWorld();
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
     // (also once more after the last one is gone)
@@ -3314,9 +3554,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
-    if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    updateJump(performance.now());
+    // a jump that waits keeps the last picture until its screen is there
+    if ((!paused && !jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();
     markProgress();
+    if (placeSaver && performance.now() - placeSaved > SAVE_PLACE_MS) savePlace();
     const jsMs = performance.now() - t0;
     cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
@@ -3342,18 +3585,23 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       lastHud = time;
       const s = frames.summary();
       const p = walker?.position;
-      hud.setStats([
-        t('game.stats.frame', { fps: s.avgFps.toFixed(0), ms: s.avgFrameMs.toFixed(1), cpu: cpuMs.toFixed(1) }),
-        t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: lastRender.calls, tris: (lastRender.triangles / 1000).toFixed(1), quality: t(`game.quality.${graphics.quality}`) }),
-        p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}` : t('game.stats.loading'),
-        ...(scenery && playerPosition() ? [(() => {
-          const q = playerPosition()!;
-          const { e, n } = lv95Of(scenery.origin, q.x, q.z);
-          return t('game.stats.position', { e, n, height: Math.round(q.y), heading: headingOf(q.yaw) });
-        })()] : []),
-        ...(scenery?.stats?.() ?? []),
-        measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : '',
-      ]);
+      const q = scenery && playerPosition();
+      const { e, n } = q ? lv95Of(scenery!.origin, q.x, q.z) : { e: 0, n: 0 };
+      // numbers of a fixed width: what follows them must not jump
+      const speed = [
+        t('game.stats.frame', { fps: s.avgFps.toFixed(0).padStart(3), ms: s.avgFrameMs.toFixed(1).padStart(4), cpu: cpuMs.toFixed(1).padStart(4) }),
+        t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: String(lastRender.calls).padStart(4), tris: (lastRender.triangles / 1000).toFixed(1).padStart(6), quality: t(`game.quality.${graphics.quality}`) }),
+      ];
+      const local = p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}`.trimStart() : t('game.stats.loading');
+      const position = q ? t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }) : undefined;
+      const measured = measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : undefined;
+      const map = scenery?.stats?.();
+      const last = measured ? [measured] : [];
+      hud.setStats(
+        { speed: [...speed, ...(map ? [map.load] : []), ...last], position, local, map: map?.groups.flat() ?? [] },
+        // the VR panel has room for seven lines: the details of the map come last
+        [...speed, local, ...(position ? [position] : []), ...last, ...(map ? [map.load, ...map.groups.map((g) => g.join('  '))] : []), ...version],
+      );
     }
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)
@@ -3362,9 +3610,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
-    else if (slot === 'menu.pages') {
+    else if (slot === 'menu.pages' || slot === 'menu.actions') {
       menu.refresh();
-      settingsPage.refreshPage(plugins.slots.get(slot));
+      settingsPage.refreshPage([credits, ...plugins.slots.get('menu.pages')]);
     }
     else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
@@ -3458,6 +3706,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const msg = err instanceof Error ? err.message : String(err);
     statusEl.textContent = t('game.loadFailed', { message: msg });
     statusEl.className = 'error';
+    // the line is in the help, which is closed at the start: a host without a loading screen has no other place for it
+    helpEl.hidden = false;
     splash.fail(msg);
     console.error('[viewer]', err);
     throw err;
@@ -3479,6 +3729,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     autopilot?.resolve(false);
     autopilot = undefined;
     teleporter?.cancel();
+    jumpWait?.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);

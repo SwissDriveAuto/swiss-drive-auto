@@ -4,9 +4,9 @@ One small interface for the bytes of published maps, with two implementations. T
 
 | File | What |
 |---|---|
-| `types.ts` | `ObjectReader` (`presignGet`), `ObjectWriter` (`head`, `put`, `getBytes`), `checkKey`, `contentTypeFor`, `checkExpires` |
+| `types.ts` | `ObjectReader` (`presignGet`), `ObjectWriter` (`head`, `put`, `getBytes`), `ObjectUploads` (`presignPut`), `checkKey`, `contentTypeFor`, `checkExpires` |
 | `s3.ts` | `createS3Store(cfg)` for any S3-compatible endpoint (AWS Signature V4 through `aws4fetch`, no AWS SDK); `storeFromEnv(env, 'runtime' \| 'publish')` |
-| `local.ts` | `createLocalStore({ dir, secret, urlPrefix })`: files in a folder, atomic writes, HMAC-signed URLs, content type and `Cache-Control` kept in `<dir>/.meta/`; `serveLocalObject(req, store)` verifies and serves them |
+| `local.ts` | `createLocalStore({ dir, secret, urlPrefix })`: files in a folder, atomic writes, HMAC-signed URLs, content type and `Cache-Control` kept in `<dir>/.meta/`; `serveLocalObject(req, store)` verifies and serves them, `receiveLocalObject(req, store)` takes the file of an upload address |
 | `check.ts` | `npm run storage:check`: live check of a real bucket |
 | `index.ts` | Package export `./tools/storage` (Node only): everything above but the live check, for hosts that sign or serve objects |
 
@@ -16,6 +16,15 @@ One small interface for the bytes of published maps, with two implementations. T
 - `put` stores the caller's content type and `Cache-Control` with the object (in S3 as object metadata, locally in `<dir>/.meta/`). `contentTypeFor(path)` gives the type of a published file type (`.json`, `.glb`, `.bin`, `.v8`, `.jpg`, `.png`, `.webp`) and throws on anything else, so the publisher must know every type it uploads. Without a stored `Cache-Control` the local server sends `private, no-cache`.
 - Published `files/` objects are immutable: upload them with `immutableCacheControl(isPrivate)`.
 - Single `PUT`s only (files are small); no multipart upload.
+
+## Uploads by somebody else
+
+`presignPut(key, { size, sha256, contentType }, expiresSeconds)` gives an address for one file at one key, and the headers to send with it. A browser sends the file there with `PUT`, so it does not go through the server.
+
+- The size, the type and the SHA-256 are signed. A storage checks the size with the signature, and the hash only when it knows the header `x-amz-checksum-sha256`; others ignore it. **Do not rely on either:** ask `head` for the size, read with `getBytes(key, size)`, which stops at this length, and compare the hash.
+- The address works until it expires, also a second time. Use a random key for each upload, and copy what you checked to another key.
+- The key pair that signs needs the right to write. Use one that can only write where uploads wait.
+- The bucket's CORS rules must allow `PUT` and the two headers from the address of the page.
 
 ## Two key pairs
 

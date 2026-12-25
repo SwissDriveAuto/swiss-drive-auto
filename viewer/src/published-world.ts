@@ -93,7 +93,7 @@ export class PublishedWorld implements TileSource {
   readonly first: PublishedSource;
   readonly stitch: Stitch;
   private readonly sources = new Map<string, PublishedSource>();
-  private readonly states = new Map<string, WorldBlock & { retryAt?: number; failures?: number }>();
+  private readonly states = new Map<string, WorldBlock & { retryAt?: number; failures?: number; share?: number }>();
   private readonly listeners = new Set<(manifest: WorldManifest) => void>();
   private readonly openOptions: PublishedSourceOptions;
   private readonly catalog_: Catalog | undefined;
@@ -244,6 +244,16 @@ export class PublishedWorld implements TileSource {
     return best?.id;
   }
 
+  /** How far the block at (e, n) is opened, 0…1: asked for, its index read, its manifest read, joined. */
+  openShare(e: number, n: number): number {
+    try {
+      const { id } = blockOf(e, n);
+      return this.sources.has(id) ? 1 : (this.states.get(id)?.share ?? 0);
+    } catch {
+      return 0;
+    }
+  }
+
   /** The open blocks' rectangles, LV95. */
   loadedAreas(): { minE: number; minN: number; maxE: number; maxN: number }[] {
     return [...this.sources.keys()].map((id) => blockRect(parseBlockId(id)));
@@ -302,8 +312,8 @@ export class PublishedWorld implements TileSource {
     return () => this.listeners.delete(listener);
   }
 
-  /** The player is at LV95 (e, n): opens the blocks within reach (at most two at a time, in order of distance). */
-  near(e: number, n: number): void {
+  /** The player is at LV95 (e, n): opens the blocks within reach (at most two at a time, in order of distance); `within`: only those this near for now, m. */
+  near(e: number, n: number, within = Infinity): void {
     if (!this.neighbours || this.abort.signal.aborted || !Number.isFinite(e) || !Number.isFinite(n)) return;
     const ids = this.candidates(e, n);
     const now = Date.now();
@@ -318,7 +328,7 @@ export class PublishedWorld implements TileSource {
         this.states.set(id, { id, state: 'left out', why: 'not a block id' });
         continue;
       }
-      if (d <= this.reach && !this.queue.includes(id)) wanted.push([id, d]);
+      if (d <= Math.min(this.reach, within) && !this.queue.includes(id)) wanted.push([id, d]);
     }
     if (!wanted.length) return;
     this.queue.push(...wanted.sort((a, b) => a[1] - b[1]).map(([id]) => id));
@@ -370,14 +380,17 @@ export class PublishedWorld implements TileSource {
 
   private async openBlock(id: string): Promise<void> {
     const before = this.states.get(id);
-    this.states.set(id, { id, state: 'opening', ...(before?.failures ? { failures: before.failures } : {}) });
+    const opening = { id, state: 'opening' as const, share: 0.2, ...(before?.failures ? { failures: before.failures } : {}) };
+    this.states.set(id, opening);
     // this opening's own signal, linked to the world's while it runs (no listeners left on the world's signal)
     const open = new AbortController();
     const link = () => open.abort();
     this.abort.signal.addEventListener('abort', link, { once: true });
     try {
       const src = await PublishedSource.open({ ...this.openOptions, block: id, share: this.first, background: true, signal: open.signal, ...PublishedWorld.pin(this.release, id) });
+      opening.share = 0.7;
       const manifest = await src.worldManifest(open.signal, true);
+      opening.share = 0.9;
       if (this.abort.signal.aborted) return void this.states.delete(id);
       if (!this.stitch.add({ id, manifest })) {
         const why = this.stitch.skippedWhy.get(id) ?? 'left out';

@@ -263,10 +263,11 @@ export class Vines {
     return { pieces, cells, waiting: this.waiting };
   }
 
-  update(eye: Vector3, level: Detail, src: VineSource): void {
+  update(eye: Vector3, level: Detail, src: VineSource, budgetMs = BUDGET): void {
     const reach = level === 'off' ? 0 : VINE_REACH[level];
     this.reach.value = reach;
     if (!reach) {
+      this.waiting = false;
       if (this.cells.size) this.clear();
       return;
     }
@@ -292,7 +293,7 @@ export class Vines {
     for (const w of wanted) {
       let c = this.cells.get(w.key);
       if (c?.seen !== version) {
-        if (performance.now() - t0 > BUDGET) this.waiting = true;
+        if (performance.now() - t0 > budgetMs) this.waiting = true;
         else {
           if (!c) this.cells.set(w.key, (c = { box: w.box, seen: '', pieces: new Float32Array(), blocked: 0, ground: '' }));
           c.seen = version;

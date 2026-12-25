@@ -1,7 +1,7 @@
 /** English texts of the `game` namespace (see viewer/src/i18n/README.md). */
 export const game = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Frame rate',
+  'game.stats.title': 'Frame rate & position',
   'game.stats.close.title': 'Hide the frame-rate box (it stays hidden; turn it back on in the settings)',
   'game.stats.close.label': 'Hide the frame-rate box',
   'game.dataWait.retry': 'Retry',
@@ -15,7 +15,6 @@ export const game = {
   'game.help.pad': '<strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Hold <kbd>Menu</kbd> for the settings.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Copy position',
   'game.stats.copy.title': 'Copy the position (map coordinates, height, heading and a link that opens the viewer here)',
   'game.stats.noPosition': 'no position yet',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -45,7 +44,6 @@ export const game = {
   'game.status.world': 'world {width} × {height} km, {tiles} terrain tiles in {levels} levels, first tiles in {seconds} s',
   'game.status.house': '{floors} floor(s), {surfaces} surfaces',
   'game.status.houseRoof': '{floors} floor(s) + roof, {surfaces} surfaces',
-  'game.credits.terms': 'terms of use',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Yes',
@@ -109,6 +107,7 @@ export const game = {
   'game.fly.on': 'Fly / no-clip on',
   'game.fly.off': 'Fly off: walking',
   'game.fly.speed': 'Flying speed {kmh} km/h (with the run key up to {max} km/h)',
+  'game.hint.help': 'Press {key} to see all keys',
   'game.hint.flying': 'Flying: {fly} to land and walk, {first}…{last} to enter the house',
   'game.hint.flyingNoHouse': 'Flying: {fly} to land and walk',
   'game.house.failed': 'The house could not be loaded. The game runs without it.',

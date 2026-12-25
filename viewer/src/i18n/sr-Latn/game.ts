@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Broj frejmova',
+  'game.stats.title': 'Broj frejmova i položaj',
   'game.stats.close.title': 'Sakrij prozor sa brojem frejmova (ostaje skriven; ponovo ga uključi u podešavanjima)',
   'game.stats.close.label': 'Sakrij prozor sa brojem frejmova',
   'game.dataWait.retry': 'Pokušaj ponovo',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Gejmped</strong> (Xbox nazivi; PlayStation: <kbd>A</kbd> = Krstić, <kbd>B</kbd> = Kružić, <kbd>X</kbd> = Kvadrat, <kbd>Y</kbd> = Trougao, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Drži <kbd>Menu</kbd> za podešavanja.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopiraj poziciju',
   'game.stats.copy.title': 'Kopiraj poziciju (koordinate mape, visina, smer i link koji otvara prikazivač na ovom mestu)',
   'game.stats.noPosition': 'još nema pozicije',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -48,7 +47,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'svet {width} × {height} km, pločica terena: {tiles}, nivoa: {levels}, prve pločice za {seconds} s',
   'game.status.house': 'spratova: {floors}, površina: {surfaces}',
   'game.status.houseRoof': 'spratova: {floors} + krov, površina: {surfaces}',
-  'game.credits.terms': 'uslovi korišćenja',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Da',
@@ -112,6 +110,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Letenje / prolaz kroz zidove uključeno',
   'game.fly.off': 'Letenje isključeno: hodaš',
   'game.fly.speed': 'Brzina letenja {kmh} km/h (sa tasterom za trčanje do {max} km/h)',
+  'game.hint.help': 'Pritisni {key} da vidiš sve tastere',
   'game.hint.flying': 'Letiš: {fly} da sletiš i hodaš, {first}…{last} da uđeš u kuću',
   'game.hint.flyingNoHouse': 'Letiš: {fly} da sletiš i hodaš',
   'game.house.failed': 'Kuća nije mogla da se učita. Igra se nastavlja bez nje.',

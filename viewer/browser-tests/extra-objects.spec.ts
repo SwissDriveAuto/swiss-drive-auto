@@ -1,4 +1,4 @@
-/** The extra objects of the example host (examples/custom-host): a fountain and a preview. It has a server of its own. */
+/** The extra objects of the example host (examples/custom-host), a fountain and a preview, and its entries of the menu. It has a server of its own. */
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import { build, preview } from 'vite';
@@ -37,10 +37,47 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.screenshot({ path: info.outputPath('extra-objects.png') });
 
     // its author and its licence are on the page of the credits
-    await page.keyboard.press('Comma');
-    await page.locator('.settings-tabs').getByRole('tab', { name: text('settings.tab.credits') }).click();
-    await expect(page.locator('.credits-list li').last()).toContainText('New wooden fountain');
+    const menuButton = page.locator('#settings-button');
+    const entries = page.locator('#game-menu').getByRole('menuitem');
+    await menuButton.click();
+    await entries.filter({ hasText: text('credits.title') }).click();
+    await expect(page.locator('.credits-top svg'), 'the sign of the host').toBeVisible();
+    expect((await page.locator('.credits-top svg').boundingBox())!.height).toBeLessThanOrEqual(120);
+    await expect(page.locator('.credits-works', { hasText: text('credits.works.objects') }).locator('li').last()).toContainText('New wooden fountain');
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Comma');
+    // the host has the settings without export and import (`features.settingsFile`)
+    await expect(page.locator('.settings-foot').getByRole('button')).toHaveText([text('settings.foot.resetAll')]);
+    await page.keyboard.press('Escape');
+
+    // the host's action is the last entry of the menu: it opens the card, with the mouse and the keyboard (`menu.actions`)
+    const card = page.locator('dialog', { hasText: 'example host' });
+    await menuButton.click();
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
+    await page.screenshot({ path: info.outputPath('menu.png') });
+    await entries.last().click();
+    await expect(card).toBeVisible();
+    await expect(page.locator('#game-menu')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await menuButton.focus();
+    for (const key of ['Enter', 'End', 'Enter']) await page.keyboard.press(key);
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(page.locator('#settings')).toBeHidden();
+
+    // the same menu on the map: the host's action works there too, and Escape closes only the card
+    await page.keyboard.press('KeyM');
+    await page.locator('#map-screen .map-menu-button').click();
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
+    await entries.last().click();
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(page.locator('#map-screen')).toBeVisible();
+    await page.keyboard.press('KeyM');
+    await expect(page.locator('#map-screen')).toBeHidden();
 
     const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
     await page.evaluate(async (doc) => {

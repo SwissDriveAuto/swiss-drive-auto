@@ -3,7 +3,7 @@ import type { game as en } from '../en/game.ts';
 
 export const game: Messages<typeof en> = {
   // the screen furniture (game-markup.ts)
-  'game.stats.title': 'Kadrų dažnis',
+  'game.stats.title': 'Kadrų dažnis ir padėtis',
   'game.stats.close.title': 'Slėpti kadrų dažnio langelį (jis liks paslėptas; vėl įjungti galėsi nustatymuose)',
   'game.stats.close.label': 'Slėpti kadrų dažnio langelį',
   'game.dataWait.retry': 'Bandyti dar kartą',
@@ -17,7 +17,6 @@ export const game: Messages<typeof en> = {
   'game.help.pad': '<strong>Žaidimų pultas</strong> (Xbox pavadinimai; PlayStation: <kbd>A</kbd> = Kryžiukas, <kbd>B</kbd> = Apskritimas, <kbd>X</kbd> = Kvadratas, <kbd>Y</kbd> = Trikampis, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Laikyk <kbd>Menu</kbd>, kad atvertum nustatymus.',
 
   // the frame-rate box (hud.ts, game.ts)
-  'game.stats.copy': 'Kopijuoti padėtį',
   'game.stats.copy.title': 'Kopijuoti padėtį (žemėlapio koordinatės, aukštis, kryptis ir nuoroda, atverianti peržiūros programą šioje vietoje)',
   'game.stats.noPosition': 'padėties dar nėra',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
@@ -49,7 +48,6 @@ export const game: Messages<typeof en> = {
   'game.status.world': 'pasaulis {width} × {height} km, reljefo plytelių: {tiles}, lygių: {levels}, pirmosios plytelės per {seconds} s',
   'game.status.house': 'aukštų: {floors}, paviršių: {surfaces}',
   'game.status.houseRoof': 'aukštų: {floors} + stogas, paviršių: {surfaces}',
-  'game.credits.terms': 'naudojimo sąlygos',
 
   // the yes / no dialog (confirm-dialog.ts)
   'game.confirm.yes': 'Taip',
@@ -113,6 +111,7 @@ export const game: Messages<typeof en> = {
   'game.fly.on': 'Skrydis / pro sienas: įjungta',
   'game.fly.off': 'Skrydis išjungtas: eini pėsčiomis',
   'game.fly.speed': 'Skrydžio greitis {kmh} km/h (su bėgimo klavišu iki {max} km/h)',
+  'game.hint.help': 'Paspausk {key} – pamatysi visus klavišus',
   'game.hint.flying': 'Skrendi: {fly} – nusileisti ir eiti, {first}…{last} – įeiti į namą',
   'game.hint.flyingNoHouse': 'Skrendi: {fly} – nusileisti ir eiti',
   'game.house.failed': 'Nepavyko įkelti namo. Žaidimas tęsiasi be jo.',

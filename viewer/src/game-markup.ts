@@ -1,6 +1,6 @@
 /**
  * The game's screen furniture: the 3D view's element, the frame-rate and location boxes, the note, the attribution,
- * the settings button, the minimap and compass, the driving HUD and the help panels. `startGame` puts it into its
+ * the menu button, the minimap and compass, the driving HUD and the help panels. `startGame` puts it into its
  * container once the language is set (the texts are looked up then); the modules find their parts by id inside it
  * (the stylesheets `style.css` and `map.css` style them).
  */
@@ -16,8 +16,8 @@ export const gameMarkup = (): string => `
   <div id="hud-left">
     <div id="hud-tl">
       <div id="stats-box" class="panel">
-        <div class="panel-title"><strong>${t('game.stats.title')}</strong><button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button></div>
-        <pre id="stats"></pre>
+        <div class="panel-title"><strong>${t('game.stats.title')}</strong><span id="stats-version"></span><button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button></div>
+        <div id="stats"></div>
       </div>
       <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
       <div id="preview-mark" class="panel" role="status" hidden></div>
@@ -40,7 +40,7 @@ export const gameMarkup = (): string => `
   </div>
   <div id="attribution" class="panel" hidden></div>
   <div id="data-wait" class="panel" role="status" hidden><span id="data-wait-text"></span><button id="data-wait-retry" type="button" hidden>${t('game.dataWait.retry')}</button></div>
-  <button id="settings-button" type="button" title="${attr('game.settingsButton.title')}" aria-label="${attr('game.settingsButton.label')}">⚙</button>
+  <button id="settings-button" type="button" title="${attr('game.menu.label')}" aria-label="${attr('game.menu.label')}"></button>
   <canvas id="minimap" width="200" height="200" hidden></canvas>
   <canvas id="compass" width="320" height="40" hidden></canvas>
   <div id="drive" hidden>

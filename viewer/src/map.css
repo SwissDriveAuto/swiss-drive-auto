@@ -44,6 +44,12 @@
   flex: none;
   white-space: nowrap;
 }
+#map-screen .map-menu-button svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+}
 #map-screen .map-top-line button.active {
   background: #4b3a52;
   border-color: #ff4fd8;
@@ -170,16 +176,20 @@
   font-size: 12px;
   color: #b7c4cc;
 }
-/* the scale over the credits; as wide as the room the keys help leaves (it ends 674 px from the left, or 266 px from the right) */
+/*
+ * The scale in the corner and the credits to its left. They have the room that the keys help leaves (it ends 674 px from
+ * the left, or 266 px from the right): where that is too narrow for both, the credits go above the scale, which stays.
+ */
 #map-screen .map-corner {
   position: absolute;
   right: 14px;
   bottom: 12px;
   max-width: max(240px, calc(100% - 700px));
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  flex-flow: row-reverse wrap-reverse;
+  /* at the bottom (the lines go up): the scale stands at the same height with and without the credits beside it */
+  align-items: flex-start;
+  gap: 6px 14px;
   pointer-events: none;
 }
 #map-screen .map-scale {
@@ -191,18 +201,14 @@
   text-shadow: 0 0 3px #000, 0 0 3px #000;
   pointer-events: none;
 }
-/* one credit per line; blocks across the border have many: on a small screen they scroll instead of covering the side panel */
 #map-screen .map-attribution {
   position: static;
-  text-align: left;
-  max-height: 36vh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   pointer-events: auto;
-  padding: 2px 8px;
-  font-size: 11px;
-  color: #93a3ad;
+  padding: 1px 8px;
+  color: #b8c7cf;
+  text-align: right;
   border-radius: 4px;
+  box-shadow: none;
 }
 
 /* The navigation panel over the 3D view (navigation.ts). */
@@ -335,9 +341,11 @@
 #map-screen .race-table .plays-text {
   display: none;
 }
+/* the name gets the room that the columns leave */
 #map-screen .race-table td.rc-name {
   overflow-wrap: anywhere;
   min-width: 8em;
+  width: 40%;
 }
 /* the actions: always one line, as wide as their icons; the other columns give way (wrap) */
 #map-screen .race-table td.rc-actions {
@@ -419,6 +427,15 @@
   #map-screen .race-table td.rc-name {
     flex: 1 1 0;
     min-width: 6em;
+    width: auto;
+  }
+  /* the row is a flex box here: the bar and the background are the row's */
+  #map-screen .race-table tr.picked {
+    background: rgba(255, 79, 216, 0.1);
+    box-shadow: inset 3px 0 0 #ff4fd8;
+  }
+  #map-screen .race-table tr.picked td:first-child {
+    box-shadow: none;
   }
   /* the actions as wide as their icons, on the right; when the line is full they go to a line of their own */
   #map-screen .race-table td.rc-actions {
@@ -578,11 +595,53 @@
   box-sizing: border-box;
   margin: 0 0 6px;
 }
-#map-screen .race-link {
-  cursor: pointer;
+/* a race's name: a button that looks like a link */
+/* a word in the line, not a button of the map */
+#map-screen .credit-line button {
+  padding: 0;
+  font-size: inherit;
+  background: none;
+  border: 0;
 }
-#map-screen .race-link:hover {
-  text-decoration: underline;
+#map-screen button.race-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: #cfe8ff;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#map-screen button.race-link:hover {
+  text-decoration-style: solid;
+}
+/* whether its box is open: the arrow turns, the name is bold, and the row has a bar on its left */
+#map-screen button.race-link[aria-expanded]::before {
+  content: '▸ ' / '';
+}
+#map-screen button.race-link[aria-expanded='true'] {
+  font-weight: 700;
+}
+#map-screen button.race-link[aria-expanded='true']::before {
+  content: '▾ ' / '';
+}
+#map-screen .race-table tr.picked td {
+  background: rgba(255, 79, 216, 0.1);
+}
+#map-screen .race-table tr.picked td:first-child {
+  box-shadow: inset 3px 0 0 #ff4fd8;
+}
+#map-screen .race-picked .race-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-picked .race-why {
+  display: block;
 }
 #map-screen .race-pager {
   display: flex;
@@ -705,9 +764,6 @@
 #map-screen .panel-close {
   padding: 0 7px;
 }
-#map-screen .map-attribution a {
-  color: #b8c7cf;
-}
 
 /* a narrow screen: the search line over the whole width, the side panel under it; an open races panel takes the side panel's place */
 @media (max-width: 840px) {
@@ -782,6 +838,9 @@
 @media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 500px) {
   #map-screen .map-keys {
     display: none;
+  }
+  #map-screen .map-corner {
+    max-width: calc(100% - 28px);
   }
 }
 @media (pointer: coarse) {
