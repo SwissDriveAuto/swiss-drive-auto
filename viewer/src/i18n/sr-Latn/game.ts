@@ -55,10 +55,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Sada voziš auto',
   'game.vehicle.now.bike': 'Sada voziš motor',
+  'game.vehicle.now.kart': 'Sada voziš gokart',
   'game.vehicle.chosen.car': 'Vozilo: auto',
   'game.vehicle.chosen.bike': 'Vozilo: motor',
+  'game.vehicle.chosen.kart': 'Vozilo: gokart',
   'game.vehicle.chosenKeys.car': 'Vozilo: auto ({keys} da uđeš)',
   'game.vehicle.chosenKeys.bike': 'Vozilo: motor ({keys} da sedneš)',
+  'game.vehicle.chosenKeys.kart': 'Vozilo: gokart ({keys} da uđeš)',
   'game.vehicle.failed': 'Vozilo „{name}“ ne može da se prikaže, pa vidiš ugrađeno',
 
   // the settings page's tab of removed objects without a world package
@@ -138,6 +141,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Nema puta u krugu od {m} m: prvo priđi bliže putu',
   'game.drive.hint.car': 'Vožnja: {list}',
   'game.drive.hint.bike': 'Motor: {list}',
+  'game.drive.hint.kart': 'Gokart: {list}',
   'game.drive.hint.throttle': '{keys} gas i kočnica',
   'game.drive.hint.steer': '{keys} upravljanje',
   'game.drive.hint.leanPad': 'Desni džojstik ↓ ↑ naginjanje nazad / napred (vili)',
@@ -147,6 +151,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} kamera',
   'game.drive.hint.toCar': '{keys} auto',
   'game.drive.hint.toBike': '{keys} motor',
+  'game.drive.hint.toKart': '{keys} gokart',
   'game.drive.hint.reset': '{keys} nazad na put',
   'game.drive.hint.exit': '{keys} izađi',
   'game.crash.loop': 'Pad: prevrtanje unazad tokom vilija. Motor se uskoro vraća na točkove',
@@ -155,6 +160,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Pad: udarac u zid. Motor se uskoro vraća na točkove',
   'game.crash.fast': 'Pad: prebrzo sletanje. Motor se uskoro vraća na točkove',
   'game.crash.carFast': 'Sudar: prebrzo sletanje. Koči u vazduhu da sletiš brzinom koju auto može da izdrži',
+  'game.crash.kartFast': 'Sudar: prebrzo sletanje. Koči u vazduhu da sletiš brzinom koju gokart može da izdrži',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Pad: uskoro nastavljaš',
@@ -171,7 +177,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Učitava se mapa ispred tebe… Vozilo čeka.',
-  'game.dataWait.block': 'Učitava se mapa ispred tebe: blok {block}…',
+  'game.dataWait.block': 'Učitava se mapa ispred tebe: {block}…',
   'game.dataWait.slow': 'Ovo traje duže nego obično. Vozilo čeka; mapa se i dalje sama učitava.',
   'game.dataWait.offline': 'Prekinuta veza? Vozilo čeka; mapa nastavlja da se učitava čim se veza vrati.',
   'game.dataWait.missing': 'Ovde nedostaje deo mape. Možeš da voziš dalje.',

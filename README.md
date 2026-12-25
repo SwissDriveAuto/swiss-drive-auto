@@ -7,7 +7,7 @@ Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source 
 ## What you can do today
 
 - **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form. By day or by night, with snow or falling snow.
-- **Drive** a car or a motorbike on the real road network, tunnels included. There are several models, and you choose the colour. On a map with railway tracks you can also ride the trains.
+- **Drive** a car, a motorbike or a go-kart on the real road network, tunnels included. There are several models, and you choose the colour. On a map with railway tracks you can also ride the trains.
 - **Race:** design your own races on the map or in the world (checkpoints, ramps) and drive them against the clock and against your ghost, on a clear road or with parked cars in the way. Several players on one computer each keep their own times.
 - **Map:** a full-screen map with place search, routes and teleport to any point. Change the look of roads, add zebra crossings, and place fences, sports pitches and playgrounds.
 - **More detail, if you build it into your map:** lanes, crossings, street lamps, sports pitches, parks and airports from OpenStreetMap, and measured road widths and walls from the cadastral survey ([map blocks](tools/blocks/README.md)). 3D objects that people made can come from a [workshop](tools/workshop/README.md), when you set its address, or from a file that you drop on the game.
@@ -118,7 +118,7 @@ The on-screen help (H) shows the keys in use; the settings page (comma key, or t
 | Mouse drag, or L to lock the mouse | Look around |
 | W A S D or arrow keys | Walk and turn; Shift runs, Space jumps |
 | F | Fly on / off (Space up, Z down; = and − change the speed) |
-| V | Get into a car on the nearest road, and out again; F3 switches car and motorbike |
+| V | Get into a car on the nearest road, and out again; F3 switches car, motorbike and go-kart |
 | M | Map: search, destination, routes, teleport; the races panel and race designer |
 | Y | Ground look: game textures, or the aerial imagery |
 | O | Graphics quality |

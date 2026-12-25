@@ -287,6 +287,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: modifiche non salvate conservate in una bozza. {how}: ti verrà proposto di salvarle',
   'races.closed.ready': '{name} è pronta: {how}',
   'races.run.ready': '{name}: il cronometro parte quando ti muovi. {restart} ricomincia, {abort} interrompe',
+  'races.run.kartUsesCar': 'Questa gara si corre con l’auto: il kart non ha ancora gare',
   'races.run.readyLaps': { one: '{name}, {count} giro: il cronometro parte quando ti muovi. {restart} ricomincia, {abort} interrompe', other: '{name}, {count} giri: il cronometro parte quando ti muovi. {restart} ricomincia, {abort} interrompe' },
   'races.run.readyTestCheckpoint': 'Prova di {name} dal checkpoint {n}: il cronometro parte quando ti muovi. {restart} ricomincia, {abort} interrompe',
   'races.run.readyTestRamp': 'Prova di {name} dalla rampa {n}: il cronometro parte quando ti muovi. {restart} ricomincia, {abort} interrompe',

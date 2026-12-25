@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Du fährst jetzt das Auto',
   'game.vehicle.now.bike': 'Du fährst jetzt das Motorrad',
+  'game.vehicle.now.kart': 'Du fährst jetzt das Gokart',
   'game.vehicle.chosen.car': 'Fahrzeug: Auto',
   'game.vehicle.chosen.bike': 'Fahrzeug: Motorrad',
+  'game.vehicle.chosen.kart': 'Fahrzeug: Gokart',
   'game.vehicle.chosenKeys.car': 'Fahrzeug: Auto ({keys} zum Einsteigen)',
   'game.vehicle.chosenKeys.bike': 'Fahrzeug: Motorrad ({keys} zum Aufsteigen)',
+  'game.vehicle.chosenKeys.kart': 'Fahrzeug: Gokart ({keys} zum Einsteigen)',
   'game.vehicle.failed': 'Das Fahrzeug «{name}» kann nicht gezeigt werden, darum siehst du ein eingebautes',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Keine Strasse im Umkreis von {m} m: Geh zuerst näher an eine Strasse',
   'game.drive.hint.car': 'Fahren: {list}',
   'game.drive.hint.bike': 'Motorrad: {list}',
+  'game.drive.hint.kart': 'Gokart: {list}',
   'game.drive.hint.throttle': '{keys} Gas und Bremse',
   'game.drive.hint.steer': '{keys} lenken',
   'game.drive.hint.leanPad': 'Rechter Stick ↓ ↑ nach hinten / vorne lehnen (Wheelie)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} Kamera',
   'game.drive.hint.toCar': '{keys} Auto',
   'game.drive.hint.toBike': '{keys} Motorrad',
+  'game.drive.hint.toKart': '{keys} Gokart',
   'game.drive.hint.reset': '{keys} zurück auf die Strasse',
   'game.drive.hint.exit': '{keys} aussteigen',
   'game.crash.loop': 'Sturz: beim Wheelie überschlagen. Das Motorrad wird gleich wieder aufgestellt',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Sturz: gegen eine Wand. Das Motorrad wird gleich wieder aufgestellt',
   'game.crash.fast': 'Sturz: zu schnell gelandet. Das Motorrad wird gleich wieder aufgestellt',
   'game.crash.carFast': 'Unfall: zu schnell gelandet. Bremse in der Luft, um mit einem Tempo zu landen, das das Auto aushält',
+  'game.crash.kartFast': 'Unfall: zu schnell gelandet. Bremse in der Luft, um mit einem Tempo zu landen, das das Gokart aushält',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Gestürzt: gleich geht es weiter',
@@ -170,7 +176,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Die Karte vor dir wird geladen… Das Fahrzeug wartet.',
-  'game.dataWait.block': 'Die Karte vor dir wird geladen: Block {block}…',
+  'game.dataWait.block': 'Die Karte vor dir wird geladen: {block}…',
   'game.dataWait.slow': 'Das dauert länger als sonst. Das Fahrzeug wartet; die Karte lädt von selbst weiter.',
   'game.dataWait.offline': 'Verbindung verloren? Das Fahrzeug wartet; die Karte lädt weiter, sobald die Verbindung wieder da ist.',
   'game.dataWait.missing': 'Hier fehlt ein Teil der Karte. Du kannst weiterfahren.',

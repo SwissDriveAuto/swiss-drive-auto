@@ -40,7 +40,7 @@ import type { ObstacleMode } from './obstacles.ts';
 import { RACE_TOP_SPEED_KMH } from './settings.ts';
 import { RACE_CLASSES } from './race-rows.ts';
 import type { UserStore } from './user-store.ts';
-import type { VehicleKind } from './vehicle.ts';
+import { raceKind, type DriveKind, type VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 
@@ -71,7 +71,7 @@ export interface RacesHost {
   canDrive(): boolean;
   player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
   /** The vehicle in use, or the one chosen to get into. */
-  vehicle(): VehicleKind;
+  vehicle(): DriveKind;
   note(text: string): void;
   /** The town at (x, z) (the address layer's locality), '' when none: a new race is named after it. */
   locality?(x: number, z: number): Promise<string>;
@@ -771,6 +771,7 @@ export class Races {
     d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
+    d.raceRules = this.raceRules;
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -788,7 +789,7 @@ export class Races {
   }
 
   /**
-   * The race rules are in force (fixed top speed, trunks always collide, every building stands): from before the vehicle
+   * The race rules are in force (fixed top speed, trunks always collide, every building stands, vehicles leave the ground as in every race before): from before the vehicle
    * is placed on the line until the finish or the end of the run (not while the finish summary shows).
    */
   get raceRules(): boolean {
@@ -807,11 +808,12 @@ export class Races {
     return { vehicle, trees: this.host.trees(), realistic: this.host.realistic() && this.host.obstaclesStand() };
   }
 
-  /** Tells the host at once when the race rules begin, change or end. */
+  /** Tells the vehicles and the host at once when the race rules begin, change or end. */
   private syncRules(): void {
     const mode = this.obstacleMode;
     if (mode === this.rulesTold) return;
     this.rulesTold = mode;
+    if (this.attached) this.attached.raceRules = this.raceRules;
     this.host.rulesChanged?.();
   }
 
@@ -834,7 +836,8 @@ export class Races {
     if (!saved) return undefined;
     const e = this.editor?.race.id === id ? this.editor : undefined;
     const draft = e ? undefined : this.drafts.get(id);
-    const vehicle = this.host.vehicle();
+    const chosen = this.host.vehicle();
+    const vehicle = raceKind(chosen);
     const { trees, realistic } = this.classNow(vehicle);
     const c: RaceClass = { vehicle, trees, realistic };
     const best = classResults(this.mine(id), c)?.best;
@@ -850,6 +853,7 @@ export class Races {
       moving,
       canDrive: this.host.canDrive(),
       vehicle,
+      ...(chosen === vehicle ? {} : { swapped: true }),
       trees,
       realistic,
       ...(best ? { best: best.time, otherBuild: compareBuilds(best.build, this.mapBuild, c) === 'other' } : {}),
@@ -1045,13 +1049,16 @@ export class Races {
     }
     this.attach(d);
     if (this.active) this.abort();
+    // the go-kart has no race class: its races are driven with the car (the host gives the kart back when the run is over)
+    const kind = raceKind(d.kind);
+    const swapped = d.switchTo(kind);
     // the race rules before the vehicle is placed: the start is cleared of trunks and buildings as every run's is
     // (the choice of the setting is made here: a change during the run counts for the next one)
-    const { realistic } = this.classNow(d.kind);
+    const { realistic } = this.classNow(kind);
     this.arming = realistic ? 'realistic' : 'arcade';
     this.syncRules();
     try {
-      return this.arm(race, opts, d, realistic);
+      return this.arm(race, opts, d, kind, realistic, swapped);
     } finally {
       this.arming = undefined;
       this.syncRules();
@@ -1059,8 +1066,7 @@ export class Races {
   }
 
   /** Places the vehicle on the line and makes the run (`start`, under the race rules). */
-  private arm(race: RaceDoc, opts: StartOptions, d: Driving, realistic: boolean): boolean {
-    const vehicle = d.kind;
+  private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean, swapped: boolean): boolean {
     const trees = this.host.trees();
     const driver = this.driverId();
     const results = classResults(this.mine(race.id, driver), { vehicle, trees, realistic });
@@ -1092,7 +1098,7 @@ export class Races {
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees, realistic });
     this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, realistic, start: runStart(opts), fromGate: from?.next, counts });
     const keys = { name: race.name, restart: this.host.hint('drive-run'), abort: this.host.hint('race-abort') };
-    this.host.note(
+    const ready =
       from
         ? opts.ramp !== undefined
           ? t(from.next >= run.gates.length ? 'races.run.readyTestRampAfter' : 'races.run.readyTestRamp', { ...keys, n: opts.ramp + 1 })
@@ -1101,8 +1107,8 @@ export class Races {
             : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
         : race.kind === 'circuit'
           ? t('races.run.readyLaps', { ...keys, count: race.laps })
-          : t('races.run.ready', keys),
-    );
+          : t('races.run.ready', keys);
+    this.host.note(swapped ? `${t('races.run.kartUsesCar')} · ${ready}` : ready);
     return true;
   }
 

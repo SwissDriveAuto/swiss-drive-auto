@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Mesh, MeshPhongMaterial, Object3D } from 'three';
 import { BikeModel } from './bike-model.ts';
+import { KartModel } from './kart-model.ts';
 import { CarModel } from './car.ts';
 import { GhostCar } from './race-scene.ts';
 import { BIKE_LOOKS, DEFAULT_OPTIONS, MODEL_COLOUR } from './settings.ts';
@@ -18,10 +19,10 @@ function colours(root: Object3D): Map<MeshPhongMaterial, number> {
   return out;
 }
 
-const MODELS = { car: () => new CarModel(), motocross: () => new BikeModel('motocross'), naked: () => new BikeModel('naked') };
+const MODELS = { car: () => new CarModel(), motocross: () => new BikeModel('motocross'), naked: () => new BikeModel('naked'), kart: () => new KartModel() };
 
 describe('the paint of the vehicles', () => {
-  for (const [name, make] of Object.entries(MODELS) as [keyof typeof MODELS, () => CarModel | BikeModel][]) {
+  for (const [name, make] of Object.entries(MODELS) as [keyof typeof MODELS, () => CarModel | BikeModel | KartModel][]) {
     it(`changes the painted parts of the ${name} model and nothing else, and back`, () => {
       const { root } = make();
       const before = colours(root);

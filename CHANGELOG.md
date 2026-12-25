@@ -38,6 +38,7 @@ Every breaking change is here, and every other point where a host, its server or
 **User data and servers**
 
 - **New collections:** `COLLECTIONS` has `roads`, `objects`, `players`, `benchmarks`, `routes` and `houses`. A server that lists the collections itself accepts those whose features you use: `roads` with `roadStyles: { store }`, `objects` with `placedObjects`, `houses` with both `house` and `userStore`, `players` with `features.localPlayers`, `benchmarks` and `routes` with the benchmark. `validateDoc` checks them all. Keep `houses` private: it holds the position of a real house.
+- **Stored settings and the last place:** a server that checks them itself accepts the go-kart: the option `vehicle` can be 2, the option `kartPaint` is new, and the last place can have the `mode` `kart`. An older engine reads `vehicle` 2 as the motorbike.
 - **Two tabs:** for `roads` and `objects`, call `assertReplaces(stored, next)` (`./user-data`) in the transaction of the write and answer 409 when it throws. Without it two tabs can overwrite each other.
 - **`list`:** the game reads `roads`, `objects` and `houses` only when `list` of the collection names the document, so your store must implement `list` as documented.
 - **Road styles in a storage of the page** (`roadStyles: { mapId, storage }`): the document is now under the key `yourmap.roads.["<mapId>","<document id>"]`. A storage that accepts only certain keys has to accept it. Styles from before are copied into it once, and their entries stay.
@@ -78,7 +79,7 @@ Without the option, slot or call, nothing changes, if the entry says nothing els
 - `house: { resolve, interior, manifestSha256? }` (type `HouseSource`): the host gives the URL of each file of the house, for example a signed one. The files are checked, and the game starts without the house when one fails ([viewer/ENGINE.md](viewer/ENGINE.md#a-house-from-your-own-storage)). `interior` can also be the name of the file; `true` means `interior.glb`, or `furniture.glb` when the manifest lists only that one. `npm run house -- checksums <dir>` writes the sizes and hashes into the manifest of the house.
 - `features.localPlayers`: several players on one computer. The start panel names the driver, a click on the name opens the dialog "Players" (choose, add, rename, merge), and P picks the next player. Each player has their own best times. The ghost of a race is the fastest run of all of them. It needs a user store.
 - `credits`: the host's own works on the page "Credits" (type `WorkCredit` with `note` and `kind`, type `WorkKind`, export `worksCredits()`). `creditsSections` adds sections of the host, and `creditsTop` something of its own at the top, such as a logo ([viewer/ENGINE.md](viewer/ENGINE.md), "The credits").
-- `lastPlace`: saves where the player is, in a storage of the host. `readLastPlace` reads it, and `start` accepts it, so that a reload brings the player back: in the same vehicle, on foot or flying, also on a bridge or in a tunnel. Types `LastPlace`, `LastPlaceStore` and `PlaceMode` ([viewer/ENGINE.md](viewer/ENGINE.md#the-last-place)).
+- `lastPlace`: saves where the player is, in a storage of the host. `readLastPlace` reads it, and `start` accepts it, so that a reload brings the player back: in the same vehicle, on foot or flying, also on a bridge or in a tunnel. `mode` is `car`, `bike`, `kart`, `walk` or `fly`. Types `LastPlace`, `LastPlaceStore` and `PlaceMode` ([viewer/ENGINE.md](viewer/ENGINE.md#the-last-place)).
 - `loading`: the optional method `jump(label)` of `LoadingScreen` (type `JumpScreen`) shows the host's screen while a jump waits for a place that is not loaded, until the picture near the player is finished. Without it the player sees the world while it loads, as before ([viewer/ENGINE.md](viewer/ENGINE.md#jumps)).
 - `versionText`: a short text, for example a commit hash, in the title row of the frame-rate box.
 - `features.settingsFile: false` leaves out the buttons "Export settings" and "Import settings".
@@ -90,6 +91,7 @@ Without the option, slot or call, nothing changes, if the entry says nothing els
 
 - `tryObjectPlugin()`: players drop a GLB or the zip of an object on the game, place it, and find it again after a reload. It stays in their browser. Types `OwnObject` and `OwnObjectStore` ([viewer/ENGINE.md](viewer/ENGINE.md#try-an-object)).
 - `PluginContext.objects` (type `PluginObjects`): a plugin shows 3D objects of its own, always as previews.
+- `PluginContext.position?()`: where the player is. `PluginContext.showOnMap?(area)`: opens the map on an area.
 - Slot `menu.pages`: pages of the host in a menu at the top right. They stand above "Settings". On the gamepad, Menu then goes from the settings to the menu. `PluginContext.openMenuPage?(id)` opens a page from code.
 - Slot `menu.actions`: entries of the host in the same menu that run something instead of opening a page: `{ id, title, run() }` (type `PluginAction`).
 - Slot `races.stats`: plays, the typical time of all players and the last play for the races of one drawn page (one call for each page). The races list then has the column Plays.
@@ -113,6 +115,7 @@ Without the option, slot or call, nothing changes, if the entry says nothing els
 
 **Other exports**
 
+- `blockName(id)` and `blockPlaces(id)`: the name of a block of the Swiss map, for example "Como, Mendrisio, Chiasso · Ticino, Italy". Where you show ids of blocks yourself, use them ([viewer/ENGINE.md](viewer/ENGINE.md), "Names of blocks").
 - `controlText(action, { storage, gamepad, layout })`, `CONTROL_ACTIONS`, `readKeyboardLayout`, `useLocale` and the types `ControlAction` and `ControlTextOptions`: the player's own keys and gamepad buttons as text, also before `startGame` ([viewer/ENGINE.md](viewer/ENGINE.md#the-players-keys-as-text)).
 - `playerResults`, `FIRST_PLAYER` and `PlayerResults` in `./engine` and `./user-data`.
 - `./credits` with `./credits/style.css`: the short line and the page of the credits for pages without the game, such as a sign-in or a public page (`creditLine`, `creditsPage`, `worksCredits`, `gameLocale`, `useLocale` and the types `CreditDataset`, `CreditLineOptions`, `MapCredits`, `CreditsPageOptions`, `CreditsSection`). `./engine` has the first two as well.
@@ -208,6 +211,7 @@ A host has nothing to do for these. They work with every map, if the entry says 
 - Arcade and realistic races. In an arcade race, the default, parked cars, street lamps and street furniture are gone from the start line to the finish (by night the lamps shine, but stop nobody). The setting "Realistic races" keeps them as obstacles.
 - Settings for the picture: "Xmas Edition" (snow), "Snowing", "Night", "Season of the trees", "Tree detail", "Grass" and "Clouds and haze". They change neither the driving nor the times.
 - Settings for the vehicle: the model and the colour of the car and of the motorbike. A click on the colour opens web colours, a colour picker and a field for a code or a name. The physics, the race classes and the leaderboards stay the same.
+- A third vehicle for free drives: a go-kart, about 120 km/h, very direct, with a soft slide in fast curves, off the road slow. **Races do not know it:** `VehicleKind`, race classes, results, ghosts and the race events stay `car` and `bike`. A player with the go-kart drives a race with the car, one sentence says so, and gets the kart back when the run is over.
 - The picture moves evenly at high speed, on the road and in the air: the vehicle, the cameras, the headlights and the ghost are drawn between two steps of the physics. The physics, the race times, the records and the ghosts are the same as before. The chase camera is as far behind the vehicle at every frame rate; with a screen faster or slower than 60 Hz it is up to about a metre nearer or farther than before at top speed. In a flight over a bridge it no longer jolts.
 - The riders of the motorbikes wear a closed racing helmet. The rider of the red one also wears a Santa hat while "Xmas Edition" is on.
 - Settings for free drives: parked cars (many, few, none; the default is many), guardrails and walls that stop the vehicle (on), roundabouts and road humps (off), and trains (on).
@@ -222,11 +226,13 @@ A host has nothing to do for these. They work with every map, if the entry says 
 - The search takes a position: a pasted link (`?at=E,N,height,heading`) or coordinates. Copied links hold the height above the terrain. A teleport into a gap between blocks waits for the block, or says that there is no map.
 - The race editor moves through the points with First, Previous, Next and Last. "Test from here" works on a ramp after the finish of a sprint. Its texts no longer say that buildings can be removed.
 - The map does not mark removed trees and buildings by itself. The tool "Remove object" has a box for it, and so has the setting `showRemoved`.
+- The settings page "Saved maps" and the messages show the names of the blocks. The block with the player is the first, and a click on a name shows it on the map.
 
 **The picture**
 
 - Clouds, a haze, moving water with glints and leaves that move, at medium and high quality. Trees with natural shapes at every quality; their places and trunks are as before.
 - Facades with depth, reflections and curtains, roofs with relief, calmer asphalt, and paving slabs. Grass, kerbs and zebra crossings, and car paint that mirrors the sky, at medium and high.
+- Doors stand on the ground and the ground cuts no window, also on steep streets, in Swiss maps that are built already ([viewer/README.md](viewer/README.md#facades)).
 - Parked cars and street lamps along the streets of towns, at every quality. They stop the walker and the car while tree collisions are on.
 - Pedestrian crossings are yellow in Switzerland and Liechtenstein, white elsewhere.
 - Road tunnels have light walls, walkways and lamps by day too, and from 150 m on emergency exits, phones and signs.
@@ -234,6 +240,7 @@ A host has nothing to do for these. They work with every map, if the entry says 
 
 **Driving**
 
+- **The driving changes outside races:** a bump or a crest lifts the car and the motorbike uphill and on the flat too, as much as downhill. Small unevenness of a road does not. In a race, from the line to the finish, and in the test drive of the race editor, every step of the physics is as before, so all times, records and ghosts stay valid ([viewer/README.md](viewer/README.md#driving), "Taking off").
 - A vehicle or a walker on a road over a low underpass stays on that road. Where two roads cross at different heights, the vehicle stays on the one at its wheels. Where tunnels meet, no wall stands in the way.
 - Roundabouts are clear: no tree and level ground on the island. Arcade races are always so and realistic ones never; a free drive follows the setting.
 - The line of a route, the points of the race editor and the start of a test drive are in the middle of the carriageway on motorways, divided streets and ramps. Race gates, start markers and ramps follow the ground while finer tiles load, and stand on the right one of two roads over each other. What counts as passing a gate is as before.

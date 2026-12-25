@@ -46,7 +46,7 @@ test('the country places: municipalities as towns by population, at their settle
     // two fictional municipalities: one named like a settlement point inside it, one (a city) without such a point
     const b = path.join(dir, 'boundaries.gpkg');
     const db = new DatabaseSync(b);
-    db.exec("CREATE TABLE tlm_hoheitsgebiet (id INTEGER PRIMARY KEY, geom BLOB, objektart TEXT, icc TEXT, name TEXT, einwohnerzahl INTEGER)");
+    db.exec("CREATE TABLE tlm_hoheitsgebiet (id INTEGER PRIMARY KEY, geom BLOB, objektart TEXT, icc TEXT, name TEXT, einwohnerzahl INTEGER, kantonsnummer INTEGER)");
     const m = db.prepare("INSERT INTO tlm_hoheitsgebiet (geom, objektart, icc, name, einwohnerzahl) VALUES (?, 'Gemeindegebiet', 'CH', ?, ?)");
     m.run(gpkgPolygon([[[2600000, 1200000], [2601000, 1200000], [2601000, 1201000], [2600000, 1201000], [2600000, 1200000]]]), FIXTURE_PLACE_NAMES[0], 1500);
     m.run(gpkgPolygon([[[2602000, 1200000], [2604000, 1200000], [2604000, 1202000], [2602000, 1202000], [2602000, 1200000]]]), 'Grossstadt', 120000);

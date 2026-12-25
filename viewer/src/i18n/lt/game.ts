@@ -56,10 +56,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Dabar vairuoji automobilį',
   'game.vehicle.now.bike': 'Dabar važiuoji motociklu',
+  'game.vehicle.now.kart': 'Dabar važiuoji kartingu',
   'game.vehicle.chosen.car': 'Transporto priemonė: automobilis',
   'game.vehicle.chosen.bike': 'Transporto priemonė: motociklas',
+  'game.vehicle.chosen.kart': 'Transporto priemonė: kartingas',
   'game.vehicle.chosenKeys.car': 'Transporto priemonė: automobilis ({keys} – įsėsti)',
   'game.vehicle.chosenKeys.bike': 'Transporto priemonė: motociklas ({keys} – užsėsti)',
+  'game.vehicle.chosenKeys.kart': 'Transporto priemonė: kartingas ({keys} – įlipti)',
   'game.vehicle.failed': 'Transporto priemonės „{name}“ parodyti nepavyksta, todėl matai žaidimo',
 
   // the settings page's tab of removed objects without a world package
@@ -139,6 +142,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': '{m} m spinduliu nėra kelio: pirma prieik arčiau kelio',
   'game.drive.hint.car': 'Vairavimas: {list}',
   'game.drive.hint.bike': 'Motociklas: {list}',
+  'game.drive.hint.kart': 'Kartingas: {list}',
   'game.drive.hint.throttle': '{keys} – dujos ir stabdis',
   'game.drive.hint.steer': '{keys} – vairas',
   'game.drive.hint.leanPad': 'Dešinė svirtelė ↓ ↑ – pasvirti atgal / pirmyn (ant galinio rato)',
@@ -148,6 +152,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} – kamera',
   'game.drive.hint.toCar': '{keys} – automobilis',
   'game.drive.hint.toBike': '{keys} – motociklas',
+  'game.drive.hint.toKart': '{keys} – kartingas',
   'game.drive.hint.reset': '{keys} – atgal ant kelio',
   'game.drive.hint.exit': '{keys} – išlipti',
   'game.crash.loop': 'Avarija: apvirsta atgal važiuojant ant galinio rato. Motociklas tuoj vėl bus pastatytas',
@@ -156,6 +161,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Avarija: atsitrenkta į sieną. Motociklas tuoj vėl bus pastatytas',
   'game.crash.fast': 'Avarija: per greitas nusileidimas. Motociklas tuoj vėl bus pastatytas',
   'game.crash.carFast': 'Avarija: per greitas nusileidimas. Stabdyk ore, kad nusileistum tokiu greičiu, kokį automobilis atlaiko',
+  'game.crash.kartFast': 'Avarija: per greitas nusileidimas. Stabdyk ore, kad nusileistum tokiu greičiu, kokį kartingas atlaiko',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Avarija: tuoj vėl važiuosi',
@@ -172,7 +178,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Įkeliamas žemėlapis priekyje… Transporto priemonė laukia.',
-  'game.dataWait.block': 'Įkeliamas žemėlapis priekyje: blokas {block}…',
+  'game.dataWait.block': 'Įkeliamas žemėlapis priekyje: {block}…',
   'game.dataWait.slow': 'Tai trunka ilgiau nei įprastai. Transporto priemonė laukia; žemėlapis toliau įkeliamas savaime.',
   'game.dataWait.offline': 'Nutrūko ryšys? Transporto priemonė laukia; žemėlapis bus įkeliamas toliau, kai tik ryšys atsinaujins.',
   'game.dataWait.missing': 'Čia trūksta žemėlapio dalies. Gali važiuoti toliau.',

@@ -93,6 +93,11 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D18 | Settings, "Driving and sound": click the colour of the car and find one that you like, without help. Open "More colours" too. Go back to the first colour. Do it on a phone too. | You find a colour fast, and see at once which one is chosen. The way back to the first colour is easy to see. |
 | D19 | Drive on a motorway at 300 km/h for some minutes. Press X and do it again. Do both with the motorbike too. | The road, the walls and the car move evenly. Nothing trembles or jumps back. |
 | D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
+| D21 | Drive over a bump or a small hill in the road at about 120 km/h: uphill, on the flat and downhill. Then drive some normal roads. | The car jumps each time, about as high, and lands softly. It does not hop on a normal road. |
+| D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
+| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
+| D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
+| D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
 
 ## B: Motorbike
 
@@ -108,6 +113,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B8 | Settings, "Driving and sound": choose the motorbike "Lucertola". Ride curves and lift the front wheel. | The rider sits well: hands on the grips, feet on the pegs. The bike leans and steers like the others. |
 | B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
 | B10 | Choose the red motorbike and look at the rider from all sides. Switch "Xmas Edition" on and off. | The helmet looks like one of a real race, without a face. The Santa hat comes and goes at once, sits well and moves in the wind. |
+| B11 | Do D21 with the motorbike. | It jumps a little higher than the car. The jump looks right for the size of the bump. |
 
 ## M: Map and routes
 
@@ -211,6 +217,8 @@ Use the quality "High", if the test says nothing else.
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
 | L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
 | L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
+| L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
+| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | Doors and windows do not jump or flicker when you come near. |
 
 ## N: Snow and night
 
@@ -241,6 +249,7 @@ All switches are in the settings, "World".
 | A4 | Ride the motorbike. Do a jump. | It sounds like a motorbike. The engine and the landing fit what you see. |
 | A5 | Slide with the handbrake. Drive over gravel. Drive fast. | Tyres and wind fit what you do. They are not too loud. |
 | A6 | Drive. Open the map, then the settings. Get out of the car. | The sound does not go on in a disturbing way. |
+| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small racing kart: high, rough, without gears. The tyres squeal in bends and are not too loud. |
 
 ## J: Roads and junctions
 
@@ -398,6 +407,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
 | I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
 | I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
+| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know, and click one. | Each name fits its area: you would call it so. The map shows the area. |
 
 ## G: Gamepad
 

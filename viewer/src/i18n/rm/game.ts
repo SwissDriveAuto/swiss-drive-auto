@@ -54,10 +54,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Ussa manischeschas l\'auto',
   'game.vehicle.now.bike': 'Ussa manischeschas la moto',
+  'game.vehicle.now.kart': 'Ussa manischeschas il kart',
   'game.vehicle.chosen.car': 'Vehichel: auto',
   'game.vehicle.chosen.bike': 'Vehichel: moto',
+  'game.vehicle.chosen.kart': 'Vehichel: kart',
   'game.vehicle.chosenKeys.car': 'Vehichel: auto ({keys} per entrar)',
   'game.vehicle.chosenKeys.bike': 'Vehichel: moto ({keys} per muntar)',
+  'game.vehicle.chosenKeys.kart': 'Vehichel: kart ({keys} per entrar)',
   'game.vehicle.failed': 'Il vehichel «{name}» na po betg vegnir mussà: ti vesas in integrà',
 
   // the settings page's tab of removed objects without a world package
@@ -137,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Nagina via entaifer {m} m: va l\'emprim pli datiers d\'ina via',
   'game.drive.hint.car': 'Manischar: {list}',
   'game.drive.hint.bike': 'Moto: {list}',
+  'game.drive.hint.kart': 'Kart: {list}',
   'game.drive.hint.throttle': '{keys} gas e frain',
   'game.drive.hint.steer': '{keys} volver',
   'game.drive.hint.leanPad': 'Stick dretg ↓ ↑ s\'inclinar enavos / enavant (wheelie)',
@@ -146,6 +150,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} camera',
   'game.drive.hint.toCar': '{keys} auto',
   'game.drive.hint.toBike': '{keys} moto',
+  'game.drive.hint.toKart': '{keys} kart',
   'game.drive.hint.reset': '{keys} puspè sin la via',
   'game.drive.hint.exit': '{keys} sortir',
   'game.crash.loop': 'Accident: la moto è sa volvida enavos durant il wheelie. Ella vegn drizzada si en in mument',
@@ -154,6 +159,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Accident: cunter in mir. La moto vegn drizzada si en in mument',
   'game.crash.fast': 'Accident: atterrada memia svelta. La moto vegn drizzada si en in mument',
   'game.crash.carFast': 'Accident: atterrada memia svelta. Frenescha en l’aria per atterrar cun ina sveltezza che l’auto supporta',
+  'game.crash.kartFast': 'Accident: atterrada memia svelta. Frenescha en l’aria per atterrar cun ina sveltezza che il kart supporta',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Crudà: en in mument vai vinavant',
@@ -170,7 +176,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',
-  'game.dataWait.block': 'La charta davant tai vegn chargiada: bloc {block}…',
+  'game.dataWait.block': 'La charta davant tai vegn chargiada: {block}…',
   'game.dataWait.slow': 'Quai dura pli ditg che usità. Il vehichel spetga; la charta chargia vinavant da sasez.',
   'game.dataWait.offline': 'Colliaziun interrutta? Il vehichel spetga; la charta chargia vinavant uschespert che la colliaziun è enavos.',
   'game.dataWait.missing': 'Qua manca ina part da la charta. Ti pos manischar vinavant.',

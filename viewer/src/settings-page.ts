@@ -152,11 +152,12 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   raceStartsRange: { unit: 'm', note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
   carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
-  vehicle: { note: true, choices: ['car', 'motorbike'] },
+  vehicle: { note: true, choices: ['car', 'motorbike', 'kart'] },
   carModel: { note: true, choices: CAR_LOOKS },
   bikeModel: { note: true, choices: BIKE_LOOKS },
   carPaint: {},
   bikePaint: {},
+  kartPaint: {},
   sound: { note: true },
   soundVolume: { percent: true },
   carSound: { choices: [] },
@@ -196,7 +197,7 @@ export function formatOption(key: keyof Options, v: number): string {
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
 }
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'carTopSpeed', 'bikeTopSpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'kartPaint', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];

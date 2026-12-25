@@ -76,7 +76,7 @@ test('the block ahead is named', () => {
   w.update(0, input({ block: '2608-1200' }));
   const m = w.update(500, input({ block: '2608-1200' }))!;
   assert.deepEqual(m, { kind: 'loading', waiting: false, block: '2608-1200' });
-  assert.equal(dataMessageText(m), 'Loading the map ahead: block 2608-1200…');
+  assert.equal(dataMessageText(m), 'Loading the map ahead: Burgdorf, Sumiswald, Hasle bei Burgdorf…');
   w.reset();
   assert.equal(w.update(600, input()), undefined);
 });

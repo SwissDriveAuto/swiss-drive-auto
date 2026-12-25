@@ -435,6 +435,10 @@ export interface PluginContext<Handle = unknown> {
    * doubles of `PluginContext` stay valid.
    */
   openMenuPage?(id: string): boolean;
+  /** Where the player is, LV95 metres; undefined while there is no map. Optional for the same reason as `openMenuPage`. */
+  position?(): { e: number; n: number } | undefined;
+  /** Opens the map on an area (LV95 metres); the settings or a menu page close first. False without a map. Optional for the same reason as `openMenuPage`. */
+  showOnMap?(area: { minE: number; minN: number; maxE: number; maxN: number }): boolean;
   /**
    * Holds the game's input while the plugin's own screen is over the game, as `GameHandle.holdInput` does: works from
    * `setup` on, also before `startGame` has resolved. Returns the release; a hold is also released when the game is

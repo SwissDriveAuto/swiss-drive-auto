@@ -1,6 +1,7 @@
 /**
  * Arcade car for the driving mode: a pure model with no rendering, stepped
- * at a fixed rate so it behaves the same at any frame rate.
+ * at a fixed rate so it behaves the same at any frame rate. The go-kart is
+ * the same model with its own table of values (car-specs.ts `KART`).
  *
  * - Longitudinal: engine force that fades out towards the surface's top
  *   speed, brakes, reverse, rolling resistance, air drag, and the slope's
@@ -8,11 +9,13 @@
  * - Steering: a bicycle model (yaw rate = v / wheelbase · tan steer) with
  *   less steering lock at speed, and the yaw rate capped by the surface grip
  *   (understeer). The velocity follows the heading through a lateral grip
- *   that the handbrake mostly takes away, so the car slides.
+ *   that the handbrake mostly takes away, so the car slides. A vehicle with
+ *   `drift` (the go-kart) slides softly in every fast curve and keeps its speed.
  * - Vertical: the four wheels sample the ground; the body takes their mean
- *   height, pitch and roll. Where the ground falls away faster than the
- *   suspension can follow (a crest at speed) the car leaves it and falls
- *   with gravity until it lands. In the air steering turns the car and its
+ *   height, pitch and roll. Where the ground falls away below the
+ *   flight the car would make from there (a bump or a crest at speed, on
+ *   any slope: take-off.ts; in a race an older rule, `raceRules`) it leaves
+ *   the ground and falls with gravity until it lands. In the air steering turns the car and its
  *   flight together, braking slows it and the throttle speeds it up under
  *   its top speed (arcade, as the motorbike, `AIR`); landing a jump far too
  *   fast stops it dead.
@@ -31,11 +34,12 @@
  */
 import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { CAR, SURFACES, type Surface, type SurfaceGrip } from './car-specs.ts';
+import { CAR, KART, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { StepMotion } from './step-motion.ts';
+import { TakeOff } from './take-off.ts';
 
-export { CAR, SURFACES, type Surface, type SurfaceGrip };
+export { CAR, KART, SURFACES, type Surface, type SurfaceGrip };
 
 export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
@@ -73,8 +77,12 @@ export interface VehicleInput {
   lean?: number;
 }
 
-/** The vehicles of the driving mode. */
+/** The vehicles of races, their results and ghosts, and of model files. */
 export type VehicleKind = 'car' | 'bike';
+/** The vehicles of the driving mode. The go-kart has no race class: it is for free drives. */
+export type DriveKind = VehicleKind | 'kart';
+/** The vehicle that somebody with `kind` drives a race with. */
+export const raceKind = (kind: DriveKind): VehicleKind => (kind === 'kart' ? 'car' : kind);
 
 /** Steepest ground rise (rise over run) a grounded vehicle follows as a slope. */
 export const STEP_GRADE = 1;
@@ -90,8 +98,6 @@ export function groundFollow(rise: number, dt: number, speed: number, vy: number
   if (rise > Math.abs(speed) * dt * STEP_GRADE + 0.05) return Math.min(vy, 0);
   return Math.max(-30, Math.min(30, rise / dt));
 }
-
-export const VEHICLE_KINDS: readonly VehicleKind[] = ['car', 'bike'];
 
 /**
  * Control in the air (arcade, both vehicles): braking sheds forward speed at any speed (a fixed part and a
@@ -123,7 +129,7 @@ export interface VehiclePose {
 
 /** What the driving mode, the races and the HUD use of a vehicle: the car below or the motorbike (bike.ts). */
 export interface DriveVehicle {
-  readonly kind: VehicleKind;
+  readonly kind: DriveKind;
   readonly position: Vector3;
   yaw: number;
   vx: number;
@@ -142,6 +148,12 @@ export interface DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
+  /**
+   * In a race (races.ts sets it): the vehicle leaves the ground by the rule that all race times, records and ghosts were
+   * driven with, only where the ground falls below its height. Off: by its flight (take-off.ts). It counts on the ground
+   * only, so a change during a flight does nothing before the landing.
+   */
+  raceRules: boolean;
   readonly speed: number;
   place(x: number, z: number, yaw: number, nearY?: number, level?: Level): void;
   /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
@@ -158,11 +170,12 @@ export interface DriveVehicle {
 
 export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
 
-/** Offsets of the collision capsules along the body, m. */
-const BODY_CIRCLES = [-1.25, 0, 1.25];
+/** The uneven ground that a vehicle with `bumps` feels at (x, z), −1 to 1: always the same at one place. */
+const unevenness = (x: number, z: number): number => Math.sin(x * 4.3 + 1.7 * Math.sin(z * 0.9)) * Math.sin(z * 5.1 + 1.3 * Math.sin(x * 1.1));
 
 export class Vehicle implements DriveVehicle {
-  readonly kind = 'car' as const;
+  readonly kind: 'car' | 'kart';
+  private readonly specs: DriveSpecs;
   readonly position = new Vector3();
   yaw = 0;
   /** World velocity on the ground plane, m/s. */
@@ -191,13 +204,17 @@ export class Vehicle implements DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
   boost: { target: number; rate: number; left: number } | undefined;
+  raceRules = false;
+  private readonly takeOff = new TakeOff();
   private readonly env: VehicleEnv;
   private readonly motion: StepMotion<Vehicle>;
   private readonly bottom = new Vector3();
   private readonly top = new Vector3();
 
-  constructor(env: VehicleEnv) {
+  constructor(env: VehicleEnv, kind: 'car' | 'kart' = 'car') {
     this.env = env;
+    this.kind = kind;
+    this.specs = kind === 'kart' ? KART : CAR;
     this.motion = new StepMotion<Vehicle>(this);
   }
 
@@ -210,6 +227,7 @@ export class Vehicle implements DriveVehicle {
     this.vx = this.vz = this.vy = 0;
     this.steer = 0;
     this.boost = undefined;
+    this.takeOff.reset();
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
@@ -255,6 +273,7 @@ export class Vehicle implements DriveVehicle {
   }
 
   private fixedStep(dt: number, input: VehicleInput): void {
+    const S = this.specs;
     const p = this.position;
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
@@ -263,27 +282,27 @@ export class Vehicle implements DriveVehicle {
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = SURFACES[surface];
+    const s = S.surfaces[surface];
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 
     // steering: the lock shrinks with speed; the wheels turn at a limited rate
-    const lock = CAR.maxSteer / (1 + Math.abs(vf) / CAR.steerFade);
+    const lock = S.maxSteer / (1 + Math.abs(vf) / S.steerFade);
     const want = Math.max(-1, Math.min(1, input.steer)) * lock;
-    this.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, want - this.steer));
+    this.steer += Math.max(-S.steerRate * dt, Math.min(S.steerRate * dt, want - this.steer));
 
     this.braking = input.handbrake || (throttle < 0 && vf > 0.5) || (throttle > 0 && vf < -0.5);
     const top = s.topSpeed * this.topSpeedScale;
     if (this.grounded) {
       // longitudinal
       let a = 0;
-      if (throttle > 0 && vf >= -0.5) a += CAR.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
-      else if (throttle < 0 && vf <= 0.5) a += CAR.engine * 0.6 * throttle * Math.max(0, 1 - (vf / CAR.reverseTop) ** 2);
+      if (throttle > 0 && vf >= -0.5) a += S.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
+      else if (throttle < 0 && vf <= 0.5) a += S.engine * 0.6 * throttle * Math.max(0, 1 - (vf / S.reverseTop) ** 2);
       // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
       // (not while a boost lifts it over that speed)
-      let resist = s.rolling + (CAR.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
-      if (this.braking && !input.handbrake) resist += CAR.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
-      if (input.handbrake) resist += CAR.handbrake * s.grip;
+      let resist = s.rolling + (S.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
+      if (this.braking && !input.handbrake) resist += S.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
+      if (input.handbrake) resist += S.handbrake * s.grip;
       // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)
       if (throttle === 0 && Math.abs(vf) < 1) resist += 3;
       a -= CAR.gravity * Math.sin(this.pitch);
@@ -293,9 +312,16 @@ export class Vehicle implements DriveVehicle {
       vf = Math.abs(vf) <= slow ? 0 : vf - Math.sign(vf) * slow;
 
       // yaw: bicycle model, capped by the grip (understeer)
-      let yawRate = (-vf / CAR.wheelbase) * Math.tan(this.steer);
-      const maxRate = (s.grip * CAR.gravity * 0.95) / Math.max(1, Math.abs(vf));
-      yawRate = Math.max(-maxRate, Math.min(maxRate, yawRate));
+      const maxRate = (s.grip * CAR.gravity * S.cornering) / Math.max(1, Math.abs(vf));
+      let yawRate: number;
+      if (S.drift) {
+        const share = Math.max(-1, Math.min(1, this.steer / lock));
+        const most = Math.min(maxRate, (Math.abs(vf) / S.wheelbase) * Math.tan(lock));
+        yawRate = -Math.sign(vf) * share * most;
+      } else {
+        yawRate = (-vf / S.wheelbase) * Math.tan(this.steer);
+        yawRate = Math.max(-maxRate, Math.min(maxRate, yawRate));
+      }
       if (input.handbrake) yawRate *= 1.5;
       // the body turns; the velocity keeps its direction until the tyres pull it round
       const wx = vf * fx + vr * rx;
@@ -306,17 +332,18 @@ export class Vehicle implements DriveVehicle {
       vf = wx * nfx + wz * nfz;
       vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
       // lateral grip pulls the velocity onto the heading; the handbrake lets it slide
-      const hold = s.grip * (input.handbrake ? 1.2 : 10);
-      vr *= Math.exp(-hold * dt);
-      this.wheelSpin += (vf / CAR.wheelRadius) * dt;
+      const hold = s.grip * (input.handbrake ? S.handbrakeHold : S.hold);
+      if (S.drift) [vf, vr] = drift(S.drift, vf, vr, hold, dt);
+      else vr *= Math.exp(-hold * dt);
+      this.wheelSpin += (vf / S.wheelRadius) * dt;
     } else {
-      const k = Math.exp(-CAR.drag * Math.hypot(vf, vr) * dt);
+      const k = Math.exp(-S.drag * Math.hypot(vf, vr) * dt);
       vf *= k;
       vr *= k;
-      vf = airSpeed(vf, throttle, CAR.engine, SURFACES.paved.topSpeed * this.topSpeedScale, dt);
+      vf = airSpeed(vf, throttle, S.engine, S.surfaces.paved.topSpeed * this.topSpeedScale, dt);
       // steering turns the car and its flight together (the velocity below is rebuilt along the new heading)
-      this.yaw -= Math.max(-1, Math.min(1, input.steer)) * CAR.airYaw * dt;
-      this.wheelSpin += (vf / CAR.wheelRadius) * dt;
+      this.yaw -= Math.max(-1, Math.min(1, input.steer)) * S.airYaw * dt;
+      this.wheelSpin += (vf / S.wheelRadius) * dt;
     }
 
     if (this.boost) {
@@ -338,7 +365,7 @@ export class Vehicle implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    collideBody(this, this.env, ox, oz, this.bottom, this.top, CAR, BODY_CIRCLES, 0.15);
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, S, S.bodyCircles, 0.15);
 
     this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y);
@@ -352,16 +379,22 @@ export class Vehicle implements DriveVehicle {
     this.vertical(dt, g);
   }
 
-  /** Mean height, pitch and roll of the ground under the four wheels. */
-  private wheelGround(nearY: number): { height: number; pitch: number; roll: number } | undefined {
-    const p = this.position;
+  /** Mean height, pitch and roll of the ground under the four wheels, for the vehicle at (x, z). */
+  private wheelGround(nearY: number, x = this.position.x, z = this.position.z): { height: number; pitch: number; roll: number } | undefined {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
-    const hl = CAR.wheelbase / 2;
-    const ht = CAR.track / 2;
-    const at = (f: number, r: number) => this.env.groundAt(p.x + fx * f + rx * r, p.z + fz * f + rz * r, nearY, this.level, !this.grounded);
+    const { wheelbase, track, bumps } = this.specs;
+    const hl = wheelbase / 2;
+    const ht = track / 2;
+    const uneven = bumps?.[this.surface] ?? 0;
+    const at = (f: number, r: number) => {
+      const wx = x + fx * f + rx * r;
+      const wz = z + fz * f + rz * r;
+      const g = this.env.groundAt(wx, wz, nearY, this.level, !this.grounded);
+      return uneven && g !== undefined ? g + uneven * unevenness(wx, wz) : g;
+    };
     const fl = at(hl, -ht);
     const fr = at(hl, ht);
     const rl = at(-hl, -ht);
@@ -369,23 +402,30 @@ export class Vehicle implements DriveVehicle {
     if (fl === undefined || fr === undefined || rl === undefined || rr === undefined) return undefined;
     return {
       height: (fl + fr + rl + rr) / 4,
-      pitch: Math.atan2((fl + fr - rl - rr) / 2, CAR.wheelbase),
-      roll: Math.atan2((fl + rl - fr - rr) / 2, CAR.track),
+      pitch: Math.atan2((fl + fr - rl - rr) / 2, wheelbase),
+      roll: Math.atan2((fl + rl - fr - rr) / 2, track),
     };
   }
 
   private vertical(dt: number, g: { height: number; pitch: number; roll: number }): void {
     const p = this.position;
     if (this.grounded) {
-      const follow = (g.height - p.y) / dt;
-      if (follow < this.vy - (CAR.gravity + CAR.suspension) * dt && g.height < p.y - 0.02) {
-        // the ground falls away faster than the wheels can follow: airborne
+      const vy = this.raceRules
+        ? // the ground falls away faster than the wheels can follow
+          (g.height - p.y) / dt < this.vy - (CAR.gravity + this.specs.suspension) * dt && g.height < p.y - 0.02
+          ? this.vy
+          : undefined
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, CAR.gravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+      if (vy !== undefined) {
+        // airborne
         this.grounded = false;
+        this.vy = vy;
         this.vy -= CAR.gravity * dt;
         p.y += this.vy * dt;
       } else {
         this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
+        this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.settle(dt, g, 15);
         return;
       }
@@ -398,8 +438,9 @@ export class Vehicle implements DriveVehicle {
       p.y = g.height;
       this.vy = 0;
       this.grounded = true;
+      this.takeOff.reset();
       this.settle(dt, g, 25);
-      if (landsTooFast(this.airTime, this.vx, this.vz, SURFACES.paved.topSpeed * this.topSpeedScale)) {
+      if (landsTooFast(this.airTime, this.vx, this.vz, this.specs.surfaces.paved.topSpeed * this.topSpeedScale)) {
         this.vx = this.vz = 0;
         this.boost = undefined;
         this.onCrash?.();
@@ -415,6 +456,19 @@ export class Vehicle implements DriveVehicle {
     this.pitch += (g.pitch - this.pitch) * k;
     this.roll += (g.roll - this.roll) * k;
   }
+}
+
+/** The speeds ahead and to the side after `dt` s of a soft slide: the tyres turn most of the sideways movement into speed ahead. */
+function drift(d: Drift, vf: number, vr: number, hold: number, dt: number): [number, number] {
+  const slow = d.from / Math.max(1, Math.abs(vf));
+  const sideways = vr * vr;
+  vr *= Math.exp(-hold * (1 + slow * slow) * dt);
+  const forward = vf < 0 ? -1 : 1;
+  vf = forward * Math.sqrt(vf * vf + d.keep * (sideways - vr * vr));
+  const speed = Math.hypot(vf, vr);
+  const most = Math.sin(d.most) * speed;
+  if (Math.abs(vr) <= most) return [vf, vr];
+  return [forward * Math.cos(d.most) * speed, Math.sign(vr) * most];
 }
 
 /** Height of a vehicle with its driver, under a roof, m. */

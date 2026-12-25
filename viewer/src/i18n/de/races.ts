@@ -287,6 +287,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: ungespeicherte Änderungen in einem Entwurf behalten. {how}: Dann kannst du sie speichern',
   'races.closed.ready': '{name} ist bereit: {how}',
   'races.run.ready': '{name}: Die Uhr läuft, sobald du losfährst. {restart} startet neu, {abort} bricht ab',
+  'races.run.kartUsesCar': 'Dieses Rennen fährst du mit dem Auto: Für das Gokart gibt es noch keine Rennen',
   'races.run.readyLaps': { one: '{name}, {count} Runde: Die Uhr läuft, sobald du losfährst. {restart} startet neu, {abort} bricht ab', other: '{name}, {count} Runden: Die Uhr läuft, sobald du losfährst. {restart} startet neu, {abort} bricht ab' },
   'races.run.readyTestCheckpoint': 'Testfahrt von {name} ab Checkpoint {n}: Die Uhr läuft, sobald du losfährst. {restart} startet neu, {abort} bricht ab',
   'races.run.readyTestRamp': 'Testfahrt von {name} ab Rampe {n}: Die Uhr läuft, sobald du losfährst. {restart} startet neu, {abort} bricht ab',

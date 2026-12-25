@@ -55,10 +55,13 @@ export const game: Messages<typeof en> = {
   // vehicles
   'game.vehicle.now.car': 'Acum conduci mașina',
   'game.vehicle.now.bike': 'Acum conduci motocicleta',
+  'game.vehicle.now.kart': 'Acum conduci kartul',
   'game.vehicle.chosen.car': 'Vehicul: mașină',
   'game.vehicle.chosen.bike': 'Vehicul: motocicletă',
+  'game.vehicle.chosen.kart': 'Vehicul: kart',
   'game.vehicle.chosenKeys.car': 'Vehicul: mașină ({keys} pentru a urca)',
   'game.vehicle.chosenKeys.bike': 'Vehicul: motocicletă ({keys} pentru a urca)',
+  'game.vehicle.chosenKeys.kart': 'Vehicul: kart ({keys} pentru a urca)',
   'game.vehicle.failed': 'Vehiculul „{name}” nu poate fi afișat: vezi unul inclus în joc',
 
   // the settings page's tab of removed objects without a world package
@@ -138,6 +141,7 @@ export const game: Messages<typeof en> = {
   'game.drive.noRoad': 'Niciun drum pe o rază de {m} m: apropie-te mai întâi de un drum',
   'game.drive.hint.car': 'Condus: {list}',
   'game.drive.hint.bike': 'Motocicletă: {list}',
+  'game.drive.hint.kart': 'Kart: {list}',
   'game.drive.hint.throttle': '{keys} accelerație și frână',
   'game.drive.hint.steer': '{keys} direcție',
   'game.drive.hint.leanPad': 'Stickul drept ↓ ↑ înclinare înapoi / înainte (wheelie)',
@@ -147,6 +151,7 @@ export const game: Messages<typeof en> = {
   'game.drive.hint.camera': '{keys} cameră',
   'game.drive.hint.toCar': '{keys} mașină',
   'game.drive.hint.toBike': '{keys} motocicletă',
+  'game.drive.hint.toKart': '{keys} kart',
   'game.drive.hint.reset': '{keys} înapoi pe drum',
   'game.drive.hint.exit': '{keys} coboară',
   'game.crash.loop': 'Accident: te-ai răsturnat pe spate din wheelie. Motocicleta va fi ridicată imediat',
@@ -155,6 +160,7 @@ export const game: Messages<typeof en> = {
   'game.crash.wall': 'Accident: ai intrat într-un zid. Motocicleta va fi ridicată imediat',
   'game.crash.fast': 'Accident: aterizare prea rapidă. Motocicleta va fi ridicată imediat',
   'game.crash.carFast': 'Accident: aterizare prea rapidă. Frânează în aer ca să aterizezi cu o viteză pe care mașina o suportă',
+  'game.crash.kartFast': 'Accident: aterizare prea rapidă. Frânează în aer ca să aterizezi cu o viteză pe care kartul o suportă',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Accident: revii imediat',
@@ -171,7 +177,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',
-  'game.dataWait.block': 'Se încarcă harta din față: blocul {block}…',
+  'game.dataWait.block': 'Se încarcă harta din față: {block}…',
   'game.dataWait.slow': 'Durează mai mult decât de obicei. Vehiculul așteaptă; harta se încarcă în continuare singură.',
   'game.dataWait.offline': 'Conexiune pierdută? Vehiculul așteaptă; harta se încarcă în continuare imediat ce revine conexiunea.',
   'game.dataWait.missing': 'Aici lipsește o parte din hartă. Poți conduce mai departe.',

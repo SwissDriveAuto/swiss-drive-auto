@@ -287,6 +287,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: alterações por guardar mantidas num rascunho. {how}: vais poder guardá-las',
   'races.closed.ready': '{name} está pronta: {how}',
   'races.run.ready': '{name}: o cronómetro arranca quando partires. {restart} recomeça, {abort} abandona',
+  'races.run.kartUsesCar': 'Esta corrida faz-se com o carro: o kart ainda não tem corridas',
   'races.run.readyLaps': { one: '{name}, {count} volta: o cronómetro arranca quando partires. {restart} recomeça, {abort} abandona', other: '{name}, {count} voltas: o cronómetro arranca quando partires. {restart} recomeça, {abort} abandona' },
   'races.run.readyTestCheckpoint': 'Teste de {name} a partir do ponto de controlo {n}: o cronómetro arranca quando partires. {restart} recomeça, {abort} abandona',
   'races.run.readyTestRamp': 'Teste de {name} a partir da rampa {n}: o cronómetro arranca quando partires. {restart} recomeça, {abort} abandona',

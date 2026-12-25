@@ -23,6 +23,57 @@ export const SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   off: { topSpeed: 14, grip: 0.55, rolling: 1 },
 };
 
+/** What the driving model of the car (vehicle.ts) needs to know of a vehicle on four wheels. */
+export interface DriveSpecs {
+  surfaces: Readonly<Record<Surface, SurfaceGrip>>;
+  wheelbase: number;
+  /** Distance between the left and right wheels, m. */
+  track: number;
+  wheelRadius: number;
+  /** Steering lock at a standstill, rad; it shrinks with speed. */
+  maxSteer: number;
+  /** Speed at which the lock is halved, m/s. */
+  steerFade: number;
+  /** How fast the wheels turn to the wanted angle, rad/s. */
+  steerRate: number;
+  /** The most the tyres take in a curve on a paved road, × gravity: it sets the smallest radius at a speed. */
+  cornering: number;
+  /** How fast the tyres pull the movement onto the heading, 1/s: less is a larger slide. And that with the handbrake. */
+  hold: number;
+  handbrakeHold: number;
+  /** The slide of a vehicle that drifts; undefined: the car's tyres. */
+  drift?: Drift;
+  /** How uneven the ground feels, m up and down; undefined: smooth. */
+  bumps?: Readonly<Record<Surface, number>>;
+  engine: number;
+  reverseTop: number;
+  brake: number;
+  handbrake: number;
+  /** Air drag coefficient, 1/m (acceleration = drag · v²). */
+  drag: number;
+  /** In a race: extra downward acceleration the suspension can follow before it leaves the ground, m/s². */
+  suspension: number;
+  /** Yaw rate at full steer in the air, rad/s. */
+  airYaw: number;
+  /** Collision spheres: radius, the lowest point they reach above the wheels' contact, and their places along the body, m. */
+  bodyRadius: number;
+  bodyLow: number;
+  bodyCircles: readonly number[];
+}
+
+/**
+ * A soft slide that starts by itself with speed and steering and ends when the wheel is straight. The steering is
+ * a share of the most the tyres take at that speed, so a small turn of the wheel is a small curve at any speed.
+ */
+export interface Drift {
+  /** Below this speed the tyres hold more than `hold`, m/s: no slide at walking pace. */
+  from: number;
+  /** The share of the sideways movement that the tyres turn into speed ahead; the rest is lost. */
+  keep: number;
+  /** The largest slip angle, rad, also with the handbrake: it never spins. */
+  most: number;
+}
+
 export const CAR = {
   /** Fixed physics step, s. */
   step: 1 / 120,
@@ -38,6 +89,9 @@ export const CAR = {
   steerFade: 12,
   /** How fast the wheels turn to the wanted angle, rad/s. */
   steerRate: 2.5,
+  cornering: 0.95,
+  hold: 10,
+  handbrakeHold: 1.2,
   engine: 6.5,
   reverseTop: 8,
   brake: 9.5,
@@ -45,7 +99,7 @@ export const CAR = {
   /** Air drag coefficient, 1/m (acceleration = drag · v²). */
   drag: 0.0004,
   gravity: 9.81,
-  /** Extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
+  /** In a race: extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
   suspension: 8,
   /** Yaw rate at full steer in the air, rad/s: the car turns with its flight, as the motorbike does (arcade). */
   airYaw: 1.1,
@@ -57,7 +111,45 @@ export const CAR = {
    */
   bodyRadius: 0.9,
   bodyLow: 1.0,
-} as const;
+  bodyCircles: [-1.25, 0, 1.25],
+  surfaces: SURFACES,
+} as const satisfies DriveSpecs & Record<string, unknown>;
+
+/** The go-kart on each surface: as fast as the car on a paved road, slow off it. */
+export const KART_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
+  paved: { topSpeed: 36, grip: 1, rolling: 0.2 },
+  track: { topSpeed: 13, grip: 0.6, rolling: 1 },
+  path: { topSpeed: 11, grip: 0.55, rolling: 1.2 },
+  off: { topSpeed: 8, grip: 0.5, rolling: 1.6 },
+};
+
+/** The go-kart: light, quick, very direct at any speed, and its rear slides a little in a fast curve. */
+export const KART = {
+  wheelbase: 1.06,
+  track: 1.16,
+  length: 2,
+  width: 1.4,
+  wheelRadius: 0.14,
+  maxSteer: 0.5,
+  steerFade: 40,
+  steerRate: 3,
+  cornering: 2.8,
+  hold: 4.5,
+  handbrakeHold: 1.2,
+  drift: { from: 14, keep: 0.9, most: 0.7 },
+  bumps: { paved: 0, track: 0.015, path: 0.025, off: 0.035 },
+  engine: 10,
+  reverseTop: 5,
+  brake: 11,
+  handbrake: 5,
+  drag: 0.0006,
+  suspension: 8,
+  airYaw: 1.1,
+  bodyRadius: 0.7,
+  bodyLow: 0.4,
+  bodyCircles: [-0.3, 0.3],
+  surfaces: KART_SURFACES,
+} as const satisfies DriveSpecs & Record<string, unknown>;
 
 /** The speed the built-in car reaches on paved roads, km/h. */
 export const CAR_TOP_SPEED = 120;
