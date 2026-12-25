@@ -20,7 +20,7 @@ export interface TeleportWorldDeps {
   /** The trunks of the trees planted near (x, z): foot y0, trunk top y1. */
   trunksNear?(x: number, z: number, reach: number): { y0: number; y1: number }[];
   /** A world package: what is loaded, and the safe bound before. */
-  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined };
+  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined; objectTopAt(x: number, z: number): number | undefined };
 }
 
 /** A tree's top from its trunk: the tallest shape's height over its trunk's (a little high for broadleaves: safe). */
@@ -32,6 +32,7 @@ const CLEAR_RADIUS = 0.6;
 
 export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> {
   const buildings = d.world.subset((n) => n === 'house' || n.startsWith('buildings/'));
+  const house = d.world.subset((n) => n === 'house');
   const low = new Vector3();
   const high = new Vector3();
   return {
@@ -55,6 +56,12 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
         low.set(x, t + 0.5, z);
         high.set(x, t + 1.8, z);
         return !!buildings.pushOut(low, high, CLEAR_RADIUS);
+      },
+      object(x, z) {
+        const t = d.terrainAt(x, z);
+        if (t === undefined) return undefined;
+        // (the house: over its plan its own height is near enough)
+        return highest(d.streamer?.objectTopAt(x, z), house.groundAt(x, z, t + 2000, 2000 - INSIDE));
       },
       top(x, z) {
         let top: number | undefined;

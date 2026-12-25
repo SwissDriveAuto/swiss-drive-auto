@@ -126,7 +126,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
 | M6 | On the route, look at the line on the road, also on a motorway, its ramps and a street with separated carriageways. | It lies in the middle of your carriageway. It does not float or hide in the ground. |
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
-| M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
+| M8 | Teleport to a street in a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
 | M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
 | M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
@@ -143,6 +143,10 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M34 | Place five benches roughly in a row and select them. Click "Put them in one line", then "Space them evenly", then Undo twice. | The benches do what the two icons promise. You find the icons without help. |
 | M35 | Place each thing of "Street furniture" on a square. Look at them from near, by day and at night. | You see at once what each is. They fit the street furniture of the map. The posters show no real brand. |
 | M36 | At night: place a row of street lamps along a road on a slope and two park lamps at the entrance of a park. Then turn a street lamp. | The lamps stand upright and light the ground around them. The light moves with the lamp. They look like the lamps of the map. |
+| M37 | Place each thing of "Trees and gardens" on a meadow, a row of trees along a road and an area of fruit trees. Look from near and from 1 km, in summer and in winter. | The trees look like those of the map beside them. The row looks like an avenue, the area like an orchard. Nothing pops up or disappears on the way. |
+| M38 | Try to place a tree, and a hedge across, on a road. Then drive with the car through a tree that you placed on a meadow. | The tool says why it does not place them. The car drives through the placed tree. |
+| M39 | Click a church, a tall building and a landmark on the map and teleport: on foot, in the car, and flying low. Go back with the key of the note. | You arrive above it and see it below you. You are never inside it. You understand how to go back to the car or on foot. |
+| M40 | Menu → Credits: use the button at the right of a landmark, once near it and once in another part of the map. | You see the landmark below you, also when it is far away. A landmark that is not in your map has no button. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
@@ -174,6 +178,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R12 | Open the race list on the map. Move and zoom the map over a region with some races, then click a race. | The list follows soon after the map stops, and does not flicker or distract. It stays the same when you click a race. |
 | R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
 | R14 | Start a race on a road through a wood. Watch the trees beside the road when the car is put on the line, and after the finish. | The trees grow to their full size before you drive off, and get lower again after the race. It does not disturb you. |
+| R15 | During a race, open the map and click a place. Close the map and drive on. Then open it again and teleport. | The race goes on after the first look. The teleport takes you there, and you understand that the race ended. |
 
 ## E: Race editor
 
@@ -420,7 +425,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
 | I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
 | I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
-| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know, and click one. | Each name fits its area: you would call it so. The map shows the area. |
+| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know. Search a canton by its two letters, then click an area. | Each name fits its area: you would call it so. The canton is in two letters, like "TI". The map shows the area. |
 
 ## G: Gamepad
 

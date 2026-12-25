@@ -56,6 +56,10 @@ describe('benchmark tool', () => {
     assert.ok(isOwnUserDir(path.join(root, 'data', 'mine'), { USER_DIR: 'data/mine' }, root));
   });
 
+  it('refuses a number of parked cars that it does not know', async () => {
+    await assert.rejects(run(['run', '--url', 'https://127.0.0.1:1/', '--parked-cars', 'some'], () => {}), /--parked-cars takes many, few, none/);
+  });
+
   it('knows a software renderer', () => {
     assert.ok(isSoftware('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'));
     assert.ok(!isSoftware('ANGLE (AMD, Vulkan 1.3.0 (AMD Radeon Graphics (RADV RENOIR)), radv)'));

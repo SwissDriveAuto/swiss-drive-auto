@@ -689,9 +689,14 @@ export class RaceMap implements MapOverlay {
     return { cover: right, below: bottom };
   }
 
-  /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
+  /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone; nor driven. */
   private get listShown(): boolean {
-    return this.listOpen && !this.editor;
+    return this.listOpen && !this.editor && !this.driven;
+  }
+
+  /** A race or a test drive is on: only its box shows, and a click on the map chooses a point to go to, as without any panel. */
+  private get driven(): boolean {
+    return this.host.races.racing;
   }
 
   /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
@@ -758,11 +763,11 @@ export class RaceMap implements MapOverlay {
     const active = document.activeElement;
     const inRace = focusKey(this.panel, active);
     const races = this.host.races;
-    const e = this.editor;
+    const e = this.driven ? undefined : this.editor;
     const list = this.own();
     this.updateTopButton(list.length);
     // the title row: "Races" with its × while the list or the editor is open
-    const close = e ? closeButton(t('races.button.stopEditingTip'), () => races.closeEditor()) : this.listOpen ? closeButton(t('races.list.hideTip'), () => this.toggleList(false)) : undefined;
+    const close = e ? closeButton(t('races.button.stopEditingTip'), () => races.closeEditor()) : this.listShown ? closeButton(t('races.list.hideTip'), () => this.toggleList(false)) : undefined;
     if (!e) this.nameField = undefined;
     const tabs = this.tabs();
     if (!tabs.some((tab) => tab.id === this.tab)) this.tab = MY_RACES;
@@ -773,7 +778,7 @@ export class RaceMap implements MapOverlay {
     this.listed = idsOf(shown);
     const span = pageOf(shown.length, this.page);
     this.page = span.page;
-    const picked = !e && this.listOpen && this.picked ? all.find((r) => r.id === this.picked) : undefined;
+    const picked = this.listShown && this.picked ? all.find((r) => r.id === this.picked) : undefined;
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
     const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
@@ -781,8 +786,8 @@ export class RaceMap implements MapOverlay {
     races.want([...onPage, ...(picked ? [picked] : [])].map((r) => r.id));
     const roads = this.host.roadEditor;
     const parts: HTMLElement[] = close ? [titleRow(t('races.panel.title'), close, 'race-head')] : [];
-    if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
-    if (races.racing) parts.push(this.runBox());
+    if (roads && !this.listOpen && !e && !this.driven) parts.push(roads.panel);
+    if (this.driven) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
     const visible = this.listShown ? page : undefined;
     if (visible && visible !== this.pageShown) {
@@ -816,7 +821,7 @@ export class RaceMap implements MapOverlay {
     if (e) parts.push(this.editPanel(e));
     // nothing to show (the list closed, no roads panel): no empty box
     this.panel.hidden = parts.every((p) => p.hidden);
-    this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
+    this.panel.classList.toggle('collapsed', this.driven || (!roads?.open && !this.listOpen && !e));
     this.panel.classList.toggle('with-table', table && rows.length > 0);
     const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.areaBox ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
@@ -841,7 +846,7 @@ export class RaceMap implements MapOverlay {
     b.title = t(this.listShown ? 'races.list.hideTip' : 'races.list.showTip');
     b.setAttribute('aria-expanded', String(this.listShown));
     b.classList.toggle('active', this.listShown);
-    b.disabled = !!this.editor;
+    b.disabled = !!this.editor || this.driven;
   }
 
   /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and start, teleport and route. All other actions are in the box. */
@@ -1456,6 +1461,7 @@ export class RaceMap implements MapOverlay {
   }
 
   down(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
+    if (this.driven) return false;
     const e = this.editor;
     if (!e) return !!this.host.roadEditor?.down(x, z, ev, mpp);
     this.lastMpp = mpp;
@@ -1506,6 +1512,7 @@ export class RaceMap implements MapOverlay {
   }
 
   click(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
+    if (this.driven) return false;
     if (!this.editor && this.host.roadEditor?.pick(x, z, mpp)) return true;
     if (!this.editor) return this.pickFlag(x, z, mpp);
     this.place(x, z, ev.shiftKey, mpp);
@@ -1513,6 +1520,7 @@ export class RaceMap implements MapOverlay {
   }
 
   pick(x: number, z: number, mpp: number): boolean {
+    if (this.driven) return false;
     if (!this.editor && this.host.roadEditor?.pick(x, z, mpp)) return true;
     if (!this.editor) return this.pickFlag(x, z, mpp);
     const s = this.hit(x, z, mpp);
@@ -1523,16 +1531,17 @@ export class RaceMap implements MapOverlay {
 
   wheel(_x: number, _z: number, ev: WheelEvent): boolean {
     const e = this.editor;
-    if (!e?.selection || !ev.shiftKey) return false;
+    if (!e?.selection || !ev.shiftKey || this.driven) return false;
     e.widen((ev.deltaY || ev.deltaX) < 0 ? 0.5 : -0.5);
     return true;
   }
 
   keyInField(ev: KeyboardEvent): boolean {
-    return !!this.editor && editorUndoInField(ev);
+    return !!this.editor && !this.driven && editorUndoInField(ev);
   }
 
   key(ev: KeyboardEvent): boolean {
+    if (this.driven) return false;
     const e = this.editor;
     // Escape closes the box on top (the editor, a picked flag's box, the roads panel) before the map
     if (ev.code === 'Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
@@ -1543,8 +1552,8 @@ export class RaceMap implements MapOverlay {
       }
       if (e) return this.host.races.closeEditor(), true;
       if (this.picked && this.listShown) return this.closePicked(), true;
-      if (this.listOpen && !this.host.races.racing) return this.toggleList(false), true;
-      if (!this.host.races.racing && this.host.roadEditor?.key(ev)) return true;
+      if (this.listOpen) return this.toggleList(false), true;
+      if (this.host.roadEditor?.key(ev)) return true;
       return false;
     }
     if (!e) return false;

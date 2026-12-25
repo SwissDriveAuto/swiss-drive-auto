@@ -26,7 +26,8 @@
  *   tree, and `vtTreeLow` says how much of it counts (0 while a race is in
  *   play: every tree has its full size).
  * - **Edits** (`TreeEdits`): the hook for a designer tool: spots where no tree
- *   may stand, and trees placed by hand, which no rule removes.
+ *   may stand, and trees placed by hand, which no rule removes. Those are
+ *   only a picture: they have no trunk for the collision (`Planted.byHand`).
  * - **Ranks:** every tree has a rank, and density by distance keeps the
  *   trees whose rank is below `treeDensity(distance)`. The ranks are nested
  *   in blocks of 2 × 2, 4 × 4, … grid points (`representative`): each block
@@ -130,7 +131,12 @@ export type Species = 'broadleaf' | 'conifer';
 export const SPECIES: readonly Species[] = ['broadleaf', 'conifer'];
 
 /** Per species, the planted trees: x, y, z, scale, turn (radians), rank, `roadsideSize`, sorted by rank. */
-export type Planted = Record<Species, Float32Array>;
+export interface Planted extends Readonly<Record<Species, Float32Array>> {
+  /** The feet of those placed by hand (`footOf`): only a picture, without a trunk to drive into. Absent when there are none. */
+  byHand?: ReadonlySet<string>;
+}
+/** A tree's place as its list has it. */
+const footOf = (x: number, z: number): string => `${Math.fround(x)} ${Math.fround(z)}`;
 export const STRIDE = 7;
 
 export interface Box2 {
@@ -146,7 +152,7 @@ export interface GroundPiece {
   ground: GroundTile;
 }
 
-/** A tree placed by hand (designer tool): planted whatever the land cover and the rules say. */
+/** A tree placed by hand (designer tool): planted whatever the land cover and the rules say. It is only a picture: nothing drives into its trunk. */
 export interface PlacedTree {
   x: number;
   z: number;
@@ -373,15 +379,15 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     }
   }
   // trees placed by hand: always (no rule, no removal), ranked like the single trees
+  const byHand = new Set<string>();
   for (const t of o.edits?.placed ?? []) {
     if (!inBox(t.x, t.z)) continue;
     const rank = hash(Math.round(t.x * 16), Math.round(t.z * 16), 304) * 0.4;
     if (rank >= maxRank) continue;
     if (add(t.x, t.z, 300, rank, 1, undefined, t) === false) return undefined;
+    byHand.add(footOf(t.x, t.z));
   }
-  const out = {} as Planted;
-  for (const s of SPECIES) out[s] = sortByRank(lists[s]);
-  return out;
+  return { broadleaf: sortByRank(lists.broadleaf), conifer: sortByRank(lists.conifer), ...(byHand.size ? { byHand } : {}) };
 }
 
 function sortByRank(list: number[]): Float32Array {
@@ -1322,7 +1328,7 @@ export const TRUNK_COLLISION = { min: 0.2, max: 0.5 } as const;
 /** Side of the spatial hash's squares, m. */
 const TRUNK_GRID = 8;
 
-/** A cell's trunks for collision: x, z, foot, top, radius, rank per trunk, in squares of `TRUNK_GRID`. */
+/** A cell's trunks for collision (not those of the trees placed by hand): x, z, foot, top, radius, rank per trunk, in squares of `TRUNK_GRID`. */
 export class TrunkHash {
   readonly data: Float32Array;
   private readonly squares = new Map<number, number[]>();
@@ -1336,6 +1342,7 @@ export class TrunkHash {
       for (let i = 0; i < list.length; i += STRIDE) {
         const x = list[i]!;
         const z = list[i + 2]!;
+        if (planted.byHand?.has(footOf(x, z))) continue;
         const scale = list[i + 3]!;
         // the shader sinks the tree 0.3 m into the ground
         this.data.set([x, z, list[i + 1]! - 0.3, list[i + 1]! - 0.3 + TRUNK_HEIGHT[s] * scale, Math.min(TRUNK_COLLISION.max, Math.max(TRUNK_COLLISION.min, TRUNK_RADIUS[s] * scale)), list[i + 5]!], k * 6);
@@ -1519,7 +1526,8 @@ export class TreeLayer implements TrunkSource {
   /**
    * The 3D tree drawn now (rank below the density at its distance) that the
    * ray from `o` along the unit `dir` meets first within `far` m, each tree
-   * taken as an upright cylinder of three quarters of its crown's reach.
+   * taken as an upright cylinder of three quarters of its crown's reach. One
+   * placed by hand is not found: it is not the map's.
    */
   pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
     const eye = this.uniforms.vtTreeEye.value;
@@ -1535,6 +1543,7 @@ export class TreeLayer implements TrunkSource {
           const z = list[i + 2]!;
           const ex = x - o.x;
           const ez = z - o.z;
+          if (cell.planted.byHand?.has(footOf(x, z))) continue;
           const scale = list[i + 3]!;
           const shown = scale * (1 + (list[i + 6]! - 1) * this.uniforms.vtTreeLow.value);
           const r = CROWN_RADIUS[s] * shown * 0.75;
