@@ -224,7 +224,7 @@ Use the quality "High", if the test says nothing else.
 | L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
 | L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
 | L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
-| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | Doors and windows do not jump or flicker when you come near. |
+| L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | The fronts far down a street have windows too. Doors and windows do not jump or flicker when you come near. |
 
 ## N: Snow and night
 
@@ -240,7 +240,7 @@ All switches are in the settings, "World".
 | N6 | Switch on "Night". Walk through a town and over open land. | It is dark, but you can find your way. |
 | N7 | Look at the sky at night. | Moon and stars look good. |
 | N8 | Drive at night on a country road, up to 300 km/h. | The headlights reach far enough. They follow the hills. |
-| N9 | Look at a town at night from far, then drive into it. | The windows look warm and different from house to house. No light jumps when you come near. |
+| N9 | Look at a town at night from far, then drive into it. | The windows look warm and different from house to house. A soft light lies on the ground before lit houses. No light jumps when you come near. |
 | N10 | Drive at night past street lamps, if your map has them. | They light the road and the car. The light does not go through the ground. |
 | N11 | Drive a race at night. | Checkpoints and ghost are easy to see. They do not blind you. |
 | N12 | Switch on "Night", "Snowing" and "Xmas Edition". Drive through a town. | The three fit together. You see the snow in the headlights. |
