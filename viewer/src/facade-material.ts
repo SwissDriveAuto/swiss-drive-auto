@@ -33,7 +33,8 @@
  *   the tiles turn the normal too, so they catch the sun.
  * - **Distance:** the detail fades into its average colour as one pixel
  *   covers more of the wall (derivatives), so nothing shimmers; the far boxes
- *   carry the same average tone.
+ *   carry the same average tone. Along the wall and up it count apart: down a
+ *   street the fronts keep their windows much longer than their grain.
  * - **Night:** a part of the windows is lit, the same ones every time, some doors
  *   have a lamp; with distance the points of light of town-lights.ts take over.
  * - **Low quality:** no reflection and no roof pattern.
@@ -99,8 +100,8 @@ const float VT_SHARE[8] = float[8](${[WINDOW_SHARE.plaster, WINDOW_SHARE.stone, 
 
 const COMMON = `
 float vtHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-// 1 inside [a, b], with edges softened over w (one pixel)
-float vtBox(float x, float a, float b, float w) { return clamp((x - a) / w + 0.5, 0.0, 1.0) * clamp((b - x) / w + 0.5, 0.0, 1.0); }
+// the share of a pixel w wide that [a, b] covers: 1 inside, with soft edges
+float vtBox(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0); }
 `;
 
 const WALL_VERTEX_HEAD = `
@@ -142,8 +143,6 @@ ${SKY_MIRROR_GLSL}
 ${WINDOW_LIGHT_GLSL}
 ${TOWN_LIGHTS_GLSL}
 ${AIRPORT_GLSL}
-// the share of a pixel w wide that [a, b] covers
-float vtCover(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w, b) - max(x - 0.5 * w, a)) / w, 0.0, 1.0); }
 // an opening hw to each side of x = 0 and h high from y = 0, with a round or a pointed top
 float vtArch(float x, float y, float hw, float h, bool pointed, float w) {
   float s = h - (pointed ? 1.732 * hw : hw);
@@ -217,10 +216,17 @@ const WALL_FRAGMENT_BODY = `
     float storey = 2.5 + mod(floor(code / 8.0), 16.0) * 0.07;
     float seed = floor(code / 128.0);
     int pick = int(mod(seed, 4.0));
-    // metres per pixel on the wall; the detail fades out as it grows
-    float pw = max(max(fwidth(u), fwidth(v)), 0.002);
-    // (the tall windows of a church are seen from further away)
-    float detail = 1.0 - (church ? smoothstep(0.25, 0.9, pw) : smoothstep(0.12, 0.4, pw));
+    // metres per pixel along the wall and up it, and the larger one
+    float pu = max(fwidth(u), 0.002);
+    float pv = max(fwidth(v), 0.002);
+    float pw = max(pu, pv);
+    // the detail fades out as they grow. Down a street a pixel covers much of a wall's length but little of its height:
+    // the windows, metres apart, stay for as long as the columns can be told apart, and only the fine grain goes earlier
+    float fine = 1.0 - smoothstep(0.12, 0.4, pw);
+    float detail = (1.0 - smoothstep(0.12, 0.4, pv)) * (1.0 - smoothstep(0.4, 1.1, pu));
+    // (the tall windows of a church are seen from further away; airports count in the larger one)
+    if (church) detail = 1.0 - smoothstep(0.25, 0.9, pw);
+    if (airport) detail = fine;
     // the ground line's slope along the wall (g is linear in u on a facade)
     vec2 du = vec2(dFdx(u), dFdy(u));
     vec2 dg = vec2(dFdx(g), dFdy(g));
@@ -270,16 +276,16 @@ const WALL_FRAGMENT_BODY = `
       grain = vec3(0.95 + 0.1 * tex.g);
     } else if (mat == 1) {
       base = VT_STONE[pick] * foot;
-      grain = vec3(mix(1.0, 0.45 + 0.75 * tex.r, detail));
+      grain = vec3(mix(1.0, 0.45 + 0.75 * tex.r, church ? detail : fine));
     } else if (mat == 2 || (mat == 5 && pick < 2)) {
       base = (mat == 2 ? VT_WOOD[pick] : VT_SHED[pick]) * foot;
       boards = true;
     } else if (mat == 3) {
       base = VT_INDUSTRIAL[pick] * foot;
       // sandwich panels: a joint every metre, shallow ribs
-      float joint = vtBox(fract(v + 0.5) - 0.5, -0.012, 0.012, pw);
+      float joint = vtBox(fract(v + 0.5) - 0.5, -0.012, 0.012, pv);
       float rib = 0.96 + 0.04 * sin(u * 25.13);
-      grain = vec3(mix(1.0, rib * (1.0 - 0.35 * joint), detail));
+      grain = vec3(mix(1.0, rib * (1.0 - 0.35 * joint), fine));
     } else if (mat == 4) {
       base = VT_MODERN[pick] * foot;
       grain = vec3(0.97 + 0.06 * tex.g);
@@ -290,9 +296,9 @@ const WALL_FRAGMENT_BODY = `
     if (boards) {
       // vertical boards of 16 cm with dark gaps and their own tint
       float b = u / 0.16;
-      float gap = vtBox(fract(b + 0.5) - 0.5, -0.04, 0.04, pw / 0.16);
+      float gap = vtBox(fract(b + 0.5) - 0.5, -0.04, 0.04, pu / 0.16);
       float tint = 0.85 + 0.3 * vtHash(vec2(floor(b), seed));
-      grain = vec3(mix(1.0, tint * (0.8 + 0.4 * tex.b) * (1.0 - 0.55 * gap), detail));
+      grain = vec3(mix(1.0, tint * (0.8 + 0.4 * tex.b) * (1.0 - 0.55 * gap), fine));
     }
     // plaster weathers: broad patches, and rain streaks down the wall
     if (mat == 0 || mat == 4 || mat >= 6) {
@@ -434,11 +440,11 @@ const WALL_FRAGMENT_BODY = `
     if (mat == 7 && E > 5.5) {
       // string courses at the floors, a cornice under the eaves, joints in the ground floor's render
       vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.65);
-      float course = k > 0.5 ? vtBox(v - floorY, -0.14, 0.12, pw) : 0.0;
+      float course = k > 0.5 ? vtBox(v - floorY, -0.14, 0.12, pv) : 0.0;
       float edge = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
-      col = mix(col, trim, max(course, vtBox(edge, 0.0, 0.42, pw)));
-      col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pw) * step(0.5, k), vtBox(edge, 0.42, 0.56, pw));
-      if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pw / 0.42);
+      col = mix(col, trim, max(course, vtBox(edge, 0.0, 0.42, pv)));
+      col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k), vtBox(edge, 0.42, 0.56, pv));
+      if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pv / 0.42);
     }
     // blocks: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
     bool loggia = false;
@@ -449,7 +455,7 @@ const WALL_FRAGMENT_BODY = `
       loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= E + 0.1;
       bool strip = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5;
       if (strip) col = mix(col, accent * grain, 0.75);
-      col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pw), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pw));
+      col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
     }
     float glass = 0.0;
     float opening = 0.0;
@@ -486,26 +492,26 @@ const WALL_FRAGMENT_BODY = `
       }
     } else if (win) {
       float y = v - wb;
-      float inWin = vtBox(x, -0.5 * ww, 0.5 * ww, pw) * vtBox(y, 0.0, wh, pw);
+      float inWin = vtBox(x, -0.5 * ww, 0.5 * ww, pu) * vtBox(y, 0.0, wh, pv);
       float fr = 0.07;
       // the frame and the panes sit behind the wall's face: the point of that plane seen through this fragment
       float deep = band ? 0.0 : shop ? 0.2 : mat == 1 ? 0.22 : mat == 4 || mat == 6 ? 0.13 : 0.16;
       float xi = x - deep * eyeK.x;
       float yi = y - deep * eyeK.y;
-      float within = band ? 1.0 : vtBox(xi, -0.5 * ww, 0.5 * ww, pw) * vtBox(yi, 0.0, wh, pw);
-      float inGlass = vtBox(xi, -0.5 * ww + fr, 0.5 * ww - fr, pw) * vtBox(yi, fr, wh - fr, pw);
+      float within = band ? 1.0 : vtBox(xi, -0.5 * ww, 0.5 * ww, pu) * vtBox(yi, 0.0, wh, pv);
+      float inGlass = vtBox(xi, -0.5 * ww + fr, 0.5 * ww - fr, pu) * vtBox(yi, fr, wh - fr, pv);
       if (band) {
         // mullions every bay along the band
-        inWin = vtBox(y, 0.0, wh, pw) * vtBox(u, 0.6, L - 0.6, pw);
-        inGlass = vtBox(y, fr, wh - fr, pw) * (1.0 - vtBox(abs(fract(u / bay + 0.5) - 0.5) * bay, -1.0, fr, pw)) * vtBox(u, 0.6 + fr, L - 0.6 - fr, pw);
+        inWin = vtBox(y, 0.0, wh, pv) * vtBox(u, 0.6, L - 0.6, pu);
+        inGlass = vtBox(y, fr, wh - fr, pv) * (1.0 - vtBox(abs(fract(u / bay + 0.5) - 0.5) * bay, -1.0, fr, pu)) * vtBox(u, 0.6 + fr, L - 0.6 - fr, pu);
       } else {
-        if (ww > 0.9) inGlass *= 1.0 - vtBox(xi, -0.035, 0.035, pw);
-        if (wh > 1.2 && mat != 4) inGlass *= 1.0 - vtBox(yi, wh * 0.72 - 0.03, wh * 0.72 + 0.03, pw);
+        if (ww > 0.9) inGlass *= 1.0 - vtBox(xi, -0.035, 0.035, pu);
+        if (wh > 1.2 && mat != 4) inGlass *= 1.0 - vtBox(yi, wh * 0.72 - 0.03, wh * 0.72 + 0.03, pv);
       }
       // the sill below, a lighter surround on old houses
-      float inSill = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.06, 0.5 * ww + 0.06, pw) * vtBox(y, -0.08, 0.0, pw);
+      float inSill = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.06, 0.5 * ww + 0.06, pu) * vtBox(y, -0.08, 0.0, pv);
       if (((mat == 0 && h2 > 0.55) || (mat == 7 && E > 5.5 && !shop)) && !band) {
-        float surround = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.13, 0.5 * ww + 0.13, pw) * vtBox(y, -0.13, wh + 0.13, pw);
+        float surround = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.13, 0.5 * ww + 0.13, pu) * vtBox(y, -0.13, wh + 0.13, pv);
         col = mix(col, mat == 7 ? mix(base, vec3(0.86, 0.84, 0.79), 0.65) : base * 1.08 + 0.03, surround);
       }
       // Ambient shade under the projecting sill and inside the top and sides of the reveal.
@@ -514,15 +520,15 @@ const WALL_FRAGMENT_BODY = `
       float head = wh - y;
       float shade = 1.0;
       if (!band) {
-        float sillShade = vtBox(inset, -0.07, ww, pw) * vtBox(y, -0.22, -0.06, pw);
+        float sillShade = vtBox(inset, -0.07, ww, pu) * vtBox(y, -0.22, -0.06, pv);
         col *= 1.0 - 0.38 * sillShade * smoothstep(-0.22, -0.08, y);
-        float reveal = vtBox(inset, -0.09, ww, pw) * vtBox(y, 0.0, wh + 0.09, pw);
+        float reveal = vtBox(inset, -0.09, ww, pu) * vtBox(y, 0.0, wh + 0.09, pv);
         col *= 1.0 - reveal * (0.32 + 0.24 * smoothstep(-0.04, 0.04, -head));
         shade = mix(0.7, 1.0, smoothstep(0.0, 0.26, min(wh - yi, (halfW - abs(xi)) * 2.0)));
         // the edge of the opening throws its shadow on the frame
         float sx = xi + deep * sunK.x;
         float sy = yi + deep * sunK.y;
-        shade *= 1.0 - 0.5 * sunOn * (1.0 - vtBox(sx, -halfW, halfW, pw + 0.015) * vtBox(sy, -1.0, wh, pw + 0.015));
+        shade *= 1.0 - 0.5 * sunOn * (1.0 - vtBox(sx, -halfW, halfW, pu + 0.015) * vtBox(sy, -1.0, wh, pv + 0.015));
       }
       col = mix(col, vec3(0.62, 0.60, 0.56), inSill);
       // the reveal: its sides, the dark head and the light sill
@@ -532,16 +538,18 @@ const WALL_FRAGMENT_BODY = `
       // One stable choice per bay and storey. Lowered blinds screen the sky reflection.
       float state = vtHash(vec2(j * 1.3 + fkey, k * 2.1));
       float drop = mix(0.22, 0.88, smoothstep(0.67, 1.0, state));
-      float blind = step(0.67, state) * vtBox(wh - yi, 0.0, wh * drop, pw);
+      float blind = step(0.67, state) * vtBox(wh - yi, 0.0, wh * drop, pv);
       if (band) {
         // Keep the lighter curtains within each industrial bay.
-        blind = 0.5 * step(0.75, state) * vtBox(x, -halfW, halfW, pw) * vtBox(y, wh * 0.35, wh, pw);
+        blind = 0.5 * step(0.75, state) * vtBox(x, -halfW, halfW, pu) * vtBox(y, wh * 0.35, wh, pv);
       }
       vec3 glassCol = mix(vec3(0.035, 0.04, 0.045), vec3(0.40, 0.37, 0.31) * (0.9 + 0.1 * step(0.5, fract(yi / 0.09))), blind);
       // net curtains drawn to the sides of many rooms, and the dim depth of the room behind
       if (!band && !shop && mat != 4) {
-        float net = step(0.3, vtHash(vec2(j * 3.1 + fkey, k * 1.9))) * smoothstep(0.16, 0.3, abs(xi) / ww + 0.04 * sin(xi * 70.0));
-        glassCol = mix(glassCol, vec3(0.30, 0.295, 0.28) * (0.85 + 0.15 * sin(xi * 90.0)), net * (1.0 - blind) * 0.75);
+        // (the folds go before they are thinner than a pixel)
+        float fold = 1.0 - smoothstep(0.015, 0.045, pu);
+        float net = step(0.3, vtHash(vec2(j * 3.1 + fkey, k * 1.9))) * smoothstep(0.16, 0.3, abs(xi) / ww + 0.04 * fold * sin(xi * 70.0));
+        glassCol = mix(glassCol, vec3(0.30, 0.295, 0.28) * (0.85 + 0.15 * fold * sin(xi * 90.0)), net * (1.0 - blind) * 0.75);
       }
       col = mix(col, glassCol * shade, inGlass * inWin);
       glass = inGlass * inWin * (1.0 - blind * 0.6);
@@ -549,18 +557,18 @@ const WALL_FRAGMENT_BODY = `
         // Paired leaves either flank the opening or meet over the glass.
         bool closed = state < 0.22;
         float sx = closed ? abs(x) : -inset;
-        float panel = vtBox(sx, 0.065, halfW - 0.065, pw) * vtBox(y, 0.08, wh - 0.08, pw);
-        float rail = vtBox(y, wh * 0.46, wh * 0.54, pw);
-        float slat = mix(0.78, 0.63 + 0.30 * smoothstep(0.0, 0.5, abs(fract(y / 0.07) - 0.5)), 1.0 - smoothstep(0.012, 0.025, pw));
+        float panel = vtBox(sx, 0.065, halfW - 0.065, pu) * vtBox(y, 0.08, wh - 0.08, pv);
+        float rail = vtBox(y, wh * 0.46, wh * 0.54, pv);
+        float slat = mix(0.78, 0.63 + 0.30 * smoothstep(0.0, 0.5, abs(fract(y / 0.07) - 0.5)), 1.0 - smoothstep(0.012, 0.025, pv));
         float finish = mix(1.2, slat, panel * (1.0 - rail));
-        float leaf = vtBox(sx, 0.0, halfW, pw) * vtBox(y, 0.0, wh, pw);
+        float leaf = vtBox(sx, 0.0, halfW, pu) * vtBox(y, 0.0, wh, pv);
         if (closed) {
           leaf = inWin;
-          finish *= 1.0 - 0.55 * vtBox(x, -0.012, 0.012, pw);
+          finish *= 1.0 - 0.55 * vtBox(x, -0.012, 0.012, pu);
           glass = 0.0;
         } else {
           // Soft contact at the outside edge and below the open leaves.
-          float contact = vtBox(sx, 0.0, halfW + 0.045, pw + 0.05) * vtBox(y, -0.075, wh, pw + 0.06);
+          float contact = vtBox(sx, 0.0, halfW + 0.045, pu + 0.05) * vtBox(y, -0.075, wh, pv + 0.06);
           col *= 1.0 - 0.36 * contact;
         }
         col = mix(col, shutterCol * finish, leaf);
@@ -574,7 +582,7 @@ const WALL_FRAGMENT_BODY = `
           if (!band && !shop) look *= 1.0 - 0.45 * smoothstep(0.18, 0.42, abs(xi) / ww + 0.03 * sin(xi * 60.0 + h * 90.0));
           look *= 1.0 - 0.45 * blind;
           // from afar the share of the pixel that is window
-          float seen = 0.85 * vtCover(x, -0.5 * ww, 0.5 * ww, pw) * vtCover(y, 0.0, wh, pw);
+          float seen = 0.85 * vtBox(x, -0.5 * ww, 0.5 * ww, pu) * vtBox(y, 0.0, wh, pv);
           room = vtRoomColour(fract(h * 17.3)) * (look * mix(seen, inGlass * inWin, smoothstep(0.35, 0.12, pw)));
         }
       }
@@ -583,13 +591,13 @@ const WALL_FRAGMENT_BODY = `
       // half of them are glazed in, the others open with a shaded back wall
       float y = v - floorY;
       float half0 = 0.5 * bay - 0.12;
-      float inside = vtBox(x, -half0, half0, pw);
-      float upper = inside * vtBox(y, 1.0, storey - 0.22, pw);
+      float inside = vtBox(x, -half0, half0, pu);
+      float upper = inside * vtBox(y, 1.0, storey - 0.22, pv);
       bool glazed = vtHash(vec2(j * 2.3 + fkey, k * 3.7)) > 0.5;
       float lamp = vtHash(vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
       vec3 roomLight = lamp < home ? vtRoomColour(fract(lamp * 17.3)) : vec3(0.0);
       if (glazed) {
-        float bars = max(vtBox(abs(fract(x / 0.75 + 0.5) - 0.5) * 0.75, -1.0, 0.035, pw), vtBox(abs(y - storey + 0.75), -1.0, 0.03, pw));
+        float bars = max(vtBox(abs(fract(x / 0.75 + 0.5) - 0.5) * 0.75, -1.0, 0.035, pu), vtBox(abs(y - storey + 0.75), -1.0, 0.03, pv));
         float curtain = 0.35 * step(0.6, vtHash(vec2(floor(x / 0.75 + 0.5) + j, k)));
         col = mix(col, mix(mix(vec3(0.05, 0.06, 0.065), vec3(0.45, 0.43, 0.38), curtain), vec3(0.78), bars), upper);
         glass = mix(glass, (1.0 - bars) * (1.0 - curtain), upper);
@@ -610,36 +618,36 @@ const WALL_FRAGMENT_BODY = `
         if (back) {
           // the balcony door with its window beside it
           float dx = hit.x - (h1 > 0.5 ? 0.3 : -0.3);
-          float leafs = vtBox(dx, -0.95, 0.95, pw) * vtBox(hit.y, 0.0, 2.15, pw);
-          pane = leafs * (1.0 - vtBox(abs(abs(dx) - 0.47), 0.4, 1.0, pw)) * vtBox(hit.y, dx < 0.0 ? 0.12 : 0.85, 2.05, pw);
+          float leafs = vtBox(dx, -0.95, 0.95, pu) * vtBox(hit.y, 0.0, 2.15, pv);
+          pane = leafs * (1.0 - vtBox(abs(abs(dx) - 0.47), 0.4, 1.0, pu)) * vtBox(hit.y, dx < 0.0 ? 0.12 : 0.85, 2.05, pv);
           air = mix(air, frame * 0.6, leafs);
           air = mix(air, dx < 0.0 || hit.y > 0.85 ? vec3(0.035, 0.04, 0.045) : base * 0.55, pane);
         }
         // the sun reaches in as far as the parapet, the sides and the slab above let it
         vec2 light = hit + t * sunK;
-        float lit = sunOn * vtBox(light.x, -half0, half0, pw + 0.03) * vtBox(light.y, 1.0, headY, pw + 0.03);
+        float lit = sunOn * vtBox(light.x, -half0, half0, pu + 0.03) * vtBox(light.y, 1.0, headY, pv + 0.03);
         air *= 1.0 + 0.75 * lit;
         col = mix(col, air, upper);
         glass = mix(glass, pane * 0.6, upper);
         // (it shines through the balcony door onto the loggia's own walls)
         room = mix(room, roomLight * mix(air * 0.7, vec3(0.85), pane), upper);
       }
-      float parapet = inside * vtBox(y, 0.0, 1.0, pw);
+      float parapet = inside * vtBox(y, 0.0, 1.0, pv);
       vec3 pc = base * mix(vec3(1.06), vec3(0.8), step(0.6, h2)) * (0.94 + 0.1 * tex.g);
-      pc *= 1.0 - 0.25 * vtBox(y, 0.93, 1.0, pw);
+      pc *= 1.0 - 0.25 * vtBox(y, 0.93, 1.0, pv);
       col = mix(col, pc, parapet);
       glass *= 1.0 - parapet;
       room *= 1.0 - parapet;
-      col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pw);
+      col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pv);
     }
     if (hasDoor) {
-      float inDoor = vtBox(u - dc, -0.5 * dw, 0.5 * dw, pw) * vtBox(v, dFoot, dTop, pw);
+      float inDoor = vtBox(u - dc, -0.5 * dw, 0.5 * dw, pu) * vtBox(v, dFoot, dTop, pv);
       float dUnder = land ? dg0 : dg0 - 2.0;
       float ddeep = mat == 3 ? 0.1 : 0.2;
       float xd = u - dc - ddeep * eyeK.x;
       float yd = v - ddeep * eyeK.y;
-      float behind = vtBox(xd, -0.5 * dw, 0.5 * dw, pw) * vtBox(yd, dUnder, dTop, pw);
-      float inLeaf = inDoor * vtBox(xd, -0.5 * dw + 0.08, 0.5 * dw - 0.08, pw) * vtBox(yd, dUnder, dTop - 0.08, pw);
+      float behind = vtBox(xd, -0.5 * dw, 0.5 * dw, pu) * vtBox(yd, dUnder, dTop, pv);
+      float inLeaf = inDoor * vtBox(xd, -0.5 * dw + 0.08, 0.5 * dw - 0.08, pu) * vtBox(yd, dUnder, dTop - 0.08, pv);
       vec3 leaf = mat == 3 ? VT_INDUSTRIAL[int(mod(seed + 2.0, 4.0))] * (0.85 + 0.15 * step(0.5, fract((v - dg0) / 0.5))) : VT_WOOD[pick] * (0.75 + 0.25 * tex.b);
       float dy = yd - (dTop - dh);
       float dglass = 0.0;
@@ -648,15 +656,15 @@ const WALL_FRAGMENT_BODY = `
         float half1 = dw > 1.3 ? 0.25 * dw : 0.5 * dw;
         float xl = dw > 1.3 ? abs(xd) - half1 : xd;
         float panelX = half1 - 0.2;
-        float low = vtBox(xl, -panelX, panelX, pw) * vtBox(dy, 0.2, 0.85, pw);
-        float high = vtBox(xl, -panelX, panelX, pw) * vtBox(dy, 1.02, dh - 0.3, pw);
-        leaf *= 1.0 - 0.28 * (low + high) * (1.0 - vtBox(xl, -panelX + 0.04, panelX - 0.04, pw) * max(vtBox(dy, 0.24, 0.81, pw), vtBox(dy, 1.06, dh - 0.34, pw)));
+        float low = vtBox(xl, -panelX, panelX, pu) * vtBox(dy, 0.2, 0.85, pv);
+        float high = vtBox(xl, -panelX, panelX, pu) * vtBox(dy, 1.02, dh - 0.3, pv);
+        leaf *= 1.0 - 0.28 * (low + high) * (1.0 - vtBox(xl, -panelX + 0.04, panelX - 0.04, pu) * max(vtBox(dy, 0.24, 0.81, pv), vtBox(dy, 1.06, dh - 0.34, pv)));
         if (!church && (mat >= 6 || h1 > 0.6)) {
           dglass = high;
           leaf = mix(leaf, vec3(0.04, 0.045, 0.05), high);
         }
-        if (dw > 1.3) leaf *= 1.0 - 0.6 * vtBox(xd, -0.012, 0.012, pw);
-        leaf *= 1.0 - 0.45 * sunOn * (1.0 - vtBox(xd + ddeep * sunK.x, -0.5 * dw, 0.5 * dw, pw + 0.015) * vtBox(yd + ddeep * sunK.y, -100.0, dTop, pw + 0.015));
+        if (dw > 1.3) leaf *= 1.0 - 0.6 * vtBox(xd, -0.012, 0.012, pu);
+        leaf *= 1.0 - 0.45 * sunOn * (1.0 - vtBox(xd + ddeep * sunK.x, -0.5 * dw, 0.5 * dw, pu + 0.015) * vtBox(yd + ddeep * sunK.y, -100.0, dTop, pv + 0.015));
       }
       col = mix(col, mix(base * (yd > dTop ? 0.4 : 0.6), frame * 0.8, behind), inDoor);
       glass = mix(glass, dglass, inLeaf);
@@ -664,7 +672,7 @@ const WALL_FRAGMENT_BODY = `
       col = mix(col, leaf, inLeaf);
       if (land) {
         // the steps below it, seen where the ground falls away
-        float inStep = vtBox(u - dc, -0.5 * dw - 0.15, 0.5 * dw + 0.15, pw) * vtBox(v, dg0 - 1.0, dg0, pw);
+        float inStep = vtBox(u - dc, -0.5 * dw - 0.15, 0.5 * dw + 0.15, pu) * vtBox(v, dg0 - 1.0, dg0, pv);
         float tread = fract((dg0 - v) / 0.17) * 0.17;
         col = mix(col, vec3(0.36, 0.35, 0.33) * (0.75 + 0.35 * tex.r) * mix(0.6, 1.0, smoothstep(0.0, 0.05, tread)), inStep);
         opening = max(opening, inStep);
@@ -675,36 +683,36 @@ const WALL_FRAGMENT_BODY = `
         room = mix(room, vtRoomColour(0.4) * 0.5, dglass * inLeaf);
         vec2 at = vec2(u - dc, v - dTop - 0.25);
         float r2 = dot(at, at);
-        if (porch < 0.55) room += vtRoomColour(porch) * detail * (col * 0.9 * exp(-0.9 * r2) + 1.1 * smoothstep(0.013, 0.005, r2));
+        if (porch < 0.55) room += vtRoomColour(porch) * fine * (col * 0.9 * exp(-0.9 * r2) + 1.1 * smoothstep(0.013, 0.005, r2));
       }
     }
     // plinth along the ground; stone and wood houses stand on a stone base
     float plinthH = mat == 1 ? 0.0 : mat == 2 || mat == 5 ? 0.5 : mat == 3 ? 0.3 : 0.45;
-    float inPlinth = vtBox(v - g, -50.0, plinthH, pw) * (L > 0.0 ? 1.0 : 0.0);
+    float inPlinth = vtBox(v - g, -50.0, plinthH, pv) * (L > 0.0 ? 1.0 : 0.0);
     vec3 plinthCol = mat == 2 || mat == 5 ? VT_STONE[pick] * (0.55 + 0.6 * tex.r) : mat == 3 ? vec3(0.32, 0.32, 0.30) : base * vec3(0.62, 0.61, 0.6);
     col = mix(col, plinthCol, inPlinth * (1.0 - opening));
     // a darker band under the eaves (cornice and the roof's shade)
     float below = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
-    if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pw));
+    if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pv));
 
 #ifndef VT_FACADE_LOW
     if (L > 5.0 && !church && (mat == 0 || mat >= 6)) {
       // a zinc rain pipe beside the corner, round, with its shadow
       float at = seed < 128.0 ? u - 0.28 : L - 0.28 - u;
       float top = vtTop(seed < 128.0 ? 0.28 : L - 0.28, L, E, Ur, R) - 0.1;
-      float run = vtBox(v, g - 1.0, top, pw);
-      col *= 1.0 - 0.3 * run * vtBox(at, -0.14, 0.12, pw + 0.05);
-      float pipe = run * vtBox(at, -0.05, 0.05, pw);
-      col = mix(col, vec3(0.34, 0.35, 0.36) * (0.62 + 0.5 * sqrt(max(0.0, 1.0 - at * at * 400.0))) * (1.0 - 0.35 * vtBox(fract(v / 2.0), 0.0, 0.02, pw / 2.0)), pipe);
+      float run = vtBox(v, g - 1.0, top, pv);
+      col *= 1.0 - 0.3 * run * vtBox(at, -0.14, 0.12, pu + 0.05);
+      float pipe = run * vtBox(at, -0.05, 0.05, pu);
+      col = mix(col, vec3(0.34, 0.35, 0.36) * (0.62 + 0.5 * sqrt(max(0.0, 1.0 - at * at * 400.0))) * (1.0 - 0.35 * vtBox(fract(v / 2.0), 0.0, 0.02, pv / 2.0)), pipe);
     }
     if (mat == 6 && win && !loggia && vtHash(vec2(j * 5.7 + fkey, k * 7.3)) > 0.86 && k > 0.5) {
       // an air conditioner under some windows
       float ax = x - 0.1;
       float ay = v - wb + 0.62;
-      col *= 1.0 - 0.4 * vtBox(ax, -0.36, 0.5, pw + 0.06) * vtBox(ay, -0.42, 0.24, pw + 0.06);
-      float unit = vtBox(ax, -0.4, 0.4, pw) * vtBox(ay, -0.27, 0.27, pw);
+      col *= 1.0 - 0.4 * vtBox(ax, -0.36, 0.5, pu + 0.06) * vtBox(ay, -0.42, 0.24, pv + 0.06);
+      float unit = vtBox(ax, -0.4, 0.4, pu) * vtBox(ay, -0.27, 0.27, pv);
       float r = length(vec2(ax + 0.1, ay));
-      vec3 uc = vec3(0.62, 0.62, 0.6) * (1.0 - 0.2 * vtBox(ay, -0.27, -0.2, pw));
+      vec3 uc = vec3(0.62, 0.62, 0.6) * (1.0 - 0.2 * vtBox(ay, -0.27, -0.2, pv));
       uc = mix(uc, vec3(0.1) + 0.12 * step(0.5, fract(r / 0.045)), vtBox(r, -1.0, 0.21, pw));
       col = mix(col, uc, unit);
       glass *= 1.0 - unit;
