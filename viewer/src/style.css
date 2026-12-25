@@ -946,7 +946,7 @@ kbd {
     flex: 0 1 auto;
     white-space: normal;
   }
-  .settings-panel .saved-maps-table td:is(.saved-maps-status, .saved-maps-actions) {
+  .settings-panel .saved-maps-table td:is(.saved-maps-block, .saved-maps-status, .saved-maps-actions) {
     flex-basis: 100%;
     text-align: left;
     white-space: normal;
@@ -1286,7 +1286,7 @@ kbd {
 .removal-row.restored .race-title {
   color: #a9b3c4;
 }
-.settings-panel select {
+.settings-panel :is(select, .saved-maps-search) {
   font: 13px system-ui, sans-serif;
   color: #f3f3f3;
   background: #2c3442;
@@ -1583,13 +1583,42 @@ kbd {
 .saved-maps-table td {
   white-space: nowrap;
 }
-.saved-maps-table td:first-child {
-  width: auto;
-  font-family: ui-monospace, monospace;
+.saved-maps-table td.saved-maps-block {
+  width: 60%;
+  white-space: normal;
+}
+.saved-maps-search {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 24em;
+  margin: 4px 0;
+}
+.settings-panel button.saved-maps-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-panel button.saved-maps-name:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.saved-maps-number {
+  color: #a9b3c4;
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+.saved-maps-here {
+  color: #ffd23f;
+  font-size: 0.85em;
+  white-space: nowrap;
 }
 .saved-maps-table td.saved-maps-status {
   white-space: normal;
-  width: 100%;
+  width: 40%;
 }
 .saved-maps-actions {
   white-space: nowrap;

@@ -3671,6 +3671,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
       openMenuPage,
+      position() {
+        const p = scenery && playerPosition();
+        return p ? lv95Of(scenery!.origin, p.x, p.z) : undefined;
+      },
+      showOnMap({ minE, minN, maxE, maxN }) {
+        if (disposed || !nav || !scenery) return false;
+        const { e0, n0 } = scenery.origin;
+        settingsPage.close();
+        if (!nav.mapOpen) nav.toggleMap();
+        nav.mapScreen?.fit({ minX: minE - e0, maxX: maxE - e0, minZ: n0 - maxN, maxZ: n0 - minN });
+        return nav.mapOpen;
+      },
       holdInput,
       objects: {
         get available() {
@@ -3839,6 +3851,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
+          /** Both vehicles leave the ground as in every race before. */
+          raceRules: driving.car.raceRules && driving.bike.raceRules,
           treeCollisions: worldPkg?.treeCollisions,
         };
       },

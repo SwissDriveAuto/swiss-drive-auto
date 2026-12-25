@@ -771,6 +771,7 @@ export class Races {
     d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
+    d.raceRules = this.raceRules;
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -788,7 +789,7 @@ export class Races {
   }
 
   /**
-   * The race rules are in force (fixed top speed, trunks always collide, every building stands): from before the vehicle
+   * The race rules are in force (fixed top speed, trunks always collide, every building stands, vehicles leave the ground as in every race before): from before the vehicle
    * is placed on the line until the finish or the end of the run (not while the finish summary shows).
    */
   get raceRules(): boolean {
@@ -807,11 +808,12 @@ export class Races {
     return { vehicle, trees: this.host.trees(), realistic: this.host.realistic() && this.host.obstaclesStand() };
   }
 
-  /** Tells the host at once when the race rules begin, change or end. */
+  /** Tells the vehicles and the host at once when the race rules begin, change or end. */
   private syncRules(): void {
     const mode = this.obstacleMode;
     if (mode === this.rulesTold) return;
     this.rulesTold = mode;
+    if (this.attached) this.attached.raceRules = this.raceRules;
     this.host.rulesChanged?.();
   }
 

@@ -170,7 +170,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'İlerideki harita yükleniyor… Araç bekliyor.',
-  'game.dataWait.block': 'İlerideki harita yükleniyor: blok {block}…',
+  'game.dataWait.block': 'İlerideki harita yükleniyor: {block}…',
   'game.dataWait.slow': 'Bu her zamankinden uzun sürüyor. Araç bekliyor; harita kendiliğinden yüklenmeye devam ediyor.',
   'game.dataWait.offline': 'Bağlantı mı koptu? Araç bekliyor; bağlantı geri gelir gelmez harita yüklenmeye devam edecek.',
   'game.dataWait.missing': 'Burada haritanın bir parçası eksik. Sürmeye devam edebilirsin.',

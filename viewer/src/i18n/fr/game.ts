@@ -170,7 +170,7 @@ export const game: Messages<typeof en> = {
 
   // waiting for map data under the vehicle
   'game.dataWait.loading': 'Chargement de la carte devant toi… Le véhicule attend.',
-  'game.dataWait.block': 'Chargement de la carte devant toi : bloc {block}…',
+  'game.dataWait.block': 'Chargement de la carte devant toi : {block}…',
   'game.dataWait.slow': 'C’est plus long que d’habitude. Le véhicule attend ; la carte continue de se charger toute seule.',
   'game.dataWait.offline': 'Connexion perdue ? Le véhicule attend ; le chargement de la carte reprend dès que la connexion revient.',
   'game.dataWait.missing': 'Une partie de la carte manque ici. Tu peux continuer à rouler.',
