@@ -801,6 +801,16 @@ npm run test:browser:changed -- --areas panels,settings   # these areas and the 
 - **No test runs** for documents, unit tests, and tools that neither the game nor its test map uses.
 - `--areas` is for a small release whose change is in a shared file, for example one colour in `style.css` (`CONTRIBUTING.md`, "Small and large releases"). Everything else goes by the comparison.
 
+### A drive before and after a change
+
+For a change that must not change how vehicles drive or how long a race takes (code moved to another file, a faster frame). The browser drives a race to its finish and then 15 s freely, once with the car and once with the motorbike and unusual settings. The clock goes on only frame by frame, so each run is the same to the last digit. Record on the old state, then run it with the same folder on the new one, on the same computer:
+
+```sh
+DRIVE_RECORD=<absolute path of a folder> npm run test:browser -- recorded-drive.spec.ts
+```
+
+The first run writes `car.json` and `bike.json` into the folder; the next ones compare with them and name the first frame that differs. A checkout from before this test needs only the file `viewer/browser-tests/recorded-drive.spec.ts` copied into it. Without `DRIVE_RECORD` the file has no tests.
+
 ## How it works
 
 ### Architecture: engine and local app

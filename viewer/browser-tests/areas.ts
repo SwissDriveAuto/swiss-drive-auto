@@ -39,6 +39,8 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'race-drive.spec.ts': ['races', 'drive'],
   'race-edit.spec.ts': ['races'],
   'races.spec.ts': ['races'],
+  // (has tests only with DRIVE_RECORD)
+  'recorded-drive.spec.ts': ['drive', 'races'],
   'road-styles.spec.ts': ['roads'],
   'roundabout.spec.ts': ['roads', 'drive'],
   'settings.spec.ts': ['settings'],
