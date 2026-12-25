@@ -40,7 +40,7 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_KNOTS } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
@@ -54,6 +54,9 @@ const TEX_METRES = 4;
 
 /** The highest step below a door, m: where the ground falls more than this across it, there is none. */
 const DOOR_STEP = 0.6;
+
+/** Modern houses with loggias: this share of them, on walls with higher eaves (above the lowest wall point) and longer than this, m. */
+const BALCONY = { share: 0.5, eave: 8, length: 8 };
 
 /** The gates of a hall stand in the middles of bays of this length, m. */
 const HALL_GATE_BAY = 9;
@@ -96,6 +99,7 @@ ${palette('VT_WOOD', FACADE_PALETTES.wood)}
 ${palette('VT_INDUSTRIAL', FACADE_PALETTES.industrial)}
 ${palette('VT_HALL', HALL_ACCENTS)}
 ${palette('VT_MODERN', FACADE_PALETTES.modern)}
+${palette('VT_MODERN_NEAR', MODERN_COLOURS.flat())}
 ${palette('VT_SHED', FACADE_PALETTES.shed)}
 ${palette('VT_SHUTTER', SHUTTER_COLOURS)}
 const vec3 VT_WINDOW_AVG = ${vec3(WINDOW_AVERAGE)};
@@ -314,7 +318,7 @@ const WALL_FRAGMENT_BODY = `
       float rib = 0.96 + 0.04 * sin(u * 25.13);
       grain = vec3(mix(1.0, rib * (1.0 - 0.35 * joint), fine));
     } else if (mat == 4) {
-      base = VT_MODERN[pick] * foot;
+      base = mix(VT_MODERN_NEAR[pick * 3 + int(mod(floor(seed / 4.0), 3.0))], VT_MODERN[pick], mapColour) * foot;
       grain = vec3(0.97 + 0.06 * tex.g);
     } else {
       base = VT_SHED[pick] * foot;
@@ -478,16 +482,19 @@ const WALL_FRAGMENT_BODY = `
       col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k), vtBox(edge, 0.42, 0.56, pv));
       if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pv / 0.42);
     }
-    // blocks: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
+    // blocks, and some modern houses: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
     bool loggia = false;
-    if (mat == 6 && L > 6.0 && n > 2.5) {
+    bool balconies = mat == 4 && !airport && E > ${f(BALCONY.eave)} && L > ${f(BALCONY.length)} && vtHash(vec2(seed, 5.9)) < ${f(BALCONY.share)};
+    if ((mat == 6 || balconies) && L > 6.0 && n > 2.5) {
       vec3 tints[4] = vec3[4](vec3(1.02, 0.80, 0.56), vec3(0.72, 0.84, 0.94), vec3(0.78, 0.92, 0.74), vec3(0.98, 0.70, 0.58));
       vec3 accent = base * tints[int(mod(floor(seed / 4.0), 4.0))];
       float period = h2 > 0.5 ? 3.0 : 4.0;
       loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= E + 0.1;
+      // not in the ground, nor over the door
+      if (loggia && (floorY < gAt + ${f(WINDOW_CLEAR)} || (hasDoor && abs(cu - dc) < 0.01 && floorY < dTop + 0.1))) loggia = false;
       bool strip = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5;
-      if (strip) col = mix(col, accent * grain, 0.75);
-      col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
+      if (strip) col = mix(col, accent * grain, mix(0.75, 0.0, mapColour));
+      if (mat == 6) col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
     }
     float glass = 0.0;
     float opening = 0.0;

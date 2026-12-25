@@ -74,6 +74,17 @@ export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' 
 };
 
 /**
+ * More wall colours of modern blocks (sRGB): the viewer paints a building of `modern[i]` in one of `MODERN_COLOURS[i]`, by
+ * its seed. The build and the far boxes know only the palette above, so each row is about as light as its colour there.
+ */
+export const MODERN_COLOURS: readonly (readonly [Rgb, Rgb, Rgb])[] = [
+  [FACADE_PALETTES.modern[0]!, [234, 221, 190], [212, 222, 228]],
+  [FACADE_PALETTES.modern[1]!, [224, 196, 166], [198, 208, 188]],
+  [FACADE_PALETTES.modern[2]!, [190, 146, 122], [158, 170, 178]],
+  [FACADE_PALETTES.modern[3]!, [226, 204, 194], [210, 194, 156]],
+];
+
+/**
  * The second colour of high halls (sRGB): their lower part, or a stripe. The viewer picks it by the seed; the far boxes
  * keep the colour of the palette above.
  */

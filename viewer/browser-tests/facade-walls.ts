@@ -113,6 +113,13 @@ export function openShare(w: MadeWall, metres: number): number {
   for (let i = 0; i < now.length; i += 4) if (Math.abs(now[i]! - bare[i]!) + Math.abs(now[i + 1]! - bare[i + 1]!) + Math.abs(now[i + 2]! - bare[i + 2]!) > 24) open++;
   return open / (now.length / 4);
 }
+/** The mean colour of a wall without its openings, 0 to 255. */
+export function wallColour(w: MadeWall): number[] {
+  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
+  const sum = [0, 0, 0];
+  for (let i = 0; i < bare.length; i++) if (i % 4 < 3) sum[i % 4]! += bare[i]!;
+  return sum.map((v) => v / (W * H));
+}
 /** The longest part of a wall, up from the ground, without an opening or another colour across it, m. */
 export function plainHeight(w: MadeWall): number {
   const now = draw(w);
@@ -147,4 +154,4 @@ export function lights(w: MadeWall): { lit: number; beside: number } {
 }
 /** A picture of the wall, to look at. */
 const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
-Object.assign(window, { openings, openShare, plainHeight, lights, canvasOf });
+Object.assign(window, { openings, openShare, wallColour, plainHeight, lights, canvasOf });

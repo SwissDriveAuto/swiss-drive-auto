@@ -85,3 +85,21 @@ test('a high hall is no plain surface, its neighbours differ, and its lit window
   expect(halls.filter((h) => h.lit > 0).length).toBeGreaterThan(8);
   for (const h of halls) expect(h.beside, 'light beside a window').toBeLessThanOrEqual(0.02 * h.lit);
 });
+
+test('modern blocks have many colours, and some have loggias above the ground and the door', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const blocks = await page.evaluate(
+    (walls) => {
+      const w = window as unknown as { openings(w: MadeWall): Part[]; wallColour(w: MadeWall): number[] };
+      return walls.map((wall) => ({ colour: w.wallColour(wall).map((v) => Math.round(v / 4)).join(), parts: w.openings(wall) }));
+    },
+    Array.from({ length: 48 }, (_, i): MadeWall => ({ material: MODERN, seed: i * 5 + 3, ground: [3, 3] })),
+  );
+  expect(new Set(blocks.map((b) => b.colour)).size).toBeGreaterThan(8);
+  // a loggia with its parapet is as high as a storey, a window is not
+  const loggias = blocks.map((b) => b.parts.filter((p) => p.high - p.low > 2.4));
+  const some = loggias.filter((l) => l.length).length;
+  expect(some).toBeGreaterThan(8);
+  expect(some).toBeLessThan(40);
+  for (const p of loggias.flat()) expect(p.low, 'not in the ground').toBeGreaterThan(0.2);
+});
