@@ -52,21 +52,20 @@ import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
-import { groundOnLevel, levelByRoute, roadLevel, type Leg, type RoadLevel } from './gate-level.ts';
-import { DrawnRoute, roadUnder } from './road-middle.ts';
-import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
-import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, effectiveOptions, FLY_SPEED_MAX, defaultOptions, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameCredits } from './game-credits.ts';
 import type { GameState } from './game-state.ts';
+import { makeRaceDialogs } from './game-race-dialogs.ts';
+import { makeGameRaces, physicsOf } from './game-races.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
-import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { helpHidden, HOUSE_PLACE_ACTIONS, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
 import { openHouse, type HousePackage, type HouseSource } from './house-package.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -90,7 +89,7 @@ import { WheelieMeter } from './bike-hud.ts';
 import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
-import { packageStamp, Races } from './races.ts';
+import { packageStamp } from './races.ts';
 import { shownItems } from './object-doc.ts';
 import { ObjectEditor } from './object-editor.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
@@ -100,25 +99,14 @@ import { ObjectScene } from './object-scene.ts';
 import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { roadSourceOf } from './road-facts.ts';
-import { RaceMap } from './race-map.ts';
-import { LeaderboardDialog } from './race-board-dialog.ts';
-import { localLeaderboard, type LeaderboardSource } from './race-board.ts';
-import { FIRST_PLAYER, LocalPlayers, PLAYER_COLOURS } from './players.ts';
-import { PlayersDialog } from './players-dialog.ts';
-import { Designer3d } from './race-design.ts';
-import { testFrom, type Selection } from './race-editor.ts';
-import type { Pose } from './race-model.ts';
-import type { Level } from './roadnet.ts';
 import { getListed, type UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
-import { RemovalBook } from './removals.ts';
-import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays, type MapAt, type MapOverlay } from './map-screen.ts';
 import { BorderLine } from './border-line.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
-import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
+import { AddressTiles, headingOf, lv95Of, positionText, yawOf } from './location.ts';
+import { resolvePlaceLabel } from './place-label.ts';
 import { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
 import { LastPlaceSaver, type LastPlace, type LastPlaceStore } from './last-place.ts';
@@ -126,8 +114,7 @@ import { FINISHED_VIEW } from './finished-view.ts';
 import type { JumpScreen } from './jump-wait.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
-import { iconButton, titleRow } from './ui-buttons.ts';
+import { PluginHost, type GamePlugin } from './plugins.ts';
 import { Benchmark, type BenchmarkOptions } from './benchmark-run.ts';
 import type { BenchmarkReport, MoveMode as PlayMode, SweepItem } from './benchmark-report.ts';
 import { ENGINE_API_VERSION } from './version.ts';
@@ -345,14 +332,6 @@ export interface GameHandle {
   benchmark(options?: BenchmarkOptions): Promise<BenchmarkReport>;
 }
 
-/**
- * How a vehicle drives (plugins.ts `PhysicsOptions`): the settings, or in a race (test drives too) the race's own: both
- * vehicles at `RACE_TOP_SPEED_KMH` and the trees' trunks always stopping them (trees switched off, or a ground without
- * trees, take their trunks with them: such a run is in the class without trees, race-model.ts `RaceClass`).
- */
-const physicsOf = (o: Options, racing: boolean): PhysicsOptions =>
-  racing ? { carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, treeCollisions: true } : { carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions };
-
 /** Thrown inside a load that `dispose` overtook. */
 class GameDisposed extends Error {}
 
@@ -516,18 +495,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let drivingLoad: Promise<Driving | string> | undefined;
   /** The map, destination and route (M); made once the scenery is loaded. */
   let nav: Navigation | undefined;
-  /** User-made races (races.ts), their designer on the map and in the world; made once the scenery is loaded. */
-  let races: Races | undefined;
-  let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
   /** The objects placed on the map: their tool there, and what is drawn of them; and the pitches that the map has. */
   let objectEditor: ObjectEditor | undefined;
   let objectScene: ObjectScene | undefined;
   let mappedPitches: MappedPitches | undefined;
   let mappedAirports: MappedAirports | undefined;
-  let designer: Designer3d | undefined;
-  /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
-  let removals: RemovalTool | undefined;
   /** The running game, for the areas in files of their own. */
   const game: GameState = {
     get disposed() { return disposed; },
@@ -537,7 +510,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     get walker() { return walker; },
     get driving() { return driving; },
     get nav() { return nav; },
-    get races() { return races; },
+    get races() { return raceArea.races; },
+    get raceMap() { return raceArea.raceMap; },
+    get designer() { return raceArea.designer; },
+    get removals() { return raceArea.removals; },
+    get roadEditor() { return roadEditor; },
+    get objectEditor() { return objectEditor; },
+    get addressTiles() { return addressTiles; },
   };
   /** Placing the house by hand (house-placer.ts); with a house, a world package and a user store only. */
   let housePlacer: HousePlacer | undefined;
@@ -551,31 +530,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const removedTab = Object.assign(document.createElement('div'), { textContent: t('game.removed.none') });
   /** The plugins: their events and slots (plugins.ts). */
   const plugins = new PluginHost<GameHandle>();
-  /** The run now, for the plugin events: how it began and the physics options at its start (undefined: none). */
   /** The `race.finished` slot's box (shown after a finish, until the next run or leaving the car). */
   const finishedEl = Object.assign(document.createElement('div'), { id: 'race-finished', className: 'panel', hidden: true });
   finishedEl.addEventListener('pointerdown', (e) => e.stopPropagation());
   container.appendChild(finishedEl);
-
-  /** The nodes the entries of a slot render (an entry that throws or gives nothing is left out). */
-  function pluginNodes<S extends 'race.startPanel' | 'race.finished'>(slot: S, render: (entry: SlotSpecs[S]) => Node | undefined): Node[] {
-    return plugins.slots.get(slot).flatMap((entry) => plugins.call(`a ${slot} entry`, () => render(entry)) ?? []);
-  }
-
-  /** Shows the `race.finished` slot's content for a finish, or hides it (undefined). */
-  let finishShown: RaceFinishedEvent | undefined;
-  function showFinished(result: RaceFinishedEvent | undefined): void {
-    finishShown = result;
-    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(structuredClone(result))) : [];
-    // a counted run: the race's name with its "All times" first
-    if (result?.counts) {
-      const ref: RaceRef = { id: result.raceId, name: result.race.name, race: structuredClone(result.race) };
-      nodes.unshift(titleRow(result.race.name, undefined, 'panel-title race-finished-head'));
-      (nodes[0] as HTMLElement).append(iconButton('board', t('races.board.openTip'), () => openBoard(ref)));
-    }
-    finishedEl.replaceChildren(...nodes);
-    finishedEl.hidden = !nodes.length;
-  }
 
   /** The `hud.corner` slot: each entry's element as a line under the location box. */
   const cornerEl = $('hud-plugins');
@@ -610,8 +568,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderer.domElement.addEventListener('pointerup', (e) => {
       const d = down;
       down = undefined;
-      if (!d || inputHold.held || !designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
-      designer.click(document.pointerLockElement === renderer.domElement ? undefined : { x: e.clientX, y: e.clientY });
+      if (!d || inputHold.held || !game.designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
+      game.designer.click(document.pointerLockElement === renderer.domElement ? undefined : { x: e.clientX, y: e.clientY });
     });
   }
   document.addEventListener('pointerlockchange', () => {
@@ -653,7 +611,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const wasRealistic = before.realisticRaces;
     settings = s;
     const o = effectiveOptions(s, urlSettings);
-    if (o.showRemoved !== before.showRemoved) removals?.refresh();
+    if (o.showRemoved !== before.showRemoved) game.removals?.refresh();
     nav?.mapScreen?.settingsChanged();
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
@@ -674,7 +632,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) {
       const before = worldPkg.treesStand;
       worldPkg.showTrees = o.trees;
-      if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
+      if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) game.races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
       worldPkg.treeDetail = o.treeDetail;
       worldPkg.grassDetail = o.grassDetail;
@@ -760,52 +718,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
-  /** A race's "All times" dialog (race-board-dialog.ts), over everything; it takes the keys while it is open. */
-  const boardDialog = new LeaderboardDialog();
-  boardDialog.onToggle = (open) => {
-    if (open && document.pointerLockElement) document.exitPointerLock();
-    updatePause();
-  };
-  container.appendChild(boardDialog.root);
-  /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the player's own results; the entries' tabs. */
-  function openBoard(race: RaceRef): void {
-    const entries = plugins.slots.get('races.leaderboard');
-    let source: LeaderboardSource | undefined;
-    for (const entry of entries) {
-      source = plugins.call('a races.leaderboard entry', () => entry.source?.(structuredClone(race)));
-      if (source) break;
-    }
-    const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
-    const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), get build() { return races?.mapBuild; }, tabs });
-  }
-  /** The players of this computer (players.ts), with a user store and the feature on. */
-  const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;
-  /** The "Players" dialog (players-dialog.ts), over everything; it takes the keys while it is open. */
-  const playersDialog = players
-    ? new PlayersDialog({
-        players,
-        async merge(from, into) {
-          if (!races) throw new Error('the races are not loaded');
-          const r = races;
-          await players.merge(from, into, (f, i) => r.mergePlayerResults(f, i));
-        },
-        ask(question, onYes, opts) {
-          if (document.pointerLockElement) document.exitPointerLock();
-          confirmDialog.ask(question, onYes, opts);
-        },
-        note: (text) => hud.setNote(text),
-      })
-    : undefined;
-  if (players && playersDialog) {
-    playersDialog.onToggle = (open) => {
-      if (open && document.pointerLockElement) document.exitPointerLock();
-      updatePause();
-    };
-    container.appendChild(playersDialog.root);
-    players.subscribe(() => races?.driverChanged());
-    void players.load().catch((err: unknown) => hud.setNote(t('races.players.failed', { error: err instanceof Error ? err.message : String(err) })));
-  }
+  const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause });
   /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -829,7 +742,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
             stored: () => storedLanguage(settingsStorage),
             choose: async (l: Locale | undefined): Promise<LanguageChange> => {
               // an edit the draft autosave has not written yet would be lost by the reload
-              if (races && !(await races.flushDraft())) return 'draft-failed';
+              if (game.races && !(await game.races.flushDraft())) return 'draft-failed';
               if (!saveLanguage(settingsStorage, l)) return 'not-saved';
               location.reload();
               return 'reloading';
@@ -877,7 +790,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     extraObjects: () => shownExtraObjects(),
     canTeleport: () => !!jumps.teleporter,
     hasMap,
-    racing: () => !!races?.racing,
+    racing: () => !!game.races?.racing,
     teleportTo: (...at) => jumps.to(...at),
   });
   void engineSound.loadPacks();
@@ -915,6 +828,71 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.openPage(page);
     return true;
   }
+  // (before the settings are used: they reach the races)
+  const jumps = makeGameTeleport({
+    options,
+    // (the getters are read later, when the game has them)
+    game,
+    splash,
+    holdInput,
+    renderer,
+    rig,
+    desktop,
+    hud,
+    world,
+    plugins,
+    boundKeys,
+    covers,
+    worldReaches,
+    position: playerPosition,
+    place: navPlayer,
+    drawnObjects: () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined),
+    leaveCar,
+    leaveTrain: () => void (ride = undefined),
+    stopAutopilot() {
+      autopilot?.resolve(false);
+      autopilot = undefined;
+    },
+    recentreXr: () => void (xrRecentre = true),
+    reportSoon: () => void (lastNear = -Infinity),
+  });
+  const raceArea = makeGameRaces({
+    container,
+    game,
+    userStore,
+    features,
+    renderer,
+    scene,
+    camera,
+    rig,
+    desktop,
+    gamepad,
+    touch,
+    graphics,
+    world,
+    hud,
+    plugins,
+    jumps,
+    settingsPage,
+    players,
+    playersDialog,
+    openBoard,
+    finishedEl,
+    removedTab,
+    options: () => effectiveOptions(settings, urlSettings),
+    bindings: () => settings.bindings,
+    keys,
+    boundKeys,
+    askConfirm,
+    navPlayer,
+    placingHouse,
+    chosenVehicle: (o) => chosenVehicle(o),
+    usePhysics,
+    useVehicleLooks,
+    useVehicleOptions,
+    toggleDriving,
+    leaveCar,
+  });
   useSettings(settings);
   buildingStyle = startBuildingStyle(visit.buildings ?? null, effectiveOptions(settings, urlSettings).buildingLook);
   void readKeyboardLayout()
@@ -943,10 +921,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Top speeds and tree collisions as `physicsOf` says, and the obstacles that stand (again when a race begins, changes its class or ends). */
   function usePhysics(o: Options): void {
-    const p = physicsOf(o, !!races?.raceRules);
+    const p = physicsOf(o, !!game.races?.raceRules);
     if (worldPkg) {
       worldPkg.treeCollisions = p.treeCollisions;
-      const mode = races?.obstacleMode ?? 'free';
+      const mode = game.races?.obstacleMode ?? 'free';
       const rules = obstacleRules(mode, o);
       // the benchmark's sweep takes some kinds away for one step, never in a race
       const gone = { share: 0, solid: false };
@@ -975,7 +953,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const bike = vehicles.bike(o.bikeModel);
     if (driving?.setCarLook(car)) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
     if (driving?.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
-    races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
+    game.races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
     if (driving) {
       driving.night = o.night;
       driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
@@ -984,9 +962,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       paintVehicle(driving.kartModel.root, paintOf('kartPaint', o));
       if (driving.active) tellVehicleProblem(driving.kind, o);
     }
-    if (races) {
-      races.scene.ghost.night = o.night;
-      races.scene.ghost.bike.xmas = o.xmasEdition;
+    if (game.races) {
+      game.races.scene.ghost.night = o.night;
+      game.races.scene.ghost.bike.xmas = o.xmasEdition;
     }
   }
 
@@ -1001,13 +979,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The chosen vehicle, or in a run the one that a race has in its place (switching mid-race restarts the race with the other one). */
   function useVehicleOptions(d: Driving, o: Options): void {
     const kind = chosenVehicle(o);
-    if (d.switchTo(races?.racing ? raceKind(kind) : kind) && races?.racing) races.restart();
+    if (d.switchTo(game.races?.racing ? raceKind(kind) : kind) && game.races?.racing) game.races.restart();
   }
 
   /** The switch-vehicle key: the next vehicle (in a run only those of races), remembered in the settings; while driving it takes the place of the one in use. */
   function switchVehicle(): void {
-    const all = VEHICLE_CHOICES.filter((k) => !races?.racing || k === raceKind(k));
-    const now = races?.racing ? raceKind(chosenVehicle(settings.options)) : chosenVehicle(settings.options);
+    const all = VEHICLE_CHOICES.filter((k) => !game.races?.racing || k === raceKind(k));
+    const now = game.races?.racing ? raceKind(chosenVehicle(settings.options)) : chosenVehicle(settings.options);
     const vehicle = VEHICLE_CHOICES.indexOf(all[(all.indexOf(now) + 1) % all.length]!);
     const next = { ...settings, options: { ...settings.options, vehicle } };
     applySettings(next);
@@ -1352,7 +1330,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (worldPkg?.manifest.objects) drawMapped(worldPkg);
     if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
-    if (scenery && userStore) setupRaces(scenery, userStore);
+    if (scenery && userStore) raceArea.setup(scenery, userStore);
     if (worldPkg && userStore && houseManifest) housePlacer = makeHousePlacer(userStore, placeOf(houseManifest));
     if (worldPkg) {
       nav = makeNavigation(worldPkg);
@@ -1553,7 +1531,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (open && document.pointerLockElement) document.exitPointerLock();
         if (open && roadEditor?.open) roadEditor.render();
         updatePause();
-        if (!open) removals?.closePicked();
+        if (!open) game.removals?.closePicked();
       },
       onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
       ...(worldPkg ? { coverage: () => worldPkg!.coverage() } : {}),
@@ -1561,7 +1539,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: jumps.to,
-      racing: () => !!races?.racing,
+      racing: () => !!game.races?.racing,
       mapAt,
       held: () => !!jumps.teleporter?.holding,
       teleportBinding() {
@@ -1578,10 +1556,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const tools: MapOverlay | undefined = placer && {
       panel: Object.assign(document.createElement('div'), { hidden: true }),
       draw: () => undefined,
-      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!races?.editor || !!races?.racing, open: () => void openHousePlacer(placer) }],
+      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing, open: () => void openHousePlacer(placer) }],
     };
     // (the tools whose clicks come first in front)
-    const list = [objectEditor, removals, raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
+    const list = [objectEditor, game.removals, game.raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
     return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
   }
 
@@ -1610,9 +1588,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,
-      busy: () => !!races?.editor || !!races?.racing,
+      busy: () => !!game.races?.editor || !!game.races?.racing,
       opening() {
-        raceMap?.toggleList(false);
+        game.raceMap?.toggleList(false);
         roadEditor?.close();
       },
       confirm: askConfirm,
@@ -1800,7 +1778,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const object = find();
     const w = worldPkg;
     if (!object || !w?.landmarks || !walker || renderer.xr.isPresenting || placingHouse()) return false;
-    if (races?.racing) {
+    if (game.races?.racing) {
       hud.setNote(t('edit.own.racing', { keys: keys('race-abort') }));
       return false;
     }
@@ -1808,8 +1786,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (settingsPage.isOpen) settingsPage.close();
     boardDialog.close();
     playersDialog?.close();
-    if (designer?.on) await designer.toggle(false);
-    if (disposed || designer?.on) return false;
+    if (game.designer?.on) await game.designer.toggle(false);
+    if (disposed || game.designer?.on) return false;
     if (nav?.mapOpen) nav.toggleMap();
     if (driving?.active) leaveCar();
     ride = undefined;
@@ -1863,308 +1841,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The address tiles for destination labels (a world package with the address layer). */
   let addressTiles: AddressTiles | undefined;
-  const jumps = makeGameTeleport({
-    options,
-    // (the getters are read later, when the game has them)
-    game,
-    splash,
-    holdInput,
-    renderer,
-    rig,
-    desktop,
-    hud,
-    world,
-    plugins,
-    boundKeys,
-    covers,
-    worldReaches,
-    position: playerPosition,
-    place: navPlayer,
-    drawnObjects: () => [objectScene, mappedPitches?.scene, mappedAirports?.scene].filter((s) => s !== undefined),
-    leaveCar,
-    leaveTrain: () => void (ride = undefined),
-    stopAutopilot() {
-      autopilot?.resolve(false);
-      autopilot = undefined;
-    },
-    recentreXr: () => void (xrRecentre = true),
-    reportSoon: () => void (lastNear = -Infinity),
-  });
-
-  /** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
-  async function startRace(id: string): Promise<void> {
-    const r = races;
-    if (!r || !jumps.teleporter || placingHouse()) return;
-    const action = r.promptFor(id, 'drive')?.action?.id;
-    if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? t('game.race.cannotStart'));
-    if (nav?.mapOpen) nav.toggleMap();
-    const race = await r.prepare(id, action);
-    if (disposed || !race?.start) return;
-    if (r.racing) r.abort('');
-    const p = driving?.active ? driving.vehicle.position : walker!.position;
-    // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
-    // (also while a teleport holds the player over its point: the race's own replaces it)
-    const far = jumps.teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
-    if (disposed) return;
-    await r.start(race, { how: far ? 'teleport' : 'normal' });
-  }
-
-  /** Races over the scenery: saved in the user store, the 2D and 3D designers. */
-  function setupRaces(v: Scenery, store: UserStore): void {
-    // on foot before the first drive the roads of the map are there already
-    const roadsNow = () => driving?.world.roads ?? worldPkg?.network;
-    const groundAt = (x: number, z: number, on?: RoadLevel): number | undefined => {
-      const t = v.terrainHeightAt(x, z);
-      const roads = roadsNow();
-      if (t === undefined || !roads) return t;
-      const at = (y: number, level?: Level) => (driving ? driving.groundAt(x, z, y, level) : roads.groundAt(x, z, y, t, undefined, level));
-      if (on) return groundOnLevel(roads, x, z, on, at) ?? t;
-      // a junction on a bridge is meant, not the road under it
-      const near = Math.max(t, roads.junctionAt(x, z) ?? t);
-      // over a low tunnel without a road on top, the road in the tunnel
-      const tube = roads.tubeAt(x, z, near);
-      return at(tube && !roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near) ?? t;
-    };
-    // the road of a gate; the route's answers are kept, the gates near the camera ask every second
-    let routed: { graph?: NavGraph; levels: Map<string, RoadLevel | undefined> } = { levels: new Map() };
-    const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined => {
-      const roads = roadsNow();
-      return roads && roadLevel(roads, pose, (levels) => {
-        const graph = nav?.roads;
-        if (!graph || !leg) return undefined;
-        if (routed.graph !== graph || routed.levels.size > 600) routed = { graph, levels: new Map() };
-        const key = JSON.stringify([pose.x, pose.z, pose.yaw, leg.before, leg.after, levels.map((l) => l.y.toFixed(1))]);
-        if (!routed.levels.has(key)) routed.levels.set(key, levelByRoute(graph, levels, pose, leg));
-        return routed.levels.get(key);
-      });
-    };
-    const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
-    const r = new Races({
-      store,
-      parent: container,
-      // the town a new race is named after (the address layer as it is now)
-      async locality(x, z) {
-        const address = addressTiles;
-        return address ? townNear(await address.load(x, z, TOWN_REACH), x, z) : '';
-      },
-      stamp,
-      raceBuilds: () => worldPkg?.manifest.raceBuild,
-      objectsKnown: (x, z) => worldPkg?.objectsKnownAt(x, z) ?? true,
-      scene,
-      world,
-      adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
-      keepBright: (root) => graphics.lightTree(root, 'marks'),
-      groundAt,
-      levelAt,
-      async enterCar() {
-        if (!driving?.active) await toggleDriving();
-        // a run puts the car on its line: a teleport still waiting must not take it back to its point
-        if (driving?.active && jumps.teleporter?.holding) jumps.cancel();
-        return driving?.active ? driving : t('game.race.noRoad');
-      },
-      leaveCar,
-      driving: () => driving,
-      canDrive: () => v.hasRoads,
-      player() {
-        const d = driving?.active ? driving.vehicle : undefined;
-        const p = d?.position ?? walker!.position;
-        return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
-      },
-      vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
-      // a finger taps the panel's buttons
-      startKeys: () => (touch.inUse ? { key: '', pad: '' } : { key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
-      ...(players && playersDialog ? { driver: () => players.current, openPlayers: () => playersDialog.open() } : {}),
-      editOnMap(id) {
-        void r.edit(id).then(() => {
-          const st = r.current(id)?.start;
-          if (disposed || !nav) return;
-          if (!nav.mapOpen) nav.toggleMap();
-          if (st) nav.mapScreen?.show(st.x, st.z, 2);
-        });
-      },
-      note: (text) => hud.setNote(text),
-      hint(id) {
-        const sign = id === 'race-start' && touch.inUse ? t('races.prompt.start') : touch.sign(id);
-        if (sign) return sign;
-        const b = settings.bindings;
-        // at a start the pad's get-in button (Y) starts the race
-        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padHintText(b, id) : '';
-        return [pad, boundKeys(id).split(' / ')[0]].filter((x) => x).join(' / ');
-      },
-      rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
-      ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
-      startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
-      trees: () => !!worldPkg?.treesStand,
-      realistic: () => effectiveOptions(settings, urlSettings).realisticRaces,
-      obstaclesStand: () => !!worldPkg?.obstaclesStand,
-      // at once, before the vehicle is placed on the line: the race's physics and obstacles, and every building standing
-      rulesChanged() {
-        usePhysics(effectiveOptions(settings, urlSettings));
-        removals?.syncPlay();
-      },
-      placeObstacles: (x, z) => worldPkg?.placeObstacles(x, z),
-      route(a, b) {
-        const g = nav?.roads;
-        const from = g && roadUnder(g, a.x, a.z, a.yaw);
-        const to = g && roadUnder(g, b.x, b.z);
-        const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
-        if (!g || !route) return undefined;
-        const drawn = new DrawnRoute(g, route, worldPkg?.network);
-        return { length: route.length, at: (s) => drawn.point(s).slice(0, 2) as [number, number], pts: route.pts };
-      },
-      onRun(e) {
-        // the race's physics; the trunks stop the vehicle while the trees stand (the run's class)
-        const physics: PhysicsOptions = { ...physicsOf(effectiveOptions(settings, urlSettings), true), treeCollisions: e.trees };
-        if (e.type === 'ready' || e.type === 'go') {
-          if (e.type === 'ready') showFinished(undefined);
-          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
-          plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
-          return;
-        }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, ...(e.build ? { build: e.build } : {}), physics, physicsModified: e.realistic || !e.trees };
-        plugins.events.emit('raceFinished', ev);
-        // told after the earlier runs are saved: the player may have left or started again meanwhile
-        if (r.run?.run.state === 'finished') showFinished(ev);
-      },
-      beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
-      openBoard: (id) => void r.whole(id).then((race) => race && !disposed && openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(race) })),
-      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
-    });
-    races = r;
-    useVehicleLooks(effectiveOptions(settings, urlSettings));
-    // the finished box goes with the run (aborted, left the car, a new run)
-    r.subscribe(() => {
-      if (r.racing) return;
-      showFinished(undefined);
-      // the go-kart comes back when its race with the car is over
-      if (driving) useVehicleOptions(driving, effectiveOptions(settings, urlSettings));
-    });
-    const testDrive = (sel?: Selection) => {
-      if (nav?.mapOpen) nav.toggleMap();
-      if (r.editor) void r.start(r.editor.race, { ...testFrom(r.editor.race, sel), test: true });
-    };
-    if (worldPkg && features.removals) setupRemovals(worldPkg, r, store);
-    designer = new Designer3d({
-      races: r,
-      parent: container,
-      pose() {
-        const d = driving?.active ? driving.vehicle : undefined;
-        const p = d?.position ?? walker!.position;
-        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, viewYaw: rig.rotation.y, driving: !!d };
-      },
-      snap(x, z, yaw) {
-        const hit = (driving?.world.roads ?? worldPkg?.network)?.nearest(x, z, 15, yaw);
-        return hit && hit.distance <= hit.segment.half + 0.5 ? { x: hit.x, z: hit.z, yaw: hit.yaw } : undefined;
-      },
-      note: (text) => hud.setNote(text),
-      keys: (id) => keys(id),
-      testDrive,
-      openMap: () => nav?.toggleMap(),
-      ray(at) {
-        if (!at) return { origin: camera.getWorldPosition(new Vector3()), dir: camera.getWorldDirection(new Vector3()) };
-        const rect = renderer.domElement.getBoundingClientRect();
-        const ray = new Raycaster();
-        ray.setFromCamera(new Vector2(((at.x - rect.left) / rect.width) * 2 - 1, -((at.y - rect.top) / rect.height) * 2 + 1), camera);
-        return { origin: ray.ray.origin, dir: ray.ray.direction };
-      },
-      groundAt,
-      ...(removals ? { objects: removals } : {}),
-    });
-    raceMap = new RaceMap({
-      roadEditor,
-      races: r,
-      roads: () => nav?.roads,
-      linesAt: async (x, z) => (await worldPkg?.roadLinesAt(x, z)) ?? [],
-      player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }),
-      startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => jumps.to(x, z, label, { aim: 'ground' }),
-      design3d() {
-        if (nav?.mapOpen) nav.toggleMap();
-        if (!placingHouse()) void designer?.toggle(true);
-      },
-      testDrive,
-      // without the removals feature the designer has no Remove object tool
-      ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
-      closeMap: () => nav?.mapOpen && nav.toggleMap(),
-      closeOthers: () => objectEditor?.close(),
-      centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
-      fit: (box, opts) => nav?.mapScreen?.fit(box, opts),
-      confirm: askConfirm,
-      keys: (id) => keys(id),
-      tabs: () => plugins.slots.get('races.tabs'),
-      raceButtons: (race) =>
-        plugins.slots.get('races.raceActions').flatMap((entry) =>
-          (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
-        ),
-      hasStats: () => plugins.slots.get('races.stats').length > 0,
-      loadStats: (ids) => {
-        const entry = plugins.slots.get('races.stats')[0];
-        return entry ? entry.load(ids) : Promise.resolve({});
-      },
-      openBoard,
-      hasBoards: () => plugins.slots.get('races.board').length > 0,
-      board: (race) => {
-        for (const entry of plugins.slots.get('races.board')) {
-          const b = plugins.call('a races.board entry', () => entry.board(structuredClone(race)));
-          if (b) return b;
-        }
-        return undefined;
-      },
-    });
-    void r.load();
-  }
-
-  /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
-  function setupRemovals(w: WorldStreamer, r: Races, store: UserStore): void {
-    const book = new RemovalBook(store);
-    const tool = new RemovalTool({
-      book,
-      world: w,
-      races: r,
-      scene,
-      note: (text) => hud.setNote(text),
-      keys: (id) => keys(id),
-      async label(x, z) {
-        // the address lookup of the world as it is now (it grows when a block joins)
-        const address = addressTiles;
-        if (!address) return '';
-        // the address tiles load on demand: wait a little for them
-        let tiles = address.near(x, z, 100);
-        for (let i = 0; i < 15 && !tiles.length; i++) {
-          await new Promise((res) => setTimeout(res, 100));
-          tiles = address.near(x, z, 100);
-        }
-        return describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text;
-      },
-      mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
-      showRemoved: () => effectiveOptions(settings, urlSettings).showRemoved,
-      removeTool: () => !!raceMap?.removing,
-      roadTool: () => !!roadEditor?.open,
-      teleport(x, z, label) {
-        settingsPage.close();
-        jumps.to(x, z, label);
-      },
-      showOnMap(x, z) {
-        settingsPage.close();
-        if (!nav) return;
-        if (!nav.mapOpen) nav.toggleMap();
-        nav.mapScreen?.show(x, z, 1.5);
-      },
-      changed() {
-        designer?.render();
-        raceMap?.render();
-      },
-    });
-    removals = tool;
-    removedTab.replaceChildren(tool.list);
-    void book.load().catch((err: unknown) => {
-      console.error('[removals] could not load', err);
-      hud.setNote(t('game.removed.loadFailed', { message: err instanceof Error ? err.message : String(err) }));
-    });
-  }
-
   function navPlayer(): { x: number; z: number; yaw: number } {
     const d = driving?.active ? driving.vehicle : undefined;
     const p = d?.position ?? walker!.position;
@@ -2266,7 +1942,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (trainAction(a)) return;
     if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
     if (a.startsWith('design-')) {
-      designer?.action(a as ActionId);
+      game.designer?.action(a as ActionId);
       return;
     }
     if (a.startsWith('place-')) {
@@ -2276,14 +1952,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     switch (a) {
       case 'drive':
         // the pad's Y at a race start: the start panel's action (start; on foot: get in and start); elsewhere, and V, as before
-        if (source === 'pad' && races && !races.racing && ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(races.prompt?.action?.id ?? '')) void races.act();
+        if (source === 'pad' && game.races && !game.races.racing && ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(game.races.prompt?.action?.id ?? '')) void game.races.act();
         else void toggleDriving();
         break;
       case 'race-start':
-        if (races?.racing) hud.setNote(t('game.race.on'));
-        else if (!races?.prompt) hud.setNote(t('game.race.noStart'));
-        else if (!races.prompt.action) hud.setNote(races.prompt.reason);
-        else void races.act();
+        if (game.races?.racing) hud.setNote(t('game.race.on'));
+        else if (!game.races?.prompt) hud.setNote(t('game.race.noStart'));
+        else if (!game.races.prompt.action) hud.setNote(game.races.prompt.reason);
+        else void game.races.act();
         break;
       case 'map-teleport': {
         // outside the map: to the destination chosen on it
@@ -2294,8 +1970,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       }
       case 'race-driver':
         if (!players) break;
-        if (races?.racing) hud.setNote(t('game.race.on'));
-        else if (!races?.prompt) hud.setNote(t('game.race.noStart'));
+        if (game.races?.racing) hud.setNote(t('game.race.on'));
+        else if (!game.races?.prompt) hud.setNote(t('game.race.noStart'));
         else
           void players.next().then(
             (p) => hud.setNote(t('races.players.nowDriving', { name: p.name })),
@@ -2303,11 +1979,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           );
         break;
       case 'race-abort':
-        if (races?.racing) askConfirm(t(races.run?.counts ? 'game.race.abortRace' : 'game.race.abortTest'), () => races?.racing && races.abort());
-        else races?.abort();
+        if (game.races?.racing) askConfirm(t(game.races.run?.counts ? 'game.race.abortRace' : 'game.race.abortTest'), () => game.races?.racing && game.races.abort());
+        else game.races?.abort();
         break;
       case 'design':
-        if (!placingHouse()) void designer?.toggle();
+        if (!placingHouse()) void game.designer?.toggle();
         break;
       case 'vehicle':
         switchVehicle();
@@ -2323,7 +1999,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         break;
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
-        if (driving?.active && races?.racing) races.restart();
+        if (driving?.active && game.races?.racing) game.races.restart();
         break;
       case 'fly':
         walker.fly = !walker.fly;
@@ -2480,7 +2156,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         hud.setNote(t(`game.crash.${v.kind}Fast`));
         gamepad.rumble(1, 0.8, 450);
       };
-    races?.attach(d);
+    game.races?.attach(d);
     return d;
   }
 
@@ -2547,7 +2223,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function leaveCar(): void {
     if (!driving || !walker) return;
     // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
-    if (races?.racing) races.abort(t('races.run.leftCar'));
+    if (game.races?.racing) game.races.abort(t('races.run.leftCar'));
     const yaw = driving.exit(walker);
     driveHud.visible = false;
     desktop.yaw = yaw;
@@ -2595,7 +2271,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rig.rotation.y = pose.yaw;
     camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
     driveHud.route = nav?.minimapRoute;
-    driveHud.race = races?.hud();
+    driveHud.race = game.races?.hud();
     driveHud.update(d, now, camera);
     wheelieMeter.update(bike ? d.bike : undefined);
   }
@@ -2607,7 +2283,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const trains = worldPkg?.trains;
     if (!trains || !walker || driving?.active || renderer.xr.isPresenting) return false;
     if (!ride) {
-      const cab = a === 'drive' && !walker.fly && !races?.racing ? trains.cabAt(walker.position) : undefined;
+      const cab = a === 'drive' && !walker.fly && !game.races?.racing ? trains.cabAt(walker.position) : undefined;
       if (!cab) return false;
       if (!trains.start(cab.train, cab.dir)) hud.setNote(t('game.train.lineEnds'));
       else {
@@ -2648,7 +2324,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!trains || !walker) return;
     trainTime += dt;
     trains.update(trainTime, camera.getWorldPosition(camPos), driving?.active ? driving.vehicle.position : walker.position);
-    if (ride || driving?.active || walker.fly || races?.racing) return;
+    if (ride || driving?.active || walker.fly || game.races?.racing) return;
     const at = !!trains.cabAt(walker.position);
     if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
     atTrain = at;
@@ -2678,7 +2354,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       await nav?.load().catch((err: unknown) => console.warn('[viewer] benchmark: the road graph could not be loaded', err));
       return { manifest: worldPkg.manifest, graph: nav?.roads };
     },
-    blocked: () => (!walker ? t('game.bench.notReady') : races?.racing ? t('game.bench.racing') : undefined),
+    blocked: () => (!walker ? t('game.bench.notReady') : game.races?.racing ? t('game.bench.racing') : undefined),
     begin() {
       if (driving?.active) leaveCar();
       ride = undefined;
@@ -2839,7 +2515,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** How the player moves now (for the recorder). */
-  const playMode = (): PlayMode => bench.mode ?? (races?.racing ? 'race' : driving?.active ? 'drive' : ride ? 'train' : walker?.fly ? 'fly' : 'walk');
+  const playMode = (): PlayMode => bench.mode ?? (game.races?.racing ? 'race' : driving?.active ? 'drive' : ride ? 'train' : walker?.fly ? 'fly' : 'walk');
 
   // ---------------------------------------------------------------- per frame
 
@@ -2967,10 +2643,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function pollGamepad(held: boolean): void {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
-    desktop.layer = designer?.on ? 'design' : placing() ? 'place' : undefined;
+    desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen;
     const change = gamepad.poll(mode, covered, desktop.layer);
-    const run = races?.run?.run;
+    const run = game.races?.run?.run;
     touch.update(
       // an editor in the 3D view and the benchmark have no controls on a touch screen
       covered || desktop.layer || bench.running
@@ -3058,7 +2734,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!worldPkg) return;
     const before = { trees: worldPkg.treesStand, obstacles: worldPkg.obstaclesStand };
     const shown = worldPkg.setLook(look);
-    if (worldPkg.treesStand !== before.trees || worldPkg.obstaclesStand !== before.obstacles) races?.classChanged();
+    if (worldPkg.treesStand !== before.trees || worldPkg.obstaclesStand !== before.obstacles) game.races?.classChanged();
     const note = groundNote(shown);
     hud.setNote(!worldPkg.hasGround ? t('game.ground.noLandCover', { note }) : !worldPkg.looks.includes('low') ? t('game.ground.oneImagery', { note }) : note);
     if (!remember) return;
@@ -3106,7 +2782,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = walker!.position;
     minimap.draw(
       { x: p.x, z: p.z, yaw: desktop.yaw, range: FLY_MAP_RANGE },
-      { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(nav?.minimapRoute ? { route: nav.minimapRoute } : {}), starts: races?.hud().starts ?? [] },
+      { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(nav?.minimapRoute ? { route: nav.minimapRoute } : {}), starts: game.races?.hud().starts ?? [] },
       time / 1000,
     );
   }
@@ -3239,7 +2915,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const w = worldPkg;
     const p = playerPosition();
     if (!w || !walker || !p || !loaded || renderer.xr.isPresenting) return undefined;
-    if (races?.racing || ride || bench.running || jumps.hold || jumps.teleporter?.holding || designer?.on || placing()) return undefined;
+    if (game.races?.racing || ride || bench.running || jumps.hold || jumps.teleporter?.holding || game.designer?.on || placing()) return undefined;
     if (w.outside(p.x, p.z, 0) || !w.drivableAt(p.x, p.z).ok) return undefined;
     const d = driving?.active ? driving : undefined;
     if (d ? !d.vehicle.grounded || (d.kind === 'bike' && !!d.bike.crash) : !walker.fly && !walker.onGround) return undefined;
@@ -3248,7 +2924,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
     const { origin } = w;
     const degrees = (rad: number) => (rad * 180) / Math.PI;
-    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (races?.run ? chosenVehicle(effectiveOptions(settings, urlSettings)) : d.kind) : walker.fly ? 'fly' : 'walk' };
+    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (game.races?.run ? chosenVehicle(effectiveOptions(settings, urlSettings)) : d.kind) : walker.fly ? 'fly' : 'walk' };
   }
 
   /** Not at every frame; and when the page is hidden, closed or loaded again. */
@@ -3294,7 +2970,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // what stands there is placed before the vehicle drives on
       dataWaited = false;
       worldPkg!.placeObstacles(v.x, v.z);
-      races?.dataReady();
+      game.races?.dataReady();
     }
     return false;
   }
@@ -3391,14 +3067,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       mappedPitches?.update(camPos, worldPkg, objectScene, graphics.quality);
       mappedAirports?.update(camPos, worldPkg, graphics.dark ? graphics.quality : undefined);
     }
-    if (races && walker) {
+    if (game.races && walker) {
       camera.getWorldPosition(camPos);
-      races.update(time / 1000, camPos.x, camPos.z, camPos.y);
+      game.races.update(time / 1000, camPos.x, camPos.z, camPos.y);
     }
-    removals?.update();
+    game.removals?.update();
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
-    aimEl.hidden = !designer?.on || paused;
+    aimEl.hidden = !game.designer?.on || paused;
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
@@ -3462,9 +3138,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       menu.refresh();
       settingsPage.refreshPage([credits.page, ...plugins.slots.get('menu.pages')]);
     }
-    else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
-    else if (slot === 'race.startPanel') races?.refreshPrompt();
-    else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
+    else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') game.raceMap?.render();
+    else if (slot === 'race.startPanel') game.races?.refreshPrompt();
+    else if (slot === 'race.finished') raceArea.refreshFinished();
     else if (slot === 'hud.corner') renderCorner();
   });
 
@@ -3477,31 +3153,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     });
   }
 
-  /** What plugins do with races (plugins.ts `PluginRaces`): answers that there are none until the game has a user store and a world. */
-  const pluginRaces: PluginRaces = {
-    addShared: async (race) => (races ? races.addShared(race) : t('game.race.unavailable')),
-    removeShared: (id) => races?.removeShared(id),
-    async goToStart(id) {
-      const race = await races?.whole(id);
-      if (!races || !race?.start) return false;
-      if (nav?.mapOpen) nav.toggleMap();
-      return jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
-    },
-    start: (id) => startRace(id),
-    async courseLength(race) {
-      if (!races || !nav) return undefined;
-      await nav.load();
-      // a graph that could not be loaded is not a course without roads: the host tries again
-      if (!nav.roads) throw new Error('the road graph is not loaded');
-      return races.courseLength(race);
-    },
-    refreshList() {
-      if (disposed) return;
-      raceMap?.render();
-      raceMap?.redraw?.();
-    },
-  };
-
   /** Plugins, then the world; `worldReady` once it is loaded. */
   async function start(): Promise<void> {
     // the handle exists before the plugins see it
@@ -3510,7 +3161,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       game: handle,
       container,
       userStore,
-      races: pluginRaces,
+      races: raceArea.forPlugins,
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
@@ -3578,7 +3229,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function teardown(): Promise<void> {
     disposed = true;
     // an edit not yet written by the draft autosave is kept
-    if (races) await Promise.race([races.flushDraft().catch(() => false), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    if (game.races) await Promise.race([game.races.flushDraft().catch(() => false), new Promise((resolve) => setTimeout(resolve, 2000))]);
     plugins.dispose();
     renderer.setAnimationLoop(null);
     // what waits for frames that no longer come: a walk, a teleport
@@ -3597,7 +3248,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     menu.dispose();
     settingsPage.dispose();
     nav?.dispose();
-    designer?.dispose();
+    game.designer?.dispose();
     housePlacer?.dispose();
     objectPlacer?.dispose();
     engineSound.dispose();
@@ -3744,7 +3395,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
       teleportTo: jumps.to,
-      startRace,
+      startRace: raceArea.startRace,
       get teleporter() {
         return jumps.teleporter;
       },
@@ -3757,17 +3408,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return players;
       },
       get races() {
-        return races;
+        return game.races;
       },
       get designer() {
-        return designer;
+        return game.designer;
       },
       get raceMap() {
-        return raceMap;
+        return game.raceMap;
       },
       /** Removed buildings and trees (tests). */
       get removals() {
-        return removals;
+        return game.removals;
       },
       /** What is drawn of the placed objects (tests). */
       get objects() {

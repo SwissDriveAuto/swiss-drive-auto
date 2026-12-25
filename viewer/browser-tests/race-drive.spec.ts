@@ -114,6 +114,21 @@ test.describe('driving a race', () => {
     expect(results(game)!.best, 'none for the car').toBeUndefined();
   });
 
+  test('a race that starts as soon as the game is loaded, as from a link: the saved settings count from the first moment, and the rules of the race in it', async ({ game }) => {
+    const saved = { vehicle: 1, bikeTopSpeed: 50, trees: false, treeCollisions: false, realisticRaces: true };
+    await game.page.addInitScript((options) => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options })), saved);
+    game.addRace({ id: 'street', name: 'Street race' });
+    await game.open({ x: -590, y: 200 });
+    const now = () => game.vt((vt) => ({ vehicle: vt.driving.kind, speed: vt.driving.topSpeedScale.bike, rules: vt.driving.raceRules, trunks: vt.driving.treeCollisions }));
+    // (what a host does with a link to a race, `races.start` of a plugin)
+    await game.vt((vt) => vt.startRace('street'));
+    await game.until('the race is ready on the line', (vt) => vt.races.racing && Math.abs(vt.driving.x - 420) < 5);
+    expect(await now()).toEqual({ vehicle: 'bike', speed: 3, rules: true, trunks: true });
+    expect(await game.vt((vt) => { const { vehicle, trees, realistic } = vt.races.run; return { vehicle, trees, realistic }; }), 'the class of the run').toEqual({ vehicle: 'bike', trees: false, realistic: true });
+    await game.vt((vt) => vt.races.abort(''));
+    expect(await now(), 'the settings of the player again').toEqual({ vehicle: 'bike', speed: 0.5, rules: false, trunks: false });
+  });
+
   test('with the go-kart a race is driven with the car, says so, and gives the kart back', async ({ game }) => {
     await game.page.addInitScript(() => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: 2 } })));
     game.addRace({ id: 'street', name: 'Street race' });
