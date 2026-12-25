@@ -381,6 +381,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const attributionEl = $('attribution');
   const previewEl = $('preview-mark');
   const hud = new Hud($('stats'), $('stats-box'), $('message'), $('location'));
+  const version = versionLines(options.versionText);
+  $('stats-version').textContent = version[0] ?? '';
   const locationHud = new LocationHud(hud);
   const minimap = new Minimap($<HTMLCanvasElement>('minimap'));
   const compass = new Compass($<HTMLCanvasElement>('compass'));
@@ -3459,16 +3461,21 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const p = walker?.position;
       const q = scenery && playerPosition();
       const { e, n } = q ? lv95Of(scenery!.origin, q.x, q.z) : { e: 0, n: 0 };
-      const top = [
-        t('game.stats.frame', { fps: s.avgFps.toFixed(0), ms: s.avgFrameMs.toFixed(1), cpu: cpuMs.toFixed(1) }),
-        t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: lastRender.calls, tris: (lastRender.triangles / 1000).toFixed(1), quality: t(`game.quality.${graphics.quality}`) }),
-        p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}` : t('game.stats.loading'),
+      // numbers of a fixed width: what follows them must not jump
+      const speed = [
+        t('game.stats.frame', { fps: s.avgFps.toFixed(0).padStart(3), ms: s.avgFrameMs.toFixed(1).padStart(4), cpu: cpuMs.toFixed(1).padStart(4) }),
+        t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: String(lastRender.calls).padStart(4), tris: (lastRender.triangles / 1000).toFixed(1).padStart(6), quality: t(`game.quality.${graphics.quality}`) }),
       ];
-      // numbers of a fixed width: the icon after the position must not jump
-      if (q) top.push(t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }));
+      const local = p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}`.trimStart() : t('game.stats.loading');
+      const position = q ? t('game.stats.position', { e, n, height: String(Math.round(q.y)).padStart(4), heading: String(headingOf(q.yaw)).padStart(3) }) : undefined;
       const measured = measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : undefined;
-      // the VR panel has room for seven lines: the details of the map come last
-      hud.setStats([...top, ...(measured ? [measured] : []), ...(scenery?.stats?.() ?? []), ...versionLines(options.versionText)], q ? top.length - 1 : -1);
+      const map = scenery?.stats?.();
+      const last = measured ? [measured] : [];
+      hud.setStats(
+        { speed: [...speed, ...(map ? [map.load] : []), ...last], position, local, map: map?.groups.flat() ?? [] },
+        // the VR panel has room for seven lines: the details of the map come last
+        [...speed, local, ...(position ? [position] : []), ...last, ...(map ? [map.load, ...map.groups.map((g) => g.join('  '))] : []), ...version],
+      );
     }
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)
