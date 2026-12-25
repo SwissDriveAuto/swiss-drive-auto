@@ -179,7 +179,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     // the lists and panels of races show the times and the estimate of the vehicle
     if (o.vehicle !== before.vehicle) game.races?.classChanged();
     engineSound.volume = o.sound ? o.soundVolume : 0;
-    engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+    engineSound.choice = { car: o.carSound, bike: o.bikeSound, kart: o.kartSound };
     driveHud.showMap = o.minimap;
     // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
     if (o.buildingLook !== storedBuilding) {

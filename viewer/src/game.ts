@@ -381,7 +381,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return (key === 'carPaint' ? vehicles.car(o.carModel) : key === 'bikePaint' ? vehicles.bike(o.bikeModel) : undefined)?.paint;
     },
     benchmark: { running: () => bench.running, routes: () => benchArea.routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
-    choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
+    choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : key === 'kartSound' ? engineChoices('kart', engineSound.packs) : undefined),
   });
   engineSound.onPacks = () => settingsPage.refresh();
   const credits = makeGameCredits({

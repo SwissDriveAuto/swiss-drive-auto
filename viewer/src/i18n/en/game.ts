@@ -170,6 +170,8 @@ export const game = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8 sports car (built in)',
   'game.sound.builtin.bike': 'Motocross single (built in)',
+  'game.sound.builtin.kart': 'Kart two-stroke (built in)',
+  'game.sound.builtin.kartCalm': 'Calm two-stroke (built in)',
   'game.sound.recorded': '{name} (recorded)',
 
   // waiting for map data under the vehicle

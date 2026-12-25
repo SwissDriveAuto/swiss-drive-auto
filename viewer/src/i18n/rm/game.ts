@@ -171,6 +171,8 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'Auto da sport V8 (integrà)',
   'game.sound.builtin.bike': 'Motocross cun in cilinder (integrà)',
+  'game.sound.builtin.kart': 'Kart cun motor a dus temps (integrà)',
+  'game.sound.builtin.kartCalm': 'Motor a dus temps ruassaivel (integrà)',
   'game.sound.recorded': '{name} (registrà)',
 
   // waiting for map data under the vehicle

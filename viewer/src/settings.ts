@@ -100,9 +100,10 @@ export interface Options {
   sound: boolean;
   /** Their volume, 0–1. */
   soundVolume: number;
-  /** The car's and the motorbike's engine: an index into the recorded packs of that vehicle (engine-sound.ts `engineChoices`); past the end, the first. */
+  /** The engine of the car, of the motorbike and of the go-kart: an index into engine-sound.ts `engineChoices`; past the end, the first. */
   carSound: number;
   bikeSound: number;
+  kartSound: number;
   /** Flying speed over the map, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
   /** Graphics quality: an index into graphics.ts QUALITIES (0 lowest … 3 high); the quality key cycles it. */
@@ -175,7 +176,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -231,6 +232,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   soundVolume: { min: 0.05, max: 1, step: 0.05 },
   carSound: { min: 0, max: 15, step: 1 },
   bikeSound: { min: 0, max: 15, step: 1 },
+  kartSound: { min: 0, max: 15, step: 1 },
   flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
   quality: { min: 0, max: 3, step: 1 },
   resolution: { min: 0.25, max: 1, step: 0.05 },

@@ -224,6 +224,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Automobilio variklis',
   'settings.option.bikeSound.label': 'Motociklo variklis',
   'settings.option.bikeSound.note': 'įrašyti varikliai pridedami kaip failai: žr. {path}',
+  'settings.option.kartSound.label': 'Kartingo variklis',
   'settings.option.flySpeed.label': 'Skrydžio virš žemėlapio greitis',
   'settings.option.flySpeed.note': 'taip pat greitesnio / lėtesnio skrydžio klavišai; bėgimo klavišu skrendama penkis kartus greičiau, iki 2000 km/h',
   'settings.option.quality.label': 'Grafikos kokybė',

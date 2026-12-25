@@ -172,6 +172,8 @@ export const game: Messages<typeof en> = {
   // engine sounds (engine-sound.ts)
   'game.sound.builtin.car': 'V8 sportski auto (ugrađen)',
   'game.sound.builtin.bike': 'Motokros jednocilindraš (ugrađen)',
+  'game.sound.builtin.kart': 'Dvotaktni gokart (ugrađen)',
+  'game.sound.builtin.kartCalm': 'Mirni dvotaktni motor (ugrađen)',
   'game.sound.recorded': '{name} (snimljen)',
 
   // waiting for map data under the vehicle

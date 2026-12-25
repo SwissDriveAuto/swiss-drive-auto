@@ -219,6 +219,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.carSound.label': 'Motor da l’auto',
   'settings.option.bikeSound.label': 'Motor da la moto',
   'settings.option.bikeSound.note': 'motors registrads vegnan agiuntads sco datotecas: guarda {path}',
+  'settings.option.kartSound.label': 'Motor dal kart',
   'settings.option.flySpeed.label': 'Sveltezza da sgular sur la charta',
   'settings.option.flySpeed.note': 'er las tastas per sgular pli spert / pli plaun; la tasta da currer sgula tschintg giadas pli spert, fin 2000 km/h',
   'settings.option.quality.label': 'Qualitad grafica',

@@ -217,6 +217,7 @@ export const settings = {
   'settings.option.carSound.label': 'Car engine',
   'settings.option.bikeSound.label': 'Motorbike engine',
   'settings.option.bikeSound.note': 'recorded engines are added as files: see {path}',
+  'settings.option.kartSound.label': 'Go-kart engine',
   'settings.option.flySpeed.label': 'Flying speed over the map',
   'settings.option.flySpeed.note': 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h',
   'settings.option.quality.label': 'Graphics quality',
