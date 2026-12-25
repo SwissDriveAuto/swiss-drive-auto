@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: šios vietovės žaidime dar nėra',
   'map.button.teleport.endsRace': 'Lenktynės tada baigsis',
   'map.button.teleport.choose': 'Pirmiausia pasirink tašką: spustelėk žemėlapį arba ieškok',
   'map.button.centre.title': 'Centruoti į tavo padėtį (C; pultas Y)',

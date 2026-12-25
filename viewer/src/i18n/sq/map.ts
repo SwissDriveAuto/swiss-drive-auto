@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Fshi destinacionin (Delete; levë loje X)',
   'map.button.teleport.title': 'Teleportohu te {place}',
   'map.button.teleport.titleKeys': 'Teleportohu te {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: kjo zonë nuk është ende në lojë',
   'map.button.teleport.endsRace': 'Kjo e përfundon garën',
   'map.button.teleport.choose': 'Zgjidh fillimisht një pikë: kliko në hartë ose kërko',
   'map.button.centre.title': 'Përqendro në pozicionin tënd (C; levë loje Y)',

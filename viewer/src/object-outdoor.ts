@@ -32,6 +32,26 @@ export const FENCE: StripType = {
   },
 };
 
+/** Boards one above the other between posts, so that nobody looks in. */
+export const PRIVACY_FENCE: StripType = {
+  id: 'privacy-fence',
+  name: 'edit.object.type.privacyFence',
+  icon: lineDrawing('<path d="M3 3v18M21 3v18M3 5h18v3.500H3zM3 10h18v3.500H3zM3 15h18v3.500H3z"/>'),
+  width: 0.12,
+  height: { standard: 1.8, range: [0.8, 2.4] },
+  options: [FENCE_COLOURS],
+  strip(height, options) {
+    const rgb = chosen(FENCE_COLOURS, options);
+    const boards = Math.max(3, Math.round(height / 0.3));
+    const each = (height - 0.08) / boards;
+    return {
+      material: 'solid',
+      bars: Array.from({ length: boards }, (_, i) => bar(0.015, 0.05 + each * i, 0.05 + each * (i + 1) - 0.02, rgb)),
+      posts: { every: 1.8, half: 0.045, from: -0.5, to: height, colour: rgb.map((c) => c * 0.8) as unknown as Rgb },
+    };
+  },
+};
+
 /** Half of the width of a hedge, how much its upper edges are cut, and how far it goes on below the ground (it can stand across a slope), m. */
 const HEDGE_SIZE = { half: 0.4, cut: 0.12, foot: 0.6 } as const;
 const HEDGE_COLOURS = colourOf(GREEN, DARK_GREEN, { ...RED, rgb: [0.14, 0.024, 0.026] });
@@ -96,4 +116,4 @@ export const POST: PlotType = {
   row: { every: { standard: 2, range: [0.5, 100] }, turn: 0 },
 };
 
-export const OUTDOOR: ObjectCategory = { id: 'outdoor', name: 'edit.object.group.outdoor', types: [FENCE, HEDGE] };
+export const OUTDOOR: ObjectCategory = { id: 'outdoor', name: 'edit.object.group.outdoor', types: [FENCE, PRIVACY_FENCE, HEDGE] };

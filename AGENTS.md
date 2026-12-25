@@ -167,7 +167,9 @@ Everything under `data/` is the owner's private input or a long download. It is 
 - For a non-trivial commit, add a blank line and a body. Use a `-` bullet list when there are several points.
 - If a coding agent wrote the change, end the message with that agent's `Co-Authored-By:` line.
 - Commit often and keep each commit to one topic. Stage only the files you changed. Never push unless the owner asks.
-- `npm run check` must pass before work is declared done or merged into `main`; for a change of the viewer or of the map package format also `npm run test:browser` (see `viewer/README.md`, "Browser tests").
+- `npm run check` must pass before work is declared done or merged into `main`; for a change of the viewer or of the map package format also `npm run test:browser:changed`: the browser tests of the areas that the branch touches, and a small core. It says itself when all of them must run (`viewer/README.md`, "Only the tests of a change"). The pull request says which areas ran.
+- All browser tests (`npm run test:browser`) run before a large release, for a change of a shared file, and once a day on `main` when it changed. A failure of the daily run is fixed before new work is merged.
+- A **small release** needs only `npm run check`, the core and the tests of the touched areas before it goes online; all browser tests run afterwards. What is small and what never is: `CONTRIBUTING.md`, "Small and large releases".
 - Merge a pull request with a merge commit (`gh pr merge <n> --merge`), never with squash or rebase, so the commits of the branch stay in the history. Merge a local branch into `main` the same way (`git merge --no-ff`). After a merge on GitHub, `git pull` the merge commit before you add commits to `main`.
 - Do not use `git stash`, `reset`, `checkout --`, `restore` or `clean` while another agent may be working in the same checkout. Parallel work goes in a git worktree.
 - A change that completes a task closes its issue (`Closes #<n>` in the pull request).
