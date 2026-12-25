@@ -53,9 +53,9 @@ function surfaceIn(files: readonly RoadLinesFile[], x: number, z: number): RoadS
 /**
  * The share of the course (0 to 1) that is not paved: tracks and paths, and open ground where the way from gate to gate
  * follows no road. `leg` gives the line of the road route between two gates (undefined: straight on), `linesAt` the
- * files of road lines at a place; a place without a file is outside the map and does not count.
+ * files of road lines at a place, undefined outside the map, which does not count.
  */
-export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLine, linesAt: (x: number, z: number) => Promise<readonly RoadLinesFile[]>): Promise<number> {
+export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLine, linesAt: (x: number, z: number) => Promise<readonly RoadLinesFile[] | undefined>): Promise<number> {
   let [all, loose] = [0, 0];
   let prev: Pose | undefined = race.start;
   // one lap says it for all
@@ -72,7 +72,7 @@ export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLi
       for (; next < length; next += STEP) {
         const [x, z] = [ax + ((bx - ax) * next) / length, az + ((bz - az) * next) / length];
         const files = await linesAt(x, z);
-        if (!files.length) continue;
+        if (!files) continue;
         const surface = surfaceIn(files, x, z);
         all++;
         // on a route there is a road, also where none is drawn (a junction, a connector); not between it and a gate beside it

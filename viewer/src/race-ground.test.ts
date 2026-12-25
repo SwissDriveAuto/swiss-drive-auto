@@ -29,9 +29,10 @@ describe('the ground of a race', () => {
   it('counts one lap, and only what is on the map', async () => {
     const asked: number[] = [];
     const circuit = race(0, { kind: 'circuit', laps: 5, checkpoints: [gate(400)] });
-    const share = await looseShare(circuit, straight, async (x) => (asked.push(x), x < 200 ? file(road('path', 0, 200)) : []));
+    const share = await looseShare(circuit, straight, async (x) => (asked.push(x), x < 200 ? file(road('path', 0, 200)) : undefined));
     assert.equal(share, 1);
     assert.equal(asked.length, 32);
-    assert.equal(await looseShare(circuit, straight, async () => []), 0);
+    assert.equal(await looseShare(circuit, straight, async () => undefined), 0);
+    assert.equal(await looseShare(circuit, straight, async () => []), 1, 'a part of the map without any road');
   });
 });

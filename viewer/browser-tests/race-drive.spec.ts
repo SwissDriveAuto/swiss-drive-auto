@@ -156,7 +156,7 @@ test.describe('driving a race', () => {
     expect(await now(), 'after the run').toEqual([undefined, 'car', false]);
     // the table of all times has both
     await game.page.locator('#race-prompt').getByRole('button', { name: text('races.board.openTip') }).click();
-    await expect(game.page.locator('.board-dialog')).toContainText('🏎️');
+    await expect(game.page.locator('.board-dialog:not(.players-dialog)')).toContainText('🏎️');
   });
 
   test('a race over grass: the driver of the go-kart is told before the start, and comes to the finish', async ({ game }) => {

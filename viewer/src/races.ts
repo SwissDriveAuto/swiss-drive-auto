@@ -103,8 +103,10 @@ export interface RacesHost {
   placeObstacles?(x: number, z: number): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
-  /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over. */
-  roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
+  /** The graph that `route` finds its way in now; another one when the world grows, undefined while it loads. */
+  roadGraph?(): object | undefined;
+  /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
+  roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
   /** A run began or finished (the game turns these into the plugin events). */
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
@@ -241,8 +243,9 @@ export class Races {
   private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
   /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
   private legs = new Map<string, { line: LegLine; found: boolean; at: number }>();
-  /** The share of a race's course over gravel or grass, by race and version (race-ground.ts); 0 until it is read. */
+  /** The share of a race's course over gravel or grass, by race and version (race-ground.ts), 0 until it is read; for one road graph. */
   private loose = new Map<string, number>();
+  private looseGraph: object | undefined;
   /** When the estimates not yet final were last tried again. */
   private estimatesRetried = 0;
   private active: ActiveRun | undefined;
@@ -946,16 +949,21 @@ export class Races {
    */
   private groundText(r: RaceDoc | undefined, vehicle: VehicleKind): string {
     const { roadLinesAt } = this.host;
-    if (!r || vehicle !== 'kart' || !roadLinesAt) return '';
+    // before the road graph is loaded every leg is a straight line over the grass
+    const graph = this.host.roadGraph?.();
+    if (!r || vehicle !== 'kart' || !roadLinesAt || !graph) return '';
+    if (graph !== this.looseGraph) {
+      this.looseGraph = graph;
+      this.loose.clear();
+      for (const [key, leg] of this.legs) if (!leg.found) this.legs.delete(key);
+    }
     const key = `${r.id}|${r.updated}`;
     if (!this.loose.has(key)) {
-      // only with the routes: before the road graph is loaded every leg is a straight line over the grass
-      this.estimateOf(r);
-      if (!this.estimates.get(this.estimateKey(r))?.final) return '';
       if (this.loose.size > 200) this.loose.clear();
       this.loose.set(key, 0);
       looseShare(r, (a, b) => this.leg(a, b).line, roadLinesAt).then(
         (share) => {
+          if (graph !== this.looseGraph) return;
           this.loose.set(key, share);
           // started at once from the list or a link: told on the line
           const a = this.active;
