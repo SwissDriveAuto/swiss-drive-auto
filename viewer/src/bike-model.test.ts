@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Box3, Group, Mesh, Vector3, type Object3D } from 'three';
-import { BIKE_DESIGNS, BikeModel, FOREARM, UPPER_ARM } from './bike-model.ts';
+import { BIKE_DESIGNS, BikeModel } from './bike-model.ts';
+import { FOREARM, UPPER_ARM } from './rider.ts';
 import { Bike } from './bike.ts';
 import { GhostCar } from './race-scene.ts';
 import { BIKE_LOOKS } from './settings.ts';

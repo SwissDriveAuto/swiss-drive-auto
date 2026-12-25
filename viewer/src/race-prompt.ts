@@ -39,6 +39,8 @@ export interface PromptInput {
   /** Driving is possible in this package (it has roads). */
   canDrive: boolean;
   vehicle: VehicleKind;
+  /** The player has a go-kart, which has no races: this race is driven with `vehicle` instead. */
+  swapped?: boolean;
   /** The trees stand now (false: the best time is the one without trees). */
   trees?: boolean;
   /** The race would be a realistic one (else arcade, which the panel does not name). */
@@ -99,7 +101,7 @@ export function startPrompt(i: PromptInput): Prompt {
     return { ...base, state: 'unsaved', reason: t('races.prompt.unsaved'), action: { id: 'save-start', label: t('races.prompt.saveStart') } };
   }
   if (i.problem) return { ...base, state: 'not-drivable', reason: t('races.prompt.notDrivable', { problem: i.problem }), action: { id: 'edit', label: t('races.prompt.editOnMap') } };
-  const remark = i.draft ? t('races.prompt.draftRemark') : '';
+  const remark = [i.draft ? t('races.prompt.draftRemark') : '', i.swapped ? t('races.run.kartUsesCar') : ''].filter(Boolean).join(' · ');
   if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t('races.prompt.start') } };
   return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: t(i.vehicle === 'bike' ? 'races.prompt.getInBike' : 'races.prompt.getInCar') } };
 }

@@ -1,7 +1,7 @@
 /**
  * Driving mode: gets in and out of the car, steps it and places the camera.
- * Rendering-free apart from the scene objects it owns (the car and the
- * motorbike), so it runs under `node:test`.
+ * Rendering-free apart from the scene objects it owns (the car, the
+ * motorbike and the go-kart), so it runs under `node:test`.
  *
  * Getting in puts the car on the drivable road nearest the walker, facing
  * along it (the way closest to the view). Getting out puts the walker on
@@ -16,7 +16,8 @@ import type { CollisionWorld } from './collider.ts';
 import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
-import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
+import { KART_EYE, KartModel } from './kart-model.ts';
+import { CAR, KART, Vehicle, type DriveKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -51,6 +52,8 @@ export const ROAD_REACH = 500;
 /** The ground of a newer map may lie this far above or below the saved height of a vehicle; more is another level, m. */
 const GROUND_MOVED = 3;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
+/** Low and near: the go-kart is small, and close to the road it feels as fast as it is. */
+const KART_CHASE = { distance: 3.9, height: 1.5, lookHeight: 0.75, follow: 12 };
 /**
  * The chase camera farther from the vehicle than `far` × its distance follows faster, by `pull` (1/s) × ln(how many times
  * farther), so it never lags far behind at speed.
@@ -72,13 +75,15 @@ export class Driving {
   readonly world: DriveWorld;
   readonly car: Vehicle;
   readonly bike: Bike;
+  readonly kart: Vehicle;
   /** Replaced by `setCarLook`. */
   model = new CarModel();
   /** Replaced by `setBikeLook`. */
   bikeModel = new BikeModel();
+  readonly kartModel = new KartModel();
   /** The vehicle in use (`switchTo` changes it). */
-  kind: VehicleKind = 'car';
-  /** Called after every physics step of either vehicle (a race's gates and ramps). */
+  kind: DriveKind = 'car';
+  /** Called after every physics step of any vehicle (a race's gates and ramps). */
   onStep: ((dt: number) => void) | undefined;
   /** A vehicle has been got into (it stays parked where it was left). */
   placed = false;
@@ -115,23 +120,25 @@ export class Driving {
     };
     this.car = new Vehicle(env);
     this.bike = new Bike(env);
-    for (const v of [this.car, this.bike]) v.onStep = (dt) => this.onStep?.(dt);
+    this.kart = new Vehicle(env, 'kart');
+    for (const v of [this.car, this.bike, this.kart]) v.onStep = (dt) => this.onStep?.(dt);
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)
     this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw, this.bike.position.y, this.bike.level);
     this.model.root.visible = false;
     this.bikeModel.root.visible = false;
+    this.kartModel.root.visible = false;
   }
 
   /** The vehicle in use. */
   get vehicle(): DriveVehicle {
-    return this.kind === 'bike' ? this.bike : this.car;
+    return this[this.kind];
   }
 
   /**
-   * Changes the vehicle: the other one takes its place (position, heading and,
+   * Changes the vehicle: the new one takes the place of the old (position, heading and,
    * driving, the speed along the heading). Returns false when it is the one in use.
    */
-  switchTo(kind: VehicleKind): boolean {
+  switchTo(kind: DriveKind): boolean {
     if (kind === this.kind) return false;
     const from = this.vehicle;
     const p = from.position;
@@ -168,15 +175,16 @@ export class Driving {
     return true;
   }
 
-  /** In a race both vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
+  /** In a race both of its vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
   set raceRules(on: boolean) {
     this.car.raceRules = this.bike.raceRules = on;
   }
 
-  /** Switches the rear lights of both vehicles on for the night. */
+  /** Switches the rear lights of all vehicles on for the night. */
   set night(on: boolean) {
     this.model.tail.set({ night: on });
     this.bikeModel.tail.set({ night: on });
+    this.kartModel.tail.set({ night: on });
   }
 
   /** The vehicle in use as its headlights need it, where it is drawn (left standing, it keeps the speed it had: the light is that of a parked one). */
@@ -189,8 +197,15 @@ export class Driving {
   private showModels(): void {
     this.model.root.visible = this.placed && this.kind === 'car';
     this.bikeModel.root.visible = this.placed && this.kind === 'bike';
+    this.kartModel.root.visible = this.placed && this.kind === 'kart';
+    this.syncModel(0);
+  }
+
+  /** Moves the model of the vehicle in use to where it is drawn. */
+  private syncModel(dt: number): void {
     if (this.kind === 'car') this.model.sync(this.car.drawn);
-    else this.bikeModel.sync(this.bike.drawn, 0);
+    else if (this.kind === 'bike') this.bikeModel.sync(this.bike.drawn, dt);
+    else this.kartModel.sync(this.kart.drawn, dt);
   }
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
@@ -251,7 +266,7 @@ export class Driving {
     const p = this.vehicle.position;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
-    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : CAR.width / 2)) this.reset();
+    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : (this.kind === 'kart' ? KART : CAR).width / 2)) this.reset();
   }
 
   /**
@@ -308,11 +323,11 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
-    // the car stays parked where it was left, the motorbike with its whole rider (hidden in the view over the bars)
+    // the vehicle stays parked where it was left, with its whole rider (hidden in the rider's own view)
     this.active = false;
-    if (this.bikeModel.firstPerson) {
-      this.bikeModel.firstPerson = false;
-      this.bikeModel.sync(this.bike.drawn, 0);
+    if (this.bikeModel.firstPerson || this.kartModel.firstPerson) {
+      this.bikeModel.firstPerson = this.kartModel.firstPerson = false;
+      this.syncModel(0);
     }
     return v.yaw;
   }
@@ -349,11 +364,9 @@ export class Driving {
     if (!this.active) return;
     this.vehicle.update(dt, input);
     if (walker) this.sync(walker);
-    if (this.kind === 'car') this.model.sync(this.car.drawn);
-    else {
-      this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
-      this.bikeModel.sync(this.bike.drawn, dt);
-    }
+    this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
+    this.kartModel.firstPerson = this.view === 'hood';
+    this.syncModel(dt);
   }
 
   private sync(walker: Walker): void {
@@ -361,7 +374,7 @@ export class Driving {
     walker.velocityY = 0;
   }
 
-  /** The camera for this frame, from the vehicle as it is drawn: a smooth chase camera above and behind, or the hood view. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
+  /** The camera for this frame, from the vehicle as it is drawn: a smooth chase camera above and behind, or the view over the bonnet, the bars or from the kart's seat. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
   camera(dt: number, orbitYaw = 0, orbitPitch = 0): CameraPose {
     const v = this.vehicle.drawn;
     const p = v.position;
@@ -369,6 +382,13 @@ export class Driving {
     if (this.view === 'hood' && bike && !this.bike.crash) {
       this.camReady = false;
       return barView(this.bike.drawn, orbitYaw, orbitPitch);
+    }
+    if (this.view === 'hood' && this.kind === 'kart') {
+      this.camReady = false;
+      // half of the pitch: off the road the ground shakes the kart more than the driver's head
+      const up = Math.cos(v.pitch) * KART_EYE.y - Math.sin(v.pitch) * KART_EYE.z;
+      const back = Math.sin(v.pitch) * KART_EYE.y + Math.cos(v.pitch) * KART_EYE.z;
+      return { x: p.x + Math.sin(v.yaw) * back, y: p.y + up, z: p.z + Math.cos(v.yaw) * back, yaw: v.yaw + orbitYaw, pitch: v.pitch * 0.5 - 0.1 + orbitPitch, roll: v.roll * 0.5 };
     }
     if (this.view === 'hood' && !bike) {
       const fx = -Math.sin(v.yaw);
@@ -378,7 +398,7 @@ export class Driving {
       const ahead = 1.0;
       return { x: p.x + fx * ahead, y: p.y + 1.45 + Math.sin(v.pitch) * ahead, z: p.z + fz * ahead, yaw: v.yaw + orbitYaw, pitch: v.pitch - 0.04 + orbitPitch };
     }
-    const CHASE = bike ? BIKE_CHASE : CAR_CHASE;
+    const CHASE = bike ? BIKE_CHASE : this.kind === 'kart' ? KART_CHASE : CAR_CHASE;
     const yaw = v.yaw + orbitYaw;
     // in a jump the camera opens up: it may look straight down, looks down along a falling flight and pulls back with the height
     const A = AIR_CAMERA;

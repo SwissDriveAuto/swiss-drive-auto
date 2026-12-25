@@ -10,7 +10,8 @@
  * (bike-helmet.ts), a jersey, trousers, boots and gloves. Posed by bike-model.ts.
  */
 import { BoxGeometry, CapsuleGeometry, CylinderGeometry, Euler, Group, Matrix4, Quaternion, SphereGeometry, TorusGeometry, type Material, type Vector3 } from 'three';
-import type { BikeBuild, BikeDesign, RiderLimbs } from './bike-model.ts';
+import type { BikeBuild, BikeDesign } from './bike-model.ts';
+import type { RiderLimbs } from './rider.ts';
 import { racingHelmet } from './bike-helmet.ts';
 import { at, shell, steeringHead, v3, type Parts } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
