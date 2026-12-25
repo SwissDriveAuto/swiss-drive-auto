@@ -33,6 +33,7 @@ import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
 import { CAR, SURFACES, type Surface, type SurfaceGrip } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
+import { StepMotion } from './step-motion.ts';
 
 export { CAR, SURFACES, type Surface, type SurfaceGrip };
 
@@ -147,8 +148,12 @@ export interface DriveVehicle {
   level: Level | undefined;
   startBoost(target: number, seconds: number): void;
   update(dt: number, input: VehicleInput): number;
-  /** The model's pose now. */
+  /** The model's pose at the last physics step. */
   pose(): VehiclePose;
+  /** The vehicle as it is drawn: between the last two physics steps (step-motion.ts). For the picture only; read it anew every frame. */
+  readonly drawn: DriveVehicle;
+  /** How far `drawn` is behind the physics, s. */
+  readonly drawnLag: number;
 }
 
 export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
@@ -187,12 +192,13 @@ export class Vehicle implements DriveVehicle {
   /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
   boost: { target: number; rate: number; left: number } | undefined;
   private readonly env: VehicleEnv;
-  private acc = 0;
+  private readonly motion: StepMotion<Vehicle>;
   private readonly bottom = new Vector3();
   private readonly top = new Vector3();
 
   constructor(env: VehicleEnv) {
     this.env = env;
+    this.motion = new StepMotion<Vehicle>(this);
   }
 
   /** Puts the car at rest on the ground at (x, z), facing `yaw`. */
@@ -203,13 +209,21 @@ export class Vehicle implements DriveVehicle {
     this.yaw = yaw;
     this.vx = this.vz = this.vy = 0;
     this.steer = 0;
-    this.acc = 0;
     this.boost = undefined;
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
     this.roll = g?.roll ?? 0;
     this.surface = this.env.surfaceAt(x, z);
+    this.motion.reset();
+  }
+
+  get drawn(): Vehicle {
+    return this.motion.drawn;
+  }
+
+  get drawnLag(): number {
+    return this.motion.lag;
   }
 
   /** Speeds the car up along its heading to `target` m/s within `seconds` (a ramp's boost). */
@@ -234,18 +248,10 @@ export class Vehicle implements DriveVehicle {
 
   /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
   update(dt: number, input: VehicleInput): number {
-    this.acc += Math.min(dt, 0.25);
-    const parts = stepParts(this.topSpeedScale, this.speed);
-    let n = 0;
-    while (this.acc >= CAR.step - 1e-9) {
-      this.acc -= CAR.step;
-      for (let i = 0; i < parts; i++) {
-        this.fixedStep(CAR.step / parts, input);
-        this.onStep?.(CAR.step / parts);
-      }
-      n++;
-    }
-    return n;
+    return this.motion.run(dt, stepParts(this.topSpeedScale, this.speed), (part) => {
+      this.fixedStep(part, input);
+      this.onStep?.(part);
+    });
   }
 
   private fixedStep(dt: number, input: VehicleInput): void {

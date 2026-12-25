@@ -126,7 +126,7 @@ export class BikeModel {
   readonly root = new Group();
   private readonly design: BikeDesign;
   private readonly axles: NonNullable<BikeDesign['axles']>;
-  private readonly frame = new Group();
+  readonly frame = new Group();
   /** The sprung part (sinks on the suspension). */
   private readonly sprung = new Group();
   private readonly steer = new Group();

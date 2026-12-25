@@ -51,6 +51,11 @@ export const ROAD_REACH = 500;
 /** The ground of a newer map may lie this far above or below the saved height of a vehicle; more is another level, m. */
 const GROUND_MOVED = 3;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
+/**
+ * The chase camera farther from the vehicle than `far` × its distance follows faster, by `pull` (1/s) × ln(how many times
+ * farther), so it never lags far behind at speed.
+ */
+const CATCH_UP = { far: 1.6, pull: 100 } as const;
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
 /**
@@ -84,6 +89,9 @@ export class Driving {
   /** More soft walls for the car (a race's ramps): the push out for a body circle at (x, z) with its wheels at `y`, or undefined. */
   extraWalls: ((x: number, y: number, z: number, radius: number) => { x: number; z: number } | undefined) | undefined;
   private readonly cam = new Vector3();
+  /** Where the chase camera wanted to be in the frame before, and the point it looked at. */
+  private readonly camWant = new Vector3();
+  private readonly camLook = new Vector3();
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
@@ -92,6 +100,8 @@ export class Driving {
   private readonly camLevelAt = new Vector3();
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
+  /** The height over the ground that the camera pulls back for: softened, since a bridge or a roof passes below at once, m. */
+  private airHeight = 0;
 
   constructor(world: DriveWorld) {
     this.world = world;
@@ -164,18 +174,18 @@ export class Driving {
     this.bikeModel.tail.set({ night: on });
   }
 
-  /** The vehicle in use as its headlights need it (left standing, it keeps the speed it had: the light is that of a parked one). */
+  /** The vehicle in use as its headlights need it, where it is drawn (left standing, it keeps the speed it had: the light is that of a parked one). */
   headlights(): HeadlightPose {
-    const v = this.vehicle;
+    const v = this.vehicle.drawn;
     const { x, y, z } = v.position;
-    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: this.active ? v.speed : 0, braking: this.active && v.braking };
+    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.drawn.groundPitch : v.pitch, speed: this.active ? v.speed : 0, braking: this.active && v.braking };
   }
 
   private showModels(): void {
     this.model.root.visible = this.placed && this.kind === 'car';
     this.bikeModel.root.visible = this.placed && this.kind === 'bike';
-    if (this.kind === 'car') this.model.sync(this.car);
-    else this.bikeModel.sync(this.bike, 0);
+    if (this.kind === 'car') this.model.sync(this.car.drawn);
+    else this.bikeModel.sync(this.bike.drawn, 0);
   }
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
@@ -297,7 +307,7 @@ export class Driving {
     this.active = false;
     if (this.bikeModel.firstPerson) {
       this.bikeModel.firstPerson = false;
-      this.bikeModel.sync(this.bike, 0);
+      this.bikeModel.sync(this.bike.drawn, 0);
     }
     return v.yaw;
   }
@@ -334,10 +344,10 @@ export class Driving {
     if (!this.active) return;
     this.vehicle.update(dt, input);
     if (walker) this.sync(walker);
-    if (this.kind === 'car') this.model.sync(this.car);
+    if (this.kind === 'car') this.model.sync(this.car.drawn);
     else {
       this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
-      this.bikeModel.sync(this.bike, dt);
+      this.bikeModel.sync(this.bike.drawn, dt);
     }
   }
 
@@ -346,14 +356,14 @@ export class Driving {
     walker.velocityY = 0;
   }
 
-  /** The camera for this frame: a smooth chase camera above and behind, or the hood view. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
+  /** The camera for this frame, from the vehicle as it is drawn: a smooth chase camera above and behind, or the hood view. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
   camera(dt: number, orbitYaw = 0, orbitPitch = 0): CameraPose {
-    const v = this.vehicle;
+    const v = this.vehicle.drawn;
     const p = v.position;
     const bike = this.kind === 'bike';
     if (this.view === 'hood' && bike && !this.bike.crash) {
       this.camReady = false;
-      return barView(this.bike, orbitYaw, orbitPitch);
+      return barView(this.bike.drawn, orbitYaw, orbitPitch);
     }
     if (this.view === 'hood' && !bike) {
       const fx = -Math.sin(v.yaw);
@@ -373,7 +383,8 @@ export class Driving {
     const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
     const under = air > 0 ? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
     const height = under === undefined ? 0 : Math.max(0, p.y - under);
-    const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, height / A.fullHeight));
+    this.airHeight += (height - this.airHeight) * (1 - Math.exp(-A.blendOut * dt));
+    const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, this.airHeight / A.fullHeight));
     const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
     const elev = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
     const tx = p.x;
@@ -385,11 +396,17 @@ export class Driving {
       this.camLevel = v.level;
       this.camReady = true;
     } else {
-      this.cam.lerp(want, 1 - Math.exp(-CHASE.follow * dt));
-      // keep the distance to the car within bounds, so it never lags far behind at speed
-      const d = this.cam.distanceTo(new Vector3(tx, ty, tz));
-      if (d > distance * 1.6) this.cam.lerp(want, 1 - (distance * 1.6) / d);
+      // the exact way of a camera that follows a point moving evenly through the frame: the same at any frame rate, and behind a steady car at a steady distance
+      const far = this.cam.distanceTo(this.camLook) / (distance * CATCH_UP.far);
+      const follow = CHASE.follow + CATCH_UP.pull * Math.log(Math.max(1, far));
+      const keep = Math.exp(-follow * dt);
+      const moved = want.clone().sub(this.camWant);
+      this.cam.sub(this.camWant).multiplyScalar(keep).add(want);
+      if (dt > 0) this.cam.addScaledVector(moved, -(1 - keep) / (follow * dt));
+      else this.cam.sub(moved);
     }
+    this.camWant.copy(want);
+    this.camLook.set(tx, ty, tz);
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
@@ -423,7 +440,7 @@ export class Driving {
     const dy = ty - eye.y;
     const dz = tz - eye.z;
     // the bike's chase camera follows a little of its lean (not while it lies on its side)
-    const roll = bike && !this.bike.crash ? this.bike.roll * 0.25 : 0;
+    const roll = bike && !this.bike.crash ? v.roll * 0.25 : 0;
     return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), roll };
   }
 }
