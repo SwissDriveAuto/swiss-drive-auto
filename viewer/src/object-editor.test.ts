@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { LINE_LIMITS, type ObjectsDoc, type PlacedLine, type PlacedObject } from './object-doc.ts';
+import { AREA_OBJECTS, LINE_LIMITS, type ObjectsDoc, type PlacedArea, type PlacedLine, type PlacedObject } from './object-doc.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { FakeEvent, fakePage, type FakeNode } from './test-dom.ts';
 import { MemoryUserStore } from './user-store.ts';
@@ -188,6 +188,65 @@ describe('the object designer', () => {
     assert.deepEqual([line().every, line().heading], [4, 0]);
     write('Spacing (m)', '0.1');
     assert.equal(line().every, 2);
+  });
+
+  it('fills an area: a click for each corner, the first one again ends it; then its numbers, corners and copies', () => {
+    const area = () => layer.areas.at(-1)!;
+    const corners = (a: PlacedArea = area()) => a.points.map(([e, n]) => [e - 1000, 1000 - n]);
+    press('Bench');
+    write('Placement', 'row');
+    assert.match(panel().textContent, /where the line starts/);
+    write('Placement', 'area');
+    assert.match(panel().textContent, /first corner of the area/);
+    click([0, 0], [40, 0]);
+    // two corners are no area
+    click([40, 0], [0.2, 0.2]);
+    key('Enter');
+    assert.equal(layer.areas.length, 0);
+    click([40, 30], [0, 30], [0.2, 0.2]);
+    assert.deepEqual([layer.areas.length, layer.lines.length, corners(), area().every, area().heading], [1, 0, [[0, 0], [40, 0], [40, 30], [0, 30]], 10, 0]);
+    assert.match(panel().textContent, /12 objects · 1200 m²/);
+    write('Spacing (m)', '5');
+    assert.match(panel().textContent, /48 objects/);
+    // the arrangement counts only with some disorder
+    assert.ok((field('Arrangement') as unknown as HTMLInputElement).disabled);
+    write('Disorder (%)', '30');
+    write('Arrangement', '7');
+    write('Direction (°)', '20');
+    assert.deepEqual([area().scatter, area().seed, area().heading], [0.3, 7, 20]);
+    write('Spacing (m)', '0.5');
+    assert.equal(area().every, 2, 'the type allows no less');
+    // a drag from its middle moves it, one of a corner pulls that
+    assert.ok(drag([20, 15], [30, 15]));
+    assert.deepEqual(corners()[0], [10, 0]);
+    assert.ok(drag([10, 0], [0, -10]));
+    assert.deepEqual(corners(), [[0, -10], [50, 0], [50, 30], [10, 30]]);
+    press('Duplicate the object');
+    assert.deepEqual([layer.areas.length, corners()[0], area().seed], [2, [52, -10], 7]);
+    // three corners stay
+    tap(102, 0);
+    key('Delete');
+    assert.equal(corners().length, 3);
+    tap(52, -10);
+    key('Delete');
+    assert.equal(corners().length, 3);
+    asked!.yes();
+    assert.equal(layer.areas.length, 1);
+    // a click in it picks it
+    tap(30, 20);
+    assert.match(panel().textContent, /m²/);
+    press('Undo');
+    assert.equal(layer.areas.length, 2);
+  });
+
+  it('says when an area would have too many objects', () => {
+    press('Post');
+    write('Placement', 'area');
+    click([0, 0], [100, 0], [100, 100], [0, 100]);
+    assert.match(panel().textContent, new RegExp(`${AREA_OBJECTS} objects`));
+    // the corner that was too much is not there
+    click([0, 50], [0, 0]);
+    assert.deepEqual([layer.areas.length, layer.areas[0]!.points.length], [1, 4]);
   });
 
   it('stops at the limits, with a message, and keeps what was there', () => {

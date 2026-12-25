@@ -17,10 +17,10 @@
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
-import { isStrip, lineType, optionsOf, partsOf, plotType, rowOf, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
-import { asLine, asPlaced, LINE_LIMITS, pathOf, type ObjectItem, type PlacedLine } from './object-doc.ts';
+import { isStrip, lineType, optionsOf, partsOf, plotsOf, plotType, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
+import { asArea, asLine, asPlaced, pathOf, type ObjectItem, type PlacedArea, type PlacedLine } from './object-doc.ts';
 import { drapeSteps, WATER, type Draped, type GroundTile } from './object-drape.ts';
-import { rowPlots, stretchesOf, type Stretch } from './object-line.ts';
+import { stretchesOf, type Stretch } from './object-line.ts';
 import { cornersOf, onPlot, plotOf, toLocal, toWorld, worldPoints, type Origin, type Plot } from './object-plot.ts';
 import { stripSteps, type Solid } from './object-strip.ts';
 import { snowOn } from './snow-cover.ts';
@@ -370,7 +370,7 @@ export class ObjectScene {
       const type = plotType(object.type);
       return type && [this.typeEntry(type, plotOf(object, origin), object.options)];
     }
-    const line = asLine(item);
+    const line = asLine(item) ?? asArea(item);
     return line && this.lineEntries(line, origin);
   }
 
@@ -387,11 +387,14 @@ export class ObjectScene {
     return { type, x: plot.x, z: plot.z, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, what: { plot, bare, on, build }, laid: {} };
   }
 
-  private lineEntries(line: PlacedLine, origin: Origin): Entry[] | undefined {
+  private lineEntries(line: PlacedLine | PlacedArea, origin: Origin): Entry[] | undefined {
     const type = lineType(line.type);
     if (!type) return undefined;
-    const path = pathOf(worldPoints(line.points, origin), line.closed);
-    if (!isStrip(type)) return rowPlots(path, rowOf(type, line), LINE_LIMITS.objects).map((plot) => this.typeEntry(type, plot, line.options));
+    const points = worldPoints(line.points, origin);
+    if (!isStrip(type)) return plotsOf(type, line, points).map((plot) => this.typeEntry(type, plot, line.options));
+    // (an area of fences: not made by this version)
+    if (line.kind === 'area') return undefined;
+    const path = pathOf(points, line.closed);
     const parts = type.strip(line.height ?? type.height.standard, optionsOf(type, line.options));
     return stretchesOf(path, type.width, parts.posts?.every).map((stretch) => ({ type: type.id, x: stretch.x, z: stretch.z, radius: stretch.radius, box: stretch.box, what: { stretch, parts }, laid: {} }));
   }

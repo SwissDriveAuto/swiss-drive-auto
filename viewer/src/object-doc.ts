@@ -3,12 +3,13 @@
  * server): collection `objects` of the user store, `objects/<map>.json`.
  *
  * - An item has an id and a `kind`. This engine draws the kinds `object`, one object of a type of the catalogue
- *   (object-catalog.ts) at a place, and `line`, one thing along a line of points. Areas and groups (#36) are to be other
- *   kinds beside them, and an item can say in a field of its own that it belongs to one.
+ *   (object-catalog.ts) at a place, `line`, one thing along a line of points, and `area`, many of one type that fill the
+ *   ground inside a boundary. Groups (#36) are to be another kind beside them, and an item can say in a field of its own
+ *   that it belongs to one.
  * - What this engine does not know is kept as it is and not drawn: other kinds, types of objects that a newer or another
  *   catalogue has, fields and options it has never heard of, and an item whose values make no sense or go over the limits.
  *   Only a document that is broken as a whole (no list, an item without an id) is refused.
- * - **Why a line is a new kind and the version stays 1:** an engine from before the lines keeps every item of a kind it
+ * - **Why a line or an area is a new kind and the version stays 1:** an engine from before them keeps every item of a kind it
  *   does not know, draws nothing for it and writes it back with each save. A new version would lock that engine out of
  *   all objects, and an `object` with points would be drawn there as one lost piece at a wrong place. So a new kind is
  *   the way for each addition that an older engine cannot show; the version is for a change that would make it wrong.
@@ -18,6 +19,7 @@
  */
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 import type { Revisioned } from './map-doc.ts';
+import { countIn } from './object-area.ts';
 import { isNum, isObj, isSlug, Problems } from './race-model.ts';
 
 export const OBJECTS_FORMAT = formatId('objects');
@@ -74,9 +76,32 @@ export interface PlacedLine extends ObjectItem {
   name?: string;
 }
 
+/** Many objects of one type on the ground inside a boundary (object-area.ts says where each stands). */
+export interface PlacedArea extends ObjectItem {
+  kind: 'area';
+  type: string;
+  /** The corners of the boundary: east and north, m, 3 up to `LINE_LIMITS.points`. The last one leads back to the first. */
+  points: PlacedLine['points'];
+  /** From the middle of one object to the next, both ways, m. */
+  every: number;
+  /** Where they look and how their rows run: degrees clockwise from grid north. */
+  heading: number;
+  size?: Size;
+  /** How far they are from even rows: 0 (absent) to 1. */
+  scatter?: number;
+  /** Which of the random arrangements it is: a whole number. Saved, so that it is the same each time. */
+  seed?: number;
+  options?: PlacedObject['options'];
+  name?: string;
+}
+
 /** The most points, m and single objects of one line. */
 export const LINE_LIMITS = { points: 200, length: 5000, objects: 1000 } as const;
 export type LineProblem = keyof typeof LINE_LIMITS;
+/** The most single objects of one area; its boundary has the limits of a line. */
+export const AREA_OBJECTS = 2000;
+/** The highest `seed`. */
+export const MAX_SEED = 9999;
 
 /** The points of a line with its way back to the first one, when it is closed. */
 export const pathOf = <P extends readonly [number, number]>(points: readonly P[], closed?: boolean): readonly P[] => (closed && points.length > 2 ? [...points, points[0]!] : points);
@@ -89,6 +114,11 @@ export function lineProblem({ points, closed, every }: Pick<PlacedLine, 'points'
   const length = lengthOf(pathOf(points, closed));
   if (length > LINE_LIMITS.length) return 'length';
   return every !== undefined && length / every >= LINE_LIMITS.objects ? 'objects' : undefined;
+}
+
+/** The limit that an area goes over, if any. */
+export function areaProblem({ points, every, heading }: Pick<PlacedArea, 'points' | 'every' | 'heading'>): LineProblem | undefined {
+  return lineProblem({ points, closed: true }) ?? (countIn(points.map(([e, n]) => [e, -n]), { every, heading }, AREA_OBJECTS + 1) > AREA_OBJECTS ? 'objects' : undefined);
 }
 
 export interface ObjectsDoc extends Revisioned {
@@ -130,6 +160,9 @@ const isPlace = (v: unknown): boolean => isPair(v, (n) => isNum(n, -COORDINATE, 
 const maybe = (v: unknown, ok: (v: unknown) => boolean): boolean => v === undefined || ok(v);
 const isText = (v: unknown): boolean => typeof v === 'string';
 
+/** Places from `least` up to the limit (which is looked at before each point is). */
+const isPath = (v: unknown, least: number): boolean => Array.isArray(v) && v.length >= least && v.length <= LINE_LIMITS.points && v.every(isPlace);
+
 /** The item as an object that can be drawn, if it is one and its values make sense (its type may still be unknown). */
 export function asPlaced(item: ObjectItem): PlacedObject | undefined {
   const o = item as Partial<PlacedObject>;
@@ -144,11 +177,7 @@ export function asLine(item: ObjectItem): PlacedLine | undefined {
   const good =
     l.kind === 'line' &&
     isText(l.type) &&
-    Array.isArray(l.points) &&
-    l.points.length >= 2 &&
-    // (before each point is looked at)
-    l.points.length <= LINE_LIMITS.points &&
-    l.points.every(isPlace) &&
+    isPath(l.points, 2) &&
     [l.height, l.every].every((v) => maybe(v, isSize)) &&
     maybe(l.size, (v) => isPair(v, isSize)) &&
     maybe(l.heading, (v) => isNum(v)) &&
@@ -156,6 +185,23 @@ export function asLine(item: ObjectItem): PlacedLine | undefined {
     maybe(l.options, isObj) &&
     maybe(l.name, isText);
   return good && !lineProblem(l as PlacedLine) ? (l as PlacedLine) : undefined;
+}
+
+/** The same for an area. */
+export function asArea(item: ObjectItem): PlacedArea | undefined {
+  const a = item as Partial<PlacedArea>;
+  const good =
+    a.kind === 'area' &&
+    isText(a.type) &&
+    isPath(a.points, 3) &&
+    isSize(a.every) &&
+    isNum(a.heading) &&
+    maybe(a.size, (v) => isPair(v, isSize)) &&
+    maybe(a.scatter, (v) => isNum(v, 0, 1)) &&
+    maybe(a.seed, (v) => isNum(v, 0, MAX_SEED) && Number.isInteger(v)) &&
+    maybe(a.options, isObj) &&
+    maybe(a.name, isText);
+  return good && !areaProblem(a as PlacedArea) ? (a as PlacedArea) : undefined;
 }
 
 /** What the player typed as a name: undefined for none. */
