@@ -32,7 +32,7 @@ import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
-import { closeButton, iconButton, iconMark, titleRow } from './ui-buttons.ts';
+import { closeButton, iconButton, iconMark, iconSvg, titleRow } from './ui-buttons.ts';
 
 export { closeButton };
 
@@ -85,6 +85,23 @@ export interface RaceMapHost {
 
 /** A plugin's button: a small icon, or a text button without one. */
 const toButton = (b: PluginButton): HTMLButtonElement => (b.icon ? iconButton(b.icon, b.title ?? b.label, () => b.onClick(), !!b.disabled) : button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled));
+
+/** One breath of the glow of a button with `emphasis`, ms (map.css `race-glow`). */
+const GLOW_MS = 2800;
+
+/** A plugin's button with `place: 'first'`, as it stands before Start in a race's row and beside Save in the editor: icon and text. */
+function firstButton(b: PluginButton): HTMLButtonElement {
+  const made = button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled);
+  made.classList.add('race-first-button');
+  const icon = b.icon && iconSvg(b.icon);
+  if (icon) made.prepend(icon);
+  if (b.emphasis && !b.disabled) {
+    made.classList.add('glow');
+    // the list is drawn anew at each change: the glow goes on where it was, the same for all rows
+    made.style.setProperty('--glow-from', `${-Math.round(performance.now() % GLOW_MS)}ms`);
+  }
+  return made;
+}
 
 /** The built-in tab; plugin pages are kept apart by `pageTab`, so a page with any id cannot take its place. */
 const MY_RACES = 'mine';
@@ -849,7 +866,7 @@ export class RaceMap implements MapOverlay {
     b.disabled = !!this.editor || this.driven;
   }
 
-  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and start, teleport and route. All other actions are in the box. */
+  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and the host's first buttons, start, teleport and route. All other actions are in the box. */
   private tableRow(r: Entry, cols: Columns): HTMLTableRowElement {
     const own = r.own;
     const editing = !!own && this.editor?.race.id === r.id;
@@ -868,7 +885,7 @@ export class RaceMap implements MapOverlay {
         time: timeCell(r.row, stats),
         stats,
         board: r.board,
-        actions: el('div', { className: 'race-actions' }, ...this.goButtons(r)),
+        actions: el('div', { className: 'race-actions' }, ...this.firstButtons(r), ...this.goButtons(r)),
         className: [...(editing ? ['editing'] : []), ...(picked ? ['picked'] : [])].join(' '),
       },
       cols,
@@ -886,11 +903,16 @@ export class RaceMap implements MapOverlay {
   }
 
   /** The host's buttons of a race: `races.raceActions` of an own one, `TabRace.buttons` of a tab's. */
-  private hostButtons(r: Entry): readonly PluginButton[] {
+  private hostButtons(r: Pick<Entry, 'id' | 'name' | 'tab'>): readonly PluginButton[] {
     if (r.tab) return (r.tab.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
     // they come with the whole race (`Races.want`)
     const race = this.host.races.race(r.id);
     return race ? (this.host.raceButtons?.({ id: r.id, name: r.name, race }) ?? []) : [];
+  }
+
+  /** The host's buttons that stand first in a race's row (`place: 'first'`); a race of the player's own has them once it is read whole. */
+  private firstButtons(r: Pick<Entry, 'id' | 'name' | 'tab'>): HTMLButtonElement[] {
+    return this.hostButtons(r).flatMap((b) => (b.place === 'first' ? [firstButton(b)] : []));
   }
 
   /**
@@ -1241,6 +1263,8 @@ export class RaceMap implements MapOverlay {
         button(t('races.button.undo'), t('races.button.undoTip'), () => e.undo(), !e.canUndo),
         button(t('races.button.redo'), t('races.button.redoTip'), () => e.redo(), !e.canRedo),
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.button.saveTip'), () => void this.host.races.save(), !e.dirty),
+        // they are about the saved race: not while it has unsaved changes
+        ...(e.dirty ? [] : this.firstButtons({ id: r.id, name: r.name })),
         button(t('races.button.edit3d'), t('races.button.edit3dTip'), () => this.host.design3d()),
         this.testButton(e),
       ),

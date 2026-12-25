@@ -87,9 +87,25 @@ const examplePlugin: GamePlugin<GameHandle> = {
     renderList();
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
 
-    // a button in the box of each of the player's races (a click on its name in the races list)
+    // a button in the box of each of the player's races (a click on its name in the races list). Until its first click it
+    // also stands first in the race's row, and beside Save in the editor, with a border that glows
+    const greeted = new Set<string>();
     ctx.slot('races.raceActions', {
-      buttons: (race) => [{ label: 'Hello', title: 'A button from the example host', onClick: () => ctx.note(`Hello from the example host: ${race.name}`) }],
+      buttons: (race) => [
+        {
+          label: 'Hello',
+          icon: 'done',
+          title: 'A button from the example host',
+          ...(greeted.has(race.id) ? {} : { place: 'first', emphasis: true }),
+          // a race that ends nowhere cannot be greeted: the button is there, grey and without the glow
+          disabled: !race.race?.finish,
+          onClick: () => {
+            greeted.add(race.id);
+            ctx.note(`Hello from the example host: ${race.name}`);
+            ctx.races.refreshList?.();
+          },
+        },
+      ],
     });
 
     // a line in the start panel of every race, and a box after each finish

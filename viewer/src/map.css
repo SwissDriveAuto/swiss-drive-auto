@@ -446,6 +446,9 @@
     width: auto;
     margin-left: auto;
   }
+  #map-screen .race-table .race-actions {
+    flex-wrap: wrap;
+  }
   #map-screen .race-table td.rc-kind,
   #map-screen .race-table td.rc-gates,
   #map-screen .race-table td.rc-best {
@@ -549,6 +552,49 @@
   background: #6b1d5c;
   border-color: #ff4fd8;
   font-weight: 600;
+}
+/* a host's button that stands first in a race's row and beside Save in the editor (race-map.ts `firstButton`): short labels on one line, long ones on two */
+#map-screen .race-first-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: max-content;
+  max-width: 17em;
+  white-space: normal;
+  text-align: left;
+}
+#map-screen .race-first-button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+#map-screen .race-first-button.glow {
+  border-color: #ffd21a;
+}
+/* only the opacity moves: no new layout or shadow for each picture */
+#map-screen .race-first-button.glow::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 7px 1px rgba(255, 210, 26, 0.75);
+  pointer-events: none;
+  animation: race-glow 2.8s ease-in-out var(--glow-from, 0s) infinite;
+}
+@keyframes race-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #map-screen .race-first-button.glow::after {
+    content: none;
+  }
 }
 #map-screen .race-picked {
   margin: 6px 0;
