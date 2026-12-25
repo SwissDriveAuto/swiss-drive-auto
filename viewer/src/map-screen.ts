@@ -56,6 +56,8 @@ export interface MapScreenHost {
   credits: MapCredits;
   /** Opens the page with all credits, over the map. */
   openCredits(): void;
+  /** The button of the game's menu (game-menu.ts), in the top line before "Races". */
+  menuButton?: HTMLButtonElement;
   /** Whether a page or the menu of the game is open over the map: the keys are not the map's then. */
   covered(): boolean;
   /** The map's extent (world frame), to keep the view near it. */
@@ -180,7 +182,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export class MapScreen {
   readonly root: HTMLElement;
   private readonly host: MapScreenHost;
-  private readonly canvas: HTMLCanvasElement;
+  /** What the map is drawn on. */
+  readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private painter: MapPainter;
   private readonly search: HTMLInputElement;
@@ -264,7 +267,7 @@ export class MapScreen {
       'div',
       { id: 'map-screen', hidden: true },
       this.canvas,
-      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
+      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.menuButton ? [host.menuButton] : []), ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
       el('div', { className: 'map-panel map-side' }, titleRow(t('map.title'), close), this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       // the bottom right: the scale in the corner, the credits to its left, or above it on a narrow screen
@@ -328,6 +331,12 @@ export class MapScreen {
     this.search.blur();
     this.drag = this.second = undefined;
     this.host.onClose();
+  }
+
+  /** The player's settings changed, maybe from the menu over the open map: what the map shows of them follows. */
+  settingsChanged(): void {
+    this.keysHelp.textContent = this.keysText();
+    this.dirty = true;
   }
 
   /** The keys line at the bottom (with the teleport's current binding). */

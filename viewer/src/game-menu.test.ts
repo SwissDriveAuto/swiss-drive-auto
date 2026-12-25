@@ -50,7 +50,7 @@ function game() {
     openSettings: () => settings.open(),
     panelOpen: () => settings.isOpen,
     openCredits: () => settings.openPage(credits),
-    view: view as unknown as Node,
+    views: () => [view as unknown as Node],
     onToggle: pause,
   });
   slots.watch(() => {
@@ -481,6 +481,29 @@ test('Ctrl keys and the press that closes the menu do not reach the game', () =>
   assert.equal(pressed, 0);
   g.view.dispatch(new FakeEvent('pointerdown'));
   assert.equal(pressed, 1);
+});
+
+test('a second button opens the same menu under itself; without a press the button on the screen counts', () => {
+  const g = game();
+  let map = false;
+  const second = new FakeNode('button');
+  second.getBoundingClientRect = () => ({ top: 10, bottom: 40, left: 500 }) as never;
+  dom.body.append(second);
+  undo.push(() => second.remove());
+  g.menu.addButton(second as unknown as HTMLButtonElement, () => map);
+  const style = g.root.style as unknown as Record<string, string>;
+  second.click();
+  assert.deepEqual(g.labels(), ['Settings', 'Credits']);
+  assert.deepEqual([second.getAttribute('aria-expanded'), g.gear.getAttribute('aria-expanded'), style.top], ['true', 'false', '46px']);
+  dom.press('Escape');
+  g.gear.click();
+  assert.equal(style.top, '');
+  g.gear.click();
+  assert.equal(g.menu.isOpen, false);
+  map = true;
+  g.menu.open(true);
+  dom.press('Escape');
+  assert.equal(dom.focused, second);
 });
 
 test('settings that are drawn again leave a page that took their place alone', () => {

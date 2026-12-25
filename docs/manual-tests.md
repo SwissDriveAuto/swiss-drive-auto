@@ -393,6 +393,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I17 | Switch on the frame-rate box. Fly, then drive fast. Then make the window half as wide. | The box is wide and low and easy to read. It does not tremble while the numbers change, and it never lies under the compass or the menu. |
 | I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
 | I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
+| I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
 
 ## G: Gamepad
 

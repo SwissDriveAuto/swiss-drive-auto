@@ -1,5 +1,6 @@
 /**
- * The menu button at the top right (three lines) with a small menu under it:
+ * The menu button at the top right (three lines), and one in the top line of
+ * the map (`addButton`), with the same small menu under it:
  * the plugins' pages in the order they were added, the settings, the credits,
  * then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
@@ -22,8 +23,8 @@ export interface GameMenuHost {
   openCredits(): void;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
-  /** The 3D view: a press on it that closes the menu does nothing else there. */
-  view?: Node;
+  /** The 3D view and the map: a press on them that closes the menu does nothing else there. */
+  views?(): readonly (Node | undefined)[];
   /** The menu opened or closed. */
   onToggle(open: boolean): void;
   /** The browser's gamepads (tests pass their own). */
@@ -49,7 +50,10 @@ export function menuStep(code: string, at: number, count: number): number | unde
 export class GameMenu {
   /** The menu under the button (the button itself is in game-markup.ts). */
   readonly root = document.createElement('div');
-  private readonly button: HTMLButtonElement;
+  /** The button that the menu belongs to now: the one it was opened from last. */
+  private button: HTMLButtonElement;
+  /** All buttons, with whether a button is on the screen; the last one that is opens the menu when no button was pressed. */
+  private readonly buttons: { button: HTMLButtonElement; shown(): boolean }[] = [];
   private readonly host: GameMenuHost;
   private entries: Entry[] = [];
   /** Opened from the keyboard: the focus goes back to the button. Else nothing keeps it (the button would take Space or Enter meant for the vehicle). */
@@ -66,28 +70,36 @@ export class GameMenu {
     this.root.setAttribute('role', 'menu');
     this.root.setAttribute('aria-label', t('game.menu.label'));
     const { signal } = this.listening;
-    button.addEventListener('click', () => {
-      if (this.isOpen) this.close();
-      else this.open();
-    }, { signal });
-    button.addEventListener('keydown', (e) => {
-      if (this.isOpen || !['Enter', 'NumpadEnter', 'Space', 'ArrowDown'].includes(e.code)) return;
-      // the viewer would take the key (Space jumps, Enter starts a race) and the button would get no click
-      e.preventDefault();
-      e.stopPropagation();
-      if (!e.repeat) this.open(true);
-    }, { signal });
+    this.addButton(button, () => true);
     window.addEventListener('keydown', (e) => this.key(e), { capture: true, signal });
     window.addEventListener('pointerdown', (e) => {
       if (!this.isOpen || this.root.contains(e.target as Node) || this.button.contains(e.target as Node)) return;
       // it would drag the camera, or select in the race designer
-      if (this.host.view?.contains(e.target as Node)) e.stopPropagation();
+      if (this.host.views?.().some((v) => v?.contains(e.target as Node))) e.stopPropagation();
       this.close(false);
     }, { capture: true, signal });
     // something else took the focus (a question, a dialog): the menu does not stay open under it
     this.root.addEventListener('focusout', (e) => {
       const to = e.relatedTarget as Node | null;
       if (this.isOpen && to && !this.root.contains(to) && !this.button.contains(to)) this.close(false);
+    }, { signal });
+    window.addEventListener('resize', () => this.isOpen && this.place(), { signal });
+  }
+
+  /** Makes `button` one more button of this menu. `shown`: whether it is on the screen instead of the ones before it. */
+  addButton(button: HTMLButtonElement, shown: () => boolean): void {
+    this.buttons.push({ button, shown });
+    const { signal } = this.listening;
+    button.addEventListener('click', () => {
+      if (this.isOpen) this.close();
+      else this.open(false, button);
+    }, { signal });
+    button.addEventListener('keydown', (e) => {
+      if (this.isOpen || !['Enter', 'NumpadEnter', 'Space', 'ArrowDown'].includes(e.code)) return;
+      // the viewer would take the key (Space jumps, Enter starts a race) and the button would get no click
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) this.open(true, button);
     }, { signal });
     button.replaceChildren(iconSvg('menu')!);
     button.title = t('game.menu.label');
@@ -112,8 +124,9 @@ export class GameMenu {
     if (this.isOpen) this.render();
   }
 
-  open(byKeyboard = false): void {
+  open(byKeyboard = false, button = this.buttons.findLast((b) => b.shown())!.button): void {
     if (this.isOpen || this.host.panelOpen()) return;
+    this.button = button;
     this.byKeyboard = byKeyboard;
     this.root.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
@@ -121,6 +134,21 @@ export class GameMenu {
     this.padHeld = this.padDown();
     this.host.onToggle(true);
     this.render();
+    this.place();
+  }
+
+  /** Under its button. The place of the first button, at the top right, is in style.css. */
+  private place(): void {
+    const { style } = this.root;
+    if (this.button === this.buttons[0]!.button) {
+      style.top = style.right = style.left = style.maxHeight = '';
+      return;
+    }
+    const { left, bottom } = this.button.getBoundingClientRect();
+    style.top = `${bottom + 6}px`;
+    style.right = 'auto';
+    style.left = `${Math.max(10, Math.min(left, window.innerWidth - this.root.offsetWidth - 10))}px`;
+    style.maxHeight = `calc(100dvh - ${bottom + 16}px)`;
   }
 
   /** Closes the menu; `giveBack`: the focus goes back to the button when the keyboard opened the menu. */

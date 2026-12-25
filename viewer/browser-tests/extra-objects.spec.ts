@@ -67,6 +67,18 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect(card).toBeHidden();
     await expect(page.locator('#settings')).toBeHidden();
 
+    // the same menu on the map: the host's action works there too, and Escape closes only the card
+    await page.keyboard.press('KeyM');
+    await page.locator('#map-screen .map-menu-button').click();
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
+    await entries.last().click();
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(page.locator('#map-screen')).toBeVisible();
+    await page.keyboard.press('KeyM');
+    await expect(page.locator('#map-screen')).toBeHidden();
+
     const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
     await page.evaluate(async (doc) => {
       const { races, startRace } = (window as unknown as { example: Vt }).example.handle.debug;

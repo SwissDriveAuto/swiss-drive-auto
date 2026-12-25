@@ -580,9 +580,12 @@ kbd {
 #settings[hidden] {
   display: none;
 }
-/* over the map screen, under a question and the other dialogs */
-.yourmap-game:has(> #map-screen:not([hidden])) #settings {
+/* over the map screen, under a question and the other dialogs; the map has a menu button of its own */
+.yourmap-game:has(> #map-screen:not([hidden])) :is(#settings, #game-menu) {
   z-index: 2100;
+}
+.yourmap-game:has(> #map-screen:not([hidden])) #settings-button {
+  visibility: hidden;
 }
 .yourmap-game.settings-open #help,
 .yourmap-game.settings-open #help-pad,
@@ -2006,7 +2009,7 @@ kbd {
     min-height: 44px !important;
   }
   .yourmap-game .map-buttons button,
-  .yourmap-game #settings-button {
+  .yourmap-game :is(#settings-button, .map-menu-button) {
     min-width: 44px !important;
   }
   .yourmap-game #settings-button {

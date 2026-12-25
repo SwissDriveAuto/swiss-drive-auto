@@ -38,6 +38,8 @@ export interface NavigationHost {
   credits: MapCredits;
   /** Opens the page with all credits, over the map. */
   openCredits(): void;
+  /** The button of the game's menu for the top line of the map (game-menu.ts). */
+  menuButton?: HTMLButtonElement;
   /** Whether a page or the menu of the game is open over the map. */
   covered(): boolean;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -182,6 +184,7 @@ export class Navigation {
         isMapKey: (code) => this.host.isMapKey(code),
         credits: this.host.credits,
         openCredits: () => this.host.openCredits(),
+        ...(this.host.menuButton ? { menuButton: this.host.menuButton } : {}),
         covered: () => this.host.covered(),
         extent: this.host.extent,
         outline: () => this.outline,

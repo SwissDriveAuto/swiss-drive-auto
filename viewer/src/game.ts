@@ -632,6 +632,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settings = s;
     const o = effectiveOptions(s, urlSettings);
     if (o.showRemoved !== before.showRemoved) removals?.refresh();
+    nav?.mapScreen?.settingsChanged();
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
     desktop.invertY = o.invertMouseY;
@@ -878,7 +879,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
-    view: app,
+    views: () => [app, nav?.mapScreen?.canvas],
     openCredits,
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
@@ -886,6 +887,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
   });
   container.appendChild(menu.root);
+  /** The same menu in the top line of the map, which covers the button at the top right. */
+  const mapMenuButton = document.createElement('button');
+  mapMenuButton.type = 'button';
+  mapMenuButton.className = 'map-menu-button';
+  menu.addButton(mapMenuButton, () => !!nav?.mapOpen);
 
   /** Opens a plugin's menu page over the game (`PluginContext.openMenuPage`): what would cover it closes first. */
   function openMenuPage(id: string): boolean {
@@ -1508,6 +1514,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       source: v.source,
       credits: mapSources,
       openCredits,
+      menuButton: mapMenuButton,
       covered: () => settingsPage.isOpen || menu.isOpen,
       extent: v.extent,
       scene,
@@ -1525,6 +1532,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
       isMapKey: (code) => settings.bindings.map.keys.includes(code),
       onMapOpen(open) {
+        menu.close(false);
         if (open && document.pointerLockElement) document.exitPointerLock();
         if (open && roadEditor?.open) roadEditor.render();
         updatePause();

@@ -142,6 +142,15 @@ test('the short line names the sources that the map has, and both before a map i
   assert.deepEqual(links(creditLine({ credits: '/credits' }) as unknown as FakeNode), ['https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices', 'https://www.openstreetmap.org/copyright', '/credits']);
 });
 
+test('the style sheet for a host’s page has only rules for the credits', () => {
+  const css = readFileSync(new URL('./credits.css', import.meta.url), 'utf8').replace(/\/\*.*?\*\//gs, '').replace(/@media[^{]*\{/g, '');
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim());
+  assert.ok(selectors.length > 20);
+  for (const s of selectors) assert.match(s, /^(:where\()?\.credits?-/, s);
+  // a list outside of the brackets of :is() would start a selector of its own
+  for (const s of selectors) for (const part of s.replace(/\([^()]*\)/g, '').split(',')) assert.match(part.trim(), /^(:where)?\.?credits?-|^:where/, s);
+});
+
 test('the entry for a host’s page loads no package and nothing of the game', () => {
   const seen = new Set<string>();
   const visit = (url: URL): void => {

@@ -8,7 +8,7 @@ const PANELS: { name: string; box: string; open(game: Game): Promise<unknown> }[
   { name: 'the settings', box: '.settings-panel', open: (game) => game.press('Comma') },
   { name: 'the credits', box: '.settings-panel', open: async (game) => { await game.press('Escape'); await game.page.locator('#settings-button').click(); await game.page.locator('#game-menu button').nth(1).click(); } },
   { name: 'the map', box: '#map-screen .map-side', open: async (game) => { await game.press('Escape'); await game.openMap(530, -60, 0.8); } },
-  { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-top-line button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },
+  { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-menu button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },
   { name: 'the list of races', box: '.map-races', open: (game) => game.page.locator('.map-races-button').click() },
   { name: 'one race', box: '.race-picked', open: (game) => game.page.locator('.race-table .race-title').click() },
   { name: 'the race editor', box: '.map-races', open: (game) => game.page.locator('.race-picked .race-actions button:nth-last-child(2)').click() },
@@ -79,7 +79,7 @@ for (const locale of LOCALES)
     await checkPanels(game);
     expect(await game.page.evaluate(() => document.documentElement.lang)).toBe(locale);
     const shown = await game.page.evaluate(() => document.body.textContent ?? '');
-    expect(shown.match(/\b(game|map|races|settings|bindings|edit|world)\.[a-z][\w]*\.[\w.]+/g), 'keys without a text').toBeNull();
+    expect(shown.match(/\b(game|map|races|settings|bindings|edit|world|credits)\.[a-z][\w]*\.[\w.]+/g), 'keys without a text').toBeNull();
   });
 
 test.describe('on a phone', () => {

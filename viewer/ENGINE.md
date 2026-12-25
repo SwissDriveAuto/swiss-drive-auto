@@ -360,7 +360,7 @@ if (key) hint.textContent = `${key} opens the map`;
 
 `PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it comes into view (its tab chosen, or the list opened again on it). A races tab may have any `id`, even one of the engine's own tabs. A races tab with `races()` (`TabRace[]`, read each time the list is drawn; call `ctx.races.refreshList()` when they change) gets the table of "My races": the search, the time and kind filters, pages, the start flags of the page on the map and a box on a click on a race's name, with `content` under the table (for a status line). A `TabRace` is `{ doc, owner?, board?, start(), goToStart(), buttons? }`: kind, laps, gates, ramps, the start, the route to it and the estimate come from `doc`; Start calls `start()`, the teleport icon `goToStart()`; `buttons` show in the race's box; `owner` is named in the box. A tab race whose `doc` has no start has no Start: what its disabled buttons say (`title`, else `label`) then shows under its name and in the box, so give a button there only as disabled when it says why. This is so only for a tab's `buttons`: a disabled button of `races.raceActions` on the player's own race says why its own action is off and shows nowhere else. `board` (`BoardClass[]`: `{ class, players, best?, holder?, median?, mine? }`, times in seconds) fills Best (the best per class, `holder` in the tooltip) and My best (`mine`), and the time column shows the median of the class most players drove, or the estimate while nobody has. When the list opens it shows "My races" while the player has races of their own, else the first tab of the bar. `PluginButton` is `{ label, title?, icon?, disabled?, place?, onClick() }`, drawn with the engine's button style; with `icon` (a name of the engine's icons: `link`, `publish`, `unpublish`, `start`, `route`, `teleport`, `edit`, `duplicate`, `delete`, `clear`, `board`, `centre`, `history`; or an `<svg>` string of the plugin's own, scripts and event attributes removed) it is a small icon button among the actions, with `title` (else `label`) as its tooltip and accessible name. `place` (`both` or `box`) is still accepted and has no effect: both values show the button in the race's box only (on an earlier version `both`, the default, also put it in the row). `RaceRef` is `{ id, name, race }` (`race`: a copy of the saved `RaceDoc`, undefined while only a draft exists).
 
-**The menu.** The button at the top right (three lines) opens a menu: the pages of `menu.pages` in the order they were added, then "Settings" and "Credits", then the actions of `menu.actions` in the order they were added:
+**The menu.** The button at the top right (three lines) opens a menu: the pages of `menu.pages` in the order they were added, then "Settings" and "Credits", then the actions of `menu.actions` in the order they were added. The map (M) covers this button and has one of its own with the same menu in its top line, before "Races": pages open over the map, and the map stays as it was, also while the player edits a race. An action that is chosen there runs with the map still open; `holdInput` keeps the keys from the map too:
 
 ```ts
 const remove = ctx.slot('menu.pages', { id: 'profile', title: 'Profile', content: profileElement, onShow: refreshProfile });
@@ -381,18 +381,30 @@ link.addEventListener('click', () => ctx.openMenuPage?.('profile'));
 
 **The credits.** The engine shows one short line, "© swisstopo · © OpenStreetMap contributors · Credits", with only the sources that the map has: at the bottom right of the map, or over the 3D view of a world without a map. "swisstopo" links to its terms and "OpenStreetMap" to its copyright page. "Credits" opens the page "Credits", which is also in the menu. The page has a section for each source of all open blocks, with its notice word for word (never translated), its terms and the dates of the data; the cantons whose survey is in the map; your `creditsSections`; and the works by others. A source that the engine does not know is still there, with its whole notice. The datasets leave out the aerial images and the building addresses when the map does not have them or `features` switches them off; no notice of `attribution` is ever left out.
 
-For your own screens (a loading screen, a sign-in, a public page) both parts are in `your-map-your-rules/credits`, without three.js and without the game. It needs `your-map-your-rules/credits/style.css`, which is part of the engine's own style sheet, and a bundler such as Vite:
+For your own screens (a loading screen, a sign-in) and for a static page both parts are in `your-map-your-rules/credits`. This entry works without a started game: it loads no three.js and no package, its style sheet has only rules for classes that start with `credit`, so nothing else of the page changes, and you choose the language. It makes elements in the browser, and it needs a bundler such as Vite. An example of a page `/credits` on a site of its own:
 
-```ts
-import { creditLine, creditsPage, useLocale, worksCredits } from 'your-map-your-rules/credits';
-import 'your-map-your-rules/credits/style.css';
-
-await useLocale('de'); // English without it
-footer.append(creditLine({ credits: '/credits' })); // an address, or a function that opens your page
-const index = await (await fetch(blockIndexUrl)).json(); // the index of a published block
-main.append(creditsPage({ sources: [index.credits], works: await worksCredits(), sections: [{ title: 'Get the map data', content: element }] }));
+```html
+<main style="max-width: 760px; margin: auto; background: #131820; color: #f3f3f3; font-family: system-ui">
+  <h2>Credits</h2>
+  <div id="credits"></div>
+</main>
+<script type="module" src="./credits.ts"></script>
 ```
 
+```ts
+// credits.ts
+import { creditsPage, useLocale, worksCredits } from 'your-map-your-rules/credits';
+import 'your-map-your-rules/credits/style.css'; // not needed on a page that has the engine's own style sheet
+
+await useLocale('de'); // the language of your page; without it English
+// the blocks that your game offers: their indexes have the sources, notices and terms
+const indexes = await Promise.all(blockIndexUrls.map(async (url) => (await fetch(url)).json()));
+document.getElementById('credits')!.append(creditsPage({ sources: indexes.map((i) => i.credits), works: await worksCredits(), sections: [{ title: 'Get the map data', content: element }] }));
+```
+
+The short line for such a page, for example in its footer: `footer.append(creditLine({ credits: '/credits' }))`. `credits` is an address, or a function that opens your page.
+
+- `useLocale(locale)` loads the texts of one of the engine's languages (`gameLocale` finds the player's) and sets `lang` of the page's `<html>`. Call it before the other two.
 - `creditLine({ sources?, credits? })`: without `sources` (no map is open yet) it names both. Without `credits` there is no "Credits" at the end: put a link to the page near it.
 - `creditsPage({ sources?, works?, sections?, top? })`: `top` is an element of your own above the introduction (as `creditsTop` in the game), `sources` is one `MapCredits` (`{ attribution?, datasets?, terms? }`, as in a block's index or `TileSource.credits`) or a list of them, which become one. It returns the content without a title: its headings start at `h3`.
 - Both return an element in the language of the call. They take the font and the colours of the page around them. For a light page set `--credits-accent`, `--credits-quiet`, `--credits-line` and `--credits-link`.
