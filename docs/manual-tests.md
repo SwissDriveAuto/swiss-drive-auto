@@ -421,7 +421,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I18 | Open the map in a small and in a large window, and on a phone. Look at the lower right corner. | One quiet line names the makers of the map data. You can read it, and it does not disturb you. |
 | I19 | Click "Credits" in this line. Read the page to the end, in a language that you speak well. | The page is friendly and easy to read. You understand who made the map, the models and the sounds, and each link goes where it says. |
 | I20 | On the map, open a race of your own and move the map. Open the menu beside "Races", change a setting, and close the page. Do it again on a phone. | You find the menu at once. The page lies over the map. After it the map, the race and the list are as you left them. |
-| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know, and click one. | Each name fits its area: you would call it so. The map shows the area. |
+| I21 | In a published map, open Settings, "Saved maps". Read the names of areas that you know. Search a canton by its two letters, then click an area. | Each name fits its area: you would call it so. The canton is in two letters, like "TI". The map shows the area. |
 
 ## G: Gamepad
 
