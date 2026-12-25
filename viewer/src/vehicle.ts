@@ -10,9 +10,10 @@
  *   (understeer). The velocity follows the heading through a lateral grip
  *   that the handbrake mostly takes away, so the car slides.
  * - Vertical: the four wheels sample the ground; the body takes their mean
- *   height, pitch and roll. Where the ground falls away faster than the
- *   suspension can follow (a crest at speed) the car leaves it and falls
- *   with gravity until it lands. In the air steering turns the car and its
+ *   height, pitch and roll. Where the ground falls away below the
+ *   flight the car would make from there (a bump or a crest at speed, on
+ *   any slope: take-off.ts; in a race an older rule, `raceRules`) it leaves
+ *   the ground and falls with gravity until it lands. In the air steering turns the car and its
  *   flight together, braking slows it and the throttle speeds it up under
  *   its top speed (arcade, as the motorbike, `AIR`); landing a jump far too
  *   fast stops it dead.
@@ -34,6 +35,7 @@ import type { Level } from './roadnet.ts';
 import { CAR, SURFACES, type Surface, type SurfaceGrip } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { StepMotion } from './step-motion.ts';
+import { TakeOff } from './take-off.ts';
 
 export { CAR, SURFACES, type Surface, type SurfaceGrip };
 
@@ -142,6 +144,12 @@ export interface DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
+  /**
+   * In a race (races.ts sets it): the vehicle leaves the ground by the rule that all race times, records and ghosts were
+   * driven with, only where the ground falls below its height. Off: by its flight (take-off.ts). It counts on the ground
+   * only, so a change during a flight does nothing before the landing.
+   */
+  raceRules: boolean;
   readonly speed: number;
   place(x: number, z: number, yaw: number, nearY?: number, level?: Level): void;
   /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
@@ -191,6 +199,8 @@ export class Vehicle implements DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
   boost: { target: number; rate: number; left: number } | undefined;
+  raceRules = false;
+  private readonly takeOff = new TakeOff();
   private readonly env: VehicleEnv;
   private readonly motion: StepMotion<Vehicle>;
   private readonly bottom = new Vector3();
@@ -210,6 +220,7 @@ export class Vehicle implements DriveVehicle {
     this.vx = this.vz = this.vy = 0;
     this.steer = 0;
     this.boost = undefined;
+    this.takeOff.reset();
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
@@ -352,16 +363,15 @@ export class Vehicle implements DriveVehicle {
     this.vertical(dt, g);
   }
 
-  /** Mean height, pitch and roll of the ground under the four wheels. */
-  private wheelGround(nearY: number): { height: number; pitch: number; roll: number } | undefined {
-    const p = this.position;
+  /** Mean height, pitch and roll of the ground under the four wheels, for the vehicle at (x, z). */
+  private wheelGround(nearY: number, x = this.position.x, z = this.position.z): { height: number; pitch: number; roll: number } | undefined {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
     const hl = CAR.wheelbase / 2;
     const ht = CAR.track / 2;
-    const at = (f: number, r: number) => this.env.groundAt(p.x + fx * f + rx * r, p.z + fz * f + rz * r, nearY, this.level, !this.grounded);
+    const at = (f: number, r: number) => this.env.groundAt(x + fx * f + rx * r, z + fz * f + rz * r, nearY, this.level, !this.grounded);
     const fl = at(hl, -ht);
     const fr = at(hl, ht);
     const rl = at(-hl, -ht);
@@ -377,15 +387,22 @@ export class Vehicle implements DriveVehicle {
   private vertical(dt: number, g: { height: number; pitch: number; roll: number }): void {
     const p = this.position;
     if (this.grounded) {
-      const follow = (g.height - p.y) / dt;
-      if (follow < this.vy - (CAR.gravity + CAR.suspension) * dt && g.height < p.y - 0.02) {
-        // the ground falls away faster than the wheels can follow: airborne
+      const vy = this.raceRules
+        ? // the ground falls away faster than the wheels can follow
+          (g.height - p.y) / dt < this.vy - (CAR.gravity + CAR.suspension) * dt && g.height < p.y - 0.02
+          ? this.vy
+          : undefined
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, CAR.gravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+      if (vy !== undefined) {
+        // airborne
         this.grounded = false;
+        this.vy = vy;
         this.vy -= CAR.gravity * dt;
         p.y += this.vy * dt;
       } else {
         this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
+        this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.settle(dt, g, 15);
         return;
       }
@@ -398,6 +415,7 @@ export class Vehicle implements DriveVehicle {
       p.y = g.height;
       this.vy = 0;
       this.grounded = true;
+      this.takeOff.reset();
       this.settle(dt, g, 25);
       if (landsTooFast(this.airTime, this.vx, this.vz, SURFACES.paved.topSpeed * this.topSpeedScale)) {
         this.vx = this.vz = 0;

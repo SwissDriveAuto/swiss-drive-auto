@@ -44,6 +44,7 @@ test('3D editor: each key of its table changes the race', async ({ game }) => {
   await game.note(text('races.note.saved', { name: 'Street race' }));
   await game.press('F9');
   await game.until('F9 starts a test drive', (vt) => vt.races.racing && !vt.races.run.counts);
+  expect(await game.vt((vt) => vt.driving.raceRules), 'the vehicle takes off as in a race').toBe(true);
 });
 
 test('3D editor: a tree removed in the races is gone in races only, and undo brings it back', async ({ game }) => {

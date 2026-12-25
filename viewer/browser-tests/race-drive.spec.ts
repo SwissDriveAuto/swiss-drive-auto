@@ -47,6 +47,31 @@ test.describe('driving a race', () => {
     expect(game.saved('results'), 'no result').toEqual([]);
   });
 
+  test('the vehicles take off as in every race before from the line to the finish, and by their flight before and after', async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race' });
+    await game.open({ x: 420, y: 15 });
+    await game.press('KeyV');
+    await game.until('in the car', (vt) => vt.driving?.active);
+    const rules = () => game.vt((vt) => vt.driving.raceRules);
+    expect(await rules(), 'a free drive').toBe(false);
+    await game.press('Enter');
+    await game.until('the race is ready on the line', (vt) => vt.races.racing);
+    expect(await rules(), 'on the line').toBe(true);
+    await game.press('KeyN');
+    await game.until('N puts the car on the line again', (vt) => vt.races.run?.elapsed === undefined);
+    expect(await rules(), 'after a new start').toBe(true);
+    await game.driveUntil('the car reaches the finish', 120, (vt) => {
+      if (vt.races.run && !vt.races.run.summary && !vt.driving.raceRules) throw new Error('the rule changed during the race');
+      return vt.races.run?.summary;
+    });
+    expect(await rules(), 'after the finish').toBe(false);
+    await game.press('KeyN');
+    await game.until('a second run', (vt) => vt.races.run && !vt.races.run.summary);
+    expect(await rules()).toBe(true);
+    await game.vt((vt) => vt.races.abort(''));
+    expect(await rules(), 'after the end of the run').toBe(false);
+  });
+
   test('a circuit counts all laps', async ({ game }) => {
     const gate = (x: number, z: number, yaw: number) => ({ x, z, yaw });
     // a straight "circuit": the laps are driven by putting the car back

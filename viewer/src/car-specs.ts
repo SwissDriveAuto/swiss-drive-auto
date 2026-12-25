@@ -45,7 +45,7 @@ export const CAR = {
   /** Air drag coefficient, 1/m (acceleration = drag · v²). */
   drag: 0.0004,
   gravity: 9.81,
-  /** Extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
+  /** In a race: extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
   suspension: 8,
   /** Yaw rate at full steer in the air, rad/s: the car turns with its flight, as the motorbike does (arcade). */
   airYaw: 1.1,
