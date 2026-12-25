@@ -6,13 +6,16 @@ Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source 
 
 ## What you can do today
 
-- **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form.
-- **Drive** a car or a motorbike (motocross, or a red naked bike) on the real road network, tunnels included.
-- **Race:** design your own races on the map or in the world (checkpoints, ramps), drive them against the clock and against your ghost.
-- **Map:** a full-screen map with place search, routes and teleport to any point.
+- **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form. By day or by night, with snow or falling snow.
+- **Drive** a car, a motorbike or a go-kart on the real road network, tunnels included. There are several models, and you choose the colour. On a map with railway tracks you can also ride the trains.
+- **Race:** design your own races on the map or in the world (checkpoints, ramps) and drive them against the clock and against your ghost, on a clear road or with parked cars in the way. Several players on one computer each keep their own times.
+- **Map:** a full-screen map with place search, routes and teleport to any point. Change the look of roads, add zebra crossings, and place trees, fences, benches, street lamps, sports pitches, pools and playgrounds, one by one, in rows and areas, or as groups.
+- **More detail, if you build it into your map:** lanes, crossings, street lamps, sports pitches, parks and airports from OpenStreetMap, and measured road widths and walls from the cadastral survey ([map blocks](tools/blocks/README.md)). 3D objects that people made can come from a [workshop](tools/workshop/README.md), when you set its address, or from a file that you drop on the game.
+- **Outside Switzerland (experimental):** build a square anywhere from open data, or let a Swiss map go on beyond the border ([osm-import](tools/osm-import/README.md)).
 - **Your own house:** import a Sweet Home 3D model of your house and walk through it, placed in the world: [build your own house, step by step](docs/build-your-house.md) (details in [house schema and tools](docs/house-schema.md)).
+- **Controls:** keyboard and mouse or a gamepad, keys re-mappable in the settings. On a phone or a tablet, touch controls to walk, drive and race; the editors still need a mouse. The touch controls and the gamepad are tested by scripts only, not yet with a real device.
 - **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
-- Keyboard and mouse or a gamepad, keys re-mappable in the settings.
+- **Languages:** thirteen, chosen from the browser or in the settings.
 
 Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/orgs/SwissDriveAuto/projects/1) and in the [milestones](https://github.com/SwissDriveAuto/swiss-drive-auto/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/SwissDriveAuto/swiss-drive-auto/discussions).
 
