@@ -6,6 +6,7 @@ export const map: Messages<typeof en> = {
   'map.button.clear.title': 'Stizzar la destinaziun (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportar a {place}',
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
+  'map.button.teleport.noArea': '{place}: quest territori n’è anc betg en il gieu',
   'map.button.teleport.endsRace': 'Quai finescha la cursa',
   'map.button.teleport.choose': 'Tscherna l’emprim in punct: clicca sin la charta u tschertga',
   'map.button.centre.title': 'Centrar sin tia posiziun (C; gamepad Y)',

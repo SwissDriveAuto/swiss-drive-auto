@@ -151,7 +151,9 @@
   gap: 6px;
   margin-top: 8px;
 }
-#map-screen button {
+/* (the page "Credits" has the same teleport button as the list of the races) */
+#map-screen button,
+.credits-list .icon-button {
   font: inherit;
   font-size: 13px;
   color: inherit;
@@ -161,10 +163,12 @@
   padding: 5px 9px;
   cursor: pointer;
 }
-#map-screen button:hover:not(:disabled) {
+#map-screen button:hover:not(:disabled),
+.credits-list .icon-button:hover:not(:disabled) {
   background: #344753;
 }
-#map-screen button:disabled {
+#map-screen button:disabled,
+.credits-list .icon-button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -757,11 +761,13 @@
 #map-screen .road-changes li.marked { background: rgba(0, 230, 255, 0.12); }
 #map-screen .road-changes small { display: block; color: #93a3ad; }
 /* icon buttons keep their size inside the map's panels (ui-buttons.ts) */
-#map-screen .icon-button {
+#map-screen .icon-button,
+.credits-list .icon-button {
   flex: none;
   padding: 0;
 }
-#map-screen .icon-button svg {
+#map-screen .icon-button svg,
+.credits-list .icon-button svg {
   flex: none;
 }
 #map-screen .panel-close {
