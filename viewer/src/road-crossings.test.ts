@@ -124,7 +124,7 @@ describe('a crossing on the drawn road', () => {
         life.trunksNear(100, 0, 150, (x, _z, _y0, _y1, r) => r === 0.9 && out.push(x));
         return out;
       };
-      const drive = (mode: 'free' | 'realistic' | 'arcade') => life.setRules(obstacleRules(mode, DEFAULT_OPTIONS));
+      const drive = (mode: 'free' | 'realistic' | 'arcade') => life.setRules(obstacleRules(mode, { ...DEFAULT_OPTIONS, parkedCars: 0 }));
       drive('free');
       update([]);
       const all = cars();
