@@ -27,6 +27,7 @@ import { OUTDOOR } from './object-outdoor.ts';
 import { rowPlots, type Point, type Row } from './object-line.ts';
 import type { Plot, SizeLimits } from './object-plot.ts';
 import { PLAYGROUND } from './object-playground-types.ts';
+import { POOLS } from './object-pools-types.ts';
 import { SPORTS } from './object-sports-types.ts';
 import { coloured } from './street-furniture.ts';
 import { foldName } from '../../tools/map/world/nav-format.ts';
@@ -44,6 +45,8 @@ export interface GroundArea {
   under?: true;
   /** The stripes of a mower across the area, m: the first one begins at `from` (z), and every second one is lighter. */
   stripes?: { from: number; wide: number };
+  /** The surface of water: smooth, with light ripples, and it mirrors the sky far away. */
+  water?: true;
 }
 
 /** Where a standing part has its foot, in the object's own frame: each stands on the ground there. */
@@ -176,7 +179,7 @@ export interface ObjectCategory {
 }
 
 /** All categories, in the order of the picker. */
-export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, OUTDOOR];
+export const CATEGORIES: readonly ObjectCategory[] = [SPORTS, PLAYGROUND, OUTDOOR, POOLS];
 
 const TYPES = new Map(CATEGORIES.flatMap((c) => c.types).map((type) => [type.id, type]));
 
