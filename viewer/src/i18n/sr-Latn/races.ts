@@ -134,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'I bez mape: {keys}.',
   'races.run.end': 'Završi trku',
   'races.run.endTip': 'Završi trku (prvo pita)',
+  'races.run.endTest': 'Završi probu',
+  'races.run.endTestTip': 'Završi probnu vožnju i nastavi uređivanje trke',
 
   // the map's race editor
   'races.edit.title': 'Uređivanje: {name}',

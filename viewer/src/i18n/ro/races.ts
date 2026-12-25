@@ -134,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'Și fără hartă: {keys}.',
   'races.run.end': 'Încheie cursa',
   'races.run.endTip': 'Încheie cursa (întreabă mai întâi)',
+  'races.run.endTest': 'Încheie testul',
+  'races.run.endTestTip': 'Încheie testul și continuă editarea cursei',
 
   // the map's race editor
   'races.edit.title': 'Editare: {name}',

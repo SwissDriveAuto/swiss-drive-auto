@@ -8,7 +8,7 @@
  *   lock and a higher grip cap (the bike leans), so it turns tighter. The
  *   visual lean (`roll`) follows the cornering: atan(v · yaw rate / g).
  * - Quicker acceleration, a lower top speed (about 100 km/h on paved roads,
- *   scaled by `topSpeedScale`), more grip off the road than the car.
+ *   scaled by `topSpeedScale`), in races more grip off the road than the car.
  * - Lighter: the springs add a little to the take-off off a lip, and gravity
  *   in the air is a bit lower (an arcade float), so it flies further. When it
  *   takes off is one rule with the car (take-off.ts); in a race (`raceRules`)
@@ -35,17 +35,21 @@
  */
 import { Euler, Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
+import { onSlope, openGround, steepness } from './car-specs.ts';
 import { StepMotion, wrapAngle } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
-/** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
+/** The bike on each surface in races: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   paved: { topSpeed: 29, grip: 1, rolling: 0.2 },
   track: { topSpeed: 25, grip: 0.92, rolling: 0.4 },
   path: { topSpeed: 22, grip: 0.88, rolling: 0.55 },
   off: { topSpeed: 20, grip: 0.82, rolling: 0.7 },
 };
+
+/** Outside races it is fast on every ground. */
+const OPEN_SURFACES = openGround(BIKE_SURFACES);
 
 /** The run over which the bike measures how steeply the ground rises at a wheel, m. */
 const STEEP_BASE = 0.25;
@@ -177,6 +181,8 @@ export class Bike implements DriveVehicle {
   private readonly takeOff = new TakeOff();
   /** The ground's pitch under the wheels (smoothed), rad. */
   groundPitch = 0;
+  /** How much the ground rises across the bike (smoothed), rad: read off the road outside races only, where steep ground holds it back. */
+  private groundTilt = 0;
   /** Angle over the ground: positive a wheelie (about the rear contact), negative a stoppie (about the front), rad. */
   wheelie = 0;
   wheelieRate = 0;
@@ -216,6 +222,7 @@ export class Bike implements DriveVehicle {
     this.boost = undefined;
     this.crash = undefined;
     this.takeOff.reset();
+    this.groundTilt = 0;
     this.wheelie = this.wheelieRate = this.pitchRate = 0;
     this.roll = 0;
     this.compress = 0;
@@ -284,7 +291,7 @@ export class Bike implements DriveVehicle {
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = BIKE_SURFACES[surface];
+    const s = this.raceRules ? BIKE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     const steerIn = Math.max(-1, Math.min(1, input.steer));
     const lean = Math.max(-1, Math.min(1, input.lean ?? 0));
@@ -303,7 +310,8 @@ export class Bike implements DriveVehicle {
       let a = 0;
       if (throttle > 0 && vf >= -0.5) a += BIKE.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
       else if (throttle < 0 && vf <= 0.5) a += BIKE.engine * 0.4 * throttle * Math.max(0, 1 - (vf / BIKE.reverseTop) ** 2);
-      let resist = s.rolling + (BIKE.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
+      const hardOver = s.hardOver === undefined ? top : s.hardOver * this.topSpeedScale;
+      let resist = s.rolling + (BIKE.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - hardOver) * 0.5)));
       // the front brake bites harder with the weight forward
       if (this.braking && !input.handbrake) resist += BIKE.brake * Math.min(1, s.grip + 0.2) * Math.abs(throttle) * (1 + 0.3 * Math.max(0, -lean));
       if (input.handbrake) resist += BIKE.handbrake * s.grip;
@@ -447,6 +455,16 @@ export class Bike implements DriveVehicle {
     return { height: (front + rear) / 2, pitch: Math.atan2(front - rear, BIKE.wheelbase), steep };
   }
 
+  /** How much the ground rises across the bike, rad; 0 on a paved road, which is never too steep. */
+  private tiltNow(): number {
+    if (this.surface === 'paved') return 0;
+    const { x, y, z } = this.position;
+    const [rx, rz] = [(Math.cos(this.yaw) * BIKE.wheelbase) / 2, (-Math.sin(this.yaw) * BIKE.wheelbase) / 2];
+    const right = this.env.groundAt(x + rx, z + rz, y, this.level, false);
+    const left = this.env.groundAt(x - rx, z - rz, y, this.level, false);
+    return right === undefined || left === undefined ? 0 : Math.atan2(right - left, BIKE.wheelbase);
+  }
+
   private vertical(dt: number, g: { height: number; pitch: number; steep: number }): void {
     const p = this.position;
     if (this.grounded) {
@@ -474,6 +492,7 @@ export class Bike implements DriveVehicle {
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 20);
         this.pitch = this.groundPitch + this.wheelie;
+        if (!this.raceRules) this.groundTilt += (this.tiltNow() - this.groundTilt) * Math.min(1, dt * 20);
         return;
       }
     } else {

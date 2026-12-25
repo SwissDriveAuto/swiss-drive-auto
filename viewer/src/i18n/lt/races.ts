@@ -134,6 +134,8 @@ export const races: Messages<typeof en> = {
   'races.run.alsoKeys': 'Ir be žemėlapio: {keys}.',
   'races.run.end': 'Baigti lenktynes',
   'races.run.endTip': 'Baigti lenktynes (pirma paklausia)',
+  'races.run.endTest': 'Baigti bandymą',
+  'races.run.endTestTip': 'Baigti bandomąjį važiavimą ir toliau redaguoti lenktynes',
 
   // the map's race editor
   'races.edit.title': 'Redaguojama: {name}',
