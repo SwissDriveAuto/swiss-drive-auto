@@ -10,6 +10,7 @@ import { t, type EngineKey } from './locale.ts';
 import type { BorderLine } from './border-line.ts';
 import type { Person } from './people.ts';
 import { BORDER_STYLE } from './map-tiles.ts';
+import { formatDistance } from './route.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
 export interface MinimapView {
@@ -31,7 +32,7 @@ export interface MinimapLayers {
   gates?: readonly { x: number; z: number }[];
   /** The next gate: a dashed line to it and a pulsing ring, in `colour`. */
   target?: { x: number; z: number; colour: string };
-  /** The others at the screen: a dot in their colour, at the rim when they are farther away. */
+  /** The others at the screen with their distance: a dot in their colour, or an arrow at the rim when they are farther away. */
   people?: readonly Pick<Person, 'x' | 'z' | 'colour'>[];
 }
 
@@ -46,6 +47,48 @@ const COMPASS = [
   { label: 'map.compass.s', x: 0, z: 1, colour: '#e8eef4' },
   { label: 'map.compass.w', x: -1, z: 0, colour: '#e8eef4' },
 ] as const satisfies readonly { label: EngineKey; x: number; z: number; colour: string }[];
+
+/** The dots and the arrows of the others stay this far inside the edge of a map 200 wide, which has the letters of the compass there. */
+const RIM = 25;
+
+/** Where somebody at (x, z) is from somebody at `from` who looks along `yaw`: how far to the right and ahead, m, and the direction (0 ahead, clockwise positive), rad. */
+export function bearingTo(from: { x: number; z: number; yaw: number }, { x, z }: { x: number; z: number }): { right: number; ahead: number; angle: number } {
+  const [dx, dz] = [x - from.x, z - from.z];
+  const right = dx * Math.cos(from.yaw) - dz * Math.sin(from.yaw);
+  const ahead = -dx * Math.sin(from.yaw) - dz * Math.cos(from.yaw);
+  return { right, ahead, angle: Math.atan2(right, ahead) };
+}
+
+export interface OtherMark {
+  /** Outside the map: an arrow at its rim along `angle` (0 up, clockwise positive, rad), else a dot. */
+  far: boolean;
+  /** Pixels from the middle of the map, to the right and down. */
+  x: number;
+  y: number;
+  angle: number;
+  /** The middle of the distance, a text of `text` pixels: beside the mark, and inside the letters of the compass. */
+  textX: number;
+  textY: number;
+}
+
+/** The mark of somebody on the heading-up map of `view`, whose circle has the radius `half` pixels. */
+export function markOther(view: MinimapView, to: { x: number; z: number }, half: number, text: { width: number; height: number }): OtherMark {
+  const { right, ahead, angle } = bearingTo(view, to);
+  const u = half / 100;
+  const away = Math.hypot(right, ahead);
+  const far = away > view.range;
+  const inside = half - RIM * u;
+  const r = far ? inside : Math.min(inside, (away / view.range) * half);
+  const [x, y] = [Math.sin(angle) * r, -Math.cos(angle) * r];
+  const step = 9 * u + text.height / 2 + 1;
+  /** How far to the side a text at this height may be. */
+  const room = (textY: number): number => Math.sqrt(Math.max(0, inside ** 2 - (Math.abs(textY) + text.height / 2) ** 2)) - text.width / 2;
+  // away from the middle, where the player's own arrow is; towards it where the mark is near the rim
+  let textY = y + (y < 0 ? -step : step);
+  if (room(textY) < 0) textY = y + (y < 0 ? step : -step);
+  const side = Math.max(0, room(textY));
+  return { far, x, y, angle, textX: Math.min(side, Math.max(-side, x)), textY };
+}
 
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
@@ -202,7 +245,8 @@ export class Minimap {
       }
     }
     c.restore();
-    // N, E, S and W on the rim
+    for (const o of layers.people ?? []) this.drawOther(view, o, half);
+    // N, E, S and W on the rim, over all else
     c.font = `bold ${Math.round(13 * u)}px system-ui, sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -217,16 +261,6 @@ export class Minimap {
       c.fillStyle = d.colour;
       c.fillText(label, half + ox, half + oy);
     }
-    for (const o of layers.people ?? []) {
-      const p = rim(o.x, o.z);
-      c.beginPath();
-      c.arc(p.x, p.y, 7 * u, 0, Math.PI * 2);
-      c.fillStyle = o.colour;
-      c.strokeStyle = '#0b1014';
-      c.lineWidth = 2 * u;
-      c.fill();
-      c.stroke();
-    }
     // the player
     c.beginPath();
     c.moveTo(half, half - 8 * u);
@@ -236,5 +270,42 @@ export class Minimap {
     c.closePath();
     c.fillStyle = view.colour ?? '#ffffff';
     c.fill();
+  }
+
+  /** Somebody else: a dot, or an arrow at the rim, and the distance beside it. */
+  private drawOther(view: MinimapView, o: Pick<Person, 'x' | 'z' | 'colour'>, half: number): void {
+    const c = this.ctx;
+    const u = half / 100;
+    // (readable on a small map too)
+    const height = Math.max(13 * u, 11 * Math.min(window.devicePixelRatio || 1, 2));
+    const label = formatDistance(Math.hypot(o.x - view.x, o.z - view.z));
+    c.font = `600 ${Math.round(height)}px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const m = markOther(view, o, half, { width: c.measureText(label).width, height });
+    c.save();
+    c.translate(half + m.x, half + m.y);
+    c.beginPath();
+    if (m.far) {
+      c.rotate(m.angle);
+      c.moveTo(0, -10 * u);
+      c.lineTo(8 * u, 8 * u);
+      c.lineTo(0, 4 * u);
+      c.lineTo(-8 * u, 8 * u);
+      c.closePath();
+    } else c.arc(0, 0, 7 * u, 0, Math.PI * 2);
+    c.lineJoin = 'round';
+    c.strokeStyle = '#0b1014';
+    c.lineWidth = 3 * u;
+    c.stroke();
+    c.fillStyle = o.colour;
+    c.fill();
+    c.restore();
+    c.lineJoin = 'round';
+    c.strokeStyle = 'rgba(11, 16, 20, 0.9)';
+    c.lineWidth = height / 4;
+    c.strokeText(label, half + m.textX, half + m.textY);
+    c.fillStyle = '#ffffff';
+    c.fillText(label, half + m.textX, half + m.textY);
   }
 }
