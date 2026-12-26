@@ -65,17 +65,28 @@ const townIn = (query: string): Town => {
 const isIn = (p: EndPlace, canton: string | undefined): boolean => !canton || (p.canton ?? (p.town && splitCanton(p.town).canton)) === canton;
 const isAt = (p: EndPlace | undefined, { key, canton }: Town): boolean => !!p && isIn(p, canton) && namesOf(p).some((n) => keysOf(n).includes(key));
 
+/** The towns with a canton behind them in a search, "Morning Wil (SG)": the words before each canton; the last ones of them are the town. */
+const withCanton = (query: string): { words: string[]; canton: string }[] => [...query.matchAll(/([^()]+)\(([a-z]{2})\)/gi)].map(([, before, canton]) => ({ words: wordsOf(before!), canton: canton!.toUpperCase() }));
+
 /** Whether every word of the search is in the name of the race, or begins a word of one of its towns. With a canton behind a town ("Buchs (AG)") only the town there counts. */
 export function findsRace({ name, places }: { name: string; places?: RacePlaces }, query: string): boolean {
   const title = plain(name);
-  const words = plain(query).split(/\s+/).filter(Boolean);
-  if (words.every((w) => title.includes(w))) return true;
-  if (!places) return false;
-  const { key, canton } = townIn(query);
-  if (canton) return placesOf(places).some((p) => isIn(p, canton) && namesOf(p).some((n) => keysOf(n).some((k) => k.startsWith(key))));
-  const towns = placesOf(places).flatMap(namesOf).flatMap(wordsOf);
-  // (a word with hyphens is several: all of them must be there; a dash alone is none)
-  return words.every((w) => title.includes(w) || wordsOf(w).every((part) => towns.some((town) => town.startsWith(part))));
+  const inTitle = (w: string): boolean => title.includes(w);
+  const all = plain(query).split(/\s+/).filter(Boolean);
+  if (all.every(inTitle)) return true;
+  const cantons = places ? withCanton(query) : [];
+  const words = plain(cantons.length ? query.replace(/\([a-z]{2}\)/gi, ' ') : query).split(/\s+/).filter((w) => wordsOf(w).length);
+  // (signs count only when there is nothing else: they can be in a name, a town has none)
+  if (!words.length) return false;
+  if (!places) return words.every(inTitle);
+  const at = placesOf(places);
+  const towns = at.flatMap(namesOf).flatMap(wordsOf);
+  // a word with hyphens is several: all of them must be there
+  if (!words.every((w) => inTitle(w) || wordsOf(w).every((part) => towns.some((town) => town.startsWith(part))))) return false;
+  return cantons.every(({ words: before, canton }) => {
+    const ends = before.map((_, i) => before.slice(i).join(' '));
+    return at.some((p) => isIn(p, canton) && namesOf(p).some((n) => keysOf(n).some((k) => ends.some((end) => k.startsWith(end)))));
+  });
 }
 
 /** The town that the whole search names; undefined when it is not a town of these races. */

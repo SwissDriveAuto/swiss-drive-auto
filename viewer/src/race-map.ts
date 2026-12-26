@@ -471,7 +471,7 @@ interface ListState {
   byArea: boolean;
   /** Only the races that touch this canton or country (race-places.ts `regionsOf`); '': all. */
   region: string;
-  /** The town of the search (`townOf`), once the player stopped typing. */
+  /** The last town of the search (`townOf`), once the player stopped typing. */
   town?: Town;
   /** That town switched "This area" off: it comes back with the end of the search. */
   areaBack?: boolean;
@@ -590,10 +590,7 @@ export class RaceMap implements MapOverlay {
       this.role = '';
       // "Bern" on the way to "Bern by night" is not a town yet
       clearTimeout(this.typing);
-      this.typing = setTimeout(() => {
-        this.typing = undefined;
-        if (this.listShown && this.townChanged(this.entries())) refilter();
-      }, TYPING_MS);
+      this.typing = this.search.value.trim() ? setTimeout(() => ((this.typing = undefined), this.render()), TYPING_MS) : undefined;
       refilter();
     });
     this.search.addEventListener('keydown', (ev) => {
@@ -639,8 +636,11 @@ export class RaceMap implements MapOverlay {
     }
     this.areaBox = el('input', { type: 'checkbox' });
     this.areaBox.addEventListener('change', () => {
-      this.listState.byArea = this.areaBox.checked;
-      this.listState.areaBack = false;
+      const state = this.listState;
+      state.byArea = this.areaBox.checked;
+      state.areaBack = false;
+      // the player decided about this town
+      state.town = townOf(this.entries(), this.search.value);
       this.area.take();
       refilter();
     });
@@ -761,15 +761,20 @@ export class RaceMap implements MapOverlay {
    * races. The end of the search brings it back. Answers whether the box changed.
    */
   private townChanged(all: readonly Entry[]): boolean {
-    // (a host's list is empty while it loads)
-    if (this.typing || !all.length) return false;
     const state = this.listState;
-    const town = townOf(all, this.search.value);
-    if (JSON.stringify(town) === JSON.stringify(state.town)) return false;
+    if (!this.search.value.trim()) {
+      const back = !!state.areaBack;
+      if (back) state.byArea = true;
+      state.town = undefined;
+      state.areaBack = false;
+      return back;
+    }
+    const town = this.typing ? undefined : townOf(all, this.search.value);
+    if (!town || JSON.stringify(town) === JSON.stringify(state.town)) return false;
     state.town = town;
-    if (town ? !state.byArea : !state.areaBack) return false;
-    state.byArea = !town;
-    state.areaBack = !!town;
+    if (!state.byArea) return false;
+    state.byArea = false;
+    state.areaBack = true;
     return true;
   }
 
@@ -923,10 +928,9 @@ export class RaceMap implements MapOverlay {
     const page = this.currentPage();
     const tabRaces = page && this.tabRaces(page);
     const all = this.listShown ? this.entries() : [];
-    if (this.listShown) {
-      this.townChanged(all);
-      this.updateRegions(all);
-    }
+    const otherArea = this.listShown && this.townChanged(all);
+    if (otherArea) this.page = 0;
+    if (this.listShown) this.updateRegions(all);
     const shown = this.listShown ? this.shown() : [];
     this.listed = idsOf(shown);
     const span = pageOf(shown.length, this.page);
@@ -984,6 +988,8 @@ export class RaceMap implements MapOverlay {
     if (focused?.isConnected) (focused as HTMLElement).focus();
     if (naming && this.nameField?.isConnected) this.nameField.focus();
     if (inRace) this.focusRace(inRace);
+    // the map goes to the races of the town, but not away from an open one
+    if (otherArea && !this.picked) this.fitPage();
   }
 
   /** Puts the focus back on a control of a race's row or box (the box itself when it is not there any more). */

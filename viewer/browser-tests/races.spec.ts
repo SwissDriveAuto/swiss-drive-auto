@@ -346,6 +346,27 @@ test.describe('races', () => {
     await game.page.waitForTimeout(700);
     await expect(areaBox(game), 'only typed over').toBeChecked();
     expect(await view()).toEqual(before);
+    // what the player does before the pause stays, and a search that goes on keeps the area off
+    await search.fill('seedorf');
+    await rows(game).first().locator('.race-link').click();
+    await expect(areaBox(game)).not.toBeChecked();
+    await expect(list(game).locator('.race-picked')).toBeVisible();
+    await search.fill('seedorf sudwil');
+    await game.page.waitForTimeout(700);
+    await expect(areaBox(game)).not.toBeChecked();
+    await search.fill('');
+    await expect(areaBox(game)).toBeChecked();
+    // the end of a search leaves the map where it is
+    const there = await view();
+    await game.page.waitForTimeout(700);
+    expect(await view()).toEqual(there);
+    // the box wins over the pause
+    await search.fill('seedorf');
+    await areaBox(game).uncheck();
+    await areaBox(game).check();
+    await game.page.waitForTimeout(700);
+    await expect(areaBox(game)).toBeChecked();
+    await search.fill('');
     await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
     await search.fill('seedorf');
     await game.page.waitForTimeout(700);
@@ -368,6 +389,21 @@ test.describe('races', () => {
     await reload(false);
     await expect(rows(game)).toHaveCount(3);
     await expect(canton).toHaveValue('ZH');
+    // races that come after the search: the map goes to them
+    await canton.selectOption('');
+    await areaBox(game).check();
+    await game.openMap(700, 0, 1);
+    await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
+    await search.fill('Seedorf');
+    await reload(true);
+    await list(game).getByRole('tab', { name: 'Public races' }).click();
+    await game.page.waitForTimeout(700);
+    const waiting = await view();
+    await reload(false);
+    await expect(areaBox(game)).not.toBeChecked();
+    expect(await view(), 'the map shows them').not.toEqual(waiting);
+    await search.fill('');
+    await areaBox(game).uncheck();
     // it belongs to its list
     await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
     await expect(canton).toBeHidden();

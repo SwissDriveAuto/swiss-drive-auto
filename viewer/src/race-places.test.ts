@@ -57,6 +57,15 @@ describe('races by place', () => {
     assert.equal(townOf(races, 'Buchs (SG)'), undefined);
     assert.ok(findsRace({ name: 'Night (ag)' }, 'night (ag)'), 'a name of a race still is');
   });
+  it('a town with its canton can stand beside other words', () => {
+    for (const q of ['Morning Wil (SG)', 'Zürich - Wil (SG)', 'Zürich (ZH) - Wil (SG)', 'wil (sg) zürich']) assert.ok(findsRace(from, q), q);
+    for (const q of ['Morning Wil (ZH)', 'Uster (ZH) - Wil (SG)', 'Evening Wil (SG)']) assert.ok(!findsRace(from, q), q);
+  });
+  it('signs alone are only looked for in the names', () => {
+    for (const q of ['★', '!', '(', '-']) assert.deepEqual(found(q), [], q);
+    assert.ok(findsRace({ name: '★ Night', places: from.places }, '★'));
+    assert.deepEqual(found('! Zürich'), found('Zürich'));
+  });
   it('knows when the search is a town', () => {
     for (const q of ['zurich', ' Zürich ', 'wil', 'Wil (SG)', 'wil (sg)', 'riedikon', 'como']) assert.ok(townOf(all, q), q);
     for (const q of ['', 'zuric', 'morning', 'zurich wil', '(']) assert.equal(townOf(all, q), undefined, q);
