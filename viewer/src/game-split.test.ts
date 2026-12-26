@@ -52,9 +52,10 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
   const world = { ground: true, plays: true };
   const game = { disposed: false, scenery: { hasRoads: true }, races: { racing: false }, designer: undefined, worldPkg: { drivableAt: () => ({ ok: world.ground }) } };
   const area = {
-    toggleDriving: async (seat: Seat) => {
+    async getIn(seat: Seat, _back?: unknown, _wanted?: () => boolean): Promise<string> {
       seat.driving = vehicle('first');
       seat.walker!.position.set(5, 0, 5);
+      return '';
     },
     makeDriving: async (): Promise<unknown> => second,
     leaveCar(seat: Seat) {
@@ -73,11 +74,9 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
     graphics: { release: () => undefined },
     keyboard,
     hud: {
-      setNote: (text: string) => void (note = text),
+      // (the notes are off: only what is always said shows)
+      setNote: (text: string, always = false) => void ((always || !text) && (note = text)),
       replaceNote: () => undefined,
-      get noteText() {
-        return note;
-      },
     },
     prefs: { settings: { bindings: defaultBindings() }, options: () => ({ vehicle: 0 }) },
     applied: { keyLayout: undefined, chooseVehicle: (v: string) => log.push(`vehicle ${v}`), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
@@ -111,7 +110,7 @@ test('behind the screen both get their vehicle, then the picture is split', asyn
   await starts;
   assert.equal(g.seats.length, 2);
   assert.ok(g.container.classList.contains(SPLIT_CLASS));
-  assert.equal(g.note(), t('game.split.started'));
+  assert.equal(g.note(), '');
   g.split.end();
   g.split.dispose();
 });
@@ -152,9 +151,9 @@ for (const foot of [false, true])
 
 test('the first one cannot drive here: the sentence of the vehicle stays', async () => {
   const g = setup({ foot: true });
-  g.area.toggleDriving = async () => undefined;
+  g.area.getIn = async () => 'no roads here';
   await g.split.start(PEOPLE);
-  assert.equal(g.note(), t('game.split.stopped'));
+  assert.equal(g.note(), 'no roads here');
   g.split.dispose();
 });
 
@@ -179,5 +178,45 @@ test('while a race is on or a headset is used, no screen comes', async () => {
   await g.split.start(PEOPLE);
   assert.equal(g.note(), t('game.split.stopped'));
   assert.deepEqual(g.covers, []);
+  g.split.dispose();
+});
+
+for (const foot of [false, true])
+  test(`what never comes${foot ? ' (from the air)' : ''}: the screen goes after a while, and what comes later is thrown away`, async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const g = setup({ foot });
+    let arrive: (() => void) | undefined;
+    const make = g.area.makeDriving;
+    g.area.makeDriving = () => new Promise((resolve) => (arrive = () => void make().then(resolve)));
+    const starts = g.split.start(PEOPLE);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.ok(arrive, 'it waits for the second vehicle');
+    context.mock.timers.tick(44_000);
+    assert.equal(g.covers.length, 1, 'still covered');
+    context.mock.timers.tick(2000);
+    await starts;
+    assert.equal(g.covers.at(-1), 'gone');
+    assert.equal(g.note(), t('game.split.noMap'));
+    assert.deepEqual([g.first.walker!.position.toArray(), !!g.first.driving?.active], [[1, 2, 3], !foot]);
+    arrive();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.equal(g.seats.length, 1);
+    assert.equal(g.container.classList.contains(SPLIT_CLASS), false);
+    assert.ok(g.log.includes('second disposed'));
+    g.split.dispose();
+  });
+
+test('the first vehicle never comes: afterwards it is not wanted any more', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const g = setup({ foot: true });
+  let wanted = () => true;
+  g.area.getIn = (_seat: Seat, _back?: unknown, still = wanted) => ((wanted = still), new Promise(() => undefined));
+  const starts = g.split.start(PEOPLE);
+  await Promise.resolve();
+  assert.equal(wanted(), true);
+  context.mock.timers.tick(45_000);
+  await starts;
+  assert.equal(wanted(), false);
+  assert.equal(g.note(), t('game.split.noMap'));
   g.split.dispose();
 });

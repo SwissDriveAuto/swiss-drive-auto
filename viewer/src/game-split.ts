@@ -28,6 +28,8 @@ import type { CompositeWorld } from './world.ts';
 export const SPLIT_CLASS = 'split-screen';
 /** The start waits this long for the ground and the roads under the first vehicle, ms. */
 const GROUND_MS = 12_000;
+/** All of the preparation takes this long at most, ms: what comes later is thrown away. */
+const PREPARE_MS = 45_000;
 
 export interface GameSplitHost {
   container: HTMLElement;
@@ -41,7 +43,7 @@ export interface GameSplitHost {
   hud: Hud;
   prefs: GameSettings;
   applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'chooseVehicle' | 'useControls' | 'usePhysics' | 'useVehicleLooks'>;
-  vehicleArea(): Pick<ReturnType<typeof makeGameVehicles>, 'makeDriving' | 'toggleDriving' | 'leaveCar'>;
+  vehicleArea(): Pick<ReturnType<typeof makeGameVehicles>, 'makeDriving' | 'getIn' | 'leaveCar'>;
   jumps: Pick<GameTeleport, 'cover' | 'put'>;
   /** A finger is the first pointer of this device. */
   coarsePointer: boolean;
@@ -89,14 +91,22 @@ export function makeGameSplit(host: GameSplitHost) {
     silence = setTimeout(() => hud.replaceNote(note, ''), 8000);
   }
 
+  /** Says why it does not start, also to who has the notes off: else it would look broken. */
+  function tell(why: string): void {
+    said = why;
+    hud.setNote(why, true);
+    clearTimeout(silence);
+    silence = setTimeout(() => hud.replaceNote(why, ''), 12_000);
+  }
+
   /** Whether two people can play here: on a map with roads, and not with a finger only. */
   const possible = (): boolean => host.canPlay() && !!game.scenery?.hasRoads && (!host.coarsePointer || keyboardSeen || hasGamepad());
 
   /** The dialog where both join, or why not now. */
   function open(): void {
     if (isOn() || starting || !possible() || host.placingHouse()) return;
-    if (game.races?.racing) return hud.setNote(t('game.race.on'));
-    if (game.designer?.on) return hud.setNote(t('game.split.editor'));
+    if (game.races?.racing) return tell(t('game.race.on'));
+    if (game.designer?.on) return tell(t('game.split.editor'));
     dialog.open();
   }
 
@@ -144,7 +154,7 @@ export function makeGameSplit(host: GameSplitHost) {
   async function start(people: readonly [SplitPerson, SplitPerson]): Promise<void> {
     if (isOn() || starting) return;
     const not = whyNot();
-    if (not) return hud.setNote(not);
+    if (not) return tell(not);
     starting = true;
     if (document.pointerLockElement) document.exitPointerLock();
     // what is said from now on is about the start
@@ -152,7 +162,7 @@ export function makeGameSplit(host: GameSplitHost) {
     try {
       const failed = await jumps.cover(t('game.split.loading'), () => prepare(people));
       if (game.disposed) return;
-      if (failed !== undefined) hud.setNote(failed);
+      if (failed !== undefined) tell(failed);
       else if (isOn()) say(t('game.split.started'));
     } finally {
       starting = false;
@@ -166,8 +176,8 @@ export function makeGameSplit(host: GameSplitHost) {
   }
 
   /** Waits until the first vehicle stands on loaded ground; false when it does not come. */
-  async function groundThere(): Promise<boolean> {
-    for (const until = performance.now() + GROUND_MS; !game.disposed && first.driving?.active; await new Promise((r) => setTimeout(r, 50))) {
+  async function groundThere(run: { over: boolean }): Promise<boolean> {
+    for (const until = performance.now() + GROUND_MS; !game.disposed && !run.over && first.driving?.active; await new Promise((r) => setTimeout(r, 50))) {
       const { x, z } = first.driving.vehicle.position;
       if (!game.worldPkg || game.worldPkg.drivableAt(x, z).ok) return true;
       if (performance.now() > until) return false;
@@ -178,23 +188,27 @@ export function makeGameSplit(host: GameSplitHost) {
 
   /** Puts both into their vehicles and splits the screen, or says why it cannot: then the game is as it was. */
   async function prepare(people: readonly [SplitPerson, SplitPerson]): Promise<string | undefined> {
-    const { toggleDriving, leaveCar } = host.vehicleArea();
+    const { leaveCar } = host.vehicleArea();
     const [{ vehicle }] = people;
     const chosen = chosenVehicle(prefs.options());
     const walker = first.walker!;
     const foot = first.driving?.active ? undefined : { x: walker.position.x, y: walker.position.y, z: walker.position.z, yaw: first.desktop.yaw, pitch: first.desktop.pitch, fly: walker.fly };
     if (vehicle !== chosen) applied.chooseVehicle(vehicle);
+    const run = { over: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        run.over = true;
+        resolve(t('game.split.noMap'));
+      }, PREPARE_MS);
+    });
     let failed: string | undefined;
     try {
-      if (foot) await toggleDriving(first);
-      // (it says itself why there is no driving here)
-      const why = hud.noteText === t('game.drive.loadingRoads') ? '' : hud.noteText;
-      if (game.disposed) return '';
-      if (!first.driving?.active) failed = why || t('game.split.stopped');
-      else if (!(await groundThere())) failed = t('game.split.noMap');
-      else failed = await addSecond(people);
+      failed = await Promise.race([bothIn(people, run), late]);
     } catch (err) {
       failed = t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      clearTimeout(timer);
     }
     if (failed === undefined || game.disposed) return failed;
     if (vehicle !== chosen) applied.chooseVehicle(chosen);
@@ -207,14 +221,22 @@ export function makeGameSplit(host: GameSplitHost) {
     return failed;
   }
 
+  /** Both in their vehicles, or why not. `run.over`: it took too long, and nothing may change any more. */
+  async function bothIn(people: readonly [SplitPerson, SplitPerson], run: { over: boolean }): Promise<string | undefined> {
+    const why = first.driving?.active ? '' : await host.vehicleArea().getIn(first, undefined, () => !run.over);
+    if (game.disposed || run.over) return '';
+    if (!first.driving?.active) return why || t('game.split.stopped');
+    return (await groundThere(run)) ? addSecond(people, run) : t('game.split.noMap');
+  }
+
   /** The second person beside the first one, or why not. */
-  async function addSecond([one, two]: readonly [SplitPerson, SplitPerson]): Promise<string | undefined> {
+  async function addSecond([one, two]: readonly [SplitPerson, SplitPerson], run: { over: boolean }): Promise<string | undefined> {
     const gamepad = new GamepadInput((a) => host.onAction(second, a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
     const walker = new Walker(world, { ...first.walker!.options });
     const d = await host.vehicleArea().makeDriving({ walker, gamepad }, false);
     if (typeof d === 'string') return d;
     // meanwhile the first one may have got out, or something else began
-    const not = game.disposed || !first.driving?.active ? t('game.split.stopped') : whyNot();
+    const not = game.disposed || run.over || !first.driving?.active ? t('game.split.stopped') : whyNot();
     if (not) {
       remove(d);
       return not;

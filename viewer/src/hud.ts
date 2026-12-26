@@ -137,18 +137,13 @@ export class Hud {
   /** No notes at all (the notes setting); clearing one still works. */
   notesOff = false;
 
-  /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. */
-  setNote(text: string): void {
-    if (this.notesOff && text) return;
+  /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. `always`: also with the notes off. */
+  setNote(text: string, always = false): void {
+    if (this.notesOff && text && !always) return;
     this.note = text;
     this.message.textContent = text;
     this.message.hidden = text === '';
     this.redraw();
-  }
-
-  /** The note as it is now, '' without one. */
-  get noteText(): string {
-    return this.note;
   }
 
   /** Shows `text` in the place of `note`, unless another note has taken it already. */

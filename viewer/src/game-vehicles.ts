@@ -106,11 +106,16 @@ export function makeGameVehicles(host: GameVehiclesHost) {
 
   /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
   async function toggleDriving(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
-    const { walker, desktop, gamepad } = seat;
-    if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
     if (seat.driving?.active) return leaveCar(seat);
-    if (placingHouse()) return;
+    const why = await getIn(seat, back);
+    if (why) hud.setNote(why);
+  }
+
+  /** Gets into the vehicle, or returns why not ('' when it is said already, or there is nothing to say). `wanted`: asked once the roads are there, false when it is too late for it. */
+  async function getIn(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }, wanted = () => true): Promise<string> {
+    const { walker, desktop, gamepad } = seat;
+    if (!walker || placingHouse()) return '';
     seat.ride = undefined;
     stopAutopilot();
     seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => {
@@ -118,30 +123,26 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
     });
     const d = await seat.drivingLoad;
-    if (game.disposed) return;
+    if (game.disposed || !wanted()) return '';
     if (typeof d === 'string') {
       // not kept: the roads may come later (a neighbouring block joins)
       seat.drivingLoad = undefined;
-      hud.setNote(d);
-      return;
+      return d;
     }
     // someone who got on a train meanwhile stays there
-    if (seat.ride) return;
+    if (seat.ride) return '';
     seat.driving = d;
     usePhysics(prefs.options());
     useVehicleLooks(prefs.options());
     useVehicleOptions(seat, prefs.options());
     const msg = d.enter(walker, desktop.yaw, back);
-    if (msg) {
-      hud.setNote(msg);
-      return;
-    }
+    if (msg) return msg;
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;
     if (seat.driveHud) seat.driveHud.visible = true;
     if (touch.inUse) {
       if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t('game.touch.hint.drive'));
-      return;
+      return '';
     }
     const b = prefs.settings.bindings;
     const hint = (id: ActionId, text: EngineKey) => {
@@ -162,6 +163,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       .filter(Boolean)
       .join(', ');
     if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t(`game.drive.hint.${d.kind}`, { list }));
+    return '';
   }
 
   function leaveCar({ rig, camera, desktop, driveHud, walker, driving }: Seat): void {
@@ -294,5 +296,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
+  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
 }
