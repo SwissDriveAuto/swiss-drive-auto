@@ -383,7 +383,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     choose,
     /** A picture is opened: what it shows takes the place of the race and the vehicles. Per frame; `now`: the time of the world, s. */
     update(now: number, eye: { x: number; y: number; z: number }): boolean {
-      view?.scene.update(now, eye);
+      view?.scene.update(now, eye, performance.now() / 1000);
       return !!view;
     },
     /** The light of the vehicle in the picture, in place of the player's; undefined: no picture is opened. */

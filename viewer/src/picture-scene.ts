@@ -163,9 +163,9 @@ export class PictureScene {
     if (ghost.shown) ghost.show(ghost.shown.pose, ghost.shown.vehicle);
   }
 
-  /** Per frame; `now`: the time of the world, s. */
-  update(now: number, camera: { x: number; y: number; z: number }): void {
-    this.race?.animate(now, camera.x, camera.z, camera.y);
+  /** Per frame; `now`: the time of the world, s, which stands still; `real`: the real one: what lies on the ground follows it while it loads. */
+  update(now: number, camera: { x: number; y: number; z: number }, real: number): void {
+    this.race?.animate(now, camera.x, camera.z, camera.y, real);
   }
 
   private clearVehicles(): void {
