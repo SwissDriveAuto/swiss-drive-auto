@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-export const BUTTON = { a: 0, x: 2, y: 3, rt: 7, start: 9, down: 13, right: 15 } as const;
+export const BUTTON = { a: 0, x: 2, y: 3, lb: 4, rb: 5, rt: 7, start: 9, right: 15 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 export async function pads(game: Game): Promise<void> {

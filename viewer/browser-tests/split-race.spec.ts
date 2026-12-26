@@ -139,7 +139,7 @@ test('a guest saves nothing; a gate, a reset and giving up count for one person 
   await tap(game, 0, BUTTON.x);
   expect(await game.vt((vt) => vt.races.running[1].run.next)).toBe(1);
   // nobody can change the vehicle in the middle of a race
-  await game.press('KeyB');
+  await tap(game, 0, BUTTON.lb);
   expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['car', 'bike']);
   await expect(part(game, 2).locator('.split-race-big')).toHaveText(text('races.together.youWin'), { timeout: 40_000 });
   await drive(game, 0, 0);
@@ -185,10 +185,12 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   await plug(game, 1);
   await tap(game, 1, BUTTON.a);
   await expect(hint).toBeHidden();
-  await tap(game, 0, BUTTON.start);
+  const time = await game.vt((vt) => vt.splitRace.rules.time as number);
+  await game.until('a button on it goes on', (vt, before) => vt.splitRace.rules.time > before + 0.1, time);
+  await tap(game, 0, BUTTON.rb);
   await expect(hint).toBeVisible();
   await stopped();
-  await tap(game, 0, BUTTON.start);
+  await tap(game, 0, BUTTON.rb);
   await game.until('it goes on', (vt) => vt.races.running.every((a: Vt) => a.run.next > 0));
   expect(await phase(game)).toMatch(/racing|over/);
 });
