@@ -2445,6 +2445,12 @@ kbd {
   margin-top: 130px;
   max-width: calc(50vw - 24px);
 }
+/* (left of the button of the game's menu: the column begins beside it here, not below) */
+@media (max-width: 960px) {
+  .yourmap-game.split-screen #hud-left > #message {
+    margin-right: 48px;
+  }
+}
 @media (max-aspect-ratio: 3/2) {
   .yourmap-game.split-screen #hud-left #stats-box {
     max-width: calc(100vw - 80px);
@@ -2715,6 +2721,24 @@ kbd {
 .split-box .split-start:not(:disabled) {
   background: #2f7d4a;
   border-color: #6fe07a;
+}
+/* the buttons in the parts of the split screen, dark as those of the other boxes */
+:is(.half-map, .split-vehicle) .panel-close,
+.split-question button {
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  color: inherit;
+  cursor: pointer;
+}
+:is(.half-map, .split-vehicle) .panel-close:hover,
+.split-question button:hover {
+  background: #344753;
+}
+.split-question button {
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 14px;
 }
 #pause-hint button:not(.panel-close) {
   font: inherit;
