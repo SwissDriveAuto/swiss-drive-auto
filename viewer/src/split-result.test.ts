@@ -40,7 +40,7 @@ function setup(races = 0) {
   };
   const buttons = () => root.all().filter((n) => n.tag === 'button' && !n.classList.contains('icon-button') && !n.classList.contains('panel-close'));
   frame(1000);
-  return { box, did, frame, press, root, marks: () => buttons().flatMap((b, i) => (b.classList.contains('selected') ? [i] : [])), hint: () => root.all().find((n) => n.classList.contains('split-result-hint'))!.textContent };
+  return { box, did, frame, press, root, marks: () => buttons().flatMap((b, i) => (b.classList.contains('chosen') ? [i] : [])), hint: () => root.all().find((n) => n.classList.contains('split-result-hint'))!.textContent };
 }
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ test('one push of the left stick is one step, for every player and also when it 
   }
   // from the right to the lower right: still the same push
   [axes[0], axes[1]] = [0.6, 0.9];
-  g.frame(1000);
+  g.frame(300);
   assert.deepEqual(g.marks(), [1]);
   axes[0] = axes[1] = 0;
   g.frame();
@@ -95,6 +95,29 @@ test('in the list of the races a stick that stays pushed goes on slowly', () => 
   g.frame();
   g.press(pads[1]!, BUTTON.start);
   assert.deepEqual(g.did, [`race-${at}`]);
+  g.box.dispose();
+});
+
+test('a direction that stays down goes on in the result too, with a gamepad and with a key', () => {
+  const g = setup();
+  pads[1]!.buttons[BUTTON.right]!.pressed = true;
+  g.frame();
+  assert.deepEqual(g.marks(), [1]);
+  g.frame(510);
+  assert.deepEqual(g.marks(), [0]);
+  g.frame(100);
+  assert.deepEqual(g.marks(), [0]);
+  g.frame(160);
+  assert.deepEqual(g.marks(), [1]);
+  pads[1]!.buttons[BUTTON.right]!.pressed = false;
+  g.frame(300);
+  dom.press('KeyD', { key: 'd' });
+  const again = () => dom.press('KeyD', { key: 'd', repeat: true } as object);
+  again();
+  assert.deepEqual(g.marks(), [0], 'not as fast as the keyboard repeats');
+  now += 260;
+  again();
+  assert.deepEqual(g.marks(), [1]);
   g.box.dispose();
 });
 
