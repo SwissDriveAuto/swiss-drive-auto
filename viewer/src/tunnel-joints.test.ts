@@ -332,7 +332,7 @@ describe('trees over a tunnel', () => {
       const file = fileOf([arm({ w: 9, deg: 0, length: 90 })]);
       const src: TreeSource = { ...forest, blocked: (x, z) => tunnels.blocked(x, z) };
       const layer = new TreeLayer();
-      const show = (now: number) => layer.update({ eye: new Vector3(0, DECK, 0), ahead: { x: 0, z: 0 }, now }, TREE_BUDGETS.high, src);
+      const show = (now: number) => layer.update({ eyes: [{ x: 0, z: 0, ahead: { x: 0, z: 0 } }], now }, TREE_BUDGETS.high, src);
       if (treesFirst) show(0);
       roads.addTile('t', file);
       tunnels.addTile('t', file);

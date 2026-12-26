@@ -15,6 +15,7 @@ import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, typ
 import { LIST_TIMES } from './model-folder.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
+import type { WorldView } from './stream-view.ts';
 import { Vehicle } from './vehicle.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
@@ -162,10 +163,12 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
   if (o.egid) w.hideEgids(Object.values(o.egid));
   const at = new Vector3(500, 10, 500);
   const camera = new PerspectiveCamera();
+  /** Who else is at the screen. */
+  const others: WorldView[] = [];
   const frame = (): void => {
     camera.position.copy(at);
     camera.updateMatrixWorld();
-    w.update([{ camera, focus: at }], performance.now());
+    w.update([{ camera, focus: at }, ...others], performance.now());
   };
   /** Frames until it is so. In each one either the landmark or all its buildings are drawn: never both, never none. */
   const until = async (so: () => boolean): Promise<void> => {
@@ -191,7 +194,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
   };
   t.after(() => w.dispose());
   const push = (x: number, z: number, y = 1) => solid.pushOut(new Vector3(x, y, z), new Vector3(x, y + 1, z), 0.4);
-  return { w, at, frames, until, push, shown: () => w.landmarks?.shown ?? [], plain: () => [TOWER, HALL, NEIGHBOUR].map((b) => drawn(w, b.id)), warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => /^(landmarks|extra objects)/.test(m)), solid };
+  return { w, at, others, frames, until, push, shown: () => w.landmarks?.shown ?? [], plain: () => [TOWER, HALL, NEIGHBOUR].map((b) => drawn(w, b.id)), warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => /^(landmarks|extra objects)/.test(m)), solid };
 }
 const PLAIN = [WHOLE, WHOLE, WHOLE];
 const SWAPPED = [0, 0, WHOLE];
@@ -599,6 +602,29 @@ test('extra objects: only the areas around the player are asked for, and a vehic
   at.set(20_000, 10, 500);
   await frames();
   assert.deepEqual([names(w), push(598.7, 600, 21)], [[], undefined], 'far away it is forgotten');
+});
+
+test('extra objects: they come around the second player too, whose vehicle waits for its own', async (t) => {
+  web(t);
+  const { w, at, others, until, frames, push } = world(t, { extraObjects: [extra(), extra({ id: 'far-well', place: placed(9600, 600) })], ground: 20, tiles: Array.from({ length: 10 }, () => undefined) });
+  await until(() => names(w).length === 1);
+  assert.deepEqual([w.landmarks!.knownAt(9600, 600), push(9598.7, 600, 21)], [false, undefined]);
+  const camera = new PerspectiveCamera();
+  camera.position.set(9500, 10, 500);
+  camera.updateMatrixWorld();
+  others.push({ camera, focus: camera.position });
+  w.coverView(true);
+  await until(() => w.view.ready);
+  assert.deepEqual([w.drivableAt(9600, 600, 1).ok, !!push(9598.7, 600, 21)], [true, true]);
+  assert.deepEqual(names(w), ['well', 'far-well'], 'the screen goes when the models of both are there');
+  // the first one goes away, the second one keeps theirs
+  at.set(5000, 10, 500);
+  await frames();
+  assert.deepEqual(names(w).at(-1), 'far-well');
+  others.length = 0;
+  at.set(500, 10, 500);
+  await until(() => names(w).join() === 'well');
+  assert.equal(push(9598.7, 600, 21), undefined);
 });
 
 test('extra objects: a vehicle drives on when the host does not answer', async (t) => {
