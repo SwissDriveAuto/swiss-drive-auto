@@ -246,7 +246,21 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   await expect(hint, 'a button on it goes on').toBeHidden();
   await unplug(game, 0);
   await expect(hint).toContainText(text('game.split.padLost', { number: 1 }));
-  await hint.getByRole('button', { name: text('game.split.end') }).click();
+  // A of the other one presses the golden button: a question, with No first
+  await expect(hint.locator('button.chosen')).toHaveText(text('game.split.end'));
+  const question = game.page.locator('.confirm-dialog');
+  await tap(game, 1, BUTTON.a);
+  await expect(question.locator('.confirm-box'), 'it can be seen in the pause').toBeVisible();
+  await expect(question.locator('button.chosen')).toHaveText(text('game.confirm.no'));
+  await game.page.waitForTimeout(400);
+  await tap(game, 1, BUTTON.b);
+  await expect(question).toBeHidden();
+  await expect(hint, 'the pause stays').toBeVisible();
+  await tap(game, 1, BUTTON.a);
+  await expect(question).toBeVisible();
+  await game.page.waitForTimeout(400);
+  await tap(game, 1, BUTTON.left);
+  await tap(game, 1, BUTTON.a);
   await expect(hint).toBeHidden();
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
 });

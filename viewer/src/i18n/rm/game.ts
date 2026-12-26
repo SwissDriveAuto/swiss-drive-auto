@@ -125,6 +125,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'En dus? Smatga {button}, u ☰ → {split}',
   'game.split.open': 'Duas persunas manischeschan sin quest visur',
   'game.split.end': 'Terminar il visur dividì',
+  'game.split.askEnd': 'Terminar il visur dividì?',
   'game.split.close': 'Serrar senza cumenzar',
   'game.split.join': 'Mintga persuna smatga in buttun da ses agen gamepad u ina tasta d’ina mesadad da la tastatura.',
   'game.split.player': 'Giugader {number}',

@@ -127,6 +127,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'Žaidžiate dviese? Paspausk {button} arba ☰ → {split}',
   'game.split.open': 'Du žmonės vairuoja šiame ekrane',
   'game.split.end': 'Baigti padalytą ekraną',
+  'game.split.askEnd': 'Baigti padalytą ekraną?',
   'game.split.close': 'Uždaryti nepradėjus',
   'game.split.join': 'Kiekvienas paspaudžia savo žaidimų pulto mygtuką arba vienos klaviatūros pusės klavišą.',
   'game.split.player': 'Žaidėjas {number}',

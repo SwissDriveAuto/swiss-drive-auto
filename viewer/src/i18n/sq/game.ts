@@ -125,6 +125,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'Jeni dy veta? Shtyp {button}, ose ☰ → {split}',
   'game.split.open': 'Dy persona ngasin në këtë ekran',
   'game.split.end': 'Mbyll ekranin e ndarë',
+  'game.split.askEnd': 'Ta mbyll ekranin e ndarë?',
   'game.split.close': 'Mbyll pa filluar',
   'game.split.join': 'Secili shtyp një buton në levën e vet të lojës ose një tast të njërës gjysmë të tastierës.',
   'game.split.player': 'Lojtari {number}',

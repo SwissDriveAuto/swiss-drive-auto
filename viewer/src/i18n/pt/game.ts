@@ -125,6 +125,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'São dois? Prime {button}, ou ☰ → {split}',
   'game.split.open': 'Duas pessoas conduzem neste ecrã',
   'game.split.end': 'Terminar o ecrã dividido',
+  'game.split.askEnd': 'Terminar o ecrã dividido?',
   'game.split.close': 'Fechar sem começar',
   'game.split.join': 'Cada pessoa carrega num botão do seu próprio comando ou numa tecla de uma metade do teclado.',
   'game.split.player': 'Jogador {number}',

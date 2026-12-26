@@ -220,7 +220,7 @@ export interface GamePauseHost {
   onPause(): void;
   /** The world goes on after `ms` of pause, with the next step. */
   onContinue(ms: number): void;
-  /** Ends the split screen (somebody's gamepad is gone). */
+  /** Asks whether the split screen should end (somebody's gamepad is gone). */
   endSplit(): void;
   signal: AbortSignal;
 }
@@ -250,6 +250,8 @@ export function makeGamePause(host: GamePauseHost) {
   /** The gamepad has been read as in the pause. */
   let padRead = false;
   let backHeld = true;
+  /** The A button of somebody was down in the last frame: it presses the button of a hint about a lost gamepad. */
+  let pressHeld = true;
   /** Where the player is; the world stands still, so a player who is somewhere else was put there (a race that a plugin started, a teleport). */
   let place = '';
   /** Who paused. */
@@ -305,7 +307,7 @@ export function makeGamePause(host: GamePauseHost) {
     staleKeys = keysDown();
     staleAxes = new Set(['nearer', 'climb', 'turn', 'look']);
     padRead = false;
-    backHeld = true;
+    backHeld = pressHeld = true;
     leaving = undefined;
     for (const s of seats) if (s.driving?.active) s.driving.showWhole();
     game.races?.markPaused();
@@ -346,9 +348,10 @@ export function makeGamePause(host: GamePauseHost) {
 
   /**
    * Once per frame: whether the world stands still in it; then the free camera is where the player moved it. `last`: the
-   * time of the frame before, ms. `ended`: something else took over the view (a jump, a headset).
+   * time of the frame before, ms. `ended`: something else took over the view (a jump, a headset). `asked`: a question has the
+   * keys and the gamepads.
    */
-  function frame(last: number, dt: number, ended: boolean): boolean {
+  function frame(last: number, dt: number, ended: boolean, asked = false): boolean {
     if (!free) return false;
     clock.stop(last);
     const moved = place !== placeNow();
@@ -368,7 +371,10 @@ export function makeGamePause(host: GamePauseHost) {
       if (byLoss && !lostPad()) end();
       else showHint();
     }
-    moveCamera(free, dt);
+    moveCamera(free, dt, asked);
+    const press = padDown(BUTTON.south);
+    if (hintLost && lostPad() && press && !pressHeld && !asked && listens()) host.endSplit();
+    pressHeld = press;
     return true;
   }
 
@@ -377,9 +383,9 @@ export function makeGamePause(host: GamePauseHost) {
   /** Whether a button is down on somebody's gamepad. */
   const padDown = (button: number): boolean => seats.some(({ gamepad }) => gamepad.active && !!gamepad.raw?.buttons[button]?.pressed);
 
-  function moveCamera(cam: FreeCamera, dt: number): void {
-    // (while a host holds the input nothing moves)
-    const held = inputHeld(container);
+  function moveCamera(cam: FreeCamera, dt: number, asked: boolean): void {
+    // (while a host holds the input, or a question is open, nothing moves)
+    const held = asked || inputHeld(container);
     const allKeys = keysDown();
     for (const k of staleKeys) if (!allKeys.has(k)) staleKeys.delete(k);
     const keys = new Set([...allKeys].filter((k) => !staleKeys.has(k)));
@@ -454,7 +460,7 @@ export function makeGamePause(host: GamePauseHost) {
       hintTimer = setTimeout(hideHint, HINT_MS);
     } else {
       // (nobody can go on without it: it stays until the gamepad is back or the split screen ends)
-      const endSplit = Object.assign(document.createElement('button'), { type: 'button', textContent: t('game.split.end') });
+      const endSplit = Object.assign(document.createElement('button'), { type: 'button', className: 'chosen', textContent: t('game.split.end') });
       endSplit.addEventListener('click', () => host.endSplit());
       hint.append(titleRow(t('game.pause.title')), Object.assign(document.createElement('p'), { textContent: t('game.split.padLost', { number: lost }) }), endSplit);
     }
@@ -487,10 +493,12 @@ export function makeGamePause(host: GamePauseHost) {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Escape' || !listens()) return;
+    const ends = hintLost > 0 && e.key === 'Enter';
+    if ((e.code !== 'Escape' && !ends) || !listens()) return;
     e.preventDefault();
     e.stopPropagation();
-    end();
+    if (!ends) end();
+    else if (!e.repeat) host.endSplit();
   }, { capture: true, signal });
   const canvas = renderer.domElement;
   canvas.addEventListener('wheel', (e) => {

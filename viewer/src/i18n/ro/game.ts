@@ -126,6 +126,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'Sunteți doi? Apasă {button} sau ☰ → {split}',
   'game.split.open': 'Două persoane conduc pe acest ecran',
   'game.split.end': 'Închide ecranul împărțit',
+  'game.split.askEnd': 'Închizi ecranul împărțit?',
   'game.split.close': 'Închide fără a începe',
   'game.split.join': 'Fiecare persoană apasă un buton pe propriul gamepad sau o tastă dintr-o jumătate a tastaturii.',
   'game.split.player': 'Jucătorul {number}',

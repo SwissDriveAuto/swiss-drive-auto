@@ -127,6 +127,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'Вас двое? Нажми {button} или ☰ → {split}',
   'game.split.open': 'Двое едут на этом экране',
   'game.split.end': 'Закончить игру на разделённом экране',
+  'game.split.askEnd': 'Закончить игру на разделённом экране?',
   'game.split.close': 'Закрыть, не начиная',
   'game.split.join': 'Каждый нажимает кнопку на своём геймпаде или клавишу на своей половине клавиатуры.',
   'game.split.player': 'Игрок {number}',

@@ -635,7 +635,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the street's objects around the vehicle again, before its next step: the camera was elsewhere
       seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
-    endSplit: () => splitRace.leaving(split.end)(),
+    endSplit: () => (splitRace.rules ? splitRace.leaving(split.end)() : askConfirm(t('game.split.askEnd'), split.end)),
     signal,
   });
   const split = makeGameSplit({

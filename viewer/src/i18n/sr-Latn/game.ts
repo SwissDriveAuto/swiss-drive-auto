@@ -126,6 +126,7 @@ export const game: Messages<typeof en> = {
   'game.split.hintButton': 'Igrate udvoje? Pritisni {button}, ili ☰ → {split}',
   'game.split.open': 'Dvoje vozi na ovom ekranu',
   'game.split.end': 'Završi podeljeni ekran',
+  'game.split.askEnd': 'Završiti podeljeni ekran?',
   'game.split.close': 'Zatvori bez početka',
   'game.split.join': 'Svako pritisne dugme na svom gejmpedu ili taster jedne polovine tastature.',
   'game.split.player': 'Igrač {number}',

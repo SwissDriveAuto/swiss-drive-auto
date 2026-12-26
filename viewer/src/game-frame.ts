@@ -336,7 +336,7 @@ export function makeGameFrame(host: GameFrameHost) {
     game.nav?.update(performance.now());
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // the pause: nothing moves, and the free camera is drawn
-    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen, asked || confirmDialog.isOpen);
     const worldTime = pause.time(time);
     const taken = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen;
     splitMaps.update(performance.now(), taken);
