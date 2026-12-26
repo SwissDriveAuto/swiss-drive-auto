@@ -79,7 +79,7 @@ describe("the places of the player's own races", () => {
   it('have the villages once the settlements are here', async () => {
     const t = setUp(race('a', 'bern', 'thun'));
     await t.update();
-    t.state.settlements = { format: 'yourmap-places', version: 1, origin: STAMP.origin, places: [['Made-up village', 1, 100, 200, 0]] };
+    t.state.settlements = { origin: STAMP.origin, places: [['Made-up village', 1, 100, 200, 0]] };
     await t.update();
     assert.deepEqual(t.found('made-up'), ['a']);
   });

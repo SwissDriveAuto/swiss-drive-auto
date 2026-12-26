@@ -3,15 +3,14 @@
  * page from the courses: nothing of it is stored or sent. The borders of the municipalities come with the first race
  * that needs them; until then, and when they cannot be loaded, the races have no places. (No DOM, no three.js.)
  */
-import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { RacePlaces } from './race-places.ts';
-import type { PlacedCourse, Settlement } from './race-places-at.ts';
+import type { PlacedCourse, Settlement, SettlementFile } from './race-places-at.ts';
 
 export interface OwnRacePlacesHost {
   /** A race as it is now; undefined while its gates are not known. */
   course(id: string): PlacedCourse | undefined;
   /** The settlements around, for villages and for towns abroad; the same object while they are the same. */
-  settlements?(): PlacesFile | undefined;
+  settlements?(): SettlementFile | undefined;
   /** Places are new or other ones. */
   changed(): void;
   /** Tests: another module. */
@@ -26,7 +25,7 @@ const RETRY_MS = 10_000;
 /** What the places were made from: the gates in LV95 to the metre (a digest's are not finer), and the settlements. */
 interface Made {
   key: string;
-  settlements: PlacesFile | undefined;
+  settlements: SettlementFile | undefined;
 }
 
 function keyOf({ package: { origin }, kind, start, checkpoints, finish }: PlacedCourse): string {
@@ -83,7 +82,7 @@ export class OwnRacePlaces {
       const m = await (this.host.load?.() ?? import('./race-places-at.ts'));
       since = performance.now();
       await m.readBorders(rest);
-      let names: { of: PlacesFile | undefined; list: Settlement[] } | undefined;
+      let names: { of: SettlementFile | undefined; list: Settlement[] } | undefined;
       for (let next = this.next(); next; next = this.next()) {
         const [id, { course, key, settlements }] = next;
         if (names?.of !== settlements || !names) names = { of: settlements, list: settlements ? m.settlementsOf(settlements) : [] };

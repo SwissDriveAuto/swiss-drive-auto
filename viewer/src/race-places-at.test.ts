@@ -66,6 +66,5 @@ describe('the places of a race', () => {
   it('the settlements of a places file are its towns and localities, in LV95', () => {
     const places: Parameters<typeof settlementsOf>[0]['places'] = [['Town', 0, 100, -200, 4], ['Locality', 1, 0, 0, 1], ['Station', 2, 0, 0, 0]];
     assert.deepEqual(settlementsOf({ origin: { e0: 2_600_000, n0: 1_200_000 }, places }), [{ name: 'Town', e: 2_600_100, n: 1_200_200, rank: 4 }, { name: 'Locality', e: 2_600_000, n: 1_200_000, rank: 1 }]);
-    assert.deepEqual(settlementsOf({ places }), []);
   });
 });

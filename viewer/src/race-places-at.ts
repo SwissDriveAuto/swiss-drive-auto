@@ -37,9 +37,11 @@ const TOWN = { reach: 3000, rank: 3 };
 /** A settlement at an end of the race. */
 const VILLAGE_REACH = 1000;
 
-/** The settlements (towns and localities) of a places file that names its origin, for example a map's place overview. */
-export function settlementsOf({ origin, places }: Pick<PlacesFile, 'origin' | 'places'>): Settlement[] {
-  if (!origin) return [];
+/** A places file that names its origin, for example a map's place overview. */
+export type SettlementFile = Required<Pick<PlacesFile, 'origin' | 'places'>>;
+
+/** The settlements of a places file: its towns and localities. */
+export function settlementsOf({ origin, places }: SettlementFile): Settlement[] {
   const isSettlement = (kind: number): boolean => PLACE_KINDS[kind] === 'town' || PLACE_KINDS[kind] === 'locality';
   return places.filter(([, kind]) => isSettlement(kind)).map(([name, , x, z, rank]) => ({ name, e: origin.e0 + x, n: origin.n0 - z, rank }));
 }

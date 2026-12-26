@@ -35,7 +35,7 @@ import { regionName } from './block-names.ts';
 import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
-import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
+import type { SettlementFile } from './race-places-at.ts';
 import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, iconMark, iconSvg, titleRow } from './ui-buttons.ts';
@@ -51,7 +51,7 @@ export interface RaceMapHost {
   linesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
   player(): { x: number; z: number; yaw: number };
   /** The map is in LV95, so the player's own races have places (own-race-places.ts), with these settlements once they are here. Omitted: no places. */
-  settlements?(): PlacesFile | undefined;
+  settlements?(): SettlementFile | undefined;
   /** The start of race `race` is the destination on the map. */
   setDestination(x: number, z: number, label: string, race: string): void;
   /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */

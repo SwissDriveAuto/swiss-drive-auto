@@ -19,6 +19,7 @@ import type { Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
+import type { SettlementFile } from './race-places-at.ts';
 import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 import { DrawnRoute } from './road-middle.ts';
@@ -117,7 +118,7 @@ export class Navigation {
   /** What the index is made from: the loaded area's places, the map's place overview, the country's places. */
   private placeParts: { loaded?: PlacesFile; overview?: PlacesFile; country?: CountryPlaces } = {};
   /** The places of the whole map from the first load (a later one reads the same again), else the country's, with their origin. */
-  private wide: { overview?: PlacesFile; country?: PlacesFile } = {};
+  private wide: { overview?: SettlementFile | undefined; country?: SettlementFile | undefined } = {};
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
@@ -264,9 +265,9 @@ export class Navigation {
     this.rebuildPlaces();
   }
 
-  private withOrigin(file: PlacesFile): PlacesFile | undefined {
+  private withOrigin(file: PlacesFile): SettlementFile | undefined {
     const { origin } = this.host;
-    return origin && { ...file, origin };
+    return origin && { origin, places: file.places };
   }
 
   /** The search index again from its parts (the loaded area's places first: no index before them). */
@@ -338,7 +339,7 @@ export class Navigation {
   }
 
   /** The settlements of the whole map, else of the country, once one of them is here (race-places-at.ts `settlementsOf`). */
-  get settlements(): PlacesFile | undefined {
+  get settlements(): SettlementFile | undefined {
     return this.wide.overview ?? this.wide.country;
   }
 
