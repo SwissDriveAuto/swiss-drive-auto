@@ -122,6 +122,7 @@ export const game: Messages<typeof en> = {
   'game.pause.hint': 'Afficher ou masquer cet encadré',
   'game.split.title': 'Écran partagé',
   'game.split.hint': 'À deux ? ☰ → {split}',
+  'game.split.hintButton': 'À deux ? Appuie sur {button}, ou ☰ → {split}',
   'game.split.open': 'Deux personnes conduisent sur cet écran',
   'game.split.end': 'Quitter l’écran partagé',
   'game.split.close': 'Fermer sans commencer',

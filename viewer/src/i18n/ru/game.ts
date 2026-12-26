@@ -124,6 +124,7 @@ export const game: Messages<typeof en> = {
   'game.pause.hint': 'Показать или скрыть это окно',
   'game.split.title': 'Разделённый экран',
   'game.split.hint': 'Вас двое? ☰ → {split}',
+  'game.split.hintButton': 'Вас двое? Нажми {button} или ☰ → {split}',
   'game.split.open': 'Двое едут на этом экране',
   'game.split.end': 'Закончить игру на разделённом экране',
   'game.split.close': 'Закрыть, не начиная',

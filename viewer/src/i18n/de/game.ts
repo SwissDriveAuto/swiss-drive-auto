@@ -122,6 +122,7 @@ export const game: Messages<typeof en> = {
   'game.pause.hint': 'Diesen Hinweis ein- oder ausblenden',
   'game.split.title': 'Geteilter Bildschirm',
   'game.split.hint': 'Zu zweit? ☰ → {split}',
+  'game.split.hintButton': 'Zu zweit? Drück {button}, oder ☰ → {split}',
   'game.split.open': 'Zwei Personen fahren auf diesem Bildschirm',
   'game.split.end': 'Geteilten Bildschirm beenden',
   'game.split.close': 'Schliessen, ohne zu starten',

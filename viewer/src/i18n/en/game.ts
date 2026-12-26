@@ -121,6 +121,7 @@ export const game = {
   // the split screen for two people (split-dialog.ts, game-split.ts)
   'game.split.title': 'Split screen',
   'game.split.hint': 'Two players? ☰ → {split}',
+  'game.split.hintButton': 'Two players? Press {button}, or ☰ → {split}',
   'game.split.open': 'Two people drive on this screen',
   'game.split.end': 'End the split screen',
   'game.split.close': 'Close without starting',

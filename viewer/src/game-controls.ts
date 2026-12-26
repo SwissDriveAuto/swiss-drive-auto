@@ -212,6 +212,12 @@ export function makeGameControls(host: GameControlsHost) {
         applied.stepQuality();
         break;
       case 'help':
+        // (the note of `tellSplitScreen` names this button, for as long as it can be read)
+        if (source === 'pad' && splitHint && hud.shows(splitHint) && split.entry()?.ends === false) {
+          hud.setNote('');
+          split.entry()!.run();
+          break;
+        }
         applied.stepHelp();
         break;
       case 'hud':
@@ -254,6 +260,8 @@ export function makeGameControls(host: GameControlsHost) {
 
   /** Reads the gamepad of `seat` for this frame, and for the first one the touch controls; says on the overlay when one becomes active or goes away. */
   const secondPad = new SecondPad();
+  /** The note that says where two can play, once it was shown. */
+  let splitHint: string | undefined;
   /** One person plays, and somebody has taken another gamepad: says where two can play. */
   function tellSplitScreen(covered: boolean): void {
     let pads: readonly (PadState | null)[] = [];
@@ -263,7 +271,9 @@ export function makeGameControls(host: GameControlsHost) {
       // blocked by a permissions policy: no pad
     }
     if (!secondPad.update(pads, () => !covered && !pause.on && !hud.notesOff && !game.races?.racing && !!split.entry())) return;
-    const note = t('game.split.hint', { split: t('game.split.title') });
+    const button = padText(prefs.settings.bindings, 'help', true);
+    const title = t('game.split.title');
+    const note = (splitHint = button ? t('game.split.hintButton', { button, split: title }) : t('game.split.hint', { split: title }));
     hud.setNote(note);
     const timer = setTimeout(() => hud.replaceNote(note, ''), HELP_NOTE_MS);
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
