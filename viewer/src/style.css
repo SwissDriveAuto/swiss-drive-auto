@@ -556,17 +556,12 @@ kbd {
   overflow-wrap: anywhere;
   color: #f3f3f3;
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   cursor: pointer;
 }
 #game-menu button:hover {
   background: #3a4458;
-}
-#game-menu button:focus {
-  background: #2c3442;
-  outline: 2px solid #ffd23f;
-  outline-offset: -1px;
 }
 #settings {
   position: fixed;
@@ -690,6 +685,7 @@ kbd {
 }
 /* golden: the open tab, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
 .settings-tabs button.active,
+#game-menu button.chosen,
 .yourmap-game button.chosen:not(:disabled),
 .yourmap-game button.chosen:hover:not(:disabled) {
   background: #4b5a78;

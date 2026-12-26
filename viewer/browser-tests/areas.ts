@@ -117,7 +117,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['settings-page.ts', 'settings', 'panels'],
   ['location.ts hud.ts location-hud.ts compass.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
   ['game-menu.ts confirm-dialog.ts', 'panels', 'hud', 'phone', 'map', 'settings', 'races'],
-  ['box-choice.ts', 'panels', 'races', 'split-screen.spec.ts', 'split-race.spec.ts'],
+  ['box-choice.ts', 'panels', 'races'],
   ['touch-*.ts', 'phone', 'panels', 'hud', 'map'],
   // objects and landmarks
   ['object-!(page).ts fence-panels.ts', 'objects'],
