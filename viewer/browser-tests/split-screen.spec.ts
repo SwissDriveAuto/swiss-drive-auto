@@ -368,14 +368,14 @@ test.describe('Start while the world is still loading', () => {
 /** The boxes of both parts and of the game that are shown and lie over each other, as `a + b`. */
 const covered = (game: Game) =>
   game.page.evaluate(() => {
-    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-other-pointer, .split-race, #settings-button, #stats-box, #message, #race-prompt')]
+    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-others, .split-race, #settings-button, #stats-box, #message, #race-prompt')]
       .filter((e) => e.getClientRects().length > 0)
       .map((e, i) => ({ id: `${e.id || e.className} ${i}`, r: e.getBoundingClientRect() }));
     return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map((b) => `${a.id} + ${b.id}`));
   });
 
 for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
-  test(`each one has an arrow, a place and a minimap, and no box covers another one: ${width} × ${height}`, async ({ game }) => {
+  test(`each one has a minimap or an arrow with the distance, and a place, and no box covers another one: ${width} × ${height}`, async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
     await game.page.setViewportSize({ width, height });
     // the test map has no street names: its road lines (kind, name, …) get one here
@@ -391,20 +391,24 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await expect(game.page.locator('.split-place-name').first()).toBeVisible();
     await expect(game.page.locator('#race-prompt')).toBeHidden();
     await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
-    // the second one is far away, first behind and then before the first one
-    for (const x of [300, 560]) {
-      await game.vt((vt, to) => vt.seats[1].driving.placeClear(to, -20, -Math.PI / 2), x);
-      const arrow = game.page.locator('.split-guide').first().locator('.split-other').nth(1);
-      // (the arrow itself is a point: its triangle has a size)
-      await expect(arrow.locator('.split-other-pointer')).toBeVisible();
-      await expect(arrow).toContainText(/\d+ m/);
-      await expect.poll(() => covered(game), { message: `the other one at ${x}` }).toEqual([]);
-    }
-    // off in the settings, off for both
+    await expect(game.page.locator('.split-others:visible')).toHaveCount(0);
+    // off in the settings, off for both: the arrow to the other one stands where the minimap was (the key of the settings belongs to the right half of the keyboard here)
+    await game.page.locator('#settings-button').click();
+    await game.page.getByRole('menuitem', { name: text('game.settingsButton.label') }).click();
     const page = await game.settings(text('settings.tab.world'));
     await page.locator('#opt-showAddress').setChecked(false);
+    await page.locator('#opt-minimap').setChecked(false);
     await game.press('Escape');
-    await expect(game.page.locator('.split-place-name:visible')).toHaveCount(0);
+    await expect(game.page.locator('.split-place-name:visible, .split-map:visible')).toHaveCount(0);
+    await expect(game.page.locator('.split-others:visible')).toHaveCount(2);
+    // the second one is far away, first behind and then before the first one
+    const other = game.page.locator('.split-guide').first().locator('.split-other').nth(1);
+    for (const x of [300, 560]) {
+      await game.vt((vt, to) => vt.seats[1].driving.placeClear(to, -20, -Math.PI / 2), x);
+      await expect(other).toContainText(/\d+ m/);
+      await expect(other.locator('.split-other-pointer')).toBeVisible();
+      await expect.poll(() => covered(game), { message: `the other one at ${x}` }).toEqual([]);
+    }
     await game.vt((vt) => vt.split.end());
     await expect(game.page.locator('.split-guide')).toHaveCount(0);
   });
