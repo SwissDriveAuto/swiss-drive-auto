@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Stizzar',
   'races.button.reallyDelete': 'Propi stizzar?',
   'races.button.deleteTip': 'Spustar la cursa en il chanaster da ruments (betg stizzada dal disc)',
+  'races.button.deleteForGoodTip': 'Uschia stizzas ti tia cursa per adina.',
+  'races.button.deletePublicTip': 'Uschia stizzas ti tia atgna cursa. La cursa publica resta. Retira ella l’emprim, sche ils auters na duain betg pli vesair ella.',
   'races.button.closeBox': 'Serrar quest champ',
   'races.button.useDefault': 'Standard da la cursa',
   'races.button.useDefaultTip': 'Enavos a la ladezza standard da la cursa ({width} m); novs puncts da controlla la suondan lura puspè',

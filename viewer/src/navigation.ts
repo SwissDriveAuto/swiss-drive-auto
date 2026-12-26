@@ -300,7 +300,8 @@ export class Navigation {
       void overview.then((o) => {
         if (!o || generation !== this.loads) return;
         this.placeParts.overview = o;
-        this.wide.overview ??= this.withOrigin(o);
+        // (the same one while it has the same places: another one has the places of all own races computed again)
+        if (this.wide.overview?.places.length !== o.places.length) this.wide.overview = this.withOrigin(o);
         // the far places' labels on a map open now
         this.rebuildPlaces();
       });

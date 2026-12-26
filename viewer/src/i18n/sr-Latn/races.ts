@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Obriši',
   'races.button.reallyDelete': 'Zaista obrisati?',
   'races.button.deleteTip': 'Premesti trku u fasciklu za otpad (ne briše se s diska)',
+  'races.button.deleteForGoodTip': 'Ovim trajno brišeš svoju trku.',
+  'races.button.deletePublicTip': 'Ovim brišeš svoju trku. Javna trka ostaje. Prvo je povuci ako drugi više ne treba da je vide.',
   'races.button.closeBox': 'Zatvori ovaj okvir',
   'races.button.useDefault': 'Podrazumevana širina',
   'races.button.useDefaultTip': 'Nazad na podrazumevanu širinu trke ({width} m); nove kontrolne tačke ponovo je prate',

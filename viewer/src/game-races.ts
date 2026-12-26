@@ -366,10 +366,14 @@ export function makeGameRaces(host: GameRacesHost) {
       confirm: askConfirm,
       keys: (id) => keys(id),
       tabs: () => plugins.slots.get('races.tabs'),
-      raceButtons: (race) =>
-        plugins.slots.get('races.raceActions').flatMap((entry) =>
+      raceButtons: (race) => {
+        const entries = plugins.slots.get('races.raceActions');
+        if (!entries.length) return undefined;
+        return entries.flatMap((entry) =>
           (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
-        ),
+        );
+      },
+      isPublic: (race) => plugins.slots.get('races.raceActions').some((entry) => plugins.call('isPublic of a races.raceActions entry', () => entry.isPublic?.(structuredClone(race)))),
       hasStats: () => plugins.slots.get('races.stats').length > 0,
       loadStats: (ids) => {
         const entry = plugins.slots.get('races.stats')[0];

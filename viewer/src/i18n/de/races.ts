@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Löschen',
   'races.button.reallyDelete': 'Wirklich löschen?',
   'races.button.deleteTip': 'Rennen in den Papierkorb verschieben (nicht von der Festplatte gelöscht)',
+  'races.button.deleteForGoodTip': 'Damit löschst du dein Rennen endgültig.',
+  'races.button.deletePublicTip': 'Damit löschst du dein eigenes Rennen. Das öffentliche Rennen bleibt. Zieh es zuerst zurück, wenn die anderen es nicht mehr sehen sollen.',
   'races.button.closeBox': 'Dieses Feld schliessen',
   'races.button.useDefault': 'Standard des Rennens',
   'races.button.useDefaultTip': 'Zurück zur Standardbreite des Rennens ({width} m); neue Checkpoints folgen ihr danach wieder',

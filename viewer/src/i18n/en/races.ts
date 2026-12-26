@@ -98,6 +98,8 @@ export const races = {
   'races.button.delete': 'Delete',
   'races.button.reallyDelete': 'Really delete?',
   'races.button.deleteTip': 'Move the race into the trash folder (not deleted from the disk)',
+  'races.button.deleteForGoodTip': 'This deletes your race for good.',
+  'races.button.deletePublicTip': 'This deletes your own race. The public race stays. Unpublish it first if the others should not see it any more.',
   'races.button.closeBox': 'Close this box',
   'races.button.useDefault': 'Use race default',
   'races.button.useDefaultTip': 'Back to the race default width ({width} m); later new checkpoints follow it again',

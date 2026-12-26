@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Șterge',
   'races.button.reallyDelete': 'Sigur ștergi?',
   'races.button.deleteTip': 'Mută cursa în dosarul coșului de gunoi (nu e ștearsă de pe disc)',
+  'races.button.deleteForGoodTip': 'Așa îți ștergi cursa definitiv.',
+  'races.button.deletePublicTip': 'Așa îți ștergi propria cursă. Cursa publică rămâne. Retrage-o mai întâi dacă ceilalți nu trebuie să o mai vadă.',
   'races.button.closeBox': 'Închide această casetă',
   'races.button.useDefault': 'Valoarea cursei',
   'races.button.useDefaultTip': 'Înapoi la lățimea implicită a cursei ({width} m); punctele de control noi o vor urma din nou',

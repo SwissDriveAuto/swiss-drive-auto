@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Sil',
   'races.button.reallyDelete': 'Gerçekten silinsin mi?',
   'races.button.deleteTip': 'Yarışı çöp klasörüne taşı (diskten silinmez)',
+  'races.button.deleteForGoodTip': 'Bu, yarışını kalıcı olarak siler.',
+  'races.button.deletePublicTip': 'Bu, kendi yarışını siler. Herkese açık yarış kalır. Diğerleri artık görmesin istiyorsan önce onu yayından kaldır.',
   'races.button.closeBox': 'Bu kutuyu kapat',
   'races.button.useDefault': 'Yarış varsayılanı',
   'races.button.useDefaultTip': 'Yarışın varsayılan genişliğine dön ({width} m); sonraki yeni kontrol noktaları yine onu izler',

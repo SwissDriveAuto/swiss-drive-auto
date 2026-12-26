@@ -100,6 +100,8 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Fshi',
   'races.button.reallyDelete': 'Ta fshish vërtet?',
   'races.button.deleteTip': 'Zhvendose garën në dosjen e koshit (nuk fshihet nga disku)',
+  'races.button.deleteForGoodTip': 'Kështu e fshin garën tënde përgjithmonë.',
+  'races.button.deletePublicTip': 'Kështu fshin garën tënde. Gara publike mbetet. Tërhiqe më parë nëse të tjerët nuk duhet ta shohin më.',
   'races.button.closeBox': 'Mbyll këtë kuti',
   'races.button.useDefault': 'Vlera e garës',
   'races.button.useDefaultTip': 'Kthehu te gjerësia e paracaktuar e garës ({width} m); pikat e reja të kontrollit do ta ndjekin sërish',

@@ -14,7 +14,7 @@ export interface OwnRacePlacesHost {
   /** Places are new or other ones. */
   changed(): void;
   /** Tests: another module. */
-  load?(): Promise<Pick<typeof import('./race-places-at.ts'), 'racePlaces' | 'readBorders' | 'settlementsOf'>>;
+  load?(): Promise<Pick<typeof import('./race-places-at.ts'), 'racePlacesInSteps' | 'readBorders' | 'settlementsOf'>>;
 }
 
 /** The work rests after this long, ms, so that no picture waits for it (somebody may drive on the split screen). */
@@ -22,14 +22,14 @@ const SLICE_MS = 4;
 /** After a failed load, the time before it is tried again, ms. */
 const RETRY_MS = 10_000;
 
-/** What the places were made from: the gates in LV95 to the metre (a digest's are not finer), and the settlements. */
+/** What the places were made from: the gates in LV95 as they are looked up, and the settlements. */
 interface Made {
   key: string;
   settlements: SettlementFile | undefined;
 }
 
 function keyOf({ package: { origin }, kind, start, checkpoints, finish }: PlacedCourse): string {
-  const at = (p: { x: number; z: number } | undefined): string => (p && origin ? `${origin.e0 + Math.round(p.x)},${origin.n0 - Math.round(p.z)}` : '');
+  const at = (p: { x: number; z: number } | undefined): string => (p && origin ? `${origin.e0 + p.x},${origin.n0 - p.z}` : '');
   return [kind, ...[start, ...checkpoints, finish].map(at)].join('|');
 }
 
@@ -37,6 +37,8 @@ export class OwnRacePlaces {
   private readonly host: OwnRacePlacesHost;
   private readonly known = new Map<string, Made & { places: RacePlaces | undefined }>();
   private readonly due = new Map<string, Made & { course: PlacedCourse }>();
+  /** The race that is computed now; another one, or none, when it changed or went meanwhile: its places are then not kept. */
+  private doing: (Made & { id: string }) | undefined;
   private working = false;
   private failedAt = -Infinity;
 
@@ -53,6 +55,7 @@ export class OwnRacePlaces {
   want(ids: readonly string[]): void {
     const all = new Set(ids);
     for (const map of [this.known, this.due]) for (const id of map.keys()) if (!all.has(id)) map.delete(id);
+    if (this.doing && !all.has(this.doing.id)) this.doing = undefined;
     const settlements = this.host.settlements?.();
     for (const id of ids) {
       const course = this.host.course(id);
@@ -60,11 +63,16 @@ export class OwnRacePlaces {
       if (!course) continue;
       if (!course.start || !course.package.origin) {
         this.known.delete(id);
+        if (this.doing?.id === id) this.doing = undefined;
         continue;
       }
       const made: Made = { key: keyOf(course), settlements };
-      const known = this.known.get(id);
-      if (known?.key !== made.key || known.settlements !== settlements) this.due.set(id, { ...made, course });
+      const current = (m: Made | undefined): boolean => m?.key === made.key && m.settlements === settlements;
+      if (this.doing?.id === id) {
+        if (current(this.doing)) continue;
+        this.doing = undefined;
+      }
+      if (!current(this.known.get(id))) this.due.set(id, { ...made, course });
     }
     if (this.due.size && !this.working && performance.now() - this.failedAt > RETRY_MS) void this.work();
   }
@@ -86,15 +94,20 @@ export class OwnRacePlaces {
       for (let next = this.next(); next; next = this.next()) {
         const [id, { course, key, settlements }] = next;
         if (names?.of !== settlements || !names) names = { of: settlements, list: settlements ? m.settlementsOf(settlements) : [] };
-        const places = m.racePlaces(course, names.list);
-        news ||= JSON.stringify(places) !== JSON.stringify(this.of(id));
-        this.known.set(id, { key, settlements, places });
+        const doing = (this.doing = { id, key, settlements });
+        const places = await m.racePlacesInSteps(course, names.list, rest);
+        if (this.doing === doing) {
+          news ||= JSON.stringify(places) !== JSON.stringify(this.of(id));
+          this.known.set(id, { key, settlements, places });
+          this.doing = undefined;
+        }
         await rest();
       }
     } catch (err) {
       console.warn('[races] the places of the own races could not be computed; the list works without them', err);
       this.failedAt = performance.now();
       this.due.clear();
+      this.doing = undefined;
     } finally {
       this.working = false;
     }

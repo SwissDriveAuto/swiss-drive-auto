@@ -50,6 +50,8 @@ function nearest(all: readonly Settlement[], at: Lv95, reach: number, fits: (s: 
   let best: Settlement | undefined;
   let bestD = reach;
   for (const s of all) {
+    // (quick: most are far away)
+    if (Math.abs(s.n - at.n) > bestD || Math.abs(s.e - at.e) > bestD) continue;
     const d = Math.hypot(s.e - at.e, s.n - at.n);
     if (d <= bestD && fits(s)) [best, bestD] = [s, d];
   }
@@ -76,7 +78,22 @@ function endAt(at: Lv95, settlements: readonly Settlement[]): EndPlace {
 const same = (a: PlaceName, b: PlaceName): boolean => a.town === b.town && a.canton === b.canton && a.country === b.country;
 
 /** The places of a race; undefined without a start, or when its package names no origin. Without `settlements` there is no village and no town abroad. */
-export function racePlaces({ package: { origin }, kind, start, checkpoints, finish }: PlacedCourse, settlements: readonly Settlement[]): RacePlaces | undefined {
+export function racePlaces(course: PlacedCourse, settlements: readonly Settlement[]): RacePlaces | undefined {
+  const steps = placing(course, settlements);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** `racePlaces` in small steps, for a page that must not stop: `rest` is called after each gate. */
+export async function racePlacesInSteps(course: PlacedCourse, settlements: readonly Settlement[], rest: () => Promise<void>): Promise<RacePlaces | undefined> {
+  const steps = placing(course, settlements);
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) await rest();
+  return step.value;
+}
+
+function* placing({ package: { origin }, kind, start, checkpoints, finish }: PlacedCourse, settlements: readonly Settlement[]): Generator<undefined, RacePlaces | undefined> {
   if (!start || !origin) return undefined;
   const point = (p: Point): Lv95 => ({ e: origin.e0 + p.x, n: origin.n0 - p.z });
   const from = point(start);
@@ -86,6 +103,7 @@ export function racePlaces({ package: { origin }, kind, start, checkpoints, fini
   for (const at of [from, ...between, ...(to ? [to] : [])]) {
     const place = placeAt(at, settlements);
     if (Object.keys(place).length && !gates.some((g) => same(g, place))) gates.push(place);
+    yield;
   }
   const out: RacePlaces = { start: endAt(from, settlements), gates };
   if (to) out.finish = endAt(to, settlements);

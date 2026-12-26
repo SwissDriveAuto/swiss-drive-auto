@@ -36,7 +36,12 @@ function* decoding(): Generator<undefined, Border[]> {
     const [name, region] = row.split('|') as [string, string];
     return region === region.toUpperCase() ? { name, canton: region, country: 'CH' } : { name, country: region.toUpperCase() };
   });
-  const bytes = Uint8Array.from(atob(MUNICIPALITY_BORDERS), (c) => c.charCodeAt(0));
+  const packed = atob(MUNICIPALITY_BORDERS);
+  yield;
+  // (`Uint8Array.from` takes ten times as long)
+  const bytes = new Uint8Array(packed.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = packed.charCodeAt(i);
+  yield;
   let at = 0;
   const read = (): number => {
     let v = 0;

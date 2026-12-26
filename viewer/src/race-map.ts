@@ -78,8 +78,10 @@ export interface RaceMapHost {
   keys(id: ActionId): string;
   /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
   tabs?(): readonly PluginPage[];
-  /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`). */
-  raceButtons?(race: RaceRef): readonly PluginButton[];
+  /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`); undefined: no plugin gives any. */
+  raceButtons?(race: RaceRef): readonly PluginButton[] | undefined;
+  /** Whether everybody has a copy of one of the player's own races, which stays when the player deletes theirs (plugins' `races.raceActions`). */
+  isPublic?(race: RaceRef): boolean;
   /** A plugin gives the leaderboards of the player's own races (plugins' `races.board`): the list has a Best column. */
   hasBoards?(): boolean;
   /** The leaderboard of one of the player's own races; undefined: none (not published). */
@@ -526,6 +528,7 @@ export class RaceMap implements MapOverlay {
   private readonly host: RaceMapHost;
   private drag: Drag | undefined;
   private readonly routes = new Map<string, Route | null>();
+  /** The question "Really delete?" that shows (`deleteKey`). */
   private confirmDelete: string | undefined;
   /** The race the editor showed at the last render (a race opened anew starts with the tool it can use). */
   private editedId: string | undefined;
@@ -965,6 +968,8 @@ export class RaceMap implements MapOverlay {
     if (!tabs.some((tab) => tab.id === this.tab)) this.tab = MY_RACES;
     const page = this.currentPage();
     const tabRaces = page && this.tabRaces(page);
+    // before the entries: a race that lost its start has no places any more
+    if (this.listShown && !page) this.ownPlaces?.want(list.map((r) => r.id));
     const all = this.listShown ? this.entries() : [];
     const otherArea = this.listShown && this.townChanged(all);
     if (otherArea) this.page = 0;
@@ -977,6 +982,8 @@ export class RaceMap implements MapOverlay {
     if (!picked && this.picked && this.pickedMine) picked = all.find((r) => r.mine?.id === this.pickedMine);
     if (picked) this.picked = picked.id;
     if (picked || !this.picked) this.pickedMine = picked?.mine?.id;
+    // the question is for one race in one place: never the answer for another one
+    if (this.confirmDelete !== (picked && this.deleteKey(picked))) this.confirmDelete = undefined;
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
     const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
@@ -988,7 +995,6 @@ export class RaceMap implements MapOverlay {
     if (roads && !this.listOpen && !e && !this.driven) parts.push(roads.panel);
     if (this.driven) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
-    if (this.listShown && !page) this.ownPlaces?.want(list.map((r) => r.id));
     const visible = this.listShown ? page : undefined;
     if (visible && visible !== this.pageShown) {
       try {
@@ -1090,12 +1096,12 @@ export class RaceMap implements MapOverlay {
     return [iconButton('board', t('races.board.openTip'), () => (r.tab ? open({ id: r.id, name: r.name, race: structuredClone(r.tab.doc) }) : own()))];
   }
 
-  /** The host's buttons of a race: `races.raceActions` of the player's own one, else `TabRace.buttons`. */
+  /** The host's buttons of a race: `races.raceActions` of the player's own one (also when there are none now), else `TabRace.buttons`. */
   private hostButtons({ mine, tab }: Pick<Entry, 'mine' | 'tab'>): readonly PluginButton[] {
-    // they come with the whole race (`Races.want`)
+    // they come with the whole race (`Races.want`); until then a tab's race has its own
     const race = mine && this.host.races.race(mine.id);
-    const actions = race ? (this.host.raceButtons?.({ id: mine.id, name: mine.name, race }) ?? []) : [];
-    return actions.length || !tab ? actions : (tab.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
+    const actions = race && this.host.raceButtons?.({ id: mine.id, name: mine.name, race });
+    return actions ?? (tab?.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
   }
 
   /** The host's buttons that stand first in a race's row (`place: 'first'`); a race of the player's own has them once it is read whole. */
@@ -1233,6 +1239,18 @@ export class RaceMap implements MapOverlay {
     return b;
   }
 
+  /** The race that a click on "Delete" asks about: the tab, the entry and the saved race that goes. */
+  private deleteKey({ id, mine }: Entry): string | undefined {
+    return mine && [this.tab, id, mine.id].join('\n');
+  }
+
+  /** What "Delete" does to a race of the player's own, in whole sentences; undefined: it goes into the trash folder. */
+  private deleteNote({ tab, mine }: Entry): string | undefined {
+    if (!mine) return undefined;
+    if (tab || this.host.isPublic?.({ id: mine.id, name: mine.name, race: this.host.races.race(mine.id) })) return t('races.button.deletePublicTip');
+    return this.host.races.deletesForGood ? t('races.button.deleteForGoodTip') : undefined;
+  }
+
   /** The race whose name or start flag was clicked: its facts and times, and all its actions (delete asks once more, in words, with a × to keep the race). */
   private pickedBox(r: Entry): HTMLElement {
     const races = this.host.races;
@@ -1243,10 +1261,12 @@ export class RaceMap implements MapOverlay {
     const why = r.startable ? [] : [...new Set([...(blocked ? [blocked] : []), ...this.disabledReasons(r)])];
     const facts = [kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : []), ...(r.tab?.owner ? [t('races.info.by', { owner: r.tab.owner })] : [])].join(' · ');
     const labelled = (label: string, value: HTMLElement) => el('div', { className: 'race-picked-time' }, el('small', { textContent: label }), value);
-    const confirming = !!mine && this.confirmDelete === r.id;
+    const confirming = !!mine && this.confirmDelete === this.deleteKey(r);
+    const deleteNote = this.deleteNote(r);
+    const deleteTip = deleteNote ?? t('races.button.deleteTip');
     const remove = () => {
       if (!confirming) {
-        this.confirmDelete = r.id;
+        this.confirmDelete = this.deleteKey(r);
         this.render();
         return;
       }
@@ -1260,9 +1280,9 @@ export class RaceMap implements MapOverlay {
       this.render();
     };
     const del = confirming
-      ? [el('span', { className: 'race-confirm' }, button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove), closeButton(t('races.button.keepRace'), keep))]
+      ? [el('span', { className: 'race-confirm' }, button(t('races.button.reallyDelete'), deleteTip, remove), closeButton(t('races.button.keepRace'), keep))]
       : mine
-        ? [iconButton('delete', t('races.button.deleteTip'), remove)]
+        ? [iconButton('delete', deleteTip, remove)]
         : [];
     const boardColumn = r.tab ? true : !!this.host.hasBoards?.();
     const box = el(
@@ -1295,6 +1315,7 @@ export class RaceMap implements MapOverlay {
             ]
           : []),
       ),
+      ...(confirming && deleteNote ? [el('small', { className: 'race-why', textContent: deleteNote })] : []),
     );
     box.dataset.race = r.id;
     box.setAttribute('role', 'region');
@@ -1308,9 +1329,19 @@ export class RaceMap implements MapOverlay {
     const copy = await this.host.races.duplicate(id);
     if (!copy || from === MY_RACES || this.tab !== from || !this.listShown) return;
     this.tab = MY_RACES;
-    this.page = 0;
-    this.area.take();
+    // the copy stands in the list: neither the part of the map that was on screen, nor what was searched for in the other list, nor an earlier filter hides it
+    this.listState.byArea = this.listState.areaBack = false;
+    const place = (): number => this.shown().findIndex((r) => r.id === copy.id);
+    if (place() < 0) this.clearFilters();
+    this.page = Math.floor(place() / PAGE_SIZE);
     this.showRace(copy.id);
+  }
+
+  /** The current list without a search and filters. */
+  private clearFilters(): void {
+    clearTimeout(this.typing);
+    this.typing = undefined;
+    this.search.value = this.timeFilter.value = this.lapFilter.value = this.listState.region = this.role = '';
   }
 
   /** Closes the picked race's box. */

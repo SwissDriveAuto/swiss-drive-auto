@@ -18,7 +18,7 @@ const race = (id: string, from: keyof typeof AT, to: keyof typeof AT): RaceDoc =
 /** The list of a player: `races` can be changed; `computed` counts the races that were computed. */
 function setUp(...list: RaceDoc[]) {
   const races = new Map<string, PlacedCourse | undefined>(list.map((r) => [r.id, r]));
-  const state = { races, computed: 0, loads: 0, changes: 0, fail: false, settlements: undefined as ReturnType<NonNullable<ConstructorParameters<typeof OwnRacePlaces>[0]['settlements']>> };
+  const state = { races, computed: 0, gate: undefined as (() => Promise<void>) | undefined, loads: 0, changes: 0, fail: false, settlements: undefined as ReturnType<NonNullable<ConstructorParameters<typeof OwnRacePlaces>[0]['settlements']>> };
   let wake = (): void => undefined;
   const places = new OwnRacePlaces({
     course: (id) => races.get(id),
@@ -27,7 +27,7 @@ function setUp(...list: RaceDoc[]) {
     load: async () => {
       state.loads++;
       if (state.fail) throw new Error('offline');
-      return { ...computing, racePlaces: (...args) => (state.computed++, computing.racePlaces(...args)) };
+      return { ...computing, racePlacesInSteps: (course, settlements, rest) => (state.computed++, computing.racePlacesInSteps(course, settlements, () => state.gate?.() ?? rest())) };
     },
   });
   const want = (): void => places.want([...races.keys()]);
@@ -74,6 +74,44 @@ describe("the places of the player's own races", () => {
     t.state.races.delete('b');
     await t.update();
     assert.deepEqual([t.regions(), t.places.of('b')], [{ BE: 2 }, undefined]);
+  });
+
+  it('a gate that moves by less than a metre is looked up again', async () => {
+    const a = race('a', 'bern', 'thun');
+    const t = setUp(a);
+    await t.update();
+    t.state.races.set('a', { ...a, start: { ...a.start!, x: a.start!.x + 0.4 } });
+    t.want();
+    await t.quiet();
+    assert.equal(t.state.computed, 2);
+  });
+
+  it('a race without its start has no places at once', async () => {
+    const t = setUp(race('a', 'bern', 'thun'), race('b', 'zurich', 'zurich'));
+    await t.update();
+    const { start: _start, ...noStart } = race('a', 'bern', 'thun');
+    t.state.races.set('a', noStart);
+    t.want();
+    assert.deepEqual(t.regions(), { ZH: 1 });
+  });
+
+  it('a race that changes or goes while it is computed does not get the old places; one that stays is computed once', async () => {
+    for (const [change, computed, regions] of [['none', 1, { BE: 1 }], ['moved', 2, { ZH: 1 }], ['no start', 1, {}], ['deleted', 1, {}]] as const) {
+      const t = setUp(race('a', 'bern', 'thun'));
+      const { start: _start, ...noStart } = race('a', 'bern', 'thun');
+      let first = true;
+      t.state.gate = async () => {
+        if (!first) return;
+        first = false;
+        if (change === 'moved') t.state.races.set('a', race('a', 'zurich', 'zurich'));
+        if (change === 'no start') t.state.races.set('a', noStart);
+        if (change === 'deleted') t.state.races.delete('a');
+        t.want();
+      };
+      t.want();
+      await t.quiet();
+      assert.deepEqual([t.state.computed, t.places.of('a') && t.regions()], [computed, change === 'none' || change === 'moved' ? regions : undefined], change);
+    }
   });
 
   it('have the villages once the settlements are here', async () => {

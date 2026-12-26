@@ -556,6 +556,11 @@ export class Races {
     return next;
   }
 
+  /** The store has no trash: `remove` deletes a race for good. */
+  get deletesForGood(): boolean {
+    return !!this.host.store.deletesForGood;
+  }
+
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */
   async remove(id: string): Promise<void> {
     if (this.refuseShared(id, 'races.note.sharedDelete')) return;

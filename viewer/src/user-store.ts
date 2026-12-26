@@ -62,6 +62,8 @@ export interface UserStore {
   put(collection: Collection, id: string, doc: unknown): Promise<void>;
   /** Removes the document from the collection (the file backend moves it to its trash). */
   remove(collection: Collection, id: string): Promise<void>;
+  /** Optional: true when `remove` keeps nothing (no trash), so that the game does not promise it to the player. */
+  readonly deletesForGood?: boolean;
   /**
    * Optional: the digests of the stored races (race-summary.ts `raceDigest`), all of them or those that start inside a
    * box, so that the game reads whole races only when it needs them. Undefined when the backend cannot answer; then, and
@@ -96,6 +98,7 @@ export { assertReplaces };
 
 /** In memory, for tests (and a page without the server's storage). */
 export class MemoryUserStore implements UserStore {
+  readonly deletesForGood = true;
   private readonly data = new Map<string, { text: string; modified: number }>();
 
   async list(collection: Collection): Promise<StoredEntry[]> {
