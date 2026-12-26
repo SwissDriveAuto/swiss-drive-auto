@@ -4,14 +4,14 @@ import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { makeGameRecipe, type GameRecipeHost } from './game-recipe.ts';
 import { DEFAULT_QUALITY } from './graphics.ts';
 import { checkRecipe, type PictureRecipe } from './picture-recipe.ts';
-import { DEFAULT_OPTIONS } from './settings.ts';
+import { DEFAULT_OPTIONS, type Options } from './settings.ts';
 
 /** Made-up places in the map's coordinates: [east, north, height]. */
 const EYE = [2605123.4567, 1204321.9876, 812.3456] as const;
 const CAR = [2605130.25, 1204330.75, 808.125] as const;
 
 /** A game that was started in the block with this origin, with the same things at the same places of the map. */
-function gameAt(e0: number, n0: number, opened?: ReturnType<GameRecipeHost['opened']>): { recipe: PictureRecipe; look: Vector3 } {
+function gameAt(e0: number, n0: number, opened?: ReturnType<GameRecipeHost['opened']>, second?: Partial<Options>): { recipe: PictureRecipe; look: Vector3 } {
   const world = ([e, n, y]: readonly [number, number, number]) => ({ x: e - e0, y, z: n0 - n });
   const eye = world(EYE);
   const car = world(CAR);
@@ -25,18 +25,21 @@ function gameAt(e0: number, n0: number, opened?: ReturnType<GameRecipeHost['open
   rig.add(camera);
   const removal = (kind: string, e: number, n: number) => ({ kind, e, n, label: 'Example street 1', ref: kind === 'building' ? 'b-1' : undefined });
   const vehicle = { position: car, yaw: -Math.PI / 2, pitch: 0.1, roll: -0.05, steer: 0.2, wheelSpin: 40, braking: true, grounded: true, speed: 22 };
+  const driving = (kind: string) => ({ placed: true, active: true, kind, vehicle: { position: car, drawn: vehicle }, bike: { drawn: { wheelie: 0, groundPitch: 0, compress: 0 } } });
+  const seats = [{ driving: driving('car') }, ...(second ? [{ driving: driving(second.vehicle ? 'bike' : 'car') }] : [])];
   const gate = world([CAR[0] + 50, CAR[1], 0]);
   const host = {
     game: {
       scenery: { origin: { e0, n0 }, buildingStyle: 'facades' },
       worldPkg: { look: 'game', manifest: { crs: { horizontal: 'EPSG:2056', vertical: 'LN02' } }, trains: { enabled: false, list: [] } },
       walker: { fly: false },
-      seats: [{ driving: { placed: true, active: true, kind: 'car', vehicle: { position: car, drawn: vehicle } } }],
+      seats,
       removals: { applied: [removal('tree', EYE[0] + 9, EYE[1]), removal('tree', EYE[0] + 9000, EYE[1]), removal('building', EYE[0], EYE[1] + 30)] },
       objectScene: { drawnItems: [{ id: 'secret-id', name: 'My own name', kind: 'object', type: 'bench', at: [CAR[0], CAR[1]], heading: 0, size: [2, 0.6] }] },
       races: { obstacleMode: 'arcade', scene: { drawn: { gates: [{ gate: { x: gate.x, z: gate.z, yaw: 0, width: 14, look: 'checkpoint' }, y: 809, state: 'next' }], starts: [] }, shownRamps: [], ghost: { shown: undefined } } },
     },
     prefs: { options: () => ({ ...DEFAULT_OPTIONS, night: true }) },
+    optionsOf: (seat: unknown, o: Options) => (seat === seats[1] ? { ...o, ...second } : o),
     graphics: { quality: DEFAULT_QUALITY, waterTime: 5 },
     antialias: true,
     house: { house: undefined, placement: { x: 0, z: 0 } },
@@ -94,4 +97,11 @@ test('an opened picture that is saved again has what it shows, with the camera a
   const { versions, camera } = gameAt(2696000, 1088000).recipe;
   assert.deepEqual(rounded(recipe), rounded({ ...recipe, ...opened, versions, camera }));
   assert.deepEqual([recipe.player.mode, recipe.options.night, recipe.moment.water], ['walk', false, 2]);
+});
+
+test('two people at the screen: each vehicle has the model and the colour of its own person', () => {
+  const looks = (second: Partial<Options>) => gameAt(2600000, 1200000, undefined, second).recipe.vehicles.map((v) => [v.kind, v.model, v.paint]);
+  const { carModel, carPaint } = DEFAULT_OPTIONS;
+  assert.deepEqual(looks({ carModel: 'other-car', carPaint: 0x2255aa }), [['car', carModel, carPaint], ['car', 'other-car', 0x2255aa]]);
+  assert.deepEqual(looks({ vehicle: 1, bikeModel: 'other-bike', bikePaint: 0xffcc00, carPaint: 0x2255aa }), [['car', carModel, carPaint], ['bike', 'other-bike', 0xffcc00]]);
 });

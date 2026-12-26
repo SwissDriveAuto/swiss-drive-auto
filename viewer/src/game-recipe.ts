@@ -16,6 +16,7 @@ import { readRaceBuilds } from './race-build.ts';
 import type { PackageStamp } from './race-model.ts';
 import { placeOn } from './rail-paths.ts';
 import { BUILDING_LOOKS, GROUND_LOOKS } from './scenery.ts';
+import type { Options } from './settings.ts';
 import { ENGINE_API_VERSION } from './version.ts';
 
 /** The longest texts of the placed objects and of the changes to roads, bytes. */
@@ -25,6 +26,8 @@ const ROAD_BYTES = 80_000;
 export interface GameRecipeHost {
   game: Pick<GameState, 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'races' | 'removals' | 'objectScene' | 'roadEditor'>;
   prefs: Pick<GameSettings, 'options'>;
+  /** The options with the vehicles that the person in `seat` chose (game-settings.ts). */
+  optionsOf(seat: Seat, options: Options): Options;
   graphics: Pick<Graphics, 'quality' | 'waterTime'>;
   /** Whether the picture has smooth edges (the setting counts from the next start on). */
   antialias: boolean;
@@ -169,16 +172,18 @@ export function makeGameRecipe(host: GameRecipeHost) {
     };
 
     /** The vehicle of a person as it is drawn, also where it was left standing. */
-    function vehicleOf({ driving }: Seat): RecipeVehicle | undefined {
+    function vehicleOf(seat: Seat): RecipeVehicle | undefined {
+      const { driving } = seat;
       if (!driving?.placed) return undefined;
+      const own = host.optionsOf(seat, prefs.options());
       const { kind } = driving;
       const v = driving.vehicle.drawn;
       const bike = kind === 'bike' ? driving.bike.drawn : undefined;
       const crash = bike?.crash;
       return {
         kind,
-        ...(kind === 'kart' ? {} : { model: kind === 'car' ? options.carModel : options.bikeModel }),
-        paint: kind === 'car' ? options.carPaint : kind === 'bike' ? options.bikePaint : options.kartPaint,
+        ...(kind === 'kart' ? {} : { model: kind === 'car' ? own.carModel : own.bikeModel }),
+        paint: kind === 'car' ? own.carPaint : kind === 'bike' ? own.bikePaint : own.kartPaint,
         ...at(v.position),
         heading: headingOf(v.yaw),
         // (after a jump with a turn over the front, more than once round)

@@ -625,6 +625,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const recipe = makeGameRecipe({
     game,
     prefs,
+    optionsOf: applied.optionsOf,
     graphics,
     antialias,
     house: houseArea,

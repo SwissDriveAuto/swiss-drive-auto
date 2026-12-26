@@ -494,6 +494,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     useVehicleOptions,
     tellVehicleProblem,
     choices,
+    optionsOf,
     switchVehicle,
     nextEngineSound,
     toggleOption,
