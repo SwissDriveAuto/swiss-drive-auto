@@ -9,15 +9,14 @@ import type { ActionId, Bindings } from './bindings.ts';
 import { readKeyboardLayout } from './control-text.ts';
 import { helpHidden, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import type { Driving } from './drive.ts';
-import type { DriveHud } from './drive-hud.ts';
 import { ENGINE_OPTION, engineChoices, nextEngine, type EngineSound } from './engine-sound.ts';
 import type { GameFeatures, GameHandle, VisitOptions } from './game.ts';
 import { physicsOf } from './game-races.ts';
 import type { GameState } from './game-state.ts';
-import type { GamepadInput, PadOptions } from './gamepad.ts';
+import type { PadOptions } from './gamepad.ts';
 import { DEFAULT_QUALITY, deviceQuality, nextQuality, QUALITIES, type Quality } from './graphics.ts';
 import type { Hud } from './hud.ts';
-import { MOUSE_SENSITIVITY, type DesktopInput } from './input.ts';
+import { MOUSE_SENSITIVITY } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
 import { obstacleRules } from './obstacles.ts';
@@ -72,14 +71,11 @@ export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.de
 export interface GameSettingsHost {
   /** An element of the game's page, by its id. */
   $<T extends HTMLElement = HTMLElement>(id: string): T;
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races' | 'removals' | 'objectScene'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'nav' | 'races' | 'removals' | 'objectScene'>;
   features: Pick<GameFeatures, 'imagery'>;
   renderer: WebGLRenderer;
   graphics: Graphics;
-  desktop: DesktopInput;
-  gamepad: GamepadInput;
   hud: Hud;
-  driveHud: DriveHud;
   helpEl: HTMLElement;
   driveKeysEl: HTMLElement;
   engineSound: EngineSound;
@@ -105,7 +101,7 @@ export interface GameSettingsHost {
 }
 
 export function makeGameSettings(host: GameSettingsHost) {
-  const { $, game, features, renderer, graphics, desktop, gamepad, hud, driveHud, helpEl, driveKeysEl, engineSound, vehicles, plugins } = host;
+  const { $, game, features, renderer, graphics, hud, helpEl, driveKeysEl, engineSound, vehicles, plugins } = host;
   const { storage, prefs, drawn, pixelRatio, sweptOff, visitBuildings, hiddenActions, houseReady, leaveTrain, keys } = host;
   const options = () => prefs.options();
   /** Key names of the keyboard layout, where the browser tells them (Chromium). */
@@ -130,9 +126,14 @@ export function makeGameSettings(host: GameSettingsHost) {
     const o = options();
     if (o.showRemoved !== before.showRemoved) game.removals?.refresh();
     game.nav?.mapScreen?.settingsChanged();
-    desktop.bindings = s.bindings;
-    desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
-    desktop.invertY = o.invertMouseY;
+    for (const { desktop, gamepad, driveHud } of game.seats) {
+      desktop.bindings = s.bindings;
+      desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
+      desktop.invertY = o.invertMouseY;
+      gamepad.mapper.bindings = s.bindings;
+      Object.assign(gamepad.mapper.options, padOptions(o));
+      driveHud.showMap = o.minimap;
+    }
     hud.statsVisible = o.showStats;
     hud.notesOff = o.notes === 2;
     if (hud.notesOff) hud.setNote('');
@@ -175,12 +176,11 @@ export function makeGameSettings(host: GameSettingsHost) {
     if (game.scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
     useVehicleLooks(o);
-    if (game.driving) useVehicleOptions(game.driving, o);
+    for (const { driving } of game.seats) if (driving) useVehicleOptions(driving, o);
     // the lists and panels of races show the times and the estimate of the vehicle
     if (o.vehicle !== before.vehicle) game.races?.classChanged();
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound, kart: o.kartSound };
-    driveHud.showMap = o.minimap;
     // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
     if (o.buildingLook !== storedBuilding) {
       const first = storedBuilding < 0;
@@ -192,8 +192,6 @@ export function makeGameSettings(host: GameSettingsHost) {
         else if (game.scenery.hasBuildingColours) buildingStyle = game.scenery.setBuildingStyle(look);
       }
     }
-    gamepad.mapper.bindings = s.bindings;
-    Object.assign(gamepad.mapper.options, padOptions(o));
     renderHelpPanels(s.bindings);
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
   }
@@ -247,9 +245,10 @@ export function makeGameSettings(host: GameSettingsHost) {
       // nor what nobody has reviewed
       if (game.worldPkg.landmarks) game.worldPkg.landmarks.previews = mode === 'free';
     }
-    if (game.driving) {
-      game.driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
-      game.driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
+    for (const { driving } of game.seats) {
+      if (!driving) continue;
+      driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
+      driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
     }
   }
 
@@ -260,18 +259,19 @@ export function makeGameSettings(host: GameSettingsHost) {
   function useVehicleLooks(o: Options): void {
     const car = vehicles.car(o.carModel);
     const bike = vehicles.bike(o.bikeModel);
-    if (game.driving?.setCarLook(car)) graphics.adopt(game.driving.model.root, { lamps: 'vehicle' });
-    if (game.driving?.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(game.driving.bikeModel.root, { lamps: 'vehicle' });
-    game.races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
-    if (game.driving) {
-      game.driving.night = o.night;
-      game.driving.bikeModel.xmas = game.driving.kartModel.xmas = o.xmasEdition;
-      paintVehicle(game.driving.model.root, paintOf('carPaint', o, car?.paint));
-      paintVehicle(game.driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
-      paintVehicle(game.driving.kartModel.root, paintOf('kartPaint', o));
-      if (game.driving.active) tellVehicleProblem(game.driving.kind, o);
+    for (const { driving } of game.seats) {
+      if (!driving) continue;
+      if (driving.setCarLook(car)) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
+      if (driving.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
+      driving.night = o.night;
+      driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
+      paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
+      paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
+      paintVehicle(driving.kartModel.root, paintOf('kartPaint', o));
+      if (driving.active) tellVehicleProblem(driving.kind, o);
     }
     if (game.races) {
+      game.races.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
       game.races.scene.ghost.night = o.night;
       game.races.scene.ghost.bike.xmas = game.races.scene.ghost.kart.xmas = o.xmasEdition;
     }

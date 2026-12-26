@@ -3,7 +3,7 @@
  * nearest station with room for it, and those on their way. A train is a place on its route and a run (train-motion.ts):
  * out of sight it costs a few sums a frame. All cars of one shape are one instanced draw call for each level of detail.
  */
-import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, type Material, type Vector3 } from 'three';
+import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, Vector3, type Material } from 'three';
 import type { CollisionWorld } from './collider.ts';
 import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
 import { besideWay, extended, inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
@@ -128,7 +128,8 @@ export class Trains implements CollisionWorld {
   private readonly material: Material;
   private readonly meshes = new Map<string, InstancedMesh>();
   private readonly looked = { x: Infinity, z: Infinity };
-  private readonly drawn = { x: Infinity, y: Infinity, z: Infinity, moved: true };
+  /** The cameras when the trains were last drawn, and whether something moved since. */
+  private readonly drawn = { eyes: [] as Vector3[], moved: true };
   /** The kinds whose shapes are all built. */
   private readonly ready = new Set<TrainKind>();
   private now = 0;
@@ -219,8 +220,8 @@ export class Trains implements CollisionWorld {
     return best;
   }
 
-  /** `now` in s; `eye`: the camera; `player`: whom the waiting trains are for. */
-  update(now: number, eye: Vector3, player: { x: number; z: number }): void {
+  /** `now` in s; `eyes`: the cameras; `player`: whom the waiting trains are for. */
+  update(now: number, eyes: readonly Vector3[], player: { x: number; z: number }): void {
     this.now = now;
     this.root.visible = this.enabled;
     if (!this.enabled || !this.net) return;
@@ -242,7 +243,7 @@ export class Trains implements CollisionWorld {
       this.lastGuard = now;
       for (const t of this.list) if (t.run && !t.shuttle && Math.abs(t.v) > 1 && this.blocked(t)) this.stop(t);
     }
-    this.draw(eye);
+    this.draw(eyes);
   }
 
   /** Whether another train stands or goes on the way within the distance to stop. */
@@ -363,7 +364,7 @@ export class Trains implements CollisionWorld {
     return this.list.length;
   }
 
-  private draw(eye: Vector3): void {
+  private draw(eyes: readonly Vector3[]): void {
     const d = this.drawn;
     // the shapes are built one a frame, and a train shows when its own are there
     const next = this.list.find((t) => !this.ready.has(t.kind))?.kind;
@@ -371,9 +372,13 @@ export class Trains implements CollisionWorld {
       this.ready.add(next);
       d.moved = true;
     }
-    // nothing moved, and the camera hardly: the instances are right as they are
-    if (!d.moved && Math.hypot(eye.x - d.x, eye.y - d.y, eye.z - d.z) < 10) return;
-    Object.assign(d, { x: eye.x, y: eye.y, z: eye.z, moved: false });
+    // nothing moved, and the cameras hardly: the instances are right as they are
+    if (!d.moved && eyes.length === d.eyes.length && eyes.every((eye, i) => eye.distanceTo(d.eyes[i]!) < 10)) return;
+    d.moved = false;
+    d.eyes.length = Math.min(d.eyes.length, eyes.length);
+    eyes.forEach((eye, i) => (d.eyes[i] ??= new Vector3()).copy(eye));
+    // (near a camera, so the numbers stay small and exact)
+    const eye = eyes[0]!;
     this.root.position.set(Math.round(eye.x / CELL) * CELL, 0, Math.round(eye.z / CELL) * CELL);
     const { x: ox, z: oz } = this.root.position;
     const counts = new Map<InstancedMesh, number>();
@@ -381,7 +386,8 @@ export class Trains implements CollisionWorld {
       t.place();
       if (!this.ready.has(t.kind)) continue;
       for (const [i, c] of t.cars.entries()) {
-        const dist = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
+        let dist = Infinity;
+        for (const e of eyes) dist = Math.min(dist, Math.hypot(c.x - e.x, c.y - e.y, c.z - e.z));
         if (c.hidden || dist > GONE) continue;
         const { shape, reversed } = t.model.cars[i]!;
         const mesh = this.mesh(t, shape, dist < FAR ? 'near' : 'far');

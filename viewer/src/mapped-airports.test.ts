@@ -125,7 +125,7 @@ describe('what is drawn of an airport', () => {
   const field = new HeightField(-2048, -2048, 64, 64, 64, new Float32Array(65 * 65));
   const world = (airports: AirportGround): AirportWorld => ({ airports, drawnGround: () => [{ id: 'a', heights: field }], drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) });
   const settle = (m: MappedAirports, w: AirportWorld, eye = new Vector3(0, 10, 0)) => {
-    do m.update(eye, w);
+    do m.update([eye], w);
     while (m.scene.count.waiting);
     return m.scene.count;
   };

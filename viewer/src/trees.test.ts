@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
-import { Vector3 } from 'three';
-import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
+import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
 function tile(): GroundTile {
@@ -262,7 +262,7 @@ function oneCell(level: { ground: number }): TreeSource {
     version: () => version++,
   };
 }
-const view = (x: number, z: number, now: number): TreeView => ({ eye: new Vector3(x, 0, z), ahead: { x, z }, now });
+const view = (x: number, z: number, now: number): TreeView => ({ eyes: [{ x, z, ahead: { x, z } }], now });
 
 test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs crossfade, trunks collide as drawn', () => {
   const layer = new TreeLayer();
@@ -333,6 +333,52 @@ test('the lower trees beside a road grow to their full size for a race, and no t
   layer.update({ ...view(100, 100, FADE_MS * 2 + 1), covered: true }, b, src);
   assert.equal(low(), 1, 'at once behind a loading screen');
   layer.dispose();
+});
+
+test('trees stand around two cameras: each cell once, for the one that needs it most, and gone with it', () => {
+  // the same wood every 200 m
+  const at = (i: number): Box2 => ({ ...box, minX: box.minX + i * 200, maxX: box.maxX + i * 200 });
+  const src: TreeSource = {
+    ...oneCell({ ground: 5 }),
+    version: () => 0,
+    cellsNear: (x, z, radius) => Array.from({ length: 81 }, (_, k) => k - 40).filter((i) => boxDist(at(i), { x, z }) <= radius).map((i) => ({ id: `${i}`, box: at(i), ground: [{ box: at(i), ground: tile() }], groundLevel: 5 })),
+  };
+  const b = TREE_BUDGETS.low;
+  const both = (...xs: number[]) => (now: number): TreeView => ({ eyes: xs.map((x) => ({ x, z: 100, ahead: { x, z: 100 } })), now, covered: true });
+  const drawn = (layer: TreeLayer) => layer.root.children.filter((m) => m.visible).map((m) => `${m.name} ${((m as Mesh).geometry as InstancedBufferGeometry).instanceCount}`).sort();
+  const trunks = (layer: TreeLayer, x: number) => {
+    const out: string[] = [];
+    layer.trunksNear(x, 100, 20, (...t) => out.push(t.join(' ')));
+    return out.sort();
+  };
+  const stand = (...xs: number[]) => {
+    const layer = new TreeLayer();
+    for (let i = 0; i < 3; i++) layer.update(both(...xs)(i * 1000), b, src, Infinity);
+    return layer;
+  };
+  const [one, other, two] = [stand(50), stand(5050), stand(50, 5050)];
+  assert.deepEqual(drawn(two), [...drawn(one), ...drawn(other)].sort(), 'far apart: what each of them has alone');
+  assert.ok(trunks(one, 50).length > 3);
+  assert.deepEqual([trunks(two, 50), trunks(two, 5050)], [trunks(one, 50), trunks(other, 5050)]);
+  assert.deepEqual(trunks(one, 5050), []);
+  assert.deepEqual(drawn(stand(50, 50)), drawn(one), 'at one place: nothing twice');
+  // near each other: every cell as the nearer of them needs it
+  const near = stand(50, 650);
+  const count = (layer: TreeLayer, name: string) => layer.root.children.filter((m) => m.visible && m.name.startsWith(name)).reduce((n, m) => n + ((m as Mesh).geometry as InstancedBufferGeometry).instanceCount, 0);
+  for (const i of [-2, 0, 1, 3, 5]) assert.equal(count(near, `trees/${i}/`), Math.max(count(one, `trees/${i}/`), count(stand(650), `trees/${i}/`)), `cell ${i}`);
+  // the shaders take the camera of the view that is drawn, the trunks stay those of both
+  two.aim({ x: 5050, y: 7, z: 100 });
+  assert.deepEqual(two.uniforms.vtTreeEye.value.toArray(), [5050, 7, 100]);
+  assert.deepEqual(trunks(two, 50), trunks(one, 50));
+  // the first one drives away: the trees of the second stay as they are; then the second leaves
+  const kept = () => two.root.children.filter((m) => /^trees\/2\d\//.test(m.name));
+  const before = kept();
+  assert.ok(before.length > 10);
+  two.update(both(-3000, 5050)(4000), b, src, Infinity);
+  assert.deepEqual(kept(), before);
+  two.update(both(-3000)(5000), b, src, Infinity);
+  assert.deepEqual([kept(), trunks(two, 5050)], [[], []]);
+  for (const layer of [one, other, two, near]) layer.dispose();
 });
 
 test('a tree is picked by a ray, and a removal at its trunk plants it away', () => {

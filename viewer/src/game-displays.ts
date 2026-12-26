@@ -1,6 +1,7 @@
 /** Where the player is, for the displays and the other areas: the position, the height, and the compass and the minimap while flying. */
-import { Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { Vector3, type WebGLRenderer } from 'three';
 import type { Compass } from './compass.ts';
+import type { Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import type { Hud } from './hud.ts';
 import type { DesktopInput } from './input.ts';
@@ -10,9 +11,8 @@ import type { Minimap, MinimapLayers } from './minimap.ts';
 import type { Options } from './settings.ts';
 
 export interface GameDisplaysHost {
-  game: Pick<GameState, 'scenery' | 'walker' | 'driving' | 'nav' | 'races'>;
+  game: Pick<GameState, 'scenery' | 'seats' | 'walker' | 'driving' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
-  camera: PerspectiveCamera;
   /** The eyes above the feet, m. */
   eyeHeight: number;
   desktop: DesktopInput;
@@ -24,10 +24,9 @@ export interface GameDisplaysHost {
 }
 
 export function makeGameDisplays(host: GameDisplaysHost) {
-  const { game, renderer, camera, eyeHeight, desktop, hud, compass, minimap, paused: inPause } = host;
+  const { game, renderer, eyeHeight, desktop, hud, compass, minimap, paused: inPause } = host;
   const camPos = new Vector3();
 
-  /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
   /** Where the player is: the car while driving, else the walker. */
   /** Metres from the player to the edge of the minimap while flying (zoomed out: the road lines are loaded 1.5 km around). */
   const FLY_MAP_RANGE = 1200;
@@ -75,14 +74,15 @@ export function makeGameDisplays(host: GameDisplaysHost) {
     const p = playerPosition();
     if (!p || !game.walker?.fly || game.driving?.active) return 5;
     const g = game.scenery?.terrainHeightAt(p.x, p.z);
-    return g === undefined ? heightAboveGround() : p.y - g;
+    return g === undefined ? heightAboveGround(game.seats[0]) : p.y - g;
   }
 
-  function heightAboveGround(): number {
-    if (!game.scenery || !(game.walker?.fly || inPause())) return 0;
+  /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
+  function heightAboveGround({ camera, walker }: Seat): number {
+    if (!game.scenery || !(walker?.fly || inPause())) return 0;
     camera.getWorldPosition(camPos);
     // the free camera beside a vehicle or a walker: the ground right below it, so that shadows and haze start as they were
-    if (!game.walker?.fly) return Math.max(0, camPos.y - (game.scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - eyeHeight);
+    if (!walker?.fly) return Math.max(0, camPos.y - (game.scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - eyeHeight);
     const g = game.scenery.groundBelow(camPos.x, camPos.z);
     return g !== undefined ? camPos.y - g : 0;
   }

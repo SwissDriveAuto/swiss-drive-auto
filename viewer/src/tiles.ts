@@ -18,8 +18,11 @@
  *   the error threshold is raised step by step until they fit. Loaded tiles
  *   that are not needed are kept as a cache and unloaded least recently used
  *   first (farthest first among equals) once the budget is exceeded.
+ * - **Several views** (two people at one screen): one selection for all of
+ *   them. A tile is refined when any view asks for it, and is as urgent as for
+ *   the view that needs it most; there is one budget for all.
  * - **Layers** (buildings, far buildings, roads, road lines) are loaded within
- *   a distance of the camera, with the same hysteresis.
+ *   a distance of the nearest camera, with the same hysteresis.
  */
 import type { WorldLayer, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/map/world/types.ts';
@@ -247,6 +250,26 @@ export function boxDistance(b: Box3Like, x: number, y: number, z: number): numbe
 /** Horizontal distance from (x, z) to a box. */
 export const boxDistanceXz = (b: Box3Like, x: number, z: number): number => Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
 
+export interface Point3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Distance from the nearest of `points` to a box, m (0 inside; Infinity without points). */
+export function nearestDistance(b: Box3Like, points: readonly Point3Like[]): number {
+  let d = Infinity;
+  for (let i = 0; i < points.length; i++) d = Math.min(d, boxDistance(b, points[i]!.x, points[i]!.y, points[i]!.z));
+  return d;
+}
+
+/** Horizontal distance from the nearest of `points` to a box, m. */
+export function nearestDistanceXz(b: Box3Like, points: readonly Point3Like[]): number {
+  let d = Infinity;
+  for (let i = 0; i < points.length; i++) d = Math.min(d, boxDistanceXz(b, points[i]!.x, points[i]!.z));
+  return d;
+}
+
 export interface Selection {
   /** Tiles to draw: they cover the built area without overlaps. */
   display: TileNode[];
@@ -261,13 +284,13 @@ export interface Selection {
 }
 
 /**
- * Chooses the terrain tiles to draw and to load. `ready(id)` says whether a
+ * Chooses the terrain tiles to draw and to load for all `views` together. `ready(id)` says whether a
  * tile can be drawn now; `previous` is the last selection's refined set.
  */
-export function selectTerrain(tree: TileTree, view: View, opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string> = new Set()): Selection {
+export function selectTerrain(tree: TileTree, views: readonly View[], opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string> = new Set()): Selection {
   let o = opts;
   for (let attempt = 0; ; attempt++) {
-    const sel = selectOnce(tree, view, o, ready, previous);
+    const sel = selectOnce(tree, views, o, ready, previous);
     const bytes = sel.want.reduce((s, t) => s + t.bytes, 0);
     if (bytes <= opts.budgetBytes || attempt >= 12) return { ...sel, bytes };
     // coarser everywhere; after a few steps also a smaller radius of the levels kept for the roads
@@ -275,31 +298,33 @@ export function selectTerrain(tree: TileTree, view: View, opts: SelectOptions, r
   }
 }
 
-function selectOnce(tree: TileTree, view: View, opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string>): Selection {
+function selectOnce(tree: TileTree, views: readonly View[], opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string>): Selection {
   const refined = new Set<string>();
   const want: { t: TileNode; key: number }[] = [];
   const display: TileNode[] = [];
-  const shouldRefine = (t: TileNode, inView: boolean): boolean => {
-    if (!t.refinable) return false;
-    const d = boxDistance(t.box, view.x, view.y, view.z);
+  /** Whether the view asks for the tile's children: `d` is its distance, `was` says that the tile is refined already. */
+  const asks = (t: TileNode, view: View, d: number, inView: boolean, was: boolean): boolean => {
     const factor = inView ? 1 : opts.outOfView;
     const sse = (t.texel * view.focal) / Math.max(d, 1e-3);
-    const was = previous.has(t.id);
     const threshold = (opts.tau * factor) / (was ? opts.hysteresis : 1);
     if (sse > threshold) return true;
     const mr = opts.minRefine;
-    if (mr && t.level < mr.level) {
-      const dh = boxDistanceXz(t.box, view.x, view.z);
-      if (dh < mr.distance * (was ? opts.hysteresis : 1)) return true;
-    }
-    return false;
+    return !!mr && t.level < mr.level && boxDistanceXz(t.box, view.x, view.z) < mr.distance * (was ? opts.hysteresis : 1);
   };
   /** Visits a tile; returns the tiles that cover it for drawing, or undefined when nothing ready covers all of it. */
   const visit = (t: TileNode): TileNode[] | undefined => {
-    const inView = !view.inView || view.inView(t.box) || boxDistanceXz(t.box, view.x, view.z) < 300;
-    const d = boxDistance(t.box, view.x, view.y, view.z);
-    want.push({ t, key: t.level * 1e6 + (inView ? 0 : 5e5) + Math.min(d, 4.99e5) });
-    if (!shouldRefine(t, inView)) return ready(t.id) ? [t] : undefined;
+    const was = previous.has(t.id);
+    let key = Infinity;
+    let refine = false;
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]!;
+      const inView = !view.inView || view.inView(t.box) || boxDistanceXz(t.box, view.x, view.z) < 300;
+      const d = boxDistance(t.box, view.x, view.y, view.z);
+      key = Math.min(key, t.level * 1e6 + (inView ? 0 : 5e5) + Math.min(d, 4.99e5));
+      refine ||= t.refinable && asks(t, view, d, inView, was);
+    }
+    want.push({ t, key });
+    if (!refine) return ready(t.id) ? [t] : undefined;
     refined.add(t.id);
     const parts: TileNode[] = [];
     let covered = true;
@@ -313,7 +338,7 @@ function selectOnce(tree: TileTree, view: View, opts: SelectOptions, ready: (id:
     return ready(t.id) ? [t] : undefined;
   };
   for (const r of tree.roots) {
-    if (opts.horizon !== undefined && boxDistanceXz(r.box, view.x, view.z) > opts.horizon) continue;
+    if (opts.horizon !== undefined && nearestDistanceXz(r.box, views) > opts.horizon) continue;
     const cover = visit(r);
     if (cover) display.push(...cover);
   }
@@ -326,7 +351,7 @@ export interface Resident {
   bytes: number;
   /** Frame (or time) the tile was last wanted. */
   lastUsed: number;
-  /** Distance from the camera, m (farther goes first among equally old tiles). */
+  /** Distance from the nearest camera, m (farther goes first among equally old tiles). */
   distance: number;
 }
 
@@ -378,14 +403,14 @@ export function layerTiles(m: WorldManifest, layer: WorldLayer | undefined): Lay
 }
 
 /**
- * The layer tiles to have loaded: those within `radius` m of the camera
- * (3D distance to their box), or within `radius · hysteresis` when already
+ * The layer tiles to have loaded: those within `radius` m of the nearest of
+ * `points` (3D distance to their box), or within `radius · hysteresis` when already
  * loaded. Nearest first.
  */
-export function selectLayer<T extends LayerTile>(tiles: readonly T[], view: { x: number; y: number; z: number }, radius: number, hysteresis: number, loaded: (id: string) => boolean): T[] {
+export function selectLayer<T extends LayerTile>(tiles: readonly T[], points: readonly Point3Like[], radius: number, hysteresis: number, loaded: (id: string) => boolean): T[] {
   const out: { t: T; d: number }[] = [];
   for (const t of tiles) {
-    const d = boxDistance(t.box, view.x, view.y, view.z);
+    const d = nearestDistance(t.box, points);
     if (d <= radius * (loaded(t.id) ? hysteresis : 1)) out.push({ t, d });
   }
   return out.sort((a, b) => a.d - b.d).map((o) => o.t);

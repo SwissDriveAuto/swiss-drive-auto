@@ -3,6 +3,7 @@
  * (`Pick<GameState, …>`) and reads them when it needs them: most are there only after the load, and they can change.
  */
 import type { Driving } from './drive.ts';
+import type { Seat } from './game-seat.ts';
 import type { AddressTiles } from './location.ts';
 import type { Navigation } from './navigation.ts';
 import type { ObjectEditor } from './object-editor.ts';
@@ -24,6 +25,9 @@ export interface GameState {
   /** The map package, when the game has one. */
   readonly worldPkg: WorldStreamer | undefined;
   readonly scenery: Scenery | undefined;
+  /** Everybody at the screen, at least one. */
+  readonly seats: readonly [Seat, ...Seat[]];
+  /** `walker`, `driving` and `ride` are those of the first seat, for what one person does alone: walking, the house, the designers, the teleport, the races. */
   readonly walker: Walker | undefined;
   readonly driving: Driving | undefined;
   readonly nav: Navigation | undefined;
@@ -39,6 +43,5 @@ export interface GameState {
   readonly objectScene: ObjectScene | undefined;
   /** The addresses of the map, when it has them. */
   readonly addressTiles: AddressTiles | undefined;
-  /** The train the player goes with. */
   readonly ride: TrainRide | undefined;
 }

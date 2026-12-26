@@ -52,7 +52,7 @@ test('as the quality level, low and lowest have none; the levels grow, and a tuf
 test('the grass beside a track stays while the camera is over its ballast, high above the sea', () => {
   const grass = new Grass();
   const src = { detail: () => new Texture(), version: () => 1, ground: (x: number) => (Math.abs(x) < 2.4 ? bareGround(500) : { ...lawn, y: 500 }) };
-  for (let i = 0; i < 100; i++) grass.update(new Vector3(0, 502, 0), 'high', src);
+  for (let i = 0; i < 100; i++) grass.update([new Vector3(0, 502, 0)], 'high', src);
   assert.ok(grass.count > 1000, `${grass.count} tufts`);
 });
 
@@ -60,7 +60,7 @@ test('a lower level plants fewer tufts, and off none', () => {
   const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
   const counts = (['lowest', 'low', 'medium', 'high', 'off'] as const).map((level) => {
     const grass = new Grass();
-    for (let i = 0; i < 300; i++) grass.update(new Vector3(0, 13, 0), level, src);
+    for (let i = 0; i < 300; i++) grass.update([new Vector3(0, 13, 0)], level, src);
     return grass.count;
   });
   assert.equal(counts[4], 0);
@@ -71,19 +71,19 @@ test('behind a loading screen the grass is planted at once, and says when it is 
   const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
   const eye = new Vector3(0, 13, 0);
   const slow = new Grass();
-  slow.update(eye, 'high', src);
+  slow.update([eye], 'high', src);
   assert.equal(slow.planting, true);
   const quick = new Grass();
-  quick.update(eye, 'high', src, 60_000);
+  quick.update([eye], 'high', src, 60_000);
   assert.equal(quick.planting, false);
-  for (let i = 0; i < 300; i++) slow.update(eye, 'high', src);
+  for (let i = 0; i < 300; i++) slow.update([eye], 'high', src);
   assert.equal(slow.planting, false);
   assert.equal(quick.count, slow.count);
   // nothing to wait for without grass, or high above it
-  slow.update(eye, 'off', src);
+  slow.update([eye], 'off', src);
   assert.equal(slow.planting, false);
   const high = new Grass();
-  high.update(new Vector3(0, 500, 0), 'high', src);
+  high.update([new Vector3(0, 500, 0)], 'high', src);
   assert.equal(high.planting, false);
 });
 
@@ -92,11 +92,38 @@ test('grass far from the camera is forgotten: its ground may have loaded again m
   const src = { detail: () => new Texture(), version: () => 1, ground: () => ({ ...lawn, y }) };
   const grass = new Grass();
   const height = () => (grass.mesh.geometry.getAttribute('vtTuft').array as Float32Array)[1];
-  grass.update(new Vector3(0, 13, 0), 'high', src, 60_000);
+  grass.update([new Vector3(0, 13, 0)], 'high', src, 60_000);
   assert.equal(height(), 0);
   y = 3;
   // high above the ground no grass is drawn, on the way there and back
-  grass.update(new Vector3(400, 500, 0), 'high', src, 60_000);
-  grass.update(new Vector3(0, 13, 0), 'high', src, 60_000);
+  grass.update([new Vector3(400, 500, 0)], 'high', src, 60_000);
+  grass.update([new Vector3(0, 13, 0)], 'high', src, 60_000);
   assert.equal(height(), 3);
+});
+
+test('two cameras have the grass of both, each patch once, and one of them high above has none', () => {
+  const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
+  const count = (...eyes: [number, number][]) => {
+    const grass = new Grass();
+    grass.update(eyes.map(([x, y]) => new Vector3(x, y, 0)), 'high', src, 60_000);
+    const { count: n } = grass;
+    grass.dispose();
+    return n;
+  };
+  const one = count([0, 13]);
+  assert.equal(count([0, 13], [0, 13]), one);
+  assert.equal(count([0, 13], [2000 * PATCH, 13]), one + count([2000 * PATCH, 13]));
+  const beside = count([0, 13], [2 * PATCH, 13]);
+  assert.ok(beside > one && beside < 1.5 * one, `${beside} of ${one}`);
+  assert.equal(count([0, 500], [0, 13]), one);
+  // the patches of the second are kept while the first drives
+  const grass = new Grass();
+  let asked = 0;
+  const counting = { ...src, ground: () => (asked++, lawn) };
+  const far = new Vector3(2000 * PATCH, 13, 0);
+  grass.update([new Vector3(0, 13, 0), far], 'high', counting, 60_000);
+  asked = 0;
+  grass.update([new Vector3(1000 * PATCH, 500, 0), far], 'high', counting, 60_000);
+  assert.ok(asked <= 2, `${asked}`);
+  grass.dispose();
 });

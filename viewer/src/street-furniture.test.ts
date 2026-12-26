@@ -130,7 +130,7 @@ test('the walls of a shelter reach the ground on a slope', () => {
   const g = shelterGeometry();
   g.computeBoundingBox();
   const life = new StreetLife();
-  life.update(new Vector3(20, 12, 0), 'high', { roads: new RoadNetwork(), ground: verge, terrain: (_x, z) => 10 + z, mapped: mapped(thing('bus-stop', 20, -3, SOUTH, { shelter: true })), version: () => 1 }, 0);
+  life.update([new Vector3(20, 12, 0)], 'high', { roads: new RoadNetwork(), ground: verge, terrain: (_x, z) => 10 + z, mapped: mapped(thing('bus-stop', 20, -3, SOUTH, { shelter: true })), version: () => 1 }, 0);
   const back: number[] = [];
   life.trunksNear(20, -4.6, 0.5, (_x, z, y0) => z < -4.5 && back.push(y0 - (10 + z)));
   assert.ok(back.length >= 7 && back.every((over) => over <= 0) && g.boundingBox!.min.y <= -1, back.join());
@@ -213,7 +213,7 @@ test('they are solid in a free drive and in a realistic race at every graphics q
   const everywhere = () => objects.map((o) => hits(o.x, o.z));
   let first: string[][] | undefined;
   for (const quality of Object.keys(STREET_REACH) as (keyof typeof STREET_REACH)[]) {
-    life.update(new Vector3(25, 12, 0), quality, src, 0);
+    life.update([new Vector3(25, 12, 0)], quality, src, 0);
     for (const mode of ['free', 'realistic'] as const) {
       life.setRules(obstacleRules(mode, DEFAULT_OPTIONS));
       first ??= everywhere();
@@ -230,7 +230,7 @@ test('they are solid in a free drive and in a realistic race at every graphics q
 
 test('what is drawn is turned as the map says, and more lights than there was room for keep their phases', () => {
   const life = new StreetLife();
-  const draw = (...objects: MapObject[]) => life.update(new Vector3(0, 12, 0), 'high', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(...objects), version: () => 1 }, 10_000, true);
+  const draw = (...objects: MapObject[]) => life.update([new Vector3(0, 12, 0)], 'high', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(...objects), version: () => 1 }, 10_000, true);
   const mesh = (name: string) => life.root.getObjectByName(name) as InstancedMesh | undefined;
   draw();
   assert.equal(life.root.children.length, 0, 'nothing is drawn for a map without them');
@@ -261,7 +261,7 @@ test('the shapes have few triangles, stand on the ground and are no larger than 
 
 test('the lights shine by the shader of their own material', () => {
   const life = new StreetLife();
-  life.update(new Vector3(0, 12, 0), 'low', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(thing('traffic-light', 5, 3, WEST)), version: () => 1 }, 0);
+  life.update([new Vector3(0, 12, 0)], 'low', { roads: new RoadNetwork(), ground: town, terrain: () => 10, mapped: mapped(thing('traffic-light', 5, 3, WEST)), version: () => 1 }, 0);
   life.setTime(CYCLE.seconds * 250);
   const { material } = life.root.getObjectByName('traffic-lights') as InstancedMesh;
   const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <emissivemap_fragment>' } as unknown as WebGLProgramParametersWithUniforms;

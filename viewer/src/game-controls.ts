@@ -3,7 +3,7 @@
  * hints that show up on their own.
  */
 import type { WebGLRenderer } from 'three';
-import { padText, type ActionId } from './bindings.ts';
+import { actionOwner, padText, type ActionId } from './bindings.ts';
 import type { Benchmark } from './benchmark-run.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
 import type { makeGameHouse } from './game-house.ts';
@@ -12,13 +12,14 @@ import type { GameMenu } from './game-menu.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
+import type { Seat } from './game-seat.ts';
 import { chosenVehicle, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { makeGameWalk } from './game-walk.ts';
 import type { GameFeatures } from './game.ts';
-import { NO_PAD_INTENT, type GamepadInput, type PadMode } from './gamepad.ts';
+import type { PadMode } from './gamepad.ts';
 import type { Hud } from './hud.ts';
-import type { Action, DesktopInput } from './input.ts';
+import type { Action } from './input.ts';
 import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import type { SettingsPage } from './settings-page.ts';
@@ -35,7 +36,7 @@ export interface GameControlsHost {
   /** An element of the game's markup, by id. */
   $(id: string): HTMLElement;
   container: HTMLElement;
-  game: Pick<GameState, 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races' | 'designer' | 'ride'>;
+  game: Pick<GameState, 'seats' | 'worldPkg' | 'scenery' | 'nav' | 'races' | 'designer'>;
   features: Required<GameFeatures>;
   signal: AbortSignal;
   storage: Storage | undefined;
@@ -44,8 +45,6 @@ export interface GameControlsHost {
   /** A finger is the first pointer of this device. */
   coarsePointer: boolean;
   renderer: WebGLRenderer;
-  desktop: DesktopInput;
-  gamepad: GamepadInput;
   touch: TouchControls;
   hud: Hud;
   locationHud: LocationHud;
@@ -67,15 +66,15 @@ export interface GameControlsHost {
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
   /** What a key does with a train; true when it was for the train. */
-  trainAction(a: Action): boolean;
-  toggleDriving(): Promise<void>;
+  trainAction(seat: Seat, a: Action): boolean;
+  toggleDriving(seat: Seat): Promise<void>;
   toggleRecording(): void;
   /** Measures the frame rate, unless it is measured already. */
   startMeasuring(): void;
 }
 
 export function makeGameControls(host: GameControlsHost) {
-  const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, desktop, gamepad, touch, hud, locationHud, menu, settingsPage } = host;
+  const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, touch, hud, locationHud, menu, settingsPage } = host;
   const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
   const { toggleOption } = applied;
   const { currentLevelIndex, setLevel, walkStairs } = walkArea;
@@ -83,23 +82,24 @@ export function makeGameControls(host: GameControlsHost) {
 
   /** Roads and paths over the aerial imagery (`visit.roads: false` starts without them). */
   let showRoads = startsWithRoads;
-  /** What the gamepad and the touch controls want in this frame. */
-  let padIntent = NO_PAD_INTENT;
 
-  function onAction(a: Action, source?: 'pad'): void {
+  /** What `seat` asked for with a key, a button (`source`: of the gamepad) or a touch. */
+  function onAction(seat: Seat, a: Action, source?: 'pad'): void {
+    const { walker, driving } = seat;
     if (pause.action(a)) return;
+    if (game.seats.length > 1 && !actionOwner(a)) return;
     if (a === 'settings') return settingsPage.toggle();
-    if (!game.walker) return;
+    if (!walker) return;
     if (a === 'record') return toggleRecording();
     // the benchmark moves the camera: the settings page stops it
     if (bench.running) return;
     if (a === 'map') return mapArea.toggle();
-    if (game.driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
+    if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
       // Space is the handbrake while driving; moving the walker waits until one is out of the car
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
       return;
     }
-    if (trainAction(a)) return;
+    if (trainAction(seat, a)) return;
     if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
     if (a.startsWith('design-')) {
       game.designer?.action(a as ActionId);
@@ -113,7 +113,7 @@ export function makeGameControls(host: GameControlsHost) {
       case 'drive':
         // the pad's Y at a race start: the start panel's action (start; on foot: get in and start); elsewhere, and V, as before
         if (source === 'pad' && game.races && !game.races.racing && ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(game.races.prompt?.action?.id ?? '')) void game.races.act();
-        else void toggleDriving();
+        else void toggleDriving(seat);
         break;
       case 'race-start':
         if (game.races?.racing) hud.setNote(t('game.race.on'));
@@ -148,21 +148,21 @@ export function makeGameControls(host: GameControlsHost) {
         applied.nextEngineSound();
         break;
       case 'drive-view':
-        if (!game.driving?.active) break;
-        game.driving.view = game.driving.view === 'chase' ? 'hood' : 'chase';
-        desktop.yaw = desktop.pitch = 0;
+        if (!driving?.active) break;
+        driving.view = driving.view === 'chase' ? 'hood' : 'chase';
+        seat.desktop.yaw = seat.desktop.pitch = 0;
         break;
       case 'drive-reset':
-        if (!game.driving?.active) break;
-        hud.setNote(game.driving.reset() ? t('game.drive.reset') : t('game.drive.noReset'));
+        if (!driving?.active) break;
+        hud.setNote(driving.reset() ? t('game.drive.reset') : t('game.drive.noReset'));
         break;
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
-        if (game.driving?.active && game.races?.racing) game.races.restart();
+        if (driving?.active && game.races?.racing) game.races.restart();
         break;
       case 'fly':
-        game.walker.fly = !game.walker.fly;
-        hud.setNote(game.walker.fly ? t('game.fly.on') : t('game.fly.off'));
+        walker.fly = !walker.fly;
+        hud.setNote(walker.fly ? t('game.fly.on') : t('game.fly.off'));
         break;
       case 'roof':
         if (houseArea.roof) houseArea.roof.visible = !houseArea.roof.visible;
@@ -221,14 +221,14 @@ export function makeGameControls(host: GameControlsHost) {
         void walkStairs();
         break;
       case 'crouch':
-        if (!game.walker.fly) {
-          const changed = game.walker.toggleCrouch();
-          hud.setNote(changed ? (game.walker.crouched ? t('game.crouch.on') : t('game.crouch.off')) : t('game.crouch.tooLow'));
+        if (!walker.fly) {
+          const changed = walker.toggleCrouch();
+          hud.setNote(changed ? (walker.crouched ? t('game.crouch.on') : t('game.crouch.off')) : t('game.crouch.tooLow'));
         }
         break;
       case 'jump':
-        if (game.walker.fly) break;
-        game.walker.jump();
+        if (walker.fly) break;
+        walker.jump();
         break;
     }
   }
@@ -242,38 +242,40 @@ export function makeGameControls(host: GameControlsHost) {
   }, { signal });
 
   function hideIdleCursor(): void {
-    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!game.driving?.active || pause.on);
+    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (pause.on || game.seats.some(({ gamepad, driving }) => gamepad.active || !!driving?.active));
     container.classList.toggle('cursor-idle', idle);
   }
 
-  /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
-  function pollGamepad(held: boolean): void {
-    const mode: PadMode = pause.on ? 'fly' : game.driving?.active ? 'drive' : game.walker?.fly ? 'fly' : 'walk';
+  /** Reads the gamepad of `seat` for this frame, and for the first one the touch controls; says on the overlay when one becomes active or goes away. */
+  function pollGamepad(seat: Seat, held: boolean): void {
+    const { desktop, gamepad, driving } = seat;
+    const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen;
-    const change = gamepad.poll(mode, covered, desktop.layer);
-    const run = game.races?.run?.run;
-    touch.update(
-      // an editor in the 3D view and the benchmark have no controls on a touch screen
-      covered || desktop.layer || bench.running || pause.on
-        ? undefined
-        : { mode: game.ride ? 'ride' : mode, bike: (game.driving?.active ? game.driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
-      gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
-    );
-    padIntent = addTouch(gamepad.intent, touch.intent);
-    hideIdleCursor();
+    const change = gamepad.poll(mode, covered, desktop.layer, game.seats.flatMap((s) => (s === seat ? [] : (s.gamepad.slot ?? []))));
+    // somebody's own gamepad is gone: the world stands still until they have one again
+    if (gamepad.waiting && !pause.on) pause.action('pause');
+    if (seat === game.seats[0]) {
+      const run = game.races?.run?.run;
+      touch.update(
+        // an editor in the 3D view and the benchmark have no controls on a touch screen
+        covered || desktop.layer || bench.running || pause.on
+          ? undefined
+          : { mode: seat.ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
+        gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
+      );
+      seat.padIntent = addTouch(gamepad.intent, touch.intent);
+      hideIdleCursor();
+    } else seat.padIntent = gamepad.intent;
+    if (change.activated || change.lost) container.classList.toggle('gamepad', game.seats.some((s) => s.gamepad.active));
     if (change.activated) {
-      container.classList.add('gamepad');
       const help = padText(prefs.settings.bindings, 'help', true);
       const name = gamepad.name.replace(/\s*\(.*$/, '') || t('game.pad.fallbackName');
       const settingsButton = padText(prefs.settings.bindings, 'settings', true);
       if (prefs.settings.options.notes > 0) hud.setNote(t('game.pad.active', { name }));
       else hud.setNote(help ? t('game.pad.activeHelp', { name, help, settings: settingsButton }) : t('game.pad.activeNoHelp', { name, settings: settingsButton }));
-    } else if (change.lost) {
-      container.classList.remove('gamepad');
-      hud.setNote(t('game.pad.lost'));
-    }
+    } else if (change.lost) hud.setNote(t('game.pad.lost'));
   }
 
   /** A key hint that shows up on its own (not an answer to a key press): only with all notes on. */
@@ -311,7 +313,6 @@ export function makeGameControls(host: GameControlsHost) {
     pollGamepad,
     showHint,
     tellHelpKey,
-    get padIntent() { return padIntent; },
     get showRoads() { return showRoads; },
   };
 }

@@ -364,7 +364,7 @@ test('objects: a street lamp that is placed shines at night where it stands', as
   await game.press('Escape');
   /** Whether a glow is over the head of the lamp, m east and north of its post. */
   const glow = (dx: number, dy: number) => `(vt) => {
-    const { mesh } = vt.worldStreamer.lights;
+    const { mesh } = vt.worldStreamer.lights[0];
     const at = mesh.geometry.getAttribute('at');
     return mesh.visible && Array.from({ length: mesh.geometry.instanceCount }, (_, i) => Math.hypot(at.getX(i) + mesh.position.x - ${x + dx}, at.getZ(i) + mesh.position.z + ${y + dy})).some((d) => d < 0.5);
   }`;

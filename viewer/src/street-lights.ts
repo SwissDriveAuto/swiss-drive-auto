@@ -14,13 +14,18 @@
  * - **Heads:** one instanced draw of small quads that add their light; from afar
  *   each is a point no smaller than a pixel, so a town's streets show as
  *   strings of lights.
+ * - **Several views** (two people at one screen): each camera has a
+ *   `StreetLights` of its own, since the shaders take the maps around one
+ *   camera only. `aim` gives them those of the view that is drawn next, and
+ *   shows its glows and no others.
  * - **By day** nothing is computed, painted or drawn.
  */
-import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector4, type Vector3 } from 'three';
+import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, Vector4 } from 'three';
 import type { Quality } from './graphics.ts';
 import { LightMap, type LampHead, type LampLightUniforms } from './lamp-light.ts';
 import { LAMP_HEAD } from './street-furniture.ts';
 import { keeps, lampsNear, type Lamp, type StreetSource } from './street-life.ts';
+import type { Point3Like } from './tiles.ts';
 
 /** How far the lamps shine, m: within the land cover that the trees load anyway (`TREE_BUDGETS`), which says where lamps stand. */
 export const LIGHT_REACH: Record<Quality, number> = { lowest: 300, low: 600, medium: 900, high: 1200 };
@@ -68,7 +73,7 @@ interface Painted {
   /** Something in it changed. */
   stale: boolean;
   /** The rest of the painting under way; calls `shown` when it is done. */
-  job?: { steps: Generator<void>; shown: () => void } | undefined;
+  job?: { steps: Generator<void>; shown?: () => void } | undefined;
 }
 
 const headOf = (l: Lamp): LampHead => ({ x: l.x + l.dx * LAMP_HEAD.out, y: l.y + LAMP_HEAD.up, z: l.z + l.dz * LAMP_HEAD.out, dx: l.dx, dz: l.dz });
@@ -77,7 +82,7 @@ const headOf = (l: Lamp): LampHead => ({ x: l.x + l.dx * LAMP_HEAD.out, y: l.y +
 const same = (a: readonly LampHead[], b: readonly LampHead[]): boolean => a.length === b.length && a.every((l, i) => l.x === b[i]!.x && l.z === b[i]!.z && l.round === b[i]!.round && Math.abs(l.y - b[i]!.y) < 0.05);
 
 /** How far a square of `CELL` m with the middle (c.x, c.z) is from a point, at least. */
-const away = (c: { x: number; z: number }, eye: Vector3): number => Math.hypot(Math.max(0, Math.abs(c.x - eye.x) - CELL / 2), Math.max(0, Math.abs(c.z - eye.z) - CELL / 2));
+const away = (c: { x: number; z: number }, eye: Point3Like): number => Math.hypot(Math.max(0, Math.abs(c.x - eye.x) - CELL / 2), Math.max(0, Math.abs(c.z - eye.z) - CELL / 2));
 
 export class StreetLights {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -89,6 +94,8 @@ export class StreetLights {
   private near: Painted | undefined;
   private far: Painted | undefined;
   private quality: Quality | undefined;
+  /** How far the maps reach, m (`vtLightReach`); 0: no lamp shines. */
+  private readonly reach = new Vector2();
   private spills: readonly TileSpill[] = [];
   private share = 1;
   private placed: readonly PlacedLamp[] = [];
@@ -128,7 +135,7 @@ export class StreetLights {
     };
   }
 
-  /** How many lamps shine. */
+  /** How many lamps shine in the view that `aim` set. */
   get count(): number {
     return this.mesh.visible ? this.mesh.geometry.instanceCount : 0;
   }
@@ -158,8 +165,8 @@ export class StreetLights {
     for (const p of [this.near, this.far]) if (p) p.stale = true;
   }
 
-  /** Per frame at night. */
-  update(eye: Vector3, quality: Quality, src: StreetSource, now: number): void {
+  /** Per frame at night: `aim` shows it. */
+  update(eye: Point3Like, quality: Quality, src: StreetSource, now: number): void {
     this.origin = src.origin;
     const reach = LIGHT_REACH[quality];
     if (quality !== this.quality || !this.near || !this.far) {
@@ -172,45 +179,51 @@ export class StreetLights {
       this.listed.version = -1;
     }
     this.lookUp(eye, reach + MOVED.far, src, now);
-    const { near, far, light } = this;
+    const { near, far } = this;
     const half = (NEAR.size[quality] / 2 - 2) * NEAR.metres;
     const first = !Number.isFinite(near.x) || !Number.isFinite(far.x);
     if (due(near, eye, 'near', now))
       near.job = {
         steps: near.map.painting(eye.x, eye.y, eye.z, this.heads(eye, half * Math.SQRT2 + 20), this.spills.map((s) => s.spill)),
-        shown: () => {
-          light.vtLightNear.value = near.map.texture;
-          if (near.map.windows) light.vtLightWindows.value = near.map.windows;
-          light.vtLightNearAt.value.copy(near.map.at);
-        },
       };
     if (due(far, eye, 'far', now)) {
       const heads = this.heads(eye, reach + MOVED.far);
-      const from = eye.clone();
+      const from = new Vector3().copy(eye);
       far.job = {
         steps: far.map.painting(eye.x, eye.y, eye.z, heads),
-        shown: () => {
-          light.vtLightFar.value = far.map.texture;
-          light.vtLightFarAt.value.copy(far.map.at);
-          this.place(from, heads);
-        },
+        shown: () => this.place(from, heads),
       };
     }
     // new maps at once, later ones a little per frame
     const until = first ? Infinity : performance.now() + PAINT_STEP_MS;
     for (const p of [near, far]) work(p, until);
-    light.vtLightReach.value.set(half - MARGIN, reach);
-    this.mesh.visible = this.mesh.geometry.instanceCount > 0;
+    this.reach.set(half - MARGIN, reach);
+  }
+
+  /** `on`: the view of this camera is drawn next, so the shaders take its light and its glows show; else the glows are hidden. */
+  aim(on: boolean): void {
+    const { near, far, light, reach } = this;
+    this.mesh.visible = on && reach.y > 0 && this.mesh.geometry.instanceCount > 0;
+    if (!on) return;
+    light.vtLightReach.value.copy(reach);
+    if (!near || !far) return;
+    // (a map says where it lies once it is painted)
+    light.vtLightNear.value = near.map.texture;
+    if (near.map.windows) light.vtLightWindows.value = near.map.windows;
+    light.vtLightNearAt.value.copy(near.map.at);
+    light.vtLightFar.value = far.map.texture;
+    light.vtLightFarAt.value.copy(far.map.at);
   }
 
   /** No lamp shines (day, or a ground look without streets' lamps). */
   off(): void {
+    this.reach.set(0, 0);
     this.mesh.visible = false;
     this.light.vtLightReach.value.set(0, 0);
   }
 
   /** Looks up the lamps of the squares within `reach` that are new or may have changed, for a moment. */
-  private lookUp(eye: Vector3, reach: number, src: StreetSource, now: number): void {
+  private lookUp(eye: Point3Like, reach: number, src: StreetSource, now: number): void {
     const l = this.listed;
     const version = src.version();
     const moved = Math.hypot(eye.x - l.x, eye.z - l.z) > CELL / 2;
@@ -245,7 +258,7 @@ export class StreetLights {
     }
   }
 
-  private heads(eye: Vector3, reach: number): LampHead[] {
+  private heads(eye: Point3Like, reach: number): LampHead[] {
     const out: LampHead[] = [];
     for (const c of this.cells.values()) if (away(c, eye) <= reach) for (const l of c.lamps) if (keeps(l, this.share, this.origin)) out.push(l);
     for (const l of this.placedHeads) if (Math.hypot(l.x - eye.x, l.z - eye.z) <= reach) out.push(l);
@@ -253,7 +266,7 @@ export class StreetLights {
   }
 
   /** Puts the glows at the lamps' heads. */
-  private place(eye: Vector3, heads: readonly LampHead[]): void {
+  private place(eye: Point3Like, heads: readonly LampHead[]): void {
     const g = this.mesh.geometry;
     let at = g.getAttribute('at') as InstancedBufferAttribute | undefined;
     if (!at || at.count < heads.length) {
@@ -284,13 +297,13 @@ export class StreetLights {
 function work(p: Painted, until: number): void {
   while (p.job && performance.now() < until) {
     if (!p.job.steps.next().done) continue;
-    p.job.shown();
+    p.job.shown?.();
     p.job = undefined;
   }
 }
 
 /** Whether a map must be painted again now; if so, it counts as painted here. */
-function due(p: Painted, eye: Vector3, kind: keyof typeof MOVED, now: number): boolean {
+function due(p: Painted, eye: Point3Like, kind: keyof typeof MOVED, now: number): boolean {
   if (p.job || !(p.stale || Math.hypot(eye.x - p.x, eye.z - p.z) > MOVED[kind]) || now - p.t < PAINT_MS[kind]) return false;
   Object.assign(p, { x: eye.x, z: eye.z, t: now, stale: false });
   return true;

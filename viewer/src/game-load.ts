@@ -13,6 +13,7 @@ import type { makeGameMap } from './game-map.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { makeGameRaces } from './game-races.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
+import { seatPosition } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { GameFeatures, GameOptions, LoadingScreen, StartPoint } from './game.ts';
@@ -50,7 +51,7 @@ export interface GameLoadHost {
   worldSource: TileSource | undefined;
   /** The ground look for this visit (`visit.ground`). */
   visitGround: string | null;
-  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'walker' | 'nav'>;
+  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'nav'>;
   signal: AbortSignal;
   splash: LoadingScreen;
   /** The line in the help that says what is loaded. */
@@ -345,7 +346,13 @@ export function makeGameLoad(host: GameLoadHost) {
     lastNear = time;
     const { e, n } = lv95Of(game.scenery.origin, p.x, p.z);
     // (behind a screen only the blocks that the picture needs: the connection is for its files)
-    options.source.near(e, n, jumps.jumpWait?.waiting || !game.loaded ? FINISHED_VIEW.blocks : undefined);
+    const within = jumps.jumpWait?.waiting || !game.loaded ? FINISHED_VIEW.blocks : undefined;
+    options.source.near(e, n, within);
+    for (let i = 1; i < game.seats.length; i++) {
+      const other = seatPosition(game.seats[i]!);
+      const at = lv95Of(game.scenery.origin, other.x, other.z);
+      options.source.near(at.e, at.n, within);
+    }
   }
 
   /** The size and haze the world started with (a world that grows keeps them). */

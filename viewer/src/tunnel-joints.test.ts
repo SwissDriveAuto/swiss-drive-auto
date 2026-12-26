@@ -26,7 +26,7 @@ function world(arms: Arm[], portals: TunnelPortal[] = [], open: RoadCentreline[]
   const tunnels = new Tunnels(roads);
   tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals, lines: arms.length, length: 0 }]);
   tunnels.addTile('t', file);
-  tunnels.update(0, 0);
+  tunnels.update([{ x: 0, z: 0 }]);
   const g = tubeGeometry(joinTubes(file.lines))!;
   const mesh = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide }));
   mesh.updateMatrixWorld();
@@ -152,7 +152,7 @@ describe('the ground at a node close to a mouth', () => {
     const tunnels = new Tunnels(RoadNetwork.fromFile(file), ground);
     tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals: [p], lines: 3, length: 170 }]);
     tunnels.addTile('t', file);
-    tunnels.update(0, 20);
+    tunnels.update([{ x: 0, z: 20 }]);
     const hidden = (x: number, z: number) => tunnels.hidesTerrain(x, ground(x, z), z);
     for (const z of [5, 0, -5, -10]) for (const x of [-5, 0, 5]) assert.ok(z > 0 && x ? true : hidden(x, z), `open at ${x}, ${z}`);
     assert.ok(!hidden(0, -30), 'not where the ground is over the roof');
@@ -168,8 +168,8 @@ describe('the ground over a tunnel', () => {
     const file = fileOf([arm({ w: 9, deg: 0, length: 900 })]);
     const tunnels = new Tunnels(RoadNetwork.fromFile(file), ground);
     tunnels.addTile('t', file);
-    tunnels.update(0, -380);
-    tunnels.update(0, -380);
+    tunnels.update([{ x: 0, z: -380 }]);
+    tunnels.update([{ x: 0, z: -380 }]);
     const hidden = (x: number, z: number) => tunnels.hidesTerrain(x, ground(x, z), z);
     const { height } = tubeSection(9, 0.4);
     for (let z = -400 - 5 * (height - 2.3); z < -400 + 5 * (height - 2.3); z += 1) assert.ok(hidden(0, z), `open at ${z}`);
@@ -183,7 +183,7 @@ describe('the ground where a tunnel splits', () => {
     const file = fileOf([arm({ w: 9, deg: 180 }), arm({ w: 7, deg: 10 }), arm({ w: 7, deg: 350 })]);
     const tunnels = new Tunnels(RoadNetwork.fromFile(file), () => DECK + 2);
     tunnels.addTile('t', file);
-    tunnels.update(0, 0);
+    tunnels.update([{ x: 0, z: 0 }]);
     const [wide] = joinTubes(file.lines);
     const past = Math.max(...wide!.past);
     assert.ok(past > 2);
@@ -220,7 +220,7 @@ describe('two tubes in one mouth', () => {
     const tunnels = new Tunnels(RoadNetwork.fromFile(file));
     tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals: [portal(0, 0), portal(4, -6, y2)], lines: 2, length: 120 }]);
     tunnels.addTile('t', file);
-    tunnels.update(0, 0);
+    tunnels.update([{ x: 0, z: 0 }]);
     return tunnels;
   };
   const push = (t: Tunnels, x: number, z: number, y = 300) => t.collision().pushOut(new Vector3(x, y + 0.9, z), new Vector3(x, y + 1.9, z), 0.9);
@@ -311,7 +311,7 @@ describe('a fork just before the edge of a road tile', () => {
       roads.addTile(`${i}`, fileOf(lines));
       tunnels.addTile(`${i}`, fileOf(lines));
     });
-    tunnels.update(0, 0);
+    tunnels.update([{ x: 0, z: 0 }]);
     tunnels.root.updateMatrixWorld();
     tunnels.root.traverse((o) => o instanceof Mesh && (o.material = new MeshBasicMaterial({ side: DoubleSide })));
     const ray = new Raycaster(new Vector3(0, DECK + 1.5, 30), new Vector3(0, 0, -1), 0, 50);
@@ -332,7 +332,7 @@ describe('trees over a tunnel', () => {
       const file = fileOf([arm({ w: 9, deg: 0, length: 90 })]);
       const src: TreeSource = { ...forest, blocked: (x, z) => tunnels.blocked(x, z) };
       const layer = new TreeLayer();
-      const show = (now: number) => layer.update({ eye: new Vector3(0, DECK, 0), ahead: { x: 0, z: 0 }, now }, TREE_BUDGETS.high, src);
+      const show = (now: number) => layer.update({ eyes: [{ x: 0, z: 0, ahead: { x: 0, z: 0 } }], now }, TREE_BUDGETS.high, src);
       if (treesFirst) show(0);
       roads.addTile('t', file);
       tunnels.addTile('t', file);

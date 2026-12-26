@@ -37,7 +37,7 @@ function setup(cover: number, carried = false, sink = 0, roof?: number) {
   const portals = [portal(1), portal(-1)];
   tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
   tunnels.addTile('t', { format: ROAD_LINES_FORMAT, version: 1, lines });
-  tunnels.update(0, 0);
+  tunnels.update([{ x: 0, z: 0 }]);
   const walls = tunnels.collision();
   const drive = (kind: VehicleKind) => {
     const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls, collarRoofAt: (x, z, y, level) => tunnels.collarRoofAt(x, z, y, level) });
@@ -282,7 +282,7 @@ describe('levels over an underpass', () => {
     // the opening of each mouth in two, with 0.9 m of ground between them
     const portals = s.portals.map((p) => ({ ...p, openings: p.openings.flatMap((b) => [-1, 1].map((side) => b.map((v, i) => (i === 0 ? (side * (half + 0.45)) / 2 : i === 5 ? (half - 0.45) / 2 : v)) as typeof b)) }));
     s.tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
-    s.tunnels.update(0, 0);
+    s.tunnels.update([{ x: 0, z: 0 }]);
     assert.ok(!s.tunnels.hidesTerrain(0, s.terrain(0, 3), 3) && s.tunnels.hidesTerrain(1, s.terrain(1, 3), 3));
     const w = s.walker();
     w.teleport(-3, s.top, 3);
@@ -298,7 +298,7 @@ describe('levels over an underpass', () => {
     // another mouth beside, with its deck just under the road: it says nothing about the road over the first one
     const beside: TunnelPortal = { ...s.portals[0]!, x: 0.5, y: s.top - 0.5, openings: [[-3, 3, 0, -1, 6, 3.5, s.top - 0.5, 0, OPENING_BELOW, 5]] };
     s.tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals: [beside, ...s.portals], lines: 2, length: 4 * HALF }]);
-    s.tunnels.update(0, 0);
+    s.tunnels.update([{ x: 0, z: 0 }]);
     const boxes = [-1, 0.2, 1, 2].map((x) => s.tunnels.collision().groundAt(x, 3, s.top + 0.3, 1.5));
     assert.deepEqual(boxes, boxes.map(() => s.top));
   });
@@ -386,7 +386,7 @@ describe('the box of a low underpass', () => {
     const h = DECK + 2.1;
     const flat = new Tunnels(new RoadNetwork([line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: { roof: 2.5 } })]), () => h);
     flat.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
-    flat.update(0, 0);
+    flat.update([{ x: 0, z: 0 }]);
     const walls = flat.collision();
     const w = new Walker({
       groundAt: (x, z, fromY, depth) => {

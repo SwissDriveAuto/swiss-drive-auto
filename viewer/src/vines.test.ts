@@ -106,7 +106,7 @@ test('the vines stand on the terrain that is drawn, and again on the next one', 
   const vines = new Vines({ value: 0 });
   const eye = new Vector3(5, 502, 5);
   const settle = () => {
-    do vines.update(eye, 'lowest', src);
+    do vines.update([eye], 'lowest', src);
     while (vines.count.waiting);
   };
   settle();
@@ -133,9 +133,9 @@ test('the vines stand on the terrain that is drawn, and again on the next one', 
   assert.equal(vines.count.pieces, stood);
   assert.equal(vines.reach.value, VINE_REACH.lowest);
   // out of reach from above, and none when switched off
-  vines.update(new Vector3(5, 700, 5), 'lowest', src);
+  vines.update([new Vector3(5, 700, 5)], 'lowest', src);
   assert.equal(vines.count.pieces, 0);
-  vines.update(eye, 'off', src);
+  vines.update([eye], 'off', src);
   assert.deepEqual([vines.group.children.length, vines.reach.value], [0, 0]);
   vines.dispose();
 });
@@ -146,4 +146,35 @@ test('the vine is light: a wall of leaves from afar, a post, stems and twigs clo
   const p = vinePiece(true).getAttribute('position');
   for (let i = 0; i < p.count; i++) assert.ok(p.getX(i) > -0.15 && p.getX(i) < 1.15 && p.getY(i) >= 0 && p.getY(i) < 2.1 && Math.abs(p.getZ(i)) < 0.8);
   assert.equal(CELL % VINE_PIECE, 0);
+});
+
+test('two cameras have the vines around both, each once', () => {
+  const tiles = Array.from({ length: 14 }, (_, i) => [tile((i - 2) * 100, 0, 0), tile((i - 2) * 100, -100, 0)]).flat();
+  const src: VineSource = {
+    tiles: (b) => tiles.filter((t) => t.box.minX < b.maxX && t.box.maxX > b.minX && t.box.minZ < b.maxZ && t.box.maxZ > b.minZ),
+    drawn: () => [{ id: 'a', heights: { at: () => 500 } }],
+    blocked: () => false,
+    version: () => 'a',
+    blockedVersion: () => 0,
+    origin,
+  };
+  const pieces = (...xs: number[]) => {
+    const vines = new Vines({ value: 0 });
+    do vines.update(xs.map((x) => new Vector3(x, 502, 5)), 'lowest', src);
+    while (vines.count.waiting);
+    const { pieces: n } = vines.count;
+    const places = vines.group.children.flatMap((m) => {
+      const from = (m as unknown as { geometry: { getAttribute(n: string): { count: number; getX(i: number): number; getZ(i: number): number } } }).geometry.getAttribute('vtFrom');
+      return Array.from({ length: from.count }, (_, i) => `${from.getX(i)} ${from.getZ(i)}`);
+    });
+    vines.dispose();
+    return { n, places: new Set(places) };
+  };
+  const [one, other] = [pieces(5), pieces(905)];
+  assert.ok(one.n > 300 && other.n > 300);
+  assert.equal(pieces(5, 5).n, one.n);
+  assert.equal(pieces(5, 905).n, one.n + other.n);
+  const [beside, next] = [pieces(5, 45), pieces(45)];
+  assert.deepEqual([...beside.places].sort(), [...new Set([...one.places, ...next.places])].sort());
+  assert.ok(beside.n < one.n + next.n);
 });

@@ -137,7 +137,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       },
       leave() {
         if (!game.races?.racing) return;
-        game.races.abort('');
+        game.races.abort('', 'teleport');
         raceLeft = true;
       },
       extent: v.extent,
