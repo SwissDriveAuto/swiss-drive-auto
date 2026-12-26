@@ -128,6 +128,13 @@ export function rayBuilding(o: Vector3, dir: Vector3, walls: BufferGeometry | un
   return best;
 }
 
+const AROUND = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map((d) => new Vector3(...d));
+
+/** Whether a point is inside the building: a roof above it, and the building on all four sides. So not in its yard, beside its roof or under its eaves. */
+export function insideBuilding(p: Vector3, walls: BufferGeometry | undefined, roofs: BufferGeometry | undefined, b: TileBuilding): boolean {
+  return AROUND.every((dir) => rayBuilding(p, dir, walls, roofs, b, Infinity) < Infinity);
+}
+
 /** Vertices per far box (jobs.ts `addBox`: four walls of 4 vertices, then the top's 4; `FAR_BOX_TRIANGLES` triangles). */
 export const FAR_BOX_VERTICES = 20;
 export { FAR_BOX_TRIANGLES };

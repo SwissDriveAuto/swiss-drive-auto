@@ -344,6 +344,17 @@ export class LandmarkLayer {
     return tops.length ? Math.max(...tops) : undefined;
   }
 
+  /** Whether a point is in one of the shapes of an object here, without low extra objects and ramps. */
+  solidAt(x: number, y: number, z: number): boolean {
+    return this.items.some((item) => {
+      const { collision, reach, heading, extra, x: ix, z: iz } = item;
+      if (!collision || this.covered(item) || Math.hypot(ix - x, iz - z) > reach) return false;
+      const base = item.base();
+      const over = collision.filter((s) => s.shape !== 'ramp' && base !== undefined && y < base + s.height && !(extra && s.height < LOW));
+      return onShapes(over, x - ix, z - iz, heading!);
+    });
+  }
+
   /** The highest point of what is solid here at (x, z), when `ground` is the highest ground there can be. */
   heightBound(x: number, z: number, ground: (x: number, z: number) => number | undefined): number | undefined {
     let top: number | undefined;

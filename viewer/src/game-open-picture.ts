@@ -316,8 +316,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     const w = game.worldPkg!;
     const terrain = w.terrainHeightAt(x, z);
     if (terrain !== undefined && y < terrain) return w.network.tubeAt(x, z, y, 1.5, true) ? undefined : 'ground';
-    const top = w.objectTopAt(x, z);
-    return top !== undefined && y < top ? 'building' : undefined;
+    return w.insideBuilding(x, y, z) ? 'building' : undefined;
   }
 
   // ---------------------------------------------------------------- closing

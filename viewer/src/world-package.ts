@@ -81,7 +81,7 @@ import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
-import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
+import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -1907,22 +1907,34 @@ export class WorldStreamer implements Scenery {
     return best && this.describeBuilding(best.it, best.i, best.d);
   }
 
-  /** The loaded building whose plan holds (x, z) (the smallest, if several), not a removed one. */
-  buildingAt(x: number, z: number): PickedBuilding | undefined {
-    let best: { it: Item; i: number; area: number } | undefined;
+  /** The loaded buildings whose box holds (x, z) in plan, without the removed ones; `area`: that of the box, m². */
+  private *boxedAt(x: number, z: number): Generator<{ it: Item; i: number; b: TileBuilding; area: number }> {
     for (const it of this.items.values()) {
       if (it.kind !== 'buildings' || (it.state !== 'ready' && it.state !== 'parsed') || !it.extras || !nearBox(it.box, x, z, 0)) continue;
       const boxes = this.boxesOf(it);
       for (let i = 0; i < it.extras.buildings.length; i++) {
         const o = i * BOX_STRIDE;
         if (it.removed?.has(i) || x < boxes[o]! || x > boxes[o + 3]! || z < boxes[o + 2]! || z > boxes[o + 5]!) continue;
-        const area = (boxes[o + 3]! - boxes[o]!) * (boxes[o + 5]! - boxes[o + 2]!);
-        if (best && area >= best.area) continue;
-        if (!insideConvex(buildingHull(solidOf(it).walls, solidOf(it).roofs, it.extras.buildings[i]!), x, z)) continue;
-        best = { it, i, area };
+        yield { it, i, b: it.extras.buildings[i]!, area: (boxes[o + 3]! - boxes[o]!) * (boxes[o + 5]! - boxes[o + 2]!) };
       }
     }
+  }
+
+  /** The loaded building whose plan holds (x, z) (the smallest, if several), not a removed one. */
+  buildingAt(x: number, z: number): PickedBuilding | undefined {
+    let best: { it: Item; i: number; area: number } | undefined;
+    for (const { it, i, b, area } of this.boxedAt(x, z)) {
+      if (best && area >= best.area) continue;
+      if (insideConvex(buildingHull(solidOf(it).walls, solidOf(it).roofs, b), x, z)) best = { it, i, area };
+    }
     return best && this.describeBuilding(best.it, best.i, 0);
+  }
+
+  /** Whether a point is inside a loaded building or landmark: under its roof and between its walls. */
+  insideBuilding(x: number, y: number, z: number): boolean {
+    const p = new Vector3(x, y, z);
+    for (const { it, b } of this.boxedAt(x, z)) if (insideBuilding(p, solidOf(it).walls, solidOf(it).roofs, b)) return true;
+    return !!this.landmarks?.solidAt(x, y, z);
   }
 
   /** The highest point of the whole building or landmark at (x, z), not only of the roof there; undefined: none, or it is not loaded. */

@@ -222,6 +222,7 @@ test('the plain buildings stay until the model is there; then it stands in their
   const [hall, tower] = [w.buildingAt(470, 450)!.max.y, w.buildingAt(444.8 + 2, 450)?.max.y ?? 0];
   assert.equal(w.objectTopAt(470, 450), Math.max(hall, tower, b.max.y));
   assert.equal(w.objectTopAt(462, 430), undefined, 'beside it');
+  assert.deepEqual([w.insideBuilding(470.3, 6, 450.4), w.insideBuilding(470.3, hall + 0.5, 450.4), w.insideBuilding(462, 6, 430)], [true, false, false]);
 });
 
 test('without the option, or on a map with other coordinates, nothing is asked and nothing changes', async (t) => {
@@ -388,6 +389,7 @@ test('on free ground with a height of its own; the end takes the shapes away', a
   assert.deepEqual([push(598.7, 600, 51), push(598.7, 600, 30)].map((p) => !!p), [true, false]);
   assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
   assert.deepEqual([w.objectTopAt(600, 601.5), w.objectTopAt(600, 605.5), w.objectTopAt(600, 603), w.objectTopAt(600, 594.5)], [56, 56, undefined, undefined], 'on each of its shapes the top of all, turned as it stands');
+  assert.deepEqual([w.insideBuilding(600, 52, 601.5), w.insideBuilding(600, 57, 601.5), w.insideBuilding(600, 52, 603)], [true, false, false]);
   w.dispose();
   assert.equal(push(598.7, 600, 51), undefined);
 });
