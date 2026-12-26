@@ -444,7 +444,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boardDialog.close();
     playersDialog?.close();
     split.dialog.close();
-    splitRace.result.close();
+    splitRace.dismiss();
     if (game.nav?.mapOpen) game.nav.toggleMap();
     settingsPage.openPage(page);
     return true;
@@ -455,7 +455,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boardDialog.close();
     playersDialog?.close();
     split.dialog.close();
-    splitRace.result.close();
+    splitRace.dismiss();
     if (settingsPage.isOpen) settingsPage.close();
     if (game.nav?.mapOpen) game.nav.toggleMap();
   }
