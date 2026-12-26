@@ -455,7 +455,7 @@ test.describe('races', () => {
     await button(game, text('races.run.end')).click();
     const dialog = game.page.locator('.confirm-dialog');
     await expect(dialog).toContainText(text('races.run.endRaceAsk', { name: 'Street race' }));
-    await game.press('Enter');
+    await game.press('ArrowLeft', 'Enter');
     await game.note(text('races.run.ended'));
     expect(await game.vt((vt) => vt.races.racing)).toBe(false);
     expect(game.saved('results')).toEqual([]);
@@ -470,7 +470,7 @@ test.describe('races', () => {
     await game.hold('KeyW', 'the car reaches the finish', (vt) => vt.races.run?.summary);
     await expect.poll(() => results(game)?.classes, { message: 'a time without trees' }).toBeTruthy();
     expect(results(game)!.best, 'none with trees').toBeUndefined();
-    await game.press('Backspace', 'Enter');
+    await game.press('Backspace', 'ArrowLeft', 'Enter');
     await openRaces(game);
     await expect(rows(game).getByRole('img', { name: text('races.marker.carNoTrees') }).first()).toBeVisible();
   });

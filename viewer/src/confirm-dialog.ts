@@ -1,13 +1,14 @@
 /**
  * A modal yes / no question over everything (the 3D view and the map). Enter,
- * Space or the pad's A (button 0, bottom) answer yes; Escape, Backspace or
- * the pad's B (button 1, right) answer no; the arrows, Tab and the d-pad move
- * between the two buttons. While it is open it takes every key press (key
+ * Space or the pad's A take the button with the golden mark (box-choice.ts): Yes at
+ * first, or No when a Yes loses something; Escape, Backspace or the pad's B answer
+ * no; the arrows, W A S D, Tab, the left stick and the d-pad move the mark. While it is open it takes every key press (key
  * releases pass, so nothing stays held) and main.ts pauses the other pad
  * input and the map.
  */
 import { inputHeld } from './input-hold.ts';
-import { BUTTON, choosePad, type PadState } from './gamepad.ts';
+import { BoxChoice } from './box-choice.ts';
+import type { PadState } from './gamepad.ts';
 import { t } from './locale.ts';
 
 export interface ConfirmOptions {
@@ -17,9 +18,12 @@ export interface ConfirmOptions {
   onNo?(): void;
   /** No does something of its own: dismissing the question (Escape, the pad's B) then does nothing instead. */
   keepOnDismiss?: boolean;
+  /** A Yes loses something (a race, an object, unsaved work): No has the mark at first. */
+  loses?: boolean;
 }
 
-const PAD = { yes: BUTTON.south, no: BUTTON.east, left: BUTTON.left, right: BUTTON.right } as const;
+/** The places of the two buttons. */
+const [YES, NO] = [0, 1];
 
 export class ConfirmDialog {
   readonly root: HTMLDivElement;
@@ -29,15 +33,13 @@ export class ConfirmDialog {
   private onYes: (() => void) | undefined;
   private onNo: (() => void) | undefined;
   private keepOnDismiss = false;
-  /** The pad's buttons as last seen: a press counts on its way down only (the one that opened the dialog is still held). */
-  private padDown = new Set<number>();
-  /** The browser's gamepads (tests pass their own). */
-  private readonly pads: () => readonly (PadState | null)[];
+  private readonly choice: BoxChoice;
   /** Aborted by `dispose`: removes the window listener. */
   private readonly listening = new AbortController();
 
-  constructor(pads: () => readonly (PadState | null)[] = () => (navigator.getGamepads?.() ?? []) as readonly (PadState | null)[]) {
-    this.pads = pads;
+  /** `pads`: the browser's gamepads (tests pass their own). */
+  constructor(pads?: () => readonly (PadState | null)[]) {
+    this.choice = new BoxChoice({ deaf: 300, pads });
     this.root = document.createElement('div');
     this.root.className = 'confirm-dialog';
     this.root.hidden = true;
@@ -53,6 +55,7 @@ export class ConfirmDialog {
     buttons.append(this.yesButton, this.noButton);
     box.append(this.text, buttons);
     this.root.append(box);
+    this.choice.show([this.yesButton, this.noButton]);
     // a click on the backdrop is no answer; it only keeps the click from reaching what lies below
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     window.addEventListener('keydown', (e) => this.key(e), { capture: true, signal: this.listening.signal });
@@ -77,32 +80,17 @@ export class ConfirmDialog {
     this.onYes = onYes;
     this.onNo = opts.onNo;
     this.keepOnDismiss = !!opts.keepOnDismiss;
-    this.padDown = this.pressed();
     this.root.hidden = false;
-    this.yesButton.focus();
+    this.choice.open();
+    this.choice.choose(opts.loses ? NO : YES);
   }
 
-  /** Per frame: the pad's A, B and d-pad. */
+  /** Per frame: the gamepads. */
   update(covered = false): void {
     if (!this.isOpen) return;
-    const now = this.pressed();
-    if (covered) {
-      this.padDown = now;
-      return;
-    }
-    const went = (b: number) => now.has(b) && !this.padDown.has(b);
-    this.padDown = now;
-    if (went(PAD.yes)) this.answer(document.activeElement !== this.noButton);
-    else if (went(PAD.no)) this.dismiss();
-    else if (went(PAD.left)) this.yesButton.focus();
-    else if (went(PAD.right)) this.noButton.focus();
-  }
-
-  private pressed(): Set<number> {
-    const pad = choosePad(this.pads());
-    const out = new Set<number>();
-    pad?.buttons.forEach((b, i) => b.pressed && out.add(i));
-    return out;
+    const pressed = this.choice.update(covered);
+    if (pressed === 'press') this.answer(this.choice.index === YES);
+    else if (pressed === 'back') this.dismiss();
   }
 
   private key(e: KeyboardEvent): void {
@@ -110,11 +98,10 @@ export class ConfirmDialog {
     e.stopImmediatePropagation();
     e.preventDefault();
     if (e.repeat) return;
-    if (e.key === 'Enter' || e.key === ' ') this.answer(document.activeElement !== this.noButton);
+    if (e.key === 'Enter' || e.key === ' ') this.answer(this.choice.index === YES);
     else if (e.key === 'Escape' || e.key === 'Backspace') this.dismiss();
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') this.yesButton.focus();
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') this.noButton.focus();
-    else if (e.key === 'Tab') (document.activeElement === this.yesButton ? this.noButton : this.yesButton).focus();
+    else if (e.key === 'Tab') this.choice.choose(this.choice.index === YES ? NO : YES);
+    else this.choice.key(e);
   }
 
   /** Closes without an answer: as No, unless the question says that No does something of its own. */

@@ -106,7 +106,7 @@ test('your house: the mouse moves, raises and turns it; the walls follow; Escape
   await expect.poll(inside, { message: 'the wall stops the walker' }).toBe(true);
   await game.press('Escape');
   await expect(game.page.locator('.confirm-dialog')).toContainText(text('edit.house.discard'));
-  await game.press('Enter');
+  await game.press('ArrowLeft', 'Enter');
   await expect(panel(game)).toBeHidden();
   expect(await offset(game)).toEqual(HOME);
   expect(game.saved('houses')).toEqual([]);

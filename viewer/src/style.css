@@ -1491,11 +1491,8 @@ kbd {
   padding: 7px 14px;
   cursor: pointer;
 }
-.confirm-buttons button:hover,
-.confirm-buttons button:focus {
+.confirm-buttons button:hover {
   background: #344753;
-  outline: 2px solid #4fe3ff;
-  outline-offset: 1px;
 }
 
 /* the mouse cursor hides while the pad is in use or while driving, until the mouse moves */

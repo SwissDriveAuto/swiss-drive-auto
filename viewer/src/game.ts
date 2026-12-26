@@ -321,10 +321,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
   const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause });
-  /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
+  /** Asks a yes / no question in a dialog (No has the mark at first); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
-    confirmDialog.ask(question, onYes);
+    // (all of these questions end or delete something)
+    confirmDialog.ask(question, onYes, { loses: true });
   }
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */

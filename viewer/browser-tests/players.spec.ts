@@ -55,7 +55,7 @@ test('players: each has their best time, the ghost is the fastest of all, "All t
   await expect.poll(() => results()['player-2']?.best, { message: "Sam's own best time" }).toBeTruthy();
   expect(results()['player-1']!.best!.time, "Alex's stays").toBe(1.5);
   expect(game.saved('ghosts'), 'slower than Alex: no new ghost').toEqual([]);
-  await game.press('Backspace', 'Enter');
+  await game.press('Backspace', 'ArrowLeft', 'Enter');
   await game.until('the run is over', (vt) => !vt.races.racing);
   await game.openMap(440, 20, 1);
   await game.page.locator('.map-races-button').click();

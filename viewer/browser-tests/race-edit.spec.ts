@@ -165,7 +165,7 @@ test.describe('races on the map', () => {
     await game.clickMap(560, 40);
     await button(game, text('races.run.end')).click();
     await game.page.locator('.confirm-dialog').waitFor();
-    await game.press('Enter');
+    await game.press('ArrowLeft', 'Enter');
     await expect(list(game).locator('.race-edit')).toBeVisible();
     expect(await state(), 'nothing is lost').toBe(before);
   });

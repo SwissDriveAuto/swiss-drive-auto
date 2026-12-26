@@ -150,7 +150,7 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await game.page.locator('#settings-button').click();
   await game.page.getByRole('menuitem', { name: text('game.split.end') }).click();
   await expect(question(game)).toContainText(text('races.together.askLeave'));
-  await game.press('Enter');
+  await game.press('ArrowLeft', 'Enter');
   await game.until('one player again', (vt) => vt.seats.length === 1 && !vt.races.racing);
   expect(await told()).toEqual([]);
   await game.vt((vt) => vt.placeCar(420, -20, -Math.PI / 2));
@@ -180,7 +180,7 @@ test('a guest saves nothing; a gate, a reset and giving up count for one person 
   await expect(part(game, 1).locator('.split-race-message')).toContainText(text('races.together.wins', { name: text('game.split.player', { number: 2 }) }));
   await game.press('Backspace');
   await expect(question(game)).toContainText(text('races.together.askGiveUp'));
-  await game.press('Enter');
+  await game.press('ArrowLeft', 'Enter');
   await expect(result(game)).toBeVisible();
   await expect(result(game)).toContainText(text('races.together.noFinish'));
   await expect(result(game).locator('.split-result-best')).toHaveCount(0);

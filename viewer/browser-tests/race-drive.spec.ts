@@ -41,8 +41,16 @@ test.describe('driving a race', () => {
     await game.press('Escape');
     await expect(dialog(game), 'Escape is no').toBeHidden();
     expect(await game.vt((vt) => vt.races.racing)).toBe(true);
+    // No has the mark at first: a quick Enter does not end the race
     await game.press('Backspace');
+    const marked = dialog(game).locator('button.chosen');
+    await expect(marked).toHaveText(text('game.confirm.no'));
+    await expect(marked).toHaveCSS('border-top-color', 'rgb(255, 210, 63)');
     await game.press('Enter');
+    await expect(dialog(game)).toBeHidden();
+    expect(await game.vt((vt) => vt.races.racing)).toBe(true);
+    await game.press('Backspace');
+    await game.press('ArrowLeft', 'Enter');
     await game.note(text('races.run.aborted'));
     expect(await game.vt((vt) => vt.races.racing)).toBe(false);
     expect(game.saved('results'), 'no result').toEqual([]);
