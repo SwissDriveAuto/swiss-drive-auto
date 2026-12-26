@@ -121,6 +121,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Zmadho, zvogëlo',
   'game.pause.hint': 'Shfaq ose fshih këtë kuti',
   'game.split.title': 'Ekran i ndarë',
+  'game.split.hint': 'Jeni dy veta? ☰ → {split}',
   'game.split.open': 'Dy persona ngasin në këtë ekran',
   'game.split.end': 'Mbyll ekranin e ndarë',
   'game.split.close': 'Mbyll pa filluar',

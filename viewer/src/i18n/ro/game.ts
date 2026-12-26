@@ -122,6 +122,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Mărește, micșorează',
   'game.pause.hint': 'Arată sau ascunde această casetă',
   'game.split.title': 'Ecran împărțit',
+  'game.split.hint': 'Sunteți doi? ☰ → {split}',
   'game.split.open': 'Două persoane conduc pe acest ecran',
   'game.split.end': 'Închide ecranul împărțit',
   'game.split.close': 'Închide fără a începe',

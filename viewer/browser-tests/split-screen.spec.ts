@@ -444,3 +444,20 @@ test('one player: D-pad up opens the map in the vehicle and closes it again; the
   await expect(page).toContainText(text('bindings.action.driveMap.label'));
   await expect(page.getByText(text('settings.pad.where.fly')).first()).toBeAttached();
 });
+
+test('a button on a second gamepad: one note says where two can play', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await tap(game, 0, BUTTON.a);
+  const note = game.page.locator('#message');
+  const hint = text('game.split.hint').replace('{split}', text('game.split.title'));
+  await expect(note).not.toHaveText(hint);
+  await tap(game, 1, BUTTON.a);
+  await expect(note).toHaveText(hint);
+  await expect(note).not.toHaveText(hint, { timeout: 30_000 });
+  await tap(game, 1, BUTTON.a);
+  await expect(note).not.toHaveText(hint);
+});

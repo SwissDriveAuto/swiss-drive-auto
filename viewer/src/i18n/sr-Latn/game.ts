@@ -122,6 +122,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Uvećaj, umanji',
   'game.pause.hint': 'Prikaži ili sakrij ovaj okvir',
   'game.split.title': 'Podeljeni ekran',
+  'game.split.hint': 'Igrate udvoje? ☰ → {split}',
   'game.split.open': 'Dvoje vozi na ovom ekranu',
   'game.split.end': 'Završi podeljeni ekran',
   'game.split.close': 'Zatvori bez početka',

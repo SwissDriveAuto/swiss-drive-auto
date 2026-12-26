@@ -123,6 +123,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Priartinti, atitolinti vaizdą',
   'game.pause.hint': 'Rodyti arba slėpti šį langelį',
   'game.split.title': 'Padalytas ekranas',
+  'game.split.hint': 'Žaidžiate dviese? ☰ → {split}',
   'game.split.open': 'Du žmonės vairuoja šiame ekrane',
   'game.split.end': 'Baigti padalytą ekraną',
   'game.split.close': 'Uždaryti nepradėjus',

@@ -120,6 +120,7 @@ export const game = {
   'game.pause.hint': 'Show or hide this box',
   // the split screen for two people (split-dialog.ts, game-split.ts)
   'game.split.title': 'Split screen',
+  'game.split.hint': 'Two players? ☰ → {split}',
   'game.split.open': 'Two people drive on this screen',
   'game.split.end': 'End the split screen',
   'game.split.close': 'Close without starting',

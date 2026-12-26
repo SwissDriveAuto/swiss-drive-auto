@@ -121,6 +121,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Aumenta o riduci lo zoom',
   'game.pause.hint': 'Mostra o nascondi questo riquadro',
   'game.split.title': 'Schermo diviso',
+  'game.split.hint': 'Siete in due? ☰ → {split}',
   'game.split.open': 'Due persone guidano su questo schermo',
   'game.split.end': 'Termina lo schermo diviso',
   'game.split.close': 'Chiudi senza iniziare',

@@ -121,6 +121,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Zoomar viers, zoomar davent',
   'game.pause.hint': 'Mussar u zuppentar questa chascha',
   'game.split.title': 'Visur dividì',
+  'game.split.hint': 'En dus? ☰ → {split}',
   'game.split.open': 'Duas persunas manischeschan sin quest visur',
   'game.split.end': 'Terminar il visur dividì',
   'game.split.close': 'Serrar senza cumenzar',

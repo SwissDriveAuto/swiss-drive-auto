@@ -121,6 +121,7 @@ export const game: Messages<typeof en> = {
   'game.pause.zoom': 'Yakınlaştır, uzaklaştır',
   'game.pause.hint': 'Bu kutuyu göster veya gizle',
   'game.split.title': 'Bölünmüş ekran',
+  'game.split.hint': 'İki kişi misiniz? ☰ → {split}',
   'game.split.open': 'Bu ekranda iki kişi sürer',
   'game.split.end': 'Bölünmüş ekranı bitir',
   'game.split.close': 'Başlamadan kapat',
