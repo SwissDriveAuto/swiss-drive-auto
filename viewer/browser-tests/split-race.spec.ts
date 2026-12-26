@@ -1,5 +1,6 @@
 /** Two people at one screen in the same race (split-race.ts): the start, both runs, the result and the best times. */
 import type { PlayerResults } from '../src/race-model.ts';
+import { SplitTimes } from '../src/split-times.ts';
 import { SPLIT_PEOPLE_KEY, SPLIT_TIMES_KEY } from '../src/storage-keys.ts';
 import { BUTTON, pads, plug, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
@@ -315,4 +316,30 @@ test('with gamepads only: two people change sides, never the same person', async
   await expect(result(game).locator('.split-races button')).toContainText(['Street race']);
   await game.press('Escape');
   await expect(result(game)).toBeHidden();
+});
+
+test('"All times" also has the times of the split screen: with a mark, and one line for a name in both', async ({ game }) => {
+  await knowsNames(game);
+  let times = '';
+  const split = new SplitTimes({ getItem: () => null, setItem: (_, value) => void (times = value), removeItem: () => undefined });
+  const cls = { vehicle: 'car', trees: true, realistic: false } as const;
+  const stamp = { format: 'yourmap-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented' };
+  for (const [who, time] of [['n1', 40], ['n2', 45]] as const) split.add({ raceId: 'street', who, time, splits: [], cls, stamp });
+  await game.page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [SPLIT_TIMES_KEY, times]);
+  game.addRace({ id: 'street', name: 'Street race' });
+  game.addResults('street', ['player-1', 50], ['player-2', 42]);
+  const at = '2020-01-02T00:00:00.000Z';
+  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: at, updated: at, current: 'player-1', counter: 2, players: [{ id: 'player-1', name: 'ann', colour: '#3b82f6' }, { id: 'player-2', name: 'Sam', colour: '#ef4444' }] } as never);
+  const before = JSON.stringify(inUserFolder(game));
+  await game.open({ x: 420, y: 15 });
+  await expect(game.page.locator('#race-prompt'), 'the box at the start has only the own best time').toContainText('0:50.00');
+  await game.page.locator('#race-prompt').getByRole('button', { name: text('races.board.openTip') }).click();
+  const rows = game.page.locator('.board-table tbody tr');
+  await expect(rows).toHaveText([/ann.*0:40\.00/, /Sam.*0:42\.00/, /Ben.*0:45\.00/]);
+  const mark = (row: number) => rows.nth(row).getByRole('img', { name: text('races.board.splitScreen') });
+  await expect(mark(0)).toBeVisible();
+  await expect(mark(1)).toHaveCount(0);
+  await expect(mark(2)).toBeVisible();
+  await expect(rows.first(), 'the driver').toHaveClass('mine');
+  expect(JSON.stringify(inUserFolder(game)), 'nothing is saved there').toBe(before);
 });

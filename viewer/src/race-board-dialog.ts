@@ -1,9 +1,9 @@
 /**
  * A race's "All times" dialog: its leaderboard over everything (the 3D view and the map). A filter picks "All
  * categories" or one category (each with its marker, plays and last play); the table has one row per player with the
- * best time (marked when it was driven on another build of the map) and the runs, the player's own row highlighted ("Jump to me" shows its page), in pages. It opens on "All
+ * best time (marked when it was driven on another build of the map or on the split screen) and the runs, the player's own row highlighted ("Jump to me" shows its page), in pages. It opens on "All
  * categories" below `BOARD_MANY_PLAYS` plays, else on the category played most. The rows come from a
- * `LeaderboardSource` (a host's, or the player's own results); a host may add tabs. Escape or the × closes it; while it
+ * `LeaderboardSource` (a host's, or the times of this computer); a host may add tabs. Escape or the × closes it; while it
  * is open it takes the key presses, so the game does not act on them.
  */
 import { inputHeld } from './input-hold.ts';
@@ -308,7 +308,7 @@ export class LeaderboardDialog {
         el('td', { className: 'bc-rank', textContent: String(e.rank) }),
         el('td', { className: 'bc-player', textContent: e.player }),
         ...(all ? [el('td', { className: 'bc-class' }, markerOf(marker))] : []),
-        el('td', { className: 'bc-time' }, ...(other(e) ? [iconMark('history', tip), ' '] : []), formatRaceTime(e.time)),
+        el('td', { className: 'bc-time' }, ...(e.splitScreen ? [iconMark('splitScreen', t('races.board.splitScreen')), ' '] : []), ...(other(e) ? [iconMark('history', tip), ' '] : []), formatRaceTime(e.time)),
         el('td', { className: 'bc-runs', textContent: runs.format(e.runs) }),
       );
       if (e.me) tr.setAttribute('aria-current', 'true');

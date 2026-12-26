@@ -445,6 +445,7 @@ export const races = {
   'races.board.loading': 'Loading the times…',
   'races.board.failed': 'The times could not be loaded.',
   'races.board.empty': 'No times yet.',
+  'races.board.splitScreen': 'Driven on the split screen',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Player 1',
   'races.players.driver': 'Driver: {name}',

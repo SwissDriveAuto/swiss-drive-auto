@@ -175,4 +175,21 @@ describe('the leaderboard', () => {
     assert.deepEqual((await none.page({ page: 0, size: 20, signal })).entries, []);
     assert.equal(openingClass(await none.categories(signal)), undefined);
   });
+
+  it('the times of the split screen are in it too: one row for a name in both, with the better time and a mark', async () => {
+    const of = (name: string, doc: ResultDoc) => ({ name, results: playerResults(doc, FIRST_PLAYER)! });
+    const own = runs([95], bike, runs([100, 98], carTrees));
+    const split = [of('SAMPLE Á', runs([80, 90], bike, runs([99], carTrees, undefined, FIRST_PLAYER, 50))), of('Sample C', runs([97], carTrees))];
+    const board = localLeaderboard(own, [sampleA, sampleB], FIRST_PLAYER, split);
+    const rows = async (c?: RaceClass) => (await board.page({ ...(c ? { class: c } : {}), page: 0, size: 20, signal })).entries.map((r) => [r.player, r.time, r.runs, r.rank, !!r.me, !!r.splitScreen]);
+    assert.deepEqual(await rows(carTrees), [['Sample C', 97, 1, 1, false, true], ['Sample A', 98, 3, 2, true, false]]);
+    assert.deepEqual(await rows(bike), [['Sample A', 80, 3, 1, true, true]]);
+    assert.equal((await rows()).length, 3);
+    const [first] = await board.categories(signal);
+    assert.deepEqual([first!.plays, first!.last], [4, '2026-01-01T00:50:00.000Z']);
+    // the same time in both: no mark; and only times of the split screen
+    assert.equal((await localLeaderboard(runs([90], bike), [sampleA], FIRST_PLAYER, [of('Sample A', runs([90], bike))]).page({ page: 0, size: 20, signal })).entries[0]!.splitScreen, undefined);
+    const alone = await localLeaderboard(undefined, [sampleA], FIRST_PLAYER, split).page({ class: carTrees, page: 0, size: 20, signal });
+    assert.deepEqual([alone.entries.map((r) => r.player), alone.mine], [['Sample C', 'Sample A'], 1]);
+  });
 });

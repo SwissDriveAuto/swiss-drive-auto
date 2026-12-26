@@ -459,6 +459,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Se încarcă timpii…',
   'races.board.failed': 'Timpii nu au putut fi încărcați.',
   'races.board.empty': 'Încă nu sunt timpi.',
+  'races.board.splitScreen': 'Obținut pe ecranul împărțit',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Jucătorul 1',
   'races.players.driver': 'La volan: {name}',

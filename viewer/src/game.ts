@@ -320,7 +320,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
-  const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause });
+  const splitTimes = new SplitTimes(settingsStorage);
+  const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({
+    container,
+    userStore,
+    features,
+    game,
+    hud,
+    plugins,
+    confirmDialog,
+    splitResults: (raceId) => splitTimes.resultsOf(raceId, applied.choices.names),
+    updatePause,
+  });
   /** Asks a yes / no question in a dialog (on the split screen No has the mark at first); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -512,7 +523,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openBoard,
     finishedEl,
     removedTab,
-    splitTimes: new SplitTimes(settingsStorage),
+    splitTimes,
     options: () => prefs.options(),
     bindings: () => prefs.settings.bindings,
     keys,

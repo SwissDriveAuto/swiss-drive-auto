@@ -456,6 +456,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Po ngarkohen kohët…',
   'races.board.failed': 'Kohët nuk u ngarkuan dot.',
   'races.board.empty': 'Ende asnjë kohë.',
+  'races.board.splitScreen': 'E bërë në ekranin e ndarë',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Lojtari 1',
   'races.players.driver': 'Në timon: {name}',

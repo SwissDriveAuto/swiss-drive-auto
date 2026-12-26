@@ -44,6 +44,7 @@ export const ICONS = {
   brake: '<path d="M6 5.5l6 6 6-6M6 11.5l6 6 6-6"/>',
   handbrake: '<circle cx="12" cy="12" r="7"/><path d="M10.2 15.5v-7h2.3a2 2 0 0 1 0 4.2h-2.3"/><path d="M3 6.5a10.5 10.5 0 0 0 0 11M21 6.5a10.5 10.5 0 0 1 0 11"/>',
   history: '<path d="M4.5 12a7.5 7.5 0 1 1 2.6 5.7"/><path d="M2 9.5l2.5 3 3-2.5"/><path d="M12 8v4.5l3 1.8"/>',
+  splitScreen: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 5v14"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -11,7 +11,7 @@ import { FIRST_PLAYER, LocalPlayers, PLAYER_COLOURS } from './players.ts';
 import { PlayersDialog } from './players-dialog.ts';
 import type { PluginHost, RaceRef } from './plugins.ts';
 import { LeaderboardDialog } from './race-board-dialog.ts';
-import { localLeaderboard, type LeaderboardSource } from './race-board.ts';
+import { localLeaderboard, type LeaderboardSource, type NamedResults } from './race-board.ts';
 import type { UserStore } from './user-store.ts';
 
 export interface RaceDialogsHost {
@@ -22,11 +22,13 @@ export interface RaceDialogsHost {
   hud: Hud;
   plugins: Pick<PluginHost, 'slots' | 'call'>;
   confirmDialog: ConfirmDialog;
+  /** The times of the split screen in a race, by name. */
+  splitResults(raceId: string): readonly NamedResults[];
   /** A dialog opened or closed: the game stops or goes on. */
   updatePause(): void;
 }
 
-export function makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause }: RaceDialogsHost) {
+export function makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, splitResults, updatePause }: RaceDialogsHost) {
   /** A race's "All times" dialog (race-board-dialog.ts), over everything; it takes the keys while it is open. */
   const boardDialog = new LeaderboardDialog();
   boardDialog.onToggle = (open) => {
@@ -34,7 +36,7 @@ export function makeRaceDialogs({ container, userStore, features, game, hud, plu
     updatePause();
   };
   container.appendChild(boardDialog.root);
-  /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the player's own results; the entries' tabs. */
+  /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the times of this computer, those of the split screen too; the entries' tabs. */
   function openBoard(race: RaceRef): void {
     const entries = plugins.slots.get('races.leaderboard');
     let source: LeaderboardSource | undefined;
@@ -44,7 +46,7 @@ export function makeRaceDialogs({ container, userStore, features, game, hud, plu
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
     const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(game.races?.allResultsOf(race.id), local.list, local.me), get build() { return game.races?.mapBuild; }, tabs });
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(game.races?.allResultsOf(race.id), local.list, local.me, splitResults(race.id)), get build() { return game.races?.mapBuild; }, tabs });
   }
   /** The players of this computer (players.ts), with a user store and the feature on. */
   const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;

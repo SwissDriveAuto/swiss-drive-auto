@@ -459,6 +459,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Įkeliami laikai…',
   'races.board.failed': 'Nepavyko įkelti laikų.',
   'races.board.empty': 'Laikų dar nėra.',
+  'races.board.splitScreen': 'Pasiektas padalytame ekrane',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Žaidėjas 1',
   'races.players.driver': 'Prie vairo: {name}',
