@@ -106,3 +106,14 @@ test('the box goes with its player, and a race has none', () => {
   assert.equal(g.boxes().length, 0);
   assert.equal(g.vehicles.action(one, 'vehicle-look'), false, 'one player alone has no box');
 });
+
+test('the split screen ends while the first person chooses: their vehicle drives again', () => {
+  const g = setup();
+  const [one] = g.seats;
+  g.vehicles.action(one, 'vehicle-look');
+  g.frame();
+  assert.deepEqual([g.vehicles.busy(one), g.vehicles.holds(one)], [true, true]);
+  g.game.seats.pop();
+  g.frame();
+  assert.deepEqual([g.boxes().length, g.vehicles.busy(one), g.vehicles.holds(one), one.driving!.view], [0, false, false, 'hood']);
+});

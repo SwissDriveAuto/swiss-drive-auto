@@ -160,8 +160,8 @@ export interface Placement extends Pose2 {
   y?: number;
   /** The view up or down, when it changes, radians. */
   pitch?: number;
-  /** How the spot was found: on a road, at the point, outside the building at the point, on the nearest road because nothing nearer was free, or in the air over the object there (who drove or walked flies now). */
-  how: 'road' | 'point' | 'outside' | 'road-fallback' | 'over';
+  /** How the spot was found: on a road, at the point, outside the building at the point, on the nearest road because nothing nearer was free, in the air over the object there (who drove or walked flies now), or back where they were, since the area never loaded. */
+  how: 'road' | 'point' | 'outside' | 'road-fallback' | 'over' | 'back';
 }
 
 const yawTo = (from: { x: number; z: number }, to: { x: number; z: number }) => Math.atan2(-(to.x - from.x), -(to.z - from.z));
@@ -403,7 +403,7 @@ export class Teleporter {
       // a far point whose area never loaded: back where the player was
       if (hold.far && this.host.ground(hold.x, hold.z) === undefined) {
         const b = hold.from;
-        this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'point' });
+        this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'back' });
         this.host.note(hold.label ? t('map.teleport.failedTo', { place: hold.label }) : t('map.teleport.failed'));
         hold.resolve(false);
         this.follow(now, finished);

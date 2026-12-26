@@ -81,8 +81,9 @@ export class SplitJump {
       },
       place: (p) => {
         this.hold = undefined;
-        this.arrived = true;
-        if (!this.beside?.()) this.put(p.x, p.y ?? 0, p.z, p.yaw);
+        // (back where they were: no place beside anybody, and they read why)
+        this.arrived = p.how !== 'back';
+        if (!this.arrived || !this.beside?.()) this.put(p.x, p.y ?? 0, p.z, p.yaw);
         host.placed();
         // (what is seen from here)
         host.watch(true);

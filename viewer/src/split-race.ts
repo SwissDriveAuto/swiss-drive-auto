@@ -283,8 +283,16 @@ export function makeSplitRace(host: SplitRaceHost) {
     return person !== undefined;
   }
 
+  /** Something else covers the game now: the box goes for good, and with the result (also one that is about to show) the race. */
+  function dismiss(): void {
+    if (on && (result.isOpen || on.rules.phase === 'over')) end();
+    else result.close();
+  }
+
   /** Per frame, also while the game is paused. `covered`: something is open over the box with the result. */
   function update(covered: boolean): void {
+    // (the list of the races is for two)
+    if (!split.on) clear();
     result.update(covered);
     if (on && result.isOpen) showResult();
     display.update(split.display.views, on && split.on ? seats.map((_, i) => view(i)) : undefined, split.on && !result.isOpen ? seats.map(startLine) : []);
@@ -320,6 +328,7 @@ export function makeSplitRace(host: SplitRaceHost) {
     begin,
     look,
     update,
+    dismiss,
     leaving,
     /** The entry of the menu: a race for everybody; undefined without races, and during one. */
     entry: (): (() => void) | undefined => (split.on && !on && game.races ? choose : undefined),

@@ -710,6 +710,23 @@ test('with gamepads only: one chooses another vehicle and colour while the other
   expect(await vehicles(game)).toEqual(after);
 });
 
+test('the split screen ends while the first person chooses a vehicle: the box goes, and their gamepad drives', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  await tap(game, 0, BUTTON.down);
+  await expect(chooser(game)).toBeVisible();
+  await game.vt((vt) => vt.split.end());
+  await expect(chooser(game)).toHaveCount(0);
+  await hold(game, 0, BUTTON.rt, 1);
+  await game.until('the one player drives', (vt) => vt.seats.length === 1 && vt.seats[0].driving.vehicle.speed > 5);
+  await hold(game, 0, BUTTON.rt, 0);
+});
+
 test('each half of the keyboard chooses for its own player', async ({ game }) => {
   await game.open({ x: 420, y: 15 });
   await game.drive();
