@@ -321,11 +321,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
   const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause });
-  /** Asks a yes / no question in a dialog (No has the mark at first); `onYes` runs on yes. */
+  /** Asks a yes / no question in a dialog (on the split screen No has the mark at first); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
-    // (all of these questions end or delete something)
-    confirmDialog.ask(question, onYes, { loses: true });
+    // (on the split screen a button of the other one could end the race of both)
+    confirmDialog.ask(question, onYes, { noFirst: game.seats.length > 1 });
   }
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */

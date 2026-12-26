@@ -1,7 +1,7 @@
 /**
  * A modal yes / no question over everything (the 3D view and the map). Enter,
  * Space or the pad's A take the button with the golden mark (box-choice.ts): Yes at
- * first, or No when a Yes loses something; Escape, Backspace or the pad's B answer
+ * first, or No (`noFirst`); Escape, Backspace or the pad's B answer
  * no; the arrows, W A S D, Tab, the left stick and the d-pad move the mark. While it is open it takes every key press (key
  * releases pass, so nothing stays held) and main.ts pauses the other pad
  * input and the map.
@@ -18,8 +18,8 @@ export interface ConfirmOptions {
   onNo?(): void;
   /** No does something of its own: dismissing the question (Escape, the pad's B) then does nothing instead. */
   keepOnDismiss?: boolean;
-  /** A Yes loses something (a race, an object, unsaved work): No has the mark at first. */
-  loses?: boolean;
+  /** No has the mark at first. */
+  noFirst?: boolean;
 }
 
 /** The places of the two buttons. */
@@ -82,7 +82,7 @@ export class ConfirmDialog {
     this.keepOnDismiss = !!opts.keepOnDismiss;
     this.root.hidden = false;
     this.choice.open();
-    this.choice.choose(opts.loses ? NO : YES);
+    this.choice.choose(opts.noFirst ? NO : YES);
   }
 
   /** Per frame: the gamepads. */

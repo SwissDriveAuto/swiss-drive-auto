@@ -46,16 +46,16 @@ test('Yes has the mark at first, and Enter takes it; the arrows stop at the ends
   g.dialog.dispose();
 });
 
-test('when a Yes loses something No has the mark at first; Escape and B are No as always', () => {
+test('with `noFirst` No has the mark at first; Escape and B are No as always', () => {
   for (const answer of [(g: ReturnType<typeof ask>) => void g, () => dom.press('Enter', { key: 'Enter' }), () => dom.press('Escape', { key: 'Escape' }), (g: ReturnType<typeof ask>) => g.tap(1, BUTTON.east)]) {
-    const g = ask({ loses: true });
+    const g = ask({ noFirst: true });
     assert.equal(g.mark(), NO);
     g.frame(400);
     answer(g);
     assert.deepEqual(g.said, g.dialog.isOpen ? [] : ['no']);
     g.dialog.dispose();
   }
-  const g = ask({ loses: true });
+  const g = ask({ noFirst: true });
   dom.press('ArrowLeft', { key: 'ArrowLeft' });
   dom.press('Enter', { key: 'Enter' });
   assert.deepEqual(g.said, ['yes']);
@@ -63,7 +63,7 @@ test('when a Yes loses something No has the mark at first; Escape and B are No a
 });
 
 test('every gamepad moves the mark with the stick and the D-pad, and presses with A', () => {
-  const g = ask({ loses: true });
+  const g = ask({ noFirst: true });
   g.frame(400);
   pads[1]!.axes[0] = -1;
   g.frame();
@@ -79,7 +79,7 @@ test('every gamepad moves the mark with the stick and the D-pad, and presses wit
 });
 
 test('the mark stays after a click beside the buttons', () => {
-  const g = ask({ loses: true });
+  const g = ask({ noFirst: true });
   (document.activeElement as HTMLElement).blur();
   assert.equal(g.mark(), NO);
   dom.press('Enter', { key: 'Enter' });

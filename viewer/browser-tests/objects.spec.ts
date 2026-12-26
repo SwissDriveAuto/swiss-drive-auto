@@ -66,7 +66,7 @@ test('objects: search, place with two corners, change, undo and redo; the pitch 
   await expect(field(game, 'name')).toHaveValue('Invented park');
   await game.press('Delete');
   await expect(game.page.locator('.confirm-dialog')).toContainText('Invented park');
-  await game.press('ArrowLeft', 'Enter');
+  await game.press('Enter');
   await expect.poll(() => objects(game)).toEqual([]);
   await game.until('the ground is as before', drawn(0));
 });
@@ -209,7 +209,7 @@ test('objects: races hide them until the end, and the tool is off while a race i
   await game.press('Enter');
   await game.until('the race hides the pitch', (vt) => vt.races.racing && !vt.objects.root.visible);
   await game.press('Backspace');
-  await game.press('ArrowLeft', 'Enter');
+  await game.press('Enter');
   await game.until('the pitch is back', (vt) => !vt.races.racing && vt.objects.root.visible);
   await game.openMap(HERE.x, HERE.y, 0.4);
   await game.vt((vt) => vt.races.edit('street'));
@@ -260,7 +260,7 @@ test('objects: draw a fence and a row of benches, load again, and change them', 
   expect(lines(game)[0]).toMatchObject({ height: 1.5, options: { colour: 'white' } });
   await act(game, 'duplicate').click();
   await expect.poll(() => lines(game).length).toBe(3);
-  await game.press('Delete', 'ArrowLeft', 'Enter');
+  await game.press('Delete', 'Enter');
   await expect.poll(() => lines(game).length).toBe(2);
   await game.until('the changed fence is drawn', '(vt) => vt.objects.count.objects === 2 && vt.objects.count.waiting === 0');
   await game.press('Escape', 'Escape', 'Escape');

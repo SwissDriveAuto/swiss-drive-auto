@@ -16,7 +16,7 @@ export interface PlayersDialogHost {
   /** Merges player `from` into `into`: their results, then the list. */
   merge(from: string, into: string): Promise<void>;
   /** A yes / no question (confirm-dialog.ts); `onNo` runs on no. */
-  ask(question: string, onYes: () => void, opts: { yes: string; no: string; onNo?(): void; keepOnDismiss?: boolean; loses?: boolean }): void;
+  ask(question: string, onYes: () => void, opts: { yes: string; no: string; onNo?(): void; keepOnDismiss?: boolean }): void;
   note(text: string): void;
 }
 
@@ -169,7 +169,7 @@ export class PlayersDialog {
       this.host.ask(t('races.players.mergeQuestion', { from: from.name, into: into.name }), () => {
         this.merging = undefined;
         void this.change(() => this.host.merge(from.id, into.id));
-      }, { yes: t('races.players.merge'), no: t('races.players.keep'), loses: true });
+      }, { yes: t('races.players.merge'), no: t('races.players.keep') });
     });
     return el('div', { className: 'players-merge' }, el('span', { textContent: t('races.players.mergeInto', { name: from.name }) }), select, go);
   }
