@@ -638,6 +638,23 @@ export class Races {
     }
   }
 
+  // ---------------------------------------------------------------- which starts show
+
+  /** The player chose race `id` on the map (or it was open in the editor): its start shows also while the setting hides the starts, until the choice ends (race-choice.ts). */
+  choose(id: string | undefined): void {
+    this.choice.choose(id);
+  }
+
+  /** Whether race `id` has its start in the world and on the minimap, and its start panel. */
+  private startShown(id: string): boolean {
+    return this.host.startsShown?.() !== false || id === this.choice.id || id === this.host.raceTo?.() || id === this.editor?.race.id;
+  }
+
+  /** Which starts show, to see when that changes. */
+  private startsNow(): string {
+    return this.host.startsShown?.() === false ? JSON.stringify([this.choice.id, this.host.raceTo?.()]) : '';
+  }
+
   // ---------------------------------------------------------------- editing
 
   /** Opens an editing session on a race (a newer unsaved draft is taken up). */
@@ -804,21 +821,6 @@ export class Races {
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
     d.raceRules = this.raceRules;
-  }
-
-  /** The player chose race `id` on the map (or it was open in the editor): its start shows also while the setting hides the starts, until the choice ends (race-choice.ts). */
-  choose(id: string | undefined): void {
-    this.choice.choose(id);
-  }
-
-  /** Whether race `id` has its start in the world and on the minimap, and its start panel. */
-  private startShown(id: string): boolean {
-    return this.host.startsShown?.() !== false || id === this.choice.id || id === this.host.raceTo?.() || id === this.editor?.race.id;
-  }
-
-  /** Which starts show, to see when that changes. */
-  private startsNow(): string {
-    return this.host.startsShown?.() === false ? JSON.stringify([this.choice.id, this.host.raceTo?.()]) : '';
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -1427,8 +1429,9 @@ export class Races {
     if (!this.active) {
       let best = START_REACH;
       for (const id of this.digests.keys()) {
+        if (!this.startShown(id)) continue;
         const r = this.facts(id)!;
-        if (!r.start || !this.startShown(id)) continue;
+        if (!r.start) continue;
         const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
         if (dist >= best) continue;
         const ground = this.host.groundAt(r.start.x, r.start.z, this.host.levelAt?.({ ...r.start, width: r.gateWidth }, startLeg(r)));
