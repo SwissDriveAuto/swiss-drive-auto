@@ -76,6 +76,8 @@ export interface Options {
   realisticRaces: boolean;
   /** Races: a translucent ghost car replays the best run. */
   ghostCar: boolean;
+  /** Race starts show (`raceStarts` says where); off: only that of the race that the player chose on the map (race-choice.ts). */
+  showRaceStarts: boolean;
   /** Where race starts show in the world and on the minimap: 0 only near them (within `raceStartsRange`), 1 everywhere (RACE_STARTS_CHOICES). */
   raceStarts: number;
   /** How near a race start must be to show, m (with `raceStarts` 0). */
@@ -139,8 +141,8 @@ export function nextHelpLevel(shown: number, driving: boolean): number {
 /** The `raceStarts` choices. */
 export const RACE_STARTS_CHOICES = ['nearby', 'everywhere'] as const;
 
-/** How far race starts show, m: the range with "only nearby", undefined (no limit) with "everywhere". */
-export const raceStartsReach = (o: Pick<Options, 'raceStarts' | 'raceStartsRange'>): number | undefined => (RACE_STARTS_CHOICES[o.raceStarts] === 'everywhere' ? undefined : o.raceStartsRange);
+/** How far race starts show, m: the range with "only nearby", undefined (no limit) with "everywhere", and with the starts off: the start of the chosen race shows from everywhere. */
+export const raceStartsReach = (o: Pick<Options, 'showRaceStarts' | 'raceStarts' | 'raceStartsRange'>): number | undefined => (!o.showRaceStarts || RACE_STARTS_CHOICES[o.raceStarts] === 'everywhere' ? undefined : o.raceStartsRange);
 
 /** The `treeSeason` choices (stored by index: add new ones at the end). */
 export const TREE_SEASONS = ['auto', 'summer', 'winter'] as const;
@@ -176,7 +178,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -218,6 +220,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   trains: 'boolean',
   realisticRaces: 'boolean',
   ghostCar: 'boolean',
+  showRaceStarts: 'boolean',
   raceStarts: { min: 0, max: 1, step: 1 },
   raceStartsRange: { min: 10, max: 2000, step: 10 },
   carTopSpeed: { min: 50, max: 400, step: 10 },

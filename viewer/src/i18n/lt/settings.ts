@@ -192,6 +192,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'išjungta (arkada): lenktynių metu jų nėra; abi rūšys turi savo geriausius laikus ir vaiduoklius; pakeitimas galioja nuo kito važiavimo',
   'settings.option.ghostCar.label': 'Vaiduoklis automobilis: pakartoti geriausią lenktynių važiavimą',
   'settings.option.ghostCar.note': 'permatomas automobilis, be susidūrimų',
+  'settings.option.showRaceStarts.label': 'Rodyti lenktynių startus',
+  'settings.option.showRaceStarts.note': 'išjungta: startas rodomas tik tada, kai žemėlapyje pasirenki jo lenktynes',
   'settings.option.raceStarts.label': 'Lenktynių startai pasaulyje ir mini žemėlapyje',
   'settings.option.raceStarts.note': 'visas žemėlapis juos rodo su savo lenktynių sąrašu',
   'settings.option.raceStarts.choice.near': 'Tik šalia jų',

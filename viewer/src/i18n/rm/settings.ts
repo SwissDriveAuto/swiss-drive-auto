@@ -187,6 +187,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'deactivà (arcade): els svaneschan durant la cursa; omaduas spezias mantegnan lur agens megliers temps e fantoms; ina midada quinta a partir dal proxim tentativ',
   'settings.option.ghostCar.label': 'Auto fantom: repeter il meglier tur d’ina cursa',
   'settings.option.ghostCar.note': 'in auto transparent, senza collisiun',
+  'settings.option.showRaceStarts.label': 'Mussar las partenzas da las cursas',
+  'settings.option.showRaceStarts.note': 'deactivà: ina partenza cumpara mo sche ti tschernas sia cursa sin la charta',
   'settings.option.raceStarts.label': 'Partenzas da cursas en il mund e sin la minicharta',
   'settings.option.raceStarts.note': 'la charta cumpletta las mussa cun sia glista da cursas',
   'settings.option.raceStarts.choice.near': 'Mo en lur vischinanza',

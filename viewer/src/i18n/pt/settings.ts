@@ -187,6 +187,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'desligado (arcade): desaparecem durante a corrida; os dois tipos mantêm os seus próprios melhores tempos e fantasmas; uma mudança conta a partir da próxima tentativa',
   'settings.option.ghostCar.label': 'Carro fantasma: repete a melhor volta de uma corrida',
   'settings.option.ghostCar.note': 'um carro translúcido, sem colisão',
+  'settings.option.showRaceStarts.label': 'Mostrar as partidas das corridas',
+  'settings.option.showRaceStarts.note': 'desligado: uma partida só aparece se escolheres a sua corrida no mapa',
   'settings.option.raceStarts.label': 'Partidas das corridas no mundo e no minimapa',
   'settings.option.raceStarts.note': 'o mapa completo mostra-as com a sua lista de corridas',
   'settings.option.raceStarts.choice.near': 'Só perto delas',
