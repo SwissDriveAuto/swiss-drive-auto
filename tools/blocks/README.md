@@ -139,6 +139,11 @@ catalog.json                       the active revision of each block, written la
 
 A file already in storage with the same size is not uploaded again, so a publish after a rebuild uploads only the files that changed, and revisions share the rest. The extension stays on the object name so that stores and web servers serve the right content type. Objects under `files/` and `indexes/` get `Cache-Control: … max-age=31536000, immutable`; `catalog.json` gets `no-cache`. After the upload every new object is checked by its size; a sample of 16 objects of the revision (always the same ones, new or already there) and the manifest are read back byte for byte, and a sampled object that differs is uploaded again; then the index is written and read back, and only then the catalog. A run that stops leaves the old catalog; running it again skips what is already there. One publisher at a time per store: two runs at once could each write the catalog.
 
+`catalog.json` is the one object that is written again under the same name, and some storages return the version before for a moment. So it is read back up to six times, for about 15 seconds. `verify failed for catalog.json` then says what the storage returns:
+
+- **the version before this publish**, or **no catalog** at a first publish: the storage is still behind. The files are there. Run the same command again in a few minutes.
+- **another catalog**: somebody else wrote it, for example a second publish at the same time. This stops at once and writes nothing over it. Look which blocks the catalog names, wait for the other publish to end, then run the command again: it reads the catalog new and adds its blocks to it.
+
 ### Block index (`yourmap-block-index`, version 1)
 
 ```json
