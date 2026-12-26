@@ -190,6 +190,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R15 | During a race, open the map and click a place. Close the map and drive on. Then open it again and teleport. | The race goes on after the first look. The teleport takes you there, and you understand that the race ended. |
 | R16 | Start the example host as in U7. Open the race list on the map, "Public races". Move the map with "This area" off, then on, and change to "My races" and back. | You see all public races first. You understand what the box does, and why each list has its own choice. The map does not jump when you do not expect it. |
 | R17 | Settings, "Driving and sound": switch off "Show race starts". Drive past some starts. Then choose a race in the list on the map with the route button, drive there and start it. | Nothing on the way looks like a race. You find the start of your race easily, and after the race it is gone. |
+| R18 | Start the example host as in U7. Open the race list on the map, "Public races". Write the name of a town that a race passes, click the choices under the search, then choose a canton. Do it on a phone too. | You find the races at once. You understand why each one is in the list, and what the choices do. The list does not get crowded on the phone. |
 
 ## E: Race editor
 

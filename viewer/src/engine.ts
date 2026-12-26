@@ -104,6 +104,7 @@ export type { ExtraObject, ExtraObjects, ObjectArea, PluginObject } from './extr
 export { vehicleFolder } from './vehicle-list.ts';
 export type { VehicleSource, VehicleEntry } from './vehicle-list.ts';
 export type { RaceBox, RaceDigest, RaceQuery } from './race-summary.ts';
+export type { EndPlace, PlaceName, RacePlaces } from './race-places.ts';
 export type { PlacedObjectsStore } from './object-layer.ts';
 export type { RoadStorage, RoadStore } from './road-design.ts';
 

@@ -27,7 +27,8 @@ export const blockPlaces = (id: string): string => partsOf(id)?.places.join(', '
 
 const isKey = (key: string): key is EngineKey => Object.hasOwn(english, key);
 const isCanton = (code: string): boolean => code === code.toUpperCase();
-const regionName = (code: string): string => {
+/** A canton (two capital letters) or a country (small letters) in the game's language. */
+export const regionName = (code: string): string => {
   const key = `world.${isCanton(code) ? 'canton' : 'country'}.${code}`;
   return isKey(key) ? t(key) : code;
 };

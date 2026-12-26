@@ -16,6 +16,7 @@ import type { Locale } from './i18n.ts';
 import type { PictureRecipe } from './picture-recipe.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
+import type { RacePlaces } from './race-places.ts';
 import type { BoardClass } from './race-rows.ts';
 import type { LeaderboardSource, RaceStatsLoader } from './race-board.ts';
 
@@ -228,6 +229,8 @@ export interface TabRace {
   doc: RaceDoc;
   /** Who made it, shown in its box. */
   owner?: string;
+  /** Where it is, as far as the host knows: the search then also finds its towns, and the list gets the filter "Canton" (race-places.ts). */
+  places?: RacePlaces;
   /** Its leaderboard, per class: the Best and My best columns and the time column (the median of the class most players drove). */
   board?: readonly BoardClass[];
   /** Start: the race is driven (the engine closes the map first). */
