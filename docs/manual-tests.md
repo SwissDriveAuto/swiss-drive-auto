@@ -489,6 +489,8 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P24 | With one player and a gamepad, drive and press D-pad up. Choose a place on the map and close it with the same button. | The map opens and closes at once, and you drive on. Nothing else happens when you press the button. |
 | P25 | Open Settings, "Gamepad", and look for the button of the map. | You find it fast, and you understand where each button works: walking, flying or driving. |
 | P26 | Drive alone with a gamepad. Then press a button on a second gamepad. | A short note says where two can play. It comes only once, and you find the entry at once. |
+| P30 | On the split screen, each of you chooses another vehicle, model and colour while the other one drives: once with gamepads, once with both halves of the keyboard. | You find the button without help. You see the change at once, and nothing disturbs the one who drives. |
+| P31 | On the split screen for the first time, both take the same kind of vehicle. Drive close to each other. | You always know which vehicle is yours. |
 
 ## H: House
 
