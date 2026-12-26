@@ -16,6 +16,7 @@ npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
 npm run blocks -- countries                           # rewrite viewer/src/country-borders.ts (Natural Earth), after a new line in COUNTRY_LETTERS of viewer/src/race-name.ts
+npm run blocks -- municipalities                      # rewrite viewer/src/municipalities-data.ts, after a new swissBOUNDARIES3D (once a year)
 npm run blocks -- names                               # rewrite the names of the blocks, viewer/src/block-names-data.ts (below)
 ```
 
@@ -34,7 +35,7 @@ Base and extras:
 
 **Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings, the land cover and the street objects it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
-Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `country-borders.ts` (coarse borders of other countries), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
+Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `country-borders.ts` (coarse borders of other countries), `municipalities.ts` (borders of the municipalities), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
 
 ## Names of the blocks
 
