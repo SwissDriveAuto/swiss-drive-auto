@@ -50,7 +50,7 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.keyboard.press('Digit3');
     await page.locator('#pause-picture').getByRole('button', { name: 'Share' }).click();
     await expect(page.locator('#pause-picture').getByRole('button', { name: 'Shared 1' })).toBeEnabled({ timeout });
-    expect(await page.evaluate(() => (window as unknown as { example: Vt }).example.pictures.map((p: Vt) => [p.blob.type, p.format, p.width, p.height, p.view.version]))).toEqual([['image/png', '1:1', 1080, 1080, 1]]);
+    expect(await page.evaluate(() => (window as unknown as { example: Vt }).example.pictures.map((p: Vt) => [p.blob.type, p.format, p.width, p.height, p.recipe.version]))).toEqual([['image/png', '1:1', 1080, 1080, 1]]);
     await page.screenshot({ path: info.outputPath('pause-picture.png') });
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');

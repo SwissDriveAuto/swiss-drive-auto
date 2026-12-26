@@ -36,6 +36,7 @@ import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
 import { makeGamePause, PAUSED_CLASS } from './game-pause.ts';
+import { makeGameRecipe } from './game-recipe.ts';
 import { makeGamePlacer } from './game-placer.ts';
 import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions, type LoadingScreen } from './game-options.ts';
 import type { GameState } from './game-state.ts';
@@ -591,6 +592,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     leaveCar: () => vehicleArea.leaveCar(seat),
     leaveTrain: () => void (seat.ride = undefined),
   });
+  const gameName = options.gameName ?? 'Swiss Drive Auto';
+  const recipe = makeGameRecipe({
+    game,
+    prefs,
+    graphics,
+    antialias: !!renderer.getContext().getContextAttributes()?.antialias,
+    house: houseArea,
+    objects: objectArea,
+    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
+    revisions: () => options.source?.revisions,
+    gameName,
+    hostVersion: options.versionText,
+  });
   const pause = makeGamePause({
     container,
     game,
@@ -611,8 +625,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const p = seat.ride?.train.end(seat.ride.train.dir);
       return p && { x: p.x, y: p.y + 2.5, z: p.z };
     },
-    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
-    picture: { plugins, logo: options.pictureLogo, gameName: options.gameName ?? 'Swiss Drive Auto', credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
+    recipe,
+    picture: { plugins, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
     onPause: () => placeArea.save(),
     onContinue(ms) {
       walkArea.delayAutopilot(ms);

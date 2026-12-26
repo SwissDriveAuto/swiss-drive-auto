@@ -12,20 +12,19 @@
 import type { PerspectiveCamera, Group, Scene, WebGLRenderer } from 'three';
 import { keyChips, keyValue, padName, padText, type Action, type ActionId } from './bindings.ts';
 import { chipsNode } from './controls-help.ts';
-import { makeGamePicture, type GamePictureHost } from './game-picture.ts';
+import { makeGamePicture, windowSize, type GamePictureHost } from './game-picture.ts';
+import type { GameRecipe } from './game-recipe.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import { BUTTON, type GamepadInput, type PadIntent } from './gamepad.ts';
 import { PICTURE_FORMATS } from './pause-picture.ts';
+import type { PictureRecipe } from './picture-recipe.ts';
 import type { Hud } from './hud.ts';
 import { inputHeld } from './input-hold.ts';
 import type { DesktopInput } from './input.ts';
 import { t } from './locale.ts';
-import type { PackageStamp } from './race-model.ts';
-import { treeSeason, type TreeSeason } from './settings.ts';
 import type { TouchControls } from './touch-controls.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
-import { ENGINE_API_VERSION } from './version.ts';
 
 /** The game's container has this class during the pause (style.css hides all but the picture and the boxes of the pause). */
 export const PAUSED_CLASS = 'game-paused';
@@ -179,27 +178,6 @@ function clear(from: Point, want: Point, ground: FreeCameraGround): Point {
   return { x, y: Math.max(want.y, floor === undefined ? from.y : floor + clearance), z };
 }
 
-/** The view of a pause as data, with all that is needed to make the same picture again. Raise `version` when a field changes its meaning. */
-export interface PauseView {
-  version: 1;
-  /** `game`: the engine's version; `map`: the stamp of the map package. */
-  game: string;
-  map?: PackageStamp;
-  /** Where the player is: LV95 (or the projection of the map) and the height, m. */
-  place: { e: number; n: number; height: number };
-  /** Its place; `heading` in degrees from north, `pitch` and `fov` (from the top to the bottom of the picture) in degrees, `aspect`: the width of the picture for each of its height. */
-  camera: { e: number; n: number; height: number; heading: number; pitch: number; fov: number; aspect: number };
-  /** The vehicle in use or left standing: `model` and `paint` as the settings name them, the angles in degrees, `speed` in m/s. */
-  vehicle?: { kind: string; model?: string; paint: number; e: number; n: number; height: number; heading: number; pitch: number; roll: number; speed: number };
-  season: TreeSeason;
-  time: 'day' | 'night';
-  weather: 'sunny' | 'snowing';
-  /** Snow lies on the ground. */
-  snow: boolean;
-  /** The time of the world that moves the wind and the water, s. */
-  clock: number;
-}
-
 export interface GamePauseHost {
   container: HTMLElement;
   game: Pick<GameState, 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'designer'>;
@@ -220,7 +198,7 @@ export interface GamePauseHost {
   placingHouse(): boolean;
   /** The front of the train that the player goes with. */
   train(): Point | undefined;
-  stamp(): PackageStamp | undefined;
+  recipe: GameRecipe;
   /** What a saved picture needs of the host and the map. */
   picture: Pick<GamePictureHost, 'plugins' | 'logo' | 'gameName' | 'credits'>;
   /** Just before the world stops. */
@@ -531,45 +509,11 @@ export function makeGamePause(host: GamePauseHost) {
   // ---------------------------------------------------------------- the picture
 
   /** The box, the frame and the picture that is saved; none once the player goes on. */
-  const picture = makeGamePicture({ ...host.picture, container, game, renderer, scene: host.scene, camera, view: () => (leaving ? undefined : view()), signal });
+  const picture = makeGamePicture({ ...host.picture, container, game, renderer, scene: host.scene, camera, paused: () => !!free && !leaving, recipe, signal });
 
-  /** The picture as data; undefined without a pause or a map. */
-  function view(): PauseView | undefined {
-    const origin = game.scenery?.origin;
-    const { walker, driving } = game;
-    if (!free || !origin || !walker) return undefined;
-    const o = host.prefs.options();
-    const at = (p: Point) => ({ e: origin.e0 + p.x, n: origin.n0 - p.z, height: p.y });
-    const degrees = (rad: number) => (rad * 180) / Math.PI;
-    const heading = (yaw: number) => ((degrees(-yaw) % 360) + 360) % 360;
-    const v = driving?.placed ? driving.vehicle : undefined;
-    const map = host.stamp();
-    return {
-      version: 1,
-      game: ENGINE_API_VERSION,
-      ...(map ? { map } : {}),
-      place: at(driving?.active ? driving.vehicle.position : walker.position),
-      camera: { ...at({ x: rig.position.x, y: rig.position.y + camera.position.y, z: rig.position.z }), heading: heading(rig.rotation.y), pitch: degrees(camera.rotation.x), fov: camera.fov, aspect: camera.aspect },
-      ...(v
-        ? {
-            vehicle: {
-              kind: driving!.kind,
-              ...(driving!.kind === 'kart' ? {} : { model: driving!.kind === 'car' ? o.carModel : o.bikeModel }),
-              paint: driving!.kind === 'car' ? o.carPaint : driving!.kind === 'bike' ? o.bikePaint : o.kartPaint,
-              ...at(v.drawn.position),
-              heading: heading(v.drawn.yaw),
-              pitch: degrees(v.drawn.pitch),
-              roll: degrees(v.drawn.roll),
-              speed: v.speed,
-            },
-          }
-        : {}),
-      season: treeSeason(o),
-      time: o.night ? 'night' : 'day',
-      weather: o.snowing ? 'snowing' : 'sunny',
-      snow: o.xmasEdition,
-      clock: clock.at(performance.now()) / 1000,
-    };
+  /** The recipe of a picture of the pause (picture-recipe.ts), as the camera stands now; undefined without a pause or a map. */
+  function recipe(size: PictureRecipe['picture'] = { format: 'screen', ...windowSize() }): PictureRecipe | undefined {
+    return free && host.recipe({ picture: size, camera, distance: free.distance, time: clock.at(performance.now()) / 1000 });
   }
 
   return {
@@ -581,7 +525,7 @@ export function makeGamePause(host: GamePauseHost) {
     end,
     action,
     frame,
-    view,
+    recipe,
     picture,
     /** The time of the world for a real one, ms. */
     time: (now: number): number => clock.at(now),

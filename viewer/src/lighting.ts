@@ -730,6 +730,11 @@ export class Graphics {
     this.lightAtNight(mat);
   }
 
+  /** The time that moves the water, the grass and the clouds, s: the steps of the world since the start. */
+  get waterTime(): number {
+    return this.uniforms.vtTime.value;
+  }
+
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. `worldDt`: the step of the world, 0 while it stands still. */
   update(camera: Camera & { far: number }, state: FrameState, dt: number, worldDt = dt): void {
     const s = this.settings;

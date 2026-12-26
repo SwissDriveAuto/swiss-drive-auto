@@ -154,9 +154,9 @@ const examplePlugin: GamePlugin<GameHandle> = {
         button.addEventListener('click', async () => {
           button.disabled = true;
           try {
-            const { blob, format, width, height, credits, view } = await picture.take();
+            const { blob, format, width, height, credits, recipe } = await picture.take();
             // (the sources of the map stand beside a published picture: they are not in it)
-            pictures.push({ blob, format, width, height, credits, view });
+            pictures.push({ blob, format, width, height, credits, recipe });
             button.textContent = `Shared ${pictures.length}`;
           } catch (err) {
             // the player closed the box or went on, or the device cannot make it

@@ -135,6 +135,7 @@ export interface StartMarker {
 
 interface MarkerObject {
   id: string;
+  name: string;
   width: number;
   leg: Leg | undefined;
   pose: Pose;
@@ -334,7 +335,11 @@ export class GhostCar {
     this.kart.tail.set({ night: on });
   }
 
+  /** What it shows now; undefined: nothing. */
+  shown: { pose: GhostPose; vehicle: VehicleKind } | undefined;
+
   show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {
+    this.shown = p && { pose: p, vehicle };
     const root = this.model.root;
     root.visible = !!p && vehicle === 'car';
     this.bike.root.visible = !!p && vehicle === 'bike';
@@ -435,6 +440,17 @@ export class RaceScene {
     if (y === undefined) return;
     g.root.position.y = y;
     g.known = true;
+  }
+
+  /** The gates and the starts that show now, each with the height it stands at; `name`: of a start whose name can be read. */
+  get drawn(): { gates: { gate: SceneGate; y: number; state: Exclude<GateState, 'hidden'> }[]; starts: { pose: Pose; y: number; width: number; name?: string; drivable: boolean }[] } {
+    return {
+      gates: this.gates.flatMap(({ gate, root }, i) => {
+        const state = this.states[i] ?? 'hidden';
+        return state === 'hidden' ? [] : [{ gate, y: root.position.y, state }];
+      }),
+      starts: this.markerRoot.visible ? this.markers.filter((m) => m.root.visible || m.decal.visible).map(({ pose, root, width, name, label, drivable }) => ({ pose, y: root.position.y, width, ...(label?.visible ? { name } : {}), drivable })) : [],
+    };
   }
 
   get gateCount(): number {
@@ -728,7 +744,7 @@ export class RaceScene {
         label.name = `race-start-name/${id}`;
       }
       this.markerRoot.add(root, decal, ...(label ? [label] : []));
-      this.markers.push({ id, pose: start, width, leg, root, column, decal, label, known, drivable });
+      this.markers.push({ id, name, pose: start, width, leg, root, column, decal, label, known, drivable });
     }
   }
 

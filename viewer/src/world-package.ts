@@ -170,6 +170,8 @@ export interface TileSource {
   openShare?(e: number, n: number): number;
   /** The areas loaded now (LV95 rectangles, a published map's open blocks): the map draws its country outline elsewhere. */
   loadedAreas?(): { minE: number; minN: number; maxE: number; maxN: number }[];
+  /** The revisions of the blocks that are open now (a published map), by their ids: a saved picture remembers those that it shows. */
+  readonly revisions?: Readonly<Record<string, { revision: string }>>;
 }
 
 export interface SourceCredits {

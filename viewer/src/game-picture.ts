@@ -8,10 +8,10 @@
  * needs no `preserveDrawingBuffer`, and nobody sees another size. The world stands still meanwhile (game-pause.ts).
  */
 import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
-import type { PauseView } from './game-pause.ts';
 import type { GameState } from './game-state.ts';
 import { t } from './locale.ts';
 import { CANVAS_PIXELS, drawLogo, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type PictureLimits, type Size } from './pause-picture.ts';
+import { writeRecipe, type PictureRecipe } from './picture-recipe.ts';
 import type { PluginHost } from './plugins.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
 
@@ -25,7 +25,7 @@ const TRIES = 3;
 
 /** A finished picture (`pause.picture` slot). */
 export interface PausePicture {
-  /** A PNG of the scene, with the logo of the host when it has one. The sources of the map are not in it (`credits`). */
+  /** A PNG of the scene, with the logo of the host when it has one, and with the recipe inside (`readRecipe`). The sources of the map are not in it (`credits`). */
   blob: Blob;
   format: PictureFormat;
   /** Pixels. */
@@ -35,8 +35,8 @@ export interface PausePicture {
   fileName: string;
   /** The notices of the sources of the map, word for word as on the page "Credits", one on each line: for the place where the picture is published. */
   credits: string;
-  /** All that is needed to make the same picture again. */
-  view: PauseView;
+  /** All that is needed to make the same picture again: what `readRecipe(blob)` gives. */
+  recipe: PictureRecipe;
 }
 
 /** What the `pause.picture` slot gets. */
@@ -63,13 +63,14 @@ export interface GamePictureHost {
   gameName: string;
   /** The notices of the sources of the map, one on each line. */
   credits(): string;
-  /** The view of the pause; undefined when there is none. */
-  view(): PauseView | undefined;
+  /** The game is in the pause. */
+  paused(): boolean;
+  /** The recipe of a picture with the camera as it stands now. */
+  recipe(picture: PictureRecipe['picture']): PictureRecipe | undefined;
   signal: AbortSignal;
 }
 
 interface Job {
-  view: PauseView;
   format: PictureFormat;
   /** The terrain for it is there. */
   ready: boolean;
@@ -82,6 +83,8 @@ interface Job {
 
 /** The pause, or the box, ended before the picture was there. */
 class Cancelled extends Error {}
+
+export const windowSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
 
 export function makeGamePicture(host: GamePictureHost) {
   const { container, game, renderer, scene, camera, plugins, signal } = host;
@@ -116,18 +119,16 @@ export function makeGamePicture(host: GamePictureHost) {
 
   // ---------------------------------------------------------------- the picture
 
-  const windowSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
   const limits = (pixels = CANVAS_PIXELS): PictureLimits => ({ side: renderer.capabilities.maxTextureSize, pixels });
   const sizeNow = (f: PictureFormat, pixels?: number): Size => pictureSize(f, windowSize(), Math.max(window.devicePixelRatio, renderer.getPixelRatio()), limits(pixels));
 
   function take(): Promise<PausePicture> {
     if (job) return job.promise;
-    const view = box && host.view();
-    if (!view) return Promise.reject(new Cancelled('there is no pause with the box for pictures'));
+    if (!box || !host.paused()) return Promise.reject(new Cancelled('there is no pause with the box for pictures'));
     let done!: Job['done'];
     let fail!: Job['fail'];
     const promise = new Promise<PausePicture>((resolve, reject) => ([done, fail] = [resolve, reject]));
-    const own: Job = { view, format, ready: false, tries: 0, pixels: CANVAS_PIXELS, done, fail, promise };
+    const own: Job = { format, ready: false, tries: 0, pixels: CANVAS_PIXELS, done, fail, promise };
     job = own;
     const world = game.worldPkg;
     // the terrain is as fine as the pixels of the picture ask, not those of the screen
@@ -153,9 +154,9 @@ export function makeGamePicture(host: GamePictureHost) {
     j.ready = false;
     const size = sizeNow(j.format, j.pixels);
     let canvas: HTMLCanvasElement;
-    let shape: Shape;
+    let recipe: PictureRecipe;
     try {
-      [canvas, shape] = shoot(j.format, size);
+      [canvas, recipe] = shoot(j.format, size);
       if (logo) drawLogo(canvas.getContext('2d')!, size, logo);
     } catch (err) {
       return again(j, size, err);
@@ -163,8 +164,13 @@ export function makeGamePicture(host: GamePictureHost) {
     canvas.toBlob((blob) => {
       if (job !== j) return;
       if (!blob) return again(j, size, new Error('the browser made no file of the picture'));
-      const picture: PausePicture = { blob, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), credits: host.credits(), view: { ...j.view, camera: { ...j.view.camera, ...shape } } };
-      end(() => j.done(picture));
+      void writeRecipe(blob, recipe).then(
+        (whole) => {
+          const picture: PausePicture = { blob: whole, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), credits: host.credits(), recipe };
+          if (job === j) end(() => j.done(picture));
+        },
+        (err: unknown) => void (job === j && end(() => j.fail(err))),
+      );
     }, 'image/png');
   }
 
@@ -176,10 +182,8 @@ export function makeGamePicture(host: GamePictureHost) {
     j.ready = true;
   }
 
-  type Shape = { fov: number; aspect: number };
-
-  /** The scene in this format and size, without the logo. All that it changes is as before when it returns or throws. */
-  function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, Shape] {
+  /** The scene in this format and size, without the logo, and its recipe. All that it changes is as before when it returns or throws. */
+  function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, PictureRecipe] {
     const before = { size: renderer.getSize(new Vector2()), ratio: renderer.getPixelRatio(), fov: camera.fov, aspect: camera.aspect };
     const shape = { fov: pictureFov(f, camera.fov, windowSize()), aspect: size.width / size.height };
     try {
@@ -195,7 +199,9 @@ export function makeGamePicture(host: GamePictureHost) {
       if (!pen) throw new Error('the browser has no canvas of this size');
       // in the same task as the drawing: after it the buffer is empty
       pen.drawImage(renderer.domElement, 0, 0);
-      return [canvas, shape];
+      const recipe = host.recipe({ format: f, ...size });
+      if (!recipe) throw new Error('there is no map');
+      return [canvas, recipe];
     } finally {
       renderer.setDrawingBufferSize(before.size.x, before.size.y, before.ratio);
       camera.fov = before.fov;
@@ -229,7 +235,7 @@ export function makeGamePicture(host: GamePictureHost) {
   const formatName = (f: PictureFormat): string => (f === 'screen' ? t('game.picture.screen') : f);
 
   function open(): void {
-    if (box || !host.view()) return;
+    if (box || !host.paused()) return;
     void loadLogo();
     const root = Object.assign(document.createElement('div'), { id: 'pause-picture', className: 'panel' });
     root.setAttribute('role', 'dialog');

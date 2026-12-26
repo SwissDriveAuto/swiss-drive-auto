@@ -28,7 +28,7 @@ export { problemText as raceProblemText } from './races.ts';
 export { LANGUAGE_KEY } from './storage-keys.ts';
 
 export type { PausePicture, PausePictureTools } from './game-picture.ts';
-export type { PauseView } from './game-pause.ts';
+export { checkRecipe, readRecipe, RecipeError, writeRecipe, type PictureRecipe, type RecipeProblem } from './picture-recipe.ts';
 export type { PictureFormat } from './pause-picture.ts';
 export { SLOT_NAMES } from './plugins.ts';
 export type {
