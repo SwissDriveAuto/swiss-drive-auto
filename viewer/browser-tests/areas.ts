@@ -49,6 +49,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'roundabout.spec.ts': ['roads', 'drive'],
   'settings.spec.ts': ['settings'],
   'speed-tables.spec.ts': ['roads', 'drive'],
+  'split-race.spec.ts': ['races'],
   'split-screen.spec.ts': ['drive', 'look', 'panels'],
   'start.spec.ts': ['start', 'house'],
   'touch.spec.ts': ['phone', 'drive'],
@@ -77,7 +78,10 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['last-place.ts', 'start', 'drive'],
   ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
   // (the second person at the same screen)
-  ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
+  ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'split-race.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
+  // (a vehicle at a place of its own, and one that is half see-through)
+  ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
+  ['ramp-ride.ts', 'races'],
   // on foot
   // (also the levels of the house, and what stops a walk)
   ['game-walk.ts', 'walk', 'start.spec.ts', 'house-place.spec.ts', 'phone.spec.ts', 'race-3d.spec.ts', 'last-place.spec.ts'],
@@ -181,6 +185,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['/viewer/src/i18n/*/world.ts', 'panels.spec.ts', 'boxes.spec.ts', 'map-menu.spec.ts', 'phone.spec.ts'],
   // the pictures of a test
   ['/viewer/browser-tests/facade-walls.ts', 'buildings'],
+  // invented gamepads
+  ['/viewer/browser-tests/fake-pads.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
 ].map(([files, ...needs]) => [files!, ...(needs as (Area | TestFile)[])] as const);
 
 /** They join everything, or read what others save: what they import does not count for every area because of them. A change of one runs all tests, unless it is in the table. */

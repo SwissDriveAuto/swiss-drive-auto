@@ -119,3 +119,16 @@ test('nobody flies in a race of two, and one player has their own way', () => {
   fly.change(one.seat);
   assert.equal(one.seat.driving!.active, true);
 });
+
+test('before a race everybody is back in their vehicle, or it says who has no road', () => {
+  const { one, two, fly, said } = setup();
+  assert.equal(fly.landAll(), undefined);
+  fly.change(one.seat);
+  fly.change(two.seat);
+  two.noRoad = 'no road';
+  assert.equal(fly.landAll(), 1);
+  assert.deepEqual([said, two.seat.driving!.active], [[], false], 'the race says it');
+  two.noRoad = '';
+  assert.equal(fly.landAll(), undefined);
+  assert.deepEqual([one.seat.driving!.active, two.seat.driving!.active], [true, true]);
+});

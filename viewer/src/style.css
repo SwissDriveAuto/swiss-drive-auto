@@ -1053,8 +1053,7 @@ kbd {
 #race-prompt.state-editor,
 #race-prompt.state-unsaved,
 #race-prompt.state-not-drivable,
-#race-prompt.state-no-roads,
-#race-prompt.state-split {
+#race-prompt.state-no-roads {
   border-color: #ffb347;
   box-shadow: 0 6px 28px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 179, 71, 0.3);
 }
@@ -2395,6 +2394,12 @@ kbd {
 }
 
 /* the split screen (game-split.ts): what belongs to one person's driving is hidden, each part has the speed */
+.split-who {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+}
 #split-display[hidden] {
   display: none;
 }
@@ -2413,7 +2418,7 @@ kbd {
   bottom: 24px;
   transform: translateX(-50%);
   text-align: center;
-  border: 2px solid;
+  border: 2px solid var(--person);
   white-space: nowrap;
 }
 .split-kmh {
@@ -2423,33 +2428,210 @@ kbd {
   font-size: 12px;
   opacity: 0.85;
 }
-.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
+.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-prompt, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
   display: none !important;
-}
-.yourmap-game.split-screen #race-prompt {
-  left: 25%;
-  max-width: calc(50vw - 24px);
-}
-.yourmap-game.split-screen #race-prompt {
-  bottom: 110px;
-  min-width: 0;
-  padding: 8px 14px;
 }
 .yourmap-game.split-screen #hud-left {
   top: 10px;
 }
+/* (under the displays of a race at the top of the parts) */
+.yourmap-game.split-screen #message {
+  top: 140px;
+  right: 10px;
+}
 .yourmap-game.split-screen #hud-left #stats-box {
+  margin-top: 130px;
   max-width: calc(50vw - 24px);
 }
 @media (max-aspect-ratio: 3/2) {
   .yourmap-game.split-screen #hud-left #stats-box {
     max-width: calc(100vw - 80px);
   }
-  .yourmap-game.split-screen #race-prompt {
-    left: 50%;
-    bottom: calc(50% + 100px);
-    max-width: 92vw;
+}
+/* a race on the split screen (split-race-display.ts): the numbers at the top of each part, the countdown and the messages in its middle */
+.split-race {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 14px;
+  min-width: 210px;
+  text-align: center;
+  border: 2px solid var(--person);
+  white-space: nowrap;
+}
+.split-race > [hidden],
+.split-race-middle > [hidden] {
+  display: none;
+}
+.split-race-start {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 130px);
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 1px solid var(--person);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-race-start[hidden] {
+  display: none;
+}
+.split-race-place {
+  font: 700 26px/1.1 system-ui, sans-serif;
+  color: #ffd23f;
+}
+.split-race-time {
+  font: 600 30px/1.1 ui-monospace, monospace;
+}
+.split-race-place[hidden] + .split-race-time,
+.split-race-facts,
+.split-race-gap,
+.split-race-distance {
+  grid-column: 1 / -1;
+}
+.split-race-facts,
+.split-race-distance {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.split-race-gap {
+  justify-self: center;
+  font: 600 15px/1.3 ui-monospace, monospace;
+  color: #ff9d8f;
+}
+.split-race-gap.ahead {
+  color: #7fe38b;
+}
+.split-race-gap.fresh {
+  margin: 3px 0;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: #7d2a20;
+  color: #fff;
+  font-size: 19px;
+}
+.split-race-gap.fresh.ahead {
+  background: #1f6b33;
+}
+.split-race-middle {
+  position: absolute;
+  top: 27%;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  text-shadow: 0 0 6px #000, 0 2px 3px #000;
+}
+.split-race-big {
+  font: 800 clamp(44px, 9vmin, 96px)/1 system-ui, sans-serif;
+  color: #ffe680;
+}
+.split-race-message,
+.split-race-arrow {
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgb(14 20 26 / 0.72);
+  font-size: 17px;
+}
+.split-race-arrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split-race-pointer {
+  display: inline-block;
+  color: #ffd23f;
+  font-size: 24px;
+  line-height: 1;
+}
+@media (max-aspect-ratio: 3/2) {
+  /* one above the other: low and wide, so the numbers go to the left */
+  .split-race,
+  .split-race-start {
+    left: 10px;
+    transform: none;
   }
+}
+.split-result-box {
+  width: min(640px, calc(100vw - 24px));
+}
+.split-result-winner {
+  margin: 4px 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffd23f;
+}
+.split-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 18px;
+}
+.split-result-table td {
+  padding: 6px 12px 6px 0;
+  vertical-align: baseline;
+}
+.split-result-table td:nth-child(2) {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.split-result-table td:nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+}
+.split-result-name {
+  padding-left: 8px;
+  border-left: 5px solid;
+}
+.split-result-best {
+  display: block;
+  color: #7fe38b;
+}
+.split-result-scroll {
+  max-height: 32vh;
+  margin: 10px 0;
+  overflow-y: auto;
+}
+.split-result-gates {
+  width: 100%;
+  border-collapse: collapse;
+}
+.split-result-gates :is(th, td) {
+  padding: 2px 10px 2px 0;
+  text-align: right;
+}
+.split-result-gates :is(th, td):first-child {
+  text-align: left;
+}
+.split-result .split-buttons {
+  gap: 10px;
+  margin-top: 12px;
+}
+.split-races {
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  padding: 3px;
+  overflow-y: auto;
+}
+.split-races button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  text-align: left;
 }
 .split-box {
   width: min(760px, calc(100vw - 24px));
@@ -2574,17 +2756,6 @@ kbd {
   height: 20px;
   background: var(--person);
   clip-path: polygon(50% 0, 95% 95%, 50% 72%, 5% 95%);
-}
-/* over the minimap of the first person */
-@media (min-aspect-ratio: 1501/1000) {
-  .yourmap-game.split-screen #race-prompt {
-    bottom: 220px;
-  }
-}
-@media (max-aspect-ratio: 3/2) {
-  .yourmap-game.split-screen #race-prompt {
-    max-width: calc(100vw - 390px);
-  }
 }
 /* the map of one person on the split screen, over their part (half-map.ts), and what the game says to one person (split-maps.ts) */
 .half-map {

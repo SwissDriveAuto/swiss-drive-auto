@@ -247,6 +247,10 @@ export class Bike implements DriveVehicle {
     return this.motion.lag;
   }
 
+  get pendingTime(): number {
+    return this.motion.pending;
+  }
+
   startBoost(target: number, seconds: number): void {
     const gain = target - this.speed;
     if (gain <= 0) return;

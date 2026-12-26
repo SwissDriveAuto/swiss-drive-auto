@@ -64,6 +64,7 @@ function game(people: number) {
     splitMaps: { action: (_: Seat, a: Action) => (asked.push('map'), mine.map === a), busy: () => false },
     splitFly: { action: (_: Seat, a: Action) => (asked.push('fly'), people > 1 && (a === 'drive' || a === 'fly')) },
     splitVehicles: { action: () => (asked.push('vehicle'), mine.box), busy: () => mine.box },
+    splitRace: { result: closed, action: (a: Action, _: Seat, source?: 'pad') => (asked.push('race'), people > 1 && (a === 'vehicle' || (a === 'drive' && source === 'pad')) && !!did.push('race')) },
     keys: () => '',
     trainAction: () => false,
     toggleDriving: async () => void did.push('out'),
@@ -79,9 +80,11 @@ test('with two people an action goes to the vehicle of its person or to the game
   g.controls.onAction(two, 'drive-view');
   g.controls.onAction(two, 'drive-reset');
   assert.deepEqual([one.driving!.view, two.driving!.view], ['chase', 'hood']);
-  for (const a of ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
+  for (const a of ['drive', 'fly', 'design', 'race-driver', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
   assert.deepEqual(g.did, ['reset 1', 'map', 'buildings', 'settings']);
-  assert.deepEqual(g.refused, ['design', 'race-start', 'measure', 'stairs', 'level-1', 'record']);
+  assert.deepEqual(g.refused, ['design', 'race-driver', 'measure', 'stairs', 'level-1', 'record']);
+  g.controls.onAction(two, 'vehicle');
+  assert.equal(g.did.at(-1), 'race', 'a race of both decides first');
   const alone = game(1);
   alone.controls.onAction(alone.seats[0]!, 'drive');
   assert.deepEqual(alone.did, ['out']);
@@ -91,7 +94,16 @@ test('only one of the box of the vehicle, the map and the flight gets an action'
   const g = game(2);
   const two = g.seats[1]!;
   const asked = (a: Action) => (g.asked.splice(0), g.controls.onAction(two, a), [...g.asked]);
-  assert.deepEqual(asked('vehicle-look'), ['map', 'fly', 'vehicle'], 'the map, a teleport, the question and who flies may take it');
+  assert.deepEqual(asked('vehicle-look'), ['map', 'race', 'fly', 'vehicle'], 'the map, a teleport, the question and who flies may take it');
+  // Y starts a race, but not in the air
+  g.controls.onAction(two, 'drive', 'pad');
+  assert.equal(g.did.at(-1), 'race');
+  g.did.splice(0);
+  Object.assign(two.driving!, { active: false });
+  Object.assign(two.walker!, { fly: true });
+  g.controls.onAction(two, 'drive', 'pad');
+  assert.deepEqual(g.did, []);
+  Object.assign(two.driving!, { active: true });
   g.mine.map = 'vehicle-look';
   assert.deepEqual(asked('vehicle-look'), ['map']);
   g.mine.box = true;

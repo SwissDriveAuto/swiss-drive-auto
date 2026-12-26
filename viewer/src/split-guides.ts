@@ -125,7 +125,7 @@ export function makeSplitGuides({ container, game, navOf, options, minimap, loca
       {
         roads: driving.world.roads,
         ...(route ? { route } : {}),
-        starts: game.races?.hud().starts ?? [],
+        starts: game.races?.startsNear({ x, z }) ?? [],
         people: peopleOf(game.seats).filter((_, other) => other !== i),
       },
       now / 1000,

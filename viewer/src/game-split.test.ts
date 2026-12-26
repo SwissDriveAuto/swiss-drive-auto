@@ -50,7 +50,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
   const seats: [Seat, ...Seat[]] = [first];
   const second = vehicle('second');
   const world = { ground: true, plays: true };
-  const game = { disposed: false, scenery: { hasRoads: true }, races: { racing: false }, designer: undefined, worldPkg: { drivableAt: () => ({ ok: world.ground }) } };
+  const game = { disposed: false, scenery: { hasRoads: true }, races: { racing: false, detach: () => undefined }, designer: undefined, worldPkg: { drivableAt: () => ({ ok: world.ground }) } };
   const area = {
     async getIn(seat: Seat, _back?: unknown, _wanted?: () => boolean): Promise<string> {
       seat.driving = vehicle('first');
@@ -92,6 +92,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
     },
     coarsePointer: false,
     onAction: () => undefined,
+    raceKeys: () => 'Y',
     canPlay: () => world.plays,
     placingHouse: () => false,
     endPause: () => undefined,

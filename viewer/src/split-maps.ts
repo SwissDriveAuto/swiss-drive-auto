@@ -401,6 +401,11 @@ export function makeSplitMaps(host: SplitMapsHost) {
       if (seatFlies(seat)) return true;
       return (half.stands ||= !!seat.driving?.halt());
     },
+    /** Ends all teleports and questions, and closes the maps: a race begins, and puts everybody somewhere. */
+    settle(): void {
+      stopJumps();
+      for (const half of halves) if (half.map.isOpen) close(half);
+    },
     /** The destination and the route of the person in this seat. */
     navOf: (i: number): Navigation | undefined => (halves.length ? halves[i]?.nav : i === 0 ? game.nav : undefined),
     /** Before the picture of this seat is drawn: it has the ribbon of its own route only. */

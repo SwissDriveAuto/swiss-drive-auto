@@ -19,11 +19,11 @@ export interface PlaceWorld {
 }
 
 /** From the middle of one vehicle to the middle of the other one beside it, m. */
-const BESIDE = 3;
+export const BESIDE = 3;
 /** Behind (negative) or ahead, along the road, when there is no room beside, m. */
 const ALONG = [-8, 8, -14, 14, -22, 22, -32] as const;
 /** What a vehicle needs of the road on each side of its middle, m. */
-const HALF_WIDTH = 0.9;
+export const HALF_WIDTH = 0.9;
 
 /** A place for a second vehicle next to `at`, or undefined when there is none. */
 export function placeBeside(at: Place, world: PlaceWorld): Place | undefined {

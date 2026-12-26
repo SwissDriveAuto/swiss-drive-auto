@@ -16,6 +16,7 @@ import { DrawnRoute, roadUnder } from './road-middle.ts';
 import { findRoute, type NavGraph } from './route.ts';
 import { RACE_TOP_SPEED_KMH, raceStartsReach, type Options } from './settings.ts';
 import type { SettingsPage } from './settings-page.ts';
+import { seatPosition } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import { padHintText } from './controls-help.ts';
 import type { Driving } from './drive.ts';
@@ -27,7 +28,7 @@ import type { LocalPlayers } from './players.ts';
 import type { PlayersDialog } from './players-dialog.ts';
 import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
-import type { Pose } from './race-model.ts';
+import type { Pose, RaceDoc } from './race-model.ts';
 import type { Level } from './roadnet.ts';
 import type { UserStore } from './user-store.ts';
 import { RemovalBook } from './removals.ts';
@@ -91,6 +92,8 @@ export interface GameRacesHost {
   useVehicleLooks(o: Options): void;
   toggleDriving(): Promise<void>;
   leaveCar(): void;
+  /** Starts a race for everybody on the split screen (split-race.ts). */
+  startTogether(race: RaceDoc): boolean;
 }
 
 export function makeGameRaces(host: GameRacesHost) {
@@ -126,7 +129,8 @@ export function makeGameRaces(host: GameRacesHost) {
   /** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
   async function startRace(id: string): Promise<void> {
     const r = races;
-    if (!r || !jumps.teleporter || placingHouse()) return;
+    // (on the split screen everybody starts, and nothing is placed)
+    if (!r || !jumps.teleporter || (game.seats.length === 1 && placingHouse())) return;
     const action = r.promptFor(id, 'drive')?.action?.id;
     if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? t('game.race.cannotStart'));
     if (game.nav?.mapOpen) game.nav.toggleMap();
@@ -200,6 +204,8 @@ export function makeGameRaces(host: GameRacesHost) {
       driving: () => game.driving,
       canDrive: () => v.hasRoads,
       split: () => game.seats.length > 1,
+      startTogether: async (race) => host.startTogether(race),
+      others: () => game.seats.slice(1).map(seatPosition),
       player() {
         const d = game.driving?.active ? game.driving.vehicle : undefined;
         const p = d?.position ?? game.walker!.position;
@@ -226,7 +232,7 @@ export function makeGameRaces(host: GameRacesHost) {
         const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padHintText(b, id) : '';
         return [pad, boundKeys(id).split(' / ')[0]].filter((x) => x).join(' / ');
       },
-      rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
+      rumble: (strong, weak, ms, d) => (game.seats.find((s) => s.driving === d)?.gamepad ?? gamepad).rumble(strong, weak, ms),
       ghostOn: () => options().ghostCar,
       startsReach: () => raceStartsReach(options()),
       trees: () => !!game.worldPkg?.treesStand,

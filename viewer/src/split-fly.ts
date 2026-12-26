@@ -55,26 +55,35 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
     if (seat.driveHud) seat.driveHud.visible = false;
   }
 
-  function comeBack(seat: Seat): void {
+  /** Back into the vehicle; with no road near they fly on, and it returns why. */
+  function comeBack(seat: Seat): string | undefined {
     const { desktop, walker, driving, driveHud } = seat;
-    // (no road near: they fly on)
     const why = driving!.enter(walker!, desktop.yaw);
-    if (why) return say(seat, why);
+    if (why) return why;
     settling.delete(seat);
     desktop.yaw = desktop.pitch = 0;
     seat.keyLean = 0;
     if (driveHud) driveHud.visible = true;
+    return undefined;
   }
 
   /** From the vehicle into the air, or back. */
   function change(seat: Seat): void {
     if (!mayFly() || !seat.driving || !seat.walker) return;
     if (seat.driving.active) takeOff(seat);
-    else comeBack(seat);
+    else {
+      const why = comeBack(seat);
+      if (why) say(seat, why);
+    }
   }
 
   return {
     change,
+    /** Everybody back into their vehicle (a race begins); returns the place of who has no road near, undefined: all drive. */
+    landAll(): number | undefined {
+      const away = game.seats.findIndex((s) => seatFlies(s) && comeBack(s));
+      return away < 0 ? undefined : away;
+    },
     /** An action of `seat` on the split screen; true when it was about flying, or nothing for who flies. */
     action(seat: Seat, a: Action, source?: 'pad'): boolean {
       if (game.seats.length < 2) return false;

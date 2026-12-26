@@ -10,6 +10,7 @@ import type { makeGameRaces } from './game-races.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { makeGameSplit } from './game-split.ts';
 import type { SplitMaps } from './split-maps.ts';
+import type { makeSplitRace } from './split-race.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameWalk } from './game-walk.ts';
@@ -48,6 +49,7 @@ export interface GameDebugHost {
   pause: GamePause;
   split: ReturnType<typeof makeGameSplit>;
   splitMaps: SplitMaps;
+  splitRace: ReturnType<typeof makeSplitRace>;
   toggleDriving(): Promise<void>;
   /** Measures the frame rate for `ms`. */
   measure(ms?: number): Promise<FrameSummary>;
@@ -57,7 +59,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, split, splitMaps, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, split, splitMaps, splitRace, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -254,6 +256,8 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     split,
     /** The maps in its parts (split-maps.ts). */
     splitMaps,
+    /** The race on the split screen (split-race.ts): `rules` while there is one (tests). */
+    splitRace,
     /** Everybody at the screen (tests). */
     seats: game.seats,
     setView(yaw: number, pitch = 0) {

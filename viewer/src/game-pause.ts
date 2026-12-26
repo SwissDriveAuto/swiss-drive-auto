@@ -280,6 +280,9 @@ export function makeGamePause(host: GamePauseHost) {
   /** The number of the first person whose gamepad is gone, or 0. */
   const lostPad = (): number => seats.findIndex((s) => s.gamepad.waiting) + 1;
 
+  /** The game paused because a gamepad was gone. */
+  let byLoss = false;
+
   function begin(who: Seat = seats[0]): void {
     if (free || !host.canPause()) return;
     if (host.placingHouse()) return;
@@ -287,6 +290,7 @@ export function makeGamePause(host: GamePauseHost) {
     host.onPause();
     place = placeNow();
     by = who;
+    byLoss = !!lostPad();
     const p = who.driving?.active ? who.driving.vehicle.drawn.position : undefined;
     const eye = { x: who.rig.position.x, y: who.rig.position.y + who.camera.position.y, z: who.rig.position.z, yaw: who.rig.rotation.y, pitch: who.camera.rotation.x };
     before = {
@@ -359,7 +363,11 @@ export function makeGamePause(host: GamePauseHost) {
       leaving = 'back';
       return true;
     }
-    if (lostPad() !== hintLost) showHint();
+    if (lostPad() !== hintLost) {
+      // (the button that brings the gamepad back goes on, unless they had paused before it was gone)
+      if (byLoss && !lostPad()) end();
+      else showHint();
+    }
     moveCamera(free, dt);
     return true;
   }

@@ -485,17 +485,23 @@ export class RaceScene {
     }
   }
 
-  /** The columns are as strong, and the names as large, as a camera at (camX, camZ) and the height `camY` needs them: before each picture. */
-  aim(camX: number, camZ: number, camY?: number): void {
+  /** The columns are as strong, and the names as large, as a camera at (camX, camZ) and the height `camY` needs them, and only the starts near `person` show: before each picture. */
+  aim(camX: number, camZ: number, camY?: number, person = 0): void {
     const { now } = this;
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
     if (!this.markerRoot.visible) return;
-    const near = this.markersNear;
+    const near = this.markersNear?.[person];
     for (const m of this.markers) {
-      if (near && Math.hypot(m.pose.x - near.x, m.pose.z - near.z) > near.reach) continue;
+      const shown = !near || Math.hypot(m.pose.x - near.x, m.pose.z - near.z) <= near.reach;
+      m.root.visible = shown && m.id !== this.hiddenMarker;
+      m.decal.visible = shown && m.known;
+      if (!shown) {
+        if (m.label) m.label.visible = false;
+        continue;
+      }
       const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
       if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
       const l = m.label;
@@ -758,8 +764,8 @@ export class RaceScene {
     }
   }
 
-  /** Only the starts within `reach` m of (x, z) show; undefined: all of them. */
-  markersNear: { x: number; z: number; reach: number } | undefined;
+  /** For each person at the screen: only the starts within `reach` m of (x, z) show; undefined: all of them. */
+  markersNear: readonly { x: number; z: number; reach: number }[] | undefined;
   /** The race whose column and arch are hidden (hideMarker). */
   private hiddenMarker: string | undefined;
 
@@ -790,18 +796,11 @@ export class RaceScene {
     if (redrape) this.lastDrape = now;
     const near = this.markersNear;
     for (const m of this.markers) {
-      const shown = !near || Math.hypot(m.pose.x - near.x, m.pose.z - near.z) <= near.reach;
-      m.root.visible = shown && m.id !== this.hiddenMarker;
-      if (!shown) {
-        m.decal.visible = false;
-        if (m.label) m.label.visible = false;
-        continue;
-      }
-      m.decal.visible = m.known;
+      // (`aim` shows and hides them)
+      if (near && !near.some((n) => Math.hypot(m.pose.x - n.x, m.pose.z - n.z) <= n.reach)) continue;
       if ((redrape && from(m.pose) < GROUND_REACH) || (!m.known && redrape)) {
         const level = this.host.levelAt?.({ ...m.pose, width: m.width }, m.leg);
         m.known = drape(m.decal.geometry, m.pose, (x, z) => this.host.groundAt(x, z, level));
-        m.decal.visible = m.known;
         const y = this.host.groundAt(m.pose.x, m.pose.z, level);
         if (y !== undefined) {
           m.root.position.y = y;

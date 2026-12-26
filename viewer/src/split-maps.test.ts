@@ -349,3 +349,13 @@ test('the box of the vehicle: the question waits behind it, and it does not open
   g.act(1, 'drive-map');
   assert.equal(g.act(1, 'vehicle-look'), false);
 });
+
+test('before a race the maps close, and who is on the way of a teleport is back first', () => {
+  const g = setup();
+  g.act(0, 'drive-map');
+  g.world.ready = false;
+  g.jump(1);
+  g.maps.settle();
+  assert.deepEqual(g.open(), [false, false]);
+  assert.deepEqual([g.x()[1], g.maps.busy(g.people[1]!.seat)], [500, false]);
+});
