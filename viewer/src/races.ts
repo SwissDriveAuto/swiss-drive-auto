@@ -760,6 +760,7 @@ export class Races {
     this.boosts.reset();
     this.launches.reset();
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
+    this.startsTold = this.startsNow();
     this.scene.setStartMarkers(
       [...this.digests.keys()]
         .filter((id) => this.editor?.race.id !== id && this.startShown(id))
@@ -1419,11 +1420,7 @@ export class Races {
     const driving = !!d?.active;
     if (this.active && !driving) this.abort(t('races.run.leftCar'), 'left-vehicle');
     this.choice.follow(p, this.choice.id === undefined ? undefined : this.facts(this.choice.id)?.start);
-    const starts = this.startsNow();
-    if (starts !== this.startsTold && !this.active) {
-      this.startsTold = starts;
-      this.refreshScene();
-    }
+    if (this.startsNow() !== this.startsTold && !this.active) this.refreshScene();
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
     this.atPrompt = undefined;
