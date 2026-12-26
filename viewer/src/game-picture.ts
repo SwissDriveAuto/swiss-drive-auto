@@ -13,7 +13,7 @@ import { t } from './locale.ts';
 import { CANVAS_PIXELS, drawLogo, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type PictureLimits, type Size } from './pause-picture.ts';
 import { readRecipe, writeRecipe, type PictureRecipe } from './picture-recipe.ts';
 import type { PluginHost } from './plugins.ts';
-import { closeButton, titleRow } from './ui-buttons.ts';
+import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
 /** The picture waits at most this long for finer terrain, ms: a click of the player opens the share dialog of a browser only for some seconds. */
 const LOAD_MS = 3000;
@@ -63,6 +63,8 @@ export interface GamePictureHost {
   gameName: string;
   /** The notices of the sources of the map, one on each line. */
   credits(): string;
+  /** Asks the player for a picture file to open (game-open-picture.ts). */
+  openFile(): void;
   /** The game is in the pause. */
   paused(): boolean;
   /** The recipe of a picture with the camera as it stands now. */
@@ -89,6 +91,8 @@ export const windowSize = (): Size => ({ width: window.innerWidth, height: windo
 export function makeGamePicture(host: GamePictureHost) {
   const { container, game, renderer, scene, camera, plugins, signal } = host;
   let format: PictureFormat = 'screen';
+  /** The shape of the opened picture of a whole screen, when that of the window is another one. */
+  let shape: number | undefined;
   let box: { root: HTMLElement; frame: HTMLElement; marks: HTMLCanvasElement; size: HTMLElement; status: HTMLElement; save: HTMLButtonElement; formats: HTMLButtonElement[]; unwatch(): void } | undefined;
   let job: Job | undefined;
   let movedAt = -Infinity;
@@ -120,7 +124,7 @@ export function makeGamePicture(host: GamePictureHost) {
   // ---------------------------------------------------------------- the picture
 
   const limits = (pixels = CANVAS_PIXELS): PictureLimits => ({ side: renderer.capabilities.maxTextureSize, pixels });
-  const sizeNow = (f: PictureFormat, pixels?: number): Size => pictureSize(f, windowSize(), Math.max(window.devicePixelRatio, renderer.getPixelRatio()), limits(pixels));
+  const sizeNow = (f: PictureFormat, pixels?: number): Size => pictureSize(f, windowSize(), Math.max(window.devicePixelRatio, renderer.getPixelRatio()), limits(pixels), shape);
 
   function take(): Promise<PausePicture> {
     if (job) return job.promise;
@@ -132,7 +136,7 @@ export function makeGamePicture(host: GamePictureHost) {
     job = own;
     const world = game.worldPkg;
     // the terrain is as fine as the pixels of the picture ask, not those of the screen
-    if (world) world.viewHeight = Math.max(renderer.domElement.height, (sizeNow(format).height * window.innerHeight) / pictureFrame(format, windowSize()).height);
+    if (world) world.viewHeight = Math.max(renderer.domElement.height, (sizeNow(format).height * window.innerHeight) / pictureFrame(format, windowSize(), shape).height);
     void Promise.all([loadLogo(), world?.settled(LOAD_MS)]).then(() => (own.ready = true));
     showState();
     return promise;
@@ -202,10 +206,10 @@ export function makeGamePicture(host: GamePictureHost) {
   /** The scene in this format and size, without the logo, and its recipe. All that it changes is as before when it returns or throws. */
   function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, PictureRecipe | undefined] {
     const before = { size: renderer.getSize(new Vector2()), ratio: renderer.getPixelRatio(), fov: camera.fov, aspect: camera.aspect };
-    const shape = { fov: pictureFov(f, camera.fov, windowSize()), aspect: size.width / size.height };
+    const lens = { fov: pictureFov(f, camera.fov, windowSize(), shape), aspect: size.width / size.height };
     try {
       renderer.setDrawingBufferSize(size.width, size.height, 1);
-      Object.assign(camera, shape);
+      Object.assign(camera, lens);
       camera.updateProjectionMatrix();
       const gl = renderer.getContext();
       // (a browser gives a smaller buffer when the card has no room)
@@ -276,7 +280,7 @@ export function makeGamePicture(host: GamePictureHost) {
     const actions = Object.assign(document.createElement('div'), { className: 'picture-actions' });
     const fill = () => {
       const own = plugins.slots.get('pause.picture').flatMap((entry) => plugins.call('a pause.picture entry', () => entry.render({ get format() { return format; }, take })) ?? []);
-      actions.replaceChildren(saveButton, ...own);
+      actions.replaceChildren(saveButton, iconButton('open', t('game.picture.open'), host.openFile), ...own);
     };
     fill();
     root.append(titleRow(t('game.picture.title'), closeButton(t('game.picture.close'), close)), choices, size, actions, Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.picture.invite') }), Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.picture.recipe') }), status);
@@ -313,9 +317,9 @@ export function makeGamePicture(host: GamePictureHost) {
   /** The frame, with the logo as it will be in the picture. */
   function showFrame(): void {
     if (!box) return;
-    const { width, height } = pictureFrame(format, windowSize());
+    const { width, height } = pictureFrame(format, windowSize(), shape);
     Object.assign(box.frame.style, { width: `${width}px`, height: `${height}px` });
-    box.frame.classList.toggle('whole', format === 'screen');
+    box.frame.classList.toggle('whole', format === 'screen' && !shape);
     const ratio = Math.min(window.devicePixelRatio, 2);
     box.marks.width = Math.round(width * ratio);
     box.marks.height = Math.round(height * ratio);
@@ -354,6 +358,16 @@ export function makeGamePicture(host: GamePictureHost) {
     close,
     save: () => void save(),
     choose,
+    /** Says something in the box, which opens for it. */
+    tell(text: string): void {
+      open();
+      say(text);
+    },
+    /** The format of an opened picture, and the shape of one of a whole screen, when the window has another one; undefined: the pictures of this window again. */
+    useShape(opened: { format: PictureFormat; screen: number | undefined } | undefined): void {
+      shape = opened?.screen;
+      choose(opened?.format ?? format);
+    },
     /** The next format, or the one before. */
     step: (by: number) => choose(PICTURE_FORMATS[(PICTURE_FORMATS.indexOf(format) + by + PICTURE_FORMATS.length) % PICTURE_FORMATS.length]!),
     /** Once per frame of the pause: the box goes away while the camera moves. */

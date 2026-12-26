@@ -45,6 +45,7 @@ function gameAt(e0: number, n0: number): { recipe: PictureRecipe; look: Vector3 
     revisions: () => ({ '2600-1200': { revision: 'r-1' } }),
     gameName: 'A game',
     hostVersion: 'v1\nabc',
+    opened: () => undefined,
   } as unknown as GameRecipeHost;
   const recipe = makeGameRecipe(host)({ picture: { format: 'screen', width: 1500, height: 1000 }, camera, distance: 7, time: 12 });
   assert.ok(recipe);

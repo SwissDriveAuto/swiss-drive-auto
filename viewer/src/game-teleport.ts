@@ -113,7 +113,25 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     const { e, n } = lv95Of(game.worldPkg.origin, p.x, p.z);
     const opened = opens ? (options.source?.openShare?.(e, n) ?? 1) : 1;
     const files = opened < 1 || !total || game.worldPkg.outside(p.x, p.z) ? 0 : done / total;
-    jumpWait.update(now, ready && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
+    // (an opened picture in a block that is still opening: nothing holds the player there)
+    const there = !opens || host.covers(p.x, p.z);
+    jumpWait.update(now, ready && there && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
+  }
+
+  /** The view is somewhere else now, and nobody moved (an opened picture, and back again): the screen of a jump until the world there is loaded. Resolves then. */
+  async function lookThere(): Promise<void> {
+    const p = host.position();
+    if (!p || !game.worldPkg) return;
+    opens = !host.covers(p.x, p.z);
+    host.reportSoon();
+    const limit = opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs;
+    if (jumpWait) {
+      jumpWait.begin('', performance.now(), limit);
+      return jumpWait.over();
+    }
+    // (first a few frames, so that the world has heard of the place)
+    await new Promise((r) => setTimeout(r, 100));
+    return pictureFinished(limit, () => undefined);
   }
 
   function moveMode(): MoveMode {
@@ -272,6 +290,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     put,
     coverWorld,
     pictureFinished,
+    lookThere,
     updateJump,
   };
 }

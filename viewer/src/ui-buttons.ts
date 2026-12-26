@@ -39,6 +39,7 @@ export const ICONS = {
   car: '<path d="M4 16.5v-4l2-5.5h12l2 5.5v4z"/><path d="M4 12.5h16M6 16.5v2.5M18 16.5v2.5"/><path d="M7 14.5h1.5M15.5 14.5H17"/>',
   bike: '<circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16l4-5h5.5l3.5 5M15 11l-1.5-4.5H17M8 9h4"/>',
   exit: '<path d="M13 4.5H5.5v15H13"/><path d="M10 12h10.5M16.5 8l4 4-4 4"/>',
+  open: '<path d="M4 18.5V6h5l2 2.5h8v3"/><path d="M4 18.5l3-7h14l-3 7z"/>',
   road: '<path d="M8 4.5L4.5 19.5M16 4.5l3.5 15"/><path d="M12 5v2.5M12 11v2.5M12 17v2.5"/>',
   gas: '<path d="M6 12.5l6-6 6 6M6 18.5l6-6 6 6"/>',
   brake: '<path d="M6 5.5l6 6 6-6M6 11.5l6 6 6-6"/>',

@@ -30,7 +30,7 @@ import {
 import { MOTOCROSS } from './bike-motocross.ts';
 import { NAKED } from './bike-naked.ts';
 import { Parts, steeringHead, v3 } from './bike-parts.ts';
-import { BIKE, type Bike } from './bike.ts';
+import { BIKE, bikePose, type DrawnBike } from './bike.ts';
 import { takePlace } from './car.ts';
 import { TailLight } from './headlights.ts';
 import { Rider, type RiderLimbs } from './rider.ts';
@@ -217,8 +217,8 @@ export class BikeModel {
   }
 
   /** Moves the bike to the motorbike's state: pose, steering, wheels, suspension and the rider. `dt` smooths the rider's moves (0: at once). */
-  sync(b: Bike, dt: number): void {
-    const pose = b.pose();
+  sync(b: DrawnBike, dt: number): void {
+    const pose = bikePose(b);
     this.setPose(pose);
     this.tail.set({ braking: b.braking });
     this.steer.rotation.y = -b.steer;
@@ -287,7 +287,7 @@ export class BikeModel {
   }
 
   /** Thrown off: the rider lies (tumbling while in the air) where bike.ts throws them. */
-  private thrown(b: Bike): void {
+  private thrown(b: DrawnBike): void {
     const c = b.crash!;
     if (this.rider.parent !== this.root) this.root.add(this.rider);
     this.rider.rotation.order = 'YXZ';

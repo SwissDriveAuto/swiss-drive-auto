@@ -152,6 +152,24 @@ export interface WheelieRun {
   distance: number;
 }
 
+/** What the model of the motorbike shows (bike-model.ts `sync`). */
+export type DrawnBike = Pick<Bike, 'position' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'wheelSpin' | 'speed' | 'braking' | 'grounded' | 'wheelie' | 'groundPitch' | 'compress' | 'crash'>;
+
+/** `Bike.pose` */
+export function bikePose({ position: p, yaw, pitch, roll, grounded, wheelie, groundPitch: g, crash }: Omit<DrawnBike, 'steer' | 'wheelSpin' | 'braking' | 'compress' | 'speed'>): VehiclePose {
+  const out = { x: p.x, y: p.y, z: p.z, yaw, pitch, roll };
+  if (grounded && wheelie !== 0) {
+    const h = (BIKE.wheelbase / 2) * (wheelie > 0 ? 1 : -1);
+    const t = g + wheelie;
+    const dz = h * (Math.cos(g) - Math.cos(t));
+    out.y += h * (Math.sin(t) - Math.sin(g));
+    out.x += dz * Math.sin(yaw);
+    out.z += dz * Math.cos(yaw);
+  }
+  if (crash) out.y += 0.3 * Math.abs(Math.sin(roll));
+  return out;
+}
+
 export class Bike implements DriveVehicle {
   readonly kind = 'bike' as const;
   readonly position = new Vector3();
@@ -259,19 +277,7 @@ export class Bike implements DriveVehicle {
 
   /** The model's root: on the ground at the middle of the wheelbase, moved so a wheelie pivots about the rear contact (a stoppie about the front), raised a little while lying on its side. */
   pose(): VehiclePose {
-    const p = this.position;
-    const out = { x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, roll: this.roll };
-    if (this.grounded && this.wheelie !== 0) {
-      const h = (BIKE.wheelbase / 2) * (this.wheelie > 0 ? 1 : -1);
-      const g = this.groundPitch;
-      const t = g + this.wheelie;
-      const dz = h * (Math.cos(g) - Math.cos(t));
-      out.y += h * (Math.sin(t) - Math.sin(g));
-      out.x += dz * Math.sin(this.yaw);
-      out.z += dz * Math.cos(this.yaw);
-    }
-    if (this.crash) out.y += 0.3 * Math.abs(Math.sin(this.roll));
-    return out;
+    return bikePose(this);
   }
 
   update(dt: number, input: VehicleInput): number {

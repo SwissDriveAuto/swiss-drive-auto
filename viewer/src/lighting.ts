@@ -520,6 +520,9 @@ export class Graphics {
   get waterTime(): number {
     return this.uniforms.vtTime.value;
   }
+  set waterTime(time: number) {
+    this.uniforms.vtTime.value = time;
+  }
 
   /** Whether a WebXR session shows the picture now (its quality caps the detail levels, graphics.ts `detailLevel`). */
   get inXr(): boolean {

@@ -19,7 +19,7 @@ import { t } from './locale.ts';
 import { headingOf, lv95Of } from './location.ts';
 import { MappedAirports } from './mapped-airports.ts';
 import { MappedPitches } from './mapped-pitches.ts';
-import { shownItems } from './object-doc.ts';
+import { shownItems, type ObjectItem } from './object-doc.ts';
 import { ObjectEditor } from './object-editor.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { ObjectScene } from './object-scene.ts';
@@ -86,15 +86,40 @@ export function makeGameObjects(host: GameObjectsHost) {
     };
   }
 
+  /** What draws the placed objects. */
+  function drawPlaced(w: WorldStreamer): ObjectScene {
+    if (objectScene) return objectScene;
+    const drawn = (objectScene = new ObjectScene((m) => graphics.fadeAtEdge(m), graphics.night.vtStreetLight));
+    scene.add(drawn.root);
+    w.grassMask ??= drawn;
+    w.placed = drawn;
+    return drawn;
+  }
+
+  /** Whether the objects of an opened picture are drawn, and what draws the player's own ones again. */
+  let inPicture = false;
+  let showAgain = (): void => objectScene?.set([], { e0: 0, n0: 0 });
+
+  /** Draws the objects of a picture that is opened in place of the player's, or those again (undefined). The saved ones stay as they are. Returns how many this engine cannot draw. */
+  function showPicture(items: readonly ObjectItem[] | undefined): number {
+    inPicture = !!items;
+    const w = game.worldPkg;
+    if (!w) return 0;
+    if (!items) {
+      showAgain();
+      return 0;
+    }
+    if (!items.length && !objectScene) return 0;
+    const drawn = drawPlaced(w);
+    drawn.set(items, w.origin);
+    return items.length - drawn.count.objects;
+  }
+
   /** The objects placed on the map: read, drawn and changed with the tool "Objects". */
   async function setup(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
     const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
     alive();
-    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m), graphics.night.vtStreetLight);
-    objectScene = drawn;
-    scene.add(drawn.root);
-    w.grassMask ??= drawn;
-    w.placed = drawn;
+    const drawn = drawPlaced(w);
     editor = new ObjectEditor({
       layer,
       origin: w.origin,
@@ -108,11 +133,16 @@ export function makeGameObjects(host: GameObjectsHost) {
     });
     let shown: typeof layer.items | undefined;
     const show = () => {
-      if (game.disposed || shown === layer.items) return;
+      // (behind an opened picture they wait)
+      if (game.disposed || inPicture || shown === layer.items) return;
       shown = layer.items;
       drawn.set(shownItems(layer.items), w.origin);
     };
     show();
+    showAgain = () => {
+      shown = undefined;
+      show();
+    };
     // seen over the game and over the map, with the tool open or closed, until it is saved
     const problem = document.createElement('div');
     problem.className = 'panel save-problem';
@@ -269,6 +299,7 @@ export function makeGameObjects(host: GameObjectsHost) {
     get placer() { return placer; },
     ownObjects: ownObjects as ReadonlyMap<object, readonly ExtraObject[]>,
     drawMapped,
+    showPicture,
     setup,
     shownExtraObjects,
     markPreview,
