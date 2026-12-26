@@ -131,11 +131,11 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await drive(game, 0, 0);
   await game.page.waitForTimeout(900);
   // the mark is there without the focus: after a click beside the buttons
-  const marked = result(game).locator('button.selected');
+  const marked = result(game).locator('button.chosen');
   await expect(marked).toHaveText(text('races.together.again'));
   await result(game).locator('.split-result-winner').click();
   await expect(marked).toHaveText(text('races.together.again'));
-  await expect(marked).toHaveCSS('background-color', 'rgb(79, 227, 255)');
+  await expect(marked).toHaveCSS('border-top-color', 'rgb(255, 210, 63)');
   await tap(game, 0, BUTTON.right);
   await expect(marked).toHaveText(text('races.together.another'));
   await tap(game, 1, BUTTON.left);
@@ -206,7 +206,7 @@ test('a guest saves nothing; a gate, a reset and giving up count for one person 
   await tap(game, 0, BUTTON.right);
   await tap(game, 0, BUTTON.a);
   await expect(result(game)).toContainText(text('races.together.choose'));
-  await expect(result(game).locator('.split-races button').first()).toHaveClass(/selected/);
+  await expect(result(game).locator('.split-races button').first()).toHaveClass(/chosen/);
   await game.page.waitForTimeout(900);
   await game.press('Enter');
   await game.until('the chosen race starts', (vt) => vt.splitRace.rules);

@@ -688,7 +688,10 @@ kbd {
   outline: 2px solid #ffd23f;
   outline-offset: 1px;
 }
-.settings-tabs button.active {
+/* golden: the open tab, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
+.settings-tabs button.active,
+.yourmap-game button.chosen:not(:disabled),
+.yourmap-game button.chosen:hover:not(:disabled) {
   background: #4b5a78;
   border-color: #ffd23f;
 }
@@ -1820,6 +1823,9 @@ kbd {
   outline: 2px solid #4fe3ff;
   outline-offset: 1px;
 }
+.yourmap-game button.chosen:focus-visible {
+  outline: none;
+}
 .board-box .board-head strong {
   overflow-wrap: anywhere;
 }
@@ -2628,16 +2634,6 @@ kbd {
   max-height: 60vh;
   padding: 3px;
   overflow-y: auto;
-}
-.split-result-box button.selected {
-  color: #0e1a20;
-  background: #4fe3ff;
-  border-color: #4fe3ff;
-  outline: 3px solid #fff;
-  outline-offset: 1px;
-}
-.split-result-box button.selected:hover {
-  background: #4fe3ff;
 }
 .split-result-hint {
   margin: 12px 0 0;
