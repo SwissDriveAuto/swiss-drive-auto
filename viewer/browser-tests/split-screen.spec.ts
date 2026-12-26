@@ -33,6 +33,8 @@ test('two people join with their gamepads, and each drives only their own vehicl
   await expect(start, 'one is alone').toBeDisabled();
   await tap(game, 0, BUTTON.a);
   await expect(dialog(game).locator('.split-place').nth(1)).toContainText('Pad 1');
+  await expect(dialog(game).locator('.split-half').first(), 'two gamepads need no keys').toBeHidden();
+  await expect(start).toBeInViewport({ ratio: 1 });
   await tap(game, 0, BUTTON.start);
   await bothDrive(game);
   await expect(dialog(game)).toBeHidden();
@@ -68,6 +70,7 @@ test('two people on one keyboard: the keys light up as they arrive, and each hal
   for (const key of ['KeyW', 'ArrowUp', 'ArrowLeft']) await game.page.keyboard.up(key);
   await expect(dialog(game).locator('kbd.down')).toHaveCount(0);
   await expect(dialog(game).locator('kbd.arrived')).toHaveCount(3);
+  await expect(dialog(game).getByRole('button', { name: text('game.split.start'), exact: true }), 'also in a low window').toBeInViewport({ ratio: 1 });
   // the vehicle of the second person
   await dialog(game).locator('.split-place').nth(1).getByRole('button', { name: text('game.split.vehicle') }).click();
   await game.press('Enter');

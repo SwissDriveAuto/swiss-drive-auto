@@ -116,8 +116,8 @@ export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadR
   return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive, design }) => ({ input, foot, drive, design }));
 }
 
-/** The driving hints: "W S / ↑ ↓ throttle / brake", one per driving action with keys, and getting out. */
-const DRIVE_IDS: readonly ActionId[] = [...SPECS.filter((a) => a.group === 'drive').map((a) => a.id as ActionId), 'drive'];
+/** The driving hints: "W S / ↑ ↓ throttle / brake", one per driving action with keys, and getting out (without `vehicle-look`, which is for the split screen). */
+const DRIVE_IDS: readonly ActionId[] = [...SPECS.filter((a) => a.group === 'drive' && a.id !== 'vehicle-look').map((a) => a.id as ActionId), 'drive'];
 const driveLabel = (id: ActionId) => (id === 'drive' ? t('bindings.help.getOut') : actionShort(actionSpec(id)));
 
 export function driveKeyHints(b: Bindings, layout?: ReadonlyMap<string, string>): { id: ActionId; chips: string[][]; label: string }[] {

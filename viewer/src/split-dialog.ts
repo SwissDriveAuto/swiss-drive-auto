@@ -62,6 +62,8 @@ export class SplitDialog {
   private shown = -1;
   private places: HTMLElement[] = [];
   private startButton: HTMLButtonElement | undefined;
+  /** What is about the keyboard only. */
+  private keyboard: HTMLElement | undefined;
   /** The key caps on the page by their code (a key can have two: driving and flying). */
   private readonly caps = new Map<string, HTMLElement[]>();
   private readonly listening = new AbortController();
@@ -151,14 +153,19 @@ export class SplitDialog {
     this.places = [el('section', 'split-place'), el('section', 'split-place')];
     this.startButton = Object.assign(el('button', 'split-start', t('game.split.start')), { type: 'button' });
     this.startButton.addEventListener('click', () => this.start());
+    this.keyboard = el(
+      'div',
+      '',
+      el('div', 'split-keys', this.half('left'), this.half('right')),
+      el('details', 'small', el('summary', '', t('game.split.air')), el('div', 'split-keys', this.keyTable('left', SHOWN_FLYING), this.keyTable('right', SHOWN_FLYING))),
+      el('p', 'small', t('game.split.test')),
+    );
     this.box.replaceChildren(
       titleRow(t('game.split.title'), closeButton(t('game.split.close'), () => this.close()), 'panel-title board-head'),
       el('p', '', t('game.split.join')),
       ...(this.host.players() ? [el('p', 'small', t('game.split.who', { left: keyName(PLAYER_KEY.left, layout), right: keyName(PLAYER_KEY.right, layout) }))] : []),
       el('div', 'split-places', ...this.places),
-      el('div', 'split-keys', this.half('left'), this.half('right')),
-      el('details', 'small', el('summary', '', t('game.split.air')), el('div', 'split-keys', this.keyTable('left', SHOWN_FLYING), this.keyTable('right', SHOWN_FLYING))),
-      el('p', 'small', t('game.split.test')),
+      this.keyboard,
       el('p', 'small', t('game.split.limits', { button: padName({ type: 'button', index: FLY_BUTTON }) })),
       el('div', 'split-buttons', this.startButton),
     );
@@ -218,6 +225,8 @@ export class SplitDialog {
           : [name, el('span', 'split-press', t('game.split.empty'))]),
       );
     });
+    // (two gamepads need no keys, and the dialog is short)
+    this.keyboard!.hidden = !!join.chosen?.every(({ source }) => source.kind === 'pad');
     this.startButton!.disabled = !join.ready;
   }
 

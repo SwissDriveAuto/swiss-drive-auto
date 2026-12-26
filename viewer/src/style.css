@@ -2403,8 +2403,10 @@ kbd {
 #split-display[hidden] {
   display: none;
 }
+/* (over the frame rate, which would hide the countdown) */
 .split-part {
   position: fixed;
+  z-index: 2;
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -2698,6 +2700,14 @@ kbd {
 .split-buttons {
   display: flex;
   justify-content: flex-end;
+}
+/* (in sight also in a low window, where the rest scrolls) */
+.split-box > .split-buttons {
+  position: sticky;
+  bottom: -14px;
+  margin: 0 -16px -14px;
+  padding: 8px 16px 12px;
+  background: #0e141a;
 }
 .split-box .split-start {
   min-width: 110px;
