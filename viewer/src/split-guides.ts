@@ -12,6 +12,7 @@ import { LocationTracker, type AddressTiles } from './location.ts';
 import type { LocationHud } from './location-hud.ts';
 import { Minimap } from './minimap.ts';
 import { peopleOf, personColour } from './people.ts';
+import type { Navigation } from './navigation.ts';
 import { formatDistance } from './route.ts';
 import type { Options } from './settings.ts';
 import type { Part } from './split-layout.ts';
@@ -50,14 +51,16 @@ interface Guide {
 
 export interface SplitGuidesHost {
   container: HTMLElement;
-  game: Pick<GameState, 'seats' | 'nav' | 'races' | 'addressTiles'>;
+  game: Pick<GameState, 'seats' | 'races' | 'addressTiles'>;
+  /** The destination and the route of the person in a seat. */
+  navOf(seat: number): Pick<Navigation, 'minimapRoute'> | undefined;
   options(): Pick<Options, 'minimap' | 'showAddress'>;
   /** The minimap of one player, for the national border. */
   minimap: Minimap;
   locationHud: Pick<LocationHud, 'tunnelAt'>;
 }
 
-export function makeSplitGuides({ container, game, options, minimap, locationHud }: SplitGuidesHost) {
+export function makeSplitGuides({ container, game, navOf, options, minimap, locationHud }: SplitGuidesHost) {
   const root = Object.assign(document.createElement('div'), { id: 'split-guides' });
   container.append(root);
   let parts: readonly Part[] = [];
@@ -132,13 +135,13 @@ export function makeSplitGuides({ container, game, options, minimap, locationHud
     const { driving } = game.seats[i]!;
     if (!driving) return;
     const { drawn } = driving.vehicle;
+    const route = navOf(i)?.minimapRoute;
     guide.minimap.border = minimap.border;
     guide.minimap.draw(
       { x: drawn.position.x, z: drawn.position.z, yaw: drawn.yaw, range: DRIVE_MAP_RANGE, colour: personColour(i) },
       {
         roads: driving.world.roads,
-        // (the destination is that of the one who plays alone too)
-        ...(i === 0 && game.nav?.minimapRoute ? { route: game.nav.minimapRoute } : {}),
+        ...(route ? { route } : {}),
         starts: game.races?.hud().starts ?? [],
         people: peopleOf(game.seats).filter((_, other) => other !== i),
       },

@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Tërhiq për të lëvizur · rrota ose + − për zmadhim · kliko për të vendosur destinacionin · / për të kërkuar · C përqendro · Delete fshi · {key} teleportohu · M ose Esc mbyll.',
   'map.keys.pad': 'Levë loje: leva e majtë lëviz hartën, këmbëzat zmadhojnë, A destinacion, X fshi, Y përqendro, B mbyll.',
   'map.keys.padTeleport': 'Levë loje: leva e majtë lëviz hartën, këmbëzat zmadhojnë, A destinacion, X fshi, Y përqendro, {pad} teleportohu, B mbyll.',
+  'map.half.keys': '{move} lëviz · {zoom} zmadho · {pick} destinacion · {teleport} teleportohu · {clear} fshi · {centre} përqendro · {close} mbyll',
+  'map.half.close': 'Mbyll hartën',
   'map.point': 'Pikë në hartë',
   'map.near': 'Pranë {place}',
   'map.noMap': 'Ende nuk ka hartë te {place}: atje nuk është publikuar asgjë',

@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Trair per spustar · rodella u + − per zoomar · clic per fixar la destinaziun · / per tschertgar · C centrar · Delete stizzar · {key} teleportar · M u Esc serrar.',
   'map.keys.pad': 'Gamepad: il stick sanester spusta, ils triggers zooman, A destinaziun, X stizzar, Y centrar, B serrar.',
   'map.keys.padTeleport': 'Gamepad: il stick sanester spusta, ils triggers zooman, A destinaziun, X stizzar, Y centrar, {pad} teleportar, B serrar.',
+  'map.half.keys': '{move} spustar · {zoom} zoomar · {pick} destinaziun · {teleport} teleportar · {clear} stizzar · {centre} centrar · {close} serrar',
+  'map.half.close': 'Serrar la charta',
   'map.point': 'Punct sin la charta',
   'map.near': 'Datiers da {place}',
   'map.noMap': 'Anc nagina charta a {place}: là n’è nagut publitgà',

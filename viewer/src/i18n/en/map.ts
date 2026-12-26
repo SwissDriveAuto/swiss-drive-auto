@@ -24,6 +24,8 @@ export const map = {
   'map.keys.mouseTeleport': 'Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear · {key} teleport · M or Esc close.',
   'map.keys.pad': 'Pad: left stick pans, triggers zoom, A destination, X clear, Y centre, B close.',
   'map.keys.padTeleport': 'Pad: left stick pans, triggers zoom, A destination, X clear, Y centre, {pad} teleport, B close.',
+  'map.half.keys': '{move} move · {zoom} zoom · {pick} destination · {teleport} teleport · {clear} clear · {centre} centre · {close} close',
+  'map.half.close': 'Close the map',
   'map.point': 'Point on the map',
   'map.near': 'Near {place}',
   'map.noMap': 'No map at {place} yet: nothing is published there',

@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Vilk, kad pastumtum · ratukas arba + − keičia mastelį · spustelėjimas nustato tikslą · / paieška · C centruoti · Delete išvalyti · {key} teleportuotis · M arba Esc uždaryti.',
   'map.keys.pad': 'Pultas: kairioji svirtis stumia, gaidukai keičia mastelį, A tikslas, X išvalyti, Y centruoti, B uždaryti.',
   'map.keys.padTeleport': 'Pultas: kairioji svirtis stumia, gaidukai keičia mastelį, A tikslas, X išvalyti, Y centruoti, {pad} teleportuotis, B uždaryti.',
+  'map.half.keys': '{move} stumti · {zoom} keisti mastelį · {pick} tikslas · {teleport} teleportuotis · {clear} išvalyti · {centre} centruoti · {close} uždaryti',
+  'map.half.close': 'Uždaryti žemėlapį',
   'map.point': 'Taškas žemėlapyje',
   'map.near': 'Netoli: {place}',
   'map.noMap': '{place}: žemėlapio dar nėra, ten nieko nepaskelbta',

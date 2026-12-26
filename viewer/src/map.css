@@ -216,7 +216,7 @@
 }
 
 /* The navigation panel over the 3D view (navigation.ts). */
-#nav {
+:is(#nav, .split-nav) {
   position: fixed;
   top: 12px;
   left: 50%;
@@ -234,23 +234,23 @@
   pointer-events: none;
   max-width: min(560px, calc(100vw - 40px));
 }
-.yourmap-game.driving #nav {
+.yourmap-game.driving :is(#nav, .split-nav) {
   top: 104px;
 }
-#nav[hidden] {
+:is(#nav, .split-nav)[hidden] {
   display: none;
 }
-#nav .nav-arrow {
+:is(#nav, .split-nav) .nav-arrow {
   font-size: 30px;
   line-height: 1;
   color: #d9a8ff;
   min-width: 1.1em;
   text-align: center;
 }
-#nav .nav-next {
+:is(#nav, .split-nav) .nav-next {
   font-weight: 600;
 }
-#nav .nav-rest {
+:is(#nav, .split-nav) .nav-rest {
   font-size: 13px;
   color: #b7c4cc;
 }

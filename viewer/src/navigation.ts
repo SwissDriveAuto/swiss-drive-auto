@@ -146,7 +146,7 @@ export class Navigation {
 
   constructor(host: NavigationHost) {
     this.host = host;
-    this.panel = Object.assign(document.createElement('div'), { id: 'nav', hidden: true });
+    this.panel = Object.assign(document.createElement('div'), { ...(host.shares ? { className: 'split-nav' } : { id: 'nav' }), hidden: true });
     this.arrow = Object.assign(document.createElement('div'), { className: 'nav-arrow' });
     this.next = Object.assign(document.createElement('div'), { className: 'nav-next' });
     this.rest = Object.assign(document.createElement('div'), { className: 'nav-rest' });
@@ -342,6 +342,11 @@ export class Navigation {
     this.own.visible = own;
   }
 
+  /** The directions stand at the top of this part of a split screen; undefined: of the whole one. */
+  place(part?: { x: number; y: number; width: number }): void {
+    Object.assign(this.panel.style, part ? { left: `${part.x + part.width / 2}px`, top: `${part.y + 10}px`, maxWidth: `${Math.round(part.width * 0.7)}px` } : { left: '', top: '', maxWidth: '' });
+  }
+
   /** The map's view (tests and the race designer). */
   get mapScreen(): MapScreen | undefined {
     return this.screen;
@@ -498,7 +503,7 @@ export class Navigation {
     const next = t.next();
     const left = t.remaining;
     const eta = formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap));
-    this.panel.hidden = this.mapOpen;
+    this.panel.hidden = this.mapOpen || !!this.host.choosing?.();
     if (next && next.distance < 3000) {
       this.arrow.textContent = TURN_ARROWS[next.maneuver.kind];
       this.next.textContent = translate('map.nav.turnIn', { distance: formatDistance(next.distance), turn: turnText(next.maneuver) });

@@ -258,6 +258,15 @@ export class Driving {
     this.outOfWalls();
   }
 
+  /** At rest where it is, at once; false in the air: it lands first. */
+  halt(): boolean {
+    const v = this.vehicle;
+    if (!v.grounded) return false;
+    const { x, y, z } = v.position;
+    v.place(x, z, v.yaw, y + 0.3, v.level);
+    return true;
+  }
+
   /**
    * Puts the vehicle at rest where it stood on an earlier visit, its wheels then at height `y`: on the ground, the
    * bridge or the tunnel's deck that is there now. Where none is near that height any more (a newer map), as `placeClear`.

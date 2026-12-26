@@ -44,6 +44,7 @@ import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from '.
 import { EYE_HEIGHT, makeSeat, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
+import { makeSplitMaps } from './split-maps.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
 import { makeGameWalk } from './game-walk.ts';
@@ -544,6 +545,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openHousePlacer: (placer) => houseArea.openPlacer(placer),
     hasMap: (x, z) => loadArea.hasMap(x, z),
     mapAt: (x, z) => loadArea.mapAt(x, z),
+    sayTo: (s, text) => splitMaps.say(s, text),
+    choosing: (s) => splitMaps.isOpen(s),
   });
   const { rayAt, aheadOf, placerView } = makeGamePlacer({ app, container, game, renderer, camera, desktop, gamepad, hud, prefs, keyLayout: () => applied.keyLayout, viewCovered: () => viewCovered(), askConfirm });
   const houseArea = makeGameHouse({
@@ -643,6 +646,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placingHouse,
     endPause: pause.end,
     updatePause,
+    signal,
+  });
+  const splitMaps = makeSplitMaps({
+    container,
+    game,
+    prefs,
+    hud,
+    credits,
+    keyLayout: () => applied.keyLayout,
+    makeNavigation: mapArea.navigationOf,
+    house: () => (houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : undefined),
     signal,
   });
   applied.start();
@@ -805,6 +819,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     bench,
     pause,
     split,
+    splitMaps,
     keys,
     askConfirm,
     trainAction,
@@ -876,7 +891,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
-    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud }),
+    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf }),
+    splitMaps,
     waitForData,
   });
   const { measure } = frameArea;
@@ -981,6 +997,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boardDialog.dispose();
     playersDialog?.dispose();
     split.dispose();
+    splitMaps.dispose();
     menu.dispose();
     settingsPage.dispose();
     game.nav?.dispose();
@@ -1030,6 +1047,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       benchArea,
       pause,
       split,
+      splitMaps,
       toggleDriving,
       measure,
       onAction: (a) => controlArea.onAction(seat, a),
