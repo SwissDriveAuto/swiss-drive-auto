@@ -123,7 +123,8 @@ export function makeSplitVehicles({ container, game, choices, keyLayout, signal 
       root.hidden = parts.length < 2;
       for (const box of boxes) {
         const { seat, place, choosing } = box;
-        if (game.seats[place] !== seat || !box.driving.active || game.races?.racing) {
+        // (one player alone has no box: their vehicle would stand for ever)
+        if (game.seats.length < 2 || game.seats[place] !== seat || !box.driving.active || game.races?.racing) {
           close(box);
           continue;
         }

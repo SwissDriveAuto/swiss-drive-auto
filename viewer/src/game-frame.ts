@@ -365,9 +365,10 @@ export function makeGameFrame(host: GameFrameHost) {
       camera.rotation.set(-0.12, 0, 0);
     } else if (game.walker && !paused) {
       updateTrains(dt);
+      // (also when one player goes on alone in the air, above a vehicle that still falls)
+      splitFly.update(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active || seats.length > 1) {
-        splitFly.update(dt);
         splitRace.begin(dt);
         const holds = splitRace.holds || jumps.covering;
         for (let i = 0; i < seats.length; i++) {
