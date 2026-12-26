@@ -197,9 +197,16 @@ test('the picture of one person does not change when the other one looks around'
   const turned = await difference(game, '(vt) => (vt.seats[1].desktop.yaw += 1.5)');
   expect(turned.right, 'the right part shows another direction').toBeGreaterThan(5);
   expect(turned.left, 'the left part stays as it is').toBeLessThan(still.left + 0.5);
-  // (the view of who drives turns back slowly)
-  await game.vt((vt) => (vt.seats[1].desktop.yaw = 0));
-  await game.page.waitForTimeout(1500);
+  // the view of who drives turns back slowly, over more time when the frames are slow: until it stands still
+  await game.page.evaluate(`(async () => {
+    const { desktop, driving } = window.vt.seats[1];
+    desktop.yaw = 0;
+    let last = driving.cam.clone();
+    for (let still = 0; still < 10; last = driving.cam.clone()) {
+      await new Promise(requestAnimationFrame);
+      still = driving.cam.distanceTo(last) < 1e-5 ? still + 1 : 0;
+    }
+  })()`);
   const other = await difference(game, '(vt) => (vt.seats[0].desktop.yaw += 1.5)');
   expect(other.left).toBeGreaterThan(5);
   expect(other.right).toBeLessThan(still.right + 0.5);
