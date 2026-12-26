@@ -4,6 +4,7 @@
  * Node service can import it to accept exactly what the game writes; `./engine` re-exports the browser side.
  */
 export { assertReplaces, COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './user-store.ts';
+export { knownFields, type RaceCollection } from './known-fields.ts';
 export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, LAYOUT_TURN_TOLERANCE } from './race-course.ts';
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
 export { isVehicleKind, RACE_LIMITS, type VehicleKind } from './car-specs.ts';
