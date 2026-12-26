@@ -212,7 +212,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     function differences(): PictureDifference[] {
       const out: PictureDifference[] = [];
       const say = (what: PictureDifferenceKind, text: string) => void out.push({ what, text });
-      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera), reaches);
+      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera), blockAt);
       if (blocks.other) say('map', t('game.opened.different.map'));
       if (blocks.gone || eyeAt === 'none' || personAt === 'none') say('place', t('game.opened.different.place'));
       recipe.vehicles.forEach(({ model }, i) => {
@@ -238,17 +238,16 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     }
   }
 
-  /** Whether this map has a block, open or not. */
-  function reaches(id: string): boolean {
+  /** What this map has in the middle of a block; undefined for an id that is not of the Swiss grid: nobody knows where it is. */
+  function blockAt(id: string): MapAt | undefined {
     let block: Block;
     try {
       block = parseBlockId(id);
     } catch {
-      // (not of the Swiss grid: nobody knows where it is)
-      return false;
+      return undefined;
     }
     const { x, z } = placeIn(game.worldPkg!.origin, { e: block.e + BLOCK_SIZE / 2, n: block.n + BLOCK_SIZE / 2, height: 0 });
-    return host.mapAt(x, z) !== 'none';
+    return host.mapAt(x, z);
   }
 
   /** The options as they are in effect without a picture (the quality can be one for this visit). */
