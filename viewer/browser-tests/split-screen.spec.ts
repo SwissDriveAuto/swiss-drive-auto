@@ -429,7 +429,7 @@ test('a button on a second gamepad: one note says where two can play', async ({ 
   await plug(game, 1);
   await tap(game, 0, BUTTON.a);
   const note = game.page.locator('#message');
-  const hint = text('game.split.hintButton').replace('{button}', 'Menu').replace('{split}', text('game.split.title'));
+  const hint = text('game.split.hintButton').replace('{button}', 'Menu / Options').replace('{split}', text('game.split.title'));
   await expect(note).not.toHaveText(hint);
   await tap(game, 1, BUTTON.a);
   await expect(note).toHaveText(hint);
