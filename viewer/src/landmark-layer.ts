@@ -10,7 +10,9 @@
  *
  * Extra objects can be many: their areas come and go with the player, and only the nearest are drawn, as many as
  * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races). The player's own objects
- * (`setOwn`, the plugin of try-object.ts) are previews too.
+ * (`setOwn`, the plugin of try-object.ts) are previews too. One of these can stand for an extra object (`insteadOf`):
+ * while it is drawn, that one is neither drawn nor solid (`covered`). This is asked each time, never kept, so it ends at
+ * once when a race begins, and it does not matter which of the two comes first.
  *
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
@@ -18,7 +20,7 @@
 import { Box3, Group, Mesh, MeshLambertMaterial } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
-import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects } from './extra-objects.ts';
+import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
 import { LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
 import { fetchModel, listModels, messageOf, modelFolder, patiently, type ModelSource } from './model-folder.ts';
@@ -85,7 +87,7 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
-  /** When two want the same building, the lower one has it: a preview, a landmark, an extra object. */
+  /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
   rank: number;
 }
 
@@ -97,7 +99,7 @@ interface Item extends LandmarkEntry {
   /** Loads its model and where it stands. */
   read(signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost?: ModelCost }>;
   /** An extra object: its entry, its area, the most it can cost, and what it costs (once it was read). */
-  extra?: { entry: ExtraObject; area: string; most: ModelCost; cost?: ModelCost };
+  extra?: { entry: PluginObject; area: string; most: ModelCost; cost?: ModelCost; /** The plain buildings that it stands for. */ replaces: readonly BuildingBox[] };
   /** Undefined: far away. `failed` stays. */
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
@@ -138,7 +140,9 @@ export class LandmarkLayer {
   private items: Item[] = [];
   private readonly areas: ObjectAreas | undefined;
   /** The player's own objects that `setOwn` gave, until they are taken over. */
-  private nextOwn: readonly ExtraObject[] | undefined;
+  private nextOwn: readonly PluginObject[] | undefined;
+  /** Those of the player's own objects that stand for an extra object. */
+  private standIns: readonly Item[] = [];
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
   /** Ids that came twice: told once. */
@@ -183,7 +187,7 @@ export class LandmarkLayer {
     const { collision, reach: r, x, z } = item;
     if (!collision) return undefined;
     // (its height is that of the ground, which comes later)
-    return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), item.base) };
+    return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), () => (this.covered(item) ? undefined : item.base())) };
   }
 
   private addExtras(area: string, objects: readonly CheckedObject[]): void {
@@ -202,7 +206,7 @@ export class LandmarkLayer {
       items.push({
         ...listed, ...this.standing(listed),
         read: (signal) => readExtra(entry, signal),
-        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 } },
+        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) },
         ...(this.failed.has(id) ? { state: 'failed' } : {}),
       });
     }
@@ -223,7 +227,7 @@ export class LandmarkLayer {
    * The objects of the player's own, all as previews, in place of those given before. One whose model is the same stays
    * loaded, also when it stands somewhere else now.
    */
-  setOwn(objects: readonly ExtraObject[]): void {
+  setOwn(objects: readonly PluginObject[]): void {
     this.nextOwn = objects;
   }
 
@@ -243,6 +247,31 @@ export class LandmarkLayer {
       return false;
     });
     this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
+    this.standIns = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.insteadOf !== undefined);
+  }
+
+  /** Whether an object of the player's own is drawn in the place of this extra object: then it is neither drawn nor solid. */
+  private covered({ id, extra }: Item): boolean {
+    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && s.state.root.visible);
+  }
+
+  /**
+   * Hides the extra objects that another one stands for now, for the world, which has decided which models in the place
+   * of buildings are drawn. Returns the plain buildings of each: they stay out of the picture, as with its own model.
+   */
+  hideCovered(): (readonly BuildingBox[])[] {
+    if (!this.standIns.length) return [];
+    const covered = this.items.filter((i) => this.covered(i));
+    for (const { state, shapes } of covered) {
+      if (isModel(state)) state.root.visible = false;
+      if (shapes) shapes.visible = false;
+    }
+    return covered.flatMap((i) => (i.extra!.replaces.length ? [i.extra!.replaces] : []));
+  }
+
+  /** Whether this model is that of an extra object that another one stands for now. */
+  isCovered(landmark: Landmark): boolean {
+    return this.standIns.length > 0 && this.items.some((i) => i.state === landmark && this.covered(i));
   }
 
   /** Puts an own object somewhere else, at once; false: there is none with this id. */
@@ -258,7 +287,7 @@ export class LandmarkLayer {
     return item && isModel(item.state) ? item.state.root : undefined;
   }
 
-  private putOwn(item: Item, entry: ExtraObject): void {
+  private putOwn(item: Item, entry: PluginObject): void {
     const { at, heading, height } = entry.place;
     item.extra!.entry = entry;
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
@@ -301,9 +330,10 @@ export class LandmarkLayer {
   topAt(x: number, z: number, plainTop: (x: number, z: number) => number | undefined): number | undefined {
     const tops: number[] = [];
     const originOf = (id: string): boolean => this.items.some((i) => i.id === id && Math.hypot(i.x - x, i.z - z) < 0.5);
-    for (const { collision, reach, heading, base, extra, x: ix, z: iz } of this.items) {
+    for (const item of this.items) {
+      const { collision, reach, heading, base, extra, x: ix, z: iz } = item;
       const off = Math.hypot(ix - x, iz - z);
-      if (!collision || off > reach || !(off < 0.5 || onShapes(collision, x - ix, z - iz, heading!))) continue;
+      if (!collision || this.covered(item) || off > reach || !(off < 0.5 || onShapes(collision, x - ix, z - iz, heading!))) continue;
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
@@ -405,15 +435,15 @@ export class LandmarkLayer {
   }
 
   private hidden(item: Item): boolean {
-    return !this.previews && item.extra?.entry.state === 'preview';
+    return (!this.previews && item.extra?.entry.state === 'preview') || this.covered(item);
   }
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */
   private stand(item: Item, near: boolean): void {
     const model = isModel(item.state) && !item.state.replaces.length ? item.state.root : undefined;
     if (!model && !item.shapes && !(near && item.collision)) return;
-    const y = item.base();
-    if (model) this.place(model, this.hidden(item) ? undefined : y);
+    const y = this.hidden(item) ? undefined : item.base();
+    if (model) this.place(model, y);
     if (model || !near) this.dropShapes(item);
     else {
       item.shapes ??= this.drawShapes(item);
@@ -463,7 +493,7 @@ export class LandmarkLayer {
       if (item.extra) this.turnTo(root, item.extra.entry.place);
       this.root.add(root);
       const state = item.extra?.entry.state;
-      const landmark: Landmark = { id: item.id, root, rank: state === 'preview' ? 0 : state ? 2 : 1, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
+      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
     })().catch((err: unknown) => {
@@ -515,6 +545,7 @@ export class LandmarkLayer {
       this.o.world.remove(partOf(item.extra ? areaPart(item.extra.area) : item.id));
     }
     this.items = [];
+    this.standIns = [];
     this.root.removeFromParent();
   }
 }

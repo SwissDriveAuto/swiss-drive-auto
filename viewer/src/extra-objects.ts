@@ -29,6 +29,12 @@ export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' |
   state?: 'normal' | 'preview';
 }
 
+/** An object that a plugin shows (`PluginObjects.show`). */
+export interface PluginObject extends ExtraObject {
+  /** The id of an extra object of the host that this one stands for, for example its older version: that one is gone while this one is drawn. */
+  insteadOf?: string;
+}
+
 /** A part of the map in LV95, m. */
 export type ObjectArea = RaceBox;
 

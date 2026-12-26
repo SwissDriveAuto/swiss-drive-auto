@@ -9,7 +9,7 @@
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
 import type { BenchmarkReport } from './benchmark-format.ts';
-import type { ExtraObject } from './extra-objects.ts';
+import type { ExtraObject, PluginObject } from './extra-objects.ts';
 import type { Locale } from './i18n.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
@@ -58,6 +58,19 @@ export interface RaceStartedEvent {
   /** The world package the race is driven on. */
   stamp: PackageStamp;
   physics: PhysicsOptions;
+}
+
+/**
+ * Why a run ended without a finish: `given-up` the player ended the race or the test drive; `left-vehicle` they got out;
+ * `teleport`; `restart` back to the start line, also by a change of the vehicle; `other-run` another run was started;
+ * `race-changed` the race was deleted, taken away, replaced, or saved with another course.
+ */
+export type RaceAbortReason = 'given-up' | 'left-vehicle' | 'teleport' | 'restart' | 'other-run' | 'race-changed';
+
+/** `raceAborted`: after a `raceReady` comes either this or `raceFinished`, once. The clock may not have started yet. */
+export interface RaceAbortedEvent extends RaceStartedEvent {
+  /** More reasons can come: treat one that you do not know as `given-up`. */
+  reason: RaceAbortReason;
 }
 
 export interface RaceFinishedEvent {
@@ -125,6 +138,7 @@ export interface GameEvents {
   raceReady: RaceStartedEvent;
   raceStarted: RaceStartedEvent;
   raceFinished: RaceFinishedEvent;
+  raceAborted: RaceAbortedEvent;
   teleported: TeleportedEvent;
   settingsChanged: SettingsChangedEvent;
   benchmarkFinished: BenchmarkFinishedEvent;
@@ -396,8 +410,9 @@ export interface PluginObjects {
    * Shows these objects, in place of those that this plugin gave before. They are always previews: they stop nobody, the
    * screen says so, and they are gone during a race. Each is checked like an extra object of the host; one that is not
    * good is left out with a note in the console. One with the same id and hash keeps its model. Works from `setup` on.
+   * One with `insteadOf` stands for the extra object of the host with that id, which is gone while this one is drawn.
    */
-  show(objects: readonly ExtraObject[]): void;
+  show(objects: readonly PluginObject[]): void;
   /**
    * The ground under a point of the window (CSS pixels), else in front of the player, for an object that reaches `reach` m
    * around its middle: never so near that the player would stand in it. Its front looks at the player. Undefined while
@@ -410,6 +425,17 @@ export interface PluginObjects {
    * the tool stays open and says why. Resolves when the tool was closed; false when it did not open (a race, for example).
    */
   move(id: string, save: (place: ExtraObject['place']) => Promise<void>): Promise<boolean>;
+}
+
+/** Where `PluginContext.teleport` goes. */
+export interface TeleportTarget {
+  /** LV95 metres, as in `position`. */
+  e: number;
+  n: number;
+  /** Where the player looks, degrees clockwise from north; undefined: as before. A vehicle that is put on a road looks along it. */
+  heading?: number;
+  /** The name of the place, for the notes, the screen of the jump and the event `teleported`. */
+  label?: string;
 }
 
 /** What `setup` gets. */
@@ -449,6 +475,13 @@ export interface PluginContext<Handle = unknown> {
   /** Opens the map on an area (LV95 metres); the settings or a menu page close first. False without a map. Optional for the same reason as `openMenuPage`. */
   showOnMap?(area: { minE: number; minN: number; maxE: number; maxN: number }): boolean;
   /**
+   * Takes the player to a place, as the teleport of the map does: what covers the view closes, a race ends, and the
+   * screen for jumps shows while the place loads. True when the player is there and the screen is gone; false when it
+   * did not happen: no map there, the world still loads (before `worldReady`), a benchmark runs, the house or an object
+   * is being placed, or another teleport came in between. Optional for the same reason as `openMenuPage`.
+   */
+  teleport?(to: TeleportTarget): Promise<boolean>;
+  /**
    * Holds the game's input while the plugin's own screen is over the game, as `GameHandle.holdInput` does: works from
    * `setup` on, also before `startGame` has resolved. Returns the release; a hold is also released when the game is
    * disposed or the plugin is left out. Optional for the same reason as `openMenuPage`.
@@ -470,7 +503,7 @@ export interface GamePlugin<Handle = unknown> {
 /** The base of each plugin's context (the host adds the per-plugin `on`, `slot`, `beforeRun` and `objects.show`). */
 export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot' | 'beforeRun' | 'objects'> & {
   /** `show` is told whose objects they are. */
-  readonly objects?: Omit<PluginObjects, 'show'> & { show(objects: readonly ExtraObject[], owner: object): void };
+  readonly objects?: Omit<PluginObjects, 'show'> & { show(objects: readonly PluginObject[], owner: object): void };
 };
 
 const defaultLog = (message: string, err: unknown): void => console.error(`[plugins] ${message}`, err);

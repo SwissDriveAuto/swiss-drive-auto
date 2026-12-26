@@ -292,6 +292,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `openMenuPage?(id)` | Opens the `menu.pages` entry with this `id`, for a link in a hint; false when there is no such page. See "The menu" below. Always set by the engine; optional in the type, so that a host's own test doubles of the context stay valid. |
 | `position?()` | Where the player is, LV95 metres `{ e, n }`; undefined while there is no map. Always set by the engine; optional in the type like `openMenuPage`. |
 | `showOnMap?(area)` | Opens the map on an area (LV95 metres, `{ minE, minN, maxE, maxN }`) and closes the settings or a menu page first; false without a map. Always set by the engine; optional in the type like `openMenuPage`. |
+| `teleport?(to)` | Takes the player to `{ e, n, heading?, label? }` (LV95 metres; degrees clockwise from north), see "Teleport" below. Always set by the engine; optional in the type like `openMenuPage`. |
 | `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
@@ -308,11 +309,38 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 | Member | |
 |---|---|
 | `available` | Whether this map can show them: a map in Swiss coordinates. Known from `worldReady` on. |
-| `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. |
+| `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. With `insteadOf` one of them stands for an extra object of yours, see below. |
 | `ground(at?, reach?)` | A `place` on the ground under a point of the window (`clientX`, `clientY`), else in front of the player. With `reach` (m around the middle of the object) it is never so near that the player would stand in it. Undefined while there is no ground. |
 | `move(id, save)` | Lets the player move and turn a shown object with the mouse, the keys or the gamepad. The map and the settings close, and the player goes there when it is far away. `save(place)` is called when the player saves; when it rejects, the tool stays open and says so. Resolves with `true` when the tool was closed and with `false` when it did not open, for example during a race. |
 
 They are always previews, whatever `state` says: they stop nobody, the screen says "Preview", and they are gone during a race. They are checked like the objects of a host and share the same limits for what is drawn. They are not in `shownExtraObjects()` and not in the credits. They go when the plugin goes.
+
+**A new version in the place of the old one.** An object in the list can name the `id` of one of your [extra objects](#extra-objects) that it stands for (type `PluginObject`):
+
+```ts
+ctx.objects.show([{ ...newVersion, id: 'fountain-new', insteadOf: 'fountain' }]);
+```
+
+- While the new one is drawn, the old one is neither drawn nor solid, and it is not in `shownExtraObjects()` nor in the credits. The new one can stand somewhere else and have another size.
+- The old one stays until the model of the new one is there, and also when that model cannot be shown.
+- Plain buildings that the old one `replaces` do not come back into the picture. They stay solid, as under every preview.
+- During a race the new one is gone and the old one is there, drawn and solid from before the vehicle is put on the line. So the race is the same for everybody.
+- The old one comes back when the list no longer names it and when the plugin goes. It can also come later than the new one, with its area.
+- An id that no extra object has changes nothing. A [landmark](#landmarks) cannot be named.
+
+### Teleport
+
+```ts
+const there = await ctx.teleport?.({ e: 2600000, n: 1200000, heading: 90, label: 'The fountain' });
+```
+
+It is the teleport of the map: the player keeps walking, driving or flying, a vehicle goes onto a road near the place, and nobody ends inside a building (on one, the player arrives in the air above it). What covers the view closes first: the map, the menu, the settings and the lists of times. The [screen for jumps](#jumps) shows while the place loads, also when its block is not open yet, and `teleported` follows. It resolves with `true` when the player is there and the screen is gone.
+
+- **A race** ends, as with the map (`raceAborted` with the reason `teleport`). It does not ask the player: do that first when you want it.
+- **No map there:** resolves with `false`, and a note says so. The player stays, and a race goes on. The map's own teleport goes to the edge when the place is a little outside; this one never does. When a block that should be there cannot be loaded, the player comes back to where they were, but the race has ended.
+- **While the game loads** (before `worldReady`) it does nothing and resolves with `false`. For the first place use the option `start`.
+- **In VR** it works the same, but without the screen: the player sees the place load.
+- Also `false`, and nothing happens: during a benchmark, and while the player places the house or an object. When another teleport starts before this one has arrived, this one resolves with `false`.
 
 ### Try an object
 
@@ -469,14 +497,28 @@ Each listener (and each `race.finished` entry) gets its own copy of the payload:
 | Event | Payload |
 |---|---|
 | `worldReady` | `{ world, house, origin?, stamp? }`: the world package (and house) loaded and the first view ready; `stamp` is the package's `PackageStamp`. |
-| `raceReady` | `{ raceId, race, vehicle, trees, realistic, start, fromGate?, counts, stamp, physics }`: the vehicle is placed on the start line (or before the gate of a test drive), waiting; a run aborted now has no `raceStarted` and no finish. |
+| `raceReady` | `{ raceId, race, vehicle, trees, realistic, start, fromGate?, counts, stamp, physics }`: the vehicle is placed on the start line (or before the gate of a test drive), waiting; a run aborted now has no `raceStarted` and no finish, but `raceAborted`. |
 | `raceStarted` | The same fields: the vehicle drove off and the race clock started (`physics` as they are now). |
 | `raceFinished` | `{ raceId, race, vehicle, trees, realistic, start, counts, time, splits, record, paused?, stamp, build?, physics, physicsModified }` |
+| `raceAborted` | The fields of `raceReady`, as they are now, and `reason`: the run ended without a finish. See "The end of a run" below. |
 | `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |
 | `benchmarkFinished` | `{ report }`: a benchmark run, a sweep, a route or a recording while playing ended and its report (`BenchmarkReport`) was saved in the user store's `benchmarks` or downloaded. |
 | `settingsChanged` | `{ settings, options }`: settings were applied (the settings page, a key that changes a setting such as the vehicle, tree collisions or the looks, or a plugin); `options` are the ones in effect. |
 
 For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car`, `bike` or `kart` (see [The go-kart in races](#the-go-kart-in-races)); `trees` says whether the trees stand (drawn, so their trunks stop the vehicle); `realistic` says whether it is a realistic race (the player's setting "Realistic races" when the vehicle was put on the line: parked cars, street lamps, the trees and mounds of roundabouts and the like stand and stop the vehicle), else an arcade one (the default: they are not there; by night the street lamps are drawn and lit, but do not stop the vehicle): `vehicle`, `trees` and `realistic` are the run's class, and best times and ghosts are kept per class (in `raceFinished`, `trees` is true only when they stood from the moment the clock started to the finish, and `realistic` only when the obstacles did; a realistic run whose ground changes to the aerial imagery goes on as an arcade run); `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate, or to the number of run gates when it starts behind a ramp after the finish); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best in this class; `physics` is `{ carTopSpeed, bikeTopSpeed, kartTopSpeed, treeCollisions }` as raced: races ignore the top speed and tree collision settings, so the top speeds are always those of `RACE_LIMITS` (300 km/h, the go-kart 130 km/h) and `treeCollisions` is `trees`; `physicsModified` is `realistic || !trees` (not the default class). The guardrails of bridges, and the walls, guardrails and other barriers beside the roads stop the vehicle in every race, whatever the free drive setting says (a wall on a traffic island or in a roundabout only in a realistic one). A leaderboard can count only runs with `counts` and `start !== 'test'`, ranked per class (`vehicle`, `trees`, `realistic`), on the `stamp` it expects; it must also compare the race itself (`race` is a copy as driven, and a race may be edited under the same id) and take into account removed trees (they change what a vehicle hits: run without `features.removals`, or check the user's removals). In races every building stands, removed or not. The events come from the player's browser: they say what happened, they are not proof of it. `RACE_RULES_VERSION` (exported by `./engine` and `./user-data`) is raised when the race rules change in a way that alters times (physics, top speed, tree collision, gate crossing, the clock); rank only times made under the same version. `runGates(race)` lists the gates a run crosses in order (checkpoints of every lap, then the line or the finish), so its length is the number of splits a finished run has.
+
+**The end of a run.** After each `raceReady` comes either `raceFinished` or `raceAborted`, once and never both; only the end of the game itself (`dispose`, a closed page) sends none. A test drive has them too (`counts: false`). `reason` says why:
+
+| `reason` | |
+|---|---|
+| `given-up` | The player ended the race or the test drive, also by closing the editor of the test drive. |
+| `left-vehicle` | The player got out. |
+| `teleport` | A teleport: of the map, of a plugin, to a start (`goToStart`). |
+| `restart` | Back to the start line, also after a change of the vehicle. A new `raceReady` follows. |
+| `other-run` | Another run was started, of the same race or of another one. Its `raceReady` follows, unless a `beforeRun` holds it back. |
+| `race-changed` | The race was deleted, taken away (`removeShared`), replaced (`addShared` with the same id) or saved with another course. |
+
+More reasons can come later: treat one that you do not know as `given-up`. `raceFinished` can come a moment after the finish, when the times are saved; when the player leaves meanwhile, it still comes and there is no `raceAborted`.
 
 **The pause.** The player can pause the game at any moment, also in a race, and look around with a free camera (key J, "Pause" in the menu; [viewer/README.md](README.md#pause)). The vehicle, the race clock and the ghost stand still, and the run goes on from exactly the same state. `raceFinished` has `paused: true` when the player did this while the clock was running, else `false`. The engine counts and saves the run as usual; a host that wants runs in one go for its leaderboard leaves those with `paused` out. The mark is not in the saved results. The full-screen map stops the clock too, as before, and sets no mark. During the pause the container has the class `game-paused`, and all that the engine and the plugins show in it is hidden, the map credits included; boxes of your own outside the container can hide with the same class.
 
@@ -502,7 +544,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. It also has the plugin [`tryObjectPlugin`](#try-an-object). Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` and `raceAborted` to the console; two buttons on its settings page show a new version of a fountain in the place of the old one (`insteadOf`) and take the player there (`teleport`); it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. It also has the plugin [`tryObjectPlugin`](#try-an-object). Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 
@@ -596,7 +638,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 - **The hash.** A model with another SHA-256 is refused. The model of a normal object is kept in the browser under its hash (as the files of a published map) and never asked for again, whatever its address: a changed model needs a new hash. To take an object out, take its entry out of your list: a model that no entry names is not read from there. A preview is not kept.
 - **What is solid** is in the list, never in the model, as for the [landmarks](#landmarks): `collision` for an object on free ground (`box` is a box of its `size`), the plain buildings for one that `replaces` them. All shapes of the standard count, also a `ramp`, on which people walk up and which stops vehicles. Vehicles wait for the lists around them, so an object is solid before one can reach it. Up to 400 m away the shapes are drawn in grey while a model is not there. **The race build does not know these objects.** Give the same list to all players of a race, and look at the races near a solid object when you add, move or remove it: old times were driven without it. An object with `collision: 'none'` changes no race.
 - **Previews** are for objects that nobody has reviewed. They stop nobody (a building that one replaces stays solid), the screen says "Preview" with the name of the nearest one while one is drawn, and from the start line to the finish of a run they are gone and the plain buildings are back. So a time and a ghost are the same with and without them. The mark is not drawn in a VR headset.
-- **Two for one building:** a preview is drawn before a landmark, a landmark before a normal extra object. On free ground both are drawn. An id that is taken, also by a landmark, is left out: give a preview of a new version an id of its own.
+- **Two for one building:** a preview is drawn before a landmark, a landmark before a normal extra object. On free ground both are drawn. An id that is taken, also by a landmark, is left out: give a preview of a new version an id of its own. An object that a plugin shows can take the place of one ([`insteadOf`](#objects-of-a-plugin)).
 - **Credits.** The page "Credits" of the menu names the objects that are drawn now with author and licence, and the works in `sources`. For a list of your own, `handle.shownExtraObjects()` gives the entries that are drawn now, the nearest first. Show the names as text, never as HTML.
 - **Nothing is trusted.** Each entry and each model is checked by the rules of the standard before it is used; a model with a link to another file is refused. What is not good is left out with one note in the console and not asked for again. No failure stops the game.
 - They do not clear their place: trees, parked cars and roads of the map stay, and routes do not go around them. An object with [`place.clears`](../docs/make-an-object.md#what-is-gone) is left out: it would take buildings away for good, also from under a race. That is for the [landmarks](#landmarks) that come with the game or that you serve yourself. On a map with a projection of its own nothing is asked for.

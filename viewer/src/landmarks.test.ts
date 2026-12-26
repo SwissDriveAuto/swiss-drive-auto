@@ -8,8 +8,8 @@ import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBa
 import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { checkExtraObject } from './extra-object-file.ts';
-import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea } from './extra-objects.ts';
+import { checkExtraObject, checkPluginObject } from './extra-object-file.ts';
+import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea, type PluginObject } from './extra-objects.ts';
 import { encodeGhost, GhostRecorder } from './ghost.ts';
 import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { LIST_TIMES } from './model-folder.ts';
@@ -689,4 +689,97 @@ test('own objects: always previews, moved without loading again, gone when they 
   w.landmarks!.setOwn([own({ id: 'own-2', place: placed(700, 600) })]);
   await frames(1);
   assert.deepEqual([all(), w.landmarks!.ownRoot('own-1'), w.landmarks!.moveOwn('own-1', placed(1, 1))], [['own-2'], undefined, false]);
+});
+
+const instead = (insteadOf: string, more: Partial<ExtraObject> = {}): PluginObject => extra({ id: 'own-new', collision: 'none', insteadOf, ...more } as Partial<PluginObject>);
+
+test('an own object in the place of an extra object: that one is neither drawn nor solid until it goes, and in a race it is there', async (t) => {
+  const asked = web(t);
+  const { w, frames, until, push } = world(t, { extraObjects: [extra(), extra({ id: 'other', place: placed(700, 600) })], ownObjects: true, ground: 20 });
+  const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id).sort();
+  const solid = () => [push(598.7, 600, 21), push(698.7, 600, 21)].map((p) => !!p);
+  const old = { all: ['other', 'well'], solid: [true, true] };
+  const now = () => ({ all: all(), solid: solid() });
+  await until(() => all().length === 2);
+  assert.deepEqual(now(), old);
+  w.landmarks!.setOwn([instead('well')]);
+  // never none in between: the old one stays until the new one is drawn
+  await until(() => (assert.ok(all().includes('well') !== all().includes('own-new')), all().includes('own-new')));
+  const swapped = { all: ['other', 'own-new'], solid: [false, true] };
+  assert.deepEqual(now(), swapped);
+  assert.deepEqual(names(w), ['other'], 'not in the credits');
+  assert.equal(w.landmarks!.topAt(600, 600, () => undefined), undefined, 'a teleport does not arrive above it');
+  // a race: solid at once, before the next frame, because the vehicle is put on the line then
+  w.landmarks!.previews = false;
+  assert.deepEqual(solid(), old.solid);
+  await frames(1);
+  assert.deepEqual(now(), old);
+  w.landmarks!.previews = true;
+  await frames(2);
+  assert.deepEqual(now(), swapped);
+  // moved away it still stands for it
+  w.landmarks!.moveOwn('own-new', placed(650, 650));
+  await frames(1);
+  assert.deepEqual(now(), swapped);
+  // the list changes: it stands for the other one now, then for none, then it is gone
+  w.landmarks!.setOwn([instead('other')]);
+  await frames(2);
+  assert.deepEqual(now(), { all: ['own-new', 'well'], solid: [true, false] });
+  w.landmarks!.setOwn([instead('not-there')]);
+  await frames(1);
+  assert.deepEqual(now(), { all: ['other', 'own-new', 'well'], solid: [true, true] });
+  w.landmarks!.setOwn([instead('well')]);
+  await frames(2);
+  assert.deepEqual(now(), swapped);
+  w.landmarks!.setOwn([]);
+  await frames(1);
+  assert.deepEqual(now(), old);
+  assert.equal(asked.length, 3, 'no model was loaded twice');
+});
+
+test('an own object in the place of an extra object that comes later, or whose own model cannot be shown', async (t) => {
+  web(t, (url) => (url.includes('bad') ? new Response(null, { status: 404 }) : answer(GLB)));
+  let give: (list: ExtraObject[]) => void = () => undefined;
+  const list = new Promise<ExtraObject[]>((r) => (give = r));
+  const late = world(t, { extraObjects: () => list, ownObjects: true, ground: 20 });
+  const all = (w: WorldStreamer) => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id);
+  late.w.landmarks!.setOwn([instead('well', { place: placed(640, 600) })]);
+  await late.until(() => all(late.w).length === 1);
+  give([extra()]);
+  await late.until(() => late.w.landmarks!.ready.length === 2);
+  await late.frames(3);
+  assert.deepEqual([all(late.w), !!late.push(598.7, 600, 21)], [['own-new'], false]);
+
+  const bad = world(t, { extraObjects: [extra()], ownObjects: true, ground: 20 });
+  bad.w.landmarks!.setOwn([instead('well', { model: 'https://example.org/bad.glb', sha256: 'b'.repeat(64) })]);
+  await bad.until(() => all(bad.w).length === 1 && bad.warnings().length === 1);
+  await bad.frames(3);
+  assert.deepEqual([all(bad.w), !!bad.push(598.7, 600, 21)], [['well'], true]);
+});
+
+test('an own object in the place of an extra object that replaces buildings: they do not come back, and stay solid', async (t) => {
+  web(t);
+  for (const [name, own] of [['on free ground', instead('new-mill', { place: { ...placed(460, 450), height: 5 } as never })], ['in the place of one of them', mill({ id: 'own-new', insteadOf: 'new-mill' } as Partial<PluginObject>, [TOWER])]] as const) {
+    const { w, frames, until, push, plain, shown } = world(t, { extraObjects: [mill()], ownObjects: true, ground: 0 });
+    const solid = () => [push(444.8, 450), push(484.8, 446)].map((p) => !!p);
+    await until(() => shown().includes('new-mill'));
+    assert.deepEqual([plain(), solid()], [SWAPPED, [true, true]]);
+    w.landmarks!.setOwn([own]);
+    await until(() => shown().includes('own-new'));
+    await frames(1);
+    assert.deepEqual([shown(), plain(), solid()], [['own-new'], SWAPPED, [true, true]], name);
+    w.landmarks!.previews = false;
+    await frames(1);
+    assert.deepEqual([shown(), plain()], [['new-mill'], SWAPPED], name);
+    w.landmarks!.previews = true;
+    w.landmarks!.setOwn([]);
+    await frames(1);
+    assert.deepEqual([shown(), plain()], [['new-mill'], SWAPPED], name);
+  }
+});
+
+test('the check of what a plugin shows: "insteadOf" is an id', () => {
+  assert.equal((checkPluginObject(instead('well')) as PluginObject).insteadOf, 'well');
+  assert.ok(!('insteadOf' in (checkPluginObject(extra()) as PluginObject)));
+  for (const wrong of ['Not an id', 5, null]) assert.match(checkPluginObject(instead(wrong as string)) as string, /insteadOf/);
 });

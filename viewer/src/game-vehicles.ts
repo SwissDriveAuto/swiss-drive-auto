@@ -163,7 +163,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   function leaveCar({ rig, camera, desktop, driveHud, walker, driving }: Seat): void {
     if (!driving || !walker) return;
     // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
-    if (game.races?.racing) game.races.abort(t('races.run.leftCar'));
+    if (game.races?.racing) game.races.abort(t('races.run.leftCar'), 'left-vehicle');
     const yaw = driving.exit(walker);
     driveHud.visible = false;
     desktop.yaw = yaw;

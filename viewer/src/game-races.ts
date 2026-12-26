@@ -132,7 +132,7 @@ export function makeGameRaces(host: GameRacesHost) {
     if (game.nav?.mapOpen) game.nav.toggleMap();
     const race = await r.prepare(id, action);
     if (game.disposed || !race?.start) return;
-    if (r.racing) r.abort('');
+    if (r.racing) r.abort('', 'other-run');
     const p = game.driving?.active ? game.driving.vehicle.position : game.walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     // (also while a teleport holds the player over its point: the race's own replaces it)
@@ -249,10 +249,15 @@ export function makeGameRaces(host: GameRacesHost) {
       onRun(e) {
         // the race's physics; the trunks stop the vehicle while the trees stand (the run's class)
         const physics: PhysicsOptions = { ...physicsOf(options(), true), treeCollisions: e.trees };
-        if (e.type === 'ready' || e.type === 'go') {
-          if (e.type === 'ready') showFinished(undefined);
+        if (e.type !== 'finish') {
+          if (e.type === 'ready') {
+            showFinished(undefined);
+            // (a plugin that heard the end of the run before may have asked for a teleport: the new run wins)
+            if (jumps.teleporter?.holding) jumps.cancel();
+          }
           const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
-          plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
+          if (e.type === 'abort') plugins.events.emit('raceAborted', { ...ev, reason: e.reason });
+          else plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
         const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, paused: e.paused, stamp, ...(e.build ? { build: e.build } : {}), physics, physicsModified: e.realistic || !e.trees };

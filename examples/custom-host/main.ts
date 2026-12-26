@@ -6,7 +6,8 @@
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
  * a "Popular" tab built with the engine's `raceTable`, and a "Public races" tab with the engine's own list. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
- * same one as a preview (`extraObjects`). Players can drop an object of their own on the game (`tryObjectPlugin`).
+ * same one as a preview (`extraObjects`). On the settings page two buttons show a new version in the place of the first
+ * fountain and take it away again, and take the player there (`ctx.objects`, `ctx.teleport`). Players can drop an object of their own on the game (`tryObjectPlugin`).
  */
 import {
   controlText,
@@ -27,6 +28,8 @@ import {
   type HouseSource,
   type LoadingScreen,
   type PackageStamp,
+  type PluginContext,
+  type RaceAbortedEvent,
   type RaceDoc,
   type RaceFinishedEvent,
   type RaceStats,
@@ -40,10 +43,15 @@ import fountainHash from './fountain-hash.json';
 
 /** Every finish this visit (the plugin's page lists them; test scripts read them). */
 const finishes: RaceFinishedEvent[] = [];
+/** Every run that ended without a finish (test scripts read them). */
+const aborted: RaceAbortedEvent[] = [];
+/** The plugin's context, for the console and test scripts. */
+let context: PluginContext<GameHandle> | undefined;
 
 const examplePlugin: GamePlugin<GameHandle> = {
   name: 'example',
   setup(ctx) {
+    context = ctx;
     // a screen of the host's own over the game: while it is open, no key, mouse or gamepad moves the player behind it.
     // A modal <dialog> also keeps the clicks and the focus to itself; Escape closes it
     const howTo = document.createElement('dialog');
@@ -74,7 +82,24 @@ const examplePlugin: GamePlugin<GameHandle> = {
     const intro = document.createElement('p');
     intro.textContent = 'This page comes from the example host’s plugin. Finishes of this visit:';
     const list = document.createElement('ul');
-    content.append(intro, list);
+    const actions = document.createElement('p');
+    content.append(intro, list, actions);
+
+    // a new version of the fountain in the place of the old one: only this player sees it, and in a race the old one is there
+    const swap = Object.assign(document.createElement('button'), { type: 'button' });
+    let swapped = false;
+    const showSwap = (on: boolean) => {
+      swapped = on;
+      swap.textContent = on ? 'Show the old fountain' : 'Show the new fountain';
+      const old = middle && extraObjects(middle)[0]!;
+      ctx.objects?.show(on && old ? [{ ...old, id: 'fountain-new', name: 'Fountain, version 2', place: { ...old.place, heading: 135 }, insteadOf: old.id }] : []);
+    };
+    swap.addEventListener('click', () => showSwap(!swapped));
+    showSwap(false);
+    // the player goes there, as with the teleport of the map
+    const visit = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Go to the fountain' });
+    visit.addEventListener('click', () => middle && void ctx.teleport?.({ e: middle.e0 - 3, n: middle.n0 + 4, heading: 0, label: 'Fountain' }));
+    if (middle) actions.append(swap, ' ', visit);
     const renderList = () => {
       list.replaceChildren(
         ...finishes.map((f) => {
@@ -205,6 +230,11 @@ const examplePlugin: GamePlugin<GameHandle> = {
       finishes.push(e);
       console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, realistic: e.realistic, physicsModified: e.physicsModified }));
     });
+    // a run that ends without a finish: with a new run, a `raceReady` follows
+    ctx.on('raceAborted', (e) => {
+      aborted.push(e);
+      console.info('[example] raceAborted', JSON.stringify({ raceId: e.raceId, reason: e.reason, start: e.start, counts: e.counts }));
+    });
     ctx.on('worldReady', (e) => console.info('[example] worldReady', JSON.stringify(e)));
   },
 };
@@ -322,4 +352,4 @@ const handle = await startGame({
   loading: loadingScreen(),
 });
 // for the console and test scripts
-Object.assign(window, { example: { handle, store, finishes } });
+Object.assign(window, { example: { handle, store, finishes, aborted, context } });
