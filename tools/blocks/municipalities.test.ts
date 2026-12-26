@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { PlacesFile } from '../map/world/nav-format.ts';
 import { CANTONS } from '../map/world/region.ts';
 import { MUNICIPALITIES } from '../../viewer/src/municipalities-data.ts';
-import { municipalityAt } from '../../viewer/src/municipality-at.ts';
+import { countryAt, municipalityAt } from '../../viewer/src/municipality-at.ts';
 import { packBorders, sharedBorders } from './municipalities.ts';
 
 /** A closed square from a corner, with its side. */
@@ -61,4 +61,14 @@ test('no municipality: undefined, never the nearest', () => {
 
 test('Liechtenstein has a country and no canton', () => {
   assert.deepEqual(municipalityAt({ e: 2_758_000, n: 1_223_000 }), { name: 'Vaduz', country: 'LI' });
+});
+
+test('the country: also on a lake and abroad; none where two are too near to tell', () => {
+  const at = (e: number, n: number) => countryAt({ e, n });
+  assert.equal(at(2_600_000, 1_200_000), 'CH');
+  assert.equal(at(2_686_600, 1_237_700), 'CH', 'the middle of a large lake');
+  assert.equal(at(2_758_000, 1_223_000), 'LI');
+  assert.equal(at(2_680_000, 1_060_000), 'IT');
+  assert.equal(at(2_607_000, 1_275_000), undefined, 'France and Germany at the Rhine');
+  assert.equal(at(0, 0), undefined);
 });

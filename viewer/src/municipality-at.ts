@@ -1,8 +1,10 @@
 /**
- * In which municipality of Switzerland or Liechtenstein a place lies. No page and no three.js: for servers and tools
+ * In which municipality of Switzerland or Liechtenstein a place lies, and in which country elsewhere. No page and no three.js: for servers and tools
  * too. The borders (400 KB) are in this module alone, the entry `./municipalities` of the package; the game does not
  * load it.
  */
+import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
+import { countriesAt } from './country-at.ts';
 import { MUNICIPALITIES, MUNICIPALITY_BORDERS, MUNICIPALITY_BORDERS_ORIGIN, MUNICIPALITY_BORDERS_UNIT } from './municipalities-data.ts';
 
 export interface Municipality {
@@ -91,4 +93,16 @@ export function municipalityAt(place: { e: number; n: number }): Municipality | 
     }
   }
   return found;
+}
+
+/**
+ * The country of a place in LV95, as ISO code: exactly for Switzerland (its lakes too) and Liechtenstein, of the other
+ * countries that the engine knows (country-at.ts) to about 2 km. Undefined where two of those are too near to tell, and
+ * where none is.
+ */
+export function countryAt(place: { e: number; n: number }): string | undefined {
+  const home = municipalityAt(place);
+  if (home) return home.country;
+  const countries = countriesAt(lv95ToWgs84(place));
+  return countries.length === 1 ? countries[0] : undefined;
 }

@@ -498,6 +498,7 @@ Allowed are A–Z, digits, spaces, the signs `- _ – ( ) ' ’ . , & + / : ! ? 
 
 - `name` is the official name, also with the canton in brackets where two have the same. `canton` has two letters and is missing outside Switzerland; `country` is `CH`, `LI`, or `DE` and `IT` for the two enclaves.
 - **Undefined** where there is no municipality, never the nearest one: abroad, on the parts of the large lakes that belong to none, and on the few pieces of land that two municipalities share.
+- `countryAt({ e, n })` of the same entry gives the country alone, abroad too: exact for Switzerland, with its lakes, and Liechtenstein; to about 2 km for Italy, France, Germany, Austria, Poland and Lithuania. Undefined where two of these are too near to tell.
 - The borders are those of swissBOUNDARIES3D, simplified to 20 m: a place nearer to a border than that can be on its other side. Show "© swisstopo" where you show the names.
 - The module has 0.4 MB (0.3 MB compressed). The engine itself does not load it. A page should load it only when it needs it (`await import(…)`).
 
