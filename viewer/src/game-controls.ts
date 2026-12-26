@@ -16,6 +16,7 @@ import type { Seat } from './game-seat.ts';
 import { chosenVehicle, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { makeGameSplit } from './game-split.ts';
+import type { makeSplitRace } from './split-race.ts';
 import type { makeGameWalk } from './game-walk.ts';
 import type { GameFeatures } from './game.ts';
 import type { PadMode } from './gamepad.ts';
@@ -64,6 +65,7 @@ export interface GameControlsHost {
   bench: Pick<Benchmark, 'running'>;
   pause: Pick<GamePause, 'on' | 'action'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction'>;
+  splitRace: Pick<ReturnType<typeof makeSplitRace>, 'action' | 'result'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
@@ -77,7 +79,7 @@ export interface GameControlsHost {
 
 export function makeGameControls(host: GameControlsHost) {
   const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, touch, hud, locationHud, menu, settingsPage } = host;
-  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
+  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, splitRace, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
   const { toggleOption } = applied;
   const { currentLevelIndex, setLevel, walkStairs } = walkArea;
   const { placing, placingHouse } = houseArea;
@@ -89,7 +91,10 @@ export function makeGameControls(host: GameControlsHost) {
   function onAction(seat: Seat, a: Action, source?: 'pad'): void {
     const { walker, driving } = seat;
     if (pause.action(a, seat)) return;
-    if (split.on && !actionOwner(a)) return split.refuseAction(a);
+    if (splitRace.action(a, seat)) return;
+    // (on a gamepad the button that gets out of the vehicle starts the race whose start panel shows)
+    const starts = split.on && a === 'drive' && source === 'pad' && !!game.races?.prompt?.action;
+    if (split.on && !starts && !actionOwner(a)) return split.refuseAction(a);
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
     if (a === 'record') return toggleRecording();
@@ -254,7 +259,7 @@ export function makeGameControls(host: GameControlsHost) {
     const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
-    const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || !!game.nav?.mapOpen;
+    const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen;
     const change = gamepad.poll(mode, covered, desktop.layer, game.seats.flatMap((s) => (s === seat ? [] : (s.gamepad.slot ?? []))));
     // somebody's own gamepad is gone: the world stands still until they have one again
     if (gamepad.waiting && !pause.on) pause.action('pause', seat);

@@ -57,7 +57,8 @@ export interface AttemptHost {
   /** The trees stand now, and the street's objects can. */
   trees(): boolean;
   obstaclesStand(): boolean;
-  rumble(strong: number, weak: number, ms: number): void;
+  /** A knock on the gamepad of who drives `d`. */
+  rumble(strong: number, weak: number, ms: number, d: Driving): void;
   /** The best time of the run's driver in its class now. */
   best(a: RaceAttempt): BestRun | undefined;
   /** The clock started. */
@@ -78,9 +79,12 @@ export interface AttemptBegin {
   opts: StartOptions;
   fromGate: number | undefined;
   pose: { x: number; z: number; yaw: number };
-  driver: string;
+  /** Undefined: a guest, whose times are not saved. */
+  driver: string | undefined;
   trees: boolean;
   realistic: boolean;
+  /** Several people drive the race at once (race-together.ts). */
+  together?: boolean;
 }
 
 export class RaceAttempt {
@@ -101,8 +105,14 @@ export class RaceAttempt {
   readonly vehicle: VehicleKind;
   /** The note on the line: how to go on. */
   ready = '';
-  /** The player whose run it is (the driver when it was put on the line). */
-  driver: string;
+  /** The player whose run it is (the driver when it was put on the line); undefined for a guest on the split screen, whose times are not saved. */
+  driver: string | undefined;
+  /** One of several people who drive the race at once: the clock starts at "go" (race-together.ts), and no host is told. */
+  readonly together: boolean;
+  /** One of several people who has ended the race for themselves. */
+  out = false;
+  /** The run is its driver's best one, saved with this time (of several people: from when the vehicle drove off); and the best time before. */
+  newBest?: { time: number; before: number | undefined };
   /** The trees stood all through the run so far (before the clock starts: they stand now); with `vehicle` and `realistic` the run's class. */
   trees: boolean;
   /** Chosen when the vehicle was put on the line; lost for good when the ground changes to one without obstacles. */
@@ -131,6 +141,7 @@ export class RaceAttempt {
     this.fromGate = begin.fromGate;
     this.pose = begin.pose;
     this.driver = begin.driver;
+    this.together = !!begin.together;
     this.trees = begin.trees;
     this.realistic = begin.realistic;
     this.vehicle = this.ghostVehicle = d.kind;
@@ -167,6 +178,7 @@ export class RaceAttempt {
 
   /** One physics step of the vehicle: its gates. */
   step(dt: number): void {
+    if (this.out) return;
     const { run, host } = this;
     const v = this.driving.vehicle;
     // the class before this step's gates: a step driven without trees never counts with them
@@ -194,11 +206,12 @@ export class RaceAttempt {
       host.started(this);
     } else if (e.type === 'gate') {
       const at = { n: e.index + 1, total, time: formatRaceTime(e.split) };
-      this.say(e.delta !== undefined ? t('races.run.checkpointDelta', { ...at, delta: formatRaceTime(e.delta, true) }) : t('races.run.checkpoint', at));
-      host.rumble(0.15, 0.6, 140);
+      // (of several people each sees the gap to the other)
+      if (!this.together) this.say(e.delta !== undefined ? t('races.run.checkpointDelta', { ...at, delta: formatRaceTime(e.delta, true) }) : t('races.run.checkpoint', at));
+      host.rumble(0.15, 0.6, 140, this.driving);
     } else if (e.type === 'lap') {
       this.say(t('races.run.lap', { lap: e.lap + 1, laps: run.laps, time: formatRaceTime(e.split) }));
-      host.rumble(0.25, 0.7, 200);
+      host.rumble(0.25, 0.7, 200, this.driving);
     } else if (e.type === 'missed') this.say(t('races.run.missed', { n: e.index + 1 }), 3);
     else if (e.type === 'wrong-way') this.say(t('races.run.wrongWay'), 3);
     else if (e.type === 'finish') host.finished(this, e.time);
@@ -209,7 +222,8 @@ export class RaceAttempt {
   update(): void {
     this.followClass();
     const t = this.elapsed;
-    if (t !== undefined && this.run.state === 'running') this.recorder.push(t, this.driving.vehicle.pose());
+    // (the ghost drives off at 0, also when its driver stood on the line after "go")
+    if (t !== undefined && this.run.state === 'running' && this.run.moved && !this.out) this.recorder.push(t - this.run.stood, this.driving.vehicle.pose());
   }
 
   /** The time of the picture on the run's clock: as far behind the clock's steps as the vehicle is drawn (after the finish both stand). */

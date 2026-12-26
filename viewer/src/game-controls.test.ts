@@ -58,6 +58,7 @@ function game(people: number) {
     bench: { running: false },
     pause,
     split: { on: people > 1, dialog: closed, refuseAction: (a: Action) => refused.push(a) },
+    splitRace: { result: closed, action: (a: Action) => people > 1 && a === 'vehicle' && !!did.push('race') },
     keys: () => '',
     trainAction: () => false,
     toggleDriving: async () => void did.push('out'),
@@ -73,9 +74,11 @@ test('with two people an action goes to the vehicle of its person or to the game
   g.controls.onAction(two, 'drive-view');
   g.controls.onAction(two, 'drive-reset');
   assert.deepEqual([one.driving!.view, two.driving!.view], ['chase', 'hood']);
-  for (const a of ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
+  for (const a of ['drive', 'fly', 'design', 'race-driver', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
   assert.deepEqual(g.did, ['reset 1', 'map', 'buildings', 'settings']);
-  assert.deepEqual(g.refused, ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record']);
+  assert.deepEqual(g.refused, ['drive', 'fly', 'design', 'race-driver', 'measure', 'stairs', 'level-1', 'record']);
+  g.controls.onAction(two, 'vehicle');
+  assert.equal(g.did.at(-1), 'race', 'a race of both decides first');
   const alone = game(1);
   alone.controls.onAction(alone.seats[0]!, 'drive');
   assert.deepEqual(alone.did, ['out']);

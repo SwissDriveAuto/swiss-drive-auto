@@ -394,6 +394,9 @@ export class RaceRun {
   startedAt: number | undefined;
   finishedIn: number | undefined;
   readonly splits: number[] = [];
+  /** The clock started for several people at once (`go`): when this vehicle drove off. */
+  private movedAt: number | undefined;
+  private together = false;
   private armedAt: { x: number; z: number } | undefined;
   private awaySince: number | undefined;
   private warned = false;
@@ -423,6 +426,23 @@ export class RaceRun {
     return this.startedAt === undefined ? undefined : now - this.startedAt;
   }
 
+  /** "Go" at `t` for a race that several people drive at once: the clock starts now, not when the vehicle first moves. */
+  go(t: number): void {
+    this.together = true;
+    this.state = 'running';
+    this.startedAt = t;
+  }
+
+  /** The time that this vehicle stood on the line after "go", s: 0 in a race alone, whose clock starts when it first moves. */
+  get stood(): number {
+    return this.together ? (this.movedAt ?? this.startedAt!) - this.startedAt! : 0;
+  }
+
+  /** The vehicle has driven off. */
+  get moved(): boolean {
+    return this.together ? this.movedAt !== undefined : this.state !== 'armed';
+  }
+
   /**
    * The car moved from (x0, z0) at `t0` to (x1, z1) at `t1` (s); `speed`
    * along its heading (m/s) and `yaw` for the wrong-way hint. Returns what happened.
@@ -437,6 +457,10 @@ export class RaceRun {
       // the clock starts when the car first moves: at the start of this step
       this.startedAt = t0;
       out.push({ type: 'start', time: t0 });
+    }
+    if (this.together && this.movedAt === undefined) {
+      this.armedAt ??= { x: x0, z: z0 };
+      if (Math.hypot(x1 - this.armedAt.x, z1 - this.armedAt.z) >= START_MOVE) this.movedAt = t0;
     }
     const g = this.gates[this.next];
     if (!g) return out;
@@ -461,6 +485,8 @@ export class RaceRun {
     // a later gate passed while the next one was skipped: it does not count, the HUD points back
     const perLap = this.gates.length / this.laps;
     for (let i = this.next + 1; i < Math.min(this.gates.length, this.next + perLap); i++) {
+      // (who starts in the second row of a circuit crosses the line at first: no gate is missed)
+      if (this.together && this.next === 0 && this.gates[i]!.ref === -1) continue;
       if (crossGate(this.gates[i]!, x0, z0, x1, z1) !== undefined) {
         out.push({ type: 'missed', index: this.next });
         break;

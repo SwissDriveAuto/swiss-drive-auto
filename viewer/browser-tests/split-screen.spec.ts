@@ -1,5 +1,5 @@
 /** Two people at one screen: the dialog where they join, both views and what is left afterwards (game-split.ts, game-frame.ts). */
-import { expect, gate, test, text, type Game, type Vt } from './game.ts';
+import { expect, test, text, type Game, type Vt } from './game.ts';
 
 interface FakePad {
   axes: number[];
@@ -265,20 +265,6 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   await hint.getByRole('button', { name: text('game.split.end') }).click();
   await expect(hint).toBeHidden();
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
-});
-
-test('at the start of a race it says that there are no races on the split screen', async ({ game }) => {
-  game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
-  await game.open({ x: 420, y: 15 });
-  await game.drive();
-  await splitKeys(game);
-  const prompt = game.page.locator('#race-prompt');
-  await expect(prompt).toContainText(text('races.prompt.split'));
-  await expect(prompt.getByRole('button')).toHaveCount(0);
-  await game.press('Enter');
-  expect(await game.vt((vt) => vt.races.racing)).toBe(false);
-  await game.vt((vt) => vt.split.end());
-  await expect(prompt.locator('.race-prompt-action')).toBeVisible();
 });
 
 test('a device with a finger only has no split screen', async ({ game }) => {

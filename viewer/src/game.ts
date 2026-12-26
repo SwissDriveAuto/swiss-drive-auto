@@ -43,11 +43,12 @@ import { makeGameRaces } from './game-races.ts';
 import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
 import { EYE_HEIGHT, makeSeat, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
+import { makeSplitRace } from './split-race.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
 import { makeGameWalk } from './game-walk.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
-import { HOUSE_PLACE_ACTIONS, noteKeys } from './controls-help.ts';
+import { HOUSE_PLACE_ACTIONS, noteKeys, padHintText } from './controls-help.ts';
 import { ENGINE_OPTION, engineChoices, EngineSound } from './engine-sound.ts';
 import { VehicleList } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
@@ -307,7 +308,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
   function updatePause(): void {
-    keyboard.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+    keyboard.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
   }
 
   // before the settings page: its keys come first while it is open
@@ -404,7 +405,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     views: () => [app, game.nav?.mapScreen?.canvas],
     openCredits: credits.open,
     pause: () => (loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting ? pause.begin : undefined),
-    split: () => split.entry(),
+    race: () => splitRace.entry(),
+    split: () => {
+      const entry = split.entry();
+      return entry?.ends ? { ...entry, run: splitRace.leaving(entry.run) } : entry;
+    },
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
       updatePause();
@@ -421,6 +426,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boardDialog.close();
     playersDialog?.close();
     split.dialog.close();
+    splitRace.result.close();
     if (game.nav?.mapOpen) game.nav.toggleMap();
     settingsPage.openPage(page);
     return true;
@@ -439,6 +445,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     boardDialog.close();
     playersDialog?.close();
     split.dialog.close();
+    splitRace.result.close();
     if (settingsPage.isOpen) settingsPage.close();
     if (game.nav?.mapOpen) game.nav.toggleMap();
     return (await jumps.go(x, z, { label, ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
@@ -513,6 +520,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     useVehicleLooks,
     toggleDriving: () => vehicleArea.toggleDriving(seat),
     leaveCar,
+    startTogether: (race) => splitRace.start(race),
   });
   const mapArea = makeGameMap({
     options,
@@ -620,7 +628,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the street's objects around the vehicle again, before its next step: the camera was elsewhere
       seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
-    endSplit: () => split.end(),
+    endSplit: () => splitRace.leaving(split.end)(),
     signal,
   });
   const split = makeGameSplit({
@@ -635,6 +643,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     prefs,
     applied,
     vehicleArea: () => vehicleArea,
+    players,
     coarsePointer,
     onAction: (s, a, source) => controlArea.onAction(s, a, source),
     canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
@@ -642,6 +651,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     endPause: pause.end,
     updatePause,
     signal,
+  });
+  const splitRace = makeSplitRace({
+    container,
+    game,
+    split,
+    startRace: (id) => raceArea.startRace(id),
+    askConfirm,
+    hint: (s, id) => (s.gamepad.active ? padHintText(prefs.settings.bindings, id) : boundKeys(id).split(' / ')[0]!),
+    updatePause,
   });
   applied.start();
 
@@ -696,7 +714,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   });
 
   /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
-  const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen;
+  const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
 
   // ---------------------------------------------------------------- teleport (teleport.ts)
 
@@ -803,6 +821,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     bench,
     pause,
     split,
+    splitRace,
     keys,
     askConfirm,
     trainAction,
@@ -874,6 +893,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
+    splitRace,
     waitForData,
   });
   const { measure } = frameArea;
@@ -977,6 +997,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     confirmDialog.dispose();
     boardDialog.dispose();
     playersDialog?.dispose();
+    splitRace.dispose();
     split.dispose();
     menu.dispose();
     settingsPage.dispose();
@@ -1027,6 +1048,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       benchArea,
       pause,
       split,
+      splitRace,
       toggleDriving,
       measure,
       onAction: (a) => controlArea.onAction(seat, a),

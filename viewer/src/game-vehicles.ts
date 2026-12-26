@@ -62,8 +62,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `races`: the vehicle is the one that drives the races. */
-  async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>, races = true): Promise<Driving | string> {
+  /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
+  async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
@@ -99,8 +99,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
         note(t(`game.crash.${v.kind}Fast`));
         gamepad.rumble(1, 0.8, 450);
       };
-    if (races) game.races?.attach(d);
-    else game.races?.addRamps(d);
+    game.races?.attach(d);
     return d;
   }
 

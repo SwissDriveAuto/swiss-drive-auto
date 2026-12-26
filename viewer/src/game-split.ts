@@ -1,9 +1,10 @@
 /**
  * The split screen: a second person gets a vehicle beside the first one, and each has half of the screen (game-frame.ts
- * draws both). Both only drive. The first person is the one who plays alone too: what one person does (races, the house,
- * walking, the map's teleport) stays theirs, and what takes them out of their vehicle ends the split screen.
+ * draws both). Both only drive, freely or a race together (split-race.ts). The first person is the one who plays alone too:
+ * what one person does (the house, walking, the map's teleport) stays theirs, and what takes them out of their vehicle ends
+ * the split screen.
  */
-import { Vector3, type Scene } from 'three';
+import type { Scene } from 'three';
 import type { Driving } from './drive.ts';
 import { chosenVehicle, padOptions, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import { makeSeat, useSource, type Seat } from './game-seat.ts';
@@ -18,7 +19,10 @@ import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import { hasGamepad, SplitDialog } from './split-dialog.ts';
 import { SplitDisplay } from './split-display.ts';
-import type { SplitPerson } from './split-join.ts';
+import { placeWorld } from './place-world.ts';
+import { FIRST_PLAYER, type LocalPlayers } from './players.ts';
+import { SeeThrough, overlap } from './see-through.ts';
+import type { SplitPerson, SplitRacer } from './split-join.ts';
 import { placeBeside, type Place } from './split-place.ts';
 import { Walker } from './walker.ts';
 import type { CompositeWorld } from './world.ts';
@@ -39,6 +43,8 @@ export interface GameSplitHost {
   prefs: GameSettings;
   applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'chooseVehicle' | 'useControls' | 'usePhysics' | 'useVehicleLooks'>;
   vehicleArea(): Pick<ReturnType<typeof makeGameVehicles>, 'makeDriving' | 'toggleDriving'>;
+  /** The players of this computer, when the game has them. */
+  players: LocalPlayers | undefined;
   /** A finger is the first pointer of this device. */
   coarsePointer: boolean;
   onAction(seat: Seat, a: Action, source?: 'pad'): void;
@@ -60,6 +66,7 @@ export function makeGameSplit(host: GameSplitHost) {
   /** What each action was told once: it does nothing in the split screen. */
   const told = new Set<Action>();
   let said = '';
+  let racers: SplitRacer[] = [];
   let silence: ReturnType<typeof setTimeout> | undefined;
   /** A key was pressed: this device has a keyboard. */
   let keyboardSeen = false;
@@ -69,10 +76,12 @@ export function makeGameSplit(host: GameSplitHost) {
     vehicle: () => chosenVehicle(prefs.options()),
     bindings: () => prefs.settings.bindings,
     keyLayout: () => applied.keyLayout,
+    players: () => host.players && [host.players.current, ...host.players.list.filter((p) => p !== host.players!.current)],
     start: (people) => void start(people),
     onToggle: updatePause,
   });
   const display = new SplitDisplay();
+  const seeThrough = new SeeThrough();
   container.append(display.root, dialog.root);
 
   const isOn = (): boolean => seats.length > 1;
@@ -98,31 +107,13 @@ export function makeGameSplit(host: GameSplitHost) {
 
   // ---------------------------------------------------------------- the second vehicle
 
-  const [low, high] = [new Vector3(), new Vector3()];
-
   /** A free place beside the first vehicle for `d`, else that of the nearest road (undefined). */
   function placeFor(d: Driving): Place | undefined {
     const v = first.driving!.vehicle;
     const { x, y, z } = v.position;
-    const { roads, obstacles } = d.world;
-    const tunnel = v.level === 'tunnel';
     return placeBeside(
       { x, y, z, yaw: v.yaw },
-      {
-        road: (px, pz, yaw) => {
-          const hit = roads.nearest(px, pz, 15, yaw, y, tunnel);
-          return hit && { x: hit.x, z: hit.z, yaw: hit.yaw, distance: hit.distance, half: hit.segment.half };
-        },
-        ground: (px, pz) => d.groundAt(px, pz, y, v.level),
-        free(p) {
-          // three circles along the vehicle, from above a kerb to the roof
-          for (const along of [-1.4, 0, 1.4]) {
-            const [px, pz] = [p.x - Math.sin(p.yaw) * along, p.z - Math.cos(p.yaw) * along];
-            if (obstacles.pushOut(low.set(px, p.y + 0.4, pz), high.set(px, p.y + 1.4, pz), 0.9)) return false;
-          }
-          return true;
-        },
-      },
+      placeWorld(d, y, v.level),
     );
   }
 
@@ -148,7 +139,7 @@ export function makeGameSplit(host: GameSplitHost) {
       if (game.disposed || !first.driving?.active) return;
       const gamepad = new GamepadInput((a) => host.onAction(second, a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
       const walker = new Walker(world, { ...first.walker!.options });
-      const d = await makeDriving({ walker, gamepad }, false);
+      const d = await makeDriving({ walker, gamepad });
       if (typeof d === 'string') return hud.setNote(d);
       // meanwhile the first one may have got out, or something else began
       if (game.disposed || !first.driving?.active || !host.canPlay() || game.races?.racing) return remove(d);
@@ -168,6 +159,10 @@ export function makeGameSplit(host: GameSplitHost) {
       useSource(second, two.source);
       first.desktop.yaw = first.desktop.pitch = 0;
       told.clear();
+      // (without players of this computer the first one has the times of who plays alone)
+      racers = [one, two].map((p, i) => ({ name: p.player?.name ?? t('game.split.player', { number: i + 1 }), driver: host.players ? p.player?.id : i ? undefined : FIRST_PLAYER }));
+      // who goes on alone afterwards is the first person
+      if (one.player && one.player.id !== host.players?.current.id) void host.players?.choose(one.player.id).catch((err: unknown) => console.warn('[players] the driver was not saved', err));
       container.classList.add(SPLIT_CLASS);
       if (document.pointerLockElement) document.exitPointerLock();
       say(t('game.split.started'));
@@ -178,6 +173,7 @@ export function makeGameSplit(host: GameSplitHost) {
 
   /** The vehicles of somebody who leaves. */
   function remove(d: Driving): void {
+    game.races?.detach(d);
     for (const { root } of [d.model, d.bikeModel, d.kartModel]) graphics.release(root);
     d.dispose();
   }
@@ -192,6 +188,8 @@ export function makeGameSplit(host: GameSplitHost) {
   function end(): void {
     if (!isOn()) return;
     host.endPause();
+    if (game.races?.together) game.races.abort('');
+    seeThrough.dispose();
     leave(seats.pop()!);
     useSource(first, ANY_INPUT);
     container.classList.remove(SPLIT_CLASS);
@@ -217,6 +215,18 @@ export function makeGameSplit(host: GameSplitHost) {
     },
     dialog,
     display,
+    /** Who they are, in the order of the seats. */
+    get racers(): readonly SplitRacer[] {
+      return isOn() ? racers : [];
+    },
+    /** Just before the picture of person `i` is drawn: a vehicle in the same place is half see-through. */
+    beforePicture(i: number): void {
+      const own = seats[i]!.driving?.vehicle.drawn;
+      seats.forEach(({ driving }, j) => {
+        if (own && driving && j !== i && overlap(own, driving.vehicle.drawn)) for (const { root } of [driving.model, driving.bikeModel, driving.kartModel]) seeThrough.show(root);
+      });
+    },
+    afterPicture: () => seeThrough.restore(),
     /** The entry of the menu: what it does now, or undefined when there is none. */
     entry: (): { ends: boolean; run(): void } | undefined => (isOn() ? { ends: true, run: end } : possible() ? { ends: false, run: open } : undefined),
     open,
@@ -232,6 +242,7 @@ export function makeGameSplit(host: GameSplitHost) {
     },
     dispose(): void {
       clearTimeout(silence);
+      seeThrough.dispose();
       dialog.dispose();
     },
   };

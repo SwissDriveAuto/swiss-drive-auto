@@ -5,14 +5,27 @@
 import { nextVehicle } from './game-settings.ts';
 import { BUTTON, buttonsDown, type PadState } from './gamepad.ts';
 import { HALF_BINDINGS, HALF_KEYS, type InputSource, type KeyHalf } from './input-source.ts';
+import type { Player } from './players.ts';
 import type { VehicleKind } from './vehicle.ts';
 
 export interface SplitPerson {
   source: InputSource;
   vehicle: VehicleKind;
+  /** Whose times are saved; undefined: a guest. */
+  player?: Player | undefined;
+}
+
+/** A person at the split screen as the races know them. */
+export interface SplitRacer {
+  name: string;
+  /** The id of the player whose best times count; undefined: a guest, whose times are not saved. */
+  driver: string | undefined;
 }
 
 type Pads = readonly (PadState | null)[];
+
+/** The key of each half that changes who the person is: the one for the camera, which has nothing to do here. */
+export const PLAYER_KEY: Readonly<Record<KeyHalf, string>> = { left: HALF_BINDINGS.left['drive-view'].keys[0]!, right: HALF_BINDINGS.right['drive-view'].keys[0]! };
 
 /** One gamepad can show up as two (a program that translates it): presses on two gamepads within this time are one press, ms. */
 const TWIN_MS = 100;
@@ -26,6 +39,8 @@ export class SplitJoin {
   /** Counts the changes: who shows this looks at it. */
   version = 0;
   private readonly vehicle: VehicleKind;
+  /** The players of this computer, the one who drives now first. */
+  private readonly players: readonly Player[];
   /** The buttons of a gamepad that change the vehicle. */
   private readonly vehicleButtons: readonly number[];
   /** The buttons that were down on each gamepad. */
@@ -34,8 +49,9 @@ export class SplitJoin {
   private readonly pressedAt = new Map<number, number>();
   private readonly wanting = new Map<number, number>();
 
-  /** `pads`: what is down on them at the start does not count. `vehicle`: what everybody starts with. */
-  constructor(vehicle: VehicleKind, pads: Pads, vehicleButtons: readonly number[]) {
+  /** `pads`: what is down on them at the start does not count. `vehicle`: what everybody starts with. `players`: whom they can be, in this order. */
+  constructor(vehicle: VehicleKind, pads: Pads, vehicleButtons: readonly number[], players: readonly Player[] = []) {
+    this.players = players;
     this.vehicle = vehicle;
     this.vehicleButtons = vehicleButtons;
     this.look(pads);
@@ -66,10 +82,25 @@ export class SplitJoin {
     this.version++;
   }
 
+  /** Who is not taken by somebody else at the screen. */
+  private free(place: number): Player[] {
+    return this.players.filter((p) => !this.people.some((other, i) => i !== place && other?.player?.id === p.id));
+  }
+
+  /** The person is the next player (or the one before with `step` −1) who is not taken, then a guest. */
+  changePlayer(place: number, step: 1 | -1 = 1): void {
+    const p = this.people[place];
+    if (!p) return;
+    const list = [...this.free(place), undefined];
+    const at = list.findIndex((x) => x?.id === p.player?.id);
+    p.player = list[(at + step + list.length) % list.length];
+    this.version++;
+  }
+
   private join(source: InputSource): void {
     const free = this.people.indexOf(undefined);
     if (free < 0) return;
-    this.people[free] = { source, vehicle: this.vehicle };
+    this.people[free] = { source, vehicle: this.vehicle, player: this.free(free)[0] };
     this.version++;
   }
 
@@ -84,6 +115,7 @@ export class SplitJoin {
       const place = this.people.findIndex((p) => p?.source.kind === 'keys' && p.source.half === half);
       if (place < 0) this.join({ kind: 'keys', half });
       else if (HALF_BINDINGS[half].vehicle.keys.includes(code)) this.changeVehicle(place);
+      else if (PLAYER_KEY[half] === code) this.changePlayer(place);
     }
     return true;
   }
@@ -128,6 +160,8 @@ export class SplitJoin {
       if (place < 0) this.wanting.set(i, now);
       else if (pressed.includes(BUTTON.east)) this.remove(place);
       else if (pressed.some((b) => this.vehicleButtons.includes(b))) this.changeVehicle(place);
+      else if (pressed.includes(BUTTON.right)) this.changePlayer(place);
+      else if (pressed.includes(BUTTON.left)) this.changePlayer(place, -1);
       else if (this.ready && pressed.some((b) => b === BUTTON.south || b === BUTTON.start)) start = true;
     }
     for (const [i, at] of [...this.wanting].sort(([a], [b]) => a - b)) {
