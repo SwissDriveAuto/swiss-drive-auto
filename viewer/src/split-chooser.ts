@@ -1,5 +1,6 @@
 /** How a player on the split screen chooses their vehicle with a gamepad or with keys: up and down select a row, left and right change it. No page here, tested under `node:test`. */
 import { keyName, padName, type Bindings } from './bindings.ts';
+import { STICK } from './box-choice.ts';
 import { BUTTON, type PadState } from './gamepad.ts';
 import type { DesktopInput } from './input.ts';
 import type { ChoiceRowId, SplitChoices } from './split-choice.ts';
@@ -8,8 +9,6 @@ export type ChoosePress = 'up' | 'down' | 'left' | 'right' | 'close';
 
 /** Left and right that stay down repeat: after this long, and then this often, ms. */
 const REPEAT = { first: 450, next: 140 };
-/** A stick counts from here. */
-const STICK = 0.6;
 
 const PAD: readonly (readonly [number, ChoosePress])[] = [
   [BUTTON.up, 'up'],
@@ -23,6 +22,14 @@ const PAD: readonly (readonly [number, ChoosePress])[] = [
 export class ChooseInput {
   /** What is down, and when it acts again; undefined: what is down in the next frame must be let go first. */
   private held: Map<ChoosePress, number> | undefined;
+  /** Where the stick is pushed. */
+  private push: ChoosePress | undefined;
+  private readonly every: number;
+
+  /** `every`: how often left and right repeat, ms. */
+  constructor(every = REPEAT.next) {
+    this.every = every;
+  }
 
   /** What is down now does nothing until it is pressed again: the box opened, or something else had the input. */
   wait(): void {
@@ -32,7 +39,10 @@ export class ChooseInput {
   pad(pad: PadState, now: number): ChoosePress[] {
     const down = new Set(PAD.filter(([b]) => pad.buttons[b]?.pressed).map(([, p]) => p));
     const [x, y] = [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-    if (Math.max(Math.abs(x), Math.abs(y)) > STICK) down.add(Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up');
+    // (it stays pushed until it is let go: at the limit, or on a diagonal, one push would be two)
+    const by = this.push && { right: x, left: -x, down: y, up: -y, close: 0 }[this.push];
+    if (!by || by < STICK.off) this.push = Math.max(Math.abs(x), Math.abs(y)) < STICK.on ? undefined : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up';
+    if (this.push) down.add(this.push);
     return this.presses(down, now);
   }
 
@@ -55,7 +65,7 @@ export class ChooseInput {
       if (at !== undefined && now < at) held.set(p, at);
       else {
         out.push(p);
-        held.set(p, repeats ? now + (at === undefined ? REPEAT.first : REPEAT.next) : Infinity);
+        held.set(p, repeats ? now + (at === undefined ? REPEAT.first : this.every) : Infinity);
       }
     }
     this.held = held;

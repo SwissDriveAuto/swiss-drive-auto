@@ -5,10 +5,11 @@
  */
 import { buttonName, keyName } from './bindings.ts';
 import { BUTTON, buttonsDown, type PadState } from './gamepad.ts';
-import { TWIN_MS } from './split-join.ts';
 
+/** One gamepad can show up as two (a program that translates it): presses on two gamepads within this time are one press, ms. */
+export const TWIN_MS = 100;
 /** A stick is pushed from `on`, and let go below `off`: near one limit it would count twice. */
-const STICK = { on: 0.6, off: 0.35 };
+export const STICK = { on: 0.6, off: 0.35 };
 /** A direction that stays down goes on: after this long, and then this often, ms. */
 const REPEAT = { first: 500, next: 250 };
 /** The keys that choose: the way they go through the buttons. */

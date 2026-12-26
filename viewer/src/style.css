@@ -683,14 +683,6 @@ kbd {
   outline: 2px solid #ffd23f;
   outline-offset: 1px;
 }
-/* golden: the open tab, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
-.settings-tabs button.active,
-#game-menu button.chosen,
-.yourmap-game button.chosen:not(:disabled),
-.yourmap-game button.chosen:hover:not(:disabled) {
-  background: #4b5a78;
-  border-color: #ffd23f;
-}
 .settings-table {
   border-collapse: collapse;
   width: 100%;
@@ -1816,9 +1808,6 @@ kbd {
   outline: 2px solid #4fe3ff;
   outline-offset: 1px;
 }
-.yourmap-game button.chosen:focus-visible {
-  outline: none;
-}
 .board-box .board-head strong {
   overflow-wrap: anywhere;
 }
@@ -2739,10 +2728,6 @@ kbd {
 .split-box .split-start {
   min-width: 110px;
 }
-.split-box .split-start:not(:disabled) {
-  background: #2f7d4a;
-  border-color: #6fe07a;
-}
 /* the buttons in the parts of the split screen, dark as those of the other boxes */
 :is(.half-map, .split-vehicle) .panel-close,
 .split-question button {
@@ -2959,14 +2944,10 @@ kbd {
   text-align: left;
   cursor: pointer;
 }
-.split-choice .split-choice-row.selected {
-  border-color: #ffd23f;
-  box-shadow: 0 0 0 1px #ffd23f;
-}
-.split-choice-row.selected .split-choice-value::before {
+.split-choice-row.chosen .split-choice-value::before {
   content: '‹';
 }
-.split-choice-row.selected .split-choice-value::after {
+.split-choice-row.chosen .split-choice-value::after {
   content: '›';
 }
 .split-choice-label {
@@ -2986,4 +2967,17 @@ kbd {
   background: rgb(14 20 26 / 0.85);
   color: #f3f3f3;
   pointer-events: auto;
+}
+
+/* golden: the open tab of the settings, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
+.settings-tabs button.active,
+#game-menu button.chosen,
+#pause-hint button.chosen,
+.yourmap-game button.chosen:not(:disabled),
+.yourmap-game button.chosen:hover:not(:disabled) {
+  background: #4b5a78;
+  border-color: #ffd23f;
+}
+.yourmap-game button.chosen:focus-visible {
+  outline: none;
 }

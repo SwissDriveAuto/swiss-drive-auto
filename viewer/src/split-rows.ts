@@ -13,7 +13,7 @@ const add = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K,
 export function choiceRows(rows: readonly ChoiceRow[], selected: ChoiceRowId | undefined, onNext: (row: ChoiceRowId) => void): HTMLElement {
   const root = Object.assign(document.createElement('div'), { className: 'split-choice' });
   for (const { id, label, value, colour } of rows) {
-    const b = add(root, 'button', id === selected ? 'split-choice-row selected' : 'split-choice-row');
+    const b = add(root, 'button', id === selected ? 'split-choice-row chosen' : 'split-choice-row');
     b.type = 'button';
     // (the keys of the players are not for the page's focus)
     b.tabIndex = -1;

@@ -640,7 +640,7 @@ test('with gamepads only: one chooses another vehicle and colour while the other
   await expect(places.nth(1)).toContainText('Pad 2');
   // before the start: the second one takes the motorbike
   await tap(game, 1, BUTTON.down);
-  await expect(places.nth(1).locator('.split-choice-row.selected')).toHaveCount(1);
+  await expect(places.nth(1).locator('.split-choice-row.chosen')).toHaveCount(1);
   await tap(game, 1, BUTTON.right);
   await expect(places.nth(1)).toContainText(text('settings.option.vehicle.choice.motorbike'));
   await expect(places.first()).toContainText(text('settings.option.vehicle.choice.car'));
