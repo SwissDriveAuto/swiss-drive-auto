@@ -2,11 +2,11 @@
  * The maps of the split screen: each person opens their own one over their part (half-map.ts), with a place, a zoom, a
  * destination and a route of their own, while the others drive on. Their vehicle stands meanwhile. The tiles and the
  * road graph are there once for all. A teleport from it takes only its person along (split-jump.ts); the others are
- * asked whether they come too (split-question.ts). The large map stays the one of a player alone.
+ * asked whether they come too (split-question.ts). Who flies (split-fly.ts) has all of it in the air. The large map stays the one of a player alone.
  */
 import { keyName, padName, padText, type Action, type Binding } from './bindings.ts';
 import type { GameCredits } from './game-credits.ts';
-import type { Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import { HalfMap } from './half-map.ts';
@@ -17,6 +17,7 @@ import { MapInput, type MapPress } from './map-input.ts';
 import { MapData, MapPainter } from './map-tiles.ts';
 import type { Navigation } from './navigation.ts';
 import { peopleOf, personColour } from './people.ts';
+import { FLY_BUTTON } from './input-source.ts';
 import { SplitJump, type SplitJumpHost } from './split-jump.ts';
 import type { Part } from './split-layout.ts';
 import { SplitQuestion } from './split-question.ts';
@@ -49,6 +50,8 @@ export interface SplitMapsHost {
   joining(x: number, z: number): boolean;
   /** The world hears at once where everybody is. */
   reportSoon(): void;
+  /** From the vehicle into the air, or back (split-fly.ts). */
+  change(seat: Seat): void;
   /** Puts `who` beside `other`; false when there is no place. */
   beside(who: Seat, other: Seat): boolean;
   /** A teleport from the map of `seat` has arrived. */
@@ -140,7 +143,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
       watch: (on) => game.worldPkg?.watchView(i, on),
       picture() {
         const p = game.worldPkg?.viewPicture(i);
-        const { x, z } = seat.driving!.vehicle.position;
+        const { x, z } = seatPosition(seat);
         return p && { ...p, ready: p.ready && !host.joining(x, z) };
       },
       openShare: host.openShare,
@@ -289,12 +292,12 @@ export function makeSplitMaps(host: SplitMapsHost) {
     const { seat, question, asker } = half;
     if (!asks(half) || !question.answerable) return;
     question.drop();
-    const at = yes ? asker?.driving?.vehicle.position : undefined;
+    const at = yes && asker ? seatPosition(asker) : undefined;
     if (at) void travel(half, at.x, at.z, '', () => host.beside(seat, asker!));
   }
 
-  /** The buttons that answer, and the seconds, which run only while the question is seen. */
-  function askOn(half: Half, dt: number): void {
+  /** The buttons that are not actions: they answer, change between the vehicle and the air, and open the map there (`free`: it was closed); and the seconds, which run only while the question is seen. */
+  function askOn(half: Half, dt: number, free: boolean): void {
     const { seat, question } = half;
     const pad = seat.desktop.hasKeys ? undefined : seat.gamepad.raw;
     const down = pad ? buttonsDown(pad) : [];
@@ -303,6 +306,10 @@ export function makeSplitMaps(host: SplitMapsHost) {
       if (pressed(ANSWERS.pad.yes)) reply(half, true);
       else if (pressed(ANSWERS.pad.no)) reply(half, false);
       question.update(dt);
+    }
+    if (free && !covered && !half.map.isOpen && !half.jump.busy) {
+      if (pressed(FLY_BUTTON)) host.change(seat);
+      else if (seatFlies(seat) && button('drive-map').some(pressed)) open(half);
     }
     half.down = down;
     half.asked.hidden = !asks(half);
@@ -388,6 +395,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
       const half = halfOf(seat);
       if (half?.jump.busy) return true;
       if (!half?.map.isOpen) return false;
+      if (seatFlies(seat)) return true;
       return (half.stands ||= !!seat.driving?.halt());
     },
     /** The destination and the route of the person in this seat. */
@@ -404,9 +412,10 @@ export function makeSplitMaps(host: SplitMapsHost) {
       for (const half of halves) {
         // a race that starts needs the picture
         if (half.map.isOpen && game.races?.racing) close(half);
+        const free = !half.map.isOpen;
         if (half.map.isOpen) steer(half, dt);
         half.jump.update(now);
-        askOn(half, dt);
+        askOn(half, dt, free);
         if (half.nav !== game.nav) half.nav.update(now);
         if (!half.note.hidden && now > half.noteUntil) half.note.hidden = true;
       }

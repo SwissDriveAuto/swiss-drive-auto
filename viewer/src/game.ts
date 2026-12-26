@@ -41,9 +41,10 @@ import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
 import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
-import { EYE_HEIGHT, makeSeat, type Seat } from './game-seat.ts';
+import { EYE_HEIGHT, makeSeat, seatFlies, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
+import { makeSplitFly } from './split-fly.ts';
 import { makeSplitMaps } from './split-maps.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
@@ -670,16 +671,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
     reportSoon: () => loadArea.reportSoon(),
     beside: split.beside,
+    change: (s) => splitFly.change(s),
     teleported(s, label) {
       // (what a plugin hears is about the first person)
       if (s !== seat) return;
       const { x, z } = navPlayer();
-      plugins.events.emit('teleported', { x, z, ...lv95Of(scenery!.origin, x, z), label, mode: 'drive' });
+      plugins.events.emit('teleported', { x, z, ...lv95Of(scenery!.origin, x, z), label, mode: seatFlies(seat) ? 'fly' : 'drive' });
     },
     moving: () => !!jumps.teleporter?.holding || jumps.jumpWait.waiting,
     house: () => (houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : undefined),
     signal,
   });
+  const splitFly = makeSplitFly({ game, eyeHeight: EYE_HEIGHT, flySpeed: () => applied.flySpeed, say: (s, text) => void splitMaps.say(s, text, true) });
   applied.start();
 
   // ---------------------------------------------------------------- loading
@@ -841,6 +844,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     pause,
     split,
     splitMaps,
+    splitFly,
     keys,
     askConfirm,
     trainAction,
@@ -912,8 +916,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
-    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf }),
+    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf, height: (s) => splitFly.flight(s)?.height ?? 0 }),
     splitMaps,
+    splitFly,
     waitForData,
   });
   const { measure } = frameArea;

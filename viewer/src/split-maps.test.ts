@@ -22,6 +22,8 @@ function person(x: number, keys = false) {
     down: new Set<string>(),
     pad: pad(),
     flying: false,
+    /** How often they changed between the vehicle and the air. */
+    changes: 0,
     halts: 0,
     vehicle: { position: new Vector3(x, 0, 0), yaw: 0 },
     seat: undefined as unknown as Seat,
@@ -79,6 +81,7 @@ function setup(second = person(500)) {
   const maps = makeSplitMaps({ container, game, prefs: { settings: { bindings: defaultBindings() } }, hud: { notesOff: false }, credits: { sources: {} }, keyLayout: () => undefined, makeNavigation: () => other, house: () => undefined,
     asks: () => ({ ready: () => world.ready, ground: () => 0, bound: () => 0, queries: { road: () => undefined, blocked: () => false, top: () => 0 } }),
     covers: () => true, openShare: () => 1, joining: () => false, reportSoon: () => undefined, moving: () => world.moving,
+    change: (who: Seat) => void people.find((p) => p.seat === who)!.changes++,
     beside: (who: Seat, other: Seat) => (who.driving!.vehicle.position.copy(other.driving!.vehicle.position).x += 3),
     teleported: (_: Seat, label: string) => world.told.push(label),
     signal: stop.signal } as unknown as SplitMapsHost);
@@ -285,4 +288,37 @@ test('when the split screen ends, who is still held over a point goes back', asy
   await g.run(2);
   assert.equal(g.people[0]!.vehicle.position.x, 0);
   assert.equal(g.world.told.length, 0);
+});
+
+test('the right stick changes between the vehicle and the air, but not under a menu, a map or a teleport', async () => {
+  const g = setup();
+  const changes = () => g.people.map((p) => p.changes);
+  g.tap(1, 11);
+  assert.deepEqual(changes(), [0, 1]);
+  g.people[0]!.pad = pad([11]);
+  g.frame(true);
+  g.frame();
+  assert.deepEqual(changes(), [0, 1], 'pressed under a menu');
+  g.act(1, 'drive-map');
+  g.tap(1, 11);
+  assert.deepEqual(changes(), [0, 1]);
+  g.world.ready = false;
+  g.jump(0);
+  g.tap(0, 11);
+  assert.deepEqual(changes(), [0, 1]);
+});
+
+test('who flies opens and closes the map with the same button, and hovers meanwhile', () => {
+  const g = setup();
+  const [one, two] = g.people;
+  Object.assign(two!.seat.walker!, { fly: true });
+  Object.assign(two!.seat.driving!, { active: false });
+  g.tap(1, 12);
+  assert.deepEqual(g.open(), [false, true]);
+  assert.deepEqual([g.maps.holds(two!.seat), two!.halts], [true, 0], 'the vehicle below is not touched');
+  g.tap(1, 12);
+  assert.deepEqual(g.open(), [false, false], 'and it does not open again at once');
+  g.tap(0, 12);
+  assert.deepEqual(g.open(), [false, false], 'in the vehicle this is an action');
+  assert.equal(one!.changes, 0);
 });

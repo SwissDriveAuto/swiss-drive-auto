@@ -26,6 +26,7 @@ import type { LocationHud } from './location-hud.ts';
 import { SecondPad } from './second-pad.ts';
 import type { SettingsPage } from './settings-page.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
+import type { SplitFly } from './split-fly.ts';
 import type { SplitMaps } from './split-maps.ts';
 import type { TouchControls } from './touch-controls.ts';
 import { addTouch } from './touch-mapper.ts';
@@ -67,6 +68,7 @@ export interface GameControlsHost {
   pause: Pick<GamePause, 'on' | 'action'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction' | 'entry'>;
   splitMaps: Pick<SplitMaps, 'action' | 'busy'>;
+  splitFly: Pick<SplitFly, 'action'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
@@ -80,7 +82,7 @@ export interface GameControlsHost {
 
 export function makeGameControls(host: GameControlsHost) {
   const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, touch, hud, locationHud, menu, settingsPage } = host;
-  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, splitMaps, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
+  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, splitMaps, splitFly, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
   const { toggleOption } = applied;
   const { currentLevelIndex, setLevel, walkStairs } = walkArea;
   const { placing, placingHouse } = houseArea;
@@ -93,6 +95,7 @@ export function makeGameControls(host: GameControlsHost) {
     const { walker, driving } = seat;
     if (pause.action(a, seat)) return;
     if (splitMaps.action(seat, a)) return;
+    if (splitFly.action(seat, a, source)) return;
     if (split.on && !actionOwner(a)) return split.refuseAction(a);
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;

@@ -26,7 +26,7 @@ function seat(x: number, z: number, yaw = 0): Seat {
 
 function setup(seats: Seat[], options = { minimap: true, showAddress: true }) {
   const container = new FakeNode('div');
-  const guides = makeSplitGuides({ container, game: { seats, races: undefined, addressTiles: undefined }, navOf: () => undefined, options: () => options, minimap: {}, locationHud: { tunnelAt: undefined } } as unknown as SplitGuidesHost);
+  const guides = makeSplitGuides({ container, game: { seats, races: undefined, addressTiles: undefined }, navOf: () => undefined, options: () => options, minimap: {}, locationHud: { tunnelAt: undefined }, height: () => 0 } as unknown as SplitGuidesHost);
   const parts = partsOf(seats.length, 1280, 720);
   const root = container.children[0]!;
   return { guides, parts, root, options, list: (i: number) => root.children[i]!.children.find((e) => e.className.includes('split-others'))!, map: (i: number) => root.children[i]!.children.find((e) => e.className === 'split-map')! };
@@ -76,6 +76,17 @@ test('the distance is beside the mark and never on the letters of the compass, o
         assert.ok(corner <= half * 0.78, `${half} px, ${metres} m, ${a.toFixed(1)}: ${corner}`);
         assert.ok(Math.abs(m.textY - m.y) >= text.height / 2 + half * 0.08, 'not on the mark');
       }
+});
+
+test('who flies is seen where they are, and sees the others from there; the vehicle below does not count', () => {
+  const flyer = seat(0, 0);
+  Object.assign(flyer, { walker: { fly: true, position: new Vector3(500, 80, 0) }, desktop: { yaw: 0 } });
+  Object.assign(flyer.driving!, { active: false });
+  const g = setup([flyer, seat(0, 0)], { minimap: false, showAddress: true });
+  g.guides.update(g.parts, 0);
+  assert.equal(g.list(0).children[1]!.textContent, '500 m');
+  assert.equal(turn(g.list(0).children[1]!), 'rotate(-1.57rad)', 'to the west');
+  assert.equal(turn(g.list(1).children[0]!), 'rotate(1.57rad)');
 });
 
 test('the minimaps are there when the setting is on; one part has nothing', () => {

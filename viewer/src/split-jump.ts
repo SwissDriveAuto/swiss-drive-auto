@@ -1,10 +1,10 @@
 /**
- * The teleport of one person on the split screen, while the others drive on: with the vehicle, always onto a road
- * (teleport.ts), behind a loading screen over their own part until the picture there is finished. The world does not
+ * The teleport of one person on the split screen, while the others go on: with the vehicle onto a road, or in the air for
+ * who flies (teleport.ts), behind a loading screen over their own part until the picture there is finished. The world does not
  * hurry for it as it does for the jump of one player (`WorldStreamer.coverView`): that would make the others stutter.
  */
 import { coverScreen } from './cover-screen.ts';
-import type { Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import { JUMP_WAIT, JumpWait } from './jump-wait.ts';
 import { t } from './locale.ts';
 import { TELEPORT, Teleporter, type TeleportHost } from './teleport.ts';
@@ -28,7 +28,7 @@ export interface SplitJumpHost extends Pick<TeleportHost, 'extent' | 'covers' | 
   placed(): void;
 }
 
-/** Puts the vehicle beside somebody else; false when there is no room. */
+/** Puts the person beside somebody else; false when there is no room. */
 export type Beside = () => boolean;
 
 export class SplitJump {
@@ -41,7 +41,9 @@ export class SplitJump {
   private shown = false;
   private far = false;
   private beside: Beside | undefined;
-  private from: { x: number; z: number; yaw: number } | undefined;
+  private from: { x: number; y: number; z: number; yaw: number } | undefined;
+  /** They were put somewhere in this call of `go`: in the air nothing holds them first. */
+  private arrived = false;
 
   constructor(seat: Seat, host: SplitJumpHost) {
     this.seat = seat;
@@ -58,7 +60,7 @@ export class SplitJump {
           },
         };
       },
-      // (their vehicle stands as long as `busy`)
+      // (they stand as long as `busy`)
       holdInput: () => () => undefined,
     });
     this.teleporter = new Teleporter({
@@ -69,33 +71,46 @@ export class SplitJump {
       ground: host.ground,
       bound: host.bound,
       queries: host.queries,
-      mode: () => 'drive',
-      player: () => ({ x: this.vehicle.position.x, y: this.vehicle.position.y, z: this.vehicle.position.z, yaw: this.vehicle.yaw }),
+      mode: () => (seatFlies(seat) ? 'fly' : 'drive'),
+      player: () => this.pose(),
       hold: (x, y, z, yaw) => {
         this.hold = { x, y, z, yaw };
-        // the world loads around the vehicle
-        this.vehicle.position.set(x, y, z);
+        // the world loads around the vehicle, or who flies
+        if (!seatFlies(seat)) seat.driving!.vehicle.position.set(x, y, z);
         seat.walker!.position.set(x, y, z);
       },
       place: (p) => {
         this.hold = undefined;
-        if (!this.beside?.()) seat.driving!.placeClear(p.x, p.z, p.yaw);
-        seat.walker!.position.copy(this.vehicle.position);
-        seat.desktop.yaw = seat.desktop.pitch = 0;
+        this.arrived = true;
+        if (!this.beside?.()) this.put(p.x, p.y ?? 0, p.z, p.yaw);
         host.placed();
         // (what is seen from here)
         host.watch(true);
       },
-      setFlyY: () => undefined,
+      setFlyY: (y) => void (seat.walker!.position.y = y),
       // (the screen says that it loads)
       note: (text) => {
-        if (!this.teleporter.holding) host.say(text, true);
+        if (!this.teleporter.holding && !this.arrived) host.say(text, true);
       },
     });
   }
 
-  private get vehicle() {
-    return this.seat.driving!.vehicle;
+  private pose(): { x: number; y: number; z: number; yaw: number } {
+    const { x, y, z } = seatPosition(this.seat);
+    return { x, y, z, yaw: seatFlies(this.seat) ? this.seat.desktop.yaw : this.seat.driving!.vehicle.yaw };
+  }
+
+  /** The vehicle onto the road at (x, z), or who flies to the height `y` there. */
+  private put(x: number, y: number, z: number, yaw: number): void {
+    const { walker, desktop, driving } = this.seat;
+    if (seatFlies(this.seat)) {
+      walker!.position.set(x, y, z);
+      desktop.yaw = yaw;
+      return;
+    }
+    driving!.placeClear(x, z, yaw);
+    walker!.position.copy(driving!.vehicle.position);
+    desktop.yaw = desktop.pitch = 0;
   }
 
   /** On the way: the vehicle stands, and the person can do nothing. */
@@ -108,15 +123,16 @@ export class SplitJump {
     return this.shown;
   }
 
-  /** Takes the vehicle to (x, z), or beside somebody there. Resolves with whether it came there, when it stands. */
+  /** Takes the person to (x, z), or beside somebody there. Resolves with whether they came there, when they are put down. */
   async go(x: number, z: number, label: string, beside?: Beside): Promise<boolean> {
-    const { position, yaw } = this.vehicle;
-    const from = this.from ?? { x: position.x, z: position.z, yaw };
-    const near = Math.hypot(x - position.x, z - position.z) <= JUMP_WAIT.near;
-    this.beside = undefined;
+    const pose = this.pose();
+    const from = this.from ?? pose;
+    const near = Math.hypot(x - pose.x, z - pose.z) <= JUMP_WAIT.near;
+    this.beside = beside;
+    this.arrived = false;
     const going = this.teleporter.go(x, z, { label, aim: 'ground' });
-    if (this.teleporter.holding) {
-      this.beside = beside;
+    if (!this.teleporter.holding && !this.arrived) this.beside = undefined;
+    else {
       this.from = from;
       this.far = this.teleporter.far;
       this.host.watch(true);
@@ -128,10 +144,11 @@ export class SplitJump {
 
   /** Per frame, also in a pause. */
   update(now: number): void {
-    if (!this.busy) return;
-    this.teleporter.update(now);
+    // (the height in the air follows what loads there)
+    if (!this.busy) return void (this.teleporter.watching && this.teleporter.update(now));
     const p = this.host.picture();
-    const { x, z } = this.vehicle.position;
+    this.teleporter.update(now, p?.ready);
+    const { x, z } = seatPosition(this.seat);
     const open = this.far ? this.host.openShare(x, z) : 1;
     const files = !p ? 1 : open < 1 || !p.total ? 0 : p.done / p.total;
     this.wait.update(now, !this.teleporter.holding && (p?.ready ?? true), this.far ? OPENING_SHARE * open + (1 - OPENING_SHARE) * files : files);
@@ -145,7 +162,7 @@ export class SplitJump {
     this.teleporter.cancel();
     this.wait.end();
     this.end();
-    if (hold && from && back) this.seat.driving?.placeClear(from.x, from.z, from.yaw);
+    if (hold && from && back) this.put(from.x, from.y, from.z, from.yaw);
   }
 
   private end(): void {

@@ -10,6 +10,9 @@ import { positionText } from './location.ts';
 import type { Minimap, MinimapLayers } from './minimap.ts';
 import type { Options } from './settings.ts';
 
+/** Metres from the player to the edge of the minimap while flying (zoomed out: the road lines are loaded 1.5 km around). */
+export const FLY_MAP_RANGE = 1200;
+
 export interface GameDisplaysHost {
   game: Pick<GameState, 'scenery' | 'seats' | 'walker' | 'driving' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
@@ -28,15 +31,14 @@ export function makeGameDisplays(host: GameDisplaysHost) {
   const camPos = new Vector3();
 
   /** Where the player is: the car while driving, else the walker. */
-  /** Metres from the player to the edge of the minimap while flying (zoomed out: the road lines are loaded 1.5 km around). */
-  const FLY_MAP_RANGE = 1200;
   /** The roads for the minimap while flying (the driving roads, loaded once asked for). */
   let flyRoads: MinimapLayers['roads'] | 'loading' | undefined;
   let lastFlyMap = 0;
 
   /** The compass and the zoomed-out minimap while flying (the minimap while driving is the driving HUD's). */
   function updateFlyingHud(o: Options, time: number, paused: boolean): void {
-    const flying = !!game.walker?.fly && !game.driving?.active && !renderer.xr.isPresenting && !paused;
+    // (a split screen has displays of its own)
+    const flying = game.seats.length === 1 && !!game.walker?.fly && !game.driving?.active && !renderer.xr.isPresenting && !paused;
     compass.visible = flying && o.compass;
     if (flying && o.compass) compass.draw(desktop.yaw);
     if (game.driving?.active) return;

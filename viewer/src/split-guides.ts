@@ -4,7 +4,8 @@
  * their place in words. In its own element for each part, so that the speeds (split-display.ts) and the displays of a
  * race do not know it.
  */
-import type { Seat } from './game-seat.ts';
+import { FLY_MAP_RANGE } from './game-displays.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import { DRIVE_MAP_RANGE } from './drive-hud.ts';
 import { LocationTracker, type AddressTiles } from './location.ts';
@@ -45,9 +46,11 @@ export interface SplitGuidesHost {
   /** The minimap of one player, for the national border. */
   minimap: Minimap;
   locationHud: Pick<LocationHud, 'tunnelAt'>;
+  /** Metres above the ground of who is in the air. */
+  height(seat: Seat): number;
 }
 
-export function makeSplitGuides({ container, game, navOf, options, minimap, locationHud }: SplitGuidesHost) {
+export function makeSplitGuides({ container, game, navOf, options, minimap, locationHud, height }: SplitGuidesHost) {
   const root = Object.assign(document.createElement('div'), { id: 'split-guides' });
   container.append(root);
   let parts: readonly Part[] = [];
@@ -98,10 +101,11 @@ export function makeSplitGuides({ container, game, navOf, options, minimap, loca
   function namePlace(guide: Guide, seat: Seat, now: number, on: boolean): void {
     const tiles = on ? game.addressTiles : undefined;
     let text = '';
-    if (tiles && seat.driving) {
+    if (tiles) {
       if (guide.address?.tiles !== tiles) guide.address = { tiles, tracker: new LocationTracker(tiles) };
-      const { x, y, z } = seat.driving.vehicle.position;
-      guide.address.tracker.update(now, { x, z, driving: true, aboveGround: 0 });
+      const { x, y, z } = seatPosition(seat);
+      const flies = seatFlies(seat);
+      guide.address.tracker.update(now, { x, z, driving: !flies, aboveGround: flies ? height(seat) : 0 });
       text = [locationHud.tunnelAt?.(x, y + 1, z), guide.address.tracker.text].filter(Boolean).join(' · ');
     }
     if (guide.place.textContent !== text) guide.place.textContent = text;
@@ -109,13 +113,15 @@ export function makeSplitGuides({ container, game, navOf, options, minimap, loca
   }
 
   function drawMap(guide: Guide, i: number, now: number): void {
-    const { driving } = game.seats[i]!;
+    const seat = game.seats[i]!;
+    const { driving } = seat;
     if (!driving) return;
-    const { drawn } = driving.vehicle;
+    const flies = seatFlies(seat);
+    const { x, z } = flies ? seatPosition(seat) : driving.vehicle.drawn.position;
     const route = navOf(i)?.minimapRoute;
     guide.minimap.border = minimap.border;
     guide.minimap.draw(
-      { x: drawn.position.x, z: drawn.position.z, yaw: drawn.yaw, range: DRIVE_MAP_RANGE, colour: personColour(i) },
+      { x, z, yaw: flies ? seat.desktop.yaw : driving.vehicle.drawn.yaw, range: flies ? FLY_MAP_RANGE : DRIVE_MAP_RANGE, colour: personColour(i) },
       {
         roads: driving.world.roads,
         ...(route ? { route } : {}),

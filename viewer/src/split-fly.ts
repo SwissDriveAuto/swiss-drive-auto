@@ -1,0 +1,130 @@
+/**
+ * Flying on the split screen: each person changes between their vehicle and the air at any time, and the others notice
+ * nothing. The vehicle stays where it was left, in sight and at rest (in a jump it lands first). Who comes back gets it on
+ * the road below, as one player who gets in from the air. Nobody walks: near the ground they still fly.
+ */
+import { actionOwner, type Action } from './bindings.ts';
+import { flyingSpeed, lookAndWish } from './fly-move.ts';
+import { seatFlies, type Seat } from './game-seat.ts';
+import type { GameState } from './game-state.ts';
+
+/** Where the flight starts, seen from the vehicle, m, and how far down it looks, rad. */
+const START = { behind: 7, above: 3, pitch: -0.2 } as const;
+
+export interface SplitFlyHost {
+  game: Pick<GameState, 'seats' | 'worldPkg' | 'scenery' | 'races'>;
+  /** The eyes above the feet, m. */
+  eyeHeight: number;
+  /** The speed of the settings, m/s. */
+  flySpeed(): number;
+  /** Says something in the part of the person. */
+  say(seat: Seat, text: string): void;
+}
+
+/** What somebody in the air reads: m/s, and metres above the ground. */
+export interface Flight {
+  speed: number;
+  height: number;
+}
+
+/** Puts `seat` into the air behind and above somebody at (x, y, z), looking where they look. */
+export function hoverBehind({ walker, desktop }: Seat, { x, y, z }: { x: number; y: number; z: number }, yaw: number): void {
+  walker!.fly = true;
+  walker!.velocityY = 0;
+  walker!.position.set(x + Math.sin(yaw) * START.behind, y + START.above, z + Math.cos(yaw) * START.behind);
+  desktop.yaw = yaw;
+  desktop.pitch = START.pitch;
+}
+
+export type SplitFly = ReturnType<typeof makeSplitFly>;
+
+export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
+  /** Whose empty vehicle does not stand yet. */
+  const settling = new Set<Seat>();
+  const speeds = new WeakMap<Seat, number>();
+
+  /** Whether people may fly now. In a race of several nobody does: this is the only place that says so. */
+  const mayFly = (): boolean => game.seats.length > 1 && !game.races?.racing;
+
+  function takeOff(seat: Seat): void {
+    const d = seat.driving!;
+    d.park();
+    settling.add(seat);
+    hoverBehind(seat, d.vehicle.position, d.vehicle.yaw);
+    speeds.set(seat, 0);
+    if (seat.driveHud) seat.driveHud.visible = false;
+  }
+
+  function comeBack(seat: Seat): void {
+    const { desktop, walker, driving, driveHud } = seat;
+    // (no road near: they fly on)
+    const why = driving!.enter(walker!, desktop.yaw);
+    if (why) return say(seat, why);
+    settling.delete(seat);
+    desktop.yaw = desktop.pitch = 0;
+    seat.keyLean = 0;
+    if (driveHud) driveHud.visible = true;
+  }
+
+  /** From the vehicle into the air, or back. */
+  function change(seat: Seat): void {
+    if (!mayFly() || !seat.driving || !seat.walker) return;
+    if (seat.driving.active) takeOff(seat);
+    else comeBack(seat);
+  }
+
+  return {
+    change,
+    /** An action of `seat` on the split screen; true when it was about flying, or nothing for who flies. */
+    action(seat: Seat, a: Action, source?: 'pad'): boolean {
+      if (game.seats.length < 2) return false;
+      if (a === 'drive' || a === 'fly') {
+        // (on a gamepad another button changes, split-maps.ts: these start a race and put the vehicle back)
+        if (source !== 'pad') change(seat);
+        return true;
+      }
+      // (the button that changes, split-maps.ts, is the one of the graphics quality for one player)
+      if (a === 'quality' && source === 'pad') return true;
+      // (the house has buttons of the gamepad in the air)
+      return seatFlies(seat) && (actionOwner(a) === 'seat' || (source === 'pad' && !actionOwner(a)));
+    },
+    /** Per frame: the empty vehicles come to rest. */
+    update(dt: number): void {
+      for (const s of settling) {
+        const d = s.driving;
+        const i = game.seats.indexOf(s);
+        if (!d || d.active || i < 0) settling.delete(s);
+        else {
+          const { x, z } = d.vehicle.position;
+          // (it does not fall through ground that is not there)
+          if ((!game.worldPkg || game.worldPkg.drivableAt(x, z, i).ok) && d.settle(dt)) settling.delete(s);
+        }
+      }
+    },
+    /** A frame of somebody in the air; `hold`: they look at their map, or a teleport takes them. */
+    fly(seat: Seat, dt: number, hold: boolean): void {
+      const { rig, camera, desktop, padIntent } = seat;
+      const w = seat.walker!;
+      const { x, y, z } = w.position;
+      if (hold) {
+        rig.rotation.y = desktop.yaw;
+        camera.rotation.set(desktop.pitch, 0, 0);
+      } else {
+        const [[dx, dz], dy] = lookAndWish(seat, dt, flyingSpeed(flySpeed(), desktop.held('run') || padIntent.fast), true);
+        w.step(dt, dx, dz, dy);
+      }
+      camera.position.y = eyeHeight;
+      rig.position.copy(w.position);
+      const now = dt > 0 ? Math.hypot(w.position.x - x, w.position.y - y, w.position.z - z) / dt : 0;
+      const before = speeds.get(seat) ?? 0;
+      speeds.set(seat, before + (now - before) * (1 - Math.exp(-dt / 0.15)));
+    },
+    /** What `seat` reads in the air; undefined: they drive. */
+    flight(seat: Seat): Flight | undefined {
+      if (!seatFlies(seat)) return undefined;
+      const { x, y, z } = seat.walker!.position;
+      const ground = game.scenery?.terrainHeightAt(x, z);
+      return { speed: speeds.get(seat) ?? 0, height: ground === undefined ? 0 : Math.max(0, y - ground) };
+    },
+  };
+}

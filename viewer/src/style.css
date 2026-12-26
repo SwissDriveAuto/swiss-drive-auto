@@ -2705,3 +2705,10 @@ kbd {
   color: #ffd23f;
   text-align: center;
 }
+/* the height of who flies on the split screen */
+.split-height {
+  font: 600 14px/1.2 ui-monospace, monospace;
+}
+.split-height:empty {
+  display: none;
+}

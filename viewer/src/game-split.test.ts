@@ -220,3 +220,21 @@ test('the first vehicle never comes: afterwards it is not wanted any more', asyn
   assert.equal(g.note(), t('game.split.noMap'));
   g.split.dispose();
 });
+
+test('who flies is put behind and above the other one; who drives, onto the road below who flies', async () => {
+  const g = setup();
+  await g.split.start(PEOPLE);
+  const [one, two] = g.seats as [Seat, Seat];
+  Object.assign(two.driving!, { active: false });
+  two.walker!.fly = true;
+  one.driving!.vehicle.position.set(50, 3, 50);
+  assert.equal(g.split.beside(two, one), true);
+  assert.deepEqual(two.walker!.position.toArray(), [50, 6, 57]);
+  assert.equal(two.driving!.active, false);
+  const asked: unknown[] = [];
+  Object.assign(one.driving!, { enter: (w: { position: Vector3 }, _yaw: number, at?: unknown) => void asked.push(w.position.toArray(), at) });
+  two.walker!.position.set(900, 80, 0);
+  assert.equal(g.split.beside(one, two), true);
+  assert.deepEqual(asked, [[900, 80, 0], undefined]);
+  g.split.dispose();
+});

@@ -19,6 +19,9 @@ export type InputSource =
 
 export const ANY_INPUT: InputSource = { kind: 'any' };
 
+/** The button of the gamepad that changes between the vehicle and the air on the split screen (R3): Y starts a race there, and L3 is faster in the air. */
+export const FLY_BUTTON = 11;
+
 /** Bindings with only these keys. */
 function onlyKeys(own: Partial<Record<ActionId, Partial<Binding>>>): Bindings {
   return Object.fromEntries(ACTIONS.map(({ id }) => [id, { keys: [], neg: [], pad: [], ...own[id] }])) as unknown as Bindings;
@@ -35,6 +38,15 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-reset': { keys: ['KeyR'] },
     vehicle: { keys: ['KeyF'] },
     'drive-map': { keys: ['KeyC'] },
+    // gets out of the vehicle to fly, and in again
+    drive: { keys: ['Digit1'] },
+    // in the air (never at the same time as the vehicle: some keys are in both)
+    forward: { keys: ['KeyW'], neg: ['KeyS'] },
+    turn: { keys: ['KeyD'], neg: ['KeyA'] },
+    strafe: { keys: ['KeyE'], neg: ['KeyQ'] },
+    climb: { keys: ['Space'], neg: ['KeyZ'] },
+    look: { keys: ['KeyR'], neg: ['KeyF'] },
+    run: { keys: ['KeyX'] },
   }),
   right: onlyKeys({
     throttle: { keys: ['ArrowUp'], neg: ['ArrowDown'] },
@@ -46,6 +58,14 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-reset': { keys: ['KeyP'] },
     vehicle: { keys: ['KeyO'] },
     'drive-map': { keys: ['KeyM'] },
+    drive: { keys: ['Digit0'] },
+    forward: { keys: ['ArrowUp'], neg: ['ArrowDown'] },
+    turn: { keys: ['ArrowRight'], neg: ['ArrowLeft'] },
+    strafe: { keys: ['Period'], neg: ['Comma'] },
+    // (one above the other)
+    climb: { keys: ['Semicolon', 'Numpad1'], neg: ['Slash', 'Numpad0'] },
+    look: { keys: ['KeyO'], neg: ['KeyL'] },
+    run: { keys: ['KeyP'] },
   }),
 };
 
