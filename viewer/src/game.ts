@@ -15,6 +15,7 @@ import { CompositeWorld } from './world.ts';
 import { Hud, versionLines } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, XrInput } from './input.ts';
+import { Keyboard } from './keyboard.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput } from './gamepad.ts';
 import { keyText, type ActionId } from './bindings.ts';
@@ -222,7 +223,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The keys of an action, '' when none is bound (for hints that leave it out). */
   const boundKeys = (id: ActionId) => keyText(prefs.settings.bindings, id, applied.keyLayout);
 
-  const desktop = new DesktopInput(renderer.domElement, (a) => controlArea.onAction(seat, a));
+  const keyboard = new Keyboard();
+  const desktop = new DesktopInput(keyboard, (a) => controlArea.onAction(seat, a), renderer.domElement);
   // a click (a press without dragging the view) in the race designer selects what is under the mouse (locked: the middle of the view)
   {
     let down: { x: number; y: number; t: number } | undefined;
@@ -307,7 +309,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
   function updatePause(): void {
-    desktop.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+    keyboard.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
   }
 
   // before the settings page: its keys come first while it is open
@@ -925,7 +927,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);
-    desktop.dispose();
+    keyboard.dispose();
     touch.dispose();
     confirmDialog.dispose();
     boardDialog.dispose();

@@ -12,6 +12,7 @@
  * in viewer/README.md; the settings page re-maps it.
  */
 import { ACTIONS, defaultBindings, LONG_PRESS_MS, padModesOf, parsePad, placeTakesPad, type Action, type ActionId, type Bindings, type Layer, type Mode, type StickCurve } from './bindings.ts';
+import type { InputSource } from './input-source.ts';
 import { t } from './locale.ts';
 
 /** The parts of a `Gamepad` the mapper reads (a real `Gamepad` fits). */
@@ -338,6 +339,57 @@ export function choosePad<T extends PadState & { mapping?: string }>(pads: reado
   return picker.pick(pads);
 }
 
+const buttonsDown = (pad: PadState): number[] => pad.buttons.flatMap((b, i) => (b.pressed ? [i] : []));
+
+/**
+ * The gamepad of one person in a split screen: always the one they joined with. When it is gone, the person waits
+ * (`waiting`) until somebody presses a button on a gamepad that nobody else has: the same one again, in this slot or in
+ * another one, or a new one.
+ */
+export class FixedPad {
+  waiting = false;
+  index: number;
+  private id: string;
+  /** While waiting: the buttons that were down on each gamepad (a stuck one does not count as a press). */
+  private readonly seen = new Map<number, number[]>();
+
+  constructor(index: number, id: string) {
+    this.index = index;
+    this.id = id;
+  }
+
+  /** `taken`: the slots of the others. */
+  pick<T extends PadState & { id?: string }>(pads: readonly (T | null)[], taken: readonly number[] = []): T | undefined {
+    if (!this.waiting) {
+      const own = pads[this.index];
+      // (the browser can give the slot to another gamepad)
+      if (own?.connected && own.id === this.id) return own;
+      this.waiting = true;
+      this.seen.clear();
+      pads.forEach((p, i) => p?.connected && this.seen.set(i, buttonsDown(p)));
+      return undefined;
+    }
+    let found: number | undefined;
+    pads.forEach((p, i) => {
+      if (!p?.connected) {
+        this.seen.delete(i);
+        return;
+      }
+      // the first sight of a gamepad counts: browsers show one only when a button is pressed
+      const before = this.seen.get(i) ?? [];
+      const now = buttonsDown(p);
+      this.seen.set(i, now);
+      if (found === undefined && !taken.includes(i) && now.some((b) => !before.includes(b))) found = i;
+    });
+    if (found === undefined) return undefined;
+    const pad = pads[found]!;
+    this.index = found;
+    this.id = pad.id ?? '';
+    this.waiting = false;
+    return pad;
+  }
+}
+
 interface Rumble {
   playEffect?(type: string, params: { duration: number; strongMagnitude: number; weakMagnitude: number; startDelay?: number }): Promise<unknown>;
 }
@@ -350,10 +402,32 @@ export class GamepadInput {
   name = '';
   private readonly onAction: (a: Action) => void;
   private pad: (PadState & { id?: string; mapping?: string; vibrationActuator?: Rumble | null }) | undefined;
+  private source: InputSource['kind'] = 'any';
+  /** The person's own gamepad, with the source `pad`. */
+  private fixed: FixedPad | undefined;
+  /** The source is new: the next frame only looks what is down. */
+  private fresh = false;
 
   constructor(onAction: (a: Action) => void, options: Partial<PadOptions> = {}, bindings?: Bindings) {
     this.onAction = onAction;
     this.mapper = new PadMapper(options, bindings);
+  }
+
+  /** Which gamepad is the person's from now on. What is down on it waits for a new press. */
+  use(source: InputSource): void {
+    this.source = source.kind;
+    this.fixed = source.kind === 'pad' ? new FixedPad(source.index, source.id) : undefined;
+    this.fresh = true;
+  }
+
+  /** The slot of the person's own gamepad: nobody else may take it. */
+  get slot(): number | undefined {
+    return this.fixed && !this.fixed.waiting ? this.fixed.index : undefined;
+  }
+
+  /** The person's own gamepad is gone; a button on it, or on a free one, brings it back. */
+  get waiting(): boolean {
+    return !!this.fixed?.waiting;
   }
 
   /** The connected pad's state this frame, active or not (the settings page shows it). */
@@ -365,20 +439,27 @@ export class GamepadInput {
     return this.mapper.active;
   }
 
-  /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. `silent`: track the pad but act on nothing (the settings page is open). */
-  poll(mode: PadMode, silent = false, layer?: Layer): Pick<PadFrame, 'activated' | 'lost'> {
+  /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. `silent`: track the pad but act on nothing (the settings page is open). `taken`: the slots of the other people. */
+  poll(mode: PadMode, silent = false, layer?: Layer, taken: readonly number[] = []): Pick<PadFrame, 'activated' | 'lost'> {
     let pads: readonly (Gamepad | null)[] = [];
     try {
       pads = navigator.getGamepads?.() ?? [];
     } catch {
       pads = []; // blocked by a permissions policy: no pad
     }
-    this.pad = choosePad(pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[]);
-    const frame = this.mapper.update(this.pad, mode, performance.now(), silent, layer);
+    const { fixed, waiting: waited } = this;
+    const states = pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[];
+    this.pad = fixed ? fixed.pick(states, taken) : this.source === 'any' ? choosePad(states) : undefined;
+    const fresh = this.fresh || (waited && !this.waiting);
+    this.fresh = false;
+    // the person pressed a button to get this gamepad: it is in use
+    const joined = fresh && !!fixed && !!this.pad;
+    if (joined) this.mapper.active = true;
+    const frame = this.mapper.update(this.pad, mode, performance.now(), silent || fresh, layer);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? t('bindings.pad.gamepad')) : '';
     for (const a of frame.actions) this.onAction(a);
-    return frame;
+    return { activated: frame.activated || joined, lost: fixed ? this.waiting && !waited : frame.lost && !fresh };
   }
 
   /** A short rumble (strengths 0…1), where the pad and browser support it; fails silently otherwise. */

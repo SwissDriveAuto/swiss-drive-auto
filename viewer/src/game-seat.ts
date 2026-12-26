@@ -8,6 +8,7 @@ import type { WheelieMeter } from './bike-hud.ts';
 import type { DriveHud } from './drive-hud.ts';
 import type { Driving } from './drive.ts';
 import { NO_PAD_INTENT, type GamepadInput, type PadIntent } from './gamepad.ts';
+import type { InputSource } from './input-source.ts';
 import type { DesktopInput } from './input.ts';
 import type { TrainRide } from './train-ride.ts';
 import type { VehicleInput } from './vehicle.ts';
@@ -20,7 +21,7 @@ export interface Seat {
   /** At the feet; the camera is the head. */
   readonly rig: Group;
   readonly camera: PerspectiveCamera;
-  /** The keyboard and the mouse, and where the person looks (`yaw`, `pitch`). */
+  /** Their keys and the mouse, and where the person looks (`yaw`, `pitch`). */
   readonly desktop: DesktopInput;
   readonly gamepad: GamepadInput;
   /** What the gamepad and the touch controls want in this frame. */
@@ -52,6 +53,12 @@ export function makeSeat(scene: Scene, own: Pick<Seat, 'desktop' | 'gamepad' | '
   rig.add(camera);
   scene.add(rig);
   return { ...own, rig, camera, padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, wasHit: false, lastSpeed: 0 };
+}
+
+/** What the person plays with from now on (at first `any`: everything). */
+export function useSource({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'>, source: InputSource): void {
+  desktop.use(source);
+  gamepad.use(source);
 }
 
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there). */

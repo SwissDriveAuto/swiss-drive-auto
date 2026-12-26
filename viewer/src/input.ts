@@ -1,6 +1,8 @@
-/** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
+/** One person's keys and mouse on the desktop, and Quest controller sticks and buttons. */
 
-import { actionSpec, defaultBindings, keyActions, keyHeld, keyValue, placeTakesKey, type Action, type ActionId, type Bindings, type Layer, type Mode } from './bindings.ts';
+import { actionOwner, actionSpec, defaultBindings, keyActions, keyHeld, keyValue, placeTakesKey, type Action, type ActionId, type Bindings, type Layer, type Mode } from './bindings.ts';
+import { ANY_INPUT, HALF_BINDINGS, HALF_KEYS, type InputSource, type KeyHalf } from './input-source.ts';
+import type { Keyboard, KeyTaker } from './keyboard.ts';
 
 export type { Action } from './bindings.ts';
 
@@ -9,14 +11,16 @@ export const MOUSE_SENSITIVITY = 0.0022;
 /** A finger's way over a small screen is short: it turns the view this much more than the mouse. */
 const TOUCH_LOOK = 2.2;
 
-export class DesktopInput {
+/** Where one person looks, and the keys of the keyboard that are theirs (`use`). The mouse is the first person's: only they have the canvas. */
+export class DesktopInput implements KeyTaker {
+  /** Their keys that are down. */
   readonly keys = new Set<string>();
   yaw = 0;
   pitch = 0;
   sensitivity = MOUSE_SENSITIVITY;
   /** Moving the mouse up looks down. */
   invertY = false;
-  /** The bindings in use (replace them to re-map). */
+  /** The person's own bindings (replace them to re-map); a half of the keyboard has fixed ones. */
   bindings: Bindings = defaultBindings();
   /** What the viewer is doing (which actions a shared key triggers). */
   mode: Mode = 'walk';
@@ -26,12 +30,19 @@ export class DesktopInput {
   /** The pointer that looks around, the last one put on the picture (several fingers may be on it). */
   private drag: { x: number; y: number; id: number; touch: boolean } | null = null;
   private readonly onAction: (a: Action) => void;
-  /** Aborted by `dispose`: removes the window listeners. */
-  private readonly listening = new AbortController();
+  private readonly keyboard: Keyboard;
+  private readonly canvas: HTMLCanvasElement | undefined;
+  private source: InputSource = ANY_INPUT;
 
-  constructor(canvas: HTMLCanvasElement, onAction: (a: Action) => void) {
+  constructor(keyboard: Keyboard, onAction: (a: Action) => void, canvas?: HTMLCanvasElement) {
+    this.keyboard = keyboard;
     this.onAction = onAction;
-    const { signal } = this.listening;
+    this.canvas = canvas;
+    keyboard.add(this);
+    if (canvas) this.listenToMouse(canvas);
+  }
+
+  private listenToMouse(canvas: HTMLCanvasElement): void {
     const look = (dx: number, dy: number): void => {
       this.yaw -= dx * this.sensitivity;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - (this.invertY ? -dy : dy) * this.sensitivity));
@@ -61,30 +72,61 @@ export class DesktopInput {
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('keydown', (e) => {
-      if (this.paused) return;
-      // typing in a field of a panel (the race designer's numbers)
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
-      // a key still down since a pause (or since the window lost the focus) waits for a new press
-      if (e.repeat && !this.keys.has(e.code)) return;
-      this.keys.add(e.code);
-      // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
-      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-      const actions = keyActions(this.bindings, e.code, this.mode, this.layer);
-      if (actions.length) e.preventDefault();
-      for (const action of actions) {
-        if (action !== 'mouse-lock') this.onAction(action);
-        else if (document.pointerLockElement === canvas) document.exitPointerLock();
-        else void canvas.requestPointerLock?.()?.catch?.(() => undefined);
-      }
-    }, { signal });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
-    window.addEventListener('blur', () => this.keys.clear(), { signal });
   }
 
-  /** Stops listening to the keyboard (the canvas listeners go with the canvas). */
+  /** Which keys are the person's from now on. A key that is down waits for a new press. */
+  use(source: InputSource): void {
+    this.source = source;
+    this.keys.clear();
+  }
+
+  /** The half of the keyboard that the person has, if they share it. */
+  private get half(): KeyHalf | undefined {
+    return this.source.kind === 'keys' && this.source.half !== 'all' ? this.source.half : undefined;
+  }
+
+  /** What their keys do. */
+  private get keyBindings(): Bindings {
+    return this.half ? HALF_BINDINGS[this.half] : this.bindings;
+  }
+
+  takesKey(code: string): boolean {
+    return this.half ? HALF_KEYS[this.half].has(code) : this.source.kind !== 'pad';
+  }
+
+  keyDown(e: KeyboardEvent): void {
+    // a key still down since a pause (or since the window lost the focus) waits for a new press
+    if (e.repeat && !this.keys.has(e.code)) return;
+    this.keys.add(e.code);
+    // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // (the key / of the right half opens a search in some browsers, also while it is held)
+    if (this.half) e.preventDefault();
+    if (e.repeat) return;
+    this.act(e, keyActions(this.keyBindings, e.code, this.mode, this.layer));
+  }
+
+  keyUp(code: string): void {
+    this.keys.delete(code);
+  }
+
+  gameKey(e: KeyboardEvent): void {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+    this.act(e, keyActions(this.bindings, e.code, this.mode, this.layer).filter((a) => actionOwner(a) === 'game'));
+  }
+
+  private act(e: KeyboardEvent, actions: readonly ActionId[]): void {
+    if (actions.length) e.preventDefault();
+    for (const action of actions) {
+      if (action !== 'mouse-lock') this.onAction(action);
+      else if (this.canvas && document.pointerLockElement === this.canvas) document.exitPointerLock();
+      else void this.canvas?.requestPointerLock?.()?.catch?.(() => undefined);
+    }
+  }
+
+  /** The person leaves: their keys are nobody's (the canvas listeners go with the canvas). */
   dispose(): void {
-    this.listening.abort();
+    this.keyboard.remove(this);
   }
 
   /** Lets go of a finger that looks around (the page was hidden, …); the mouse keeps its drag. */
@@ -104,7 +146,7 @@ export class DesktopInput {
 
   /** An axis action from the keys held: −2…2 (two keys each way), see `keyValue`. */
   value(id: ActionId): number {
-    const { keys, bindings } = this;
+    const { keys, keyBindings: bindings } = this;
     // the tool that places the house takes its keys from the player's own movement
     const down = this.layer === 'place' && actionSpec(id).group !== 'place' ? new Set([...keys].filter((k) => !placeTakesKey(bindings, k))) : keys;
     return keyValue(bindings, id, down);
@@ -112,10 +154,14 @@ export class DesktopInput {
 
   /** Whether a key of a held action is down. */
   held(id: ActionId): boolean {
-    return keyHeld(this.bindings, id, this.keys);
+    return keyHeld(this.keyBindings, id, this.keys);
   }
 
-  /** While paused (the settings page is open, a host holds the input) keys and the mouse do nothing, and nothing stays held. */
+  releaseKeys(): void {
+    this.keys.clear();
+  }
+
+  /** The keyboard says it (`Keyboard.setPaused`). */
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.keys.clear();
