@@ -2399,6 +2399,9 @@ kbd {
 #opened-picture summary {
   cursor: pointer;
 }
+#opened-picture details + .small {
+  margin-top: 6px;
+}
 #opened-picture label {
   display: flex;
   align-items: center;
@@ -2457,6 +2460,15 @@ kbd {
   border-radius: 5px;
   padding: 5px 9px;
   cursor: pointer;
+}
+#pause-picture .icon-button {
+  width: 34px;
+  height: auto;
+  padding: 0;
+}
+#pause-picture .icon-button svg {
+  width: 20px;
+  height: 20px;
 }
 :is(#pause-hint, #pause-picture, #opened-picture) button:hover:not(:disabled) {
   background: #344753;
