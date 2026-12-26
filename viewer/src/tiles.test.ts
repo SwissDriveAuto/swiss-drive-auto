@@ -1,9 +1,10 @@
 /** Choosing, loading and unloading world tiles, on a synthetic package at fictional coordinates. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { childrenOf, tileId } from '../../tools/map/world/quadtree.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
-import { imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type SelectOptions } from './tiles.ts';
+import { imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Selection, type SelectOptions, type View } from './tiles.ts';
 import { checkWorld, HeightField, isWorldManifest, thinLevel } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -137,6 +138,105 @@ describe('world tiles: no holes', () => {
 
   it('draws nothing where no ancestor is ready (the caller keeps the roots loaded)', () => {
     assert.deepEqual(selectTerrain(tree, [above(30)], opts, () => false).display, []);
+  });
+});
+
+/** A root of 16 km with tiles down to 500 m. */
+function large(): WorldManifest {
+  const tiles: WorldTerrainTile[] = [];
+  const last = 5;
+  for (let level = 0; level <= last; level++) for (let y = 0; y < 2 ** level; y++) for (let x = 0; x < 2 ** level; x++) tiles.push([level, x, y, 400, 420, level < last ? 15 | TILE_FLAG_REFINABLE : 0]);
+  const levels = Array.from({ length: last + 1 }, (_, l) => ({ level: l, size: 16000 / 2 ** l, spacing: 160 / 2 ** l, texture: 1024, metresPerPixel: 16000 / 2 ** l / 1024, geometricError: 1, roadsFitted: l >= 3 }));
+  return { ...manifest(), origin: { e0: E + 8000, n0: N + 8000 }, grid: { originE: E, originN: N + 16000, rootSize: 16000, cols: 1, rows: 1, levels: last + 1 }, levels, terrain: { files: 'terrain/{level}/{x}_{y}.glb', tiles } };
+}
+
+describe('world tiles: several views', () => {
+  const tree = new TileTree(large());
+  const o: SelectOptions = { tau: 1.5, hysteresis: 1.2, outOfView: 4, minRefine: { level: 3, distance: 1500 }, budgetBytes: 1200e6, horizon: 45000 };
+  /** A view that looks along `yaw`, half of the plane before it. */
+  const at = (x: number, z: number, h = 3, yaw = 0): View => ({ x, y: 420 + h, z, focal: 500, inView: (b) => (b.minX + b.maxX - 2 * x) * Math.sin(yaw) + (b.minZ + b.maxZ - 2 * z) * Math.cos(yaw) > -(b.maxX - b.minX) * 1.5 });
+  const ids = (s: Selection) => ({ display: s.display.map((t) => t.id), want: s.want.map((t) => t.id), refined: [...s.refined], tau: s.tau, bytes: s.bytes });
+  const bytes = (s: Selection) => s.want.reduce((sum, t) => sum + t.bytes, 0);
+  /** Every point of the root is under exactly one tile. */
+  const covers = (s: Selection): void => {
+    const shown = new Set(s.display);
+    assert.equal(shown.size, s.display.length);
+    assert.equal(s.display.reduce((a, t) => a + (t.box.maxX - t.box.minX) ** 2, 0), 16000 ** 2);
+    for (const t of s.display) for (let p = t.parent; p; p = p.parent) assert.ok(!shown.has(p), `${p.id} lies under ${t.id}`);
+  };
+
+  it('chooses for one view what it chose before there could be several', () => {
+    const hash = createHash('sha256');
+    const ready = new Set<string>();
+    const arriving: string[][] = [];
+    let previous: ReadonlySet<string> = new Set();
+    for (let i = 0; i < 600; i++) {
+      // a drive, a flight, turning on the spot, back and forth over the same line, and a jump between each of them
+      const s = Math.sin(i / 7);
+      const view = i < 150 ? at(-5000 + i * 2, 100, 3, 1) : i < 300 ? at(-4000 + (i - 150) * 40, -3000, 300, 2) : i < 400 ? at(6000, 6000, 3, i / 10) : at(1000 + 400 * s, 2000, 500 + 300 * s, 1);
+      // the budget is small for a while; what is wanted arrives five frames later
+      const sel = selectTerrain(tree, [view], { ...o, budgetBytes: i % 200 < 150 ? o.budgetBytes : 100e6 }, (id) => ready.has(id), previous);
+      previous = sel.refined;
+      arriving.push(sel.want.filter((t) => !ready.has(t.id)).slice(0, 6).map((t) => t.id));
+      for (const id of arriving[i - 5] ?? []) ready.add(id);
+      hash.update(JSON.stringify(ids(sel)));
+    }
+    // recorded with the code for one view (its `selectTerrain` took the view itself)
+    assert.equal(hash.digest('hex').slice(0, 16), '67b51913dde3e4c3');
+  });
+
+  it('covers the ground once for two views, each as fine as alone', () => {
+    const [a, b] = [at(-2500, 0), at(2500, 300, 40, 2)];
+    const both = selectTerrain(tree, [a, b], o, all);
+    covers(both);
+    for (const v of [a, b]) for (const t of selectTerrain(tree, [v], o, all).refined) assert.ok(both.refined.has(t), t);
+    // also while only a part is there
+    const some = selectTerrain(tree, [a, b], o, (id) => id.length % 2 === 1 || id.startsWith('0') || id.startsWith('1'));
+    covers(some);
+  });
+
+  it('chooses the same for two views at one place as for one, and it does not matter who is first', () => {
+    const [a, b] = [at(-2500, 0), at(2500, 300, 40, 2)];
+    assert.deepEqual(ids(selectTerrain(tree, [a, a], o, all)), ids(selectTerrain(tree, [a], o, all)));
+    assert.deepEqual(ids(selectTerrain(tree, [a, b], o, all)), ids(selectTerrain(tree, [b, a], o, all)));
+  });
+
+  it('keeps the tiles round one view as they are when another one joins and leaves', () => {
+    const [a, b] = [at(-2500, 0), at(2500, 0)];
+    const near = (s: Selection) => s.display.filter((t) => t.box.maxX <= 0).map((t) => t.id);
+    let previous: ReadonlySet<string> = new Set();
+    let shown: string[] | undefined;
+    for (const views of [[a], [a, b], [a, b], [a], [b, a], [a]]) {
+      const sel = selectTerrain(tree, views, o, all, previous);
+      previous = sel.refined;
+      const now = near(sel);
+      // (what the second one needs on this side may be finer, never coarser)
+      if (views.length === 1) assert.deepEqual(now, (shown ??= now));
+      for (const t of selectTerrain(tree, [a], o, all).refined) assert.ok(sel.refined.has(t), t);
+    }
+  });
+
+  it('stays inside the budget with two views 5 km apart', () => {
+    const two = [at(-2500, 0), at(2500, 0)];
+    const free = selectTerrain(tree, two, o, all);
+    assert.ok(bytes(free) <= o.budgetBytes);
+    assert.equal(free.tau, o.tau, 'no detail is lost');
+    const tight = selectTerrain(tree, two, { ...o, budgetBytes: bytes(free) * 0.85 }, all);
+    assert.ok(bytes(tight) <= bytes(free) * 0.85 && tight.tau > o.tau);
+    covers(tight);
+  });
+
+  it('loads first what is urgent for either view', () => {
+    const want = selectTerrain(tree, [at(-2500, 0), at(2500, 0)], o, all).want.filter((t) => t.level === 5).slice(0, 4);
+    assert.ok(want.some((t) => t.box.maxX < 0) && want.some((t) => t.box.minX > 0));
+  });
+
+  it('takes the nearest point for the layers', () => {
+    const m = manifest();
+    const tiles = layerTiles(m, m.buildings);
+    const [p, q] = [{ x: -500, y: 420, z: -500 }, { x: 400, y: 420, z: 500 }];
+    assert.deepEqual(selectLayer(tiles, [p, q], 100, 1.5, () => false).map((t) => t.id).sort(), ['0_0', '1_1']);
+    assert.deepEqual(selectLayer(tiles, [], 100, 1.5, () => false), []);
   });
 });
 
