@@ -599,6 +599,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   });
   const gameName = options.gameName ?? 'Swiss Drive Auto';
   const antialias = !!renderer.getContext().getContextAttributes()?.antialias;
+  const stamp = () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]);
   const recipe = makeGameRecipe({
     game,
     prefs,
@@ -606,7 +607,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     antialias,
     house: houseArea,
     objects: objectArea,
-    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
+    stamp,
     revisions: () => options.source?.revisions,
     gameName,
     hostVersion: options.versionText,
@@ -657,6 +658,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objects: objectArea,
     pause,
     revisions: () => options.source?.revisions,
+    stamp,
     antialias,
     imagery: features.imagery,
     mapAt: (x, z) => loadArea.mapAt(x, z),

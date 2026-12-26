@@ -115,6 +115,8 @@ test('saved, opened in another place by dropping the file, saved again: the same
 
   // another day: on foot, far away, with other settings
   await game.open({ x: -500, y: 200 }, { quality: 'lowest' });
+  // (they come down onto the ground first)
+  await game.until('the player stands', (vt) => vt.walker.position.y < 529.001);
   const [own, stored] = [await mine(game), await kept(game)];
   await drop(game, first.png);
   await expect(opened(game)).toBeVisible();
@@ -142,6 +144,14 @@ test('saved, opened in another place by dropping the file, saved again: the same
   expect(await mine(game)).toEqual(own);
   expect(await kept(game), 'nothing is saved').toEqual(stored);
   await game.hold('KeyW', 'the player walks', (vt) => vt.walker.position.z < -205);
+
+  // the page goes away in the middle: the last place is still the player's own
+  await pause(game);
+  const last = await kept(game);
+  await openRecipe(game, first.recipe);
+  await page.evaluate(() => void window.dispatchEvent(new Event('pagehide')));
+  await page.waitForTimeout(2500);
+  expect(await kept(game)).toEqual(last);
 });
 
 test('a chosen file with the best graphics, night, snow and without trees: the framing stays, and the own settings also after a reload in the middle', async ({ game }) => {
@@ -230,7 +240,7 @@ test('a file that is broken, newer, invented or no picture says so in a sentence
   expect(await refused({ ...recipe, camera: { ...recipe.camera, e: 'https://example.test/' } })).toBe('broken');
   expect(await refused({ hello: '<img src=x onerror=alert(1)>' })).toBe('broken');
   expect(await refused({ ...recipe, camera: { ...recipe.camera, e: recipe.camera.e + 90_000 }, player: { ...recipe.player, e: recipe.player.e + 90_000 } })).toBe('outside');
-  expect(await refused({ ...recipe, coordinates: { horizontal: 'local', vertical: 'x', projection: { kind: 'transverse-mercator', lat0: 1, lon0: 1, e0: 0, n0: 0 } } })).toBe('other-map');
+  expect(await refused({ ...recipe, coordinates: { horizontal: 'local', vertical: 'EGM2008', projection: { kind: 'tmerc', lat0: 1, lon0: 1, e0: 0, n0: 0 } } })).toBe('other-map');
   // a picture whose recipe a network took away
   await tell(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), 'no-recipe');
   expect(await game.vt((vt) => vt.pause.on)).toBe(true);
@@ -251,7 +261,7 @@ async function version(game: Game, newer: boolean): Promise<void> {
     const response = await route.fetch();
     const json = await response.json();
     // (the ids of the layers that a build writes)
-    for (const b of json.raceBuild ?? []) b.groups = Object.fromEntries(Object.entries(b.groups).map(([k, v]) => [k, `${newer ? 'n' : 'o'}${v}`]));
+    for (const b of json.raceBuild ?? []) b.groups = Object.fromEntries(Object.entries(b.groups).map(([k, v]) => [k, `${newer ? 'a' : 'b'}${v}`]));
     await route.fulfill({ response, json });
   });
 }

@@ -44,10 +44,12 @@ export function sameCoordinates(a: RecipeCoordinates, b: RecipeCoordinates): boo
   return p.kind === q.kind && p.lat0 === q.lat0 && p.lon0 === q.lon0 && p.e0 === q.e0 && p.n0 === q.n0 && (p.k0 ?? 1) === (q.k0 ?? 1);
 }
 
-type Blocks = PictureRecipe['versions']['map']['blocks'];
+type MapVersion = PictureRecipe['versions']['map'];
 
 /** How the blocks in the view differ from those of the picture: `other`: at least one is another version; `gone`: this map does not have one of them. */
-export function blockDifferences(then: Blocks, now: Blocks): { other: boolean; gone: boolean } {
+export function mapDifferences({ blocks: then, data }: MapVersion, { blocks: now, data: dataNow }: MapVersion): { other: boolean; gone: boolean } {
+  // (a map without any ids: only the years of its data tell something)
+  if (!Object.keys(then).length && !Object.keys(now).length) return { other: data !== dataNow, gone: false };
   let [other, gone] = [false, false];
   for (const [id, a] of Object.entries(then)) {
     const b = now[id];

@@ -11,7 +11,7 @@ import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GamePause, PauseView } from './game-pause.ts';
 import { windowSize } from './game-picture.ts';
-import { blocksInView, coordinatesOf, type GameRecipeHost } from './game-recipe.ts';
+import { coordinatesOf, mapVersion, type GameRecipeHost } from './game-recipe.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -26,7 +26,7 @@ import { OpenPictureBox } from './open-picture-box.ts';
 import { otherShape, windowFov } from './pause-picture.ts';
 import { checkRecipe, pictureOptions, readRecipe, RecipeError, type PictureOptions, type PictureRecipe, type RecipeProblem, type RecipeVehicle } from './picture-recipe.ts';
 import { PictureScene, placeIn } from './picture-scene.ts';
-import { blockDifferences, mustMove, onGround, sameCoordinates, viewOptions, type PictureGraphics, type SceneChanges } from './picture-view.ts';
+import { mapDifferences, mustMove, onGround, sameCoordinates, viewOptions, type PictureGraphics, type SceneChanges } from './picture-view.ts';
 import { applyRemovals, type AppliedRemoval } from './removal-tool.ts';
 import type { RoadChange } from './road-changes.ts';
 import { GROUND_LOOKS } from './scenery.ts';
@@ -80,6 +80,7 @@ export interface GameOpenPictureHost {
   objects: Pick<ReturnType<typeof makeGameObjects>, 'showPicture'>;
   pause: Pick<GamePause, 'on' | 'show' | 'end' | 'fov' | 'picture'>;
   revisions: GameRecipeHost['revisions'];
+  stamp: GameRecipeHost['stamp'];
   /** Whether the picture has smooth edges (the setting counts from the next start on). */
   antialias: boolean;
   imagery: boolean;
@@ -210,7 +211,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     function differences(): PictureDifference[] {
       const out: PictureDifference[] = [];
       const say = (what: PictureDifferenceKind, text: string) => void out.push({ what, text });
-      const blocks = blockDifferences(recipe.versions.map.blocks, blocksInView(host, recipe.camera));
+      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera));
       if (blocks.other) say('map', t('game.opened.different.map'));
       if (blocks.gone || eyeAt === 'none' || personAt === 'none') say('place', t('game.opened.different.place'));
       recipe.vehicles.forEach(({ model }, i) => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PictureOptions, PictureRecipe, RecipeVehicle } from './picture-recipe.ts';
 import { pictureOptions } from './picture-recipe.ts';
-import { blockDifferences, mustMove, onGround, sameCoordinates, SCENE_OPTIONS, VEHICLE_ROOM, viewOptions } from './picture-view.ts';
+import { mapDifferences, mustMove, onGround, sameCoordinates, SCENE_OPTIONS, VEHICLE_ROOM, viewOptions } from './picture-view.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 
 const mine: PictureOptions = { ...pictureOptions(DEFAULT_OPTIONS), quality: 1, shadows: false, night: false, trees: true };
@@ -27,7 +27,7 @@ describe('the options of an opened picture', () => {
 
 describe('another version of the map', () => {
   type Blocks = PictureRecipe['versions']['map']['blocks'];
-  const compare = (a: Blocks, b: Blocks) => blockDifferences(a, b);
+  const compare = (a: Blocks, b: Blocks) => mapDifferences({ data: 'x', blocks: a }, { data: 'y', blocks: b });
   it('is told by the layers, or else by the revision', () => {
     const a = { x: { revision: '1', layers: { roads: 'r1' } } };
     assert.deepEqual(compare(a, a), { other: false, gone: false });
@@ -38,6 +38,8 @@ describe('another version of the map', () => {
     assert.deepEqual(compare(a, {}), { other: false, gone: true });
     assert.deepEqual(compare(a, { ...a, y: {} }), { other: true, gone: false }, 'a new block in the view');
     assert.deepEqual(compare({}, a), { other: false, gone: false }, 'the picture does not say it');
+    assert.deepEqual(compare({}, {}), { other: true, gone: false }, 'a map without ids: other data');
+    assert.deepEqual(mapDifferences({ data: 'x', blocks: {} }, { data: 'x', blocks: {} }), { other: false, gone: false });
   });
 
   it('the same coordinates', () => {

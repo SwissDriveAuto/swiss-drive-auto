@@ -85,7 +85,7 @@ export function makeGameRecipe(host: GameRecipeHost) {
         engine: ENGINE_API_VERSION,
         game: line(host.gameName, 80),
         ...(host.hostVersion ? { host: line(host.hostVersion, 80) } : {}),
-        map: { data: line(host.stamp()?.data ?? '', 2000), blocks: blocksInView(host, view) },
+        map: mapVersion(host, view),
       },
       coordinates: coordinatesOf(crs),
       picture,
@@ -210,7 +210,7 @@ export const coordinatesOf = (crs: NonNullable<GameState['worldPkg']>['manifest'
   crs?.horizontal === 'local' ? { horizontal: 'local', vertical: crs.vertical, projection: crs.projection } : { horizontal: 'EPSG:2056', vertical: 'LN02' };
 
 /** The blocks that the camera sees: their revisions in a published map, and the ids of their layers. */
-export function blocksInView({ game, revisions: published }: { game: Pick<GameState, 'worldPkg'> } & Pick<GameRecipeHost, 'revisions'>, from: PictureRecipe['camera']): PictureRecipe['versions']['map']['blocks'] {
+function blocksInView({ game, revisions: published }: { game: Pick<GameState, 'worldPkg'> } & Pick<GameRecipeHost, 'revisions'>, from: PictureRecipe['camera']): PictureRecipe['versions']['map']['blocks'] {
   const revisions = published() ?? {};
   const builds = readRaceBuilds(game.worldPkg?.manifest.raceBuild);
   const seen = areasInView(from, builds.map((b) => ({ ...b.area, id: b.id, groups: b.groups })));
@@ -220,5 +220,8 @@ export function blocksInView({ game, revisions: published }: { game: Pick<GameSt
   for (const [id, { revision }] of Object.entries(revisions)) if (!builds.some((b) => b.id === id) && Object.keys(out).length < RECIPE_LIMITS.blocks) out[id] = { revision };
   return out;
 }
+
+/** The version of the map that is open, as a recipe says it. */
+export const mapVersion = (host: Parameters<typeof blocksInView>[0] & Pick<GameRecipeHost, 'stamp'>, from: PictureRecipe['camera']): PictureRecipe['versions']['map'] => ({ data: line(host.stamp()?.data ?? '', 2000), blocks: blocksInView(host, from) });
 
 export type GameRecipe = ReturnType<typeof makeGameRecipe>;
