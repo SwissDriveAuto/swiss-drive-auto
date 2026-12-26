@@ -268,17 +268,14 @@ export function makeGameControls(host: GameControlsHost) {
       seat.padIntent = addTouch(gamepad.intent, touch.intent);
       hideIdleCursor();
     } else seat.padIntent = gamepad.intent;
+    if (change.activated || change.lost) container.classList.toggle('gamepad', game.seats.some((s) => s.gamepad.active));
     if (change.activated) {
-      container.classList.add('gamepad');
       const help = padText(prefs.settings.bindings, 'help', true);
       const name = gamepad.name.replace(/\s*\(.*$/, '') || t('game.pad.fallbackName');
       const settingsButton = padText(prefs.settings.bindings, 'settings', true);
       if (prefs.settings.options.notes > 0) hud.setNote(t('game.pad.active', { name }));
       else hud.setNote(help ? t('game.pad.activeHelp', { name, help, settings: settingsButton }) : t('game.pad.activeNoHelp', { name, settings: settingsButton }));
-    } else if (change.lost) {
-      container.classList.toggle('gamepad', game.seats.some((s) => s.gamepad.active));
-      hud.setNote(t('game.pad.lost'));
-    }
+    } else if (change.lost) hud.setNote(t('game.pad.lost'));
   }
 
   /** A key hint that shows up on its own (not an answer to a key press): only with all notes on. */
