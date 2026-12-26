@@ -94,10 +94,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clearanceAt, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
 import { BARE_ALPHA_GLSL, SPRAY_SIZE, bareCrown, bareTwigTexture, twigColour, type BranchPoint } from './bare-trees.ts';
+import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { SNOW_GLSL } from './ground-material.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
 import type { CollisionWorld } from './collider.ts';
 import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
+import type { Point3Like } from './tiles.ts';
 
 export interface TreeBudget {
   /** 3D trees within this distance of the camera, m. */
@@ -422,6 +424,7 @@ export function visibleCount(list: Float32Array, distance: number, b: TreeBudget
 
 /** Uniforms shared by the 3D trees and the cards. */
 export interface TreeUniforms {
+  /** The camera of the view that is drawn (`TreeLayer.aim`). */
   vtTreeEye: { value: Vector3 };
   /** full, radius, card radius (0: none), falloff */
   vtTreeBudget: { value: Vector4 };
@@ -1048,10 +1051,15 @@ export interface TreeSource {
   edits?(): TreeEdits | undefined;
 }
 
-/** Where the camera is and where it is heading: `ahead` is where it will be in about `LOOKAHEAD_S` (the eye when still). */
+/** Where a camera is and where it is heading: `ahead` is where it will be in about `LOOKAHEAD_S` (the eye when still). */
+export interface TreeEye extends Eye {
+  readonly ahead: Eye;
+}
+
+/** Whom the trees stand for in a frame. */
 export interface TreeView {
-  eye: Vector3;
-  ahead: { x: number; z: number };
+  /** The cameras of everybody at the screen; the same list until the next update. */
+  eyes: readonly TreeEye[];
   /** ms (performance.now). */
   now: number;
   /** The time of the wind, ms: it stands still in a pause (default `now`). */
@@ -1094,7 +1102,8 @@ function treeWhere(planted: Planted, box: Box2 | undefined, where: (x: number, z
 }
 
 /**
- * The cells of one step around the camera: plants them nearest first (by the
+ * The cells of one step around the camera (around all of them, each cell once,
+ * for the camera that needs it most): plants them nearest first (by the
  * nearer of the camera and the point ahead of it) within a time budget per
  * frame, for the density they will need a little closer, plants a cell again
  * when it needs more ranks or finer inputs are loaded, and drops cells out of
@@ -1111,7 +1120,7 @@ export class CellSet {
   private readonly kind: 'leaf' | 'card';
   private readonly build: (cell: TreeCell) => Mesh[];
   private readonly draw: (cell: TreeCell, near: number) => void;
-  private readonly last = new Vector3(Infinity, 0, Infinity);
+  private readonly last = new LastEyes();
   private lastVersion = -1;
   private lastRadius = 0;
   private pending = true;
@@ -1129,27 +1138,29 @@ export class CellSet {
   /** `need(near, far)`: the rank needed by a cell whose nearest and farthest points are that far away (0: none). Returns the time spent planting, ms. */
   update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
-    const { eye, ahead, now, covered } = view;
+    const { eyes, now, covered } = view;
     let spent = 0;
     const version = src.version();
-    const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH_DISTANCE;
+    const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE);
     if (refreshed) {
-      this.last.copy(eye);
+      this.last.take(eyes);
       this.lastVersion = version;
       this.lastRadius = radius;
       this.pending = false;
-      const lead = Math.hypot(ahead.x - eye.x, ahead.z - eye.z);
       const soon = REFRESH_DISTANCE + PLANT_MARGIN;
-      const near = src.cellsNear(eye.x, eye.z, radius + soon + lead, this.kind);
-      const keep = new Set(near.map((c) => c.id));
-      for (const [id, cell] of this.cells) if (!keep.has(id) && boxDist(cell.box, eye) > (radius + soon + lead) * 1.1) this.drop(id);
-      /** How far a cell is, for what it needs and when: the nearer of the camera and the point ahead. */
-      const dist = (b: Box2) => Math.min(boxDist(b, eye), boxDist(b, ahead));
-      near.sort((p, q) => dist(p.box) - dist(q.box));
+      /** How far around an eye the cells are looked up. */
+      const around = (e: TreeEye) => radius + soon + Math.hypot(e.ahead.x - e.x, e.ahead.z - e.z);
+      const found = new Map<string, CellRequest>();
+      for (const e of eyes) for (const c of src.cellsNear(e.x, e.z, around(e), this.kind)) found.set(c.id, c);
+      for (const [id, cell] of this.cells) if (!found.has(id) && eyes.every((e) => boxDist(cell.box, e) > around(e) * 1.1)) this.drop(id);
+      /** How far a cell is, for what an eye needs and when: the nearer of the camera and the point ahead. */
+      const dist = (b: Box2, e: TreeEye) => Math.min(boxDist(b, e), boxDist(b, e.ahead));
+      const nearest = (b: Box2) => eyes.reduce((d, e) => Math.min(d, dist(b, e)), Infinity);
+      const near = [...found.values()].sort((p, q) => nearest(p.box) - nearest(q.box));
       const edits = src.edits?.();
       for (const c of near) {
-        // the rank needed soon: as if the camera were already a little closer
-        const want = need(Math.max(0, dist(c.box) - soon), Math.max(farDist(c.box, eye), farDist(c.box, ahead)) + soon);
+        // the rank needed soon, by the eye that needs the most: as if the camera were already a little closer
+        const want = eyes.reduce((rank, e) => Math.max(rank, need(Math.max(0, dist(c.box, e) - soon), Math.max(farDist(c.box, e), farDist(c.box, e.ahead)) + soon)), 0);
         const cell = this.cells.get(c.id);
         if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
         if (spent >= budgetMs) {
@@ -1183,16 +1194,20 @@ export class CellSet {
     const k = this.frame++ % this.stagger;
     let i = 0;
     for (const cell of this.cells.values()) {
-      if (refreshed || i++ % this.stagger === k) {
-        const d = boxDist(cell.box, eye);
-        this.draw(cell, need(d, farDist(cell.box, eye)) > 0 ? d : Infinity);
-      }
+      if (refreshed || i++ % this.stagger === k) this.draw(cell, this.nearestNeed(cell.box, eyes, need));
     }
-    for (const l of this.leaving.values()) {
-      const d = boxDist(l.cell.box, eye);
-      this.draw(l.cell, need(d, farDist(l.cell.box, eye)) > 0 ? d : Infinity);
-    }
+    for (const l of this.leaving.values()) this.draw(l.cell, this.nearestNeed(l.cell.box, eyes, need));
     return spent;
+  }
+
+  /** The distance of a cell from the nearest eye that needs it, m: the shaders thin what is drawn for each view by its own. */
+  private nearestNeed(b: Box2, eyes: readonly Eye[], need: (near: number, far: number) => number): number {
+    let nearest = Infinity;
+    for (let i = 0; i < eyes.length; i++) {
+      const d = boxDist(b, eyes[i]!);
+      if (d < nearest && need(d, farDist(b, eyes[i]!)) > 0) nearest = d;
+    }
+    return nearest;
   }
 
   /** Cells wait to be planted, or an old planting still fades out. */
@@ -1508,10 +1523,11 @@ export class TreeLayer implements TrunkSource {
   }
 
   private readonly trunks = new WeakMap<TreeCell, TrunkHash>();
+  /** The cameras of the last update. */
+  private eyes: readonly Eye[] = [];
 
-  /** The trunks of the 3D trees drawn now (rank below the density at their distance from the camera) near (x, z). */
+  /** The trunks of the 3D trees drawn now (rank below the density at their distance from the nearest camera) near (x, z). */
   trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void {
-    const eye = this.uniforms.vtTreeEye.value;
     const p = { x, z };
     for (const cell of this.cells.cells.values()) {
       if (boxDist(cell.box, p) > reach) continue;
@@ -1519,7 +1535,7 @@ export class TreeLayer implements TrunkSource {
       if (!h) this.trunks.set(cell, (h = new TrunkHash(cell.planted)));
       const d = h.data;
       h.near(x, z, reach, (k) => {
-        if (d[k + 5]! >= treeDensity(Math.hypot(d[k]! - eye.x, d[k + 1]! - eye.z), this.budget)) return;
+        if (d[k + 5]! >= treeDensity(nearestEye(this.eyes, d[k]!, d[k + 1]!), this.budget)) return;
         visit(d[k]!, d[k + 1]!, d[k + 2]!, d[k + 3]!, d[k + 4]!);
       });
     }
@@ -1532,7 +1548,6 @@ export class TreeLayer implements TrunkSource {
    * placed by hand is not found: it is not the map's.
    */
   pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
-    const eye = this.uniforms.vtTreeEye.value;
     const hd = Math.hypot(dir.x, dir.z);
     let best: PickedTree | undefined;
     let bestT = far;
@@ -1549,7 +1564,7 @@ export class TreeLayer implements TrunkSource {
           const scale = list[i + 3]!;
           const shown = scale * (1 + (list[i + 6]! - 1) * this.uniforms.vtTreeLow.value);
           const r = CROWN_RADIUS[s] * shown * 0.75;
-          if (ex * ex + ez * ez > (far + r) ** 2 || list[i + 5]! >= treeDensity(Math.hypot(x - eye.x, z - eye.z), this.budget)) continue;
+          if (ex * ex + ez * ez > (far + r) ** 2 || list[i + 5]! >= treeDensity(nearestEye(this.eyes, x, z), this.budget)) continue;
           // the part of the ray inside the infinite cylinder, then within its height
           let t0: number;
           let t1: number;
@@ -1583,10 +1598,15 @@ export class TreeLayer implements TrunkSource {
     return best;
   }
 
-  /** Plants, thins and drops cells around the camera, planting for at most `budgetMs` (the rest next time); returns the time spent planting. */
+  /** Sets the shaders of the 3D trees and the cards for the view of a camera, before it is drawn: they thin the trees by the distance from it. */
+  aim(eye: Point3Like): void {
+    this.uniforms.vtTreeEye.value.copy(eye);
+  }
+
+  /** Plants, thins and drops cells around the cameras, planting for at most `budgetMs` (the rest next time); returns the time spent planting. */
   update(view: TreeView, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
     this.budget = b;
-    this.uniforms.vtTreeEye.value.copy(view.eye);
+    this.eyes = view.eyes;
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
     this.uniforms.vtTreeShadow.value = b.shadows;
     this.uniforms.vtTreeTime.value = (view.worldNow ?? view.now) / 1000;

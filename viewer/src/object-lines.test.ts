@@ -304,7 +304,7 @@ describe('drawing lines', () => {
   const ground = (id = 'a'): ObjectGround & { drawnVersion: number } => ({ drawnGround: (b) => (b.minX < 32 && b.maxX > 0 ? [{ id, heights: field }] : []), drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) });
   const draw = (s: ObjectScene, eye: Vector3, g: ObjectGround): void => {
     let frames = 0;
-    do s.update(eye, g);
+    do s.update([eye], g);
     while (++frames < 500 && s.count.waiting);
   };
   const eye = new Vector3(0, 500, 0);

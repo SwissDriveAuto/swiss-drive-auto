@@ -242,25 +242,25 @@ describe('the light of one game', () => {
     g.setAttribute('vtFacadeShape', new Float32BufferAttribute(corners.flatMap(() => [u(9), 0, u(9), 1 << 7]), 4));
     const box = { minX: 0, maxX: 10, minY: 0, maxY: 40, minZ: -5, maxZ: 5 };
     type Tile = { spill: Float32Array };
-    const inner = w as unknown as { buildingStyle: string; items: Map<string, unknown>; camPos: Vector3; spillsNear(): Tile[]; makeReady(it: unknown): void; readyTileAt(): unknown };
+    const inner = w as unknown as { buildingStyle: string; items: Map<string, unknown>; views: { x: number; z: number }[]; spillsNear(): Tile[][]; makeReady(it: unknown): void; readyTileAt(): unknown };
     inner.buildingStyle = 'facades';
-    inner.camPos.set(0, 20, 0);
+    inner.views.push({ x: 0, z: 0 });
     inner.items.set('buildings:b', { kind: 'buildings', state: 'ready', facades: true, box, walls: { geometry: g } });
     let height: number | undefined;
     inner.readyTileAt = () => ({ heights: { at: () => height } });
     const terrain = (h: number): Tile[] => {
       height = h;
       inner.makeReady({ kind: 'terrain', id: 't', key: 'terrain:t', box, textures: [], object: new Mesh(), bytes: 0 });
-      return inner.spillsNear();
+      return inner.spillsNear()[0]!;
     };
     // no terrain yet: nobody knows
-    assert.equal(inner.spillsNear()[0]!.spill.length, 0);
+    assert.equal(inner.spillsNear()[0]![0]!.spill.length, 0);
     // the wall stands on the ground of the coarse terrain
     const lit = terrain(19);
     assert.equal(lit[0]!.spill.length, 8);
     // finer terrain that says the same: the same light, nothing to paint
     assert.equal(terrain(19.5), lit);
-    assert.equal(inner.spillsNear(), lit);
+    assert.equal(inner.spillsNear()[0], lit);
     // the finest: it stands on a roof
     assert.equal(terrain(8)[0]!.spill.length, 0);
   });

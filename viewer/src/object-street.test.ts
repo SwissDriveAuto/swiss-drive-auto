@@ -93,6 +93,7 @@ describe('placed lamps', () => {
     let now = 0;
     const frames = () => {
       for (let i = 0; i < 200; i++) lights.update(new Vector3(0, 12, 0), 'medium', source, (now += 100));
+      lights.aim(true);
       return lights.count;
     };
     lights.setShare(0);

@@ -18,6 +18,7 @@
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
+import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { isStrip, lineType, optionsOf, partsOf, plotsOf, plotType, type GroundArea, type ObjectOptions, type ObjectParts, type PlotType, type SharedMaterial, type StripParts } from './object-catalog.ts';
 import { asArea, asLine, asPlaced, pathOf, type ObjectItem, type PlacedArea, type PlacedLine } from './object-doc.ts';
 import { drapeSteps, WATER, type Draped, type GroundTile } from './object-drape.ts';
@@ -281,7 +282,7 @@ export class ObjectScene {
   private jobs: Job[] = [];
   /** The objects that keep the grass away, by the squares they touch. */
   private readonly cells = new Map<string, Entry[]>();
-  private readonly last = { x: Infinity, z: 0, drawn: -1 };
+  private readonly last = { eyes: new LastEyes(), drawn: -1 };
   private stale = true;
   /** When areas were last laid, ms. */
   private layAt = 0;
@@ -474,14 +475,14 @@ export class ObjectScene {
     return { objects: this.items.size, near: this.near.length, laid: laid('areas'), lines: laid('lines'), strips: laid('strip'), standing: [...this.squares.values()].reduce((n, q) => n + [...q.drawn.values()].reduce((m, d) => m + d.mesh.count, 0), 0), waiting: this.jobs.length + this.standing.length };
   }
 
-  update(eye: Vector3, ground: ObjectGround): void {
+  /** Lays and stands what is near one of the eyes. */
+  update(eyes: readonly Eye[], ground: ObjectGround): void {
     if (!this.visible || !this.entries.length) return;
-    const away = (e: Entry): number => Math.hypot(e.x - eye.x, e.z - eye.z) - e.radius;
-    const chosen = this.stale || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH;
+    const away = (e: Entry): number => nearestEye(eyes, e.x, e.z) - e.radius;
+    const chosen = this.stale || this.last.eyes.moved(eyes, REFRESH);
     if (chosen) {
       this.stale = false;
-      this.last.x = eye.x;
-      this.last.z = eye.z;
+      this.last.eyes.take(eyes);
       const near = new Map<Entry, number>();
       for (const e of this.entries) {
         if (e.flat === false) continue;
@@ -623,24 +624,28 @@ export class ObjectScene {
     delete e.parts;
   }
 
-  /** Lists the squares whose standing parts are not those that are near, or not on the terrain that is drawn now. `moved`: so did the camera. */
+  /** Lists the squares whose standing parts are not those that are near, or not on the terrain that is drawn now. `moved`: so did a camera. */
   private planStanding(ground: ObjectGround, moved: boolean): void {
-    const eye = { x: this.last.x, z: this.last.z };
+    const eyes = this.last.eyes.places;
     const waiting: { square: Square; away: number }[] = [];
     for (const square of this.squares.values()) {
-      const [dx, dz] = [eye.x - square.x - SQUARE / 2, eye.z - square.z - SQUARE / 2].map(Math.abs) as [number, number];
-      // from the nearest and the farthest point of the square
-      const away = Math.hypot(Math.max(0, dx - SQUARE / 2), Math.max(0, dz - SQUARE / 2)) - square.radius;
+      // from the nearest and the farthest point of the square, for the eye that is nearest to each
+      let [away, far] = [Infinity, Infinity];
+      for (const eye of eyes) {
+        const [dx, dz] = [eye.x - square.x - SQUARE / 2, eye.z - square.z - SQUARE / 2].map(Math.abs) as [number, number];
+        away = Math.min(away, Math.hypot(Math.max(0, dx - SQUARE / 2), Math.max(0, dz - SQUARE / 2)) - square.radius);
+        far = Math.min(far, Math.hypot(dx + SQUARE / 2, dz + SQUARE / 2));
+      }
       if (away >= square.reach[1]) {
         this.clear(square);
         continue;
       }
-      const state = Math.hypot(dx + SQUARE / 2, dz + SQUARE / 2) < square.reach[0] ? 'all' : 'some';
+      const state = far < square.reach[0] ? 'all' : 'some';
       const more = square.radius;
       const on = ground.drawnGround({ minX: square.x - more, maxX: square.x + SQUARE + more, minZ: square.z - more, maxZ: square.z + SQUARE + more }).map((t) => t.id).join(' ');
       if (square.state !== state || square.on !== on || (state === 'some' && moved)) {
         Object.assign(square, { state, on });
-        square.steps = this.standSteps(square, on, ground, eye);
+        square.steps = this.standSteps(square, on, ground, eyes);
       }
       if (square.steps) waiting.push({ square, away });
     }
@@ -674,13 +679,13 @@ export class ObjectScene {
   }
 
   /** Puts the standing parts of a square on the ground, equal ones as instances; it pauses after a little work. What was drawn stays until all is ready. */
-  private *standSteps(square: Square, on: string, ground: ObjectGround, eye: { x: number; z: number }): Generator<undefined, void> {
+  private *standSteps(square: Square, on: string, ground: ObjectGround, eyes: readonly Eye[]): Generator<undefined, void> {
     const wanted = new Map<BufferGeometry, Stood[]>();
     let n = 0;
     // (in the order of the document: what stays the same is not written again)
     for (const e of square.entries) {
       if (++n % STAND_AT_ONCE === 0) yield;
-      if (Math.hypot(e.x - eye.x, e.z - eye.z) - e.radius >= this.reachOf(e, 'standing')) {
+      if (nearestEye(eyes, e.x, e.z) - e.radius >= this.reachOf(e, 'standing')) {
         this.forget(e);
         continue;
       }

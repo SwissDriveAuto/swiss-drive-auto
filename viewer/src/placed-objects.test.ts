@@ -450,7 +450,7 @@ describe('drawing placed objects', () => {
   /** As many frames as it needs. */
   const draw = (s: ObjectScene, eye: Vector3, g: ObjectGround): number => {
     let frames = 0;
-    do s.update(eye, g);
+    do s.update([eye], g);
     while (++frames < 500 && s.count.waiting);
     return frames;
   };
@@ -475,6 +475,26 @@ describe('drawing placed objects', () => {
     s.dispose();
   });
 
+  it('stand and are laid around two cameras, each for the nearest', () => {
+    const s = make();
+    s.set([small, { ...small, id: 'o-far', at: [2_605_016, 1_199_984] } as ObjectItem], ORIGIN);
+    const eyes = [new Vector3(0, 500, 0), new Vector3(5000, 500, 0)];
+    const there = tile(5000, 0, 2);
+    const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [minX < 2500 ? { id: 'a', heights: field } : { id: 'b', heights: there }], drawnVersion: 1, terrainHeightAt: (x, z) => (x < 2500 ? field : there).at(x, z) };
+    const settle = (e: Vector3[]) => {
+      do s.update(e, g);
+      while (s.count.waiting);
+      const { near, laid, lines, standing } = s.count;
+      return [near, laid, lines, standing];
+    };
+    const one = settle([eyes[0]!]);
+    assert.ok(one[0] === 1 && one[3]! > 0);
+    assert.deepEqual(settle(eyes), one.map((n) => 2 * n));
+    assert.deepEqual(settle([eyes[0]!, eyes[0]!]), one);
+    assert.deepEqual(settle([eyes[1]!]), one);
+    s.dispose();
+  });
+
   it('lays over several frames with a little work in each, and shows the old picture until then', (t) => {
     // a clock that runs 1 ms each time it is read: the budget is a count of steps
     let now = 0;
@@ -482,11 +502,11 @@ describe('drawing placed objects', () => {
     const s = make();
     s.set([pitch('o-1', { at: small.at, heading: 0, size: [28, 28] })], ORIGIN);
     const eye = new Vector3(0, 500, 0);
-    s.update(eye, ground());
+    s.update([eye], ground());
     assert.ok(s.count.waiting > 0 && now < 10, `${now} steps in one frame`);
     assert.ok(draw(s, eye, ground()) > 2);
     const turf = s.root.getObjectByName('football-pitch areas');
-    s.update(eye, { ...ground('b'), drawnVersion: 2 });
+    s.update([eye], { ...ground('b'), drawnVersion: 2 });
     assert.ok(s.count.waiting > 0);
     assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
   });
@@ -498,10 +518,10 @@ describe('drawing placed objects', () => {
       const clock = t.mock.method(performance, 'now', () => (now += 0.5));
       const s = make();
       s.set(Array.from({ length: 40 }, (_, i) => pitch(`o-${i}`, { at: small.at, size: [28, 28] })), ORIGIN);
-      s.update(new Vector3(0, 500, 0), ground());
+      s.update([new Vector3(0, 500, 0)], ground());
       now += gap;
       const from = now;
-      s.update(new Vector3(0, 500, 0), ground());
+      s.update([new Vector3(0, 500, 0)], ground());
       clock.mock.restore();
       assert.ok(s.count.waiting > 0);
       return now - from;
@@ -536,7 +556,7 @@ describe('drawing placed objects', () => {
     let west = 'a';
     const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [{ id: minX < 0 ? west : 'east', heights: field }], drawnVersion: 1, terrainHeightAt: () => (asked++, 500) };
     const eye = new Vector3(150, 500, 50);
-    s.update(eye, g);
+    s.update([eye], g);
     assert.ok(asked > 0 && asked < 1000, `${asked} in the first frame`);
     assert.ok(s.laying);
     // (what waits does not hold up a race, which hides it)

@@ -200,7 +200,7 @@ test('mapped lamps stop what guessed lamps stop, and no car is parked on them or
   assert.ok(!left.some((c) => c.x === a.x || c.x === b.x) && left.length >= cars.length - 4, `${cars.length} ${left.length}`);
 
   const life = new StreetLife();
-  life.update(new Vector3(0, 12, 0), 'low', { roads, ground: town, terrain: () => 10, mapped: m, version: () => 1 }, 0);
+  life.update([new Vector3(0, 12, 0)], 'low', { roads, ground: town, terrain: () => 10, mapped: m, version: () => 1 }, 0);
   const hit = (): boolean => {
     let found = false;
     life.trunksNear(a.x, a.z, 1, (x, z, _y0, _y1, r) => (found ||= x === a.x && z === a.z && r < 0.2));

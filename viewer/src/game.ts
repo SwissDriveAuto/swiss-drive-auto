@@ -614,7 +614,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     onContinue(ms) {
       walkArea.delayAutopilot(ms);
       // the street's objects around the vehicle again, before its next step: the camera was elsewhere
-      for (const { driving } of seats) if (driving?.active) worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z);
+      seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
     signal,
   });

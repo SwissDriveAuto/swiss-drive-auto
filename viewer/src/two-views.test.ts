@@ -188,6 +188,29 @@ test('a view is known again by its camera, and nothing new is made while they st
   assert.equal(followed[0]!.focal, whole / 2);
 });
 
+test('each view has street lamps of its own at night, shown when it is drawn, and none are left when it goes', (t) => {
+  const { w } = world(t);
+  let now = 1000;
+  const night = t.mock.getter(Graphics.prototype, 'dark', () => true);
+  const [a, b] = [person(500, 500), person(5500, 500)];
+  const { lights } = w as unknown as { lights: { aim(on: boolean): void; mesh: { parent: unknown } }[] };
+  const at = (...views: WorldView[]) => (w.update(views, (now += 16)), lights.length);
+  assert.deepEqual([at(a), at(a, b)], [1, 2]);
+  const drawn: boolean[][] = [];
+  lights.forEach((l, i) => t.mock.method(l, 'aim', (on: boolean) => void ((drawn.at(-1)![i] = on))));
+  drawn.push([]);
+  w.aim(1);
+  drawn.push([]);
+  at(a, b);
+  assert.deepEqual(drawn, [[false, true], [true, false]], 'an update ends with the first view');
+  assert.deepEqual(w.eyes.map((e) => e.x), [500, 5500]);
+  // it leaves by day
+  const second = lights[1]!;
+  night.mock.mockImplementation(() => false);
+  assert.equal(at(a), 1);
+  assert.equal(second.mesh.parent, null);
+});
+
 test('each vehicle waits for its own ground, and the panel is about the one that waits', (t) => {
   fakePage();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
@@ -195,13 +218,13 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   t.mock.method(performance, 'now', () => clock.now);
   const seats = [100, 5000].map((x) => ({ dataHold: false, driving: { active: true, vehicle: { position: new Vector3(x, 0, 0) } } })) as unknown as [Seat, Seat];
   const missing = new Set<number>();
-  const placed: number[] = [];
+  const placed: number[][] = [];
   let ready = 0;
   const said: (string | undefined)[] = [];
   const game = {
     seats,
     races: { dataReady: () => ready++ },
-    worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number) => placed.push(x) },
+    worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number, _z: number, seat: number) => placed.push([x, seat]) },
   } as unknown as GameDataWaitHost['game'];
   const panel = new FakeNode('div');
   const container = { querySelector: (id: string) => (id === '#data-wait' ? panel : new FakeNode('div')) };
@@ -217,11 +240,11 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   missing.clear();
   assert.deepEqual(run(), [false, false]);
   assert.equal(panel.hidden, true);
-  assert.deepEqual([placed, ready], [[], 0], 'what stands on the ground is round the first seat only');
+  assert.deepEqual([placed, ready], [[[5000, 1]], 0], 'what stands around the second seat is placed again, and no race goes on');
   missing.add(100);
   assert.deepEqual(run(), [true, false]);
   assert.deepEqual(run(false), [false, false], 'nobody drives in a pause');
   missing.clear();
   run();
-  assert.deepEqual([placed, ready], [[100], 1]);
+  assert.deepEqual([placed, ready], [[[5000, 1], [100, 0]], 1]);
 });

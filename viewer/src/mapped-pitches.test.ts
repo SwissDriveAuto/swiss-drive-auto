@@ -197,7 +197,7 @@ describe('mapped pitches among the placed objects', () => {
   const world = (pitches: MapObject[], pitchesVersion: number): PitchWorld => ({ pitches, pitchesVersion, drawnGround: () => [{ id: 'a', heights: field }], drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) });
   const eye = new Vector3(16, 10, 16);
   const draw = (m: MappedPitches, w: PitchWorld, placed?: ObjectScene): number[] => {
-    do m.update(eye, w, placed);
+    do m.update([eye], w, placed);
     while (m.scene.count.waiting);
     const { objects, laid, standing } = m.scene.count;
     return [objects, laid, standing];

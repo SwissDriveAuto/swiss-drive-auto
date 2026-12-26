@@ -37,6 +37,9 @@
  * - **Drawing:** a handful of instanced meshes around the camera, filled
  *   again when it has moved `REFRESH` m or the roads or the land cover loaded
  *   changed.
+ * - **Several cameras** (two people at one screen): one circle around each, with
+ *   shapes and materials in common. Where circles meet, the one whose camera
+ *   was nearer draws a thing, so nothing is there twice.
  * - **Collision:** `trunksNear`, as the trees' trunks (trees.ts): upright
  *   cylinders, two per car, one per lamp post, a few per bench or shelter.
  * - **Rules** (`setRules`, obstacles.ts): how many of the cars and lamps are
@@ -48,6 +51,7 @@ import { curve, loft } from './car.ts';
 import { PLACE, type MapObject, type ObjectKind } from '../../tools/map/world/objects-format.ts';
 import { snowOn } from './snow-cover.ts';
 import { mirrorSky } from './sky-mirror.ts';
+import type { Point3Like } from './tiles.ts';
 import type { Quality } from './graphics.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { hash } from './procedural.ts';
@@ -804,23 +808,58 @@ const CAR_MESHES: Readonly<Record<CarBody, Record<'near' | 'far', readonly MeshN
 /** The kinds of street-furniture.ts, whose shapes all look towards −z. */
 const isFurniture = (kind: keyof Furniture): kind is keyof StreetFurniture => kind in noFurniture();
 
+/** The lists of `Furniture` whose things two circles can both have. */
+const KINDS_OF_THINGS = Object.keys(nothing()) as (keyof Furniture)[];
+/** What stands in a circle goes at most this far beyond its reach, m. */
+const BEYOND = 20;
+
+/** What stands around one camera, and its meshes. */
+class Circle {
+  /** Each is made when there is something to draw, and again with more room when full. */
+  readonly meshes = new Map<MeshName, InstancedMesh>();
+  /** The traffic lights have a shape of their own, whose instances have the phases. */
+  readonly signals = signalGeometry();
+  /** All that can stand around the camera, and what of it the rules draw. */
+  all: Furniture = nothing();
+  items: Furniture = this.all;
+  /** The camera when they were placed. */
+  readonly last = new Vector3(Infinity, 0, 0);
+  version = -1;
+  reach = 0;
+  time = -Infinity;
+  /** They were placed again, and not drawn since. */
+  fresh = false;
+  /** Another circle met this one when it was last drawn. */
+  shares = false;
+
+  meets(o: Circle): boolean {
+    return this !== o && !!this.reach && !!o.reach && Math.hypot(this.last.x - o.last.x, this.last.z - o.last.z) < this.reach + o.reach + 2 * BEYOND;
+  }
+
+  clear(): void {
+    this.items = this.all = nothing();
+    this.reach = 0;
+    this.last.x = Infinity;
+    for (const m of this.meshes.values()) m.visible = false;
+  }
+
+  dispose(): void {
+    for (const m of this.meshes.values()) m.removeFromParent().dispose();
+    this.meshes.clear();
+    this.signals.dispose();
+  }
+}
+
 export class StreetLife implements TrunkSource {
   readonly root = new Group();
   private readonly materials: Readonly<Record<MeshName, Material>>;
-  private readonly geometries: Readonly<Record<MeshName, BufferGeometry>>;
-  /** Each is made when there is something to draw, and again with more room when full. */
-  private readonly meshes = new Map<MeshName, InstancedMesh>();
+  private readonly geometries: Readonly<Record<Exclude<MeshName, 'traffic-lights'>, BufferGeometry>>;
+  /** One for each camera, in their order. */
+  private readonly circles: Circle[] = [];
   /** The clock of the traffic lights, as a part of their cycle. */
   private readonly cycle = { value: 0 };
-  /** All that can stand around the camera, and what of it the rules draw. */
-  private all: Furniture = nothing();
-  private items: Furniture = this.all;
   private rules: StreetRules = { parkedCars: { share: 1, solid: true }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } };
-  private readonly last = new Vector3(Infinity, 0, 0);
-  private lastVersion = -1;
   private origin = NO_ORIGIN;
-  private lastReach = 0;
-  private lastTime = -Infinity;
 
   /** `fade`: patches the materials like the rest of the world (lighting.ts); `light`: the lamps' light, black by day. */
   constructor(fade?: (m: Material) => void, light: { value: Vector3 } = { value: new Vector3() }) {
@@ -844,7 +883,6 @@ export class StreetLife implements TrunkSource {
       kerbs: kerbGeometry(),
       crossings: barGeometry(),
       'parking-lines': barGeometry(BAY_LINE),
-      'traffic-lights': signalGeometry(),
       benches: benchGeometry(),
       fountains: fountainGeometry(),
       'bus-stops': stopGeometry(),
@@ -884,12 +922,13 @@ export class StreetLife implements TrunkSource {
 
   /** How many of each kind are drawn. */
   get count(): Record<keyof Furniture, number> {
-    return Object.fromEntries(Object.entries(this.items).map(([kind, list]) => [kind, (list as unknown[]).length])) as Record<keyof Furniture, number>;
+    return Object.fromEntries(KINDS_OF_THINGS.map((kind) => [kind, this.circles.reduce((n, c) => n + c.items[kind].length, 0)])) as Record<keyof Furniture, number>;
   }
 
   /** Whether what stands is from all that is loaded now. */
   current(src: StreetSource): boolean {
-    return src.version() === this.lastVersion || !this.lastReach;
+    const version = src.version();
+    return this.circles.every((c) => c.version === version || !c.reach);
   }
 
   /** The time of the traffic lights, ms. */
@@ -897,26 +936,59 @@ export class StreetLife implements TrunkSource {
     this.cycle.value = (now / 1000 / CYCLE.seconds) % 1;
   }
 
-  /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
-  update(eye: Vector3, quality: Quality, src: StreetSource, now: number, force = false): void {
+  /** Puts the cars and lamps around the cameras; cheap while each stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
+  update(eyes: readonly Point3Like[], quality: Quality, src: StreetSource, now: number, force = false): void {
+    let changed = false;
+    while (this.circles.length > eyes.length) {
+      this.circles.pop()!.dispose();
+      changed = true;
+    }
+    for (let i = 0; i < eyes.length; i++) if (this.furnish(this.circle(i), eyes[i]!, quality, src, now, force)) changed = true;
+    if (changed) this.share();
+  }
+
+  /** Puts them around `eye` now, for the camera at the place `index`; what the others have stays. */
+  place(index: number, eye: Point3Like, quality: Quality, src: StreetSource, now: number): void {
+    if (this.furnish(this.circle(index), eye, quality, src, now, true)) this.share();
+  }
+
+  private circle(index: number): Circle {
+    while (this.circles.length <= index) this.circles.push(new Circle());
+    return this.circles[index]!;
+  }
+
+  /** Looks up what stands around `eye` when it is time; whether that changed. */
+  private furnish(c: Circle, eye: Point3Like, quality: Quality, src: StreetSource, now: number, force: boolean): boolean {
     const reach = STREET_REACH[quality];
     if (!reach) {
-      if (this.lastReach) this.clear();
-      return;
+      if (!c.reach) return false;
+      c.clear();
+      return true;
     }
     const version = src.version();
-    const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH || reach !== this.lastReach;
+    const moved = Math.hypot(eye.x - c.last.x, eye.z - c.last.z) > REFRESH || reach !== c.reach;
     // while tiles stream in, not after each of them
-    if (!force && !moved && (version === this.lastVersion || now - this.lastTime < 400)) return;
-    this.last.copy(eye);
-    this.lastVersion = version;
-    this.lastReach = reach;
-    this.lastTime = now;
+    if (!force && !moved && (version === c.version || now - c.time < 400)) return false;
+    c.last.copy(eye);
+    c.version = version;
+    c.reach = reach;
+    c.time = now;
+    c.fresh = true;
     this.origin = src.origin ?? NO_ORIGIN;
-    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings);
+    c.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings);
     // kerbs, crossings and lines are detail of medium and high: they do not collide
-    if (quality === 'low' || quality === 'lowest') this.all = { ...this.all, kerbs: [], bars: [], bays: [] };
-    this.applyRules();
+    if (quality === 'low' || quality === 'lowest') c.all = { ...c.all, kerbs: [], bars: [], bays: [] };
+    return true;
+  }
+
+  /** Draws the circles that changed, and those that met or meet another one: what both have goes from one to the other. */
+  private share(): void {
+    for (const c of this.circles) {
+      const shares = this.circles.some((o) => c.meets(o));
+      if (c.reach && (c.fresh || shares || c.shares)) this.applyRules(c, shares);
+      c.fresh = false;
+      c.shares = shares;
+    }
   }
 
   /** What of the cars and lamps is drawn and stops the vehicle: at once, also while the camera stands still. */
@@ -924,25 +996,45 @@ export class StreetLife implements TrunkSource {
     const was = this.rules;
     this.rules = { parkedCars: rules.parkedCars, streetLamps: rules.streetLamps, streetFurniture: rules.streetFurniture };
     // nothing placed yet: the next `update` follows the rules
-    if (this.lastReach && (Object.keys(was) as (keyof StreetRules)[]).some((k) => was[k].share !== this.rules[k].share || was[k].offCrossings !== this.rules[k].offCrossings)) this.applyRules();
+    if ((Object.keys(was) as (keyof StreetRules)[]).some((k) => was[k].share !== this.rules[k].share || was[k].offCrossings !== this.rules[k].offCrossings)) for (const c of this.circles) if (c.reach) this.applyRules(c, c.shares);
   }
 
-  private applyRules(): void {
+  /** `shares`: without what a circle whose camera is nearer has too. */
+  private applyRules(c: Circle, shares: boolean): void {
     const { parkedCars, streetLamps, streetFurniture } = this.rules;
+    const all = shares ? this.ownOf(c) : c.all;
     const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share, this.origin)));
-    this.items = { ...this.all, cars: kept(parkedCars.offCrossings ? this.all.cars.filter((c) => !c.onCrossing) : this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
+    c.items = { ...all, cars: kept(parkedCars.offCrossings ? all.cars.filter((car) => !car.onCrossing) : all.cars, parkedCars.share), lamps: kept(all.lamps, streetLamps.share) };
     // (a shelter goes with its stop: all of these or none)
-    if (!streetFurniture.share) Object.assign(this.items, noFurniture());
-    this.fill(this.lastReach);
+    if (!streetFurniture.share) Object.assign(c.items, noFurniture());
+    this.fill(c);
+  }
+
+  /** What of a circle no other one with a nearer camera has too; at the same distance the first one has it. A thing has the same place in all of them. */
+  private ownOf(c: Circle): Furniture {
+    const index = this.circles.indexOf(c);
+    const others = this.circles.flatMap((o, i) => (c.meets(o) ? [{ last: o.last, all: o.all, first: i < index }] : []));
+    const own = (kind: keyof Furniture): { x: number; z: number }[] => {
+      const list: readonly { x: number; z: number }[] = c.all[kind];
+      const theirs = others.map(({ last, all, first }) => ({ last, first, places: new Set((all[kind] as readonly { x: number; z: number }[]).map((o) => `${o.x} ${o.z}`)) }));
+      return list.filter(({ x, z }) => {
+        const d = Math.hypot(x - c.last.x, z - c.last.z);
+        return !theirs.some(({ last, first, places }) => {
+          const away = Math.hypot(x - last.x, z - last.z);
+          return (away < d || (away === d && first)) && places.has(`${x} ${z}`);
+        });
+      });
+    };
+    return Object.fromEntries(KINDS_OF_THINGS.map((kind) => [kind, own(kind)])) as unknown as Furniture;
   }
 
   /** The mesh of a kind with room for `count`. */
-  private meshOf(name: MeshName, count: number, room: number, shadow: boolean): InstancedMesh {
-    const old = this.meshes.get(name);
+  private meshOf({ meshes, signals }: Circle, name: MeshName, count: number, room: number, shadow: boolean): InstancedMesh {
+    const old = meshes.get(name);
     if (old && count <= old.instanceMatrix.count) return old;
     old?.removeFromParent().dispose();
     const size = Math.max(room, Math.ceil(count * 1.5));
-    const geometry = this.geometries[name];
+    const geometry = name === 'traffic-lights' ? signals : this.geometries[name];
     if (name === 'traffic-lights') {
       // (three.js keeps the buffers of the attributes it knew: they go with the geometry's)
       geometry.dispose();
@@ -954,19 +1046,20 @@ export class StreetLife implements TrunkSource {
     m.castShadow = shadow;
     m.receiveShadow = true;
     this.root.add(m);
-    this.meshes.set(name, m);
+    meshes.set(name, m);
     return m;
   }
 
-  private fill(reach: number): void {
-    const { cars, lamps, kerbs, bars, bays, signals } = this.items;
-    const sphere = new Sphere(this.last.clone(), reach * 1.5);
+  private fill(circle: Circle): void {
+    const { items, last, meshes: drawn } = circle;
+    const { cars, lamps, kerbs, bars, bays, signals } = items;
+    const sphere = new Sphere(last.clone(), circle.reach * 1.5);
     const bodies: Record<CarBody, Record<'near' | 'far', Parked[]>> = { hatchback: { near: [], far: [] }, estate: { near: [], far: [] }, tall: { near: [], far: [] } };
-    for (const c of cars) bodies[c.body][Math.hypot(c.x - this.last.x, c.z - this.last.z) < FAR_CAR ? 'near' : 'far'].push(c);
+    for (const c of cars) bodies[c.body][Math.hypot(c.x - last.x, c.z - last.z) < FAR_CAR ? 'near' : 'far'].push(c);
     for (const { name, list, room, shadow, ...of } of MESHES) {
-      const { length } = 'body' in of ? bodies[of.body]['far' in of ? 'far' : 'near'] : this.items[list];
-      if (!length && !this.meshes.has(name)) continue;
-      const mesh = this.meshOf(name, length, room, shadow);
+      const { length } = 'body' in of ? bodies[of.body]['far' in of ? 'far' : 'near'] : items[list];
+      if (!length && !drawn.has(name)) continue;
+      const mesh = this.meshOf(circle, name, length, room, shadow);
       mesh.count = length;
       mesh.visible = length > 0;
       mesh.boundingSphere = sphere;
@@ -977,9 +1070,9 @@ export class StreetLife implements TrunkSource {
     const up = new Vector3();
     const back = new Vector3();
     const colour = new Color();
-    const posts = this.meshes.get('lamps');
+    const posts = drawn.get('lamps');
     for (const { body, at } of CAR_BODIES.flatMap(([body]) => (['near', 'far'] as const).map((at) => ({ body, at })))) {
-      const meshes = CAR_MESHES[body][at].map((name) => this.meshes.get(name)!);
+      const meshes = CAR_MESHES[body][at].map((name) => drawn.get(name)!);
       bodies[body][at].forEach((c, i) => {
         back.set(-c.dx, -c.dy, -c.dz);
         side.set(0, 1, 0).cross(back).normalize();
@@ -1001,46 +1094,40 @@ export class StreetLife implements TrunkSource {
         side.set(0, 1, 0).cross(back).normalize();
         if (k.tilt) side.setY(k.tilt).normalize();
         up.crossVectors(back, side).normalize();
-        this.meshes.get(name)!.setMatrixAt(i, m.makeBasis(side, up, back).setPosition(k.x, k.y, k.z));
+        drawn.get(name)!.setMatrixAt(i, m.makeBasis(side, up, back).setPosition(k.x, k.y, k.z));
       });
     lay('kerbs', kerbs);
     lay('crossings', bars);
     lay('parking-lines', bays);
-    bars.forEach((b, i) => this.meshes.get('crossings')!.setColorAt(i, b.yellow ? YELLOW : WHITE));
+    bars.forEach((b, i) => drawn.get('crossings')!.setColorAt(i, b.yellow ? YELLOW : WHITE));
     for (const { name, list } of MESHES)
       if (isFurniture(list))
-        this.items[list].forEach((s, i) => {
+        items[list].forEach((s, i) => {
           // looking along −z
           m.makeBasis(side.set(-s.dz, 0, s.dx), up.set(0, 1, 0), back.set(-s.dx, 0, -s.dz)).setPosition(s.x, s.y, s.z);
-          this.meshes.get(name)!.setMatrixAt(i, m);
+          drawn.get(name)!.setMatrixAt(i, m);
         });
     if (signals.length) {
-      const phase = this.geometries['traffic-lights'].getAttribute(PHASE) as InstancedBufferAttribute;
+      const phase = circle.signals.getAttribute(PHASE) as InstancedBufferAttribute;
       signals.forEach((s, i) => phase.setX(i, s.phase));
       phase.needsUpdate = true;
     }
-    for (const mesh of this.meshes.values()) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const mesh of drawn.values()) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void {
-    if (this.rules.parkedCars.solid) for (const c of this.items.cars) {
-      if (Math.abs(c.x - x) > reach + 3 || Math.abs(c.z - z) > reach + 3) continue;
-      for (const e of [-1.15, 1.15]) visit(c.x + c.dx * e, c.z + c.dz * e, c.y, c.y + 1.45, 0.9);
+    for (const { items } of this.circles) {
+      if (this.rules.parkedCars.solid) for (const c of items.cars) {
+        if (Math.abs(c.x - x) > reach + 3 || Math.abs(c.z - z) > reach + 3) continue;
+        for (const e of [-1.15, 1.15]) visit(c.x + c.dx * e, c.z + c.dz * e, c.y, c.y + 1.45, 0.9);
+      }
+      if (this.rules.streetLamps.solid) for (const l of items.lamps) if (Math.abs(l.x - x) <= reach + 1 && Math.abs(l.z - z) <= reach + 1) visit(l.x, l.z, l.y, l.y + 7.5, 0.14);
+      if (this.rules.streetFurniture.solid) postsOf(items, x, z, reach, visit);
     }
-    if (this.rules.streetLamps.solid) for (const l of this.items.lamps) if (Math.abs(l.x - x) <= reach + 1 && Math.abs(l.z - z) <= reach + 1) visit(l.x, l.z, l.y, l.y + 7.5, 0.14);
-    if (this.rules.streetFurniture.solid) postsOf(this.items, x, z, reach, visit);
-  }
-
-  clear(): void {
-    this.items = this.all = nothing();
-    this.lastReach = 0;
-    this.last.x = Infinity;
-    for (const m of this.meshes.values()) m.visible = false;
   }
 
   dispose(): void {
-    for (const m of this.meshes.values()) m.removeFromParent().dispose();
-    this.meshes.clear();
+    for (const c of this.circles.splice(0)) c.dispose();
     for (const g of Object.values(this.geometries)) g.dispose();
     for (const m of new Set(Object.values(this.materials))) m.dispose();
   }

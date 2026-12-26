@@ -49,11 +49,12 @@ export function makeGameDataWait({ options, container, game, signal }: GameDataW
     for (let i = 0; i < seats.length; i++) {
       const seat = seats[i]!;
       if (seat.dataHold) waited.add(seat);
-      else if (active && seat.driving?.active && worldPkg && waited.delete(seat) && i === 0) {
-        // what stands there is placed before the vehicle drives on (it stands around the first seat only)
+      else if (active && seat.driving?.active && worldPkg && waited.delete(seat)) {
+        // what stands there is placed before the vehicle drives on
         const v = seat.driving.vehicle.position;
-        worldPkg.placeObstacles(v.x, v.z);
-        game.races?.dataReady();
+        worldPkg.placeObstacles(v.x, v.z, i);
+        // (the races are the first seat's)
+        if (i === 0) game.races?.dataReady();
       }
     }
   }

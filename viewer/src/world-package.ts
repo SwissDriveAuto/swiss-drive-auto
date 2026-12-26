@@ -128,7 +128,7 @@ import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
-import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, nearestDistance, nearestDistanceXz, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
+import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, nearestDistance, nearestDistanceXz, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Point3Like, type Resident, type TileNode } from './tiles.ts';
 import { FINISHED_VIEW, neededForView } from './finished-view.ts';
 import { followViews, type StreamView, type WorldView } from './stream-view.ts';
 import type { CompositeWorld } from './world.ts';
@@ -315,6 +315,8 @@ const LOST_RETRY_MS = 300000;
 const TROUBLE_MS = 60000;
 /** The tunnels' meshes are built for about this long per frame, ms. */
 const TUNNEL_BUILD_MS = 3;
+/** Nobody placed any. */
+const NO_LAMPS: readonly PlacedLamp[] = [];
 /** While a screen covers the game, this long per frame for each kind of thing made here (uploads, trees, grass, vines, tunnels), ms: nobody sees the slower frames. */
 const COVERED_BUDGET_MS = 10;
 /**
@@ -719,8 +721,6 @@ export class WorldStreamer implements Scenery {
   private readonly views: StreamView[] = [];
   /** Where their players are (`StreamView.focus`), in the same order. */
   private readonly focuses: Vector3[] = [];
-  /** The camera of the first view: what grows and stands on the ground (trees, grass, street, lamps, landmarks, tunnels, tracks) is there only around it. */
-  private readonly camPos = new Vector3();
   private readonly size = new Vector2();
   /** The terrain tiles that a frame wants only for doors and windows. */
   private readonly doorTiles = new Set<string>();
@@ -757,8 +757,12 @@ export class WorldStreamer implements Scenery {
   private readonly streetSource: StreetSource;
   private readonly speedTables: SpeedTables;
   private readonly speedTableLayer: SpeedTableLayer;
-  private readonly lights: StreetLights;
-  private spills: TileSpill[] = [];
+  /** The street lamps' light for each view; by day a view that came has none yet. */
+  private readonly lights: StreetLights[] = [];
+  private lampShare = 1;
+  /** What the windows light near each view, and the list that `spillsNear` fills. */
+  private readonly spills: TileSpill[][] = [];
+  private readonly spilling: TileSpill[] = [];
   private readonly grass: Grass;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
@@ -807,11 +811,11 @@ export class WorldStreamer implements Scenery {
   grassDetail = 0;
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
-  /** The landmarks and the extra objects near the player; undefined: the host has none, or the map is not in Swiss coordinates. */
+  /** The landmarks and the extra objects near the players; undefined: the host has none, or the map is not in Swiss coordinates. */
   readonly landmarks: LandmarkLayer | undefined;
   /** Called when a removed building without an id was found by its position (the record can take the id). */
   onBuildingResolved: ((key: string, ref: string) => void) | undefined;
-  private readonly treeView: TreeView = { eye: new Vector3(), ahead: { x: 0, z: 0 }, now: 0, worldNow: 0 };
+  private readonly treeView: TreeView = { eyes: this.views, now: 0, worldNow: 0 };
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -871,8 +875,7 @@ export class WorldStreamer implements Scenery {
     // (it can be drawn before the first road, whose material it has)
     opts.graphics.adoptTerrain(this.speedTableLayer.root);
     this.root.add(this.speedTableLayer.root);
-    this.lights = new StreetLights(opts.graphics.night);
-    this.root.add(this.lights.mesh);
+    this.addLights();
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
@@ -1136,7 +1139,7 @@ export class WorldStreamer implements Scenery {
   private groundChanged(box?: Box3Like): void {
     this.loadVersion++;
     // the grass is planted again only for the ground near the camera
-    if (!box || boxDistanceXz(box, this.camPos.x, this.camPos.z) <= PATCHES_KEPT + 10) this.grassVersion++;
+    if (!box || nearestDistanceXz(box, this.views) <= PATCHES_KEPT + 10) this.grassVersion++;
   }
 
   // ---------------------------------------------------------------- queries
@@ -1401,14 +1404,37 @@ export class WorldStreamer implements Scenery {
     return this.opts.graphics.dark && this.obstaclesStand;
   }
 
-  /** What the windows near the camera light on the ground (the facades have some), worked out for one more building tile per frame; the same array while nothing changed. */
-  private spillsNear(): readonly TileSpill[] {
-    const out: TileSpill[] = [];
+  /** The street lamps of one more view. */
+  private addLights(): void {
+    const lights = new StreetLights(this.opts.graphics.night);
+    lights.setShare(this.lampShare);
+    this.lights.push(lights);
+    this.root.add(lights.mesh);
+  }
+
+  /** The street lamps shine around each view; `aim` shows those of one. */
+  private updateLights(now: number): void {
+    while (this.lights.length < this.views.length) this.addLights();
+    this.spillsNear();
+    for (let i = 0; i < this.views.length; i++) {
+      const lights = this.lights[i]!;
+      lights.setSpills(this.spills[i]!);
+      lights.setPlaced(this.placed?.lamps ?? NO_LAMPS);
+      lights.update(this.views[i]!, this.opts.quality(), this.streetSource, now);
+    }
+  }
+
+  /** What the windows near each view light on the ground (the facades have some), worked out for one more building tile per frame; the same arrays while nothing changed. */
+  private spillsNear(): readonly (readonly TileSpill[])[] {
+    this.spills.length = Math.min(this.spills.length, this.views.length);
+    const out = this.spilling;
     let busy = false;
-    if (this.buildingStyle === 'facades')
-      for (const it of this.items.values()) {
+    for (let i = 0; i < this.views.length; i++) {
+      const v = this.views[i]!;
+      out.length = 0;
+      for (const it of this.buildingStyle === 'facades' ? this.items.values() : []) {
         const g = it.walls?.geometry;
-        if (it.kind !== 'buildings' || it.state !== 'ready' || !it.facades || !g?.index || boxDistanceXz(it.box, this.camPos.x, this.camPos.z) > SPILL_REACH) continue;
+        if (it.kind !== 'buildings' || it.state !== 'ready' || !it.facades || !g?.index || boxDistanceXz(it.box, v.x, v.z) > SPILL_REACH) continue;
         if ((!it.spill || it.spillStale) && !busy) {
           busy = true;
           it.spillStale = false;
@@ -1418,7 +1444,10 @@ export class WorldStreamer implements Scenery {
         }
         if (it.spill) out.push(it.spill);
       }
-    if (out.length !== this.spills.length || out.some((s, i) => s !== this.spills[i])) this.spills = out;
+      const was = this.spills[i];
+      if (!was || out.length !== was.length || out.some((s, k) => s !== was[k])) this.spills[i] = out.slice();
+    }
+    out.length = 0;
     return this.spills;
   }
 
@@ -1473,7 +1502,8 @@ export class WorldStreamer implements Scenery {
     if (awaited && !this.obstaclesAwaited) this.objectsWait.length = 0;
     this.obstaclesAwaited = awaited;
     this.street.setRules(rules);
-    this.lights.setShare(rules.streetLamps.share);
+    this.lampShare = rules.streetLamps.share;
+    for (const lights of this.lights) lights.setShare(this.lampShare);
     this.network.railsSolid = rules.bridgeRails.solid;
     this.setIslands(rules.roundabouts.solid);
     if (rules.speedTables.solid !== this.speedTables.on) {
@@ -1504,9 +1534,9 @@ export class WorldStreamer implements Scenery {
     return made;
   }
 
-  /** Places the street's objects around (x, z) now, from all that is loaded: before the camera is there, or before a vehicle that waited drives on. */
-  placeObstacles(x: number, z: number): void {
-    if (this.obstaclesStand) this.street.update(new Vector3(x, this.terrainHeightAt(x, z) ?? this.camPos.y, z), this.opts.quality(), this.streetSource, performance.now(), true);
+  /** Places the street's objects around (x, z) now, from all that is loaded: before the camera of `seat` is there, or before its vehicle that waited drives on. What stands around the others stays. */
+  placeObstacles(x: number, z: number, seat = 0): void {
+    if (this.obstaclesStand) this.street.place(seat, { x, y: this.terrainHeightAt(x, z) ?? this.views[seat]?.y ?? 0, z }, this.opts.quality(), this.streetSource, performance.now());
   }
 
   /** The finest tiles within `reach` of (x, z). */
@@ -2067,12 +2097,6 @@ export class WorldStreamer implements Scenery {
     const { focuses } = this;
     focuses.length = 0;
     for (let i = 0; i < this.views.length; i++) focuses.push(this.views[i]!.focus);
-    // what grows and stands on the ground follows the first view only
-    const p = this.views[0]!;
-    this.camPos.copy(p.eye);
-    this.treeView.eye.copy(p.eye);
-    this.treeView.ahead.x = p.ahead.x;
-    this.treeView.ahead.z = p.ahead.z;
     this.treeView.now = now;
     this.treeView.worldNow = worldNow;
     this.street.setTime(worldNow);
@@ -2133,7 +2157,7 @@ export class WorldStreamer implements Scenery {
         }
       }
     }
-    // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
+    // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the cameras
     const ground = this.manifest.ground;
     if (ground) {
       const want = (t: TileNode, priority: number) => {
@@ -2148,10 +2172,11 @@ export class WorldStreamer implements Scenery {
       }
       // by night, what says where the lamps stand as far as they shine (most of it is there for the trees)
       if (this.lampsShine)
-        for (const n of this.coverNear(p.x, p.z, LIGHT_REACH[this.opts.quality()])) {
-          const priority = boxDistanceXz(n.box, p.x, p.z) + 200;
-          if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
-        }
+        for (const { x, z } of this.views)
+          for (const n of this.coverNear(x, z, LIGHT_REACH[this.opts.quality()])) {
+            const priority = boxDistanceXz(n.box, x, z) + 200;
+            if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
+          }
       // what a realistic race's vehicle waits for (drivableAt), whatever level of the terrain is drawn
       if (this.obstaclesAwaited && this.obstaclesStand)
         for (const { x, z } of focuses)
@@ -2162,19 +2187,19 @@ export class WorldStreamer implements Scenery {
       if (this.plantsTrees) {
         // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
         const tb = this.treeBudget();
-        const ahead = this.treeView.ahead;
-        for (const [at, r] of [
-          [p, tb.radius + PLANT_MARGIN],
-          [ahead, tb.radius],
-        ] as const)
-          for (const c of this.treeCellsNear(at.x, at.z, r, 'leaf')) {
-            // the tile the cell is a part of
-            const id = c.id.slice(0, c.id.lastIndexOf('/'));
-            const n = this.tree.byId.get(id)!;
-            const key = groundKey(id);
-            const priority = Math.min(boxDistance(n.box, p.x, n.box.minY, p.z), boxDistance(n.box, ahead.x, n.box.minY, ahead.z)) + 200;
-            if (!wanted.has(key) || (wanted.get(key)!.priority > priority)) want(n, priority);
-          }
+        for (const v of this.views)
+          for (const [at, r] of [
+            [v, tb.radius + PLANT_MARGIN],
+            [v.ahead, tb.radius],
+          ] as const)
+            for (const c of this.treeCellsNear(at.x, at.z, r, 'leaf')) {
+              // the tile the cell is a part of
+              const id = c.id.slice(0, c.id.lastIndexOf('/'));
+              const n = this.tree.byId.get(id)!;
+              const key = groundKey(id);
+              const priority = Math.min(boxDistance(n.box, v.x, n.box.minY, v.z), boxDistance(n.box, v.ahead.x, n.box.minY, v.ahead.z)) + 200;
+              if (!wanted.has(key) || (wanted.get(key)!.priority > priority)) want(n, priority);
+            }
       }
     }
 
@@ -2216,7 +2241,7 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.state === 'loading' && !wanted.has(it.key) && it.abort) it.abort.abort();
 
     // uploads: a few per frame, most urgent first
-    this.landmarks?.update(this.camPos.x, this.camPos.z, b.buildingRadius);
+    this.landmarks?.update(this.views, b.buildingRadius);
     const parsed = [...this.items.values()].filter((it) => it.state === 'parsed').sort((a, z) => a.priority - z.priority);
     let uploads = 0;
     const t0 = performance.now();
@@ -2228,8 +2253,8 @@ export class WorldStreamer implements Scenery {
 
     this.groundOpenings(needed ? COVERED_BUDGET_MS : OPENINGS_MS);
     this.applyVisibility(wanted);
-    this.tunnels?.update(this.camPos.x, this.camPos.z, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
-    this.tracks?.update(this.camPos, this.opts.quality());
+    this.tunnels?.update(this.views, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
+    this.tracks?.update(this.views, this.opts.quality());
     this.takePlacedTrees();
     if (this.plantsTrees) {
       const tb = this.treeBudget();
@@ -2240,15 +2265,14 @@ export class WorldStreamer implements Scenery {
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, ms - spent));
     }
     if (this.opts.graphics.snowLies) this.rimRoofs();
-    if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now, this.picture.whole > 0 && !this.street.current(this.streetSource));
-    this.speedTableLayer.update(this.camPos, STREET_REACH[this.opts.quality()], this.linesVersion);
-    if (this.lampsShine) {
-      this.lights.setSpills(this.spillsNear());
-      this.lights.setPlaced(this.placed?.lamps ?? []);
-      this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
-    } else this.lights.off();
-    if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
-    if (this.look === 'game') this.vines?.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource, needed && COVERED_BUDGET_MS);
+    if (this.obstaclesStand) this.street.update(this.views, this.opts.quality(), this.streetSource, now, this.picture.whole > 0 && !this.street.current(this.streetSource));
+    this.speedTableLayer.update(this.views, STREET_REACH[this.opts.quality()], this.linesVersion);
+    while (this.lights.length > this.views.length) this.lights.pop()!.dispose();
+    if (this.lampsShine) this.updateLights(now);
+    else for (const lights of this.lights) lights.off();
+    if (this.look === 'game') this.grass.update(this.views, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
+    if (this.look === 'game') this.vines?.update(this.views, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource, needed && COVERED_BUDGET_MS);
+    this.aim(0);
     if (needed) this.lookAtPicture(needed);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
@@ -2259,6 +2283,25 @@ export class WorldStreamer implements Scenery {
       }
       this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || done === wanted.size));
     }
+  }
+
+  /** The cameras of the last `update`, the first seat's first: what is near one of them is there. The same list in every frame. */
+  get eyes(): readonly Point3Like[] {
+    return this.views;
+  }
+
+  /**
+   * Sets what the shaders take for one view only, before it is drawn: the trees thin out with the distance from its
+   * camera, the lamps shine around it, and the ground is open where tunnels are near it. `view`: its place in the list
+   * of the last `update`, which has set the first one; who draws several calls this before each of them.
+   */
+  aim(view: number): void {
+    const v = this.views[view];
+    if (!v) return;
+    this.trees.aim(v.eye);
+    this.tunnels?.aim(view);
+    // (the glows of the others are hidden)
+    for (let i = 0; i < this.lights.length; i++) this.lights[i]!.aim(i === view);
   }
 
   /** How many of the wanted items are done: ready, missing or failed. */
@@ -2868,7 +2911,7 @@ export class WorldStreamer implements Scenery {
     this.cards.dispose();
     this.street.dispose();
     this.speedTableLayer.dispose();
-    this.lights.dispose();
+    for (const lights of this.lights.splice(0)) lights.dispose();
     this.grass.dispose();
     this.vines?.dispose();
     this.tunnels?.dispose();
@@ -2960,10 +3003,8 @@ export class WorldStreamer implements Scenery {
 
   /** Counts what the picture needs, and looks whether what is made from it (trees, grass, street objects, tunnels, tracks) is there. */
   private lookAtPicture(needed: ReadonlySet<string>): void {
-    // (the landmarks come near the first view only)
-    const focus = this.focuses[0]!;
     const done = this.settledCount(needed);
-    const whole = done === needed.size && this.landmarks?.knownAt(focus.x, focus.z) !== false ? this.picture.whole + 1 : 0;
+    const whole = done === needed.size && this.focuses.every((f) => this.landmarks?.knownAt(f.x, f.z) !== false) ? this.picture.whole + 1 : 0;
     const built =
       this.views.every(({ openings: o }) => o.done || !o.reach) &&
       !(this.plantsTrees && (this.trees.planting || this.cards.planting)) &&
@@ -2971,7 +3012,7 @@ export class WorldStreamer implements Scenery {
       !(this.obstaclesStand && !this.street.current(this.streetSource)) &&
       !this.tunnels?.buildingNear &&
       !this.tracks?.laying &&
-      !this.landmarks?.comingNear(focus.x, focus.z, FINISHED_VIEW.buildings);
+      !this.focuses.some((f) => this.landmarks?.comingNear(f.x, f.z, FINISHED_VIEW.buildings));
     this.picture = { done, total: needed.size, whole, built };
   }
 

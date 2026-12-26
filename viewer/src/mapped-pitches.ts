@@ -6,9 +6,10 @@
  * surface, and a skatepark has a few ramps on it (object-skatepark.ts). A running track (object-track.ts) lies under the others.
  * The parks and playgrounds (mapped-parks.ts) are in the same scene.
  */
-import { ShapeUtils, Vector2, type Material, type Vector3 } from 'three';
+import { ShapeUtils, Vector2, type Material } from 'three';
 import { groundOf, isSkatepark } from '../../tools/map/world/courts.ts';
 import { FOOTBALL_FIELD, isPark, PITCH_FENCE_KIND, PITCH_KIND, PITCH_SURFACES, TRACK_KIND, type MapObject, type PitchSurface } from '../../tools/map/world/objects-format.ts';
+import type { Eye } from './eyes.ts';
 import { fenceParts } from './fence-panels.ts';
 import type { Quality } from './graphics.ts';
 import { PARK_DETAIL, placeOfPark } from './mapped-parks.ts';
@@ -104,7 +105,7 @@ export class MappedPitches {
   }
 
   /** `quality`: how far the small things of the parks are drawn. */
-  update(eye: Vector3, world: PitchWorld, placed?: ObjectScene, quality: Quality = 'medium'): void {
+  update(eyes: readonly Eye[], world: PitchWorld, placed?: ObjectScene, quality: Quality = 'medium'): void {
     this.scene.detail = PARK_DETAIL[quality];
     const now = `${world.pitchesVersion} ${placed?.version}`;
     if (now !== this.drawn) {
@@ -116,6 +117,6 @@ export class MappedPitches {
       });
       if (places.length || this.scene.count.objects) this.scene.setPlaces(places);
     }
-    this.scene.update(eye, world);
+    this.scene.update(eyes, world);
   }
 }
