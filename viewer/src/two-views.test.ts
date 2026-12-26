@@ -188,6 +188,29 @@ test('a view is known again by its camera, and nothing new is made while they st
   assert.equal(followed[0]!.focal, whole / 2);
 });
 
+test('each view has street lamps of its own at night, shown when it is drawn, and none are left when it goes', (t) => {
+  const { w } = world(t);
+  let now = 1000;
+  const night = t.mock.getter(Graphics.prototype, 'dark', () => true);
+  const [a, b] = [person(500, 500), person(5500, 500)];
+  const { lights } = w as unknown as { lights: { aim(on: boolean): void; mesh: { parent: unknown } }[] };
+  const at = (...views: WorldView[]) => (w.update(views, (now += 16)), lights.length);
+  assert.deepEqual([at(a), at(a, b)], [1, 2]);
+  const drawn: boolean[][] = [];
+  lights.forEach((l, i) => t.mock.method(l, 'aim', (on: boolean) => void ((drawn.at(-1)![i] = on))));
+  drawn.push([]);
+  w.aim(1);
+  drawn.push([]);
+  at(a, b);
+  assert.deepEqual(drawn, [[false, true], [true, false]], 'an update ends with the first view');
+  assert.deepEqual(w.eyes.map((e) => e.x), [500, 5500]);
+  // it leaves by day
+  const second = lights[1]!;
+  night.mock.mockImplementation(() => false);
+  assert.equal(at(a), 1);
+  assert.equal(second.mesh.parent, null);
+});
+
 test('each vehicle waits for its own ground, and the panel is about the one that waits', (t) => {
   fakePage();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });

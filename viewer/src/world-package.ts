@@ -757,7 +757,7 @@ export class WorldStreamer implements Scenery {
   private readonly streetSource: StreetSource;
   private readonly speedTables: SpeedTables;
   private readonly speedTableLayer: SpeedTableLayer;
-  /** The street lamps' light for each view; one more than views only by day. */
+  /** The street lamps' light for each view; by day a view that came has none yet. */
   private readonly lights: StreetLights[] = [];
   private lampShare = 1;
   /** What the windows light near each view, and the list that `spillsNear` fills. */
@@ -1414,7 +1414,6 @@ export class WorldStreamer implements Scenery {
 
   /** The street lamps shine around each view; `aim` shows those of one. */
   private updateLights(now: number): void {
-    while (this.lights.length > this.views.length) this.lights.pop()!.dispose();
     while (this.lights.length < this.views.length) this.addLights();
     this.spillsNear();
     for (let i = 0; i < this.views.length; i++) {
@@ -2268,6 +2267,7 @@ export class WorldStreamer implements Scenery {
     if (this.opts.graphics.snowLies) this.rimRoofs();
     if (this.obstaclesStand) this.street.update(this.views, this.opts.quality(), this.streetSource, now, this.picture.whole > 0 && !this.street.current(this.streetSource));
     this.speedTableLayer.update(this.views, STREET_REACH[this.opts.quality()], this.linesVersion);
+    while (this.lights.length > this.views.length) this.lights.pop()!.dispose();
     if (this.lampsShine) this.updateLights(now);
     else for (const lights of this.lights) lights.off();
     if (this.look === 'game') this.grass.update(this.views, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource, needed && COVERED_BUDGET_MS);
