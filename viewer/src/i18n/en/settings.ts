@@ -41,7 +41,7 @@ export const settings = {
   'settings.pad.liveNote': 'What the browser reports: lit buttons are pressed, bars show the axes. Pads without the standard mapping use other numbers; bind them here by pressing them.',
   'settings.pad.note': 'Axes (moving, looking, throttle, steering) take up to four sources: a stick axis or a trigger, each with ⇅ to invert it; they add up. Buttons take one button, or a stick pushed one way. The same button may do one thing on foot and another in the car. VR controllers (Quest) keep their own layout and are not re-mapped here.',
   'settings.pad.where': 'Works: {places}',
-  'settings.pad.where.walk': 'on foot',
+  'settings.pad.where.walk': 'walking',
   'settings.pad.where.fly': 'flying',
   'settings.pad.where.drive': 'driving',
   'settings.pad.reset': 'Reset gamepad to defaults',
