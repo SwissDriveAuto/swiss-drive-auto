@@ -213,7 +213,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const t0 = performance.now();
     const readsPad = !!game.walker && !renderer.xr.isPresenting;
     const padHeld = inputHold.padSilent(readsPad);
-    if (readsPad) pollGamepad(seat, padHeld);
+    if (readsPad) for (let i = 0; i < seats.length; i++) pollGamepad(seats[i]!, padHeld);
     else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
     const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
