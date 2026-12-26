@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9, rightStick: 11, up: 12, left: 14, right: 15, teleport: 5 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, rightStick: 11, up: 12, down: 13, left: 14, right: 15, teleport: 5 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -611,4 +611,108 @@ test('a button on a second gamepad: one note says where two can play', async ({ 
   await expect(note).not.toHaveText(hint, { timeout: 30_000 });
   await tap(game, 1, BUTTON.a);
   await expect(note).not.toHaveText(hint);
+});
+
+/** The kind and the paint of the vehicle that each person sits in. */
+const vehicles = (game: Game) =>
+  game.vt((vt) =>
+    vt.seats.map((s: Vt) => {
+      const d = s.driving;
+      let paint = '';
+      ({ car: d.model, bike: d.bikeModel, kart: d.kartModel } as Vt)[d.kind].root.traverse((o: Vt) => o.material?.name === 'paint' && (paint = o.material.color.getHexString()));
+      return { kind: d.kind, paint, look: d.bikeModel.look };
+    }),
+  ) as Promise<{ kind: string; paint: string; look: unknown }[]>;
+const chooser = (game: Game) => game.page.locator('.split-vehicle');
+
+test('with gamepads only: one chooses another vehicle and colour while the other one drives, and both are there after a reload', async ({ game }) => {
+  test.setTimeout(120_000);
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await openDialog(game);
+  await tap(game, 0, BUTTON.a);
+  const places = dialog(game).locator('.split-place');
+  await expect(places.first()).toContainText('Pad 1');
+  await tap(game, 1, BUTTON.a);
+  await expect(places.nth(1)).toContainText('Pad 2');
+  // before the start: the second one takes the motorbike
+  await tap(game, 1, BUTTON.down);
+  await expect(places.nth(1).locator('.split-choice-row.selected')).toHaveCount(1);
+  await tap(game, 1, BUTTON.right);
+  await expect(places.nth(1)).toContainText(text('settings.option.vehicle.choice.motorbike'));
+  await expect(places.first()).toContainText(text('settings.option.vehicle.choice.car'));
+  await tap(game, 1, BUTTON.a);
+  await expect(dialog(game), 'A is done, and does not start').toBeVisible();
+  await tap(game, 1, BUTTON.a);
+  await bothDrive(game);
+  const before = await vehicles(game);
+  expect(before.map((v) => v.kind)).toEqual(['car', 'bike']);
+  const settings = await game.vt((vt) => JSON.stringify(vt.settings.options ?? null));
+
+  // while they play: the next model and the next colour
+  await hold(game, 0, BUTTON.rt, 1);
+  await tap(game, 1, BUTTON.down);
+  await expect(chooser(game)).toHaveCount(1);
+  await tap(game, 1, BUTTON.down);
+  await tap(game, 1, BUTTON.right);
+  await tap(game, 1, BUTTON.down);
+  await tap(game, 1, BUTTON.right);
+  await game.until('the first one drives', (vt) => vt.seats[0].driving.vehicle.speed > 6);
+  expect(await game.vt((vt) => vt.seats[1].driving.vehicle.speed)).toBe(0);
+  await hold(game, 0, BUTTON.rt, 0);
+  const after = await vehicles(game);
+  expect(after[0]).toEqual(before[0]);
+  expect(after[1]!.look).not.toEqual(before[1]!.look);
+  expect(after[1]!.paint).not.toBe(before[1]!.paint);
+  expect(await game.vt((vt) => JSON.stringify(vt.settings.options ?? null)), 'the settings of one player are as before').toBe(settings);
+  // the box is in the part of its player
+  for (const size of [{ width: 1280, height: 720 }, { width: 900, height: 1000 }]) {
+    await game.page.setViewportSize(size);
+    await expect.poll(() => game.page.evaluate(() => {
+      const [p, b] = [document.querySelectorAll('.split-guide')[1]!, document.querySelector('.split-vehicle')!].map((e) => e.getBoundingClientRect());
+      return b!.left >= p!.left && b!.right <= p!.right && b!.top >= p!.top && b!.bottom <= p!.bottom;
+    })).toBe(true);
+  }
+  await tap(game, 1, BUTTON.a);
+  await expect(chooser(game)).toHaveCount(0);
+  await hold(game, 1, BUTTON.rt, 1);
+  await game.until('the second one drives on', (vt) => vt.seats[1].driving.vehicle.speed > 6);
+  await hold(game, 1, BUTTON.rt, 0);
+
+  await game.reload();
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await openDialog(game);
+  await tap(game, 0, BUTTON.a);
+  await expect(places.first()).toContainText('Pad 1');
+  await tap(game, 1, BUTTON.a);
+  await expect(places.nth(1)).toContainText('Pad 2');
+  await tap(game, 0, BUTTON.start);
+  await bothDrive(game);
+  expect(await vehicles(game)).toEqual(after);
+});
+
+test('each half of the keyboard chooses for its own player', async ({ game }) => {
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await splitKeys(game);
+  const [one, two] = await vehicles(game);
+  expect(one!.paint, 'the same car in two colours').not.toBe(two!.paint);
+  await game.press('KeyU');
+  await expect(chooser(game)).toHaveCount(1);
+  await game.press('KeyV');
+  await expect(chooser(game)).toHaveCount(2);
+  await game.press('KeyD');
+  await game.until('the first one has the motorbike', (vt) => vt.seats[0].driving.kind === 'bike');
+  expect(await game.vt((vt) => vt.seats[1].driving.kind)).toBe('car');
+  await game.press('ArrowLeft');
+  await game.until('the second one has the go-kart', (vt) => vt.seats[1].driving.kind === 'kart');
+  await game.press('Escape');
+  await expect(chooser(game)).toHaveCount(1);
+  await game.press('KeyU');
+  await expect(chooser(game)).toHaveCount(0);
 });

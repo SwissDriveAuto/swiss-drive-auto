@@ -2492,23 +2492,23 @@ kbd {
   justify-content: space-between;
   gap: 8px;
 }
-.split-half td {
+.split-keys td {
   padding: 2px 10px 2px 0;
 }
-.split-half td:first-child {
+.split-keys td:first-child {
   white-space: nowrap;
 }
-.split-half kbd {
+.split-keys kbd {
   display: inline-block;
   min-width: 1.2em;
   margin-right: 3px;
   padding: 1px 4px;
   text-align: center;
 }
-.split-half kbd.arrived {
+.split-keys kbd.arrived {
   border-color: #6fe07a;
 }
-.split-half kbd.down {
+.split-keys kbd.down {
   background: #6fe07a;
   border-color: #6fe07a;
   color: #0e141a;
@@ -2711,4 +2711,53 @@ kbd {
 }
 .split-height:empty {
   display: none;
+}
+/* the vehicle of a player on the split screen (split-rows.ts): the rows in the dialog, and the box in their part (split-vehicles.ts) */
+.split-choice {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+}
+.split-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 4px 9px;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  background: #26343d;
+  color: inherit;
+  font: 13px/1.3 system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.split-choice .split-choice-row.selected {
+  border-color: #ffd23f;
+  box-shadow: 0 0 0 1px #ffd23f;
+}
+.split-choice-row.selected .split-choice-value::before {
+  content: '‹';
+}
+.split-choice-row.selected .split-choice-value::after {
+  content: '›';
+}
+.split-choice-label {
+  opacity: 0.85;
+}
+.split-choice-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.split-vehicle {
+  z-index: 4;
+  box-sizing: border-box;
+  width: 300px;
+  border: 2px solid var(--person);
+  background: rgb(14 20 26 / 0.85);
+  color: #f3f3f3;
+  pointer-events: auto;
 }

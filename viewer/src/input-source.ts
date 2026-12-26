@@ -37,6 +37,7 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-view': { keys: ['KeyX'] },
     'drive-reset': { keys: ['KeyR'] },
     vehicle: { keys: ['KeyF'] },
+    'vehicle-look': { keys: ['KeyV'] },
     'drive-map': { keys: ['KeyC'] },
     // gets out of the vehicle to fly, and in again
     drive: { keys: ['Digit1'] },
@@ -57,6 +58,7 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-view': { keys: ['KeyL'] },
     'drive-reset': { keys: ['KeyP'] },
     vehicle: { keys: ['KeyO'] },
+    'vehicle-look': { keys: ['KeyU'] },
     'drive-map': { keys: ['KeyM'] },
     drive: { keys: ['Digit0'] },
     forward: { keys: ['ArrowUp'], neg: ['ArrowDown'] },

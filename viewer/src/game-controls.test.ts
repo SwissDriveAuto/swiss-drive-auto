@@ -38,6 +38,9 @@ function game(people: number) {
   const notes: string[] = [];
   const closed = { isOpen: false };
   const refused: string[] = [];
+  /** Which parts of the split screen were asked, and what they take. */
+  const asked: string[] = [];
+  const mine = { box: false, map: '' };
   const host = {
     $: () => new FakeNode('button'),
     container,
@@ -58,13 +61,16 @@ function game(people: number) {
     bench: { running: false },
     pause,
     split: { on: people > 1, dialog: closed, refuseAction: (a: Action) => refused.push(a) },
+    splitMaps: { action: (_: Seat, a: Action) => (asked.push('map'), mine.map === a), busy: () => false },
+    splitFly: { action: (_: Seat, a: Action) => (asked.push('fly'), people > 1 && (a === 'drive' || a === 'fly')) },
+    splitVehicles: { action: () => (asked.push('vehicle'), mine.box), busy: () => mine.box },
     keys: () => '',
     trainAction: () => false,
     toggleDriving: async () => void did.push('out'),
   };
   const controls = makeGameControls(host as unknown as GameControlsHost);
   const frame = () => seats.forEach((s) => controls.pollGamepad(s, false));
-  return { seats, controls, pause, did, refused, container, notes, frame };
+  return { asked, mine, seats, controls, pause, did, refused, container, notes, frame };
 }
 
 test('with two people an action goes to the vehicle of its person or to the game, and all others only say that they do nothing', () => {
@@ -75,10 +81,21 @@ test('with two people an action goes to the vehicle of its person or to the game
   assert.deepEqual([one.driving!.view, two.driving!.view], ['chase', 'hood']);
   for (const a of ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
   assert.deepEqual(g.did, ['reset 1', 'map', 'buildings', 'settings']);
-  assert.deepEqual(g.refused, ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record']);
+  assert.deepEqual(g.refused, ['design', 'race-start', 'measure', 'stairs', 'level-1', 'record']);
   const alone = game(1);
   alone.controls.onAction(alone.seats[0]!, 'drive');
   assert.deepEqual(alone.did, ['out']);
+});
+
+test('only one of the box of the vehicle, the map and the flight gets an action', () => {
+  const g = game(2);
+  const two = g.seats[1]!;
+  const asked = (a: Action) => (g.asked.splice(0), g.controls.onAction(two, a), [...g.asked]);
+  assert.deepEqual(asked('vehicle-look'), ['map', 'fly', 'vehicle'], 'the map, a teleport, the question and who flies may take it');
+  g.mine.map = 'vehicle-look';
+  assert.deepEqual(asked('vehicle-look'), ['map']);
+  g.mine.box = true;
+  for (const a of ['drive-map', 'drive', 'vehicle-look'] as const) assert.deepEqual(asked(a), ['vehicle'], `${a} with an open box`);
 });
 
 test('each gamepad drives its own vehicle, and the game pauses while one is gone', () => {

@@ -103,6 +103,7 @@ test('what is for the vehicle does nothing in the air, and Y, X and the button o
   assert.equal(fly.action(two.seat, 'drive-view'), false);
   fly.change(two.seat);
   assert.equal(fly.action(two.seat, 'drive-view'), true);
+  assert.equal(fly.action(two.seat, 'vehicle-look', 'pad'), true);
   assert.equal(fly.action(one.seat, 'drive-view'), false);
   assert.equal(fly.action(two.seat, 'pause'), false, 'what is for everybody goes on');
 });

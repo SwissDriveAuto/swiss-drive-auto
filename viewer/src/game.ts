@@ -46,6 +46,7 @@ import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
 import { makeSplitFly } from './split-fly.ts';
 import { makeSplitMaps } from './split-maps.ts';
+import { makeSplitVehicles } from './split-vehicles.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
 import { makeGameWalk } from './game-walk.ts';
@@ -372,10 +373,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
     vehicles: (key) => vehicles.of(key === 'carModel' ? 'car' : 'bike'),
-    modelPaint: (key) => {
-      const o = prefs.options();
-      return (key === 'carPaint' ? vehicles.car(o.carModel) : key === 'bikePaint' ? vehicles.bike(o.bikeModel) : undefined)?.paint;
-    },
+    modelPaint: (key) => vehicles.paint(key, prefs.options()),
     benchmark: { running: () => bench.running, routes: () => benchArea.routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
     choices: (key) => {
       const kind = VEHICLE_CHOICES.find((k) => ENGINE_OPTION[k] === key);
@@ -672,6 +670,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     reportSoon: () => loadArea.reportSoon(),
     beside: split.beside,
     change: (s) => splitFly.change(s),
+    choosing: (s) => splitVehicles.busy(s),
     teleported(s, label) {
       // (what a plugin hears is about the first person)
       if (s !== seat) return;
@@ -683,6 +682,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     signal,
   });
   const splitFly = makeSplitFly({ game, eyeHeight: EYE_HEIGHT, flySpeed: () => applied.flySpeed, say: (s, text) => void splitMaps.say(s, text, true) });
+  const splitVehicles = makeSplitVehicles({ container, game, choices: applied.choices, keyLayout: () => applied.keyLayout, signal });
   applied.start();
 
   // ---------------------------------------------------------------- loading
@@ -845,6 +845,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     split,
     splitMaps,
     splitFly,
+    splitVehicles,
     keys,
     askConfirm,
     trainAction,
@@ -919,6 +920,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf, height: (s) => splitFly.flight(s)?.height ?? 0 }),
     splitMaps,
     splitFly,
+    splitVehicles,
     waitForData,
   });
   const { measure } = frameArea;
@@ -1024,6 +1026,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     playersDialog?.dispose();
     split.dispose();
     splitMaps.dispose();
+    splitVehicles.dispose();
     menu.dispose();
     settingsPage.dispose();
     game.nav?.dispose();

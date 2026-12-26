@@ -35,6 +35,7 @@ import type { SplitFly } from './split-fly.ts';
 import type { makeSplitGuides } from './split-guides.ts';
 import type { SplitMaps } from './split-maps.ts';
 import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
+import type { SplitVehicles } from './split-vehicles.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
 import type { WorldView } from './stream-view.ts';
@@ -85,13 +86,14 @@ export interface GameFrameHost {
   splitGuides: ReturnType<typeof makeSplitGuides>;
   splitMaps: SplitMaps;
   splitFly: SplitFly;
+  splitVehicles: SplitVehicles;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitMaps, splitFly, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitMaps, splitFly, splitVehicles, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -331,9 +333,11 @@ export function makeGameFrame(host: GameFrameHost) {
     // the pause: nothing moves, and the free camera is drawn
     const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
     const worldTime = pause.time(time);
-    splitMaps.update(performance.now(), padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen);
+    const taken = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen;
+    splitMaps.update(performance.now(), taken);
     shareScreen();
     split.display.update(parts, seats, splitFly.flight);
+    splitVehicles.update(performance.now(), taken, parts);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -363,7 +367,7 @@ export function makeGameFrame(host: GameFrameHost) {
             s.rig.rotation.y = at.yaw;
             s.camera.rotation.set(-0.12, 0, 0);
           } else if (seatFlies(s)) splitFly.fly(s, dt, jumps.covering || splitMaps.holds(s));
-          else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, jumps.covering || s.dataHold || splitMaps.holds(s));
+          else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, jumps.covering || s.dataHold || splitMaps.holds(s) || splitVehicles.holds(s));
         }
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);

@@ -52,6 +52,8 @@ export interface SplitMapsHost {
   reportSoon(): void;
   /** From the vehicle into the air, or back (split-fly.ts). */
   change(seat: Seat): void;
+  /** Whether the box of their vehicle is open (split-vehicles.ts): it has their keys. */
+  choosing(seat: Seat): boolean;
   /** Puts `who` beside `other`; false when there is no place. */
   beside(who: Seat, other: Seat): boolean;
   /** A teleport from the map of `seat` has arrived. */
@@ -286,7 +288,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
   }
 
   /** Whether the question can be seen and answered now. */
-  const asks = ({ question, map, jump }: Half): boolean => question.open && !covered && !map.isOpen && !jump.busy;
+  const asks = ({ seat, question, map, jump }: Half): boolean => question.open && !covered && !map.isOpen && !jump.busy && !host.choosing(seat);
 
   function reply(half: Half, yes: boolean): void {
     const { seat, question, asker } = half;
@@ -307,7 +309,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
       else if (pressed(ANSWERS.pad.no)) reply(half, false);
       question.update(dt);
     }
-    if (free && !covered && !half.map.isOpen && !half.jump.busy) {
+    if (free && !covered && !half.map.isOpen && !half.jump.busy && !host.choosing(seat)) {
       if (pressed(FLY_BUTTON)) host.change(seat);
       else if (seatFlies(seat) && button('drive-map').some(pressed)) open(half);
     }
@@ -327,7 +329,8 @@ export function makeSplitMaps(host: SplitMapsHost) {
       else open(half);
       return true;
     }
-    if (!half.map.isOpen) return false;
+    // (the question has its place and some of its buttons)
+    if (!half.map.isOpen) return a === 'vehicle-look' && asks(half);
     if (a === 'map-teleport' || (a === 'vehicle' && seat.desktop.half)) press(half, 'teleport');
     else if (a === 'drive-reset') press(half, 'clear');
     else if (a === 'drive-view') press(half, 'centre');

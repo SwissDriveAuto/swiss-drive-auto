@@ -24,6 +24,8 @@ function person(x: number, keys = false) {
     flying: false,
     /** How often they changed between the vehicle and the air. */
     changes: 0,
+    /** The box of their vehicle is open. */
+    choosing: false,
     halts: 0,
     vehicle: { position: new Vector3(x, 0, 0), yaw: 0 },
     seat: undefined as unknown as Seat,
@@ -81,6 +83,7 @@ function setup(second = person(500)) {
   const maps = makeSplitMaps({ container, game, prefs: { settings: { bindings: defaultBindings() } }, hud: { notesOff: false }, credits: { sources: {} }, keyLayout: () => undefined, makeNavigation: () => other, house: () => undefined,
     asks: () => ({ ready: () => world.ready, ground: () => 0, bound: () => 0, queries: { road: () => undefined, blocked: () => false, top: () => 0 } }),
     covers: () => true, openShare: () => 1, joining: () => false, reportSoon: () => undefined, moving: () => world.moving,
+    choosing: (who: Seat) => people.find((p) => p.seat === who)!.choosing,
     change: (who: Seat) => void people.find((p) => p.seat === who)!.changes++,
     beside: (who: Seat, other: Seat) => (who.driving!.vehicle.position.copy(other.driving!.vehicle.position).x += 3),
     teleported: (_: Seat, label: string) => world.told.push(label),
@@ -321,4 +324,28 @@ test('who flies opens and closes the map with the same button, and hovers meanwh
   g.tap(0, 12);
   assert.deepEqual(g.open(), [false, false], 'in the vehicle this is an action');
   assert.equal(one!.changes, 0);
+});
+
+test('the box of the vehicle: the question waits behind it, and it does not open over a question, a map or a teleport', async () => {
+  const g = setup();
+  const two = g.people[1]!;
+  assert.equal(g.act(1, 'vehicle-look'), false, 'free: it opens');
+  two.choosing = true;
+  g.jump(0);
+  await g.run(20);
+  const { asked } = g.maps.state[1]!;
+  await g.run(60);
+  assert.deepEqual([g.maps.state[1]!.count, asked], [5, true]);
+  g.tap(1, 15);
+  g.tap(1, 11);
+  assert.deepEqual([g.x(), two.changes], [[3000, 500], 0], 'the buttons are those of the box');
+  two.choosing = false;
+  await g.run(2);
+  assert.equal(g.maps.state[1]!.asked, true);
+  assert.equal(g.act(1, 'vehicle-look'), true, 'nothing while it is asked');
+  g.tap(1, 14);
+  g.act(1, 'drive-map');
+  assert.equal(g.act(1, 'vehicle-look'), true, 'nothing on the map');
+  g.act(1, 'drive-map');
+  assert.equal(g.act(1, 'vehicle-look'), false);
 });

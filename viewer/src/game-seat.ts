@@ -13,7 +13,7 @@ import type { DesktopInput } from './input.ts';
 import { LightView } from './lighting.ts';
 import { VIEW_ANGLE } from './split-layout.ts';
 import type { TrainRide } from './train-ride.ts';
-import type { VehicleInput, VehicleKind } from './vehicle.ts';
+import type { VehicleInput } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 
 /** The eyes above the feet, m. */
@@ -33,8 +33,6 @@ export interface Seat {
   /** The displays of the one who plays alone; a second person has none of these (split-display.ts shows the speeds). */
   readonly driveHud: DriveHud | undefined;
   readonly wheelieMeter: WheelieMeter | undefined;
-  /** The vehicle that a second person chose; undefined: that of the settings. */
-  vehicle: VehicleKind | undefined;
   /** On foot and flying; made by the load. While driving it goes with the vehicle. */
   walker: Walker | undefined;
   /** The vehicles, made when the person first gets in (undefined until then, or without a map). */
@@ -61,7 +59,7 @@ export function makeSeat(scene: Scene, own: Pick<Seat, 'desktop' | 'gamepad'> & 
   camera.position.y = EYE_HEIGHT;
   rig.add(camera);
   scene.add(rig);
-  return { driveHud: undefined, wheelieMeter: undefined, vehicle: undefined, ...own, rig, camera, light: new LightView(), padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, dataHold: false, wasHit: false, lastSpeed: 0 };
+  return { driveHud: undefined, wheelieMeter: undefined, ...own, rig, camera, light: new LightView(), padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, dataHold: false, wasHit: false, lastSpeed: 0 };
 }
 
 /** What the person plays with from now on (at first `any`: everything). */

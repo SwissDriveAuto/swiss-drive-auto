@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'Rennen abbrechen (halten)',
   'bindings.action.driveMap.label': 'Karte beim Fahren',
   'bindings.action.driveMap.short': 'Karte',
+  'bindings.action.vehicleLook.label': 'Fahrzeug, Modell und Farbe auf dem geteilten Bildschirm wählen',
+  'bindings.action.vehicleLook.short': 'Fahrzeug und Farbe (geteilter Bildschirm)',
   'bindings.action.raceDriver.label': 'An einem Rennstart: der nächste Spieler fährt',
   'bindings.action.raceDriver.short': 'nächster Fahrer',
   'bindings.action.designAdd.label': 'Hier einen Checkpoint hinzufügen (wo und wie du oder das Auto stehst)',

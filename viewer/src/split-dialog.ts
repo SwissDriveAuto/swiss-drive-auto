@@ -3,18 +3,20 @@
  * and their vehicle, and the keys of both halves of the keyboard. A key lights up while it arrives, so two people see
  * whether their keyboard loses keys when both press several. While it is open it takes the key presses.
  */
-import { actionShort, actionSpec, keyName, padName, type ActionId, type Bindings } from './bindings.ts';
+import { actionShort, actionSpec, keyName, padName, padText, type ActionId, type Bindings } from './bindings.ts';
 import { inputHeld } from './input-hold.ts';
 import type { PadState } from './gamepad.ts';
 import { FLY_BUTTON, HALF_BINDINGS, type KeyHalf } from './input-source.ts';
-import { t, type EngineKey } from './locale.ts';
+import { t } from './locale.ts';
+import type { SplitChoices } from './split-choice.ts';
+import { chooseKeys } from './split-chooser.ts';
 import { SplitJoin, type SplitPerson } from './split-join.ts';
+import { choiceRows } from './split-rows.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
-import type { VehicleKind } from './vehicle.ts';
 
 export interface SplitDialogHost {
-  /** The vehicle that everybody has at first. */
-  vehicle(): VehicleKind;
+  /** What each player drives, and can choose. */
+  choices: Pick<SplitChoices, 'kind' | 'rows' | 'step'>;
   bindings(): Bindings;
   keyLayout(): ReadonlyMap<string, string> | undefined;
   start(people: readonly [SplitPerson, SplitPerson]): void;
@@ -25,11 +27,9 @@ export interface SplitDialogHost {
 /** The colour of each person, also of their part of the screen. */
 export const PERSON_COLOURS = ['#ff6b6b', '#5aa9ff'] as const;
 
-export const VEHICLE_NAMES = { car: 'settings.option.vehicle.choice.car', bike: 'settings.option.vehicle.choice.motorbike', kart: 'settings.option.vehicle.choice.kart' } as const satisfies Record<VehicleKind, EngineKey>;
-
-/** The keys of a half in this order. */
+/** The keys of a half in this order (`vehicle-look` stands beside the player, `chooseText`). */
 const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map', 'drive'];
-/** And what the same keys do in the air, where it is something else. */
+/** And what they do in the air, where it is something else: shown on a click, or the dialog would be too long. */
 const SHOWN_FLYING: readonly ActionId[] = ['strafe', 'climb', 'look', 'run'];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -86,8 +86,8 @@ export class SplitDialog {
 
   open(): void {
     if (this.isOpen) return;
-    const buttons = this.host.bindings().vehicle.pad.flatMap((b) => (/^b\d+$/.test(b) ? [Number(b.slice(1))] : []));
-    this.join = new SplitJoin(this.host.vehicle(), padStates(), buttons);
+    const buttons = (id: 'vehicle' | 'vehicle-look') => this.host.bindings()[id].pad.flatMap((b) => (/^b\d+$/.test(b) ? [Number(b.slice(1))] : []));
+    this.join = new SplitJoin(this.host.choices, padStates(), { vehicle: buttons('vehicle'), look: buttons('vehicle-look') });
     this.shown = -1;
     this.build();
     this.root.hidden = false;
@@ -116,7 +116,7 @@ export class SplitDialog {
   /** Per frame: the gamepads, and what changed on the page. `covered`: a host holds the input. */
   update(covered = false): void {
     if (!this.join) return;
-    if (covered) this.join.look(padStates());
+    if (covered) this.join.rest(padStates());
     else if (this.join.pads(padStates(), performance.now())) return this.start();
     this.show();
   }
@@ -152,6 +152,7 @@ export class SplitDialog {
       el('p', '', t('game.split.join')),
       el('div', 'split-places', ...this.places),
       el('div', 'split-keys', this.half('left'), this.half('right')),
+      el('details', 'small', el('summary', '', t('game.split.air')), el('div', 'split-keys', this.keyTable('left', SHOWN_FLYING), this.keyTable('right', SHOWN_FLYING))),
       el('p', 'small', t('game.split.test')),
       el('p', 'small', t('game.split.limits', { button: padName({ type: 'button', index: FLY_BUTTON }) })),
       el('div', 'split-buttons', this.startButton),
@@ -160,7 +161,7 @@ export class SplitDialog {
 
   /** The keys of a half, with what they do. */
   private half(half: KeyHalf): HTMLElement {
-    return el('div', 'split-half', el('strong', '', t(half === 'left' ? 'game.split.left' : 'game.split.right')), this.keyTable(half, SHOWN), el('span', 'small', t('game.split.air')), this.keyTable(half, SHOWN_FLYING));
+    return el('div', 'split-half', el('strong', '', t(half === 'left' ? 'game.split.left' : 'game.split.right')), this.keyTable(half, SHOWN));
   }
 
   private keyTable(half: KeyHalf, shown: readonly ActionId[]): HTMLElement {
@@ -190,7 +191,9 @@ export class SplitDialog {
     this.places.forEach((place, i) => {
       const person = join.people[i];
       // (nothing new here: a button keeps the focus)
-      const state = JSON.stringify([person, join.chosen?.[i]]);
+      const rows = this.host.choices.rows(i);
+      const row = join.choosing[i]?.row;
+      const state = JSON.stringify([person, join.chosen?.[i], rows, row]);
       if (place.dataset.state === state) return;
       place.dataset.state = state;
       const number = i + 1;
@@ -202,12 +205,22 @@ export class SplitDialog {
           ? [
               el('div', 'split-person', name, iconButton('exit', t('game.split.leave', { number }), () => (join.remove(i), this.show()))),
               el('span', '', this.sourceName(join.chosen?.[i] ?? person)),
-              el('div', 'split-person', el('span', '', t(VEHICLE_NAMES[person.vehicle])), iconButton(person.vehicle === 'bike' ? 'bike' : 'car', t('game.split.vehicle'), () => (join.changeVehicle(i), this.show()))),
+              choiceRows(rows, row, (id) => (join.change(i, id), this.show())),
+              el('span', 'small', this.chooseText(person, !!row)),
             ]
           : [name, el('span', 'split-press', t('game.split.empty'))]),
       );
     });
     this.startButton!.disabled = !join.ready;
+  }
+
+  /** Which button or key opens the choice of the vehicle, or what it does while it is open. */
+  private chooseText({ source }: SplitPerson, open: boolean): string {
+    const keys = source.kind === 'keys' && source.half !== 'all' ? HALF_BINDINGS[source.half] : undefined;
+    const layout = this.host.keyLayout();
+    if (open) return t('game.split.chooseKeys', chooseKeys(keys, layout));
+    const key = keys ? keyName(keys['vehicle-look'].keys[0]!, layout) : padText(this.host.bindings(), 'vehicle-look');
+    return key && t('game.split.choose', { key });
   }
 
   private sourceName({ source }: SplitPerson): string {
