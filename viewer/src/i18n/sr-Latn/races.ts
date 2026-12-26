@@ -338,6 +338,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Trka obrisana',
   'races.run.courseChanged': 'Trka izmenjena i prekinuta',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: započnite zajedno sa {keys}',
   'races.together.menu': 'Trka udvoje',
   'races.together.menuTip': 'Izaberite trku koju ćete voziti oboje',
   'races.together.loading': 'Mapa se učitava…',

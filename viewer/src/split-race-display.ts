@@ -61,9 +61,12 @@ class PartView {
 export class SplitRaceDisplay {
   private parts: readonly HTMLElement[] = [];
   private views: PartView[] = [];
+  /** The race that each person can start where they are: one line. */
+  private lines: HTMLElement[] = [];
 
-  /** Per frame: `views` over the `parts` of the screen (split-display.ts); undefined: there is no race. */
-  update(parts: readonly HTMLElement[], views: readonly RaceView[] | undefined): void {
+  /** Per frame: `views` over the `parts` of the screen (split-display.ts); undefined: there is no race. `starts`: without a race, what each person can start where they are ('': nothing). */
+  update(parts: readonly HTMLElement[], views: readonly RaceView[] | undefined, starts: readonly string[] = []): void {
+    this.showStarts(parts, views ? [] : starts);
     if (!views) {
       for (const v of this.views) v.remove();
       this.views = [];
@@ -75,5 +78,15 @@ export class SplitRaceDisplay {
       this.views = parts.map((p) => new PartView(p));
     }
     this.views.forEach((v, i) => views[i] && v.show(views[i]));
+  }
+
+  private showStarts(parts: readonly HTMLElement[], starts: readonly string[]): void {
+    parts.forEach((part, i) => {
+      const line = (this.lines[i] ??= Object.assign(document.createElement('div'), { className: 'panel split-race-start' }));
+      if (line.parentElement !== part) part.append(line);
+      const text = starts[i] ?? '';
+      if (line.textContent !== text) line.textContent = text;
+      line.hidden = !text;
+    });
   }
 }

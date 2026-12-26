@@ -44,6 +44,8 @@ export interface SplitRaceHost {
   askConfirm(question: string, onYes: () => void): void;
   /** How somebody does an action: with their gamepad, or with the keyboard. */
   hint(seat: Seat, id: ActionId): string;
+  /** How they start the race at whose start they are. */
+  startHint(seat: Seat): string;
   /** The box opened or closed: keys and the mouse move nothing under it. */
   updatePause(): void;
 }
@@ -242,11 +244,26 @@ export function makeSplitRace(host: SplitRaceHost) {
     return v;
   }
 
+  /** The race whose start person `i` is at, and how it starts, in one line. */
+  function startLine(seat: Seat, i: number): string {
+    const p = game.races?.promptOf(i);
+    if (!p) return '';
+    return p.action ? t('races.together.startLine', { name: p.title, keys: host.startHint(seat) }) : `${p.title}: ${p.reason}`;
+  }
+
+  /** `who` asked for the race at whose start they are: with a gamepad their own; a key can be anybody's. */
+  function startAt(who: readonly Seat[]): boolean {
+    const { races } = game;
+    const person = who.map((s) => seats.indexOf(s)).find((i) => races?.promptOf(i)?.action);
+    if (person !== undefined) void races!.act(races!.promptOf(person)!.action!.id, person);
+    return person !== undefined;
+  }
+
   /** Per frame, also while the game is paused. `covered`: something is open over the box with the result. */
   function update(covered: boolean): void {
     result.update(covered);
     if (on && result.isOpen) showResult();
-    display.update(split.display.views, on && split.on ? seats.map((_, i) => view(i)) : undefined);
+    display.update(split.display.views, on && split.on ? seats.map((_, i) => view(i)) : undefined, split.on && !result.isOpen ? seats.map(startLine) : []);
   }
 
   /** The races that can start, the nearest one first. */
@@ -282,9 +299,10 @@ export function makeSplitRace(host: SplitRaceHost) {
     leaving,
     /** The entry of the menu: a race for everybody; undefined without races, and during one. */
     entry: (): (() => void) | undefined => (split.on && !on && game.races ? choose : undefined),
-    /** What an action does in a race of several people; false: it is not about the race. */
-    action(a: Action, seat: Seat): boolean {
-      if (!on) return false;
+    /** What an action does for a race of several people; false: it is not about one. */
+    action(a: Action, seat: Seat, source?: 'pad'): boolean {
+      // (on a gamepad the button that gets out of the vehicle starts the race, as for one player)
+      if (!on) return split.on && (a === 'race-start' ? startAt([seat, ...seats]) : a === 'drive' && source === 'pad' && startAt([seat]));
       const { rules, runs } = on;
       const own = runs[seats.indexOf(seat)];
       if (a === 'vehicle') own?.say(t('races.together.noVehicle'), 3);

@@ -338,6 +338,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Lenktynės ištrintos',
   'races.run.courseChanged': 'Lenktynės pakeistos ir nutrauktos',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: pradėti kartu – {keys}',
   'races.together.menu': 'Lenktynės dviese',
   'races.together.menuTip': 'Pasirinkite lenktynes, kuriose važiuosite abu',
   'races.together.loading': 'Žemėlapis įkeliamas…',

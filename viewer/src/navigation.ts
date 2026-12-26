@@ -15,6 +15,7 @@ import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import type { MapCredits } from './credits.ts';
 import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
+import type { Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
@@ -52,6 +53,8 @@ export interface NavigationHost {
   roads?: RoadNetwork | undefined;
   /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
   player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
+  /** Everybody at the screen, for the map (people.ts). */
+  people?(): readonly Person[];
   house(): { x: number; z: number } | undefined;
   terrainHeightAt(x: number, z: number): number | undefined;
   note(text: string): void;
@@ -74,6 +77,8 @@ export interface NavigationHost {
   held?(): boolean;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
+  /** The pad buttons that open the map. */
+  mapButtons?(): readonly number[];
 }
 
 /** Metres from the route before a new one is found, by how one travels. */
@@ -175,6 +180,7 @@ export class Navigation {
         data: new MapData(map, this.host.source),
         places: () => this.places,
         player: () => this.host.player(),
+        ...(this.host.people ? { people: this.host.people } : {}),
         house: () => this.host.house(),
         destination: () => this.dest,
         route: () => this.route,
@@ -186,6 +192,7 @@ export class Navigation {
         ...(this.host.racing ? { racing: this.host.racing } : {}),
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
+        ...(this.host.mapButtons ? { mapButtons: this.host.mapButtons } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         credits: this.host.credits,
         openCredits: () => this.host.openCredits(),

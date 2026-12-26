@@ -120,6 +120,7 @@ export const game = {
   'game.pause.hint': 'Show or hide this box',
   // the split screen for two people (split-dialog.ts, game-split.ts)
   'game.split.title': 'Split screen',
+  'game.split.hint': 'Two players? ☰ → {split}',
   'game.split.open': 'Two people drive on this screen',
   'game.split.end': 'End the split screen',
   'game.split.close': 'Close without starting',
@@ -142,6 +143,9 @@ export const game = {
   'game.split.onlyDrive': 'On the split screen you both only drive. For editors, the house, trains and walking, end the split screen in the menu.',
   'game.split.padLost': 'The gamepad of player {number} is gone. To go on, press a button on it or on another gamepad.',
   'game.split.noRoom': 'There is no road here for the second vehicle. Drive to a road and try again.',
+  'game.split.loading': 'Split screen: the map is loading for both of you…',
+  'game.split.stopped': 'The split screen could not start, because something else began. Try again.',
+  'game.split.noMap': 'The split screen could not start: the map here did not load. Check the connection and try again.',
   'game.split.editor': 'Close the race designer first: then two people can drive.',
   'game.fly.on': 'Fly / no-clip on',
   'game.fly.off': 'Fly off: walking',

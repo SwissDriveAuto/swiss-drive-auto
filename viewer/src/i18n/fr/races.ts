@@ -326,6 +326,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Course supprimée',
   'races.run.courseChanged': 'Course modifiée et arrêtée',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name} : lancer ensemble avec {keys}',
   'races.together.menu': 'Course à deux',
   'races.together.menuTip': 'Choisissez une course à faire ensemble',
   'races.together.loading': 'La carte se charge…',

@@ -326,6 +326,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Cursa stizzada',
   'races.run.courseChanged': 'Cursa midada ed interrutta',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: cumenzar ensemen cun {keys}',
   'races.together.menu': 'Cursa en dus',
   'races.together.menuTip': 'Tschernì ina cursa per tuts dus',
   'races.together.loading': 'La charta vegn chargiada…',

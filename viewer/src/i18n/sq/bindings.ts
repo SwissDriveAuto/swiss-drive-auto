@@ -78,6 +78,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'nis garën',
   'bindings.action.raceAbort.label': 'Ndërprit garën (leva e lojës: mbaje shtypur)',
   'bindings.action.raceAbort.short': 'ndërprit garën (mbaje)',
+  'bindings.action.driveMap.label': 'Harta gjatë ngasjes',
+  'bindings.action.driveMap.short': 'harta',
   'bindings.action.raceDriver.label': 'Në nisjen e një gare: ngas lojtari tjetër',
   'bindings.action.raceDriver.short': 'shoferi tjetër',
   'bindings.action.designAdd.label': 'Shto një pikë kontrolli këtu (ku dhe si qëndron ti ose makina)',

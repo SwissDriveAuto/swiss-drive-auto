@@ -335,6 +335,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Yarış silindi',
   'races.run.courseChanged': 'Yarış değişti ve durduruldu',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: birlikte başlatın: {keys}',
   'races.together.menu': 'İki kişilik yarış',
   'races.together.menuTip': 'İkinizin de süreceği bir yarış seçin',
   'races.together.loading': 'Harita yükleniyor…',

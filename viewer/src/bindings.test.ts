@@ -157,6 +157,15 @@ describe('race designer and races on the pad', () => {
     assert.equal(m.update(pad(), 'fly', 6100, false, 'design').intent.fast, false, 'another click switches it off');
   });
 
+  it('D-pad up opens the map while driving, and is the next level on foot', () => {
+    const m = mapper();
+    assert.deepEqual(m.update(pad({ pressed: [12] }), 'drive').actions, ['drive-map']);
+    m.update(pad(), 'walk');
+    assert.deepEqual(m.update(pad({ pressed: [12] }), 'walk').actions, ['level-up']);
+    m.update(pad(), 'drive');
+    assert.deepEqual(m.update(pad({ pressed: [12] }), 'drive', 0, false, 'design').actions, ['design-wider'], 'the designer has it first');
+  });
+
   it('aborts a race on a long View press while driving', () => {
     const m = mapper();
     assert.deepEqual(m.update(pad({ pressed: [8] }), 'drive', 0).actions, ['drive-run']);
@@ -279,7 +288,7 @@ describe('help from the bindings', () => {
     const rows = padLayoutRows(defaultBindings());
     assert.deepEqual(rows.find((r) => r.input === 'RT / R2'), { input: 'RT / R2', foot: ['run', 'flying up'], drive: ['throttle'], design: [] });
     assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help', 'settings (hold)'], drive: ['help', 'settings (hold)'], design: [] });
-    assert.deepEqual(rows.find((r) => r.input === 'D-pad ↑'), { input: 'D-pad ↑', foot: ['next level'], drive: [], design: ['wider'] }, 'the race designer takes the d-pad while it is on');
+    assert.deepEqual(rows.find((r) => r.input === 'D-pad ↑'), { input: 'D-pad ↑', foot: ['next level'], drive: ['map'], design: ['wider'] }, 'the race designer takes the d-pad while it is on');
     assert.deepEqual(rows[0]?.input, 'Left stick');
     assert.ok(rows.find((r) => r.input === 'Right stick')?.drive.includes('motorbike: lean (down: wheelie)'), 'the help says the right stick leans the bike');
   });

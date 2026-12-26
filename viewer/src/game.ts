@@ -43,6 +43,7 @@ import { makeGameRaces } from './game-races.ts';
 import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
 import { EYE_HEIGHT, makeSeat, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
+import { makeSplitGuides } from './split-guides.ts';
 import { makeSplitRace } from './split-race.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
@@ -615,7 +616,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     hud,
     prefs,
     keyLayout: () => applied.keyLayout,
-    canPause: () => loaded && !!seat.walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    canPause: () => loaded && !!seat.walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait.waiting,
     placingHouse,
     train() {
       const p = seat.ride?.train.end(seat.ride.train.dir);
@@ -644,9 +645,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     applied,
     vehicleArea: () => vehicleArea,
     players,
+    jumps,
     coarsePointer,
     onAction: (s, a, source) => controlArea.onAction(s, a, source),
-    canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && (jumps.covering || !jumps.jumpWait.waiting),
     placingHouse,
     endPause: pause.end,
     updatePause,
@@ -659,6 +661,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     startRace: (id) => raceArea.startRace(id),
     askConfirm,
     hint: (s, id) => (s.gamepad.active ? padHintText(prefs.settings.bindings, id) : boundKeys(id).split(' / ')[0]!),
+    startHint: (s) => (s.gamepad.active ? padHintText(prefs.settings.bindings, 'drive') : boundKeys('race-start').split(' / ')[0]!),
     updatePause,
   });
   applied.start();
@@ -894,6 +897,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     pause,
     split,
     splitRace,
+    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud }),
     waitForData,
   });
   const { measure } = frameArea;
@@ -988,7 +992,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // what waits for frames that no longer come: a walk, a teleport
     walkArea.stopAutopilot();
     jumps.teleporter?.cancel();
-    jumps.jumpWait?.end();
+    jumps.jumpWait.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);

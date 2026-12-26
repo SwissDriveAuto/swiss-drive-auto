@@ -1418,6 +1418,34 @@ kbd {
   }
 }
 
+/* the engine's own screen while something is prepared (cover-screen.ts), for a host without a loading screen for jumps */
+.cover-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 40%, #2b3a52 0%, #1d2430 45%, #0f131a 100%);
+  text-align: center;
+}
+.cover-track {
+  width: min(360px, 80vw);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.cover-fill {
+  height: 100%;
+  width: 0;
+  background: #ff5a4e;
+  transition: width 0.3s ease-out;
+}
+
 /* The yes / no question (confirm-dialog.ts), over the map too. */
 .confirm-dialog {
   position: fixed;
@@ -2400,17 +2428,8 @@ kbd {
   font-size: 12px;
   opacity: 0.85;
 }
-.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
+.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-prompt, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
   display: none !important;
-}
-.yourmap-game.split-screen #race-prompt {
-  left: 25%;
-  max-width: calc(50vw - 24px);
-}
-.yourmap-game.split-screen #race-prompt {
-  bottom: 110px;
-  min-width: 0;
-  padding: 8px 14px;
 }
 .yourmap-game.split-screen #hud-left {
   top: 10px;
@@ -2421,11 +2440,6 @@ kbd {
 @media (max-aspect-ratio: 3/2) {
   .yourmap-game.split-screen #hud-left #stats-box {
     max-width: calc(100vw - 80px);
-  }
-  .yourmap-game.split-screen #race-prompt {
-    left: 50%;
-    bottom: calc(50% + 100px);
-    max-width: 92vw;
   }
 }
 /* a race on the split screen (split-race-display.ts): the numbers at the top of each part, the countdown and the messages in its middle */
@@ -2446,6 +2460,23 @@ kbd {
 }
 .split-race > [hidden],
 .split-race-middle > [hidden] {
+  display: none;
+}
+.split-race-start {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 130px);
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 1px solid var(--person);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-race-start[hidden] {
   display: none;
 }
 .split-race-place {
@@ -2521,7 +2552,8 @@ kbd {
 }
 @media (max-aspect-ratio: 3/2) {
   /* one above the other: low and wide, so the numbers go to the left */
-  .split-race {
+  .split-race,
+  .split-race-start {
     left: 10px;
     transform: none;
   }
@@ -2676,4 +2708,46 @@ kbd {
   border-radius: 5px;
   padding: 5px 9px;
   cursor: pointer;
+}
+
+/* what each person on the split screen has beside the speed (split-guides.ts): the minimap, or the arrows to the others in its place, and the place in words */
+.split-guide {
+  position: fixed;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid var(--person);
+  pointer-events: none;
+}
+.split-guide [hidden] {
+  display: none;
+}
+.split-map {
+  position: absolute;
+}
+.split-place-name {
+  position: absolute;
+  left: 10px;
+  bottom: 24px;
+  max-width: calc(50% - 90px);
+  box-sizing: border-box;
+  font: 13px/1.3 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.split-others {
+  position: absolute;
+  display: grid;
+  gap: 6px;
+}
+.split-other {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.split-other-pointer {
+  width: 20px;
+  height: 20px;
+  background: var(--person);
+  clip-path: polygon(50% 0, 95% 95%, 50% 72%, 5% 95%);
 }

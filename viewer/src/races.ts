@@ -184,6 +184,8 @@ export class Races {
   /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
   private atPrompt: Prompt | undefined;
+  /** The start that each person is at, in the order of the seats. */
+  private starts: (string | undefined)[] = [];
   /** Race estimates, by race, version and top speed (`final`: every leg was routed or found a detour, else tried again later; `routed`: no leg is a straight line). */
   private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
   /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
@@ -882,6 +884,12 @@ export class Races {
     return this.atStartId ? this.atPrompt : undefined;
   }
 
+  /** What a person on a split screen can start where they are. */
+  promptOf(person: number): Prompt | undefined {
+    const id = this.active ? undefined : this.starts[person];
+    return id ? this.promptFor(id, 'drive') : undefined;
+  }
+
   /** The length of race `id` as it is now (all laps), along the roads once its document and the road graph are loaded. */
   private lengthOf(id: string): number {
     const r = this.current(id);
@@ -1056,9 +1064,9 @@ export class Races {
     return r;
   }
 
-  /** The start panel's action at the start one is at (the start key, the pad's Y there, a click). Returns false when there is none. */
-  async act(action = this.atPrompt?.action?.id): Promise<boolean> {
-    const id = this.atStartId;
+  /** The start panel's action at the start one is at (the start key, the pad's Y there, a click). Returns false when there is none. `person`: on a split screen, at whose start. */
+  async act(action = this.atPrompt?.action?.id, person?: number): Promise<boolean> {
+    const id = person === undefined ? this.atStartId : this.starts[person];
     if (!id || !action || this.active) return false;
     const r = await this.prepare(id, action);
     if (!r) return false;
@@ -1359,7 +1367,25 @@ export class Races {
   aim(camX: number, camZ: number, camY: number, seat = 0): void {
     const own = this.together?.[seat];
     if (own) this.showGatesOf(own);
-    this.scene.aim(camX, camZ, camY);
+    this.scene.aim(camX, camZ, camY, seat);
+  }
+
+  /** The start that somebody at `at` is at: the nearest one in reach. */
+  private startAt(at: { x: number; y: number; z: number }): string | undefined {
+    let best = START_REACH;
+    let found: string | undefined;
+    for (const id of this.digests.keys()) {
+      const r = this.facts(id)!;
+      if (!r.start) continue;
+      const { start } = r;
+      const dist = Math.hypot(start.x - at.x, start.z - at.z);
+      if (dist >= best) continue;
+      const ground = this.host.groundAt(start.x, start.z, this.host.levelAt?.({ ...start, width: r.gateWidth }, startLeg(r)));
+      if (ground !== undefined && Math.abs(at.y - ground) > PROMPT_HEIGHT) continue;
+      best = dist;
+      found = r.id;
+    }
+    return found;
   }
 
   /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. `second`: where a second person at the screen is. */
@@ -1370,36 +1396,21 @@ export class Races {
     const driving = !!d?.active;
     if (this.active && !driving) this.abort(t('races.run.leftCar'), 'left-vehicle');
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
-    this.atStartId = undefined;
-    this.atPrompt = undefined;
-    if (!this.active) {
-      let best = START_REACH;
-      // (one of several people at the start is enough)
-      const people = [p, ...(this.host.others?.() ?? [])];
-      for (const id of this.digests.keys()) {
-        const r = this.facts(id)!;
-        if (!r.start) continue;
-        const { start } = r;
-        for (const at of people) {
-          const dist = Math.hypot(start.x - at.x, start.z - at.z);
-          if (dist >= best) continue;
-          const ground = this.host.groundAt(start.x, start.z, this.host.levelAt?.({ ...start, width: r.gateWidth }, startLeg(r)));
-          if (ground !== undefined && Math.abs(at.y - ground) > PROMPT_HEIGHT) continue;
-          best = dist;
-          this.atStartId = r.id;
-        }
-      }
-    }
+    const people = [p, ...(this.host.others?.() ?? [])];
+    this.starts = this.active ? [] : people.map((at) => this.startAt(at));
+    this.atStartId = this.starts.find((id) => id);
     this.atPrompt = this.atStartId ? this.promptFor(this.atStartId, driving ? 'drive' : p.flying ? 'fly' : 'walk') : undefined;
     const keys = this.host.startKeys();
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     const at = this.atStartId;
-    if (at) this.want([at]);
-    /** Whose board and plugin content the panel shows (none on a split screen). */
-    const more = this.host.split?.() ? undefined : at;
+    this.want(this.starts.filter((id) => id !== undefined));
+    // (on a split screen each part says it in a line of its own: split-race.ts)
+    const split = this.host.split?.();
+    /** Whose board and plugin content the panel shows. */
+    const more = split ? undefined : at;
     const openBoard = this.host.openBoard;
     this.panel.show(
-      this.atPrompt,
+      split ? undefined : this.atPrompt,
       { key: keys.key, pad: padActs ? keys.pad : '', ...(keys.driver ? { driver: keys.driver } : {}) },
       more && this.docs.has(more) && this.host.promptExtra ? { id: more, render: () => this.host.promptExtra!(more) } : undefined,
       more && openBoard ? { id: more, open: () => openBoard(more) } : undefined,
@@ -1414,7 +1425,7 @@ export class Races {
     }
     this.scene.markersVisible = this.host.canDrive() && !this.active;
     const reach = this.host.startsReach?.();
-    this.scene.markersNear = reach === undefined ? undefined : { x: p.x, z: p.z, reach };
+    this.scene.markersNear = reach === undefined ? undefined : people.map(({ x, z }) => ({ x, z, reach }));
     this.scene.animate(now, camX, camZ, camY, second);
     // the run: recording and the ghost
     const a = this.active;
@@ -1429,12 +1440,16 @@ export class Races {
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
   hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
+    return this.active ? { ...this.active.hud(), starts: [] } : { text: '', gates: [], starts: this.startsNear() };
+  }
+
+  /** The starts that a map shows to the player, or to somebody else at the screen who is at `at`. */
+  startsNear(at?: { x: number; z: number }): { x: number; z: number }[] {
+    if (this.active) return [];
     const reach = this.host.startsReach?.();
-    const p = reach === undefined ? undefined : this.host.player();
+    const p = reach === undefined ? undefined : (at ?? this.host.player());
     const near = (s: { x: number; z: number }) => !p || Math.hypot(s.x - p.x, s.z - p.z) <= reach!;
-    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
-    const a = this.active;
-    return a ? { ...a.hud(), starts } : { text: '', gates: [], starts };
+    return this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
   }
 
   /** A step of the 3D designer on the edited race (see race-design.ts). */

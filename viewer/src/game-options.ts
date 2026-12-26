@@ -89,8 +89,11 @@ export interface LoadingScreen {
    * after `done`. `label` names the place, '' when it has no name. The engine calls it only when the wait is not short,
    * takes the screen away with its `done`, and holds the player's input meanwhile (viewer/ENGINE.md, "Jumps").
    * Without this method the world is seen while it loads.
+   *
+   * With `text` it is no jump: the game prepares something else (the split screen), and this whole sentence, in the
+   * player's language, says what. For this the engine has a plain screen of its own when the method is missing.
    */
-  jump?(label: string): JumpScreen;
+  jump?(label: string, text?: string): JumpScreen;
 }
 
 export interface GameOptions {

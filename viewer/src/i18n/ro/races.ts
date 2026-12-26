@@ -338,6 +338,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Cursă ștearsă',
   'races.run.courseChanged': 'Cursă modificată și oprită',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: porniți împreună cu {keys}',
   'races.together.menu': 'Cursă în doi',
   'races.together.menuTip': 'Alegeți o cursă pentru amândoi',
   'races.together.loading': 'Harta se încarcă…',

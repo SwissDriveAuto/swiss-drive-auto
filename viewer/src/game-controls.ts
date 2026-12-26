@@ -19,11 +19,12 @@ import type { makeGameSplit } from './game-split.ts';
 import type { makeSplitRace } from './split-race.ts';
 import type { makeGameWalk } from './game-walk.ts';
 import type { GameFeatures } from './game.ts';
-import type { PadMode } from './gamepad.ts';
+import type { PadMode, PadState } from './gamepad.ts';
 import type { Hud } from './hud.ts';
 import type { Action } from './input.ts';
 import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
+import { SecondPad } from './second-pad.ts';
 import type { SettingsPage } from './settings-page.ts';
 import { HELP_TOLD_KEY } from './storage-keys.ts';
 import type { TouchControls } from './touch-controls.ts';
@@ -64,7 +65,7 @@ export interface GameControlsHost {
   objectArea: Pick<ReturnType<typeof makeGameObjects>, 'placer'>;
   bench: Pick<Benchmark, 'running'>;
   pause: Pick<GamePause, 'on' | 'action'>;
-  split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction'>;
+  split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction' | 'entry'>;
   splitRace: Pick<ReturnType<typeof makeSplitRace>, 'action' | 'result'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
@@ -91,16 +92,14 @@ export function makeGameControls(host: GameControlsHost) {
   function onAction(seat: Seat, a: Action, source?: 'pad'): void {
     const { walker, driving } = seat;
     if (pause.action(a, seat)) return;
-    if (splitRace.action(a, seat)) return;
-    // (on a gamepad the button that gets out of the vehicle starts the race whose start panel shows)
-    const starts = split.on && a === 'drive' && source === 'pad' && !!game.races?.prompt?.action;
-    if (split.on && !starts && !actionOwner(a)) return split.refuseAction(a);
+    if (splitRace.action(a, seat, source)) return;
+    if (split.on && !actionOwner(a)) return split.refuseAction(a);
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
     if (a === 'record') return toggleRecording();
     // the benchmark moves the camera: the settings page stops it
     if (bench.running) return;
-    if (a === 'map') return mapArea.toggle();
+    if (a === 'map' || a === 'drive-map') return mapArea.toggle();
     if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
       // Space is the handbrake while driving; moving the walker waits until one is out of the car
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
@@ -254,6 +253,22 @@ export function makeGameControls(host: GameControlsHost) {
   }
 
   /** Reads the gamepad of `seat` for this frame, and for the first one the touch controls; says on the overlay when one becomes active or goes away. */
+  const secondPad = new SecondPad();
+  /** One person plays, and somebody has taken another gamepad: says where two can play. */
+  function tellSplitScreen(covered: boolean): void {
+    let pads: readonly (PadState | null)[] = [];
+    try {
+      pads = navigator.getGamepads?.() ?? [];
+    } catch {
+      // blocked by a permissions policy: no pad
+    }
+    if (!secondPad.update(pads, () => !covered && !pause.on && !hud.notesOff && !game.races?.racing && !!split.entry())) return;
+    const note = t('game.split.hint', { split: t('game.split.title') });
+    hud.setNote(note);
+    const timer = setTimeout(() => hud.replaceNote(note, ''), HELP_NOTE_MS);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  }
+
   function pollGamepad(seat: Seat, held: boolean): void {
     const { desktop, gamepad, driving } = seat;
     const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly ? 'fly' : 'walk';
@@ -278,6 +293,7 @@ export function makeGameControls(host: GameControlsHost) {
     if (change.activated || change.lost) container.classList.toggle('gamepad', game.seats.some((s) => s.gamepad.active));
     // (in the split screen both know what they play with, and the pause says whose gamepad is gone)
     if (split.on) return;
+    tellSplitScreen(covered);
     if (change.activated) {
       const help = padText(prefs.settings.bindings, 'help', true);
       const name = gamepad.name.replace(/\s*\(.*$/, '') || t('game.pad.fallbackName');

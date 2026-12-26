@@ -335,6 +335,7 @@ export const races: Messages<typeof en> = {
   'races.run.deleted': 'Gara u fshi',
   'races.run.courseChanged': 'Gara ndryshoi dhe u ndërpre',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: nisni bashkë me {keys}',
   'races.together.menu': 'Garë për dy',
   'races.together.menuTip': 'Zgjidhni një garë për të dy',
   'races.together.loading': 'Harta po ngarkohet…',

@@ -324,6 +324,7 @@ export const races = {
   'races.run.deleted': 'Race deleted',
   'races.run.courseChanged': 'Race changed and ended',
   // a race of several people on the split screen (split-race.ts)
+  'races.together.startLine': '{name}: start together with {keys}',
   'races.together.menu': 'Race together',
   'races.together.menuTip': 'Choose a race that you both drive',
   'races.together.loading': 'The map is loading…',

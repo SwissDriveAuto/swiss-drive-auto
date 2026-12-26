@@ -58,8 +58,14 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
     vt.plugins.beforeRun = (e: unknown) => (w.told.push('beforeRun'), ask(e));
   });
   const told = () => game.page.evaluate(() => (window as unknown as { told: string[] }).told);
-  await expect(game.page.locator('#race-prompt')).toContainText(text('races.prompt.startTogether'));
-  await expect(game.page.locator('#race-prompt'), 'the best time of one of them says nothing here').not.toContainText('0:');
+  await expect(game.page.locator('#race-prompt')).toBeHidden();
+  for (const person of [1, 2]) await expect(part(game, person).locator('.split-race-start')).toHaveText(text('races.together.startLine', { name: 'Street race', keys: 'Y' }));
+  // only who is at a start has the line, and only their button starts the race
+  await game.vt((vt) => vt.seats[0].driving.placeClear(700, -20, -Math.PI / 2));
+  await expect(part(game, 1).locator('.split-race-start')).toBeHidden();
+  await expect(part(game, 2).locator('.split-race-start')).toBeVisible();
+  await tap(game, 0, BUTTON.y);
+  expect(await game.vt((vt) => vt.races.racing)).toBe(false);
 
   // both press the throttle all the time: nobody moves before "go"
   await drive(game, 90, 45);
