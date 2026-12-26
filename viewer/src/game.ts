@@ -264,7 +264,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     sources: options.vehicles ?? [],
     signal,
     onChange: () => {
-      useVehicleLooks(prefs.options());
+      useVehicleLooks();
       settingsPage.refresh();
     },
   });

@@ -126,7 +126,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (seat.ride) return;
     seat.driving = d;
     usePhysics(prefs.options());
-    useVehicleLooks(prefs.options());
+    useVehicleLooks();
     useVehicleOptions(d, prefs.options());
     const msg = d.enter(walker, desktop.yaw, back);
     if (msg) {

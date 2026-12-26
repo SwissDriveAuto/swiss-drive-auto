@@ -178,7 +178,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     useResolution(o);
     if (game.scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
-    useVehicleLooks(o);
+    useVehicleLooks();
     for (const { driving } of game.seats) if (driving) useVehicleOptions(driving, o);
     // the lists and panels of races show the times and the estimate of the vehicle
     if (o.vehicle !== before.vehicle) game.races?.classChanged();
@@ -312,9 +312,11 @@ export function makeGameSettings(host: GameSettingsHost) {
 
   /**
    * The looks and the rear lights, on the player's vehicles and on the ghost; the paint, and a look from a model file, on
-   * the player's alone: the ghost is a built-in one, whoever drove the run.
+   * the player's alone: the ghost is a built-in one, whoever drove the run. Also while a picture is opened, when a model
+   * file was read for it: what the picture shows is not on them.
    */
-  function useVehicleLooks(o: Options): void {
+  function useVehicleLooks(): void {
+    const o = prefs.own();
     const car = vehicles.car(o.carModel);
     const bike = vehicles.bike(o.bikeModel);
     for (const { driving } of game.seats) {

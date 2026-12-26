@@ -44,3 +44,11 @@ it('settings applied while a picture is open: plugins and the storage get the pl
   assert.ok(text.includes('compass'), text);
   for (const k of Object.keys(PICTURE)) assert.ok(!text.includes(k), `${k} in ${text}`);
 });
+
+it('a vehicle that is read for a picture does not put its night and its hats on the vehicles of the player', (t) => {
+  const { applied, looks } = game(t);
+  applied.showPicture({ options: PICTURE, rules: 'free' });
+  applied.useVehicleLooks();
+  applied.showPicture(undefined);
+  assert.deepEqual(looks(), [false, false, false, false, false, false]);
+});
