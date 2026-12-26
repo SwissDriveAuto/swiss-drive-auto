@@ -56,11 +56,11 @@ import { packageStamp } from './races.ts';
 import { gameMarkup } from './game-markup.ts';
 import { Minimap } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { type AddressTiles, lv95Of } from './location.ts';
+import { type AddressTiles, lv95Of, yawOf } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost } from './plugins.ts';
+import { PluginHost, type TeleportTarget } from './plugins.ts';
 import type { SweepItem } from './benchmark-report.ts';
 
 export { DEFAULT_FEATURES } from './game-options.ts';
@@ -423,6 +423,24 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.openPage(page);
     return true;
   }
+  /** A teleport for a plugin (`PluginContext.teleport`): that of the map, but a place without a map is always refused. */
+  async function teleport({ e, n, heading, label = '' }: TeleportTarget): Promise<boolean> {
+    if (disposed || !loaded || !scenery || !Number.isFinite(e) || !Number.isFinite(n) || bench.running || houseArea.placingHouse()) return false;
+    const x = e - scenery.origin.e0;
+    const z = scenery.origin.n0 - n;
+    if (!loadArea.hasMap(x, z)) {
+      hud.setNote(label ? t('map.noMap', { place: label }) : t('map.noMapThere'));
+      return false;
+    }
+    pause.end();
+    menu.close(false);
+    boardDialog.close();
+    playersDialog?.close();
+    if (settingsPage.isOpen) settingsPage.close();
+    if (game.nav?.mapOpen) game.nav.toggleMap();
+    return (await jumps.go(x, z, { label, ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
+  }
+
   const displayArea = makeGameDisplays({ game, renderer, eyeHeight: EYE_HEIGHT, desktop, hud, compass, minimap, paused: () => pause.on });
   const { playerPosition, navPlayer, heightToCopy } = displayArea;
   // (before the settings are used: they reach the races)
@@ -876,6 +894,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return p ? lv95Of(scenery!.origin, p.x, p.z) : undefined;
       },
       showOnMap: mapArea.showOnMap,
+      teleport,
       holdInput,
       objects: objectArea.forPlugins,
       locale,

@@ -442,8 +442,8 @@ interface Item {
   /** Buildings: those that a landmark stands for are not drawn, but they stay solid: the triangles with them (the same corners, an own index), and which are left out now. */
   solid?: { walls?: BufferGeometry; roofs?: BufferGeometry };
   leftOut?: string;
-  /** Buildings: which of them each landmark near the tile stands for (`matchReplaced`), by its id. */
-  landmarks?: Map<string, number[]>;
+  /** Buildings: which of them each landmark near the tile stands for (`matchReplaced`), by its list. */
+  landmarks?: WeakMap<readonly BuildingBox[], number[]>;
   /** Buildings: those that are not there at all, removed ones and those under the player's house (indices into `extras.buildings`). */
   gone?: ReadonlySet<number>;
   /** Buildings: the buildings hidden as removed (indices into `extras.buildings`). */
@@ -1722,19 +1722,19 @@ export class WorldStreamer implements Scenery {
    *
    * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
    * model is there or not.
+   *
+   * An extra object that one of the player's own stands for (`insteadOf`) is not shown, and its buildings do not come back.
    */
   private showLandmarks(): void {
     if (!this.landmarks) return;
     const out = new Map<Item, number[]>();
     for (const l of this.landmarks.ready) {
       // (one on free ground: the layer itself shows it)
-      if (!l.replaces.length) continue;
+      if (!l.replaces.length || this.landmarks.isCovered(l)) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
-      let gone = l.rank === 0 && !this.landmarks.previews;
-      for (const it of this.items.values()) {
-        if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras || !l.replaces.some((r) => nearBox(it.box, r.x, r.z, r.w + r.d))) continue;
-        const list = this.landmarkIn(it, l);
+      let gone = l.rank <= 0 && !this.landmarks.previews;
+      for (const [it, list] of this.tilesWith(l.replaces)) {
         list.forEach((j, k) => {
           if (j < 0) return;
           if (it.object?.visible) found.add(k);
@@ -1747,6 +1747,11 @@ export class WorldStreamer implements Scenery {
       l.root.visible = show;
       if (show) for (const [it, list] of there) out.set(it, [...(out.get(it) ?? []), ...list]);
     }
+    for (const replaces of this.landmarks.hideCovered())
+      for (const [it, list] of this.tilesWith(replaces)) {
+        const before = out.get(it) ?? [];
+        out.set(it, [...before, ...list.filter((j) => j >= 0 && !it.gone?.has(j) && !before.includes(j))]);
+      }
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready') this.leaveOut(it, out.get(it) ?? []);
   }
 
@@ -1756,15 +1761,20 @@ export class WorldStreamer implements Scenery {
     return it.extras!.buildings.map((b, i) => ({ ref: b.id, ...boxCentre(boxes, i), w: boxes[i * BOX_STRIDE + 3]! - boxes[i * BOX_STRIDE]!, d: boxes[i * BOX_STRIDE + 5]! - boxes[i * BOX_STRIDE + 2]! }));
   }
 
-  /** For each building that a landmark stands for its index in the tile, or -1. */
-  private landmarkIn(it: Item, l: Landmark): number[] {
-    it.landmarks ??= new Map();
-    let list = it.landmarks.get(l.id);
-    if (!list) {
-      list = matchReplaced(l.replaces, this.boxList(it));
-      it.landmarks.set(l.id, list);
+  /** The building tiles near these buildings, with the index of each in the tile, or -1. */
+  private tilesWith(replaces: readonly BuildingBox[]): [Item, number[]][] {
+    const out: [Item, number[]][] = [];
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras || !replaces.some((r) => nearBox(it.box, r.x, r.z, r.w + r.d))) continue;
+      it.landmarks ??= new WeakMap();
+      let list = it.landmarks.get(replaces);
+      if (!list) {
+        list = matchReplaced(replaces, this.boxList(it));
+        it.landmarks.set(replaces, list);
+      }
+      out.push([it, list]);
     }
-    return list;
+    return out;
   }
 
   /** Draws a building tile without these of its buildings; they stay solid, and the player can still point at them. */

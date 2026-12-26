@@ -5,7 +5,7 @@
 import type { Group, Scene, WebGLRenderer } from 'three';
 import type { ActionId } from './bindings.ts';
 import { rayGround } from './design-pick.ts';
-import type { ExtraObject } from './extra-objects.ts';
+import type { ExtraObject, PluginObject } from './extra-objects.ts';
 import type { GameMenu } from './game-menu.ts';
 import type { GamePlacer } from './game-placer.ts';
 import type { GameState } from './game-state.ts';
@@ -71,7 +71,7 @@ export function makeGameObjects(host: GameObjectsHost) {
   /** The id of that object. */
   let placedObject = '';
   /** The objects of the plugins' own, by plugin. */
-  const ownObjects = new Map<object, readonly ExtraObject[]>();
+  const ownObjects = new Map<object, readonly PluginObject[]>();
 
   /** The sports pitches and the airports of the map; no grass grows on them nor on the placed objects. */
   function drawMapped(w: WorldStreamer): void {
@@ -148,15 +148,15 @@ export function makeGameObjects(host: GameObjectsHost) {
     if (!game.worldPkg?.landmarks) return;
     const all = [...ownObjects.values()].flat();
     // only now: without such objects the check is never loaded
-    const { checkExtraObject } = all.length ? await import('./extra-object-file.ts') : {};
+    const { checkPluginObject } = all.length ? await import('./extra-object-file.ts') : {};
     if (game.disposed || !game.worldPkg?.landmarks) return;
     // (a newer list has come meanwhile, and its own call shows it)
     const now = [...ownObjects.values()].flat();
     if (now.length !== all.length || now.some((o, i) => o !== all[i])) return;
     game.worldPkg.landmarks.setOwn(
       all.flatMap((raw) => {
-        const checked = checkExtraObject!(raw);
-        if (typeof checked !== 'string') return [checked.entry];
+        const checked = checkPluginObject!(raw);
+        if (typeof checked !== 'string') return [checked];
         console.warn(`own objects: ${checked}`);
         return [];
       }),
@@ -248,7 +248,7 @@ export function makeGameObjects(host: GameObjectsHost) {
     get available() {
       return !!game.worldPkg?.landmarks;
     },
-    show(objects: readonly ExtraObject[], owner: object) {
+    show(objects: readonly PluginObject[], owner: object) {
       if (objects.length) ownObjects.set(owner, [...objects]);
       else ownObjects.delete(owner);
       if (placer && ![...ownObjects.values()].flat().some((o) => o.id === placedObject)) placer.drop();
