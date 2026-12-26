@@ -280,7 +280,7 @@ test('a plugin shows a new version in the place of the old one, hears how each r
       const p = e.context.position();
       return [p.e - e0, p.n - n0];
     });
-    expect(Math.abs(at[0]! - 700), 'on the road beside it').toBeLessThan(30);
+    expect(Math.abs(at[0]! - 700), 'at that place, a street away at most').toBeLessThan(30);
     expect(await loaded()).toBe(true);
 
     // back to the fountain; the old one again
