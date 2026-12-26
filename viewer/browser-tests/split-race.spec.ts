@@ -214,6 +214,7 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   // ending the split screen there asks first, too
   await hint.getByRole('button', { name: text('game.split.end') }).click();
   await expect(question(game)).toContainText(text('races.together.askLeave'));
+  await expect(question(game).locator('.confirm-box'), 'the pause does not hide it').toBeVisible();
   await game.press('Escape');
   await expect(question(game)).toBeHidden();
   await plug(game, 1);

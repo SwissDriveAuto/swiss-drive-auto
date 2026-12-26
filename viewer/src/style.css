@@ -2376,10 +2376,10 @@ kbd {
 }
 
 /*
- * The pause (game-pause.ts): only the picture stays, and the hint that goes away by itself. The boxes keep their places
+ * The pause (game-pause.ts): only the picture stays, the hint that goes away by itself, and a question. The boxes keep their places
  * and their state.
  */
-.yourmap-game.game-paused > :not(#app, #pause-hint) {
+.yourmap-game.game-paused > :not(#app, #pause-hint, .confirm-dialog) {
   visibility: hidden !important;
 }
 #pause-hint {
