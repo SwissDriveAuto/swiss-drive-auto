@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readRecipe, writeRecipe, type PictureRecipe } from '../src/picture-recipe.ts';
+import { OBJECTS_FORMAT, OBJECTS_VERSION } from '../src/object-doc.ts';
+import { emptyDoc, newRemoval } from '../src/removals.ts';
 import type { OpenPictureResult } from '../src/game-open-picture.ts';
 import { FIXTURE_CENTRE, fixtureHeight } from '../../tools/map/test-helpers.ts';
 import { expect, test, text, type Game } from './game.ts';
@@ -348,4 +350,28 @@ test('a run in a race waits under the picture and goes on', async ({ game }) => 
   await game.until('the game goes on', (vt) => !vt.pause.on);
   expect(await game.vt((vt) => vt.races.racing)).toBe(true);
   await game.hold('KeyW', 'the run goes on', (vt) => vt.driving.x > 520);
+});
+
+test('the changes of the picture show in place of the own ones, which are back after it', async ({ game }) => {
+  const [e, n] = [FIXTURE_CENTRE.e, FIXTURE_CENTRE.n];
+  const bench = (x: number) => ({ kind: 'object' as const, type: 'bench', at: [e + x, n + 26] as const, heading: 0, size: [1.8, 0.6] as const });
+  game.put('objects', { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id: 'lv95', revision: 'r1', items: [{ ...bench(430), id: 'own' }] } as never);
+  // the single tree at (30, -40) of the test map, taken away by the player
+  game.put('removals', { ...emptyDoc('tree'), records: [newRemoval({ kind: 'tree', scope: 'map', e: e + 30, n: n - 40, tree: { species: 'broadleaf', scale: 1, rank: 0.5, grid: [0, 0] }, label: 'Tree' } as never, new Date('2020-01-02T00:00:00Z'))] });
+  await game.open({ x: 22, y: -40 });
+  const now = () => game.vt((vt) => ({ objects: vt.objects?.drawnItems.map((o: { at: number[] }) => o.at[0]) ?? [], trunks: vt.trunksNear(30, 40, 3).length }));
+  await expect.poll(now).toEqual({ objects: [e + 430], trunks: 0 });
+  await pause(game);
+  const { recipe } = await save(game);
+  expect(recipe.world.objects).toHaveLength(1);
+  expect(recipe.world.removed.trees).toHaveLength(1);
+  const stored = await kept(game);
+  const other = { ...recipe, world: { ...recipe.world, objects: [bench(440), bench(450)], removed: { trees: [], buildings: [] } } };
+  expect(whats(await openRecipe(game, other as unknown as PictureRecipe))).toEqual([]);
+  await expect.poll(now).toEqual({ objects: [e + 440, e + 450], trunks: 1 });
+  expect((await game.vt((vt) => vt.pause.recipe().world)) as PictureRecipe['world']).toEqual(other.world);
+  await opened(game).getByRole('button', { name: text('game.opened.close') }).click();
+  await game.until('the game goes on', (vt) => !vt.pause.on);
+  await expect.poll(now).toEqual({ objects: [e + 430], trunks: 0 });
+  expect(await kept(game)).toEqual(stored);
 });
