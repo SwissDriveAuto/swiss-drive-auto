@@ -389,7 +389,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     // (a zoom of the player stays)
     if (pause.fov === view.fov) pause.fov = fov;
     view.fov = fov;
-    pause.picture.useShape({ format: picture.format, screen: shape });
+    pause.picture.useShape({ screen: shape });
   }, { signal });
 
   return {

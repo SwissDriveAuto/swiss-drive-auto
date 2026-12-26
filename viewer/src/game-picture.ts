@@ -363,8 +363,8 @@ export function makeGamePicture(host: GamePictureHost) {
       open();
       say(text);
     },
-    /** The format of an opened picture, and the shape of one of a whole screen, when the window has another one; undefined: the pictures of this window again. */
-    useShape(opened: { format: PictureFormat; screen: number | undefined } | undefined): void {
+    /** The format of an opened picture (without one the player's choice stays), and the shape of one of a whole screen, when the window has another one; undefined: the pictures of this window again. */
+    useShape(opened: { format?: PictureFormat; screen: number | undefined } | undefined): void {
       shape = opened?.screen;
       choose(opened?.format ?? format);
     },

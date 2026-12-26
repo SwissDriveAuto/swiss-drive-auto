@@ -335,6 +335,23 @@ test('the vehicle stays where it was, but not in the ground or above it; a jump 
   await expect(opened(game)).toContainText(text('game.opened.different.vehicleModel', { name: 'no-such-car' }));
 });
 
+test('the window gets another shape: the format that the player chose stays', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  await pause(game);
+  const { recipe } = await save(game);
+  expect((await openRecipe(game, recipe)).opened).toBe(true);
+  const chosen = box(game).locator('[aria-checked=true]');
+  await expect(chosen).toHaveText(text('game.picture.screen'));
+  await game.press('Digit3');
+  await expect(chosen).toHaveText('1:1');
+  // (from now on the angle of the window is far over that of a free camera)
+  const before = await game.vt((vt) => vt.camera.fov);
+  await game.page.setViewportSize({ width: 400, height: 844 });
+  await game.until('the camera has the angle of the new window', (vt) => vt.camera.fov > 100);
+  expect(before).toBeLessThan(90);
+  await expect(chosen).toHaveText('1:1');
+});
+
 test('a run in a race waits under the picture and goes on', async ({ game }) => {
   await game.open({ x: 420, y: 20 });
   await game.drive();
