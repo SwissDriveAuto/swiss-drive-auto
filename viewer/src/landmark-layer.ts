@@ -17,9 +17,10 @@
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
  */
-import { Box3, Group, Mesh, MeshLambertMaterial } from 'three';
+import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { insideModel } from './building-plans.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
 import { FOOT, LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
@@ -344,8 +345,13 @@ export class LandmarkLayer {
     return tops.length ? Math.max(...tops) : undefined;
   }
 
-  /** Whether a point is in one of the shapes of an object here, without low extra objects and ramps. */
+  /**
+   * Whether a point is in an object here: in one of its shapes, without low extra objects and ramps, or in the drawn model
+   * of one that stands for plain buildings (it has no shapes).
+   */
   solidAt(x: number, y: number, z: number): boolean {
+    const p = new Vector3(x, y, z);
+    if (this.ready.some(({ root, replaces }) => replaces.length && root.visible && new Box3().setFromObject(root).containsPoint(p) && insideModel(p, root))) return true;
     return this.items.some((item) => {
       const { collision, reach, heading, extra, x: ix, z: iz } = item;
       if (!collision || this.covered(item) || Math.hypot(ix - x, iz - z) > reach) return false;

@@ -223,6 +223,9 @@ test('the plain buildings stay until the model is there; then it stands in their
   assert.equal(w.objectTopAt(470, 450), Math.max(hall, tower, b.max.y));
   assert.equal(w.objectTopAt(462, 430), undefined, 'beside it');
   assert.deepEqual([w.insideBuilding(470.3, 6, 450.4), w.insideBuilding(470.3, hall + 0.5, 450.4), w.insideBuilding(462, 6, 430)], [true, false, false]);
+  // it has no shapes: its model counts, also where it goes over the plain buildings
+  const inModel = (x: number, y: number, z: number) => w.landmarks!.solidAt(x, y, z);
+  assert.deepEqual([inModel(460.2, 6, 451.3), inModel(460.2, 11.5, 451.3), inModel(460.2, 6, 453)], [true, false, false]);
 });
 
 test('without the option, or on a map with other coordinates, nothing is asked and nothing changes', async (t) => {

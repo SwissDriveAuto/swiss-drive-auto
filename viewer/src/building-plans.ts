@@ -6,7 +6,7 @@
  * Far tiles are boxes of 20 vertices each, in no particular order: a box is
  * found by its top's centre. Pure (three.js maths only).
  */
-import { Ray, Vector3, type BufferGeometry } from 'three';
+import { Matrix4, Ray, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { FAR_BOX_TRIANGLES, type BuildingTileExtras } from '../../tools/map/world/types.ts';
 import { convexHull } from './footprint.ts';
@@ -133,6 +133,25 @@ const AROUND = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map((d)
 /** Whether a point is inside the building: a roof above it, and the building on all four sides. So not in its yard, beside its roof or under its eaves. */
 export function insideBuilding(p: Vector3, walls: BufferGeometry | undefined, roofs: BufferGeometry | undefined, b: TileBuilding): boolean {
   return AROUND.every((dir) => rayBuilding(p, dir, walls, roofs, b, Infinity) < Infinity);
+}
+
+/** Whether a point is inside a model that is drawn, as `insideBuilding`. It reads every triangle: not for each frame. */
+export function insideModel(p: Vector3, root: Object3D): boolean {
+  const hit = AROUND.map(() => false);
+  root.updateWorldMatrix(true, true);
+  root.traverseVisible((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const { index, attributes } = mesh.geometry;
+    const pos = attributes.position!;
+    const toMesh = new Matrix4().copy(mesh.matrixWorld).invert();
+    const rays = AROUND.map((d) => new Ray(p.clone(), d.clone()).applyMatrix4(toMesh));
+    for (let k = 0; k + 2 < (index ?? pos).count; k += 3) {
+      tri.forEach((v, c) => v.fromBufferAttribute(pos, index ? index.getX(k + c) : k + c));
+      rays.forEach((r, i) => (hit[i] ||= !!r.intersectTriangle(tri[0], tri[1], tri[2], false, hitPoint)));
+    }
+  });
+  return hit.every(Boolean);
 }
 
 /** Vertices per far box (jobs.ts `addBox`: four walls of 4 vertices, then the top's 4; `FAR_BOX_TRIANGLES` triangles). */
