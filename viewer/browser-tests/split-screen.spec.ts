@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12, left: 14, right: 15, teleport: 5 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, rightStick: 11, up: 12, left: 14, right: 15, teleport: 5 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -415,6 +415,53 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
 
 /** What the maps of the halves show. */
 const halfMaps = (game: Game) => game.vt((vt) => vt.splitMaps.state) as Promise<{ open: boolean; view: { cx: number; cz: number; mpp: number; width: number; height: number }; destination?: { x: number; z: number } }[]>;
+
+test('each half of the keyboard flies and drives again, while the other one drives on', async ({ game }) => {
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await splitKeys(game);
+  const before = await places(game);
+  await game.press('Digit0');
+  await game.until('the second one is in the air', (vt) => !vt.seats[1].driving.active && vt.seats[1].walker.fly);
+  await expect(part(game, 2).locator('.split-height')).toHaveText(/\d+ m/);
+  await expect(part(game, 1).locator('.split-height')).toBeHidden();
+  await game.hold('KeyW', 'the first one drives', (vt) => vt.seats[0].driving.vehicle.speed > 6);
+  await game.hold('Semicolon', 'the second one rises', (vt) => vt.seats[1].walker.position.y > vt.seats[1].driving.vehicle.position.y + 20);
+  await game.hold('ArrowUp', 'and flies away', (vt) => Math.hypot(vt.seats[1].walker.position.x - vt.seats[1].driving.vehicle.position.x, vt.seats[1].walker.position.z - vt.seats[1].driving.vehicle.position.z) > 40);
+  expect(apart((await places(game))[1]!, before[1]!), 'the empty vehicle stands').toBeLessThan(0.3);
+  await game.press('KeyM');
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(1);
+  await game.press('KeyM');
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(0);
+  await game.press('Digit0');
+  await game.until('the second one is on a road', (vt) => vt.seats[1].driving.active && !vt.seats[1].walker.fly);
+  await expect(part(game, 2).locator('.split-height')).toBeHidden();
+  await game.press('Digit1');
+  await game.until('the first one flies', (vt) => !vt.seats[0].driving.active && vt.seats[1].driving.active);
+  await game.vt((vt) => vt.split.end());
+  expect(await game.vt((vt) => vt.seats.length === 1 && vt.seats[0].walker.fly), 'one player flies on').toBe(true);
+});
+
+test('the right stick of each gamepad changes between the vehicle and the air', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  await tap(game, 1, BUTTON.rightStick);
+  await game.until('the second one flies', (vt) => !vt.seats[1].driving.active && vt.seats[0].driving.active);
+  await hold(game, 1, BUTTON.rt, 1);
+  await game.until('RT goes up', (vt) => vt.seats[1].walker.position.y > vt.seats[1].driving.vehicle.position.y + 10);
+  await hold(game, 1, BUTTON.rt, 0);
+  await tap(game, 1, BUTTON.up);
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(1);
+  await tap(game, 1, BUTTON.up);
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(0);
+  await tap(game, 1, BUTTON.rightStick);
+  await game.until('and drives again', (vt) => vt.seats[1].driving.active);
+});
 
 test('each half of the keyboard has a map of its own, which goes out far enough for both', async ({ game }) => {
   await game.open({ x: 420, y: 15 });
