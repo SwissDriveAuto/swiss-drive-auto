@@ -583,7 +583,7 @@ test('a button on a second gamepad: one note says where two can play', async ({ 
   await plug(game, 1);
   await tap(game, 0, BUTTON.a);
   const note = game.page.locator('#message');
-  const hint = text('game.split.hint').replace('{split}', text('game.split.title'));
+  const hint = text('game.split.hintButton').replace('{button}', 'Menu').replace('{split}', text('game.split.title'));
   await expect(note).not.toHaveText(hint);
   await tap(game, 1, BUTTON.a);
   await expect(note).toHaveText(hint);
@@ -694,4 +694,21 @@ test('each half of the keyboard chooses for its own player', async ({ game }) =>
   await expect(chooser(game)).toHaveCount(1);
   await game.press('KeyU');
   await expect(chooser(game)).toHaveCount(0);
+});
+
+test('while that note is there, the button it names opens the split screen, and nobody needs the mouse', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 1, BUTTON.a);
+  await expect(game.page.locator('#message')).toContainText(text('game.split.title'));
+  await tap(game, 1, BUTTON.start);
+  await game.until('the dialog is open', (vt) => vt.split.dialog.isOpen);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 1, BUTTON.a);
+  await tap(game, 0, BUTTON.start);
+  await game.until('two people drive', (vt) => vt.split.on && vt.seats.length === 2);
 });

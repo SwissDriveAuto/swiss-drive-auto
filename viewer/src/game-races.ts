@@ -143,6 +143,8 @@ export function makeGameRaces(host: GameRacesHost) {
     const far = jumps.teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
     if (far && !(await jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (game.disposed) return;
+    // two people race: each part has its own displays now, and the note of the teleport would stand among them
+    if (far && game.seats.length > 1) hud.setNote('');
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
 
