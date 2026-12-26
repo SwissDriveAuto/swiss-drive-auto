@@ -91,7 +91,9 @@ export class FreeCamera {
   distance: number;
   /** The point and the camera are moved up by this, m. */
   up = 0;
-  fov: number;
+  /** The angle from top to bottom, degrees, and how far it can be zoomed. */
+  fov!: number;
+  private zoom!: { min: number; max: number };
   /** Where the camera looks at the start. */
   readonly yaw: number;
   readonly pitch: number;
@@ -103,7 +105,7 @@ export class FreeCamera {
    * player's own eyes; a number: this is the camera of an opened picture, and the point that it turns around is so far before it, m.
    */
   constructor(eye: CameraPose, fov: number, vehicle?: Point | number) {
-    this.fov = fov;
+    this.startFrom(fov);
     this.yaw = eye.yaw;
     this.pitch = eye.pitch;
     this.nearest = typeof vehicle === 'number' ? Math.min(vehicle, FREE_CAMERA.nearest) : vehicle ? FREE_CAMERA.nearest : 0;
@@ -131,6 +133,12 @@ export class FreeCamera {
     }
   }
 
+  /** This angle, which can be over the limits: an opened picture in a window of another shape. The zoom goes on from it, and back to it. */
+  startFrom(fov: number): void {
+    this.fov = fov;
+    this.zoom = { min: Math.min(FREE_CAMERA.fovMin, fov), max: Math.max(FREE_CAMERA.fovMax, fov) };
+  }
+
   /** Whether it stands exactly as in the opened picture when the player looks along `yaw` and `pitch`. */
   stands(yaw: number, pitch: number): boolean {
     if (this.exact && (yaw !== this.yaw || pitch !== this.pitch)) this.exact = undefined;
@@ -142,10 +150,10 @@ export class FreeCamera {
     if (!nearer && !climb && !zoom) return;
     // (a zoom leaves the camera where it is)
     if (nearer || climb) this.exact = undefined;
-    const { farthest, lowest, highest, fovMin, fovMax } = FREE_CAMERA;
+    const { farthest, lowest, highest } = FREE_CAMERA;
     this.distance = clamp(this.distance - nearer * (2 + this.distance) * dt, this.nearest, farthest);
     this.up = clamp(this.up + climb * (2 + this.distance / 3) * dt, lowest, highest);
-    this.fov = clamp(this.fov * Math.exp(-zoom * 0.8 * dt), fovMin, fovMax);
+    this.fov = clamp(this.fov * Math.exp(-zoom * 0.8 * dt), this.zoom.min, this.zoom.max);
   }
 
   /** A turn of the mouse wheel, in pixels. */
@@ -591,7 +599,7 @@ export function makeGamePause(host: GamePauseHost) {
       return free?.fov ?? camera.fov;
     },
     set fov(degrees: number) {
-      if (free) free.fov = degrees;
+      free?.startFrom(degrees);
     },
   };
 }

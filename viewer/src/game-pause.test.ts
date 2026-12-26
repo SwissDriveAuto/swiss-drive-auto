@@ -99,6 +99,17 @@ describe('the camera of an opened picture', () => {
     assert.deepEqual([x, z], [0, 0], 'from then on the free camera of the pause');
   });
 
+  it('zooms on from its own angle, also where that is over the limits of the pause', () => {
+    for (const [fov, back] of [[140, 1], [5, -1]] as const) {
+      const cam = new FreeCamera(from, 50, 12);
+      cam.startFrom(fov);
+      cam.move(0.01, 0, 0, back);
+      assert.ok(Math.abs(cam.fov / fov - 1) < 0.01, `no jump: ${cam.fov}`);
+      cam.move(5, 0, 0, -back);
+      near(cam.fov, fov, 'and not over it');
+    }
+  });
+
   it('turns around the point at the saved distance', () => {
     const cam = new FreeCamera(eye(), 50, 20);
     assert.ok(!cam.stands(0.3, 0));

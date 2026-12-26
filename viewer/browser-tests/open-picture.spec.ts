@@ -335,7 +335,7 @@ test('the vehicle stays where it was, but not in the ground or above it; a jump 
   await expect(opened(game)).toContainText(text('game.opened.different.vehicleModel', { name: 'no-such-car' }));
 });
 
-test('the window gets another shape: the format that the player chose stays', async ({ game }) => {
+test('the window gets another shape: the format that the player chose stays, and the zoom goes on without a jump', async ({ game }) => {
   await game.open({ x: 420, y: 20 });
   await pause(game);
   const { recipe } = await save(game);
@@ -350,6 +350,10 @@ test('the window gets another shape: the format that the player chose stays', as
   await game.until('the camera has the angle of the new window', (vt) => vt.camera.fov > 100);
   expect(before).toBeLessThan(90);
   await expect(chosen).toHaveText('1:1');
+  const wide = await game.vt((vt) => vt.camera.fov);
+  await game.press('Equal');
+  await game.until('it is zoomed', (vt, was) => vt.camera.fov < was, wide);
+  expect(await game.vt((vt) => vt.camera.fov), 'without a jump').toBeGreaterThan(95);
 });
 
 test('a run in a race waits under the picture and goes on', async ({ game }) => {
