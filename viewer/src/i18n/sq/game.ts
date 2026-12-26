@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Mbani shtypur njëkohësisht të gjitha tastet që ju duhen të dyve. Nëse njëri nuk ndizet, kjo tastierë humb taste: njëri prej jush le të përdorë një levë loje.',
   'game.split.limits': 'Ngisni lirshëm ose bëni një garë bashkë. Projektuesit në pamjen 3D, shtëpia, trenat dhe ecja janë për një lojtar.',
   'game.split.start': 'Fillo',
-  'game.split.started': 'Për ta mbyllur ekranin e ndarë, hap menynë lart djathtas.',
+  'game.split.started': 'Për një garë me dy veta, shtyp {keys}. Për ta mbyllur ekranin e ndarë, hap menynë lart djathtas.',
   'game.split.onlyDrive': 'Në ekranin e ndarë të dy vetëm ngisni. Për projektues, shtëpinë, trena dhe ecje, mbylle ekranin e ndarë te menyja.',
   'game.split.padLost': 'Leva e lojës e lojtarit {number} nuk është më e lidhur. Për të vazhduar, shtyp një buton në të ose në një levë tjetër.',
   'game.split.noRoom': 'Këtu nuk ka rrugë për mjetin e dytë. Shko te një rrugë dhe provo përsëri.',

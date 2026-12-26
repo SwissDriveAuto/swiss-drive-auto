@@ -54,6 +54,8 @@ export interface GameSplitHost {
   /** A finger is the first pointer of this device. */
   coarsePointer: boolean;
   onAction(seat: Seat, a: Action, source?: 'pad'): void;
+  /** How somebody starts a race, for a note. */
+  raceKeys(): string;
   /** The game runs and shows the 3D view of the player, not a headset's, a benchmark's or a jump's. */
   canPlay(): boolean;
   /** While the house or an object is placed: says that this must end first. */
@@ -154,7 +156,7 @@ export function makeGameSplit(host: GameSplitHost) {
       const failed = await jumps.cover(t('game.split.loading'), () => prepare(people));
       if (game.disposed) return;
       if (failed !== undefined) tell(failed);
-      else if (isOn()) say(t('game.split.started'));
+      else if (isOn()) say(t('game.split.started', { keys: host.raceKeys() }));
     } finally {
       starting = false;
     }

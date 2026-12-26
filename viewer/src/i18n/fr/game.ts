@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Maintenez en même temps toutes les touches dont vous avez besoin à deux. Si l’une ne s’allume pas, ce clavier perd des touches : l’un de vous devrait prendre une manette.',
   'game.split.limits': 'Vous roulez librement ou faites une course ensemble. Les éditeurs dans la vue 3D, la maison, les trains et la marche sont pour un seul joueur.',
   'game.split.start': 'Démarrer',
-  'game.split.started': 'Pour quitter l’écran partagé, ouvre le menu en haut à droite.',
+  'game.split.started': 'Pour une course à deux, appuie sur {keys}. Pour quitter l’écran partagé, ouvre le menu en haut à droite.',
   'game.split.onlyDrive': 'En écran partagé, vous ne pouvez que rouler. Pour les éditeurs, la maison, les trains et la marche, quitte l’écran partagé dans le menu.',
   'game.split.padLost': 'La manette du joueur {number} n’est plus là. Pour continuer, appuie sur un de ses boutons ou sur une autre manette.',
   'game.split.noRoom': 'Il n’y a pas de route ici pour le deuxième véhicule. Va sur une route et réessaie.',

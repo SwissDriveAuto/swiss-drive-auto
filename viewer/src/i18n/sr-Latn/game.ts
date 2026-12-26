@@ -141,7 +141,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Držite istovremeno sve tastere koji su vam oboma potrebni. Ako neki ne zasvetli, ova tastatura gubi tastere: neka jedno od vas uzme gejmped.',
   'game.split.limits': 'Vozite slobodno ili zajedno vozite trku. Uređivači u 3D prikazu, kuća, vozovi i hodanje su za jednog igrača.',
   'game.split.start': 'Start',
-  'game.split.started': 'Da završiš podeljeni ekran, otvori meni gore desno.',
+  'game.split.started': 'Za trku udvoje pritisni {keys}. Da završiš podeljeni ekran, otvori meni gore desno.',
   'game.split.onlyDrive': 'Na podeljenom ekranu oboje samo vozite. Za uređivače, kuću, vozove i hodanje završi podeljeni ekran u meniju.',
   'game.split.padLost': 'Gejmped igrača {number} više nije povezan. Za nastavak pritisni dugme na njemu ili na drugom gejmpedu.',
   'game.split.noRoom': 'Ovde nema puta za drugo vozilo. Dođi do puta i pokušaj ponovo.',

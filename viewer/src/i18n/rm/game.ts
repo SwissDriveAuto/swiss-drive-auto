@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Tegnai smatgà il medem mument tut las tastas che vus duvrais tuts dus. Sch’ina na s’envida betg, perda questa tastatura tastas: lura duess in da vus duvrar in gamepad.',
   'game.split.limits': 'Vus manischais libramain u faschais ina cursa ensemen. Ils editurs en la vista 3D, la chasa, trens ed ir a pe èn per in giugader.',
   'game.split.start': 'Cumenzar',
-  'game.split.started': 'Per terminar il visur dividì, avra il menu sura a dretga.',
+  'game.split.started': 'Per ina cursa en dus smatga {keys}. Per terminar il visur dividì, avra il menu sura a dretga.',
   'game.split.onlyDrive': 'Sin il visur dividì manischais vus tuts dus mo. Per editurs, la chasa, trens ed ir a pe, termina il visur dividì en il menu.',
   'game.split.padLost': 'Il gamepad dal giugader {number} è svanì. Per cuntinuar, smatga in buttun sin quel u sin in auter gamepad.',
   'game.split.noRoom': 'Qua na datti nagina via per il segund vehichel. Va sin ina via ed emprova anc ina giada.',

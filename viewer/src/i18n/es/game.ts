@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Mantened pulsadas a la vez todas las teclas que necesitáis los dos. Si alguna no se ilumina, este teclado pierde teclas: es mejor que uno use un mando.',
   'game.split.limits': 'Conducís libremente o hacéis una carrera juntos. Los editores en la vista 3D, la casa, los trenes y caminar son para un jugador.',
   'game.split.start': 'Empezar',
-  'game.split.started': 'Para terminar la pantalla dividida, abre el menú de arriba a la derecha.',
+  'game.split.started': 'Para una carrera de dos, pulsa {keys}. Para terminar la pantalla dividida, abre el menú de arriba a la derecha.',
   'game.split.onlyDrive': 'En la pantalla dividida los dos solo conducís. Para editores, la casa, trenes y caminar, termina la pantalla dividida en el menú.',
   'game.split.padLost': 'El mando del jugador {number} ya no está. Para seguir, pulsa un botón en él o en otro mando.',
   'game.split.noRoom': 'Aquí no hay carretera para el segundo vehículo. Ve a una carretera e inténtalo de nuevo.',

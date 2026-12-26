@@ -141,7 +141,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Țineți apăsate în același timp toate tastele de care aveți nevoie amândoi. Dacă una nu se aprinde, această tastatură pierde taste: unul dintre voi ar trebui să folosească un gamepad.',
   'game.split.limits': 'Conduceți liber sau faceți o cursă împreună. Editoarele din vederea 3D, casa, trenurile și mersul pe jos sunt pentru un singur jucător.',
   'game.split.start': 'Start',
-  'game.split.started': 'Ca să închizi ecranul împărțit, deschide meniul din dreapta sus.',
+  'game.split.started': 'Pentru o cursă în doi, apasă {keys}. Ca să închizi ecranul împărțit, deschide meniul din dreapta sus.',
   'game.split.onlyDrive': 'Pe ecranul împărțit amândoi doar conduceți. Pentru editoare, casă, trenuri și mers pe jos, închide ecranul împărțit din meniu.',
   'game.split.padLost': 'Gamepadul jucătorului {number} nu mai este conectat. Ca să continui, apasă un buton pe el sau pe alt gamepad.',
   'game.split.noRoom': 'Aici nu există drum pentru al doilea vehicul. Mergi la un drum și încearcă din nou.',

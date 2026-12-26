@@ -302,7 +302,13 @@ export function makeSplitRace(host: SplitRaceHost) {
     /** What an action does for a race of several people; false: it is not about one. */
     action(a: Action, seat: Seat, source?: 'pad'): boolean {
       // (on a gamepad the button that gets out of the vehicle starts the race, as for one player)
-      if (!on) return split.on && (a === 'race-start' ? startAt([seat, ...seats]) : a === 'drive' && source === 'pad' && startAt([seat]));
+      if (!on) {
+        const own = a === 'drive' && source === 'pad';
+        if (!split.on || !game.races || !(own || a === 'race-start')) return false;
+        // away from every start: the list of the races
+        if (!startAt(own ? [seat] : [seat, ...seats])) choose();
+        return true;
+      }
       const { rules, runs } = on;
       const own = runs[seats.indexOf(seat)];
       if (a === 'vehicle') own?.say(t('races.together.noVehicle'), 3);

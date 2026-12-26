@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'İkinizin de ihtiyaç duyduğu tüm tuşları aynı anda basılı tutun. Biri yanmazsa bu klavye tuş kaçırıyor demektir: biriniz oyun kumandası kullansın.',
   'game.split.limits': 'Serbestçe sürer ya da birlikte yarışırsınız. 3B görünümdeki tasarımcılar, ev, trenler ve yürümek tek oyuncu içindir.',
   'game.split.start': 'Başlat',
-  'game.split.started': 'Bölünmüş ekranı bitirmek için sağ üstteki menüyü aç.',
+  'game.split.started': 'İki kişilik yarış için {keys} tuşuna bas. Bölünmüş ekranı bitirmek için sağ üstteki menüyü aç.',
   'game.split.onlyDrive': 'Bölünmüş ekranda ikiniz de yalnızca sürersiniz. Tasarımcı, ev, tren ve yürüyüş için bölünmüş ekranı menüden bitir.',
   'game.split.padLost': 'Oyuncu {number} için oyun kumandası bağlı değil. Devam etmek için onda ya da başka bir kumandada bir düğmeye bas.',
   'game.split.noRoom': 'Burada ikinci araç için yol yok. Bir yola git ve yeniden dene.',

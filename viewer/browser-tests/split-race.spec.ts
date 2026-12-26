@@ -65,7 +65,9 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await expect(part(game, 1).locator('.split-race-start')).toBeHidden();
   await expect(part(game, 2).locator('.split-race-start')).toBeVisible();
   await tap(game, 0, BUTTON.y);
+  await expect(result(game), 'away from every start the button has the list of the races').toContainText(text('races.together.choose'));
   expect(await game.vt((vt) => vt.races.racing)).toBe(false);
+  await game.press('Escape');
 
   // both press the throttle all the time: nobody moves before "go"
   await drive(game, 90, 45);

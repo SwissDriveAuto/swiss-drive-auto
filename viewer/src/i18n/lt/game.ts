@@ -142,7 +142,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Vienu metu laikykite nuspaustus visus klavišus, kurių jums abiem reikia. Jei kuris neužsidega, ši klaviatūra pameta klavišus: tegul vienas iš jūsų ima žaidimų pultą.',
   'game.split.limits': 'Važinėjate laisvai arba kartu lenktyniaujate. Kūrėjai 3D vaizde, namas, traukiniai ir ėjimas skirti vienam žaidėjui.',
   'game.split.start': 'Pradėti',
-  'game.split.started': 'Norėdamas baigti padalytą ekraną, atidaryk meniu viršuje dešinėje.',
+  'game.split.started': 'Lenktynėms dviese paspausk {keys}. Norėdamas baigti padalytą ekraną, atidaryk meniu viršuje dešinėje.',
   'game.split.onlyDrive': 'Padalytame ekrane abu tik vairuojate. Jei nori kūrėjų, namo, traukinių ar ėjimo, baik padalytą ekraną meniu.',
   'game.split.padLost': 'Žaidėjo {number} žaidimų pultas atsijungė. Kad tęstum, paspausk jo arba kito pulto mygtuką.',
   'game.split.noRoom': 'Čia nėra kelio antrajai transporto priemonei. Nuvažiuok prie kelio ir bandyk dar kartą.',

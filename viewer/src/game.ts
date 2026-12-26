@@ -648,12 +648,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     jumps,
     coarsePointer,
     onAction: (s, a, source) => controlArea.onAction(s, a, source),
+    raceKeys: () => [...new Set(game.seats.map((s) => splitRaceKey(s)))].join(' / '),
     canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && (jumps.covering || !jumps.jumpWait.waiting),
     placingHouse,
     endPause: pause.end,
     updatePause,
     signal,
   });
+  /** What somebody at the split screen presses for a race. */
+  const splitRaceKey = (s: Seat): string => (s.gamepad.active ? padHintText(prefs.settings.bindings, 'drive') : boundKeys('race-start').split(' / ')[0]!);
   const splitRace = makeSplitRace({
     container,
     game,
@@ -661,7 +664,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     startRace: (id) => raceArea.startRace(id),
     askConfirm,
     hint: (s, id) => (s.gamepad.active ? padHintText(prefs.settings.bindings, id) : boundKeys(id).split(' / ')[0]!),
-    startHint: (s) => (s.gamepad.active ? padHintText(prefs.settings.bindings, 'drive') : boundKeys('race-start').split(' / ')[0]!),
+    startHint: splitRaceKey,
     updatePause,
   });
   applied.start();

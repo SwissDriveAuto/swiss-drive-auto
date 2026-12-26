@@ -92,6 +92,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
     },
     coarsePointer: false,
     onAction: () => undefined,
+    raceKeys: () => 'Y',
     canPlay: () => world.plays,
     placingHouse: () => false,
     endPause: () => undefined,

@@ -140,7 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.test': 'Tenete premuti insieme tutti i tasti che servono a entrambi. Se uno non si illumina, questa tastiera perde dei tasti: meglio che uno di voi usi un gamepad.',
   'game.split.limits': 'Guidate liberamente o fate una gara insieme. Editor nella vista 3D, casa, treni e camminate sono per un giocatore.',
   'game.split.start': 'Inizia',
-  'game.split.started': 'Per terminare lo schermo diviso, apri il menu in alto a destra.',
+  'game.split.started': 'Per una gara in due premi {keys}. Per terminare lo schermo diviso, apri il menu in alto a destra.',
   'game.split.onlyDrive': 'Con lo schermo diviso si può solo guidare. Per editor, casa, treni e camminate, termina lo schermo diviso nel menu.',
   'game.split.padLost': 'Il gamepad del giocatore {number} non c’è più. Per continuare, premi un pulsante su quello o su un altro gamepad.',
   'game.split.noRoom': 'Qui non c’è una strada per il secondo veicolo. Vai su una strada e riprova.',

@@ -139,7 +139,7 @@ export const game = {
   'game.split.test': 'Hold all the keys that you both need at the same time. If one of them does not light up, this keyboard loses keys: one of you should use a gamepad.',
   'game.split.limits': 'You drive freely, or a race together. The editors in the 3D view, the house, trains and walking are for one player.',
   'game.split.start': 'Start',
-  'game.split.started': 'To end the split screen, open the menu at the top right.',
+  'game.split.started': 'For a race together, press {keys}. To end the split screen, open the menu at the top right.',
   'game.split.onlyDrive': 'On the split screen you both only drive. For editors, the house, trains and walking, end the split screen in the menu.',
   'game.split.padLost': 'The gamepad of player {number} is gone. To go on, press a button on it or on another gamepad.',
   'game.split.noRoom': 'There is no road here for the second vehicle. Drive to a road and try again.',
