@@ -142,6 +142,7 @@ jump(label) {
 - A race starts when the promise of `done` has ended, or after 1 s.
 - **Flying** is different with a screen: the player waits until the picture is finished, and their altitude over the roofs and trees there is final. Without one they fly on at once.
 - The first loading screen of the game (`done` of the `LoadingScreen`) follows the same rule, also at the last place, for up to 30 s.
+- **With a second argument it is no jump:** `jump(label, text)`. The game then prepares something else, now the start of the split screen; `label` is '' and `text` is the whole sentence to show, in the player's language. The screen is asked for at once, without the 0.3 s, and stays until both pictures are finished. A `LoadingScreen` without `jump`, and a host without one, get a plain screen of the engine's own for this.
 - In VR there is no screen. When the files do not come (no connection), the screen goes, and the messages above appear.
 
 ## A house from your own storage

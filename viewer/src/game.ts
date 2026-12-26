@@ -607,7 +607,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     hud,
     prefs,
     keyLayout: () => applied.keyLayout,
-    canPause: () => loaded && !!seat.walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    canPause: () => loaded && !!seat.walker && !renderer.xr.isPresenting && !viewCovered() && !bench.running && !jumps.hold && !jumps.jumpWait.waiting,
     placingHouse,
     train() {
       const p = seat.ride?.train.end(seat.ride.train.dir);
@@ -635,9 +635,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     prefs,
     applied,
     vehicleArea: () => vehicleArea,
+    jumps,
     coarsePointer,
     onAction: (s, a, source) => controlArea.onAction(s, a, source),
-    canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && !jumps.jumpWait?.waiting,
+    canPlay: () => loaded && !!seat.walker && !game.nav?.mapOpen && !renderer.xr.isPresenting && !bench.running && !jumps.hold && (jumps.covering || !jumps.jumpWait.waiting),
     placingHouse,
     endPause: pause.end,
     updatePause,
@@ -968,7 +969,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // what waits for frames that no longer come: a walk, a teleport
     walkArea.stopAutopilot();
     jumps.teleporter?.cancel();
-    jumps.jumpWait?.end();
+    jumps.jumpWait.end();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);

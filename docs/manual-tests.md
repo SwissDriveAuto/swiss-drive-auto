@@ -483,6 +483,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
 | P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
 | P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
+| P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
 
 ## H: House
 

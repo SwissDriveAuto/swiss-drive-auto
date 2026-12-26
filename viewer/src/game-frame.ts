@@ -330,14 +330,14 @@ export function makeGameFrame(host: GameFrameHost) {
       const h = jumps.hold!;
       rig.position.set(h.x, h.y, h.z);
       // (behind a screen nobody looks round: what they will see is loaded)
-      rig.rotation.y = desktop.yaw = game.driving?.active || jumps.jumpWait ? h.yaw : desktop.yaw;
+      rig.rotation.y = desktop.yaw = game.driving?.active || jumps.hasScreen ? h.yaw : desktop.yaw;
       camera.position.y = eyeHeight;
       camera.rotation.set(-0.12, 0, 0);
     } else if (game.walker && !paused) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, seats[i]!.dataHold);
+        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, jumps.covering || seats[i]!.dataHold);
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
@@ -376,7 +376,7 @@ export function makeGameFrame(host: GameFrameHost) {
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
     // a jump that waits keeps the last picture until its screen is there
-    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) {
+    if ((!mapOpen && !jumps.jumpWait.keepsPicture) || renderer.xr.isPresenting) {
       if (parts.length > 1 && parts.length === seats.length) drawParts(dt, worldDt);
       else renderer.render(scene, camera);
     }

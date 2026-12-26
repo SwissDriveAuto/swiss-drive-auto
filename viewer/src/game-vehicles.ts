@@ -62,13 +62,13 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `races`: the vehicle is the one that drives the races. */
+  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `races`: the vehicle is the one that drives the races; another one is put beside it, where the roads are there already. */
   async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>, races = true): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
     // a world package: wait for the road tiles around the player
-    if (dr.around && walker) {
+    if (dr.around && walker && races) {
       hud.setNote(t('game.drive.loadingRoads'));
       await dr.around(walker.position.x, walker.position.z);
     }

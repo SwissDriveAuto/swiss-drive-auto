@@ -346,7 +346,7 @@ export function makeGameLoad(host: GameLoadHost) {
     lastNear = time;
     const { e, n } = lv95Of(game.scenery.origin, p.x, p.z);
     // (behind a screen only the blocks that the picture needs: the connection is for its files)
-    const within = jumps.jumpWait?.waiting || !game.loaded ? FINISHED_VIEW.blocks : undefined;
+    const within = jumps.jumpWait.waiting || !game.loaded ? FINISHED_VIEW.blocks : undefined;
     options.source.near(e, n, within);
     for (let i = 1; i < game.seats.length; i++) {
       const other = seatPosition(game.seats[i]!);

@@ -1419,6 +1419,34 @@ kbd {
   }
 }
 
+/* the engine's own screen while something is prepared (cover-screen.ts), for a host without a loading screen for jumps */
+.cover-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 40%, #2b3a52 0%, #1d2430 45%, #0f131a 100%);
+  text-align: center;
+}
+.cover-track {
+  width: min(360px, 80vw);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.cover-fill {
+  height: 100%;
+  width: 0;
+  background: #ff5a4e;
+  transition: width 0.3s ease-out;
+}
+
 /* The yes / no question (confirm-dialog.ts), over the map too. */
 .confirm-dialog {
   position: fixed;

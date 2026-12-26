@@ -46,15 +46,21 @@ export class JumpWait {
     this.host = host;
   }
 
-  /** A jump begins; `limit`: the longest wait, `delay`: how long the last picture stays before the screen comes, ms. One that replaces another still waiting has its own time and its own screen. */
+  /** A jump begins; `limit`: the longest wait, `delay`: how long the last picture stays before the screen comes, ms. Without a delay the screen is there, and the input held, at once. One that replaces another still waiting has its own time and its own screen. */
   begin(label: string, now: number, limit: number = JUMP_WAIT.maxMs, delay: number = JUMP_WAIT.delayMs): void {
     const before = this.jump?.screen;
     this.label = label;
     this.jump = { since: now, limit, delay, shownAt: 0, share: 0 };
-    if (!before) return;
+    if (!before && delay > 0) return;
     // the old one first: a host may use one element for both
-    void close(before);
+    if (before) void close(before);
+    this.release ??= this.host.holdInput();
     this.show(now);
+  }
+
+  /** From now on the wait ends after `limit` ms at the latest. */
+  limit(now: number, limit: number): void {
+    if (this.jump) Object.assign(this.jump, { since: now, limit });
   }
 
   /** The last picture must stay: the world is not ready, and the screen is not there yet. */

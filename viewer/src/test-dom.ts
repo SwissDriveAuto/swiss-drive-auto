@@ -100,6 +100,8 @@ export class FakeNode extends FakeTarget {
     const has = () => new Set(this.className.split(' ').filter(Boolean));
     return {
       contains: (c: string) => has().has(c),
+      add: (...cs: string[]) => void (this.className = [...new Set([...has(), ...cs])].join(' ')),
+      remove: (...cs: string[]) => void (this.className = [...has()].filter((c) => !cs.includes(c)).join(' ')),
       toggle: (c: string, on: boolean) => {
         const s = has();
         if (on) s.add(c);

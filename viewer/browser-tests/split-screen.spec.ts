@@ -291,3 +291,70 @@ test('a device with a finger only has no split screen', async ({ game }) => {
   await expect(game.page.getByRole('menuitem', { name: text('credits.title') })).toBeVisible();
   await expect(game.page.getByRole('menuitem', { name: text('game.split.title') })).toHaveCount(0);
 });
+
+test.describe('Start while the world is still loading', () => {
+  const people = [{ source: { kind: 'pad', index: 0, id: 'Pad 1' }, vehicle: 'car' }, { source: { kind: 'pad', index: 1, id: 'Pad 2' }, vehicle: 'car' }];
+  /** In every frame from now on: the screen, and how fast and where each vehicle is. */
+  const watch = (game: Game) =>
+    game.vt((vt) => {
+      const w = window as unknown as { seen: unknown[] };
+      w.seen = [];
+      const look = () => {
+        const splash = document.getElementById('splash')!;
+        w.seen.push({ covered: !splash.hidden && !splash.classList.contains('splash-out'), held: document.querySelector('.input-held') !== null, seats: vt.seats.length, speeds: vt.seats.map((s: Vt) => (s.driving?.active ? s.driving.vehicle.speed : 0)), waits: vt.seats.map((s: Vt) => s.dataHold) });
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  const seen = (game: Game) => game.page.evaluate(() => (window as unknown as { seen: unknown[] }).seen) as Promise<{ covered: boolean; held: boolean; seats: number; speeds: number[]; waits: boolean[] }[]>;
+
+  test('a screen covers the game at once, nobody can drive, and then both drive at the same moment', async ({ game }) => {
+    await pads(game);
+    await game.open({ x: -900, y: 900 });
+    await plug(game, 0);
+    await plug(game, 1);
+    await game.page.route('**/map/**', async (route) => {
+      await new Promise((r) => setTimeout(r, /lines/.test(route.request().url()) ? 2500 : 300));
+      await route.continue().catch(() => undefined);
+    });
+    // both press the gas before it starts, and keep it
+    await hold(game, 0, BUTTON.rt, 1);
+    await hold(game, 1, BUTTON.rt, 1);
+    await watch(game);
+    await game.vt((vt, who) => {
+      vt.teleport(420, vt.walker.position.y, -15);
+      void vt.split.start(who);
+    }, people);
+    await expect(game.page.locator('.splash-status')).toHaveText(text('game.split.loading'));
+    await game.until('the screen is gone', () => document.getElementById('splash')!.hidden && !document.querySelector('.input-held'), undefined, 40_000);
+    const frames = await seen(game);
+    const up = frames.findIndex((f) => f.covered);
+    expect(up, 'the screen is there in the next frame').toBeLessThan(3);
+    const covered = frames.filter((f) => f.covered);
+    expect(covered.length).toBeGreaterThan(10);
+    expect(covered.every((f) => f.held), 'the input is held').toBe(true);
+    expect(covered.flatMap((f) => f.speeds).every((s) => Math.abs(s) < 0.1), 'no vehicle moves').toBe(true);
+    const free = frames.slice(up).find((f) => !f.covered)!;
+    expect(free.seats, 'both pictures come together').toBe(2);
+    expect(free.waits, 'the ground is there for both').toEqual([false, false]);
+    // (a trigger that was down all the time waits for a new press, as after every screen)
+    for (const slot of [0, 1]) await hold(game, slot, BUTTON.rt, 0);
+    await game.page.waitForTimeout(200);
+    for (const slot of [0, 1]) await hold(game, slot, BUTTON.rt, 1);
+    await game.until('both drive', (vt) => vt.seats.every((s: Vt) => s.driving.vehicle.speed > 4));
+  });
+
+  test('without a connection it says why, and one player goes on where they were', async ({ game }) => {
+    game.allowErrors(/ERR_INTERNET_DISCONNECTED|Failed to (load|fetch)|\[world\]/);
+    await game.open({ x: -900, y: 900, up: 60 });
+    await game.page.route('**/map/**', (route) => route.abort('internetdisconnected'));
+    await game.vt((vt, who) => {
+      vt.teleport(420, vt.walker.position.y, -15);
+      void vt.split.start(who);
+    }, [{ source: { kind: 'keys', half: 'left' }, vehicle: 'car' }, { source: { kind: 'keys', half: 'right' }, vehicle: 'car' }]);
+    await expect(game.page.locator('.splash-status')).toHaveText(text('game.split.loading'));
+    await expect(game.page.locator('#splash')).toBeHidden({ timeout: 40_000 });
+    await expect(game.page.locator('#message')).not.toBeEmpty();
+    expect(await game.vt((vt) => [vt.seats.length, vt.walker.fly, !!vt.driving?.active, document.querySelector('.input-held') !== null])).toEqual([1, true, false, false]);
+  });
+});
