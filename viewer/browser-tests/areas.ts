@@ -49,6 +49,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'roundabout.spec.ts': ['roads', 'drive'],
   'settings.spec.ts': ['settings'],
   'speed-tables.spec.ts': ['roads', 'drive'],
+  'split-screen.spec.ts': ['drive', 'look', 'panels'],
   'start.spec.ts': ['start', 'house'],
   'touch.spec.ts': ['phone', 'drive'],
   'try-object.spec.ts': ['objects'],
@@ -75,6 +76,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['web-colours.ts colour-choice.ts', 'settings', 'drive'],
   ['last-place.ts', 'start', 'drive'],
   ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
+  // (the second person at the same screen)
+  ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
   // on foot
   // (also the levels of the house, and what stops a walk)
   ['game-walk.ts', 'walk', 'start.spec.ts', 'house-place.spec.ts', 'phone.spec.ts', 'race-3d.spec.ts', 'last-place.spec.ts'],
