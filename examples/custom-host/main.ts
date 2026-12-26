@@ -28,7 +28,6 @@ import {
   tryObjectPlugin,
   type GameHandle,
   type GamePlugin,
-  type PlaceName,
   type HouseSource,
   type LoadingScreen,
   type PackageStamp,
@@ -36,12 +35,12 @@ import {
   type PluginContext,
   type RaceAbortedEvent,
   type RaceDoc,
-  type RacePlaces,
   type RaceFinishedEvent,
   type RaceStats,
+  type TabRace,
   type ResultDoc,
 } from 'your-map-your-rules/engine';
-import { municipalityAt } from 'your-map-your-rules/municipalities';
+import { racePlaces } from 'your-map-your-rules/race-places';
 import 'your-map-your-rules/engine/style.css';
 import 'your-map-your-rules/engine/map.css';
 import fountainModel from '../objects/wooden-fountain/model.glb?url&no-inline';
@@ -248,17 +247,13 @@ const examplePlugin: GamePlugin<GameHandle> = {
 
     // a tab with races of other players, in the engine's own list: search, filters and "This area" come with it
     // (a real host computes the places on its server, once for each race)
-    const withPlaces = ({ package: { origin }, start, checkpoints, finish }: RaceDoc): { places?: RacePlaces } => {
-      if (!origin || !start) return {};
-      const at = ({ x, z }: { x: number; z: number }): PlaceName => {
-        const m = municipalityAt({ e: origin.e0 + x, n: origin.n0 - z });
-        return m ? { town: m.name, country: m.country, ...(m.canton ? { canton: m.canton } : {}) } : {};
-      };
-      return { places: { start: at(start), ...(finish ? { finish: at(finish) } : {}), gates: [start, ...checkpoints, ...(finish ? [finish] : [])].map(at) } };
-    };
-    let published: RaceDoc[] = [];
+    let published: Pick<TabRace, 'doc' | 'places'>[] = [];
     ctx.on('worldReady', ({ stamp }) => {
-      if (stamp) published = publicRaces(stamp);
+      if (stamp)
+        published = publicRaces(stamp).map((doc) => {
+          const places = racePlaces(doc, []);
+          return { doc, ...(places ? { places } : {}) };
+        });
       ctx.races.refreshList?.();
     });
     const drive = async (doc: RaceDoc, go: (id: string) => Promise<unknown>) => {
@@ -271,10 +266,10 @@ const examplePlugin: GamePlugin<GameHandle> = {
       title: 'Public races',
       content: document.createElement('div'),
       races: () =>
-        published.map((doc) => ({
+        published.map(({ doc, places }) => ({
           doc,
           owner: PLAYERS[0]!,
-          ...withPlaces(doc),
+          ...(places ? { places } : {}),
           start: () => void drive(doc, (id) => ctx.races.start(id)),
           goToStart: () => void drive(doc, (id) => ctx.races.goToStart(id)),
         })),

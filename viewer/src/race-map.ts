@@ -29,11 +29,13 @@ import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
 import { RaceArea, type Area } from './race-area.ts';
+import { OwnRacePlaces } from './own-race-places.ts';
 import { countRegions, findsRace, PLACE_ROLES, regionsOf, rolesIn, sortByRole, townOf, type PlaceRole, type RacePlaces, type Town } from './race-places.ts';
 import { regionName } from './block-names.ts';
 import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, iconMark, iconSvg, titleRow } from './ui-buttons.ts';
@@ -48,6 +50,8 @@ export interface RaceMapHost {
   /** The files of road lines at a point (world-package.ts `roadLinesAt`): where the road is drawn that an item is placed on. */
   linesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
   player(): { x: number; z: number; yaw: number };
+  /** The map is in LV95, so the player's own races have places (own-race-places.ts), with these settlements once they are here. Omitted: no places. */
+  settlements?(): PlacesFile | undefined;
   /** The start of race `race` is the destination on the map. */
   setDestination(x: number, z: number, label: string, race: string): void;
   /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */
@@ -491,7 +495,7 @@ interface Entry {
   board?: readonly BoardClass[];
   own?: RaceSummary;
   tab?: TabRace;
-  /** Where it is, when a host's tab says it. */
+  /** Where it is: computed for an own race, of a tab's when the host says it. */
   places?: RacePlaces;
 }
 
@@ -531,6 +535,8 @@ export class RaceMap implements MapOverlay {
   private readonly search: HTMLInputElement;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
+  /** Where the player's own races are; undefined on a map that is not in LV95. */
+  private readonly ownPlaces: OwnRacePlaces | undefined;
   /** The cantons and countries of the list's races; hidden while no race says where it is. */
   private readonly regionFilter: HTMLSelectElement;
   /** While the search is a town: all of its races, or those that start there, end there or pass through. */
@@ -646,6 +652,15 @@ export class RaceMap implements MapOverlay {
       refilter();
     });
     this.areaBox.addEventListener('keydown', (ev) => ev.stopPropagation());
+    this.ownPlaces = host.settlements && new OwnRacePlaces({
+      course: (id) => host.races.course(id),
+      settlements: () => host.settlements!(),
+      changed: () => {
+        if (!this.listShown) return;
+        this.render();
+        this.redraw?.();
+      },
+    });
     host.races.subscribe(() => {
       if (host.races.racing || host.races.editor) {
         host.roadEditor?.close();
@@ -709,7 +724,8 @@ export class RaceMap implements MapOverlay {
     // asked with the whole race only (`Races.want`)
     const race = races.race(r.id);
     const board = race && this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race }) : undefined;
-    return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), own: r };
+    const places = this.ownPlaces?.of(r.id);
+    return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), ...(places ? { places } : {}), own: r };
   }
 
   private tabEntry(tab: TabRace): Entry {
@@ -963,6 +979,7 @@ export class RaceMap implements MapOverlay {
     if (roads && !this.listOpen && !e && !this.driven) parts.push(roads.panel);
     if (this.driven) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
+    if (this.listShown && !page) this.ownPlaces?.want(list.map((r) => r.id));
     const visible = this.listShown ? page : undefined;
     if (visible && visible !== this.pageShown) {
       try {

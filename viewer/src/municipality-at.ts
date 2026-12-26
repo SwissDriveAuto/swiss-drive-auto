@@ -1,7 +1,7 @@
 /**
  * In which municipality of Switzerland or Liechtenstein a place lies, and in which country elsewhere. No page and no three.js: for servers and tools
- * too. The borders (400 KB) are in this module alone, the entry `./municipalities` of the package; the game does not
- * load it.
+ * too. The borders (400 KB) are in this module alone, the entry `./municipalities` of the package; the game loads it
+ * only for the places of the player's own races (own-race-places.ts).
  */
 import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
 import { countriesAt } from './country-at.ts';
@@ -28,9 +28,10 @@ interface Border {
 }
 
 let borders: Border[] | undefined;
+const STEP = 100;
 
-/** Undoes `packBorders` (tools/blocks/municipalities.ts). */
-function decode(): Border[] {
+/** Undoes `packBorders` (tools/blocks/municipalities.ts), in steps of `STEP` borders. */
+function* decoding(): Generator<undefined, Border[]> {
   const all = MUNICIPALITIES.split('\n').map((row): Municipality => {
     const [name, region] = row.split('|') as [string, string];
     return region === region.toUpperCase() ? { name, canton: region, country: 'CH' } : { name, country: region.toUpperCase() };
@@ -64,8 +65,26 @@ function decode(): Border[] {
       maxE = Math.max(maxE, e);
     }
     out.push({ left: all[left], right: all[right], minN, maxN, maxE, line });
+    if (out.length % STEP === 0) yield;
   }
   return out;
+}
+
+/** Reads the borders now, for a page that must not stop for it (about 0.1 s): `rest` is awaited between short steps. Without it the first `municipalityAt` reads them. */
+export async function readBorders(rest: () => Promise<void>): Promise<void> {
+  if (borders) return;
+  const steps = decoding();
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) await rest();
+  borders ??= step.value;
+}
+
+function decode(): Border[] {
+  const steps = decoding();
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }
 
 /**

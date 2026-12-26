@@ -116,6 +116,8 @@ export class Navigation {
   private places: PlaceIndex | undefined;
   /** What the index is made from: the loaded area's places, the map's place overview, the country's places. */
   private placeParts: { loaded?: PlacesFile; overview?: PlacesFile; country?: CountryPlaces } = {};
+  /** The places of the whole map from the first load (a later one reads the same again), else the country's, with their origin. */
+  private wide: { overview?: PlacesFile; country?: PlacesFile } = {};
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
@@ -258,7 +260,13 @@ export class Navigation {
   /** The country's places (the host read them): searched and labelled beyond the loaded area. */
   setCountryPlaces(country: CountryPlaces): void {
     this.placeParts.country = country;
+    this.wide.country = this.withOrigin(country.file);
     this.rebuildPlaces();
+  }
+
+  private withOrigin(file: PlacesFile): PlacesFile | undefined {
+    const { origin } = this.host;
+    return origin && { ...file, origin };
   }
 
   /** The search index again from its parts (the loaded area's places first: no index before them). */
@@ -291,6 +299,7 @@ export class Navigation {
       void overview.then((o) => {
         if (!o || generation !== this.loads) return;
         this.placeParts.overview = o;
+        this.wide.overview ??= this.withOrigin(o);
         // the far places' labels on a map open now
         this.rebuildPlaces();
       });
@@ -326,6 +335,11 @@ export class Navigation {
   /** The places with a name, once loaded with the map. */
   get placeIndex(): PlaceIndex | undefined {
     return this.host.shares ? this.host.shares.placeIndex : this.places;
+  }
+
+  /** The settlements of the whole map, else of the country, once one of them is here (race-places-at.ts `settlementsOf`). */
+  get settlements(): PlacesFile | undefined {
+    return this.wide.overview ?? this.wide.country;
   }
 
   /** The country's outline, once the host has read it. */

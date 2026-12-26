@@ -258,7 +258,7 @@ test.describe('races', () => {
     await expect(list(game)).toContainText(text('races.list.noAreaMatch'));
     await expect(search).toBeFocused();
     await search.pressSequentially('xyz');
-    await expect(list(game), 'no such race anywhere').toContainText(text('races.list.noMatch', { query: 'eastxyz' }));
+    await expect(list(game), 'no such race anywhere').toContainText(text('races.list.noMatchPlaces', { query: 'eastxyz' }));
     await search.fill('');
     await expect(rows(game)).toHaveText([/West race/, /Without start/]);
     // a picked race moves the map, not the list, also when its box closes
@@ -310,7 +310,6 @@ test.describe('races', () => {
     const canton = list(game).locator('.race-region');
     const roles = list(game).locator('.race-roles button:visible');
     const search = list(game).locator('.race-search');
-    await expect(canton, 'the own races do not say where they are').toBeHidden();
     await game.vt((vt, all) => {
       vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => ((window as { noRaces?: boolean }).noRaces ? [] : all.map((r: object) => ({ ...r, start() {}, goToStart() {} }))) }];
       vt.raceMap.render();
@@ -419,8 +418,51 @@ test.describe('races', () => {
     await areaBox(game).uncheck();
     // it belongs to its list
     await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
-    await expect(canton).toBeHidden();
+    await expect(canton.locator('option'), 'the one own race').toHaveText([text('races.filter.canton'), 'Bern (1)']);
     await expect(rows(game)).toHaveCount(1);
+  });
+
+  test('own races by place: town and canton without publishing, also of a race that is not on screen, and after a gate moved', async ({ game }) => {
+    // (the test map is in the canton of Bern; the other race starts far outside of it, in a big town)
+    const far = { x: 82_000, z: -47_000, yaw: 0 };
+    game.addRace({ id: 'near', name: 'Near race', start: gate(600), checkpoints: [], finish: gate(800) });
+    game.addRace({ id: 'far', name: 'Far race', start: far, checkpoints: [], finish: { ...far, z: far.z + 300 } });
+    let borders = 0;
+    game.page.on('request', (r) => void (/municipalities-data|race-places-at/.test(r.url()) && borders++));
+    await game.open({ x: 420, y: 320 });
+    await game.openMap(700, 0, 1);
+    expect(borders, 'the borders are not loaded before the list shows').toBe(0);
+    await openRaces(game, 700, 0, 1);
+    const canton = list(game).locator('.race-region');
+    const search = list(game).locator('.race-search');
+    const all = text('races.filter.canton');
+    await expect(canton.locator('option'), 'of all races').toHaveText([all, 'Bern (1)', 'Zurich (1)']);
+    expect(borders).toBeGreaterThan(0);
+    await expect(areaBox(game)).toBeChecked();
+    await expect(rows(game), 'on screen').toHaveText([/Near race/]);
+    await canton.selectOption('ZH');
+    await expect(areaBox(game), 'a canton leaves the area').not.toBeChecked();
+    await expect(rows(game)).toHaveText([/Far race/]);
+    await canton.selectOption('');
+    await areaBox(game).check();
+    await search.fill('zurich');
+    await expect(areaBox(game), 'and so does a town').not.toBeChecked();
+    await expect(rows(game)).toHaveText([new RegExp(`Far race.*${text('races.place.start')}`)]);
+    // the whole race moves beside the other one
+    await edit(game);
+    await game.vt((vt, [start, finish]) => {
+      const e = vt.races.editor;
+      e.move(start!.x, start!.z, 0, { kind: 'start' });
+      e.move(finish!.x, finish!.z, 0, { kind: 'finish' });
+    }, [gate(600, 60), gate(800, 60)]);
+    await button(game, text('races.button.save')).click();
+    await game.until('saved', (vt) => !vt.races.editor.dirty);
+    await list(game).getByRole('button', { name: text('races.button.stopEditingTip') }).click();
+    await expect(canton.locator('option')).toHaveText([all, 'Bern (2)']);
+    await expect(rows(game), 'the town has no race any more').toHaveCount(0);
+    await search.fill('');
+    await canton.selectOption('BE');
+    await expect(rows(game)).toHaveText([/Far race/, /Near race/]);
   });
 
   test('"This area" in the list of a host: off at first, a choice of its own, and with it on the map leads', async ({ game }) => {
