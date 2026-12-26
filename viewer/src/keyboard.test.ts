@@ -85,6 +85,32 @@ describe('the keyboard of several people', () => {
     assert.deepEqual(actions, ['one drive-view', 'one drive-reset', 'one vehicle', 'two drive-view', 'two drive-reset', 'two vehicle']);
   });
 
+  it('opens the map with C and M of the halves, in every mode, and with M of the whole keyboard', () => {
+    halves();
+    for (const mode of ['drive', 'fly'] as const) {
+      one.mode = two.mode = mode;
+      down('KeyC');
+      down('KeyM');
+    }
+    assert.deepEqual(actions.splice(0), ['one drive-map', 'two drive-map', 'one drive-map', 'two drive-map']);
+    one.mode = two.mode = 'drive';
+    one.use({ kind: 'pad', index: 0, id: 'Pad' });
+    two.use({ kind: 'keys', half: 'all' });
+    down('KeyM');
+    assert.deepEqual(actions, ['two map']);
+  });
+
+  it('gives every button action of a half with its key', () => {
+    halves();
+    for (const [half, name] of [['left', 'one'], ['right', 'two']] as const)
+      for (const a of ACTIONS) {
+        const [key] = HALF_BINDINGS[half][a.id].keys;
+        if (a.kind !== 'button' || !key) continue;
+        down(key);
+        assert.deepEqual(actions.splice(0), [`${name} ${a.id}`]);
+      }
+  });
+
   it('keeps the keys of a half from the browser, but not a shortcut of the browser', () => {
     halves();
     assert.equal(down('Slash').defaultPrevented, true);
@@ -98,9 +124,9 @@ describe('the keyboard of several people', () => {
     const own = defaultBindings();
     own.map.keys = ['KeyG'];
     one.bindings = own;
-    // the pause, the map (its own key), the help; the game says of the others that they do nothing now (game-controls.ts)
+    // the pause, the map (its own key; M is the map of the right half), the help; the game says of the others that they do nothing now (game-controls.ts)
     for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'KeyV', 'F2', 'Enter']) down(code);
-    assert.deepEqual(actions, ['one pause', 'one map', 'one help', 'one drive', 'one design', 'one race-start']);
+    assert.deepEqual(actions, ['one pause', 'one map', 'two drive-map', 'one help', 'one drive', 'one design', 'one race-start']);
     // two gamepads: the right half is free, and the comma opens the settings again
     one.use({ kind: 'pad', index: 0, id: 'a' });
     two.use({ kind: 'pad', index: 1, id: 'b' });

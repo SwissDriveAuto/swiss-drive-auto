@@ -271,9 +271,10 @@ export const keyHeld = (b: Bindings, id: ActionId, down: ReadonlySet<string>): b
  * The button actions a key press triggers in `mode`: those bound to the key
  * that act in this mode, or else all bound to it, so that a key of a mode one
  * is not in still says why it does nothing (F while driving: "leave the car first").
+ * An action for the gamepad only has no key in a person's own bindings (settings.ts), but in a half of the keyboard.
  */
 export function keyActions(b: Bindings, code: string, mode: Mode, layer?: Layer): ActionId[] {
-  const bound = SPECS.filter((a) => a.kind === 'button' && a.only !== 'pad' && b[a.id as ActionId].keys.includes(code));
+  const bound = SPECS.filter((a) => a.kind === 'button' && b[a.id as ActionId].keys.includes(code));
   // the tool's keys win while it is on; outside it they do nothing
   const own = layer ? bound.filter((a) => modesOf(a).includes(layer)) : [];
   if (layer === 'place' && placeTakesKey(b, code)) return own.map((a) => a.id as ActionId);

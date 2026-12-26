@@ -113,6 +113,14 @@ function setup(second = person(500)) {
   return { world, run, tap, jump, x, maps, people, game, navs, frame, act: (i: number, a: Action) => maps.action(people[i]!.seat, a), open: () => maps.state.map((s) => s.open) };
 }
 
+test('M of the whole keyboard (`map`) opens and closes the map of its person', () => {
+  const g = setup();
+  assert.equal(g.act(1, 'map'), true);
+  assert.deepEqual(g.open(), [false, true]);
+  g.act(1, 'map');
+  assert.deepEqual(g.open(), [false, false]);
+});
+
 test('each one opens their own map, and only their own gamepad moves it', () => {
   const g = setup();
   g.act(1, 'drive-map');
