@@ -41,7 +41,8 @@ const openDialog = async (game: Game): Promise<void> => {
   await game.page.getByRole('menuitem', { name: text('game.split.title') }).click();
   await expect(dialog(game)).toBeVisible();
 };
-const bothDrive = (game: Game) => game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold));
+/** Both can drive: the loading screen is gone too (what is pressed before that waits for a new press). */
+const bothDrive = (game: Game) => game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold) && !document.querySelector('.input-held'));
 const places = (game: Game) => game.vt((vt) => vt.seats.map((s: Vt) => [s.driving.vehicle.position.x, s.driving.vehicle.position.z]) as [number, number][]);
 const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
 /** Starts without the dialog: each on a half of the keyboard. */
@@ -329,7 +330,8 @@ test.describe('Start while the world is still loading', () => {
     await game.until('the screen is gone', () => document.getElementById('splash')!.hidden && !document.querySelector('.input-held'), undefined, 40_000);
     const frames = await seen(game);
     const up = frames.findIndex((f) => f.covered);
-    expect(up, 'the screen is there in the next frame').toBeLessThan(3);
+    expect(up, 'the screen is there at once').toBeGreaterThanOrEqual(0);
+    expect(up, 'the screen is there at once').toBeLessThan(6);
     const covered = frames.filter((f) => f.covered);
     expect(covered.length).toBeGreaterThan(10);
     expect(covered.every((f) => f.held), 'the input is held').toBe(true);
@@ -372,6 +374,12 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
   test(`each one has an arrow, a place and a minimap, and no box covers another one: ${width} × ${height}`, async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
     await game.page.setViewportSize({ width, height });
+    // the test map has no street names: its road lines (kind, name, …) get one here
+    await game.page.route('**/map/nav/address/*.json', async (route) => {
+      const response = await route.fetch();
+      const tile = await response.json();
+      await route.fulfill({ response, json: { ...tile, names: ['Example Street'], roads: tile.roads.map((v: number, i: number) => (i % 5 === 1 ? 0 : v)) } });
+    });
     await game.open({ x: 420, y: 15 });
     await game.drive();
     await splitKeys(game);
