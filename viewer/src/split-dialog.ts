@@ -3,10 +3,10 @@
  * and their vehicle, and the keys of both halves of the keyboard. A key lights up while it arrives, so two people see
  * whether their keyboard loses keys when both press several. While it is open it takes the key presses.
  */
-import { actionShort, actionSpec, keyName, type ActionId, type Bindings } from './bindings.ts';
+import { actionShort, actionSpec, keyName, padName, type ActionId, type Bindings } from './bindings.ts';
 import { inputHeld } from './input-hold.ts';
 import type { PadState } from './gamepad.ts';
-import { HALF_BINDINGS, type KeyHalf } from './input-source.ts';
+import { FLY_BUTTON, HALF_BINDINGS, type KeyHalf } from './input-source.ts';
 import { t, type EngineKey } from './locale.ts';
 import { SplitJoin, type SplitPerson } from './split-join.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
@@ -28,7 +28,9 @@ export const PERSON_COLOURS = ['#ff6b6b', '#5aa9ff'] as const;
 export const VEHICLE_NAMES = { car: 'settings.option.vehicle.choice.car', bike: 'settings.option.vehicle.choice.motorbike', kart: 'settings.option.vehicle.choice.kart' } as const satisfies Record<VehicleKind, EngineKey>;
 
 /** The keys of a half in this order. */
-const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map'];
+const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map', 'drive'];
+/** And what the same keys do in the air, where it is something else. */
+const SHOWN_FLYING: readonly ActionId[] = ['strafe', 'climb', 'look', 'run'];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -57,8 +59,8 @@ export class SplitDialog {
   private shown = -1;
   private places: HTMLElement[] = [];
   private startButton: HTMLButtonElement | undefined;
-  /** The key caps on the page by their code. */
-  private readonly caps = new Map<string, HTMLElement>();
+  /** The key caps on the page by their code (a key can have two: driving and flying). */
+  private readonly caps = new Map<string, HTMLElement[]>();
   private readonly listening = new AbortController();
 
   constructor(host: SplitDialogHost) {
@@ -151,36 +153,40 @@ export class SplitDialog {
       el('div', 'split-places', ...this.places),
       el('div', 'split-keys', this.half('left'), this.half('right')),
       el('p', 'small', t('game.split.test')),
-      el('p', 'small', t('game.split.limits')),
+      el('p', 'small', t('game.split.limits', { button: padName({ type: 'button', index: FLY_BUTTON }) })),
       el('div', 'split-buttons', this.startButton),
     );
   }
 
   /** The keys of a half, with what they do. */
   private half(half: KeyHalf): HTMLElement {
+    return el('div', 'split-half', el('strong', '', t(half === 'left' ? 'game.split.left' : 'game.split.right')), this.keyTable(half, SHOWN), el('span', 'small', t('game.split.air')), this.keyTable(half, SHOWN_FLYING));
+  }
+
+  private keyTable(half: KeyHalf, shown: readonly ActionId[]): HTMLElement {
     const table = el('table');
     const layout = this.host.keyLayout();
-    for (const id of SHOWN) {
+    for (const id of shown) {
       const { keys, neg } = HALF_BINDINGS[half][id];
       const row = table.insertRow();
       const order = actionSpec(id).leftFirst ? [...neg, ...keys] : [...keys, ...neg];
       row.insertCell().append(
         ...order.map((code) => {
           const cap = el('kbd', '', keyName(code, layout));
-          this.caps.set(code, cap);
+          this.caps.set(code, [...(this.caps.get(code) ?? []), cap]);
           return cap;
         }),
       );
-      row.insertCell().append(actionShort(actionSpec(id)));
+      row.insertCell().append(id === 'drive' ? t('game.split.fly') : id === 'run' ? t('game.split.faster') : actionShort(actionSpec(id)));
     }
-    return el('div', 'split-half', el('strong', '', t(half === 'left' ? 'game.split.left' : 'game.split.right')), table);
+    return table;
   }
 
   private show(): void {
     const { join } = this;
     if (!join || join.version === this.shown) return;
     this.shown = join.version;
-    for (const [code, cap] of this.caps) cap.className = join.down.has(code) ? 'down' : join.arrived.has(code) ? 'arrived' : '';
+    for (const [code, caps] of this.caps) for (const cap of caps) cap.className = join.down.has(code) ? 'down' : join.arrived.has(code) ? 'arrived' : '';
     this.places.forEach((place, i) => {
       const person = join.people[i];
       // (nothing new here: a button keeps the focus)

@@ -1,7 +1,7 @@
 /** The sound of more than one vehicle, played on an audio context that only keeps what is connected and the last values. */
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { EngineSound, type Heard, voicePan, voiceShare } from './engine-sound.ts';
+import { EngineSound, type Heard, heardFrom, voicePan, voiceShare } from './engine-sound.ts';
 import type { DriveVehicle, VehicleInput, VehicleKind } from './vehicle.ts';
 
 class Param {
@@ -199,4 +199,10 @@ describe('the sound of more than one vehicle', () => {
     run(1, drives('car', -0.35), drives('bike'), drives('kart', 0.35));
     assert.equal(FakeContext.last.voices.length, 3);
   });
+});
+
+it('a vehicle far from who flies gets quieter for them only', () => {
+  assert.equal(heardFrom([6, 20]), 1);
+  assert.ok(Math.abs(heardFrom([6, 5000]) - Math.SQRT1_2) < 1e-3, 'its driver hears it');
+  assert.ok(heardFrom([6, 50]) > heardFrom([6, 100]));
 });

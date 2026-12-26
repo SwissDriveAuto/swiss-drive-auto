@@ -8,7 +8,7 @@ import { padText, type ActionId } from './bindings.ts';
 import { BorderLine } from './border-line.ts';
 import type { GameCredits } from './game-credits.ts';
 import type { GameMenu } from './game-menu.ts';
-import { seatPosition, type Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -178,7 +178,7 @@ export function makeGameMap(host: GameMapHost) {
       player: () => {
         const d = game.driving?.active ? game.driving.vehicle : undefined;
         const p = d?.position ?? game.walker!.position;
-        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && game.walker!.fly };
+        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d || game.seats.length > 1, flying: !d && game.walker!.fly };
       },
       people: () => peopleOf(game.seats),
       house,
@@ -232,7 +232,9 @@ export function makeGameMap(host: GameMapHost) {
       roads: w.network,
       player() {
         const { x, z } = seatPosition(seat);
-        return { x, z, yaw: seat.driving?.vehicle.yaw ?? 0, driving: true, flying: false };
+        const flying = seatFlies(seat);
+        // (nobody walks on the split screen: a route is for a vehicle)
+        return { x, z, yaw: flying ? seat.desktop.yaw : (seat.driving?.vehicle.yaw ?? 0), driving: true, flying };
       },
       house,
       terrainHeightAt: (x, z) => w.terrainHeightAt(x, z),

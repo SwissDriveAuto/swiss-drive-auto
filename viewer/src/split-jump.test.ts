@@ -15,7 +15,7 @@ function setup(t: { mock: { method(o: object, name: string, fn: () => number): u
   const seat = {
     walker: { position: new Vector3() },
     desktop: { yaw: 1, pitch: 1 },
-    driving: { vehicle, placeClear: (x: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, 0, z)) },
+    driving: { active: true, vehicle, placeClear: (x: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, 0, z)) },
   } as unknown as Seat;
   const world = { ground: false, picture: { ready: false, done: 0, total: 10 }, watched: [] as boolean[], said: [] as string[], map: true };
   const part = new FakeNode('div');
@@ -37,7 +37,7 @@ function setup(t: { mock: { method(o: object, name: string, fn: () => number): u
   const run = (ms: number) => {
     for (const end = clock.now + ms; clock.now < end; ) jump.update((clock.now += 50));
   };
-  return { jump, vehicle, placed, world, part, run };
+  return { seat, jump, vehicle, placed, world, part, run };
 }
 
 test('a teleport: a screen over the part at once, then the vehicle stands on the ground, then the picture', async (t) => {
@@ -101,4 +101,24 @@ test('it ends after 15 s without the picture; one that is stopped goes back', as
   g.jump.cancel(true);
   assert.equal(await going, false);
   assert.deepEqual([g.jump.busy, g.vehicle.position.x, g.part.children.length], [false, 5000, 0]);
+});
+
+test('who flies stays in the air: over the place at once, behind the screen until the picture is there', async (t) => {
+  const g = setup(t);
+  Object.assign(g.seat.walker!, { fly: true });
+  Object.assign(g.seat.driving!, { active: false });
+  g.seat.walker!.position.set(0, 300, 0);
+  g.seat.desktop.yaw = 2;
+  const going = g.jump.go(5000, 100, 'Somewhere');
+  assert.equal(await going, true);
+  assert.deepEqual([g.seat.walker!.position.toArray(), g.seat.desktop.yaw], [[5000, 300, 100], 2]);
+  assert.deepEqual([g.vehicle.position.x, g.placed.length], [0, 0], 'the vehicle stays');
+  assert.deepEqual([g.jump.busy, g.jump.covered, g.world.said.length], [true, true, 0]);
+  g.world.ground = g.world.picture.ready = true;
+  g.run(1000);
+  assert.deepEqual([g.jump.busy, g.jump.covered, g.part.children.length], [false, false, 0]);
+  void g.jump.go(-5000, 0, '', () => (g.seat.walker!.position.set(1, 2, 3), true));
+  assert.deepEqual(g.seat.walker!.position.toArray(), [1, 2, 3], 'beside the other one');
+  g.run(1000);
+  assert.deepEqual([g.jump.busy, g.seat.walker!.position.toArray()], [false, [1, 2, 3]], 'and stays there');
 });

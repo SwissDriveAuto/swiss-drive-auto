@@ -70,5 +70,8 @@ export function useSource({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'
   gamepad.use(source);
 }
 
+/** Whether the person is in the air, out of their vehicle. */
+export const seatFlies = (s: Pick<Seat, 'driving' | 'walker'>): boolean => !s.driving?.active && !!s.walker?.fly;
+
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there). */
 export const seatPosition = (s: Seat): Vector3 => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));

@@ -19,9 +19,14 @@ describe('the halves of the keyboard', () => {
   it('have each action of a person once, and nothing else', () => {
     for (const half of ['left', 'right'] as const) {
       const bound = ACTIONS.filter(({ id }) => HALF_BINDINGS[half][id].keys.length).map((a) => a.id);
-      assert.deepEqual(bound, ACTIONS.filter((a) => actionOwner(a.id) === 'seat').map((a) => a.id), half);
-      const all = Object.values(HALF_BINDINGS[half]).flatMap((b) => [...b.keys, ...b.neg]);
-      assert.equal(new Set(all).size, all.length, 'no key does two things');
+      // (`fly` does what `drive` does)
+      assert.deepEqual(bound, ACTIONS.filter((a) => actionOwner(a.id) === 'seat' && a.id !== 'fly').map((a) => a.id), half);
+      const both = ['drive', 'drive-map'];
+      for (const group of ['drive', 'foot']) {
+        const ids = ACTIONS.filter((a) => a.group === group || both.includes(a.id)).map((a) => a.id);
+        const all = ids.flatMap((id) => [...HALF_BINDINGS[half][id].keys, ...HALF_BINDINGS[half][id].neg]);
+        assert.equal(new Set(all).size, all.length, `no key does two things (${group === 'drive' ? 'driving' : 'in the air'})`);
+      }
     }
   });
 });
@@ -126,7 +131,7 @@ describe('the keyboard of several people', () => {
     one.bindings = own;
     // the pause, the map (its own key; M is the map of the right half), the help; the game says of the others that they do nothing now (game-controls.ts)
     for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'KeyV', 'F2', 'Enter']) down(code);
-    assert.deepEqual(actions, ['one pause', 'one map', 'two drive-map', 'one help', 'one drive', 'one design', 'one race-start']);
+    assert.deepEqual(actions, ['one pause', 'one map', 'two drive-map', 'one help', 'one design', 'one race-start']);
     // two gamepads: the right half is free, and the comma opens the settings again
     one.use({ kind: 'pad', index: 0, id: 'a' });
     two.use({ kind: 'pad', index: 1, id: 'b' });

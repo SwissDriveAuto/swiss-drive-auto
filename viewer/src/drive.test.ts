@@ -293,6 +293,25 @@ describe('driving mode', () => {
     assert.equal(w.position.y, BASE + 1, 'and so does flying');
   });
 
+  it('comes to rest without a driver: at once on the ground, in a jump after it has landed', () => {
+    const d = new Driving(world());
+    const w = new Walker(ground);
+    w.position.set(8, BASE, -50);
+    d.enter(w, 0.4);
+    for (let i = 0; i < 120; i++) d.update(1 / 60, full, w);
+    const v = d.vehicle;
+    d.park();
+    assert.equal(d.active, false);
+    assert.ok(d.settle(1 / 60) && v.speed === 0);
+    v.position.y = BASE + 6;
+    v.grounded = false;
+    const { x, z } = v.position;
+    let frames = 0;
+    while (!d.settle(1 / 60) && frames < 600) frames++;
+    assert.ok(frames > 20 && frames < 600, `it fell for ${frames} frames`);
+    assert.ok(Math.abs(v.position.y - BASE) < 0.5 && Math.hypot(v.position.x - x, v.position.z - z) < 1, 'below where it was');
+  });
+
   it('leaves the vehicle with the headlights of a standing one', () => {
     const d = new Driving(world());
     const w = new Walker(ground);

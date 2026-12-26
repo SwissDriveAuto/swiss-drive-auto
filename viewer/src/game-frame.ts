@@ -5,7 +5,7 @@
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
-import { type EngineSound, type Heard, voicePan } from './engine-sound.ts';
+import { type EngineSound, type Heard, heardFrom, voicePan } from './engine-sound.ts';
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
 import type { makeGameDisplays } from './game-displays.ts';
@@ -17,7 +17,7 @@ import type { makeGameObjects } from './game-objects.ts';
 import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
-import { seatPosition, type Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { makeGameSplit } from './game-split.ts';
 import type { GameState } from './game-state.ts';
@@ -31,6 +31,7 @@ import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
+import type { SplitFly } from './split-fly.ts';
 import type { makeSplitGuides } from './split-guides.ts';
 import type { SplitMaps } from './split-maps.ts';
 import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
@@ -83,13 +84,14 @@ export interface GameFrameHost {
   split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display'>;
   splitGuides: ReturnType<typeof makeSplitGuides>;
   splitMaps: SplitMaps;
+  splitFly: SplitFly;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitMaps, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitMaps, splitFly, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -159,21 +161,22 @@ export function makeGameFrame(host: GameFrameHost) {
   let lastEdgeNote = 0;
 
   /** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
-  function keepInside(w: WorldStreamer, time: number): void {
-    const p = game.walker!.position;
+  function keepInside(s: Seat, w: WorldStreamer, time: number): void {
+    const p = s.walker!.position;
+    const hold = splitMaps.heldAt(s) ?? (s === seat ? jumps.hold : undefined);
     if (!w.outside(p.x, p.z, 2)) return;
     // a joined block whose ground is still loading: a flyer, or a teleport waiting there, stays (a walker is held out)
-    if ((game.walker!.fly || jumps.hold) && w.loadingAt(p.x, p.z)) return;
+    if ((s.walker!.fly || hold) && w.loadingAt(p.x, p.z)) return;
     // a teleport waiting over a block of the map that is still opening (teleport.ts holds it, or brings the player back)
-    if (jumps.hold && worldReaches(p.x, p.z)) return;
+    if (hold && worldReaches(p.x, p.z)) return;
     const q = w.nearestInside(p.x, p.z, 2);
     p.x = q.x;
     p.z = q.z;
-    rig.position.x = p.x;
-    rig.position.z = p.z;
+    s.rig.position.x = p.x;
+    s.rig.position.z = p.z;
     if (time - lastEdgeNote > 4000) {
       lastEdgeNote = time;
-      hud.setNote(t('game.map.edge'));
+      if (!splitMaps.say(s, t('game.map.edge'))) hud.setNote(t('game.map.edge'));
     }
   }
 
@@ -215,10 +218,14 @@ export function makeGameFrame(host: GameFrameHost) {
   function everyVehicleHeard(): Heard[] {
     // (a headset or the free camera has one picture)
     const beside = parts.length > 1 && parts[1]!.x > 0;
+    // (somebody in the air may be far from the others; while all drive, each sits in what is heard)
+    const apart = seats.some(seatFlies);
     return seats.map((s, i) => {
       const { driving, controls: input } = s;
       s.controls = undefined;
-      return { vehicle: driving?.active ? driving.vehicle : undefined, input, crashed: driving?.kind === 'bike' && !!driving.bike.crash, pan: voicePan(i, seats.length, beside) };
+      const vehicle = driving?.active ? driving.vehicle : undefined;
+      const loudness = apart && vehicle ? heardFrom(seats.map((o) => o.rig.position.distanceTo(vehicle.position))) : 1;
+      return { vehicle, input, crashed: driving?.kind === 'bike' && !!driving.bike.crash, pan: voicePan(i, seats.length, beside), loudness };
     });
   }
 
@@ -232,6 +239,7 @@ export function makeGameFrame(host: GameFrameHost) {
       const v = (views[i] ??= { camera: s.camera, focus: s.rig.position });
       v.camera = s.camera;
       v.focus = seatPosition(s);
+      v.flies = seats.length > 1 && seatFlies(s);
       if (parts.length > 1) v.height = parts[i]!.height * renderer.getPixelRatio();
       else delete v.height;
     }
@@ -263,7 +271,7 @@ export function makeGameFrame(host: GameFrameHost) {
       s.camera.getWorldPosition(camPos);
       game.races?.aim(camPos.x, camPos.z, camPos.y);
       // a rider is missing in their own view only
-      for (let j = 0; j < seats.length; j++) seats[j]!.driving?.showWhole(j !== i);
+      for (let j = 0; j < seats.length; j++) seats[j]!.driving?.showWhole(j !== i || seatFlies(s));
       // (counted from the bottom)
       renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height);
       renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
@@ -325,7 +333,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const worldTime = pause.time(time);
     splitMaps.update(performance.now(), padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen);
     shareScreen();
-    split.display.update(parts, seats);
+    split.display.update(parts, seats, splitFly.flight);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -344,17 +352,18 @@ export function makeGameFrame(host: GameFrameHost) {
     } else if (game.walker && !paused) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (seat.driving?.active) {
+      else if (seat.driving?.active || seats.length > 1) {
+        splitFly.update(dt);
         for (let i = 0; i < seats.length; i++) {
           const s = seats[i]!;
-          if (!s.driving?.active) continue;
           const at = splitMaps.heldAt(s);
           if (at) {
-            // the teleport of one person: they look on over its point, and the world there loads
+            // (the world there loads)
             s.rig.position.set(at.x, at.y, at.z);
             s.rig.rotation.y = at.yaw;
             s.camera.rotation.set(-0.12, 0, 0);
-          } else updateDriving(s, dt, worldTime / 1000, jumps.covering || s.dataHold || splitMaps.holds(s));
+          } else if (seatFlies(s)) splitFly.fly(s, dt, jumps.covering || splitMaps.holds(s));
+          else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, jumps.covering || s.dataHold || splitMaps.holds(s));
         }
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
@@ -366,7 +375,7 @@ export function makeGameFrame(host: GameFrameHost) {
     if (still) updateTrains(0);
     if (!paused && !held && !dialogOpen) (objectArea.placer ?? houseArea.placer)?.update(performance.now());
     if (game.scenery?.update) {
-      if (game.worldPkg && game.walker && !game.driving?.active && !benchPose && !still) keepInside(game.worldPkg, time);
+      if (game.worldPkg && !benchPose && !still) for (const s of seats) if (s.walker && !s.driving?.active) keepInside(s, game.worldPkg, time);
       if (game.loaded) reportPosition(time);
       jumps.coverWorld();
       game.scenery.update(allViews(), performance.now(), pause.time(performance.now()));

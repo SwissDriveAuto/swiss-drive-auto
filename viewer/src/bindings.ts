@@ -189,8 +189,8 @@ export type ActionId = (typeof ACTIONS)[number]['id'];
 /** Everything `onAction` handles: the bindable actions and the VR controller's overlay toggle. */
 export type Action = ActionId | 'hud';
 
-/** What a person does with their own vehicle. */
-const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map']);
+/** What a person does with their own vehicle, and in the air (split-fly.ts: `drive` and `fly` change between the two). */
+const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
 /** What is done to the game that everybody plays. */
 const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'quality', 'buildings', 'ground', 'roads']);
 /** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, trains, races, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */

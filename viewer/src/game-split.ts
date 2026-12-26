@@ -1,12 +1,12 @@
 /**
  * The split screen: a second person gets a vehicle beside the first one, and each has half of the screen (game-frame.ts
- * draws both). Both only drive. The first person is the one who plays alone too: what one person does (races, the house,
+ * draws both). Both drive or fly (split-fly.ts). The first person is the one who plays alone too: what one person does (races, the house,
  * walking, the map's teleport) stays theirs, and what takes them out of their vehicle ends the split screen.
  */
 import { Vector3, type Scene } from 'three';
 import type { Driving } from './drive.ts';
 import { chosenVehicle, padOptions, type GameSettings, type makeGameSettings } from './game-settings.ts';
-import { makeSeat, useSource, type Seat } from './game-seat.ts';
+import { makeSeat, seatFlies, seatPosition, useSource, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameVehicles } from './game-vehicles.ts';
@@ -19,6 +19,7 @@ import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import { hasGamepad, SplitDialog } from './split-dialog.ts';
 import { SplitDisplay } from './split-display.ts';
+import { hoverBehind } from './split-fly.ts';
 import type { SplitPerson } from './split-join.ts';
 import { placeBeside, type Place } from './split-place.ts';
 import type { DriveVehicle } from './vehicle.ts';
@@ -142,10 +143,17 @@ export function makeGameSplit(host: GameSplitHost) {
 
   /** Puts `who` beside `other`; false when there is no road at all. */
   function putBeside(who: Seat, d: Driving, other: Seat): boolean {
-    const v = other.driving!.vehicle;
-    who.walker!.position.copy(v.position);
+    const at = seatPosition(other);
+    const flies = seatFlies(other);
+    const yaw = flies ? other.desktop.yaw : other.driving!.vehicle.yaw;
+    if (seatFlies(who)) {
+      hoverBehind(who, at, yaw);
+      return true;
+    }
+    who.walker!.position.copy(at);
     who.desktop.yaw = who.desktop.pitch = 0;
-    return !d.enter(who.walker!, v.yaw, placeFor(d, v));
+    // (somebody in the air: the road below them)
+    return !d.enter(who.walker!, yaw, flies ? undefined : placeFor(d, other.driving!.vehicle));
   }
 
   // ---------------------------------------------------------------- start and end
@@ -233,6 +241,7 @@ export function makeGameSplit(host: GameSplitHost) {
   async function addSecond([one, two]: readonly [SplitPerson, SplitPerson], run: { over: boolean }): Promise<string | undefined> {
     const gamepad = new GamepadInput((a) => host.onAction(second, a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
     const walker = new Walker(world, { ...first.walker!.options });
+    walker.flyFloor = first.walker!.flyFloor;
     const d = await host.vehicleArea().makeDriving({ walker, gamepad }, false);
     if (typeof d === 'string') return d;
     // meanwhile the first one may have got out, or something else began
@@ -287,15 +296,15 @@ export function makeGameSplit(host: GameSplitHost) {
   /** The first person was put somewhere else: the second one comes along. */
   function follow(): void {
     const second = seats[1];
-    if (second?.driving && first.driving?.active) putBeside(second, second.driving, first);
+    if (second?.driving && first.driving) putBeside(second, second.driving, first);
   }
 
   /** Puts one of them beside another one; false when there is no place. */
   function beside(who: Seat, other: Seat): boolean {
-    return !!who.driving?.active && !!other.driving?.active && putBeside(who, who.driving, other);
+    return !!who.driving && !!other.driving && putBeside(who, who.driving, other);
   }
 
-  /** While the screen is split: says that both only drive (for what one person alone can do). */
+  /** While the screen is split: says that both only drive and fly (for what one person alone can do). */
   function refuses(): boolean {
     if (isOn()) say(t('game.split.onlyDrive'));
     return isOn();

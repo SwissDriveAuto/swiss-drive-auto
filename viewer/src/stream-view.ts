@@ -14,6 +14,8 @@ export interface WorldView {
   focus: Vector3;
   /** The height of their part of the picture, pixels of the drawing buffer (default: all of it). */
   height?: number;
+  /** They are in the air: what they need is loaded after what those on the ground need. */
+  flies?: boolean;
 }
 
 /** A view as the world follows it from frame to frame. */
@@ -22,6 +24,8 @@ export class StreamView implements View {
   readonly eye = new Vector3();
   readonly focus = new Vector3();
   focal = 0;
+  /** In the air, while somebody else is on the ground: their loads wait for the others'. */
+  yields = false;
   /** Where the camera will be in about `LOOKAHEAD_S`, in plan. */
   readonly ahead = { x: 0, z: 0 };
   /** Where `WorldStreamer.groundOpenings` looked last for this view, and whether it was finished. */
@@ -95,4 +99,6 @@ export function followViews(followed: StreamView[], views: readonly WorldView[],
     followed[i]!.aim(views[i]!, whole, now);
   }
   followed.length = views.length;
+  const ground = views.some((v) => !v.flies);
+  for (let i = 0; i < views.length; i++) followed[i]!.yields = ground && !!views[i]!.flies;
 }

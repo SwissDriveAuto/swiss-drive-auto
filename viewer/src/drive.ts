@@ -340,10 +340,26 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
-    // the vehicle stays parked where it was left, with its whole rider (hidden in the rider's own view)
+    this.park();
+    return v.yaw;
+  }
+
+  /** Nobody drives any more: the vehicle stays where it was left, with its whole rider (hidden in the rider's own view). */
+  park(): void {
     this.active = false;
     this.showWhole();
-    return v.yaw;
+  }
+
+  /** A frame of a vehicle that was left while it moved: it stands at once, or lands first (or gets up after a crash). True when it stands. */
+  settle(dt: number): boolean {
+    if (this.vehicle.grounded && !(this.kind === 'bike' && this.bike.crash)) {
+      this.halt();
+      this.syncModel(0);
+      return true;
+    }
+    this.vehicle.update(dt, { throttle: 0, steer: 0, handbrake: true, lean: 0 });
+    this.syncModel(dt);
+    return false;
   }
 
   /** Whether the whole rider is drawn, also in the rider's own view (a camera looks from outside); the next `update` decides again. */
