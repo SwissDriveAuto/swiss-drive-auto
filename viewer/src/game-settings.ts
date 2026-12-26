@@ -42,7 +42,9 @@ export interface GameSettings {
   readonly url: Partial<Options>;
   /** Those of a picture that is opened, for as long as it shows (`showPicture`); never saved. */
   view: Partial<Options> | undefined;
-  /** The options now, with those of the visit and of an opened picture. */
+  /** The player's options now, with those of the visit: what plugins get, and what the player's vehicles show. */
+  own(): Options;
+  /** The options that the game shows now: the player's, and over them those of an opened picture. */
   options(): Options;
 }
 
@@ -60,9 +62,11 @@ export function loadGameSettings({ storage, visit, coarsePointer }: { storage: S
     settings: stored.settings,
     url,
     view: undefined,
+    own() {
+      return effectiveOptions(this.settings, url);
+    },
     options() {
-      const own = effectiveOptions(this.settings, url);
-      return this.view ? { ...own, ...this.view } : own;
+      return this.view ? { ...this.own(), ...this.view } : this.own();
     },
   };
 }
@@ -263,7 +267,7 @@ export function makeGameSettings(host: GameSettingsHost) {
   function applySettings(s: Settings): boolean {
     useSettings(s);
     const saved = saveSettings(storage, s, prefs.defaults);
-    plugins.events.emit('settingsChanged', { settings: s, options: options() });
+    plugins.events.emit('settingsChanged', { settings: s, options: prefs.own() });
     return saved;
   }
 

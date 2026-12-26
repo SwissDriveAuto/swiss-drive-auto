@@ -937,7 +937,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       userStore,
       races: raceArea.forPlugins,
       // copies both ways: a plugin changes the engine's settings only through apply
-      settings: { get: () => cloneSettings(prefs.settings), options: () => prefs.options(), apply: (s) => applySettings(cloneSettings(s)) },
+      settings: { get: () => cloneSettings(prefs.settings), options: () => prefs.own(), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
       openMenuPage,
       position() {

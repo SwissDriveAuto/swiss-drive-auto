@@ -123,7 +123,7 @@ export interface BenchmarkFinishedEvent {
 export interface SettingsChangedEvent {
   /** The stored settings. */
   settings: Settings;
-  /** The options in effect (the stored ones with this visit's overrides). */
+  /** The options in effect (the stored ones with this visit's overrides; never those of an opened picture). */
   options: Options;
 }
 
@@ -365,7 +365,7 @@ export class SlotRegistry {
 export interface PluginSettings {
   /** The stored settings. */
   get(): Settings;
-  /** The options in effect (with this visit's overrides). */
+  /** The options in effect (with this visit's overrides; never those of an opened picture). */
   options(): Options;
   /** Applies and saves new settings (as the settings page does); false when they could not be saved. */
   apply(s: Settings): boolean;
