@@ -2,7 +2,7 @@
  * The frame loop: what moves, loads and is drawn in each frame and in which order, the boxes with the numbers, and the
  * measurement of the frame rate.
  */
-import { Vector3, type Group, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
 import type { EngineSound } from './engine-sound.ts';
@@ -17,6 +17,7 @@ import type { makeGameObjects } from './game-objects.ts';
 import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
+import { seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -25,7 +26,6 @@ import type { makeGameWalk } from './game-walk.ts';
 import type { HeadlightPose } from './headlights.ts';
 import type { Hud } from './hud.ts';
 import type { InputHold } from './input-hold.ts';
-import type { DesktopInput } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
@@ -33,7 +33,6 @@ import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
-import type { VehicleInput } from './vehicle.ts';
 import type { WorldStreamer } from './world-package.ts';
 
 const MEASURE_MS = 30_000;
@@ -46,13 +45,9 @@ export interface GameFrameHost {
   signal: AbortSignal;
   renderer: WebGLRenderer;
   scene: Scene;
-  camera: PerspectiveCamera;
-  /** At the feet of the player. */
-  rig: Group;
   /** The eyes above the feet, m. */
   eyeHeight: number;
   graphics: Graphics;
-  desktop: DesktopInput;
   touch: TouchControls;
   inputHold: InputHold;
   hud: Hud;
@@ -75,7 +70,7 @@ export interface GameFrameHost {
   objectArea: ReturnType<typeof makeGameObjects>;
   vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateRide'>;
   walkArea: Pick<ReturnType<typeof makeGameWalk>, 'updateDesktop' | 'updateXr' | 'levelLabel'>;
-  controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad' | 'padIntent'>;
+  controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad'>;
   displayArea: ReturnType<typeof makeGameDisplays>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
@@ -86,7 +81,7 @@ export interface GameFrameHost {
 }
 
 export function makeGameFrame(host: GameFrameHost) {
-  const { options, game, signal, renderer, scene, camera, rig, eyeHeight, graphics, desktop, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
+  const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
   const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
@@ -94,14 +89,16 @@ export function makeGameFrame(host: GameFrameHost) {
   const { playerPosition, heightAboveGround, updateFlyingHud } = host.displayArea;
   const { bench, playMode, placeBenchCamera } = host.benchArea;
   const { worldReaches, reportPosition } = host.loadArea;
+  const { seats } = game;
+  /** Who does alone what one person does: VR, walking, the teleport, the benchmark, the pause; and whose picture it is while there is one. */
+  const seat = seats[0];
+  const { rig, camera, desktop } = seat;
 
   let measurement: Measurement | undefined;
   let lastSummary: FrameSummary | undefined;
   const frames = new FrameWindow(1000);
   let cpuMs = 0;
   let lastRender = { calls: 0, triangles: 0 };
-  /** The controls of a frame that drove (else the sound fades out). */
-  let soundInput: VehicleInput | undefined;
 
   const formatSummary = (s: FrameSummary): string =>
     t('game.stats.summary', { seconds: s.seconds.toFixed(1), count: s.frames, fps: s.avgFps.toFixed(1), ms: s.avgFrameMs.toFixed(1), low: s.low1Fps.toFixed(1), p99: s.p99FrameMs.toFixed(1), max: s.maxFrameMs.toFixed(1) });
@@ -126,20 +123,20 @@ export function makeGameFrame(host: GameFrameHost) {
 
   const camPos = new Vector3();
 
-  /** Whether the camera is inside the house (its lowest level's outline, below the top of the house). */
-  function insideHouse(): boolean {
-    if (!houseArea.house || !houseArea.footprint || game.driving?.active) return false;
-    camera.getWorldPosition(camPos);
+  /** Whether the camera of `s` is inside the house (its lowest level's outline, below the top of the house). */
+  function insideHouse(s: Seat): boolean {
+    if (!houseArea.house || !houseArea.footprint || s.driving?.active) return false;
+    s.camera.getWorldPosition(camPos);
     const top = houseArea.top(houseArea.house);
     if (camPos.y < houseArea.placement.y + houseArea.footprint.floor - 0.5 || camPos.y > top) return false;
     return houseArea.overHouse(camPos.x, camPos.z);
   }
 
-  /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
-  function vehicleLight(): { headlights?: HeadlightPose; inTunnel?: boolean } {
-    if (!game.driving?.placed) return {};
-    const { x, y, z } = game.driving.vehicle.position;
-    return { headlights: game.driving.headlights(), inTunnel: !!game.driving.world.roads.tubeAt(x, z, y + 0.5) };
+  /** The headlights of the vehicle that `s` uses, also where it was left, and whether it stands in a tunnel. */
+  function vehicleLight({ driving }: Seat): { headlights?: HeadlightPose; inTunnel?: boolean } {
+    if (!driving?.placed) return {};
+    const { x, y, z } = driving.vehicle.position;
+    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
   }
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -171,6 +168,14 @@ export function makeGameFrame(host: GameFrameHost) {
       lastEdgeNote = time;
       hud.setNote(t('game.map.edge'));
     }
+  }
+
+  /** A far-reaching view needs a larger near plane while flying, to keep depth precision. */
+  function setNear({ camera, walker, driving, ride }: Seat): void {
+    const near = walker?.fly || ride ? 0.5 : driving?.active ? 0.2 : 0.1;
+    if (camera.near === near) return;
+    camera.near = near;
+    camera.updateProjectionMatrix();
   }
 
   const marks = { frame: false, drivable: false };
@@ -208,7 +213,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const t0 = performance.now();
     const readsPad = !!game.walker && !renderer.xr.isPresenting;
     const padHeld = inputHold.padSilent(readsPad);
-    if (readsPad) pollGamepad(padHeld);
+    if (readsPad) pollGamepad(seat, padHeld);
     else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
     const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
@@ -219,7 +224,7 @@ export function makeGameFrame(host: GameFrameHost) {
     game.nav?.update(performance.now());
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // the pause: nothing moves, and the free camera is drawn
-    const still = pause.frame(before, dt, host.controlArea.padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const still = pause.frame(before, dt, seat.padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
     const worldTime = pause.time(time);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
@@ -239,19 +244,13 @@ export function makeGameFrame(host: GameFrameHost) {
     } else if (game.walker && !paused) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (game.driving?.active) updateDriving(dt, worldTime / 1000, dataHold);
-      else if (game.ride) updateRide(game.ride, dt);
+      else if (seat.driving?.active) {
+        for (let i = 0; i < seats.length; i++) updateDriving(seats[i]!, dt, worldTime / 1000, dataHold);
+      } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
       houseArea.interior?.update(game.driving?.active ? rig.position : game.walker.position, dt, houseArea.roof?.visible ?? true);
-      if (game.scenery) {
-        // a far-reaching view needs a larger near plane while flying, to keep depth precision
-        const near = game.walker.fly || game.ride ? 0.5 : game.driving?.active ? 0.2 : 0.1;
-        if (camera.near !== near) {
-          camera.near = near;
-          camera.updateProjectionMatrix();
-        }
-      }
+      if (game.scenery) for (let i = 0; i < seats.length; i++) setNear(seats[i]!);
     }
     // (the trains stand, and are drawn for the free camera)
     if (still) updateTrains(0);
@@ -261,7 +260,7 @@ export function makeGameFrame(host: GameFrameHost) {
       if (game.loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       jumps.coverWorld();
-      game.scenery.update(camera, game.driving?.active ? game.driving.vehicle.position : (game.walker?.position ?? rig.position), performance.now(), pause.time(performance.now()));
+      game.scenery.update(camera, seatPosition(seat), performance.now(), pause.time(performance.now()));
     }
     // (also once more after the last one is gone)
     if (options.extraObjects || objectArea.ownObjects.size || !previewEl.hidden) objectArea.markPreview();
@@ -276,10 +275,10 @@ export function makeGameFrame(host: GameFrameHost) {
       game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
     }
     game.removals?.update();
-    engineSound.update(dt, soundInput && game.driving?.active ? game.driving.vehicle : undefined, soundInput, game.driving?.kind === 'bike' && !!game.driving.bike.crash);
-    soundInput = undefined;
+    engineSound.update(dt, seat.controls && seat.driving?.active ? seat.driving.vehicle : undefined, seat.controls, seat.driving?.kind === 'bike' && !!seat.driving.bike.crash);
+    seat.controls = undefined;
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt, still ? 0 : dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(seat), indoor: insideHouse(seat), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight(seat) }, dt, still ? 0 : dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
@@ -306,7 +305,7 @@ export function makeGameFrame(host: GameFrameHost) {
       const o = prefs.options();
       const car = game.driving?.active ? game.driving.vehicle : undefined;
       const p = car?.position ?? game.walker.position;
-      locationHud.update(performance.now(), { coords: o.showCoords, address: o.showAddress }, { x: p.x, y: p.y, z: p.z, driving: !!car, aboveGround: heightAboveGround() });
+      locationHud.update(performance.now(), { coords: o.showCoords, address: o.showAddress }, { x: p.x, y: p.y, z: p.z, driving: !!car, aboveGround: heightAboveGround(seat) });
       updateFlyingHud(o, time, paused);
     }
     if (time - lastHud > 500) {
@@ -338,8 +337,6 @@ export function makeGameFrame(host: GameFrameHost) {
     measure,
     /** Measures the frame rate, unless it is measured already. */
     startMeasuring: () => void (measurement ?? measure()),
-    /** The controls of a frame that drove. */
-    useControls: (input: VehicleInput) => void (soundInput = input),
     /** The frame rate of the last second, and what the last frame drew. */
     stats: () => ({ ...frames.summary(), ...lastRender, cpuMs }),
   };
