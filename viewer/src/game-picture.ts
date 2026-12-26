@@ -15,7 +15,7 @@ import { readRecipe, writeRecipe, type PictureRecipe } from './picture-recipe.ts
 import type { PluginHost } from './plugins.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
-/** The picture waits at most this long for finer terrain, ms: a click of the player opens the share dialog of a browser only for some seconds. */
+/** The picture waits at most this long for finer terrain and for the logo, ms: a click of the player opens the share dialog of a browser only for some seconds. */
 const LOAD_MS = 3000;
 /** The box comes back when the camera stood still for this long, ms. */
 const STILL_MS = 350;
@@ -86,6 +86,16 @@ interface Job {
 /** The pause, or the box, ended before the picture was there. */
 class Cancelled extends Error {}
 
+/** What comes in time, ms; undefined for what does not. */
+export async function inTime<T>(work: Promise<T> | undefined, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const windowSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
 
 export function makeGamePicture(host: GamePictureHost) {
@@ -102,7 +112,7 @@ export function makeGamePicture(host: GamePictureHost) {
   let logoUrl = host.logo;
   let logo: { image: HTMLImageElement; size: Size } | undefined;
   let logoLoad: Promise<void> | undefined;
-  /** Without its logo a picture is still a picture: the host reads why in the console. */
+  /** Without its logo a picture is still a picture: the host reads why in the console. One that is late is in the next picture. */
   function loadLogo(): Promise<void> {
     if (!logoUrl) return Promise.resolve();
     return (logoLoad ??= (async () => {
@@ -137,7 +147,7 @@ export function makeGamePicture(host: GamePictureHost) {
     const world = game.worldPkg;
     // the terrain is as fine as the pixels of the picture ask, not those of the screen
     if (world) world.viewHeight = Math.max(renderer.domElement.height, (sizeNow(format).height * window.innerHeight) / pictureFrame(format, windowSize(), shape).height);
-    void Promise.all([loadLogo(), world?.settled(LOAD_MS)]).then(() => (own.ready = true));
+    void Promise.all([inTime(loadLogo(), LOAD_MS), world?.settled(LOAD_MS)]).then(() => (own.ready = true));
     showState();
     return promise;
   }

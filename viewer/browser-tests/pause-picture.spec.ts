@@ -203,6 +203,17 @@ test('a picture without a logo is the scene alone, as on the screen: nothing is 
   expect(far.low, 'pixels that differ in the lowest fifth, where a logo stands').toBeLessThan(150);
 });
 
+test('a logo that does not come does not hold the picture', async ({ game }) => {
+  await pauseInTheCar(game, {}, '');
+  // (nobody answers)
+  await game.page.route('**/late-logo.png', () => undefined);
+  await game.vt((vt) => void vt.pause.picture.useLogo('/late-logo.png'));
+  await game.press('Enter');
+  const file = game.page.waitForEvent('download', { timeout: 20_000 });
+  await box(game).getByRole('button', { name: text('game.picture.save'), exact: true }).click();
+  expect((await readFile(await (await file).path())).length).toBeGreaterThan(20_000);
+});
+
 test('the frame, the keys and the gamepad; the box goes away while the camera moves', async ({ game }) => {
   const { page } = game;
   await page.addInitScript(() => {

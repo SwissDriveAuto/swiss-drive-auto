@@ -11,7 +11,7 @@ import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { BLOCK_SIZE, parseBlockId, type Block } from '../../tools/lib/blocks.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GamePause, PauseView } from './game-pause.ts';
-import { windowSize } from './game-picture.ts';
+import { inTime, windowSize } from './game-picture.ts';
 import { coordinatesOf, mapVersion, type GameRecipeHost } from './game-recipe.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
@@ -198,7 +198,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
 
     const models = Promise.all(recipe.vehicles.map(({ kind, model }) => (kind === 'kart' || model === undefined ? true : vehicles.available(kind, model))));
     const roads = recipe.world.roads.length && !game.nav?.roads ? game.nav?.load() : undefined;
-    const [found] = await Promise.all([inTime(models), inTime(roads?.catch(() => undefined)), jumps.lookThere()]);
+    const [found] = await Promise.all([inTime(models, WAIT_MS), inTime(roads?.catch(() => undefined), WAIT_MS), jumps.lookThere()]);
     if (!isOpen()) return refuse('closed');
 
     scene.setRace(recipe.world.race);
@@ -250,9 +250,6 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     const { x, z } = placeIn(game.worldPkg!.origin, { e: block.e + BLOCK_SIZE / 2, n: block.n + BLOCK_SIZE / 2, height: 0 });
     return host.mapAt(x, z) !== 'none';
   }
-
-  /** What comes in time; undefined for what does not. */
-  const inTime = <T>(work: Promise<T> | undefined): Promise<T | undefined> => Promise.race([work, new Promise<undefined>((r) => setTimeout(r, WAIT_MS))]);
 
   /** The options as they are in effect without a picture (the quality can be one for this visit). */
   function ownOptions(): PictureOptions {

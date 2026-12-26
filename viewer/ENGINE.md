@@ -550,7 +550,7 @@ More reasons can come later: treat one that you do not know as `given-up`. `race
 
 **Pictures of the pause.** In the pause the player saves a picture as PNG on the own device: the whole screen, 1.91:1, 1:1 or 9:16 ([viewer/README.md](README.md#pause) has the sizes). It is the scene alone, without any box, with your logo when you give one. The terms of the map data ask for the sources where a picture is published, and the picture itself does not have them: put `credits` (below) beside it. Without a host there is only saving.
 
-- **Your logo:** `pictureLogo` is the address of an image, drawn at the bottom left with a soft shadow, at most 28 % of the width and 15 % of the shorter side. Take a PNG or an SVG with a clear ground that can be read on light and on dark land, at least 300 pixels high; an SVG needs `width` and `height`. From another server it needs CORS (`Access-Control-Allow-Origin`). When it cannot be read, the console says so and the pictures have no logo. The engine reads it when the box opens for the first time.
+- **Your logo:** `pictureLogo` is the address of an image, drawn at the bottom left with a soft shadow, at most 28 % of the width and 15 % of the shorter side. Take a PNG or an SVG with a clear ground that can be read on light and on dark land, at least 300 pixels high; an SVG needs `width` and `height`. From another server it needs CORS (`Access-Control-Allow-Origin`). When it cannot be read, the console says so and the pictures have no logo. The engine reads it when the box opens for the first time. A picture waits for it at most three seconds and is then made without it.
 - **Your own button:** the slot `pause.picture` stands beside "Save". `picture.take()` makes the picture that the frame shows and gives a `PausePicture`: `blob` (the PNG, with your logo), `format` (`screen`, `1.91:1`, `1:1`, `9:16`), `width`, `height`, `fileName`, `credits` and `recipe` (below). `credits` is a text: the notices of the sources of the open map, word for word as on the page "Credits", one on each line. `picture.format` is the format chosen now.
 
 ```ts
@@ -568,7 +568,7 @@ ctx.slot('pause.picture', {
 });
 ```
 
-- `take()` takes up to about four seconds: it waits for finer terrain first. The camera stands meanwhile. It rejects when the player closes the box or goes on, and when the device cannot make the picture. A browser opens its share dialog (`navigator.share`) only shortly after a click: when that fails, show a second button for the picture that is ready.
+- `take()` takes up to about four seconds: it waits for finer terrain and for your logo first. The camera stands meanwhile. It rejects when the player closes the box or goes on, and when the device cannot make the picture. A browser opens its share dialog (`navigator.share`) only shortly after a click: when that fails, show a second button for the picture that is ready.
 - The frame loop goes on in the pause. For a dialog of your own put it outside the container (all else in it is hidden) and call `holdInput`.
 - **The recipe:** `recipe` is a `PictureRecipe`, plain JSON with a `version` (now 1): all that changes what one sees, so that the same picture can be made again. The same recipe is inside the PNG, so the file alone is enough. It is undefined in the rare case that it could not be written (the console says why); the picture is there all the same. It says where the player was, and the box tells the player so: ask before you publish the place.
 
