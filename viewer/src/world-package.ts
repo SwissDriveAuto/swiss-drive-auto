@@ -129,7 +129,7 @@ import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, nearestDistance, nearestDistanceXz, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Point3Like, type Resident, type TileNode } from './tiles.ts';
-import { FINISHED_VIEW, neededForView } from './finished-view.ts';
+import { FINISHED_VIEW, neededForView, type ViewItem } from './finished-view.ts';
 import { followViews, type StreamView, type WorldView } from './stream-view.ts';
 import type { CompositeWorld } from './world.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
@@ -363,6 +363,9 @@ interface FileTrouble {
   /** The last one, performance.now() ms. */
   at: number;
 }
+
+/** Once its files are there, the trees and the grass around one of several people get this long, ms. */
+const PLANT_MS = 1200;
 
 /** What a vehicle waits for (`drivableAt`). */
 export interface DriveData {
@@ -737,6 +740,8 @@ export class WorldStreamer implements Scenery {
   private covered = false;
   /** The files of that picture that are there (one that failed or is missing counts), and for how many updates all of them have been. */
   private picture = { done: 0, total: 0, whole: 0, built: false };
+  /** The views whose picture is waited for while the others go on (`watchView`); `since`: when all its files were there first, ms. */
+  private readonly watched = new Map<number, { ready: boolean; done: number; total: number; since: number | undefined }>();
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
@@ -2274,6 +2279,7 @@ export class WorldStreamer implements Scenery {
     if (this.look === 'game') this.vines?.update(this.views, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, VINES_BY_QUALITY), this.vineSource, needed && COVERED_BUDGET_MS);
     this.aim(0);
     if (needed) this.lookAtPicture(needed);
+    for (const view of this.watched.keys()) this.lookAtView(view, wanted, now);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
@@ -2992,6 +2998,35 @@ export class WorldStreamer implements Scenery {
     const { done, total, whole, built } = this.picture;
     // (the tiles to draw are chosen before the last file is taken in: the update after it draws them)
     return { ready: whole > 1 && built, done, total };
+  }
+
+  /**
+   * One person at the screen waits behind a screen of their own, while the others see their pictures: `viewPicture`
+   * says from the next `update` on how far the picture of `view` is (again from the beginning), until this is off.
+   * Unlike with `coverView`, nothing is loaded or made faster: the others must not notice it.
+   */
+  watchView(view: number, on: boolean): void {
+    if (on) this.watched.set(view, { ready: false, done: 0, total: 0, since: undefined });
+    else this.watched.delete(view);
+  }
+
+  /** How far the picture of a watched view is, as `view` says it for all. */
+  viewPicture(view: number): { ready: boolean; done: number; total: number } | undefined {
+    return this.watched.get(view);
+  }
+
+  private lookAtView(view: number, wanted: ReadonlyMap<string, ViewItem>, now: number): void {
+    const w = this.watched.get(view)!;
+    const v = this.views[view];
+    const f = this.focuses[view];
+    if (!v || !f) return;
+    const needed = neededForView({ wanted, tile: (id) => this.tree.byId.get(id), refined: this.refined, views: [v], fittedLevel: this.fittedLevel, looks: (t) => this.looksOf(t) });
+    w.done = this.settledCount(needed);
+    w.total = needed.size;
+    const there = w.done === w.total && this.landmarks?.knownAt(f.x, f.z) !== false && (v.openings.done || !v.openings.reach) && !this.landmarks?.comingNear(f.x, f.z, FINISHED_VIEW.buildings);
+    if (!there) w.since = undefined;
+    // (the trees and the grass are planted for everybody: around a vehicle that drives they are never finished)
+    else w.ready = now - (w.since ??= now) >= PLANT_MS;
   }
 
   /** The files that give a terrain tile its look now: its land cover, or the image it shows. */

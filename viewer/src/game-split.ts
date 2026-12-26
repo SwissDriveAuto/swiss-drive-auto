@@ -21,6 +21,7 @@ import { hasGamepad, SplitDialog } from './split-dialog.ts';
 import { SplitDisplay } from './split-display.ts';
 import type { SplitPerson } from './split-join.ts';
 import { placeBeside, type Place } from './split-place.ts';
+import type { DriveVehicle } from './vehicle.ts';
 import { Walker } from './walker.ts';
 import type { CompositeWorld } from './world.ts';
 
@@ -114,9 +115,8 @@ export function makeGameSplit(host: GameSplitHost) {
 
   const [low, high] = [new Vector3(), new Vector3()];
 
-  /** A free place beside the first vehicle for `d`, else that of the nearest road (undefined). */
-  function placeFor(d: Driving): Place | undefined {
-    const v = first.driving!.vehicle;
+  /** A free place beside `v` for `d`, else that of the nearest road (undefined). */
+  function placeFor(d: Driving, v: DriveVehicle): Place | undefined {
     const { x, y, z } = v.position;
     const { roads, obstacles } = d.world;
     const tunnel = v.level === 'tunnel';
@@ -140,12 +140,12 @@ export function makeGameSplit(host: GameSplitHost) {
     );
   }
 
-  /** Puts the second person beside the first one; false when there is no road at all. */
-  function putBeside(second: Seat, d: Driving): boolean {
-    const v = first.driving!.vehicle;
-    second.walker!.position.copy(v.position);
-    second.desktop.yaw = second.desktop.pitch = 0;
-    return !d.enter(second.walker!, v.yaw, placeFor(d));
+  /** Puts `who` beside `other`; false when there is no road at all. */
+  function putBeside(who: Seat, d: Driving, other: Seat): boolean {
+    const v = other.driving!.vehicle;
+    who.walker!.position.copy(v.position);
+    who.desktop.yaw = who.desktop.pitch = 0;
+    return !d.enter(who.walker!, v.yaw, placeFor(d, v));
   }
 
   // ---------------------------------------------------------------- start and end
@@ -245,7 +245,7 @@ export function makeGameSplit(host: GameSplitHost) {
     Object.assign(second, { walker, driving: d, vehicle: two.vehicle } satisfies Partial<Seat>);
     second.camera.far = first.camera.far;
     d.switchTo(two.vehicle);
-    if (!putBeside(second, d)) {
+    if (!putBeside(second, d, first)) {
       leave(second);
       return t('game.split.noRoom');
     }
@@ -287,7 +287,12 @@ export function makeGameSplit(host: GameSplitHost) {
   /** The first person was put somewhere else: the second one comes along. */
   function follow(): void {
     const second = seats[1];
-    if (second?.driving && first.driving?.active) putBeside(second, second.driving);
+    if (second?.driving && first.driving?.active) putBeside(second, second.driving, first);
+  }
+
+  /** Puts one of them beside another one; false when there is no place. */
+  function beside(who: Seat, other: Seat): boolean {
+    return !!who.driving?.active && !!other.driving?.active && putBeside(who, who.driving, other);
   }
 
   /** While the screen is split: says that both only drive (for what one person alone can do). */
@@ -308,6 +313,7 @@ export function makeGameSplit(host: GameSplitHost) {
     start,
     end,
     follow,
+    beside,
     refuses,
     /** An action that nobody has in the split screen: says so once for each. */
     refuseAction(a: Action): void {
