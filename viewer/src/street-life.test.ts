@@ -105,7 +105,7 @@ test('every kind of car stands on its wheels and fits the same place; the lamp s
 test('the layer collides as drawn, and keeps its obstacles on low quality', () => {
   const life = new StreetLife();
   const src = { roads: new RoadNetwork([street()]), ground: town, terrain: () => 10, version: () => 1 };
-  life.update(new Vector3(0, 12, 0), 'high', src, 0);
+  life.update([new Vector3(0, 12, 0)], 'high', src, 0);
   const { cars, lamps } = life.count;
   assert.ok(cars > 0 && lamps > 0);
   let hits = 0;
@@ -116,7 +116,7 @@ test('the layer collides as drawn, and keeps its obstacles on low quality', () =
   assert.equal(hits, 2 * cars + lamps);
   const high = life.count;
   // a race meets the same cars and lamps nearby on low; the kerbs and crossings, which do not collide, go
-  life.update(new Vector3(0, 12, 0), 'low', src, 1000);
+  life.update([new Vector3(0, 12, 0)], 'low', src, 1000);
   const low = life.count;
   assert.ok(low.cars > 0 && low.cars <= high.cars && low.lamps > 0 && low.lamps <= high.lamps, JSON.stringify(low));
   assert.equal(low.kerbs + low.bars, 0);
@@ -128,7 +128,7 @@ test('the layer collides as drawn, and keeps its obstacles on low quality', () =
   };
   const onLow = seen();
   assert.ok(onLow.length > 0);
-  life.update(new Vector3(0, 12, 0), 'high', src, 2000);
+  life.update([new Vector3(0, 12, 0)], 'high', src, 2000);
   assert.deepEqual(seen(), onLow);
   life.dispose();
 });
@@ -138,12 +138,12 @@ test('land cover that loads right after a refresh is waited for, but placed at o
   let version = 1;
   const src = { roads: new RoadNetwork([street()]), ground: (x: number, z: number) => (version > 1 ? town(x, z) : undefined), terrain: () => 10, version: () => version };
   const eye = new Vector3(0, 12, 0);
-  life.update(eye, 'high', src, 0);
+  life.update([eye], 'high', src, 0);
   assert.equal(life.count.cars, 0);
   version = 2;
-  life.update(eye, 'high', src, 100);
+  life.update([eye], 'high', src, 100);
   assert.equal(life.count.cars, 0);
-  life.update(eye, 'high', src, 100, true);
+  life.update([eye], 'high', src, 100, true);
   assert.ok(life.count.cars > 0);
   life.dispose();
 });
@@ -158,7 +158,7 @@ test('the rules hide and free the cars and lamps at once, with the camera still,
   };
   const stands = { share: 1, solid: true };
   const gone = { share: 0, solid: false };
-  life.update(new Vector3(0, 12, 0), 'high', src, 0);
+  life.update([new Vector3(0, 12, 0)], 'high', src, 0);
   const all = life.count;
   const before = seen();
   life.setRules({ parkedCars: gone, streetLamps: gone, streetFurniture: stands });
@@ -296,7 +296,7 @@ test('a car park has its lines on both sides of each place, also where no car st
   assert.equal(furnish(src.roads, 0, 0, 150, src.ground, src.terrain, mapped(...bays(-100, 100, 40))).bays.length, 0);
 
   const life = new StreetLife();
-  life.update(new Vector3(0, 12, 0), 'high', src, 0);
+  life.update([new Vector3(0, 12, 0)], 'high', src, 0);
   const drawn = (name: string): number => (life.root.children.find((c) => c.name === name) as { count?: number; visible: boolean } | undefined)?.count ?? 0;
   const near = drawn('car-paint') + drawn('estate-paint') + drawn('tall-paint');
   assert.ok(near > 0 && near < life.count.cars);
@@ -307,6 +307,6 @@ test('a car park has its lines on both sides of each place, also where no car st
   life.setRules({ parkedCars: { share: 0, solid: false }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } });
   assert.deepEqual([life.count.cars, drawn('estate-paint'), life.count.bays > 0], [0, 0, true]);
   // detail, as the crossings are
-  life.update(new Vector3(0, 12, 0), 'low', src, 1000);
+  life.update([new Vector3(0, 12, 0)], 'low', src, 1000);
   assert.equal(life.count.bays, 0);
 });

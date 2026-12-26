@@ -106,7 +106,7 @@ test('the vines stand on the terrain that is drawn, and again on the next one', 
   const vines = new Vines({ value: 0 });
   const eye = new Vector3(5, 502, 5);
   const settle = () => {
-    do vines.update(eye, 'lowest', src);
+    do vines.update([eye], 'lowest', src);
     while (vines.count.waiting);
   };
   settle();
@@ -133,9 +133,9 @@ test('the vines stand on the terrain that is drawn, and again on the next one', 
   assert.equal(vines.count.pieces, stood);
   assert.equal(vines.reach.value, VINE_REACH.lowest);
   // out of reach from above, and none when switched off
-  vines.update(new Vector3(5, 700, 5), 'lowest', src);
+  vines.update([new Vector3(5, 700, 5)], 'lowest', src);
   assert.equal(vines.count.pieces, 0);
-  vines.update(eye, 'off', src);
+  vines.update([eye], 'off', src);
   assert.deepEqual([vines.group.children.length, vines.reach.value], [0, 0]);
   vines.dispose();
 });

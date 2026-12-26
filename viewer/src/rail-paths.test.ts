@@ -60,9 +60,9 @@ describe('rail paths in the viewer', () => {
     const tracks = new RailTracks(() => undefined);
     tracks.grow(new RailNet([file([path([[0, 0], [100, 0]])])]));
     const eye = new Vector3(50, 2, 0);
-    tracks.update(eye, 'high');
+    tracks.update([eye], 'high');
     assert.equal(tracks.count.shown, 0);
-    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update(eye, 'high');
+    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update([eye], 'high');
     assert.equal(tracks.count.shown, 1);
     tracks.dispose();
   });

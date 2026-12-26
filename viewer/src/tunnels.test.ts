@@ -70,11 +70,11 @@ describe('road tunnels in the viewer', () => {
     const many = Array.from({ length: MAX_BOXES + 2 }, (_, i): (typeof a & object)['openings'][number] => [a!.x + a!.dx * (2 * i + 1), a!.z, a!.dx, a!.dz, 1, 4, a!.y, 0, 1.5, 5]);
     tunnels.setPortals([{ ...portals, portals: [{ ...a!, openings: many }, b!] }]);
     const open = (x: number) => tunnels.hidesTerrain(x, 500.5, 0);
-    tunnels.update(a!.x - a!.dx * 20, a!.z);
+    tunnels.update([{ x: a!.x - a!.dx * 20, z: a!.z }]);
     assert.ok(open(a!.x + a!.dx), 'the mouth of the first');
-    tunnels.update(b!.x - b!.dx * 20, b!.z);
+    tunnels.update([{ x: b!.x - b!.dx * 20, z: b!.z }]);
     assert.ok(open(b!.x + b!.dx), 'the mouth of the other one');
-    tunnels.update(a!.x, a!.z + 5);
+    tunnels.update([{ x: a!.x, z: a!.z + 5 }]);
     assert.ok(open(a!.x + a!.dx * 40));
   });
 
@@ -236,19 +236,22 @@ describe('road tunnels in the viewer', () => {
   it('opens the terrain at the portals whose tube is loaded, near the camera only', () => {
     const { tunnels, portals } = setup();
     const p = portals.portals[0]!;
-    tunnels.update(p.x - 50, p.z);
+    tunnels.update([{ x: p.x - 50, z: p.z }]);
+    tunnels.aim(0);
     assert.ok(tunnels.uniforms.vtTunN.value > 0 && tunnels.uniforms.vtTunN.value <= MAX_BOXES);
     assert.ok(tunnels.hidesTerrain(p.x + p.dx * 4, p.y + 2, p.z + p.dz * 4), 'the hill in the mouth');
     assert.ok(!tunnels.hidesTerrain(p.x + p.dx * 4, p.y + 20, p.z + p.dz * 4), 'not above it');
     assert.ok(tunnels.blocked(p.x + p.dx * 4, p.z + p.dz * 4), 'no trees in the mouth');
     assert.ok(!tunnels.blocked(p.x - 60, p.z + 40), 'trees elsewhere');
-    tunnels.update(p.x + 5000, p.z);
+    tunnels.update([{ x: p.x + 5000, z: p.z }]);
+    tunnels.aim(0);
     assert.equal(tunnels.uniforms.vtTunN.value, 0, 'far away the hill is closed');
     // without the tube loaded no hole
     tunnels.removeTile('t');
     const empty = new Tunnels(new RoadNetwork());
     empty.setPortals([portals]);
-    empty.update(p.x - 50, p.z);
+    empty.update([{ x: p.x - 50, z: p.z }]);
+    empty.aim(0);
     assert.equal(empty.uniforms.vtTunN.value, 0);
   });
 
@@ -276,7 +279,7 @@ describe('road tunnels in the viewer', () => {
       const tunnels = new Tunnels(roads, terrain);
       tunnels.setPortals([tunnelPortals(net, { heightAt: hill, origin })]);
       tunnels.addTile('t', file);
-      tunnels.update(-100, 0);
+      tunnels.update([{ x: -100, z: 0 }]);
       const walls = tunnels.collision();
       for (const lane of [4, 4.4, 5]) {
         const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls });

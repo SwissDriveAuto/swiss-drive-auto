@@ -59,7 +59,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   let trainTime = 0;
   /** The player on foot is at the end of a waiting train (the note comes once). */
   let atTrain = false;
-  const camPos = new Vector3();
+  /** Of all seats, for the trains. */
+  const cameras: Vector3[] = [];
 
   /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
   async function makeDriving({ walker, gamepad }: Seat): Promise<Driving | string> {
@@ -265,7 +266,10 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     const { walker } = seat;
     if (!trains || !walker) return;
     trainTime += dt;
-    trains.update(trainTime, seat.camera.getWorldPosition(camPos), seatPosition(seat));
+    cameras.length = game.seats.length;
+    for (let i = 0; i < cameras.length; i++) game.seats[i]!.camera.getWorldPosition((cameras[i] ??= new Vector3()));
+    // (they are drawn for everybody, and wait near the first seat only: two at one screen drive, they ride no train)
+    trains.update(trainTime, cameras, seatPosition(seat));
     if (seat.ride || seat.driving?.active || walker.fly || game.races?.racing) return;
     const at = !!trains.cabAt(walker.position);
     if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));

@@ -450,7 +450,7 @@ describe('drawing placed objects', () => {
   /** As many frames as it needs. */
   const draw = (s: ObjectScene, eye: Vector3, g: ObjectGround): number => {
     let frames = 0;
-    do s.update(eye, g);
+    do s.update([eye], g);
     while (++frames < 500 && s.count.waiting);
     return frames;
   };
@@ -482,11 +482,11 @@ describe('drawing placed objects', () => {
     const s = make();
     s.set([pitch('o-1', { at: small.at, heading: 0, size: [28, 28] })], ORIGIN);
     const eye = new Vector3(0, 500, 0);
-    s.update(eye, ground());
+    s.update([eye], ground());
     assert.ok(s.count.waiting > 0 && now < 10, `${now} steps in one frame`);
     assert.ok(draw(s, eye, ground()) > 2);
     const turf = s.root.getObjectByName('football-pitch areas');
-    s.update(eye, { ...ground('b'), drawnVersion: 2 });
+    s.update([eye], { ...ground('b'), drawnVersion: 2 });
     assert.ok(s.count.waiting > 0);
     assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
   });
@@ -498,10 +498,10 @@ describe('drawing placed objects', () => {
       const clock = t.mock.method(performance, 'now', () => (now += 0.5));
       const s = make();
       s.set(Array.from({ length: 40 }, (_, i) => pitch(`o-${i}`, { at: small.at, size: [28, 28] })), ORIGIN);
-      s.update(new Vector3(0, 500, 0), ground());
+      s.update([new Vector3(0, 500, 0)], ground());
       now += gap;
       const from = now;
-      s.update(new Vector3(0, 500, 0), ground());
+      s.update([new Vector3(0, 500, 0)], ground());
       clock.mock.restore();
       assert.ok(s.count.waiting > 0);
       return now - from;
@@ -536,7 +536,7 @@ describe('drawing placed objects', () => {
     let west = 'a';
     const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [{ id: minX < 0 ? west : 'east', heights: field }], drawnVersion: 1, terrainHeightAt: () => (asked++, 500) };
     const eye = new Vector3(150, 500, 50);
-    s.update(eye, g);
+    s.update([eye], g);
     assert.ok(asked > 0 && asked < 1000, `${asked} in the first frame`);
     assert.ok(s.laying);
     // (what waits does not hold up a race, which hides it)

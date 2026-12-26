@@ -4,9 +4,10 @@
  * looks into its beam. No light falls on the ground. By day nothing is computed or drawn; the lamps themselves are
  * objects (mapped-airports.ts).
  */
-import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector4, type Vector3 } from 'three';
+import { AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector4 } from 'three';
 import type { LightColour, MapObject } from '../../tools/map/world/objects-format.ts';
 import type { Quality } from './graphics.ts';
+import type { Point3Like } from './tiles.ts';
 
 /** How far they shine, m: within what is loaded of the map (1500 m). */
 const REACH: Readonly<Record<Quality, number>> = { lowest: 600, low: 900, medium: 1200, high: 1450 };
@@ -91,8 +92,8 @@ export class AirportLights {
     this.queue = this.objects.filter((o) => !this.places.has(o));
   }
 
-  /** Per frame at night. */
-  update(eye: Vector3, quality: Quality, ground: LightGround): void {
+  /** Per frame at night. `eye`: where the numbers count from; the lights of all airports shine, in every view. */
+  update(eye: Point3Like, quality: Quality, ground: LightGround): void {
     this.reach.value = REACH[quality];
     // other terrain is drawn: its heights differ a little (a look under way is finished first)
     if (!this.queue.length && ground.drawnVersion !== this.seen) {
@@ -116,7 +117,7 @@ export class AirportLights {
     this.mesh.visible = false;
   }
 
-  private write(eye: Vector3): void {
+  private write(eye: Point3Like): void {
     this.changed = false;
     const g = this.mesh.geometry;
     const n = [...this.places.values()].reduce((s, p) => s + p.length / 3, 0);

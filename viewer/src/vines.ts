@@ -20,6 +20,7 @@ import { clearanceAt, DIRECTIONS, ROW_SPACING, rowAt, type GroundTile } from '..
 import type { Detail, Quality } from './graphics.ts';
 import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
+import type { Point3Like } from './tiles.ts';
 import { leafTexture, twigTexture } from './trees.ts';
 import { VINE_COLOURS, VINE_FOOT, VINE_PIECE, VINE_TOP, vinePiece } from './vine-model.ts';
 import { f, rowsOf, SINK_GLSL, vec3, type Origin } from './vine-rows.ts';
@@ -219,6 +220,9 @@ interface Cell {
   mesh?: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
 }
 
+/** The distance in plan from the nearest camera to a square, m. */
+const nearestSquare = (b: Box, eyes: readonly Point3Like[]): number => eyes.reduce((d, eye) => Math.min(d, Math.hypot(Math.max(b.minX - eye.x, 0, eye.x - b.maxX), Math.max(b.minZ - eye.z, 0, eye.z - b.maxZ))), Infinity);
+
 export class Vines {
   readonly group = new Group();
   /** Shared with the ground: how far the vines stand now, m (0: only the bands). */
@@ -263,7 +267,7 @@ export class Vines {
     return { pieces, cells, waiting: this.waiting };
   }
 
-  update(eye: Vector3, level: Detail, src: VineSource, budgetMs = BUDGET): void {
+  update(eyes: readonly Point3Like[], level: Detail, src: VineSource, budgetMs = BUDGET): void {
     const reach = level === 'off' ? 0 : VINE_REACH[level];
     this.reach.value = reach;
     if (!reach) {
@@ -273,16 +277,22 @@ export class Vines {
     }
     const version = src.version();
     const wanted: { key: string; box: Box; d: number }[] = [];
+    const keep = new Set<string>();
     const r = Math.ceil(reach / CELL);
-    const [ci, cj] = [Math.floor(eye.x / CELL), Math.floor(eye.z / CELL)];
-    for (let j = cj - r; j <= cj + r; j++)
-      for (let i = ci - r; i <= ci + r; i++) {
-        const box = { minX: i * CELL, maxX: (i + 1) * CELL, minZ: j * CELL, maxZ: (j + 1) * CELL };
-        const d = Math.hypot(Math.max(box.minX - eye.x, 0, eye.x - box.maxX), Math.max(box.minZ - eye.z, 0, eye.z - box.maxZ));
-        if (d < reach) wanted.push({ key: `${i},${j}`, box, d });
-      }
+    for (const eye of eyes) {
+      const [ci, cj] = [Math.floor(eye.x / CELL), Math.floor(eye.z / CELL)];
+      for (let j = cj - r; j <= cj + r; j++)
+        for (let i = ci - r; i <= ci + r; i++) {
+          const key = `${i},${j}`;
+          if (keep.has(key)) continue;
+          const box = { minX: i * CELL, maxX: (i + 1) * CELL, minZ: j * CELL, maxZ: (j + 1) * CELL };
+          const d = nearestSquare(box, eyes);
+          if (d >= reach) continue;
+          wanted.push({ key, box, d });
+          keep.add(key);
+        }
+    }
     wanted.sort((a, b) => a.d - b.d);
-    const keep = new Set(wanted.map((w) => w.key));
     for (const [key, c] of this.cells) {
       if (keep.has(key)) continue;
       this.drop(c);
@@ -303,7 +313,7 @@ export class Vines {
       if (!c?.mesh) continue;
       // (the bounds of the cell say how far away it is, also from above)
       const s = c.mesh.geometry.boundingSphere!;
-      const away = s.center.distanceTo(eye) - s.radius;
+      const away = eyes.reduce((d, eye) => Math.min(d, s.center.distanceTo(eye)), Infinity) - s.radius;
       c.mesh.visible = away < reach;
       const shape = away < CLOSE ? c.close! : c.far!;
       if (c.mesh.geometry !== shape) c.mesh.geometry = shape;

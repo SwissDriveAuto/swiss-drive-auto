@@ -17,7 +17,8 @@ const source = { roads, ground: (x: number, z: number) => (Math.abs(x) < loaded 
 
 /** The places of the glows, after `frames` frames from `x`. */
 function shine(lights: StreetLights, x: number, frames = 200, from = 0): string[] {
-  for (let i = 0; i < frames; i++) lights.update(new Vector3(x, 12, 0), 'medium', source, from + i * 100);
+  for (let i = 0; i < frames; i++) lights.update({ x, y: 12, z: 0 }, 'medium', source, from + i * 100);
+  lights.aim(true);
   const g = lights.mesh.geometry;
   const at = g.getAttribute('at');
   const p = lights.mesh.position;

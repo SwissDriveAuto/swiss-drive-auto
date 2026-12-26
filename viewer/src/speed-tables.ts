@@ -16,6 +16,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, type Material } from 'three';
 import { ROAD_STYLE_CODES } from '../../tools/map/types.ts';
 import { CALMING, isCalming, type MapObject } from '../../tools/map/world/objects-format.ts';
+import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { facing } from './street-objects.ts';
 
@@ -139,9 +140,9 @@ export class SpeedTables {
     return t.road;
   }
 
-  /** Those within `r` m of (x, z) whose road is loaded, the nearest first. */
-  near(x: number, z: number, r: number): SpeedTable[] {
-    const far = (t: SpeedTable): number => Math.hypot(t.x - x, t.z - z);
+  /** Those within `r` m of one of the eyes whose road is loaded, the nearest first. */
+  near(eyes: readonly Eye[], r: number): SpeedTable[] {
+    const far = (t: SpeedTable): number => nearestEye(eyes, t.x, t.z);
     return [...this.tiles.values()].flat().filter((t) => far(t) < r && this.roadUnder(t) !== undefined).sort((a, b) => far(a) - far(b));
   }
 }
@@ -247,7 +248,7 @@ export class SpeedTableLayer {
   private readonly asphalt: Mesh;
   private readonly marks: Mesh;
   private shown: SpeedTable[] = [];
-  private readonly last = { x: Infinity, z: 0, reach: 0, version: -1 };
+  private readonly last = { eyes: new LastEyes(), reach: 0, version: -1 };
 
   /** `road`: the material of the roads; `adopt` patches the marks' own like the rest of the world (lighting.ts). */
   constructor(tables: SpeedTables, roads: RoadNetwork, road: Material, adopt?: (m: Material) => void) {
@@ -274,16 +275,16 @@ export class SpeedTableLayer {
     return this.root.visible ? this.shown.length : 0;
   }
 
-  /** Draws those around the camera; a few are laid each time, the nearest first. `version` changes when roads or tables are loaded. */
-  update(eye: { x: number; z: number }, reach: number, version: number): void {
+  /** Draws those around the cameras; a few are laid each time, the nearest first. `version` changes when roads or tables are loaded. */
+  update(eyes: readonly Eye[], reach: number, version: number): void {
     if (!this.tables.on) {
       this.root.visible = false;
       this.last.version = -1;
       return;
     }
     const { last } = this;
-    if (version === last.version && reach === last.reach && Math.hypot(eye.x - last.x, eye.z - last.z) < REFRESH) return;
-    const near = this.tables.near(eye.x, eye.z, reach);
+    if (version === last.version && reach === last.reach && !last.eyes.moved(eyes, REFRESH)) return;
+    const near = this.tables.near(eyes, reach);
     let left = LAID_PER_FRAME;
     let waits = false;
     for (const t of near) {
@@ -293,7 +294,10 @@ export class SpeedTableLayer {
       if (left-- > 0) t.drawn = { fits, ...lay(t, this.tables, (x, z, y) => this.heightAt(x, z, y)) };
       else waits = true;
     }
-    if (!waits) Object.assign(last, { x: eye.x, z: eye.z, reach, version });
+    if (!waits) {
+      last.eyes.take(eyes);
+      Object.assign(last, { reach, version });
+    }
     this.shown = near.filter((t) => t.drawn);
     this.root.visible = this.shown.length > 0;
     for (const m of [this.asphalt, this.marks]) m.geometry.dispose();

@@ -103,7 +103,7 @@ test('a zebra crossing lies on top of its table, and flat on the road without it
 test('it is drawn on the road with marks on both ramps, and goes when it is off', () => {
   const { roads, tables } = world([table(), hump, { ...bump, x: 50 }, { ...cushion, x: 1000 }]);
   const layer = new SpeedTableLayer(tables, roads, new MeshBasicMaterial());
-  layer.update({ x: 0, z: 0 }, 100, 1);
+  layer.update([{ x: 0, z: 0 }], 100, 1);
   assert.equal(layer.count, 3, 'the far one is not');
   const [asphalt, marks] = layer.root.children as [Mesh, Mesh];
   for (const m of [asphalt, marks]) {
@@ -116,6 +116,6 @@ test('it is drawn on the road with marks on both ramps, and goes when it is off'
     for (const i of index.array) assert.ok(n.getY(i) > 0.8, 'it faces up');
   }
   tables.on = false;
-  layer.update({ x: 0, z: 0 }, 100, 2);
+  layer.update([{ x: 0, z: 0 }], 100, 2);
   assert.equal(layer.count, 0);
 });

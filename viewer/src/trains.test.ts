@@ -93,7 +93,7 @@ describe('the trains', () => {
   const world = (files = [west, east]): Trains => {
     const t = new Trains(() => undefined);
     t.setNet(new RailNet(files));
-    t.update(0, eye, player);
+    t.update(0, [eye], player);
     return t;
   };
 
@@ -113,7 +113,7 @@ describe('the trains', () => {
     assert.equal(routeThrough(net, 0, 3950).stops.length, 1);
     const w = new Trains(() => undefined);
     w.setNet(net);
-    w.update(0, new Vector3(4000, 5, 0), { x: 4000, z: 0 });
+    w.update(0, [new Vector3(4000, 5, 0)], { x: 4000, z: 0 });
     assert.ok(w.list.some((t) => t.kind === 'long-distance'), w.list.map((t) => t.kind).join());
   });
 
@@ -126,11 +126,11 @@ describe('the trains', () => {
     assert.equal(w.cabAt({ x: 2000, y: tip.y, z: 3 }), undefined);
     const x = placeOn(long.route, long.s).x;
     assert.ok(w.start(long, cab.dir));
-    w.update(60, eye, player);
+    w.update(60, [eye], player);
     const x1 = placeOn(long.route, long.s).x;
     assert.ok(x1 > x + 300);
     w.stop(long);
-    w.update(200, eye, player);
+    w.update(200, [eye], player);
     assert.ok(!long.moving && placeOn(long.route, long.s).x > x1);
   });
 
@@ -139,12 +139,12 @@ describe('the trains', () => {
     const long = w.list.find((t) => t.kind === 'long-distance')!;
     const forward = placeOn(long.route, long.s + 1).x > placeOn(long.route, long.s).x;
     w.start(long, forward ? 1 : -1);
-    w.update(40, eye, player);
+    w.update(40, [eye], player);
     const x = placeOn(long.route, long.s).x;
     w.setNet(new RailNet([west, east]));
-    w.update(40, eye, player);
+    w.update(40, [eye], player);
     assert.ok(Math.abs(placeOn(long.route, long.s).x - x) < 0.01);
-    w.update(2000, eye, player);
+    w.update(2000, [eye], player);
     assert.ok(placeOn(long.route, long.s).x > 6800);
   });
 
@@ -155,7 +155,7 @@ describe('the trains', () => {
     // (one that somebody left there: a waiting one goes out of the way)
     regional.used = true;
     w.start(long, -1);
-    for (let t = 0; t < 200; t += 0.25) w.update(t, eye, player);
+    for (let t = 0; t < 200; t += 0.25) w.update(t, [eye], player);
     assert.ok(!long.moving);
     assert.ok(long.end(-1).x > regional.end(1).x, 'before the other train');
   });
@@ -167,7 +167,7 @@ describe('the trains', () => {
     assert.ok(!w.list.some((t) => t.kind === 'regional'), 'the one ahead is gone');
     for (let t = 0; t < 400 && long.moving; t += 0.25) {
       const p = long.end(-1);
-      w.update(t, new Vector3(p.x, 30, p.z), p);
+      w.update(t, [new Vector3(p.x, 30, p.z)], p);
     }
     assert.ok(!long.moving && long.end(-1).x < 10, `at the end of the line: ${long.end(-1).x}`);
   });
@@ -178,10 +178,10 @@ describe('the trains', () => {
     const long = w.list.find((t) => t.kind === 'long-distance')!;
     w.start(long, 1);
     const ride = new TrainRide(long, () => undefined);
-    w.update(70, eye, player);
+    w.update(70, [eye], player);
     assert.ok(long.moving && long.end(1).x > 3100);
     assert.equal(ride.door(), undefined, 'not while it goes');
-    w.update(900, eye, player);
+    w.update(900, [eye], player);
     assert.ok(!long.moving && long.end(1).x > 3990);
     const door = ride.door()!;
     assert.ok(door.x > 2950 && door.x < 3000, `${door.x}`);
@@ -192,7 +192,7 @@ describe('the trains', () => {
     const w = world([west]);
     const long = w.list.find((t) => t.kind === 'long-distance')!;
     w.start(long, 1);
-    w.update(50, eye, player);
+    w.update(50, [eye], player);
     const v = long.v;
     assert.ok(v > 20);
     let hardest = 0;
@@ -200,12 +200,12 @@ describe('the trains', () => {
     for (let last = v; long.moving && t < 200; last = long.v) {
       w.stop(long);
       if (t > 53 && t < 53.2) w.setNet(new RailNet([west, east]));
-      w.update((t += 0.1), eye, player);
+      w.update((t += 0.1), [eye], player);
       hardest = Math.max(hardest, (last - long.v) / 0.1);
     }
     assert.ok(t < 50 + (2.2 * v) / 1.2, `${t}`);
     assert.ok(hardest < 1.6, `${hardest}`);
-    w.update(400, eye, player);
+    w.update(400, [eye], player);
     assert.equal(long.moving, false);
   });
 
@@ -229,7 +229,7 @@ describe('the trains', () => {
     const w = new Trains(() => undefined);
     w.setNet(new RailNet([west]));
     const drawn = (x: number, n: number) => {
-      for (let i = 0; i < n; i++) w.update(i / 60, new Vector3(x, 20, 5), { x, z: 5 });
+      for (let i = 0; i < n; i++) w.update(i / 60, [new Vector3(x, 20, 5)], { x, z: 5 });
       return w.root.children.length;
     };
     assert.equal(drawn(90_000, 20), 0);
@@ -265,10 +265,10 @@ describe('the trains', () => {
   it('come in any number for a performance test, all moving', () => {
     const w = world();
     assert.equal(w.test(3, player), 3);
-    w.update(20, eye, player);
+    w.update(20, [eye], player);
     assert.ok(w.list.every((t) => t.moving && Math.abs(t.v) > 5));
     w.test(0, player);
-    w.update(21, eye, player);
+    w.update(21, [eye], player);
     assert.equal(w.list.length, 2);
   });
 });

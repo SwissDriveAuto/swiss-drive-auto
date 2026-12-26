@@ -280,10 +280,10 @@ export function makeGameFrame(host: GameFrameHost) {
     // (also once more after the last one is gone)
     if (options.extraObjects || objectArea.ownObjects.size || !previewEl.hidden) objectArea.markPreview();
     if (game.worldPkg && (objectArea.scene || objectArea.mappedPitches)) {
-      camera.getWorldPosition(camPos);
-      objectArea.scene?.update(camPos, game.worldPkg);
-      objectArea.mappedPitches?.update(camPos, game.worldPkg, objectArea.scene, graphics.quality);
-      objectArea.mappedAirports?.update(camPos, game.worldPkg, graphics.dark ? graphics.quality : undefined);
+      const { eyes } = game.worldPkg;
+      objectArea.scene?.update(eyes, game.worldPkg);
+      objectArea.mappedPitches?.update(eyes, game.worldPkg, objectArea.scene, graphics.quality);
+      objectArea.mappedAirports?.update(eyes, game.worldPkg, graphics.dark ? graphics.quality : undefined);
     }
     if (game.races && game.walker) {
       camera.getWorldPosition(camPos);

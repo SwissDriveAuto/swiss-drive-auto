@@ -34,6 +34,11 @@ export class LastEyes {
     }
   }
 
+  /** Where they were then; a list of its own, for work that goes on in later frames. */
+  get places(): Eye[] {
+    return this.at.map(({ x, z }) => ({ x, z }));
+  }
+
   /** The next `moved` is true. */
   forget(): void {
     this.at.length = 0;

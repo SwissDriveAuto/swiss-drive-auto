@@ -195,13 +195,13 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   t.mock.method(performance, 'now', () => clock.now);
   const seats = [100, 5000].map((x) => ({ dataHold: false, driving: { active: true, vehicle: { position: new Vector3(x, 0, 0) } } })) as unknown as [Seat, Seat];
   const missing = new Set<number>();
-  const placed: number[] = [];
+  const placed: number[][] = [];
   let ready = 0;
   const said: (string | undefined)[] = [];
   const game = {
     seats,
     races: { dataReady: () => ready++ },
-    worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number) => placed.push(x) },
+    worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number, _z: number, seat: number) => placed.push([x, seat]) },
   } as unknown as GameDataWaitHost['game'];
   const panel = new FakeNode('div');
   const container = { querySelector: (id: string) => (id === '#data-wait' ? panel : new FakeNode('div')) };
@@ -217,11 +217,11 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   missing.clear();
   assert.deepEqual(run(), [false, false]);
   assert.equal(panel.hidden, true);
-  assert.deepEqual([placed, ready], [[], 0], 'what stands on the ground is round the first seat only');
+  assert.deepEqual([placed, ready], [[[5000, 1]], 0], 'what stands around the second seat is placed again, and no race goes on');
   missing.add(100);
   assert.deepEqual(run(), [true, false]);
   assert.deepEqual(run(false), [false, false], 'nobody drives in a pause');
   missing.clear();
   run();
-  assert.deepEqual([placed, ready], [[100], 1]);
+  assert.deepEqual([placed, ready], [[[5000, 1], [100, 0]], 1]);
 });
