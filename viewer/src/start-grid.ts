@@ -3,6 +3,8 @@ import { BESIDE, HALF_WIDTH, type Place, type PlaceWorld } from './split-place.t
 
 /** From one row to the next, m. */
 const ROW = 8;
+/** Two places are at least this far apart, m. */
+const APART = 2.5;
 
 type Spot = Pick<Place, 'x' | 'z' | 'yaw'>;
 
@@ -26,8 +28,8 @@ export function startGrid(start: Spot, count: number, world: Pick<PlaceWorld, 'r
     const back = -row * ROW;
     const [x, z] = [start.x + right.x * side + ahead.x * back, start.z + right.z * side + ahead.z * back];
     const hit = row && onRoad ? world.road(x, z, start.yaw) : undefined;
-    // the road can bend behind the line
-    return hit && hit.distance < ROW ? { x: hit.x + Math.cos(hit.yaw) * (side - middle), z: hit.z - Math.sin(hit.yaw) * (side - middle), yaw: hit.yaw } : { x, z, yaw: start.yaw };
+    // the road can bend behind the line (where it ends, its nearest point is the line itself)
+    return hit && hit.distance < ROW / 2 ? { x: hit.x + Math.cos(hit.yaw) * (side - middle), z: hit.z - Math.sin(hit.yaw) * (side - middle), yaw: hit.yaw } : { x, z, yaw: start.yaw };
   };
   const usable = (p: Spot): boolean => {
     const y = world.ground(p.x, p.z);
@@ -37,5 +39,7 @@ export function startGrid(start: Spot, count: number, world: Pick<PlaceWorld, 'r
   const all = Array.from({ length: count + 2 }, (_, row) => Array.from({ length: columns }, (_, column) => spot(column, row))).flat();
   const good = all.filter(usable);
   // (a place with something on it is better than none: the start of a race is cleared)
-  return [...good, ...all.filter((p) => !good.includes(p))].slice(0, count);
+  const grid: Spot[] = [];
+  for (const p of [...good, ...all.filter((p) => !good.includes(p))]) if (grid.length < count && grid.every((q) => Math.hypot(p.x - q.x, p.z - q.z) >= APART)) grid.push(p);
+  return grid;
 }

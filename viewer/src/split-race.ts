@@ -30,6 +30,8 @@ const GO = 1;
 const TO_RESULT = 1.5;
 /** The arrow to the next gate shows when it is this far to a side of where the person looks, radians. */
 const OUT_OF_VIEW = 0.6;
+/** Nearer than this no distance is shown, m. */
+const SIDE_BY_SIDE = 8;
 
 export interface SplitRaceHost {
   container: HTMLElement;
@@ -233,8 +235,9 @@ export function makeSplitRace(host: SplitRaceHost) {
     const { x, z } = a.driving.vehicle.position;
     if (rival !== undefined && !runs[rival]!.finished && !runs[rival]!.out) {
       const p = runs[rival]!.driving.vehicle.position;
-      const distance = formatDistance(Math.hypot(p.x - x, p.z - z));
-      v.distance = t(rules.order.indexOf(i) ? 'races.together.behind' : 'races.together.ahead', { distance });
+      const away = Math.hypot(p.x - x, p.z - z);
+      // (side by side the place says enough)
+      if (away >= SIDE_BY_SIDE) v.distance = t(rules.order.indexOf(i) ? 'races.together.behind' : 'races.together.ahead', { distance: formatDistance(away) });
     }
     const next = run.gates[run.next];
     if (next) {

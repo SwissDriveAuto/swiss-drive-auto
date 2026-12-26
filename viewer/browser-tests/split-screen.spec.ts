@@ -347,7 +347,7 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await expect(game.page.locator('.split-race')).toHaveCount(2);
     await expect.poll(() => covered(game), { message: 'before the start of a race' }).toEqual([]);
     await game.until('the race is on', (vt) => vt.splitRace.rules?.phase === 'racing');
-    await expect(game.page.locator('.split-race-distance').first()).toBeVisible();
+    await expect(game.page.locator('.split-race-place').first()).toBeVisible();
     await expect.poll(() => covered(game), { message: 'in a race' }).toEqual([]);
     await game.vt((vt) => vt.races.abort(''));
     await expect(game.page.locator('.split-race')).toHaveCount(0);

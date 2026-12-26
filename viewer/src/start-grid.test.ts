@@ -21,6 +21,12 @@ describe('the places at the start', () => {
     assert.deepEqual(startGrid(START, 2, road(2)).map(round), [[0, 0], [0, 8]]);
   });
 
+  it('two are never in the same place, also where the road ends just behind the line', () => {
+    const w = road(2);
+    const ends = { ...w, road: (_x: number, z: number) => ({ x: 0, z: Math.min(z, 1), yaw: 0, distance: Math.max(0, z - 1), half: 2 }) };
+    assert.deepEqual(startGrid(START, 2, ends).map(round), [[0, 0], [0, 8]]);
+  });
+
   it('four fill the line and then the rows', () => {
     assert.deepEqual(startGrid(START, 4, road(3)).map(round), [[-1.5, 0], [1.5, 0], [-1.5, 8], [1.5, 8]]);
     assert.deepEqual(startGrid(START, 4, road(6)).map(round), [[-4.5, 0], [-1.5, 0], [1.5, 0], [4.5, 0]]);
