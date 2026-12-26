@@ -363,7 +363,7 @@ test('the changes of the picture show in place of the own ones, which are back a
   const bench = (x: number) => ({ kind: 'object' as const, type: 'bench', at: [e + x, n + 26] as const, heading: 0, size: [1.8, 0.6] as const });
   game.put('objects', { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id: 'lv95', revision: 'r1', items: [{ ...bench(430), id: 'own' }] } as never);
   // the single tree at (30, -40) of the test map, taken away by the player
-  game.put('removals', { ...emptyDoc('tree'), records: [newRemoval({ kind: 'tree', scope: 'map', e: e + 30, n: n - 40, tree: { species: 'broadleaf', scale: 1, rank: 0.5, grid: [0, 0] }, label: 'Tree' } as never, new Date('2020-01-02T00:00:00Z'))] });
+  game.put('removals', { ...emptyDoc('tree'), records: [newRemoval({ kind: 'tree', scope: 'map', e: e + 30, n: n - 40, tree: { species: 'broadleaf', scale: 1, rank: 0.5, grid: [0, 0] }, label: 'Tree' } as never, new Date('2020-01-02T00:00:00Z'))] } as never);
   await game.open({ x: 22, y: -40 });
   const now = () => game.vt((vt) => ({ objects: vt.objects?.drawnItems.map((o: { at: number[] }) => o.at[0]) ?? [], trunks: vt.trunksNear(30, 40, 3).length }));
   await expect.poll(now).toEqual({ objects: [e + 430], trunks: 0 });
