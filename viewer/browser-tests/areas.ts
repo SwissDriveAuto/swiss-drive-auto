@@ -200,8 +200,8 @@ export const HELPERS: readonly (readonly [importer: string, imported: string, na
   ['viewer/src/street-life.ts', 'viewer/src/car.ts', 'curve, loft'],
 ];
 
-/** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) */
-export const NO_BROWSER = ['**/*.md', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
+/** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) `knownFields` is for servers. */
+export const NO_BROWSER = ['**/*.md', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/known-fields.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
 
 const TEST_FOLDER = 'viewer/browser-tests/';
 /** The tests that always run carry this tag. */
