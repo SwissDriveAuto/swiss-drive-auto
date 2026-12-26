@@ -72,6 +72,8 @@ export interface NavigationHost {
   mapAt?(x: number, z: number): MapAt;
   /** Whether a teleport holds the player over its point until the world there is loaded (not arrived yet). */
   held?(): boolean;
+  /** The player arrived at the start of race `id` (`setDestination`): it is no destination any more. */
+  arrivedAtRace?(id: string): void;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
 }
@@ -94,6 +96,8 @@ interface Destination {
   label: string;
   /** How a teleport arrives there (a pasted position's height and heading). */
   arrival?: Arrival;
+  /** The race whose start it is. */
+  race?: string;
 }
 
 export class Navigation {
@@ -301,9 +305,9 @@ export class Navigation {
     return this.screen;
   }
 
-  /** Sets the destination; `resolve` names it from the address layer when that has loaded (the label meanwhile: `label`). */
-  setDestination(x: number, z: number, label: string, resolve?: LabelKind, arrival?: Arrival): void {
-    const dest: Destination = { x, z, label, ...(arrival ? { arrival } : {}) };
+  /** Sets the destination; `resolve` names it from the address layer when that has loaded (the label meanwhile: `label`); `race`: the race whose start it is. */
+  setDestination(x: number, z: number, label: string, resolve?: LabelKind, arrival?: Arrival, race?: string): void {
+    const dest: Destination = { x, z, label, ...(arrival ? { arrival } : {}), ...(race === undefined ? {} : { race }) };
     this.dest = dest;
     this.plan();
     if (resolve && this.host.label)
@@ -315,6 +319,11 @@ export class Navigation {
           if (this.problem) this.problem = this.problem.replace(label, text);
         })
         .catch((err: unknown) => console.warn('[map] label', err));
+  }
+
+  /** The race whose start is the destination now, if it is one. */
+  get raceTo(): string | undefined {
+    return this.dest?.race;
   }
 
   /** A teleport put the player somewhere: an arrival right after it needs no message. */
@@ -424,6 +433,7 @@ export class Navigation {
     if (!this.mapOpen && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
       // (after a teleport its own note stays: it says that a race ended, for example)
       if (performance.now() > this.quietUntil) this.host.note(translate('map.nav.arrived', { place: dest.label }));
+      if (dest.race !== undefined) this.host.arrivedAtRace?.(dest.race);
       this.clearDestination();
       this.panel.hidden = true;
       return;

@@ -19,6 +19,7 @@
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
+import { RaceChoice } from './race-choice.ts';
 import { approachPose, rampApproach, rampLeg, type ApproachDeps } from './race-approach.ts';
 import { courseLength, drawnLength, timesRestart } from './race-course.ts';
 import { looseShare, MUCH_LOOSE } from './race-ground.ts';
@@ -90,6 +91,10 @@ export interface RacesHost {
   driver?(): { id: string; name: string; colour: string };
   /** Opens the list of players (the driver in the start panel was clicked). */
   openPlayers?(): void;
+  /** Race starts show (the setting); false: only those of the race that the player chose (race-choice.ts), of `raceTo` and of the race in the editor. */
+  startsShown?(): boolean;
+  /** The race whose start is the destination on the map. */
+  raceTo?(): string | undefined;
   /** How near a race start must be to show in the world and on the minimap, m; undefined: everywhere. */
   startsReach?(): number | undefined;
   /** The trees stand now (drawn: the game look with trees on; their trunks stop the vehicle in races). */
@@ -243,6 +248,9 @@ export class Races {
   /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
   private atPrompt: Prompt | undefined;
+  /** The race that the player chose, and which starts the scene has while the setting hides the others (`startsNow`). */
+  private readonly choice = new RaceChoice();
+  private startsTold = '';
   /** Race estimates, by race, version and top speed (`final`: every leg was routed or found a detour, else tried again later; `routed`: no leg is a straight line). */
   private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
   /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
@@ -679,6 +687,8 @@ export class Races {
     }
     this.editor = undefined;
     this.design3d = false;
+    // (the note says how to start it at its start)
+    if (!discard) this.choice.choose(e.race.id);
     // a test drive of the race ends with its editor (it is not counted, nothing to ask)
     if (this.active?.opts.test && this.active.race.id === e.race.id) this.abort('');
     this.sceneDirty = true;
@@ -752,7 +762,7 @@ export class Races {
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
     this.scene.setStartMarkers(
       [...this.digests.keys()]
-        .filter((id) => this.editor?.race.id !== id)
+        .filter((id) => this.editor?.race.id !== id && this.startShown(id))
         .map((id) => this.facts(id)!)
         .filter((r) => r.start)
         .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !digestProblem(r), leg: startLeg(r) })),
@@ -793,6 +803,21 @@ export class Races {
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
     d.raceRules = this.raceRules;
+  }
+
+  /** The player chose race `id` on the map (or it was open in the editor): its start shows also while the setting hides the starts, until the choice ends (race-choice.ts). */
+  choose(id: string | undefined): void {
+    this.choice.choose(id);
+  }
+
+  /** Whether race `id` has its start in the world and on the minimap, and its start panel. */
+  private startShown(id: string): boolean {
+    return this.host.startsShown?.() !== false || id === this.choice.id || id === this.host.raceTo?.() || id === this.editor?.race.id;
+  }
+
+  /** Which starts show, to see when that changes. */
+  private startsNow(): string {
+    return this.host.startsShown?.() === false ? JSON.stringify([this.choice.id, this.host.raceTo?.()]) : '';
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -1136,6 +1161,8 @@ export class Races {
 
   /** Places the vehicle on the line and makes the run (`start`, under the race rules). */
   private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean): boolean {
+    // a race under way shows its own gates: the choice ends with it
+    this.choice.choose(undefined);
     const trees = this.host.trees();
     const driver = this.driverId();
     const results = classResults(this.mine(race.id, driver), { vehicle, trees, realistic });
@@ -1391,6 +1418,12 @@ export class Races {
     const d = this.host.driving();
     const driving = !!d?.active;
     if (this.active && !driving) this.abort(t('races.run.leftCar'), 'left-vehicle');
+    this.choice.follow(p, this.choice.id === undefined ? undefined : this.facts(this.choice.id)?.start);
+    const starts = this.startsNow();
+    if (starts !== this.startsTold && !this.active) {
+      this.startsTold = starts;
+      this.refreshScene();
+    }
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
     this.atPrompt = undefined;
@@ -1398,7 +1431,7 @@ export class Races {
       let best = START_REACH;
       for (const id of this.digests.keys()) {
         const r = this.facts(id)!;
-        if (!r.start) continue;
+        if (!r.start || !this.startShown(id)) continue;
         const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
         if (dist >= best) continue;
         const ground = this.host.groundAt(r.start.x, r.start.z, this.host.levelAt?.({ ...r.start, width: r.gateWidth }, startLeg(r)));
@@ -1475,7 +1508,7 @@ export class Races {
     const reach = this.host.startsReach?.();
     const p = reach === undefined ? undefined : this.host.player();
     const near = (s: { x: number; z: number }) => !p || Math.hypot(s.x - p.x, s.z - p.z) <= reach!;
-    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
+    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && this.startShown(r.id) && near(r.start)).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;

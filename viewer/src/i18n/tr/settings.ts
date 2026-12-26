@@ -187,6 +187,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'kapalı (arcade): yarış sırasında kaybolurlar; iki türün de kendi en iyi süreleri ve hayaletleri vardır; değişiklik bir sonraki denemeden itibaren geçerlidir',
   'settings.option.ghostCar.label': 'Hayalet araba: bir yarışın en iyi sürüşünü yeniden oynat',
   'settings.option.ghostCar.note': 'yarı saydam bir araba, çarpışma yok',
+  'settings.option.showRaceStarts.label': 'Yarış başlangıçlarını göster',
+  'settings.option.showRaceStarts.note': 'kapalı: bir başlangıç yalnızca yarışını haritada seçtiğinde görünür',
   'settings.option.raceStarts.label': 'Dünyada ve mini haritada yarış başlangıçları',
   'settings.option.raceStarts.note': 'tam harita onları yarış listesiyle birlikte gösterir',
   'settings.option.raceStarts.choice.near': 'Yalnızca yakınlarındayken',

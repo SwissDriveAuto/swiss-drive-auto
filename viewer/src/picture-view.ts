@@ -21,7 +21,7 @@ export type SceneOption = (typeof SCENE_OPTIONS)[number];
 export type SceneChanges = Partial<Pick<PictureOptions, SceneOption>>;
 
 /** What is drawn of the recipe itself, not of these options (the vehicles), and what only a race reads: the player's own stay. */
-const NOT_SHOWN: readonly PictureOption[] = ['vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint', 'realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
+const NOT_SHOWN: readonly PictureOption[] = ['vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint', 'realisticRaces', 'ghostCar', 'showRaceStarts', 'raceStarts', 'raceStartsRange'];
 
 const only = (o: Partial<PictureOptions>, keep: (k: PictureOption) => boolean): Partial<PictureOptions> => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k as PictureOption)));
 

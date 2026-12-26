@@ -196,6 +196,7 @@ export function makeGameMap(host: GameMapHost) {
       racing: () => !!game.races?.racing,
       mapAt,
       held: () => !!jumps.teleporter?.holding,
+      arrivedAtRace: (id) => game.races?.choose(id),
       teleportBinding() {
         const b = prefs.settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');

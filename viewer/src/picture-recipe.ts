@@ -34,7 +34,7 @@ export const PICTURE_BYTES = 64 * 1024 * 1024;
 /** The options that change what a picture shows. */
 export const PICTURE_OPTIONS = [
   'groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason',
-  'parkedCars', 'guardrails', 'roadHumps', 'trains', 'realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange',
+  'parkedCars', 'guardrails', 'roadHumps', 'trains', 'realisticRaces', 'ghostCar', 'showRaceStarts', 'raceStarts', 'raceStartsRange',
   'vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint',
   'quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias',
 ] as const satisfies readonly (keyof Options)[];

@@ -147,6 +147,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   trains: { note: true },
   realisticRaces: { note: true },
   ghostCar: { note: true },
+  showRaceStarts: { note: true },
   raceStarts: { note: true, choices: ['near', 'everywhere'] },
   raceStartsRange: { unit: 'm', note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
   carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
@@ -198,7 +199,9 @@ export function formatOption(key: keyof Options, v: number): string {
   return unit ? `${text} ${unit}` : text;
 }
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'kartPaint', 'carTopSpeed', 'bikeTopSpeed'];
-const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
+/** Where race starts show: at rest while they are off. */
+const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
+const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
@@ -826,8 +829,9 @@ export class SettingsPage {
       const note = optionNote(key);
       const choices = this.host.choices?.(key) ?? optionChoices(key);
       const range = OPTION_RANGES[key];
-      // the sound's own settings rest while the sound is off
-      const off = key !== 'sound' && SOUND_OPTIONS.includes(key) && !({ ...s.options, ...this.host.url }).sound;
+      // the sound's own settings rest while the sound is off, those of the race starts while no start shows
+      const now = { ...s.options, ...this.host.url };
+      const off = (key !== 'sound' && SOUND_OPTIONS.includes(key) && !now.sound) || (RACE_START_OPTIONS.includes(key) && !now.showRaceStarts);
       const fromUrl = key in this.host.url;
       const value = fromUrl ? this.host.url[key]! : s.options[key];
       const tr = table.insertRow();
@@ -867,7 +871,7 @@ export class SettingsPage {
         box.dataset.key = id;
         box.addEventListener('change', () => {
           commit(box.checked);
-          // options that depend on this one (the sound's) follow
+          // options that depend on this one (the sound's, the race starts') follow
           this.render();
         });
         cell.append(box);
