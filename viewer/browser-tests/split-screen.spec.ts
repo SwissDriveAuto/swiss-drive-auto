@@ -748,6 +748,20 @@ test('each half of the keyboard chooses for its own player', async ({ game }) =>
   await expect(chooser(game)).toHaveCount(0);
 });
 
+test('who has the whole keyboard beside a gamepad opens the choice of their vehicle with F4, and closes it again', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await game.vt((vt) => vt.split.start([{ source: { kind: 'keys', half: 'all' }, vehicle: 'car' }, { source: { kind: 'pad', index: 0, id: 'Pad 1' }, vehicle: 'car' }]));
+  await bothDrive(game);
+  await game.press('F4');
+  await expect(game.page.getByRole('dialog', { name: text('game.split.yourVehicle', { number: 1 }) })).toBeVisible();
+  await expect(chooser(game)).toHaveCount(1);
+  await game.press('F4');
+  await expect(chooser(game)).toHaveCount(0);
+});
+
 test('while that note is there, the button it names opens the split screen, and nobody needs the mouse', async ({ game }) => {
   await pads(game);
   await game.open({ x: 420, y: 15 });
