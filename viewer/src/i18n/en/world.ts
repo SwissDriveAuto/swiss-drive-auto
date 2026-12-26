@@ -239,4 +239,6 @@ export const world = {
   'world.country.de': 'Germany',
   'world.country.at': 'Austria',
   'world.country.li': 'Liechtenstein',
+  'world.country.pl': 'Poland',
+  'world.country.lt': 'Lithuania',
 } as const;

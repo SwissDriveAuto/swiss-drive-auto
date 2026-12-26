@@ -312,7 +312,7 @@ test.describe('races', () => {
     const search = list(game).locator('.race-search');
     await expect(canton, 'the own races do not say where they are').toBeHidden();
     await game.vt((vt, all) => {
-      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => all.map((r: object) => ({ ...r, start() {}, goToStart() {} })) }];
+      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => ((window as { noRaces?: boolean }).noRaces ? [] : all.map((r: object) => ({ ...r, start() {}, goToStart() {} }))) }];
       vt.raceMap.render();
     }, others);
     await list(game).getByRole('tab', { name: 'Public races' }).click();
@@ -327,7 +327,10 @@ test.describe('races', () => {
     const [starts, ends, through] = [text('races.place.start'), text('races.place.finish'), text('races.place.through')];
     await expect(rows(game)).toHaveText([new RegExp(`From it.*${starts}`), new RegExp(`To it.*${ends}`), new RegExp(`Past it.*${through}`)]);
     await expect(roles).toHaveText([`${text('races.place.all')} 3`, `${starts} 1`, `${ends} 1`, `${through} 1`]);
-    await roles.nth(2).click();
+    // (Space is also a key of the map)
+    const view = () => game.vt((vt) => [vt.nav.map.state.cx, vt.nav.map.state.cz]) as Promise<number[]>;
+    await roles.nth(2).focus();
+    await game.page.keyboard.press('Space');
     await expect(rows(game)).toHaveText([/To it/]);
     await expect(roles.nth(2)).toHaveAttribute('aria-pressed', 'true');
     await expect(roles.nth(2), 'the focus stays').toBeFocused();
@@ -335,15 +338,36 @@ test.describe('races', () => {
     await search.fill('sudwil seedorf');
     await expect(rows(game)).toHaveText([/Past it/]);
     await expect(roles).toHaveCount(0);
+    // the end of the search brings the area back, also from the other list; a town on the way to a name does not count
     await search.fill('');
+    await expect(areaBox(game)).toBeChecked();
+    const before = await view();
+    await search.pressSequentially('Seedorf by night');
+    await game.page.waitForTimeout(700);
+    await expect(areaBox(game), 'only typed over').toBeChecked();
+    expect(await view()).toEqual(before);
+    await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
+    await search.fill('seedorf');
+    await game.page.waitForTimeout(700);
+    await list(game).getByRole('tab', { name: 'Public races' }).click();
+    await expect(areaBox(game), 'the search was there before the list').not.toBeChecked();
+    await expect(rows(game)).toHaveCount(3);
+    await search.fill('');
+    await expect(areaBox(game)).toBeChecked();
     // the canton
-    await areaBox(game).check();
     await expect(canton.locator('option')).toHaveText([text('races.filter.canton'), 'Bern (4)', 'Zurich (3)']);
     await canton.selectOption('BE');
     await expect(areaBox(game)).not.toBeChecked();
     await expect(rows(game)).toHaveText([/Past it/, /To it/, /From it/, /At the lake/]);
     await canton.selectOption('ZH');
     await expect(rows(game)).toHaveCount(3);
+    // it stays while the host loads its list again
+    const reload = (empty: boolean) => game.vt((vt, none) => (((window as { noRaces?: boolean }).noRaces = none), vt.raceMap.render()), empty);
+    await reload(true);
+    await expect(rows(game)).toHaveCount(0);
+    await reload(false);
+    await expect(rows(game)).toHaveCount(3);
+    await expect(canton).toHaveValue('ZH');
     // it belongs to its list
     await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
     await expect(canton).toBeHidden();

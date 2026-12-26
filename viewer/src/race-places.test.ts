@@ -33,8 +33,32 @@ describe('races by place', () => {
     assert.deepEqual(found('ster'), []);
     assert.deepEqual(found('orn'), ['Morning'], 'a name of a race still is');
   });
+  it('a town with hyphens needs all of its words, and a dash between two towns is no word', () => {
+    const [far, home] = [{ name: 'A', places: sprint(place('La Neuveville', 'BE'), place('Delémont', 'JU')) }, { name: 'B', places: sprint(place('La Chaux-de-Fonds', 'NE'), place('Le Locle', 'NE')) }];
+    assert.deepEqual([far, home].map((r) => findsRace(r, 'La Chaux-de-Fonds')), [false, true]);
+    assert.deepEqual(found('Zürich - Wil'), ['Noon', 'Morning']);
+    assert.deepEqual(found('Zürich → Wil'), ['Noon', 'Morning']);
+  });
+  it('knows both names of a town with two', () => {
+    const races = [{ name: 'A', places: sprint(place('Biel/Bienne', 'BE'), uster) }];
+    for (const q of ['Biel', 'bienne', 'Biel/Bienne', 'biel bienne']) assert.deepEqual(rolesIn(races[0]!.places, townOf(races, q)!), ['start'], q);
+  });
+  it('letters without an accent to take away are found by their plain ones', () => {
+    const races = [{ name: 'Gęś', places: sprint({ town: 'Wrocław', country: 'PL' }, uster) }, { name: 'Großer Preis' }];
+    assert.ok(townOf(races, 'wroclaw'));
+    assert.ok(findsRace(races[1]!, 'grosser'));
+  });
+  it('two towns with one name: the canton chooses when it is typed', () => {
+    const [zh, ag] = [place('Buchs (ZH)', 'ZH'), place('Buchs (AG)', 'AG')];
+    const races = [{ name: 'A', places: sprint(zh, uster, ag) }, { name: 'B', places: sprint(zh, uster) }];
+    assert.deepEqual(rolesIn(races[0]!.places, townOf(races, 'buchs')!), ['start']);
+    assert.deepEqual(rolesIn(races[0]!.places, townOf(races, 'buchs (ag)')!), ['through']);
+    assert.deepEqual(races.map((r) => findsRace(r, 'Buchs (AG)')), [true, false]);
+    assert.equal(townOf(races, 'Buchs (SG)'), undefined);
+    assert.ok(findsRace({ name: 'Night (ag)' }, 'night (ag)'), 'a name of a race still is');
+  });
   it('knows when the search is a town', () => {
-    for (const q of ['zurich', ' Zürich ', 'wil', 'Wil (SG)', 'riedikon', 'como']) assert.ok(townOf(all, q), q);
+    for (const q of ['zurich', ' Zürich ', 'wil', 'Wil (SG)', 'wil (sg)', 'riedikon', 'como']) assert.ok(townOf(all, q), q);
     for (const q of ['', 'zuric', 'morning', 'zurich wil', '(']) assert.equal(townOf(all, q), undefined, q);
   });
   it('says what a race does there, and brings the starts first', () => {

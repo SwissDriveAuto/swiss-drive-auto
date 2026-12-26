@@ -1,7 +1,7 @@
 /**
  * Where races are, for the search and the filters of the races list (race-map.ts): a host gives the places of a race
  * (`TabRace.places`), and the player finds it by its towns and its canton. A town has one spelling, the official one;
- * accents, capital letters and the canton behind it ("Wil (SG)") do not count in a search.
+ * accents and capital letters do not count in a search, and the canton behind it ("Wil (SG)") only when it is typed.
  */
 
 export interface PlaceName {
@@ -32,38 +32,63 @@ export interface RacePlaces {
 export type PlaceRole = 'start' | 'finish' | 'through';
 export const PLACE_ROLES: readonly PlaceRole[] = ['start', 'finish', 'through'];
 
+/** Letters that have no accent to take away, and what people write for them. */
+const PLAIN_LETTERS: Readonly<Record<string, string>> = { ł: 'l', đ: 'd', ø: 'o', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe' };
 /** Small letters without accents. */
-const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('en');
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').replace(/[łđøıßæœ]/g, (c) => PLAIN_LETTERS[c]!);
 /** The words of a text, without signs. */
 const wordsOf = (text: string): string[] => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** The same for two spellings of a town: "Wil (SG)" is "wil". */
-const townKey = (name: string): string => wordsOf(name.replace(/ \([A-Z]{2}\)$/, '')).join(' ');
+
+/** A name and the canton behind it: "Wil (SG)", also in small letters. */
+function splitCanton(name: string): { name: string; canton?: string } {
+  const [, town, canton] = /^(.*\S)\s*\(([a-z]{2})\)$/i.exec(name.trim()) ?? [];
+  return town && canton ? { name: town, canton: canton.toUpperCase() } : { name };
+}
+/** What a town can be called: "Biel/Bienne" is also "biel" and "bienne". */
+function keysOf(name: string): string[] {
+  const whole = splitCanton(name).name;
+  return [whole, ...(whole.includes('/') ? whole.split('/') : [])].map((n) => wordsOf(n).join(' ')).filter(Boolean);
+}
 
 const namesOf = ({ town, village }: EndPlace): string[] => [town, village].filter((n) => n !== undefined);
-const allNames = ({ start, finish, farthest, gates }: RacePlaces): string[] => [start, ...(finish ? [finish] : []), ...(farthest ? [farthest] : []), ...gates].flatMap(namesOf);
+const placesOf = ({ start, finish, farthest, gates }: RacePlaces): EndPlace[] => [start, ...(finish ? [finish] : []), ...(farthest ? [farthest] : []), ...gates];
 
-/** Whether every word of the search is in the name of the race, or begins a word of one of its towns. */
+/** The town that a search names; with a canton only the one there. */
+export interface Town {
+  key: string;
+  canton?: string;
+}
+const townIn = (query: string): Town => {
+  const { name, canton } = splitCanton(query);
+  return { key: wordsOf(name).join(' '), ...(canton ? { canton } : {}) };
+};
+const isIn = (p: EndPlace, canton: string | undefined): boolean => !canton || (p.canton ?? (p.town && splitCanton(p.town).canton)) === canton;
+const isAt = (p: EndPlace | undefined, { key, canton }: Town): boolean => !!p && isIn(p, canton) && namesOf(p).some((n) => keysOf(n).includes(key));
+
+/** Whether every word of the search is in the name of the race, or begins a word of one of its towns. With a canton behind a town ("Buchs (AG)") only the town there counts. */
 export function findsRace({ name, places }: { name: string; places?: RacePlaces }, query: string): boolean {
   const title = plain(name);
-  const words = places ? allNames(places).flatMap(wordsOf) : [];
-  return plain(query)
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => title.includes(w) || wordsOf(w).some((part) => words.some((town) => town.startsWith(part))));
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (words.every((w) => title.includes(w))) return true;
+  if (!places) return false;
+  const { key, canton } = townIn(query);
+  if (canton) return placesOf(places).some((p) => isIn(p, canton) && namesOf(p).some((n) => keysOf(n).some((k) => k.startsWith(key))));
+  const towns = placesOf(places).flatMap(namesOf).flatMap(wordsOf);
+  // (a word with hyphens is several: all of them must be there; a dash alone is none)
+  return words.every((w) => title.includes(w) || wordsOf(w).every((part) => towns.some((town) => town.startsWith(part))));
 }
 
-/** The town that the whole search names, as a key for `rolesIn`; undefined when it is not a town of these races. */
-export function townOf(races: readonly { places?: RacePlaces }[], query: string): string | undefined {
-  const key = townKey(query.trim());
-  return key && races.some(({ places }) => places && allNames(places).some((n) => townKey(n) === key)) ? key : undefined;
+/** The town that the whole search names; undefined when it is not a town of these races. */
+export function townOf(races: readonly { places?: RacePlaces }[], query: string): Town | undefined {
+  const town = townIn(query);
+  return town.key && races.some(({ places }) => places && placesOf(places).some((p) => isAt(p, town))) ? town : undefined;
 }
 
-/** What the race does in the town `key`; empty: it is not there. */
-export function rolesIn(places: RacePlaces | undefined, key: string): PlaceRole[] {
+/** What the race does in the town; empty: it is not there. */
+export function rolesIn(places: RacePlaces | undefined, town: Town): PlaceRole[] {
   if (!places) return [];
-  const at = (p: EndPlace | undefined): boolean => !!p && namesOf(p).some((n) => townKey(n) === key);
-  const ends: PlaceRole[] = [...(at(places.start) ? (['start'] as const) : []), ...(at(places.finish) ? (['finish'] as const) : [])];
-  return ends.length ? ends : at(places.farthest) || places.gates.some(at) ? ['through'] : [];
+  const ends: PlaceRole[] = [...(isAt(places.start, town) ? (['start'] as const) : []), ...(isAt(places.finish, town) ? (['finish'] as const) : [])];
+  return ends.length ? ends : placesOf(places).some((p) => isAt(p, town)) ? ['through'] : [];
 }
 
 /** The cantons that the race touches, and abroad the countries, in small letters ("it"). */
@@ -82,9 +107,9 @@ export function countRegions(races: readonly { places?: RacePlaces }[]): Map<str
 }
 
 /** The races that start in the town first, then those that end there, those that pass through, and the others (found by their name). */
-export function sortByRole<T extends { places?: RacePlaces }>(races: readonly T[], key: string): T[] {
+export function sortByRole<T extends { places?: RacePlaces }>(races: readonly T[], town: Town): T[] {
   const rank = (r: T): number => {
-    const [first] = rolesIn(r.places, key);
+    const [first] = rolesIn(r.places, town);
     return first ? PLACE_ROLES.indexOf(first) : PLACE_ROLES.length;
   };
   return [...races].sort((a, b) => rank(a) - rank(b));
