@@ -187,6 +187,13 @@ export type ActionId = (typeof ACTIONS)[number]['id'];
 /** Everything `onAction` handles: the bindable actions and the VR controller's overlay toggle. */
 export type Action = ActionId | 'hud';
 
+/** What a person does with their own vehicle. */
+const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle']);
+/** What is done to the game that everybody plays. */
+const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'help', 'quality', 'buildings', 'ground', 'roads']);
+/** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, trains, races, the designers, measuring). Alone, a person does all of them. */
+export const actionOwner = (a: Action): 'seat' | 'game' | undefined => (SEAT_ACTIONS.has(a) ? 'seat' : GAME_ACTIONS.has(a) ? 'game' : undefined);
+
 /** The table, typed for reading. */
 export const SPECS: readonly ActionSpec[] = ACTIONS;
 const BY_ID = new Map<string, ActionSpec>(SPECS.map((a) => [a.id, a]));

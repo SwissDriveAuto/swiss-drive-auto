@@ -3,7 +3,7 @@
  * hints that show up on their own.
  */
 import type { WebGLRenderer } from 'three';
-import { padText, type ActionId } from './bindings.ts';
+import { actionOwner, padText, type ActionId } from './bindings.ts';
 import type { Benchmark } from './benchmark-run.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
 import type { makeGameHouse } from './game-house.ts';
@@ -36,7 +36,7 @@ export interface GameControlsHost {
   /** An element of the game's markup, by id. */
   $(id: string): HTMLElement;
   container: HTMLElement;
-  game: Pick<GameState, 'worldPkg' | 'scenery' | 'nav' | 'races' | 'designer'>;
+  game: Pick<GameState, 'seats' | 'worldPkg' | 'scenery' | 'nav' | 'races' | 'designer'>;
   features: Required<GameFeatures>;
   signal: AbortSignal;
   storage: Storage | undefined;
@@ -87,6 +87,7 @@ export function makeGameControls(host: GameControlsHost) {
   function onAction(seat: Seat, a: Action, source?: 'pad'): void {
     const { walker, driving } = seat;
     if (pause.action(a)) return;
+    if (game.seats.length > 1 && !actionOwner(a)) return;
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
     if (a === 'record') return toggleRecording();
@@ -240,40 +241,41 @@ export function makeGameControls(host: GameControlsHost) {
     container.classList.remove('cursor-idle');
   }, { signal });
 
-  function hideIdleCursor({ gamepad, driving }: Seat): void {
-    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!driving?.active || pause.on);
+  function hideIdleCursor(): void {
+    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (pause.on || game.seats.some(({ gamepad, driving }) => gamepad.active || !!driving?.active));
     container.classList.toggle('cursor-idle', idle);
   }
 
-  /** Reads the gamepad of `seat` for this frame; says on the overlay when one becomes active or goes away. */
+  /** Reads the gamepad of `seat` for this frame, and for the first one the touch controls; says on the overlay when one becomes active or goes away. */
   function pollGamepad(seat: Seat, held: boolean): void {
     const { desktop, gamepad, driving } = seat;
     const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!game.nav?.mapOpen;
-    const change = gamepad.poll(mode, covered, desktop.layer);
-    const run = game.races?.run?.run;
-    touch.update(
-      // an editor in the 3D view and the benchmark have no controls on a touch screen
-      covered || desktop.layer || bench.running || pause.on
-        ? undefined
-        : { mode: seat.ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
-      gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
-    );
-    seat.padIntent = addTouch(gamepad.intent, touch.intent);
-    hideIdleCursor(seat);
+    const change = gamepad.poll(mode, covered, desktop.layer, game.seats.flatMap((s) => (s === seat ? [] : (s.gamepad.slot ?? []))));
+    // somebody's own gamepad is gone: the world stands still until they have one again
+    if (gamepad.waiting && !pause.on) pause.action('pause');
+    if (seat === game.seats[0]) {
+      const run = game.races?.run?.run;
+      touch.update(
+        // an editor in the 3D view and the benchmark have no controls on a touch screen
+        covered || desktop.layer || bench.running || pause.on
+          ? undefined
+          : { mode: seat.ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
+        gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
+      );
+      seat.padIntent = addTouch(gamepad.intent, touch.intent);
+      hideIdleCursor();
+    } else seat.padIntent = gamepad.intent;
+    if (change.activated || change.lost) container.classList.toggle('gamepad', game.seats.some((s) => s.gamepad.active));
     if (change.activated) {
-      container.classList.add('gamepad');
       const help = padText(prefs.settings.bindings, 'help', true);
       const name = gamepad.name.replace(/\s*\(.*$/, '') || t('game.pad.fallbackName');
       const settingsButton = padText(prefs.settings.bindings, 'settings', true);
       if (prefs.settings.options.notes > 0) hud.setNote(t('game.pad.active', { name }));
       else hud.setNote(help ? t('game.pad.activeHelp', { name, help, settings: settingsButton }) : t('game.pad.activeNoHelp', { name, settings: settingsButton }));
-    } else if (change.lost) {
-      container.classList.remove('gamepad');
-      hud.setNote(t('game.pad.lost'));
-    }
+    } else if (change.lost) hud.setNote(t('game.pad.lost'));
   }
 
   /** A key hint that shows up on its own (not an answer to a key press): only with all notes on. */
