@@ -489,7 +489,7 @@ const FRAGMENT_BODY = /* glsl */ `
     }
     bool inside = (kind < 1.5 || kind > 3.5) && gl_FrontFacing;
     diffuseColor.rgb = inside ? col : col * vtUnlit;
-    if (vtHeadReach > 0.0) {
+    if (VT_HEADS_ON) {
       vec3 n = normalize(cross(dFdx(vtAt), dFdy(vtAt)));
       n *= dot(n, cameraPosition - vtAt) < 0.0 ? -1.0 : 1.0;
       // (inside, the lamps outshine most of it)

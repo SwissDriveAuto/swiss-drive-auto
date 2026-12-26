@@ -369,6 +369,8 @@ export class RaceScene {
   private rebasing: RampSet | undefined;
   private markers: MarkerObject[] = [];
   private lastHeights = 0;
+  /** The time of the frame, s. */
+  private now = 0;
   private lastDrape = 0;
   private decalMap: DataTexture | undefined;
   private decalMats: { live: MeshBasicMaterial; idle: MeshBasicMaterial } | undefined;
@@ -464,22 +466,46 @@ export class RaceScene {
     }
   }
 
-  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). */
-  animate(now: number, camX: number, camZ: number, camY?: number): void {
+  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). `second`: another place that somebody sees. */
+  animate(now: number, camX: number, camZ: number, camY?: number, second?: { x: number; z: number }): void {
+    /** How far the nearest eye is from a place. */
+    const from = (p: { x: number; z: number }): number => Math.min(Math.hypot(p.x - camX, p.z - camZ), second ? Math.hypot(p.x - second.x, p.z - second.z) : Infinity);
+    this.now = now;
+    this.animateMarkers(now, from);
+    this.aim(camX, camZ, camY);
+    this.animateRamps(now, from);
+    this.animatePads(now, from);
+    if (now - this.lastHeights > 1) {
+      this.lastHeights = now;
+      this.gates.forEach((g, i) => {
+        if (!g.known || i === this.columnGate || from(g.gate) < GROUND_REACH) this.groundGate(g);
+      });
+      const c = this.gates[this.columnGate];
+      if (c) this.column.position.copy(c.root.position);
+    }
+  }
+
+  /** The columns are as strong, and the names as large, as a camera at (camX, camZ) and the height `camY` needs them: before each picture. */
+  aim(camX: number, camZ: number, camY?: number): void {
+    const { now } = this;
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
-    this.animateMarkers(now, camX, camZ, camY);
-    this.animateRamps(now, camX, camZ);
-    this.animatePads(now, camX, camZ);
-    if (now - this.lastHeights > 1) {
-      this.lastHeights = now;
-      this.gates.forEach((g, i) => {
-        if (!g.known || i === this.columnGate || Math.hypot(g.gate.x - camX, g.gate.z - camZ) < GROUND_REACH) this.groundGate(g);
-      });
-      const c = this.gates[this.columnGate];
-      if (c) this.column.position.copy(c.root.position);
+    if (!this.markerRoot.visible) return;
+    const near = this.markersNear;
+    for (const m of this.markers) {
+      if (near && Math.hypot(m.pose.x - near.x, m.pose.z - near.z) > near.reach) continue;
+      const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
+      if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
+      const l = m.label;
+      if (!l) continue;
+      const dy = camY === undefined ? 0 : camY - l.position.y;
+      const dist = Math.hypot(d, dy);
+      l.visible = dist < LABEL_FAR;
+      const h = labelHeight(dist);
+      l.scale.set(h * (l.userData.aspect as number), h, 1);
+      l.material.opacity = 1 - Math.max(0, Math.min(1, (dist - LABEL_FAR * 0.75) / (LABEL_FAR * 0.25)));
     }
   }
 
@@ -517,14 +543,14 @@ export class RaceScene {
   }
 
   /** The boost pads' glow pulses and their chevrons run; every two seconds the pads near the camera are draped on the ground again (it gets finer as tiles load). */
-  private animatePads(now: number, camX: number, camZ: number): void {
+  private animatePads(now: number, from: (p: { x: number; z: number }) => number): void {
     if (!this.padMats) return;
     this.padMats.glow.offset.y = -((now * PAD_FLOW) % 1);
     this.padMats.boost.color.setScalar(0.85 + 0.15 * Math.sin((2 * Math.PI * now) / 1.2));
     if (now - this.lastPadDrape < 2) return;
     this.lastPadDrape = now;
     for (const set of this.rampSets.values())
-      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < GROUND_REACH) this.drapePad(p);
+      for (const p of set.pads) if (!p.known || from(p.ramp) < GROUND_REACH) this.drapePad(p);
   }
 
   private drapePad(p: PadObject): void {
@@ -550,7 +576,7 @@ export class RaceScene {
   }
 
   /** Every two seconds the ramps near the camera, and those without ground yet, are put on the ground again; not right in front of the camera, where a vehicle can be on them. */
-  private animateRamps(now: number, camX: number, camZ: number): void {
+  private animateRamps(now: number, from: (p: { x: number; z: number }) => number): void {
     if (!this.rampSets.size || now - this.lastRampBase < 2) return;
     this.lastRampBase = now;
     for (const [key, set] of this.rampSets) {
@@ -558,7 +584,7 @@ export class RaceScene {
       this.rebasing = set;
       set.ramps.forEach((r, i) => {
         const old = set.bases[i]!;
-        const d = Math.hypot(r.x - camX, r.z - camZ);
+        const d = from(r);
         if (old.known && (d > GROUND_REACH || d < r.length + RAMP_CLEAR)) return;
         const base = this.baseOf(r, set.legs[i]);
         if (!base.known || (old.known && Math.abs(base.foot - old.foot) < 0.02 && Math.abs(base.top - old.top) < 0.02)) return;
@@ -756,8 +782,8 @@ export class RaceScene {
     return this.markers;
   }
 
-  /** Per frame: the columns fade with distance, the icons pulse, the names keep their size on the screen; every two seconds the icons near the camera are laid on the ground again (it gets finer as tiles load). */
-  private animateMarkers(now: number, camX: number, camZ: number, camY: number | undefined): void {
+  /** Per frame: the icons pulse; every two seconds the icons near the camera are laid on the ground again (it gets finer as tiles load). */
+  private animateMarkers(now: number, from: (p: { x: number; z: number }) => number): void {
     if (!this.markers.length || !this.markerRoot.visible) return;
     if (this.decalMats) this.decalMats.live.color.setScalar(0.82 + 0.18 * Math.sin((2 * Math.PI * now) / 2.4));
     const redrape = now - this.lastDrape > 2;
@@ -772,9 +798,7 @@ export class RaceScene {
         continue;
       }
       m.decal.visible = m.known;
-      const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
-      if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
-      if ((redrape && d < GROUND_REACH) || (!m.known && redrape)) {
+      if ((redrape && from(m.pose) < GROUND_REACH) || (!m.known && redrape)) {
         const level = this.host.levelAt?.({ ...m.pose, width: m.width }, m.leg);
         m.known = drape(m.decal.geometry, m.pose, (x, z) => this.host.groundAt(x, z, level));
         m.decal.visible = m.known;
@@ -783,15 +807,6 @@ export class RaceScene {
           m.root.position.y = y;
           if (m.label) m.label.position.y = y + LABEL_LIFT;
         }
-      }
-      const l = m.label;
-      if (l) {
-        const dy = camY === undefined ? 0 : camY - l.position.y;
-        const dist = Math.hypot(d, dy);
-        l.visible = dist < LABEL_FAR;
-        const h = labelHeight(dist);
-        l.scale.set(h * (l.userData.aspect as number), h, 1);
-        l.material.opacity = 1 - Math.max(0, Math.min(1, (dist - LABEL_FAR * 0.75) / (LABEL_FAR * 0.25)));
       }
     }
   }

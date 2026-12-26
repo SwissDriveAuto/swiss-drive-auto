@@ -1,6 +1,6 @@
 /**
  * The light of the night on surfaces: the headlights and the rear lights of
- * the player's vehicle, the street lamps (lamp-light.ts), and lamps close by
+ * the players' vehicles, the street lamps (lamp-light.ts), and lamps close by
  * (rooms, tunnels, what must be found at night).
  *
  * The headlights are no light of the scene but a pattern computed in the
@@ -13,6 +13,7 @@
  *   and a narrow beam ahead whose reach grows with the speed (`headlightReach`).
  *   Two lamps cost as much as one: each point takes the light of the lamp on
  *   its side. Behind the vehicle the rear lights give a red glow, stronger while it brakes.
+ * - **Several people:** each vehicle has its own lights, and they fall on the one road that everybody sees.
  * - **Limits:** the light throws no shadows, so it goes through what stands in it.
  */
 import { Color, MathUtils, Matrix3, MeshBasicMaterial, Vector3, type Material } from 'three';
@@ -52,101 +53,121 @@ export interface HeadlightPose {
   braking?: boolean;
 }
 
+/** How many vehicles can have their lights on: one for each person at the screen. */
+export const MAX_HEADLIGHTS = 2;
+const each = <T>(make: () => T): T[] => Array.from({ length: MAX_HEADLIGHTS }, make);
+
+/** One value for each vehicle. */
 export const headlightUniforms = () => ({
   /** How far the light reaches, m; 0: no headlights. */
-  vtHeadReach: { value: 0 },
-  vtHeadPos: { value: new Vector3() },
+  vtHeadReach: { value: each(() => 0) },
+  vtHeadPos: { value: each(() => new Vector3()) },
   /** From the world to the lamps: right, up, ahead. */
-  vtHeadFrame: { value: new Matrix3() },
+  vtHeadFrame: { value: each(() => new Matrix3()) },
   /** The lamps' distance from the middle, m. */
-  vtHeadSide: { value: 0 },
+  vtHeadSide: { value: each(() => 0) },
+  /** The same for all. */
   vtHeadColour: { value: new Vector3() },
   /** The rear lights' colour, and how far behind the lamps they are, m. */
-  vtTailColour: { value: new Vector3() },
-  vtTailBack: { value: 0 },
+  vtTailColour: { value: each(() => new Vector3()) },
+  vtTailBack: { value: each(() => 0) },
 });
 export type HeadlightUniforms = ReturnType<typeof headlightUniforms>;
 
-/** Moves the headlights with the vehicle. */
+/** Moves the headlights with the vehicles. */
 export class Headlights {
   readonly uniforms = headlightUniforms();
-  private pitch = 0;
-  private reach = 0;
+  private readonly pitch = each(() => 0);
+  private readonly reach = each(() => 0);
   private readonly ahead = new Vector3();
   private readonly right = new Vector3();
   private readonly up = new Vector3();
 
-  /** Per frame: `pose` and the light's colour, or undefined when the lights are off; `tail`: the rear lights' colour. */
-  update(pose: HeadlightPose | undefined, colour: readonly number[] | undefined, dt: number, tail: readonly number[] = [0, 0, 0]): void {
+  /** Per frame: the vehicles (undefined: it has no lights now) and the light's colour, or undefined when the lights are off; `tail`: the rear lights' colour. */
+  update(poses: readonly (HeadlightPose | undefined)[], colour: readonly number[] | undefined, dt: number, tail: readonly number[] = [0, 0, 0]): void {
+    for (let i = 0; i < MAX_HEADLIGHTS; i++) this.place(i, colour && poses[i], dt, tail);
+    if (colour) this.uniforms.vtHeadColour.value.fromArray(colour);
+  }
+
+  private place(i: number, pose: HeadlightPose | undefined, dt: number, tail: readonly number[]): void {
     const u = this.uniforms;
-    if (!pose || !colour) {
-      u.vtHeadReach.value = this.reach = 0;
+    if (!pose) {
+      u.vtHeadReach.value[i] = this.reach[i] = 0;
       return;
     }
     const reach = headlightReach(pose.speed);
-    const fresh = this.reach === 0;
-    this.reach = fresh ? reach : MathUtils.damp(this.reach, reach, REACH_RATE, dt);
-    this.pitch = fresh ? pose.pitch : MathUtils.damp(this.pitch, pose.pitch, PITCH_RATE, dt);
+    const fresh = this.reach[i] === 0;
+    this.reach[i] = fresh ? reach : MathUtils.damp(this.reach[i]!, reach, REACH_RATE, dt);
+    this.pitch[i] = fresh ? pose.pitch : MathUtils.damp(this.pitch[i]!, pose.pitch, PITCH_RATE, dt);
     const { ahead, height, side, rear } = LAMPS[pose.kind];
     const [s, c] = [Math.sin(pose.yaw), Math.cos(pose.yaw)];
-    const [sp, cp] = [Math.sin(this.pitch), Math.cos(this.pitch)];
+    const [sp, cp] = [Math.sin(this.pitch[i]!), Math.cos(this.pitch[i]!)];
     this.ahead.set(-s * cp, sp, -c * cp);
     this.right.set(c, 0, -s);
     this.up.crossVectors(this.right, this.ahead);
     const { ahead: f, right: r, up } = this;
-    u.vtHeadFrame.value.set(r.x, r.y, r.z, up.x, up.y, up.z, f.x, f.y, f.z);
-    u.vtHeadPos.value.set(pose.x, pose.y, pose.z).addScaledVector(f, ahead).addScaledVector(up, height);
-    u.vtHeadReach.value = this.reach;
-    u.vtHeadSide.value = side;
-    u.vtHeadColour.value.fromArray(colour);
-    u.vtTailColour.value.fromArray(tail).multiplyScalar(pose.braking ? 2.2 : 1);
-    u.vtTailBack.value = ahead + rear;
+    u.vtHeadFrame.value[i]!.set(r.x, r.y, r.z, up.x, up.y, up.z, f.x, f.y, f.z);
+    u.vtHeadPos.value[i]!.set(pose.x, pose.y, pose.z).addScaledVector(f, ahead).addScaledVector(up, height);
+    u.vtHeadReach.value[i] = this.reach[i]!;
+    u.vtHeadSide.value[i] = side;
+    u.vtTailColour.value[i]!.fromArray(tail).multiplyScalar(pose.braking ? 2.2 : 1);
+    u.vtTailBack.value[i] = ahead + rear;
   }
 }
 
 /**
  * `vtHeadBeam(p)`: the headlights' light at the world position `p`;
  * `vtHeadlights(p, n)`: what a surface there with the normal `n` gives back,
- * × its colour. The road lies almost along the beam: a surface seen edge on
+ * × its colour; `VT_HEADS_ON`: a vehicle has its lights on. The road lies almost along the beam: a surface seen edge on
  * still gets a part, or nothing would show far ahead.
  */
 export const HEADLIGHTS_GLSL = /* glsl */ `
-uniform float vtHeadReach;
-uniform vec3 vtHeadPos;
-uniform mat3 vtHeadFrame;
-uniform float vtHeadSide;
+#define VT_HEADS_ON (${each(() => 0).map((_, i) => `vtHeadReach[${i}] > 0.0`).join(' || ')})
+uniform float vtHeadReach[${MAX_HEADLIGHTS}];
+uniform vec3 vtHeadPos[${MAX_HEADLIGHTS}];
+uniform mat3 vtHeadFrame[${MAX_HEADLIGHTS}];
+uniform float vtHeadSide[${MAX_HEADLIGHTS}];
 uniform vec3 vtHeadColour;
-uniform vec3 vtTailColour;
-uniform float vtTailBack;
-vec3 vtHeadBeam(vec3 p) {
-  vec3 q = vtHeadFrame * (p - vtHeadPos);
+uniform vec3 vtTailColour[${MAX_HEADLIGHTS}];
+uniform float vtTailBack[${MAX_HEADLIGHTS}];
+vec3 vtHeadBeamOf(int i, vec3 p) {
+  vec3 q = vtHeadFrame[i] * (p - vtHeadPos[i]);
   float d = length(q);
   if (q.z < 0.02) {
-    float back = -q.z - vtTailBack;
+    float back = -q.z - vtTailBack[i];
     if (back < 0.0 || back > 7.0) return vec3(0.0);
     float aside = q.x / (0.9 + 0.4 * back);
     float end = 1.0 - back / 7.0;
-    return vtTailColour * (exp(-aside * aside - 0.4 * max(q.y, 0.0)) * end * end * smoothstep(-0.2, 1.4, back) / (1.0 + 0.15 * back * back));
+    return vtTailColour[i] * (exp(-aside * aside - 0.4 * max(q.y, 0.0)) * end * end * smoothstep(-0.2, 1.4, back) / (1.0 + 0.15 * back * back));
   }
-  if (d > vtHeadReach) return vec3(0.0);
+  if (d > vtHeadReach[i]) return vec3(0.0);
   // the lamp on this side, softly from one to the other
-  float a = (sqrt(q.x * q.x + 0.05) - vtHeadSide) / q.z;
+  float a = (sqrt(q.x * q.x + 0.05) - vtHeadSide[i]) / q.z;
   float b = q.y / q.z;
   // (little light above the height of the lamps: it would only light the crowns and the haze)
   float above = max(b + 0.02, 0.0);
   float wide = exp(-1.7 * a * a - 25.0 * above * above) * 2.4 / (1.0 + d * d * 0.003);
-  float r = d / vtHeadReach;
+  float r = d / vtHeadReach[i];
   float off = b + 0.012;
   float beam = exp(-45.0 * a * a - 90.0 * off * off) * 2.8 / (1.0 + 4.0 * r * r);
   float end = 1.0 - r * r;
   return vtHeadColour * ((wide + beam) * end * end * smoothstep(0.02, 0.4, q.z));
 }
+vec3 vtHeadBeam(vec3 p) {
+  vec3 light = vec3(0.0);
+  for (int i = 0; i < ${MAX_HEADLIGHTS}; i++) if (vtHeadReach[i] > 0.0) light += vtHeadBeamOf(i, p);
+  return light;
+}
 vec3 vtHeadlights(vec3 p, vec3 n) {
-  if (vtHeadReach <= 0.0) return vec3(0.0);
-  vec3 light = vtHeadBeam(p);
-  if (light.r <= 0.0) return light;
-  float to = dot(n, normalize(vtHeadPos - p));
-  return light * smoothstep(-0.12, 0.0, to) * (0.45 + 0.4 * max(to, 0.0));
+  vec3 all = vec3(0.0);
+  for (int i = 0; i < ${MAX_HEADLIGHTS}; i++) {
+    if (vtHeadReach[i] <= 0.0) continue;
+    vec3 light = vtHeadBeamOf(i, p);
+    if (light.r <= 0.0) continue;
+    float to = dot(n, normalize(vtHeadPos[i] - p));
+    all += light * smoothstep(-0.12, 0.0, to) * (0.45 + 0.4 * max(to, 0.0));
+  }
+  return all;
 }`;
 
 /** The uniforms of the night, shared by every material of one game. */
@@ -224,7 +245,7 @@ export function lightAtNight(material: Material, uniforms: NightUniforms, opts: 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `outgoingLight *= vtUnlit;
-  if (vtHeadReach > 0.0 || vtStreetLight.r > 0.0) {
+  if (VT_HEADS_ON || vtStreetLight.r > 0.0) {
     // (these have no normals: the shape's own)
     vec3 vtFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
     vtFace *= dot(vtFace, vViewPosition) < 0.0 ? -1.0 : 1.0;
@@ -240,7 +261,7 @@ export function lightAtNight(material: Material, uniforms: NightUniforms, opts: 
 #ifndef VT_OPEN
 #define VT_OPEN 1.0
 #endif
-  if (vtHeadReach > 0.0 || vtStreetLight.r > 0.0) {
+  if (VT_HEADS_ON || vtStreetLight.r > 0.0) {
     vec3 vtFace = (vec4(normal, 0.0) * viewMatrix).xyz;
     vec3 vtFrom = ${at};
     reflectedLight.directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace)${lamps ? ' * vtLampsBeam' : ''} + vtStreetLit(vtFrom, vtFace) * VT_OPEN${lamps ? ' * vtLampsStreet' : ''});
