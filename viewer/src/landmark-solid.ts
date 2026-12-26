@@ -8,7 +8,7 @@ import type { CollisionShape } from '../../tools/object/standard.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 
 /** The shapes go this far below the height 0 of the model, m: no gap on a slope. */
-const FOOT = 10;
+export const FOOT = 10;
 
 /** The front of a model looks to +z, which is south. */
 export const turnOf = (heading: number): number => Math.PI - (heading * Math.PI) / 180;

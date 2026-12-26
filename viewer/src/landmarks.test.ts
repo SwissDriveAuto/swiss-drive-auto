@@ -389,7 +389,7 @@ test('on free ground with a height of its own; the end takes the shapes away', a
   assert.deepEqual([push(598.7, 600, 51), push(598.7, 600, 30)].map((p) => !!p), [true, false]);
   assert.deepEqual([w.heightBound(600, 600), w.heightBound(700, 600)], [56, 40], 'a teleport knows its top');
   assert.deepEqual([w.objectTopAt(600, 601.5), w.objectTopAt(600, 605.5), w.objectTopAt(600, 603), w.objectTopAt(600, 594.5)], [56, 56, undefined, undefined], 'on each of its shapes the top of all, turned as it stands');
-  assert.deepEqual([w.insideBuilding(600, 52, 601.5), w.insideBuilding(600, 57, 601.5), w.insideBuilding(600, 52, 603)], [true, false, false]);
+  assert.deepEqual([w.insideBuilding(600, 52, 601.5), w.insideBuilding(600, 57, 601.5), w.insideBuilding(600, 52, 603), w.insideBuilding(600, 35, 601.5)], [true, false, false, false], 'not in the air far below it either');
   w.dispose();
   assert.equal(push(598.7, 600, 51), undefined);
 });

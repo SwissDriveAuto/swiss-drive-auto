@@ -22,7 +22,7 @@ import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
-import { LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
+import { FOOT, LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
 import { fetchModel, listModels, messageOf, modelFolder, patiently, type ModelSource } from './model-folder.ts';
 import { CompositeWorld, type WorldPart } from './world.ts';
@@ -350,7 +350,7 @@ export class LandmarkLayer {
       const { collision, reach, heading, extra, x: ix, z: iz } = item;
       if (!collision || this.covered(item) || Math.hypot(ix - x, iz - z) > reach) return false;
       const base = item.base();
-      const over = collision.filter((s) => s.shape !== 'ramp' && base !== undefined && y < base + s.height && !(extra && s.height < LOW));
+      const over = collision.filter((s) => s.shape !== 'ramp' && base !== undefined && y >= base - FOOT && y < base + s.height && !(extra && s.height < LOW));
       return onShapes(over, x - ix, z - iz, heading!);
     });
   }
