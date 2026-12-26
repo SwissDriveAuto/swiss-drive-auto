@@ -84,6 +84,7 @@ test('two people on one keyboard: the keys light up as they arrive, and each hal
   // what one person alone can do does nothing, and the game says so
   await game.press('F2');
   await expect(game.page.locator('#message')).toHaveText(text('game.split.onlyDrive'));
+  await expect(game.page.locator('#message'), 'no note stays over the picture of one of them').toBeHidden();
   expect(await game.vt((vt) => vt.seats[0].driving.active)).toBe(true);
 });
 

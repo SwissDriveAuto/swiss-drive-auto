@@ -96,12 +96,9 @@ export function makeGameSplit(host: GameSplitHost) {
 
   const isOn = (): boolean => seats.length > 1;
 
-  /** Says `note` for a while: it stands over the picture of one of them. */
   function say(note: string): void {
     said = note;
     hud.setNote(note);
-    clearTimeout(silence);
-    silence = setTimeout(() => hud.replaceNote(note, ''), 8000);
   }
 
   /** Says why it does not start, also to who has the notes off: else it would look broken. */
@@ -266,6 +263,8 @@ export function makeGameSplit(host: GameSplitHost) {
     // who goes on alone afterwards is the first person
     if (one.player && one.player.id !== host.players?.current.id) void host.players?.choose(one.player.id).catch((err: unknown) => console.warn('[players] the driver was not saved', err));
     container.classList.add(SPLIT_CLASS);
+    // (a note stands over the picture of one of them)
+    hud.letNotesGo(8000);
     return undefined;
   }
 
@@ -294,6 +293,7 @@ export function makeGameSplit(host: GameSplitHost) {
     container.classList.remove(SPLIT_CLASS);
     container.classList.toggle('gamepad', first.gamepad.active);
     hud.replaceNote(said, '');
+    hud.letNotesGo(0);
   }
 
   /** The first person was put somewhere else: the second one comes along. */

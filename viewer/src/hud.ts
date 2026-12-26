@@ -51,6 +51,8 @@ export class Hud {
   /** The VR panel's lines. */
   private lines: string[] = [];
   private note = '';
+  private noteMs = 0;
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
   /** The text the copy icons after the coordinates copy (the position with a link, game.ts). */
   copyText?: () => string;
 
@@ -144,6 +146,18 @@ export class Hud {
     this.message.textContent = text;
     this.message.hidden = text === '';
     this.redraw();
+    this.timeNote();
+  }
+
+  /** From now on a note goes after `ms`, also the one on the screen; 0: later ones stay until the next one. */
+  letNotesGo(ms: number): void {
+    this.noteMs = ms;
+    if (ms) this.timeNote();
+  }
+
+  private timeNote(): void {
+    clearTimeout(this.noteTimer);
+    if (this.noteMs && this.note) this.noteTimer = setTimeout(() => this.setNote(''), this.noteMs);
   }
 
   /** Whether `note` is the one on the screen. */

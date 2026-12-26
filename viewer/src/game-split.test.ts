@@ -77,6 +77,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
       // (the notes are off: only what is always said shows)
       setNote: (text: string, always = false) => void ((always || !text) && (note = text)),
       replaceNote: () => undefined,
+      letNotesGo: () => undefined,
     },
     prefs: { settings: { bindings: defaultBindings() }, options: () => ({ vehicle: 0 }) },
     applied: { keyLayout: undefined, choices: { setKind: (place: number, v: string) => log.push(`place ${place} ${v}`), play: () => undefined }, chooseVehicle: (v: string) => log.push(`vehicle ${v}`), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
