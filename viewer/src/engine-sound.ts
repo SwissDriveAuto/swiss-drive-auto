@@ -14,7 +14,7 @@
  * the engine's firing pulses (`engineLoop`: its cylinders, firing order and
  * exhaust resonances) or recorded loops, played at the engine's speed through
  * a distortion and a filter that open with the load, and filtered noise for
- * tyres and wind.
+ * tyres and wind. In the split screen everybody hears all vehicles: one `Voice` for each.
  */
 import { SURFACES, type DriveVehicle, type Surface, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import { t } from './locale.ts';
@@ -346,7 +346,51 @@ interface Engine {
   filter: BiquadFilterNode;
   out: GainNode;
   recorded: boolean;
+  /** The files of the recording that must load before it plays (the built-in engine plays meanwhile). */
+  waits: readonly string[];
 }
+
+/** Filtered noise: the tyres, the ground or the wind. */
+interface Noise {
+  src: AudioBufferSourceNode;
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
+
+/** Everything that one vehicle sounds like, behind a gain of its own. */
+interface Voice {
+  master: GainNode;
+  /** Puts it to the left or the right, while more than one person plays. */
+  pan: StereoPannerNode | undefined;
+  engine: Engine | undefined;
+  skid: Noise;
+  crunch: Noise;
+  wind: Noise;
+  playing: boolean;
+  /** Its part of the volume (`voiceShare`), eased. */
+  share: number;
+}
+
+/** One vehicle that is heard, or the silence of a person who does not drive now. */
+export interface Heard {
+  vehicle: DriveVehicle | undefined;
+  input: VehicleInput | undefined;
+  crashed?: boolean;
+  /** −1 (left) to 1 (right). */
+  pan?: number;
+}
+
+/** The part of its volume that each of `playing` vehicles has: together they are as loud as one alone (equal power). */
+export const voiceShare = (playing: number): number => 1 / Math.sqrt(Math.max(1, playing));
+
+/** How far to the side the outermost vehicles are heard while the pictures are side by side. */
+const PAN = 0.35;
+
+/** Where vehicle `i` of `count` is heard: from the left to the right as the pictures are, or in the middle when they are one above the other. */
+export const voicePan = (i: number, count: number, beside: boolean): number => (beside && count > 1 ? PAN * ((2 * i) / (count - 1) - 1) : 0);
+
+/** What a panner makes louder: it adds a part of one side to the other one, and most of what is heard is the same on both. */
+const panGain = (pan: number): number => 1 / Math.sqrt(1 + Math.cos(((1 - Math.abs(pan)) * Math.PI) / 2));
 
 /** The share of each loop at `rpm`: a crossfade between the two nearest (by engine speed) loops. */
 export function loopWeights(rpms: readonly number[], rpm: number): number[] {
@@ -370,13 +414,11 @@ export function loopWeights(rpms: readonly number[], rpm: number): number[] {
 /** Plays the sound frames; silent until the page has had a key press or a click (the browser's rule). */
 export class EngineSound {
   private ctx: AudioContext | undefined;
-  private master: GainNode | undefined;
-  private engine: Engine | undefined;
-  private skid: { filter: BiquadFilterNode; gain: GainNode } | undefined;
-  private crunch: { filter: BiquadFilterNode; gain: GainNode } | undefined;
-  private wind: { filter: BiquadFilterNode; gain: GainNode } | undefined;
+  /** Behind the sum of all voices: keeps it from clipping. */
+  private limiter: DynamicsCompressorNode | undefined;
+  /** One for each person at the screen, in their order. */
+  private readonly voices: Voice[] = [];
   private noise: AudioBuffer | undefined;
-  private playing = false;
   private quietSince = 0;
   private readonly loops = new Map<string, AudioBuffer>();
   private readonly loading = new Set<string>();
@@ -405,8 +447,8 @@ export class EngineSound {
     this.listening.abort();
     void this.ctx?.close().catch(() => undefined);
     this.ctx = undefined;
-    this.engine = this.skid = this.crunch = this.wind = undefined;
-    this.master = undefined;
+    this.limiter = undefined;
+    this.voices.length = 0;
   }
 
   /** Reads the list of recorded packs, where there is one. */
@@ -427,17 +469,22 @@ export class EngineSound {
     const AC = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
     if (!AC) return undefined;
     const ctx = (this.ctx = new AC());
-    const master = (this.master = ctx.createGain());
-    master.gain.value = 0;
-    const comp = ctx.createDynamicsCompressor();
-    master.connect(comp).connect(ctx.destination);
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.connect(ctx.destination);
     // two seconds of white noise for the tyres and the wind
     const noise = (this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate));
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const noiseBranch = (type: BiquadFilterType, freq: number, q: number) => {
+    return ctx;
+  }
+
+  private makeVoice(ctx: AudioContext): Voice {
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(this.limiter!);
+    const noiseBranch = (type: BiquadFilterType, freq: number, q: number): Noise => {
       const src = ctx.createBufferSource();
-      src.buffer = noise;
+      src.buffer = this.noise!;
       src.loop = true;
       const filter = ctx.createBiquadFilter();
       filter.type = type;
@@ -447,12 +494,41 @@ export class EngineSound {
       gain.gain.value = 0;
       src.connect(filter).connect(gain).connect(master);
       src.start();
-      return { filter, gain };
+      return { src, filter, gain };
     };
-    this.skid = noiseBranch('bandpass', 1500, 4);
-    this.crunch = noiseBranch('lowpass', 500, 1);
-    this.wind = noiseBranch('lowpass', 300, 0.7);
-    return ctx;
+    return { master, pan: undefined, engine: undefined, skid: noiseBranch('bandpass', 1500, 4), crunch: noiseBranch('lowpass', 500, 1), wind: noiseBranch('lowpass', 300, 0.7), playing: false, share: 1 };
+  }
+
+  /** A voice for each of `count` people. One alone goes straight to the limiter, without a panner. */
+  private setVoices(ctx: AudioContext, count: number): void {
+    while (this.voices.length < count) this.voices.push(this.makeVoice(ctx));
+    for (const v of this.voices.splice(count)) this.dropVoice(v);
+    for (const v of this.voices) {
+      if (!!v.pan === count > 1) continue;
+      v.master.disconnect();
+      v.pan?.disconnect();
+      v.pan = count > 1 ? ctx.createStereoPanner() : undefined;
+      if (!v.pan) {
+        v.master.connect(this.limiter!);
+        continue;
+      }
+      // (two channels always: with one, a panner is quieter in the middle than none)
+      v.pan.channelCount = 2;
+      v.pan.channelCountMode = 'explicit';
+      v.master.connect(v.pan).connect(this.limiter!);
+    }
+  }
+
+  /** The voice of somebody who left: fades out and goes. */
+  private dropVoice(v: Voice): void {
+    const t = this.ctx!.currentTime;
+    v.master.gain.setTargetAtTime(0, t, 0.03);
+    v.engine = this.drop(v.engine);
+    for (const { src } of [v.skid, v.crunch, v.wind]) src.stop(t + 0.2);
+    setTimeout(() => {
+      v.master.disconnect();
+      v.pan?.disconnect();
+    }, 400);
   }
 
   /** A recorded loop, fetched and decoded once; undefined while it loads (or when it cannot). */
@@ -465,7 +541,8 @@ export class EngineSound {
       .then((data) => this.ctx!.decodeAudioData(data))
       .then((buf) => {
         this.loops.set(file, buf);
-        this.engine = this.drop(this.engine); // built again with the recording on the next frame
+        // built again with the recording on the next frame
+        for (const v of this.voices) if (v.engine?.waits.includes(file)) v.engine = this.drop(v.engine);
       })
       .catch((e: unknown) => console.warn(`[sound] ${file}: ${String(e)}`));
     return undefined;
@@ -481,11 +558,11 @@ export class EngineSound {
   }
 
   /** The engine of this vehicle and choice (built again on a switch). */
-  private engineFor(kind: VehicleKind): Engine {
+  private engineFor(of: Voice, kind: VehicleKind): Engine {
     const choice = this.choice[kind];
-    const e = this.engine;
+    const e = of.engine;
     if (e && e.kind === kind && e.choice === choice) return e;
-    this.engine = this.drop(e);
+    of.engine = this.drop(e);
     const ctx = this.ctx!;
     const { pack, voice } = engineAt(kind, this.packs, choice);
     const buffers = pack?.loops.map((l) => this.loop(l.file));
@@ -506,7 +583,7 @@ export class EngineSound {
     filter.Q.value = 0.9;
     const out = ctx.createGain();
     out.gain.value = 0;
-    push.connect(shaper).connect(filter).connect(out).connect(this.master!);
+    push.connect(shaper).connect(filter).connect(out).connect(of.master);
     const sources: Engine['sources'] = [];
     const add = (buffer: AudioBuffer, rpm: number) => {
       const src = ctx.createBufferSource();
@@ -525,31 +602,48 @@ export class EngineSound {
       buffer.copyToChannel(data, 0);
       add(buffer, LOOP_RPM);
     }
-    return (this.engine = { kind, choice, model, sources, push, filter, out, recorded });
+    return (of.engine = { kind, choice, model, sources, push, filter, out, recorded, waits: recorded ? [] : (pack?.loops.map((l) => l.file) ?? []) });
   }
 
-  /** One frame: the vehicle while driving, or nothing (on foot, the map open, sound off) to fade out. */
-  update(dt: number, v: DriveVehicle | undefined, input: VehicleInput | undefined, crashed = false): void {
+  /** One frame: the vehicle of each person while they drive, or nothing (on foot, the map open, sound off) to fade out. */
+  update(dt: number, heard: readonly Heard[]): void {
     const now = performance.now() / 1000;
-    if (!v || !input || this.volume <= 0) {
-      if (this.playing && this.ctx && this.master) {
-        this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-        this.playing = false;
-        this.quietSince = now;
-      }
+    const loud = this.volume > 0 ? heard.filter((h) => h.vehicle && h.input).length : 0;
+    // (nobody has driven yet: no audio at all)
+    const ctx = loud ? this.setup() : this.ctx;
+    if (!ctx) return;
+    this.setVoices(ctx, heard.length);
+    if (!loud) {
+      if (this.voices.some((v) => v.playing)) this.quietSince = now;
+      for (const v of this.voices) this.hush(v);
       // the audio thread rests while nothing plays
-      if (this.ctx?.state === 'running' && !this.playing && now - this.quietSince > 1) void this.ctx.suspend().catch(() => undefined);
+      if (ctx.state === 'running' && now - this.quietSince > 1) void ctx.suspend().catch(() => undefined);
       return;
     }
-    const ctx = this.setup();
-    if (!ctx) return;
     if (ctx.state === 'suspended' && navigator.userActivation?.hasBeenActive !== false) void ctx.resume().catch(() => undefined);
-    const e = this.engineFor(v.kind);
+    heard.forEach((h, i) => {
+      const v = this.voices[i]!;
+      if (h.vehicle && h.input) this.play(v, dt, h.vehicle, h.input, h, voiceShare(loud));
+      else this.hush(v);
+    });
+  }
+
+  private hush(v: Voice): void {
+    if (!v.playing) return;
+    v.master.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.08);
+    v.playing = false;
+  }
+
+  private play(voice: Voice, dt: number, v: DriveVehicle, input: VehicleInput, { crashed = false, pan = 0 }: Heard, share: number): void {
+    const e = this.engineFor(voice, v.kind);
     const f = e.model.step(dt, v, input, crashed);
-    const t = ctx.currentTime;
+    const t = this.ctx!.currentTime;
     const k = 0.03;
-    this.master!.gain.setTargetAtTime(this.volume * 0.8, t, this.playing ? k : 0.15);
-    this.playing = true;
+    // another one starts or falls silent: no jump of the volume
+    voice.share = voice.playing ? voice.share + (share - voice.share) * (1 - Math.exp(-dt / 0.25)) : share;
+    voice.master.gain.setTargetAtTime(this.volume * 0.8 * voice.share * (voice.pan ? panGain(pan) : 1), t, voice.playing ? k : 0.15);
+    voice.pan?.pan.setTargetAtTime(pan, t, k);
+    voice.playing = true;
     const weights = e.recorded ? loopWeights(e.sources.map((s) => s.rpm), f.rpm) : [1];
     e.sources.forEach((s, i) => {
       s.src.playbackRate.setTargetAtTime(f.rpm / s.rpm, t, 0.012);
@@ -559,16 +653,16 @@ export class EngineSound {
     e.push.gain.setTargetAtTime(m.push, t, k);
     e.filter.frequency.setTargetAtTime(m.tone, t, k);
     e.out.gain.setTargetAtTime(m.engine, t, k);
-    this.skid!.gain.gain.setTargetAtTime(m.skid, t, 0.05);
-    this.skid!.filter.frequency.setTargetAtTime(m.skidTone, t, 0.05);
-    this.crunch!.gain.gain.setTargetAtTime(m.crunch, t, 0.05);
-    this.wind!.gain.gain.setTargetAtTime(m.wind, t, 0.1);
-    this.wind!.filter.frequency.setTargetAtTime(m.windTone, t, 0.1);
-    if (f.thump > 0) this.thump(f.thump);
+    voice.skid.gain.gain.setTargetAtTime(m.skid, t, 0.05);
+    voice.skid.filter.frequency.setTargetAtTime(m.skidTone, t, 0.05);
+    voice.crunch.gain.gain.setTargetAtTime(m.crunch, t, 0.05);
+    voice.wind.gain.gain.setTargetAtTime(m.wind, t, 0.1);
+    voice.wind.filter.frequency.setTargetAtTime(m.windTone, t, 0.1);
+    if (f.thump > 0) this.thump(voice.master, f.thump);
   }
 
   /** A landing: a short low knock and a burst of noise. */
-  private thump(strength: number): void {
+  private thump(to: GainNode, strength: number): void {
     const ctx = this.ctx!;
     const t = ctx.currentTime;
     const o = ctx.createOscillator();
@@ -578,7 +672,7 @@ export class EngineSound {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.9 * strength, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(g).connect(this.master!);
+    o.connect(g).connect(to);
     o.start(t);
     o.stop(t + 0.32);
     const n = ctx.createBufferSource();
@@ -589,7 +683,7 @@ export class EngineSound {
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.5 * strength, t);
     ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-    n.connect(nf).connect(ng).connect(this.master!);
+    n.connect(nf).connect(ng).connect(to);
     n.start(t);
     n.stop(t + 0.2);
   }

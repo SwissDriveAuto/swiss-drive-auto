@@ -482,6 +482,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P6 | Two people on one keyboard. In the dialog, hold all the keys that you both need, then drive. | You understand which keys are yours. The keys that light up show you if this keyboard is good enough. |
 | P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
 | P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
+| P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
 
 ## H: House
 

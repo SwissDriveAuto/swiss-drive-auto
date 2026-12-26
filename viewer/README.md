@@ -98,10 +98,11 @@ Two people drive at one computer, each on their own part of the screen: ☰ → 
 - **The second person** starts beside the first one, or behind them where the road has no room. The two vehicles pass through each other. A second vehicle of the same kind is blue (yellow beside a blue one). A jump on the map takes both along.
 - **The parts** are side by side on a window wider than 1.5 : 1, else one above the other (`src/split-layout.ts`). Each shows the speed of its person.
 - **Both only drive.** Races, the editors in the 3D view, the house, the trains, walking and the help are for one player; the game says so once for each key, and at the start of a race. The menu, the map and the pause of one person stop both.
+- **Both hear both vehicles** (`Voice` in `src/engine-sound.ts`): while both sound, each has 0.7 of its volume (equal power), and the full volume again when the other one is silent. With the pictures side by side, each vehicle is a little to its side.
 - **A gamepad that is gone** stops both. A button on it, or on another one, goes on; the box also has "End the split screen".
 - **End:** ☰ → **End the split screen**. The first person goes on alone where they are.
 
-Not yet: the minimap, the wheelie bar and the engine sound of the second person, and the map shows only the first one.
+Not yet: the minimap and the wheelie bar of the second person, and the map shows only the first one.
 
 How it works: `src/game-split.ts` adds a second seat (`src/game-seat.ts`) and removes it with all it has. `src/game-frame.ts` moves everybody, updates the map once with all views, and then for each part aims what depends on the view (`WorldStreamer.aim`, `Graphics.aim`, `Races.aim`) and draws it. The headlights of both vehicles are in both pictures. The far part of the shadow is drawn again for each view, because one map cannot be kept for two places. In the console, `vt.split.start([{ source: { kind: 'keys', half: 'left' }, vehicle: 'car' }, { source: { kind: 'keys', half: 'right' }, vehicle: 'bike' }])` starts without the dialog, and `vt.seats` has both people.
 

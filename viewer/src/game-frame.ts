@@ -5,7 +5,7 @@
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
-import type { EngineSound } from './engine-sound.ts';
+import { type EngineSound, type Heard, voicePan } from './engine-sound.ts';
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
 import type { makeGameDisplays } from './game-displays.ts';
@@ -207,6 +207,17 @@ export function makeGameFrame(host: GameFrameHost) {
     }
   }
 
+  /** What everybody at the screen hears: the vehicle of each one who drove in this frame. */
+  function everyVehicleHeard(): Heard[] {
+    // (a headset or the free camera has one picture)
+    const beside = parts.length > 1 && parts[1]!.x > 0;
+    return seats.map((s, i) => {
+      const { driving, controls: input } = s;
+      s.controls = undefined;
+      return { vehicle: driving?.active ? driving.vehicle : undefined, input, crashed: driving?.kind === 'bike' && !!driving.bike.crash, pan: voicePan(i, seats.length, beside) };
+    });
+  }
+
   const views: WorldView[] = [];
 
   /** What everybody at the screen sees now: the map loads for all of them at once (the same list, filled again). */
@@ -355,8 +366,7 @@ export function makeGameFrame(host: GameFrameHost) {
       game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y, seats.length > 1 ? seatPosition(seats[1]!) : undefined);
     }
     game.removals?.update();
-    engineSound.update(dt, seat.controls && seat.driving?.active ? seat.driving.vehicle : undefined, seat.controls, seat.driving?.kind === 'bike' && !!seat.driving.bike.crash);
-    seat.controls = undefined;
+    engineSound.update(dt, everyVehicleHeard());
     aimEl.hidden = !game.designer?.on || paused;
     const worldDt = still ? 0 : dt;
     // the headlights of a vehicle are on also where it was left
