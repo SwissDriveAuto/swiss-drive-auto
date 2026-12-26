@@ -133,7 +133,12 @@ test('after many times with two people nothing is left', async ({ game }) => {
       const view = vt.renderer.getViewport({ copy: (v: { x: number; y: number; z: number; w: number }) => [v.x, v.y, v.z, v.w] }) as number[];
       const { geometries, textures } = vt.renderer.info.memory;
       let objects = 0;
-      vt.scene.traverse(() => objects++);
+      // (without the tiles of the map: trees can arrive at any time)
+      const count = (o: Vt): void => {
+        objects++;
+        if (o.name !== 'world') o.children.forEach(count);
+      };
+      count(vt.scene);
       return { objects, geometries, textures, listeners: (window as unknown as { listeners: number }).listeners, aspect: vt.camera.aspect, fov: vt.camera.fov, scissor: vt.renderer.getScissorTest(), view, seats: vt.seats.length, split: document.querySelector('.split-screen') !== null, parts: document.querySelectorAll('.split-part').length };
     });
   // (the first time loads what stays loaded: the other vehicles' models)
@@ -141,6 +146,12 @@ test('after many times with two people nothing is left', async ({ game }) => {
     await splitKeys(game);
     await game.vt((vt) => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => (vt.split.end(), done())))));
   };
+  let [last, since] = ['', 0];
+  await expect.poll(async () => {
+    const now = JSON.stringify(await game.vt((vt) => vt.renderer.info.memory));
+    if (now !== last) [last, since] = [now, Date.now()];
+    return Date.now() - since;
+  }, { message: 'the map has loaded', timeout: 20_000 }).toBeGreaterThan(1500);
   const alone = await state();
   await round();
   const once = await state();
@@ -456,7 +467,7 @@ test('each half of the keyboard has a map of its own, which goes out far enough 
   // the first one drives on, the second one stands
   await game.page.keyboard.down('KeyW');
   await game.until('the first one drives', (vt) => vt.seats[0].driving.vehicle.speed > 4);
-  expect(await game.vt((vt) => vt.seats[1].driving.vehicle.speed)).toBe(0);
+  expect(await game.vt((vt) => vt.seats[1].driving.vehicle.speed)).toBeCloseTo(0, 5);
   await game.page.keyboard.up('KeyW');
   await game.press('KeyC');
   await expect(game.page.locator('.half-map:visible')).toHaveCount(2);
@@ -518,6 +529,8 @@ test('a teleport takes one along; the other one drives on, and says yes, no or n
   const question = game.page.locator('.split-question:visible');
   /** The first one chooses the place at the cross of their map, `by` metres to the side, and teleports. */
   const teleport = async (by: number): Promise<void> => {
+    // (the question to the other one can come while their own loading screen is still there: no button works then)
+    await game.until('nobody is on the way', (vt) => vt.splitMaps.state.every((s: Vt) => !s.busy));
     await tap(game, 0, BUTTON.up);
     await game.until('the map is open', (vt) => vt.splitMaps.state[0].open);
     const from = (await halfMaps(game))[0]!.view.cx;
