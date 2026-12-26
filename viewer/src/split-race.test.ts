@@ -1,6 +1,7 @@
 /** What stays of a race for two when something else covers the game, or the split screen ends (split-race.ts). The race and the vehicles are stand-ins. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Seat } from './game-seat.ts';
 import type { RaceDoc } from './race-model.ts';
 import { LONGEST_WAIT } from './split-landing.ts';
 import { makeSplitRace, type SplitRaceHost } from './split-race.ts';
@@ -20,19 +21,26 @@ function setup() {
   const runs = seats.map(({ driving }) => ({ driving, finished: false, out: false, clock: 0, run: { splits: [] as number[], gates: [{ x: 0, z: 0, yaw: 0, width: 8 }], next: 0, finishedIn: undefined as number | undefined, go: () => undefined } }));
   const races = {
     landed: 0,
+    gaveUp: 0,
+    giveUp(a: (typeof runs)[number]) {
+      if (a.finished) return;
+      a.out = true;
+      races.gaveUp++;
+    },
     allLanded: () => void races.landed++,
     together: undefined as unknown,
-    startTogether: () => (races.together = runs),
+    startTogether: () => (races.together = [...runs]),
     abort: () => void (races.together = undefined),
     list: () => [{ id: 'a', name: 'Sample', startable: true, start: { x: 0, z: 0 } }],
     estimate: () => undefined,
     promptOf: () => undefined,
     groundNote: () => '',
   };
+  const asked: [string, () => void][] = [];
   const split = { on: true, racers: [{ name: 'Ann' }, { name: 'Ben' }], display: { views: [] } };
   const race = makeSplitRace({
     container: new FakeNode('div'), game: { seats, races }, split, gather: () => undefined, hint: () => '', startHint: () => '',
-    say: () => undefined, keyLayout: () => undefined, updatePause: () => undefined, askConfirm: () => undefined, startRace: async () => undefined,
+    say: () => undefined, keyLayout: () => undefined, updatePause: () => undefined, askConfirm: (question: string, yes: () => void) => void asked.push([question, yes]), startRace: async () => undefined,
   } as unknown as SplitRaceHost);
   const frames = (seconds: number, over = false) => {
     for (let i = 0; i < seconds * 20; i++) {
@@ -42,22 +50,23 @@ function setup() {
     }
   };
   const start = () => {
+    for (const r of runs) Object.assign(r, { finished: false, out: false, run: { ...r.run, splits: [], finishedIn: undefined } });
     race.start({ name: 'Sample', ramps: [] as RaceDoc['ramps'] } as RaceDoc);
     frames(4);
   };
-  /** Both are at the finish. */
-  const cross = () => {
-    runs.forEach((r, i) => {
+  /** The first `last + 1` people are at the finish; the runs of a race before are over. */
+  const cross = (last = 1) => {
+    runs.slice(0, last + 1).forEach((r, i) => {
       r.finished = true;
-      r.run.finishedIn = 10 + i;
-      r.run.splits = [10 + i];
+      r.run.finishedIn = 0.5 + i / 10;
+      r.run.splits = [0.5 + i / 10];
     });
   };
   const finish = () => {
     start();
     cross();
   };
-  return { race, races, split, seats, runs, frames, start, cross, finish };
+  return { race, races, asked, split, seats, runs, frames, start, cross, finish };
 }
 
 test('the result that something else covers does not come back: the race is over', () => {
@@ -148,5 +157,41 @@ test('a page over the game during a jump at the finish keeps the race, and the r
   g.frames(1, true);
   assert.equal(g.race.result.isOpen, false);
   g.frames(2);
+  assert.equal(g.race.result.isOpen, true);
+});
+
+test('"End the race now?" during a jump at the finish ends the wait and shows the result', () => {
+  const g = setup();
+  g.start();
+  g.seats[1]!.driving.vehicle.grounded = false;
+  g.cross();
+  g.frames(0.5);
+  assert.equal(g.race.action('race-abort', g.seats[0] as unknown as Seat), true);
+  assert.match(g.asked[0]![0], /^End the race now\?/);
+  g.frames(0.5);
+  assert.equal(g.race.result.isOpen, false);
+  g.asked[0]![1]();
+  g.frames(0.1);
+  assert.deepEqual([g.races.landed, g.race.result.isOpen], [1, true]);
+  // the answer to a question from a race that is gone does nothing
+  g.race.dismiss();
+  g.start();
+  g.asked[0]![1]();
+  g.frames(0.1);
+  assert.deepEqual([g.race.rules?.phase, g.races.gaveUp], ['racing', 0]);
+});
+
+test('the same yes while the other one still drives waits for the own landing', () => {
+  const g = setup();
+  g.start();
+  g.seats[0]!.driving.vehicle.grounded = false;
+  g.cross(0);
+  g.frames(0.5);
+  g.race.action('race-abort', g.seats[0] as unknown as Seat);
+  g.asked[0]![1]();
+  g.frames(1);
+  assert.deepEqual([g.races.gaveUp, g.race.rules?.phase, g.races.landed], [1, 'over', 0]);
+  g.seats[0]!.driving.vehicle.grounded = true;
+  g.frames(3);
   assert.equal(g.race.result.isOpen, true);
 });

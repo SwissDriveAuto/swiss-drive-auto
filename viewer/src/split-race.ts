@@ -197,6 +197,12 @@ export function makeSplitRace(host: SplitRaceHost) {
   const landers = (runs: readonly RaceAttempt[]): Lander[] =>
     runs.map(({ finished, out, driving: { active, vehicle: v } }) => ({ finished, out, drives: active, grounded: v.grounded, x: v.position.x, z: v.position.z, vx: v.vx, vz: v.vz }));
 
+  /** Nobody waits for a landing any more. */
+  function landed(): void {
+    on!.landings.done = true;
+    game.races?.allLanded();
+  }
+
   /** The vehicles have moved for `dt` s. */
   function look(dt: number): void {
     if (!on || game.races?.together !== on.runs) return;
@@ -207,7 +213,7 @@ export function makeSplitRace(host: SplitRaceHost) {
       // (while the map loads under somebody all stand still, also in the air: that is no landing)
       if (seats.every((s) => !s.dataHold)) landings.look(dt, landers(runs));
       else if (rules.phase === 'over') landings.wait(dt);
-      if (landings.done) game.races.allLanded();
+      if (landings.done) landed();
     }
     rules.gaps.forEach((g, i) => {
       if (g !== before[i]) gapAt[i] = rules.time;
@@ -357,7 +363,14 @@ export function makeSplitRace(host: SplitRaceHost) {
       else if (a === 'race-abort') {
         if (rules.winner === undefined) askConfirm(t('races.together.askEnd'), end);
         // who is still driving ends it for themselves, who is at the finish for the others
-        else askConfirm(t('races.together.askGiveUp'), () => (own && !own.finished ? [own] : runs).forEach((r) => game.races?.giveUp(r)));
+        else askConfirm(t('races.together.askGiveUp'), () => {
+          if (on?.runs !== runs) return;
+          (own && !own.finished ? [own] : runs).forEach((r) => game.races?.giveUp(r));
+          if (rules.phase !== 'over') return;
+          // everybody is at the finish: the result now, whoever is still in a jump
+          landed();
+          sinceOver = TO_RESULT;
+        });
       } else return a === 'race-start';
       return true;
     },
