@@ -776,6 +776,23 @@
   white-space: nowrap;
   cursor: pointer;
 }
+#map-screen .map-races .race-region {
+  max-width: 12em;
+}
+/* while the search is a town: all, starts here, ends here, passes through */
+#map-screen .map-races .race-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+#map-screen .map-races .race-roles button.active {
+  background: #4b3a52;
+  border-color: #ff4fd8;
+}
+#map-screen .race-table .race-here {
+  color: #ffd23f;
+}
 /* "Really delete?" and the × that keeps the race */
 #map-screen .race-confirm {
   display: inline-flex;

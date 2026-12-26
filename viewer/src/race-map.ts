@@ -29,6 +29,8 @@ import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
 import { RaceArea, type Area } from './race-area.ts';
+import { countRegions, findsRace, PLACE_ROLES, regionsOf, rolesIn, sortByRole, townOf, type PlaceRole, type RacePlaces } from './race-places.ts';
+import { regionName } from './block-names.ts';
 import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
@@ -168,15 +170,8 @@ export const mapKeys = (removals: boolean): string => t('races.map.keys', { tool
 /** Races per page of the list. */
 export const PAGE_SIZE = 20;
 
-/** The races whose name holds every word of the query (any case, any order); all of them for an empty query. */
-export function filterRaces<T extends { name: string }>(list: readonly T[], query: string): T[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [...list];
-  return list.filter((r) => {
-    const name = r.name.toLocaleLowerCase();
-    return words.every((w) => name.includes(w));
-  });
-}
+/** The races of the search: every word (any case, any order, with or without accents) is in the name or is a town of the race; all of them for an empty query. */
+export const filterRaces = <T extends { name: string; places?: RacePlaces }>(list: readonly T[], query: string): T[] => (query.trim() ? list.filter((r) => findsRace(r, query)) : [...list]);
 
 /**
  * The races that start in the area (its edge counts); all of them without an area. Those without a start have no place:
@@ -475,6 +470,8 @@ export function raceTable(items: readonly RaceTableItem[], options: RaceTableOpt
 interface ListState {
   /** "This area": only the races that start on the map on screen. */
   byArea: boolean;
+  /** Only the races that touch this canton or country (race-places.ts `regionsOf`); '': all. */
+  region: string;
 }
 
 /** A race of the list's tab, as its row, its start flag and its box show it: one of the player's own (`own`) or of a plugin's tab (`tab`). */
@@ -489,6 +486,8 @@ interface Entry {
   board?: readonly BoardClass[];
   own?: RaceSummary;
   tab?: TabRace;
+  /** Where it is, when a host's tab says it. */
+  places?: RacePlaces;
 }
 
 const idsOf = (list: readonly Entry[]): string => list.map((r) => r.id).join('\n');
@@ -496,6 +495,8 @@ const idsOf = (list: readonly Entry[]): string => list.map((r) => r.id).join('\n
 /** The texts of the filters' choices, the first being "no filter" (the filter's name). */
 const TIME_BAND_KEYS: Record<TimeBand, EngineKey> = { '': 'races.filter.time', lt2: 'races.filter.lt2', '2-4': 'races.filter.2to4', '4-6': 'races.filter.4to6', '6-8': 'races.filter.6to8', '8-10': 'races.filter.8to10', gt10: 'races.filter.gt10' };
 const LAP_BAND_KEYS: Record<LapBand, EngineKey> = { '': 'races.filter.kind', one: 'races.filter.one', '2': 'races.filter.laps2', '3': 'races.filter.laps3', gt3: 'races.filter.gt3' };
+
+const ROLE_KEYS: Record<PlaceRole | '', EngineKey> = { '': 'races.place.all', start: 'races.place.start', finish: 'races.place.finish', through: 'races.place.through' };
 
 type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
 
@@ -519,6 +520,14 @@ export class RaceMap implements MapOverlay {
   private readonly search: HTMLInputElement;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
+  /** The cantons and countries of the list's races; hidden while no race says where it is. */
+  private readonly regionFilter: HTMLSelectElement;
+  /** While the search is a town: all of its races, or those that start there, end there or pass through. */
+  private readonly roleChoice: HTMLElement;
+  private readonly roleButtons = new Map<PlaceRole | '', { button: HTMLButtonElement; count: HTMLElement }>();
+  private role: PlaceRole | '' = '';
+  /** The town of the search when it last changed (`townOf`). */
+  private town: string | undefined;
   /** What the player chose in each list, by tab, while the game is open (`listState`). */
   private readonly listStates = new Map<string, ListState>();
   /** The box "This area" of the current list (`ListState.byArea`). */
@@ -568,7 +577,14 @@ export class RaceMap implements MapOverlay {
       this.fitPage();
       this.redraw?.();
     };
-    this.search.addEventListener('input', refilter);
+    this.search.addEventListener('input', () => {
+      this.role = '';
+      const before = this.town;
+      this.town = townOf(this.entries(), this.search.value);
+      // a town is somewhere else most of the time: the map would hide its races
+      if (this.town && this.town !== before) this.listState.byArea = false;
+      refilter();
+    });
     this.search.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
       if (ev.key === 'Escape') {
@@ -578,15 +594,36 @@ export class RaceMap implements MapOverlay {
         } else this.search.blur();
       }
     });
-    const select = <T extends string>(values: readonly T[], keys: Record<T, EngineKey>, tip: EngineKey) => {
+    const select = <T extends string>(values: readonly T[], keys: Record<T, EngineKey>, tip: EngineKey, chosen?: (value: string) => void) => {
       const s = el('select', { className: 'race-select race-filter', title: t(tip) }, ...values.map((v) => el('option', { value: v, textContent: t(keys[v]) })));
       s.setAttribute('aria-label', t(tip));
-      s.addEventListener('change', refilter);
+      s.addEventListener('change', () => {
+        chosen?.(s.value);
+        refilter();
+      });
       s.addEventListener('keydown', (ev) => ev.stopPropagation());
       return s;
     };
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
+    this.regionFilter = select([''], { '': 'races.filter.canton' }, 'races.filter.cantonTip', (region) => {
+      this.listState.region = region;
+      if (region) this.listState.byArea = false;
+    });
+    this.regionFilter.classList.replace('race-filter', 'race-region');
+    this.roleChoice = el('div', { className: 'race-roles' });
+    this.roleChoice.setAttribute('role', 'group');
+    this.roleChoice.setAttribute('aria-label', t('races.place.choice'));
+    for (const role of ['', ...PLACE_ROLES] as const) {
+      const count = el('small');
+      const b = button('', '', () => {
+        this.role = role;
+        refilter();
+      });
+      b.append(t(ROLE_KEYS[role]), ' ', count);
+      this.roleButtons.set(role, { button: b, count });
+      this.roleChoice.append(b);
+    }
     this.areaBox = el('input', { type: 'checkbox' });
     this.areaBox.addEventListener('change', () => {
       this.listState.byArea = this.areaBox.checked;
@@ -668,7 +705,7 @@ export class RaceMap implements MapOverlay {
     const results = races.resultsOf(d.id);
     const race = { id: d.id, name: d.name, kind: d.kind, laps: d.laps, gates: d.checkpoints.length, ramps: d.ramps.length };
     const row = boardRow({ race, ...(results ? { results } : {}), ...(est ? { estimate: est } : {}), ...(races.mapBuild ? { build: races.mapBuild } : {}) }, tab.board);
-    return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
+    return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), ...(tab.places ? { places: tab.places } : {}), tab };
   }
 
   /**
@@ -677,7 +714,7 @@ export class RaceMap implements MapOverlay {
    */
   private get listState(): ListState {
     let state = this.listStates.get(this.tab);
-    if (!state) this.listStates.set(this.tab, (state = { byArea: this.tab === MY_RACES }));
+    if (!state) this.listStates.set(this.tab, (state = { byArea: this.tab === MY_RACES, region: '' }));
     return state;
   }
 
@@ -689,14 +726,52 @@ export class RaceMap implements MapOverlay {
   /** The races the area, the search and the filters let through (all of them without any). */
   private shown(): Entry[] {
     // an unfinished race of the player's own stays in sight; in a plugin's list only a race that starts here counts
-    return this.matching(this.byArea ? racesIn(this.entries(), this.area.box, this.tab === MY_RACES) : this.entries());
+    const all = this.entries();
+    return this.matching(this.byArea ? racesIn(all, this.area.box, this.tab === MY_RACES) : all, all);
   }
 
-  /** The races of `list` the search and the filters let through. */
-  private matching(list: readonly Entry[]): Entry[] {
+  /** The races of `list` the search and the filters let through; for a town those that start there come first. `all`: every race of the tab. `role`: what they do in that town. */
+  private matching(list: readonly Entry[], all: readonly Entry[], role = this.role): Entry[] {
     const time = this.timeFilter.value as TimeBand;
     const laps = this.lapFilter.value as LapBand;
-    return filterRaces(list, this.search.value).filter((e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps));
+    const { region } = this.listState;
+    const town = townOf(all, this.search.value);
+    const found = filterRaces(list, this.search.value).filter(
+      (e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps) && (!region || regionsOf(e.places).includes(region)) && (!town || !role || rolesIn(e.places, town).includes(role)),
+    );
+    return town ? sortByRole(found, town) : found;
+  }
+
+  /** The cantons, then the countries, with the number of their races; a chosen one that no race touches any more is let go. */
+  private updateRegions(all: readonly Entry[]): void {
+    const counts = countRegions(all);
+    const state = this.listState;
+    if (state.region && !counts.has(state.region)) state.region = '';
+    const abroad = (code: string): boolean => code !== code.toUpperCase();
+    const regions = [...counts].map(([code, count]) => ({ code, count, name: regionName(code) })).sort((a, b) => Number(abroad(a.code)) - Number(abroad(b.code)) || a.name.localeCompare(b.name, activeLocale()));
+    const texts = [t('races.filter.canton'), ...regions.map(({ name, count }) => t('races.filter.cantonCount', { name, count }))];
+    const now = [...this.regionFilter.options].map((o) => o.textContent);
+    // (an open list would close when its choices are made anew)
+    if (now.join('\n') !== texts.join('\n')) this.regionFilter.replaceChildren(...texts.map((text, i) => el('option', { value: regions[i - 1]?.code ?? '', textContent: text })));
+    this.regionFilter.value = state.region;
+    this.regionFilter.hidden = !regions.length;
+    this.search.placeholder = t(regions.length ? 'races.list.searchPlaces' : 'races.list.search');
+    this.search.setAttribute('aria-label', this.search.placeholder);
+  }
+
+  /** The line under the search while it is a town. */
+  private updateRoles(list: readonly Entry[], all: readonly Entry[]): HTMLElement[] {
+    const town = townOf(all, this.search.value);
+    if (!town) return [];
+    const there = this.matching(list, all, '');
+    for (const [role, { button: b, count }] of this.roleButtons) {
+      const n = role ? there.filter((e) => rolesIn(e.places, town).includes(role)).length : there.length;
+      count.textContent = String(n);
+      b.hidden = !!role && !n && role !== this.role;
+      b.classList.toggle('active', role === this.role);
+      b.setAttribute('aria-pressed', String(role === this.role));
+    }
+    return [this.roleChoice];
   }
 
   /** The races of the list's current page (their start flags show while the list does). */
@@ -817,6 +892,7 @@ export class RaceMap implements MapOverlay {
     const page = this.currentPage();
     const tabRaces = page && this.tabRaces(page);
     const all = this.listShown ? this.entries() : [];
+    if (this.listShown) this.updateRegions(all);
     const shown = this.listShown ? this.shown() : [];
     this.listed = idsOf(shown);
     const span = pageOf(shown.length, this.page);
@@ -825,7 +901,8 @@ export class RaceMap implements MapOverlay {
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
     const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
-    const rows = onPage.map((r) => this.tableRow(r, cols));
+    const town = townOf(all, this.search.value);
+    const rows = onPage.map((r) => this.tableRow(r, cols, town));
     races.want([...onPage, ...(picked ? [picked] : [])].map((r) => r.id));
     const roads = this.host.roadEditor;
     const parts: HTMLElement[] = close ? [titleRow(t('races.panel.title'), close, 'race-head')] : [];
@@ -845,17 +922,17 @@ export class RaceMap implements MapOverlay {
     if (this.listShown) parts.push(this.tabBar(tabs, table));
     if (table) {
       // the field itself stays mounted between renders, so typing in it is never interrupted
-      if (all.length) parts.push(this.search);
+      if (all.length) parts.push(this.search, ...this.updateRoles(this.byArea ? racesIn(all, this.area.box, !page) : all, all));
       if (rows.length) parts.push(tableOf(rows, cols));
       // the host's stats of this page: one load per page (nothing while it is the same page)
       if (cols.plays) this.stats?.want(onPage.map((r) => r.id));
       if (!page && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
-        const filtered = !!this.timeFilter.value || !!this.lapFilter.value;
+        const filtered = !!this.timeFilter.value || !!this.lapFilter.value || !!this.listState.region || !!this.role;
         // races elsewhere would do: the area is the reason
-        const elsewhere = this.byArea && this.matching(all).length > 0;
-        const none = elsewhere ? t(filtered || query ? 'races.list.noAreaMatch' : 'races.list.noneInArea') : filtered || !query ? t('races.list.noFilterMatch') : t('races.list.noMatch', { query });
+        const elsewhere = this.byArea && this.matching(all, all).length > 0;
+        const none = elsewhere ? t(filtered || query ? 'races.list.noAreaMatch' : 'races.list.noneInArea') : filtered || !query ? t('races.list.noFilterMatch') : t(this.regionFilter.hidden ? 'races.list.noMatch' : 'races.list.noMatchPlaces', { query });
         parts.push(el('p', { className: 'small', textContent: none }));
       }
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
@@ -867,7 +944,7 @@ export class RaceMap implements MapOverlay {
     this.panel.hidden = parts.every((p) => p.hidden);
     this.panel.classList.toggle('collapsed', this.driven || (!roads?.open && !this.listOpen && !e));
     this.panel.classList.toggle('with-table', table && rows.length > 0);
-    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.areaBox ? active : undefined;
+    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.regionFilter || active === this.areaBox || this.roleChoice.contains(active) ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
     syncChildren(this.panel, parts);
     if (focused?.isConnected) (focused as HTMLElement).focus();
@@ -894,7 +971,7 @@ export class RaceMap implements MapOverlay {
   }
 
   /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and the host's first buttons, start, teleport and route. All other actions are in the box. */
-  private tableRow(r: Entry, cols: Columns): HTMLTableRowElement {
+  private tableRow(r: Entry, cols: Columns, town: string | undefined): HTMLTableRowElement {
     const own = r.own;
     const editing = !!own && this.editor?.race.id === r.id;
     const picked = this.picked === r.id;
@@ -902,11 +979,13 @@ export class RaceMap implements MapOverlay {
     // without Start, and nothing else to say why: what a host's disabled button says
     if (!r.startable && !notes.length) notes.push(...this.disabledReasons(r));
     if (editing) notes.push(t('races.button.editing'));
+    // why it is in the list of a town
+    const here = town ? rolesIn(r.places, town).map((role) => t(ROLE_KEYS[role])) : [];
     const stats = cols.plays ? this.stats?.get(r.id) : undefined;
     const open = (): void => (this.picked === r.id ? this.closePicked() : this.showRace(r.id));
     const row = rowOf(
       {
-        name: [nameOf(r.name, open, picked), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
+        name: [nameOf(r.name, open, picked), ...(here.length ? [el('small', { className: 'race-here', textContent: here.join(' · ') })] : []), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
         row: r.row,
         ramps: own ? own.ramps : r.row.ramps,
         time: timeCell(r.row, stats),
@@ -1005,7 +1084,7 @@ export class RaceMap implements MapOverlay {
     if (filters) {
       this.areaBox.checked = this.byArea;
       const area = el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }));
-      line.append(el('div', { className: 'race-filters' }, area, this.timeFilter, this.lapFilter));
+      line.append(el('div', { className: 'race-filters' }, area, this.regionFilter, this.timeFilter, this.lapFilter));
     }
     return line;
   }
