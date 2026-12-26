@@ -21,6 +21,16 @@ export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeModel'>): num
 /** The colour a vehicle is painted in: the player's choice, else the model's own (`own`: that of a model from a file). */
 export const paintOf = (key: PaintOption, o: Pick<Options, 'bikeModel' | PaintOption>, own?: number): number => (o[key] < 0 ? (own ?? modelPaint(key, o)) : o[key]);
 
+/** Two colours for a second vehicle: blue, or yellow beside a blue one. */
+const SECOND_PAINT = [0x1f5fd8, 0xf2c200] as const;
+
+/** A paint for a second vehicle that nobody takes for `first`. */
+export function otherPaint(first: number): number {
+  const [r, g, b] = [(first >> 16) & 255, (first >> 8) & 255, first & 255] as const;
+  // (blue, and what is more blue than anything else: also a light or a dark one)
+  return b > r + 24 && b > g + 24 ? SECOND_PAINT[1] : SECOND_PAINT[0];
+}
+
 /**
  * The range of real car paint, as linear light: pure white would shine as a flat patch in the sun, pure black would hide
  * the shape of the body. The colours of the models lie inside it.

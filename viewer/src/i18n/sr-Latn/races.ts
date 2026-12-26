@@ -270,6 +270,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'još nema najboljeg vremena gokartom bez drveća',
   'races.prompt.realistic': 'realistična trka',
   'races.prompt.noRoads': 'Za trke su potrebni putevi, a ovaj paket ih nema',
+  'races.prompt.split': 'Nema trka na podeljenom ekranu: prvo ga završi u meniju',
   'races.prompt.editorProblem': 'Još je otvorena u uređivaču i još ne može da se vozi: {problem}',
   'races.prompt.editorDirty': 'Još je otvorena u uređivaču, s nesačuvanim izmenama: sačuvaj je i zatvori ili koristi „Testiraj ovde“',
   'races.prompt.editorClean': 'Još je otvorena u uređivaču: zatvori uređivač ili koristi „Testiraj ovde“',

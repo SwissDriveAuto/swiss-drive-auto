@@ -112,7 +112,7 @@ export class DesktopInput implements KeyTaker {
 
   gameKey(e: KeyboardEvent): void {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-    this.act(e, keyActions(this.bindings, e.code, this.mode, this.layer).filter((a) => actionOwner(a) === 'game'));
+    this.act(e, keyActions(this.bindings, e.code, this.mode, this.layer).filter((a) => actionOwner(a) !== 'seat'));
   }
 
   private act(e: KeyboardEvent, actions: readonly ActionId[]): void {

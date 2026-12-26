@@ -113,3 +113,4 @@ The game's terms in every language. Use these words in every namespace so the sa
 | bollard | dissuasore | borne | Poller | bolardo | pilarete | bornă | pal da stradun | парковочный столбик | shtyllë pengese | zaštitni stubić | užtvarinis stulpelis | baba |
 | bus shelter | pensilina dell’autobus | abri de bus | Wartehäuschen | marquesina de autobús | abrigo de autocarro | refugiu de autobuz | chamona da spetga | остановочный павильон | strehë autobusi | autobusko stajalište sa nadstrešnicom | autobusų stotelės paviljonas | otobüs durağı kabini |
 | group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |
+| split screen | schermo diviso | écran partagé | geteilter Bildschirm | pantalla dividida | ecrã dividido | ecran împărțit | visur dividì | разделённый экран | ekran i ndarë | podeljeni ekran | padalytas ekranas | bölünmüş ekran |

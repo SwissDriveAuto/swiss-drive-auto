@@ -268,6 +268,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'ende pa kohë më të mirë me kart pa pemë',
   'races.prompt.realistic': 'garë realiste',
   'races.prompt.noRoads': 'Garat kanë nevojë për rrugë ku të ngasësh: kjo paketë nuk ka asnjë',
+  'races.prompt.split': 'Nuk ka gara në ekranin e ndarë: mbylle së pari te menyja',
   'races.prompt.editorProblem': 'Ende e hapur në redaktues dhe ende nuk mund të përshkohet: {problem}',
   'races.prompt.editorDirty': 'Ende e hapur në redaktues, me ndryshime të paruajtura: ruaje dhe mbylle, ose përdor Provo këtu',
   'races.prompt.editorClean': 'Ende e hapur në redaktues: mbyll redaktuesin ose përdor Provo këtu',

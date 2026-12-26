@@ -262,6 +262,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'ainda sem melhor tempo de kart sem árvores',
   'races.prompt.realistic': 'corrida realista',
   'races.prompt.noRoads': 'As corridas precisam de estradas para conduzir: este pacote não tem nenhuma',
+  'races.prompt.split': 'Sem corridas no ecrã dividido: termina-o primeiro no menu',
   'races.prompt.editorProblem': 'Ainda aberta no editor e ainda não pode ser conduzida: {problem}',
   'races.prompt.editorDirty': 'Ainda aberta no editor, com alterações por guardar: guarda e fecha o editor, ou usa Testar aqui',
   'races.prompt.editorClean': 'Ainda aberta no editor: fecha o editor ou usa Testar aqui',

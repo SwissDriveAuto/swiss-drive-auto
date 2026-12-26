@@ -272,6 +272,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'лучшего времени за рулём карта без деревьев пока нет',
   'races.prompt.realistic': 'реалистичная гонка',
   'races.prompt.noRoads': 'Для гонок нужны дороги, а в этом пакете их нет',
+  'races.prompt.split': 'На разделённом экране гонок нет: сначала закончи его в меню',
   'races.prompt.editorProblem': 'Ещё открыта в редакторе, и её пока нельзя проехать: {problem}',
   'races.prompt.editorDirty': 'Ещё открыта в редакторе, есть несохранённые изменения: сохрани и закрой её или используй «Тест здесь»',
   'races.prompt.editorClean': 'Ещё открыта в редакторе: закрой редактор или используй «Тест здесь»',

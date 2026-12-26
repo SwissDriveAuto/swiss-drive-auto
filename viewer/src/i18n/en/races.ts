@@ -260,6 +260,7 @@ export const races = {
   'races.prompt.noBestKartNoTrees': 'no best time with the go-kart without trees yet',
   'races.prompt.realistic': 'realistic',
   'races.prompt.noRoads': 'Races need roads to drive on: this package has none',
+  'races.prompt.split': 'No races on the split screen: end it in the menu first',
   'races.prompt.editorProblem': 'Still open in the editor, and not drivable yet: {problem}',
   'races.prompt.editorDirty': 'Still open in the editor, with unsaved changes: save and close it, or use Test here',
   'races.prompt.editorClean': 'Still open in the editor: close the editor or use Test here',

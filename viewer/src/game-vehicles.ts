@@ -62,8 +62,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
-  async function makeDriving({ walker, gamepad }: Seat): Promise<Driving | string> {
+  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `races`: the vehicle is the one that drives the races. */
+  async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>, races = true): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
@@ -88,16 +88,19 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
     graphics.adopt(d.kartModel.root, { lamps: 'vehicle' });
     scene.add(d.model.root, d.bikeModel.root, d.kartModel.root);
+    // (two people see it in their own picture; the note would not say whose it is)
+    const note = (text: string) => game.seats.length === 1 && hud.setNote(text);
     d.bike.onCrash = (cause) => {
-      hud.setNote(t(`game.crash.${cause}`));
+      note(t(`game.crash.${cause}`));
       gamepad.rumble(1, 0.8, 450);
     };
     for (const v of [d.car, d.kart])
       v.onCrash = () => {
-        hud.setNote(t(`game.crash.${v.kind}Fast`));
+        note(t(`game.crash.${v.kind}Fast`));
         gamepad.rumble(1, 0.8, 450);
       };
-    game.races?.attach(d);
+    if (races) game.races?.attach(d);
+    else game.races?.addRamps(d);
     return d;
   }
 
@@ -127,7 +130,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     seat.driving = d;
     usePhysics(prefs.options());
     useVehicleLooks(prefs.options());
-    useVehicleOptions(d, prefs.options());
+    useVehicleOptions(seat, prefs.options());
     const msg = d.enter(walker, desktop.yaw, back);
     if (msg) {
       hud.setNote(msg);
@@ -135,7 +138,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     }
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;
-    seat.driveHud.visible = true;
+    if (seat.driveHud) seat.driveHud.visible = true;
     if (touch.inUse) {
       if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t('game.touch.hint.drive'));
       return;
@@ -166,7 +169,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
     if (game.races?.racing) game.races.abort(t('races.run.leftCar'), 'left-vehicle');
     const yaw = driving.exit(walker);
-    driveHud.visible = false;
+    if (driveHud) driveHud.visible = false;
     desktop.yaw = yaw;
     desktop.pitch = 0;
     rig.position.copy(walker.position);
@@ -211,10 +214,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     rig.position.set(pose.x, pose.y - eyeHeight, pose.z);
     rig.rotation.y = pose.yaw;
     camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
+    // (a split screen has displays of its own)
+    if (!driveHud || game.seats.length > 1) return;
     driveHud.route = game.nav?.minimapRoute;
     driveHud.race = game.races?.hud();
     driveHud.update(d, now, camera);
-    seat.wheelieMeter.update(bike ? d.bike : undefined);
+    seat.wheelieMeter?.update(bike ? d.bike : undefined);
   }
 
   // ---------------------------------------------------------------- trains
@@ -289,5 +294,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { toggleDriving, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
+  return { makeDriving, toggleDriving, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
 }

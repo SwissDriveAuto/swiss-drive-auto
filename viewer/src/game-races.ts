@@ -51,7 +51,7 @@ export const physicsOf = (o: Options, racing: boolean): PhysicsOptions =>
 
 export interface GameRacesHost {
   container: HTMLElement;
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'walker' | 'driving' | 'nav' | 'roadEditor' | 'objectEditor' | 'addressTiles'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'seats' | 'walker' | 'driving' | 'nav' | 'roadEditor' | 'objectEditor' | 'addressTiles'>;
   userStore: UserStore | undefined;
   features: Pick<GameFeatures, 'removals'>;
   renderer: WebGLRenderer;
@@ -199,6 +199,7 @@ export function makeGameRaces(host: GameRacesHost) {
       leaveCar,
       driving: () => game.driving,
       canDrive: () => v.hasRoads,
+      split: () => game.seats.length > 1,
       player() {
         const d = game.driving?.active ? game.driving.vehicle : undefined;
         const p = d?.position ?? game.walker!.position;
@@ -286,7 +287,7 @@ export function makeGameRaces(host: GameRacesHost) {
     });
     const testDrive = (sel?: Selection) => {
       if (game.nav?.mapOpen) game.nav.toggleMap();
-      if (r.editor) void r.start(r.editor.race, { ...testFrom(r.editor.race, sel), test: true });
+      if (r.editor && !placingHouse()) void r.start(r.editor.race, { ...testFrom(r.editor.race, sel), test: true });
     };
     if (game.worldPkg && features.removals) setupRemovals(game.worldPkg, r, store);
     designer = new Designer3d({
