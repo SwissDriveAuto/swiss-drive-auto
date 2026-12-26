@@ -2647,7 +2647,6 @@ kbd {
 .split-place {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 4px;
   box-sizing: border-box;
   min-height: 96px;
@@ -2658,6 +2657,7 @@ kbd {
 }
 .split-place.empty {
   border-style: dashed;
+  justify-content: center;
   align-items: center;
 }
 .split-press {
