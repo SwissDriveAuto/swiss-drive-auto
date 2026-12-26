@@ -252,6 +252,7 @@ export function makeGameSplit(host: GameSplitHost) {
       return t('game.split.noRoom');
     }
     applied.choices.setKind(seats.length, two.vehicle);
+    applied.choices.play(seats.length, true);
     seats.push(second);
     applied.useControls(second);
     applied.usePhysics(prefs.options());
@@ -288,6 +289,7 @@ export function makeGameSplit(host: GameSplitHost) {
     if (game.races?.together) game.races.abort('');
     seeThrough.dispose();
     leave(seats.pop()!);
+    applied.choices.play(seats.length, false);
     useSource(first, ANY_INPUT);
     container.classList.remove(SPLIT_CLASS);
     container.classList.toggle('gamepad', first.gamepad.active);

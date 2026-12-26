@@ -53,6 +53,23 @@ describe('the vehicles of the split screen', () => {
     assert.equal(g.make().kind(1), 'bike');
   });
 
+  it('while a further player plays, the first one changes only their own vehicle', () => {
+    const { choices, settings, data } = setup();
+    const started = choices.of(1);
+    choices.play(1, true);
+    Object.assign(settings, { vehicle: 1, carModel: 'other', carPaint: started.carPaint });
+    assert.deepEqual(choices.of(1), started);
+    assert.equal(data.size, 0, 'they have chosen nothing');
+    choices.step(1, 'vehicle', -1);
+    assert.equal(choices.kind(1), 'kart');
+    choices.play(1, false);
+    assert.equal(choices.kind(1), 'kart', 'their choice stays');
+    choices.play(2, true);
+    choices.play(2, false);
+    settings.vehicle = 2;
+    assert.equal(choices.kind(2), 'kart', 'who has chosen nothing follows the first one again');
+  });
+
   it('a change of the first player goes into the settings', () => {
     const g = setup();
     g.choices.step(0, 'colour', 1);

@@ -54,6 +54,8 @@ export class SplitChoices {
   private readonly host: SplitChoicesHost;
   /** What was saved for each place, as it was read. */
   private readonly saved = new Map<number, unknown>();
+  /** What the further players drive while they play. */
+  private readonly playing = new Map<number, VehicleChoice>();
 
   constructor(host: SplitChoicesHost) {
     this.host = host;
@@ -66,9 +68,11 @@ export class SplitChoices {
     }
   }
 
-  /** What the player in this place (0: the first) drives. Who has never chosen has the vehicles of the first player in other colours. */
+  /** What the player in this place (0: the first) drives. Who has never chosen starts with the vehicles of the first player in other colours. */
   of(place: number): VehicleChoice {
     if (place <= 0) return readOptions(this.host.options(), KEYS);
+    const now = this.playing.get(place);
+    if (now) return now;
     const before = this.of(place - 1);
     const paint = (key: PaintOption) => otherPaint(paintOf(key, before, this.host.vehicles.paint(key, before)));
     return readOptions(this.saved.get(place), KEYS, { ...this.of(0), carPaint: paint('carPaint'), bikePaint: paint('bikePaint'), kartPaint: paint('kartPaint') });
@@ -81,7 +85,9 @@ export class SplitChoices {
   /** Changes the choice of a place, remembers it and shows it. */
   change(place: number, change: Partial<VehicleChoice>): void {
     if (place <= 0) return this.host.saveFirst(change);
-    this.saved.set(place, { ...this.of(place), ...change });
+    const choice = { ...this.of(place), ...change };
+    this.saved.set(place, choice);
+    if (this.playing.has(place)) this.playing.set(place, choice);
     try {
       this.host.storage?.setItem(SPLIT_VEHICLES_KEY, JSON.stringify({ version: VERSION, players: Object.fromEntries([...this.saved].map(([p, choice]) => [p + 1, choice])) }));
     } catch {
@@ -92,6 +98,12 @@ export class SplitChoices {
 
   setKind(place: number, kind: VehicleKind): void {
     if (this.kind(place) !== kind) this.change(place, { vehicle: VEHICLE_CHOICES.indexOf(kind) });
+  }
+
+  /** The player in this place plays from now on (`on`), or no more: meanwhile a change of the first one does not change their vehicle. */
+  play(place: number, on: boolean): void {
+    if (on) this.playing.set(place, this.of(place));
+    else this.playing.delete(place);
   }
 
   private models(key: ModelOption, chosen: string): Map<string, string> {

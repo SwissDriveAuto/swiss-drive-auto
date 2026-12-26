@@ -79,7 +79,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
       replaceNote: () => undefined,
     },
     prefs: { settings: { bindings: defaultBindings() }, options: () => ({ vehicle: 0 }) },
-    applied: { keyLayout: undefined, choices: { setKind: (place: number, v: string) => log.push(`place ${place} ${v}`) }, chooseVehicle: (v: string) => log.push(`vehicle ${v}`), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
+    applied: { keyLayout: undefined, choices: { setKind: (place: number, v: string) => log.push(`place ${place} ${v}`), play: () => undefined }, chooseVehicle: (v: string) => log.push(`vehicle ${v}`), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
     vehicleArea: () => area,
     jumps: {
       async cover(text: string, work: () => Promise<string | undefined>) {
