@@ -72,11 +72,11 @@ import {
 } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
-import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
-import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../tools/map/world/ground-format.ts';
+import { clearanceAt, decodeGround, groundShare, hardGroundOf, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
@@ -271,8 +271,11 @@ export const STREAM_BUDGETS: Record<Quality, StreamBudget> = {
 
 /** Road centrelines (for driving and the nearest road) within this distance of the player, m. */
 const LINES_RADIUS = 1500;
-/** Files of road lines kept for the road tool (`roadLinesAt`). */
+/** Files of road lines kept for the road tool (`roadLinesAt`), and of land cover for the course of a race (`hardGroundFileAt`). */
 const LINE_FILES_KEPT = 12;
+const GROUND_FILES_KEPT = 4;
+/** The land cover says where hard ground is only in tiles with pixels up to this, m: a coarser one makes a road wider than it is. */
+const HARD_GROUND_PIXEL = 4;
 const HYSTERESIS = 1.2;
 /** Side of the squares whose trees are planted again when a placed one in them changes, m. */
 const PLACED_SQUARE = 50;
@@ -352,7 +355,7 @@ const OBJECTS_WAIT_MS = 10000;
 const OBJECTS_MARGIN = 100;
 /** At most this many object files on their way at once, beside the other loads: a slow one holds nothing up. */
 const OBJECT_LOADS = 2;
-/** In a realistic race, so must the land cover within this (it places the parked cars and lamps), m; it is loaded from farther. */
+/** In a race, so must the land cover within this (it says where squares and car parks are, and places the parked cars and lamps of a realistic one), m; it is loaded from farther. */
 const DRIVE_COVER_REACH = 100;
 const COVER_LOAD_REACH = 400;
 
@@ -500,6 +503,26 @@ const groundKey = (id: string) => `ground:${id}`;
 const imageryKey = (set: 'low' | 'high', id: string) => `imagery:${set}:${id}`;
 
 /** Gunzips bytes in the browser. */
+/** A place in a tile, 0–1 from its north-west corner. */
+interface CoverPlace {
+  node: TileNode;
+  u: number;
+  v: number;
+}
+
+const hardGroundIn = (ground: GroundTile, { node, u, v }: CoverPlace): RoadSurface | undefined => ((node.box.maxX - node.box.minX) / ground.size > HARD_GROUND_PIXEL ? undefined : hardGroundOf(ground, u, v));
+
+/** What `read` gives for a file, kept for the last `most` files; not when it failed: the next one who asks reads again. */
+function kept<T>(files: Map<string, Promise<T>>, file: string, most: number, read: () => Promise<T>): Promise<T> {
+  const known = files.get(file);
+  if (known) return known;
+  const reading = read();
+  files.set(file, reading);
+  reading.catch(() => files.delete(file));
+  for (const old of [...files.keys()].slice(0, -most)) files.delete(old);
+  return reading;
+}
+
 const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
 /** The texture coordinates and triangles of version 2 terrain tiles, shared by every tile of a post count (one GPU buffer each). */
@@ -794,8 +817,9 @@ export class WorldStreamer implements Scenery {
   private linesVersion = 0;
   /** Counts the player's changes of crossings. */
   private crossingsVersion = 0;
-  /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
+  /** A vehicle waits for the mapped obstacles near it, and for the land cover (`setObstacles`). */
   private obstaclesAwaited = false;
+  private coverAwaited = false;
   /** The mapped sports pitches of the tiles that are loaded, and the count of their changes. */
   private allPitches: readonly MapObject[] = [];
   pitchesVersion = 0;
@@ -885,6 +909,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.speedTables = new SpeedTables(this.network);
     this.network.paved = (x, z) => this.airports.pavedAt(x, z);
+    this.network.hardGround = (x, z) => this.hardGroundAt(x, z);
     this.speedTableLayer = new SpeedTableLayer(this.speedTables, this.network, this.roadMats.textured, (mat) => opts.graphics.fadeAtEdge(mat));
     // (it can be drawn before the first road, whose material it has)
     opts.graphics.adoptTerrain(this.speedTableLayer.root);
@@ -1215,18 +1240,22 @@ export class WorldStreamer implements Scenery {
   /** The files of road lines within 10 m of a point (a carriageway may be drawn in the next tile), read when they are not kept from the last times; rejects when one cannot be read. */
   roadLinesAt(x: number, z: number): Promise<RoadLinesFile[]> {
     const near = this.lineTiles.filter((lt) => boxDistanceXz(lt.box, x, z) <= 10);
-    return Promise.all(
-      near.map(({ file }) => {
-        const known = this.lineFiles.get(file);
-        if (known) return known;
-        const read = readJson(this.source, file).then(checkRoadLines);
-        this.lineFiles.set(file, read);
-        // not kept when it failed: the next click asks again
-        read.catch(() => this.lineFiles.delete(file));
-        for (const old of [...this.lineFiles.keys()].slice(0, -LINE_FILES_KEPT)) this.lineFiles.delete(old);
-        return read;
-      }),
-    );
+    return Promise.all(near.map(({ file }) => kept(this.lineFiles, file, LINE_FILES_KEPT, () => readJson(this.source, file).then(checkRoadLines))));
+  }
+
+  private readonly groundFiles = new Map<string, Promise<GroundTile | undefined>>();
+
+  /** The hard ground at a point (`hardGroundAt`), also far from the player: its file is read when it is not kept from the last times; rejects when it cannot be read. */
+  async hardGroundFileAt(x: number, z: number): Promise<RoadSurface | undefined> {
+    const at = this.coverAt(x, z);
+    const files = this.manifest.ground?.files;
+    if (!at || !files || !this.hasGroundFile(at.node.id)) return undefined;
+    const file = tileFile(files, at.node);
+    const ground = this.readyGround(at.node.id) ?? (await kept(this.groundFiles, file, GROUND_FILES_KEPT, async () => {
+      const buf = await this.source.fetch(file);
+      return buf && decodeGround(await gunzip(buf));
+    }));
+    return ground && hardGroundIn(ground, at);
   }
 
   /** The point lies on the root tile of a joined block whose terrain is still loading. */
@@ -1511,10 +1540,14 @@ export class WorldStreamer implements Scenery {
     return this.look === 'game';
   }
 
-  /** Which obstacles are drawn and stop the vehicle (obstacles.ts), at once; `awaited`: a vehicle waits until those near it can be placed (`drivableAt`), so every racer meets the same. */
-  setObstacles(rules: ObstacleRules, awaited = false): void {
+  /**
+   * Which obstacles are drawn and stop the vehicle (obstacles.ts), at once; `awaited`: a vehicle waits until those near it can be placed (`drivableAt`), so every racer meets the same.
+   * `race`: it waits for the land cover, which says where the ground beside the roads is hard (`hardGroundAt`).
+   */
+  setObstacles(rules: ObstacleRules, awaited = false, race = awaited): void {
     if (awaited && !this.obstaclesAwaited) this.objectsWait.length = 0;
     this.obstaclesAwaited = awaited;
+    this.coverAwaited = race;
     this.street.setRules(rules);
     this.lampShare = rules.streetLamps.share;
     for (const lights of this.lights) lights.setShare(this.lampShare);
@@ -1567,7 +1600,7 @@ export class WorldStreamer implements Scenery {
     return out;
   }
 
-  /** Those with land cover: what `streetGround` reads. */
+  /** Those with land cover: what `streetGround` and `hardGroundAt` read. */
   private coverNear(x: number, z: number, reach: number): TileNode[] {
     return this.finestNear(x, z, reach).filter((n) => this.hasGroundFile(n.id));
   }
@@ -1950,16 +1983,28 @@ export class WorldStreamer implements Scenery {
     return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
   }
 
-  /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
-  private streetGround(x: number, z: number): StreetGround | undefined {
-    if (this.closedAt(x, z)) return undefined;
+  /** The finest tile at (x, z), and where in it the point is (0–1 from its north-west corner). */
+  private coverAt(x: number, z: number): CoverPlace | undefined {
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);
-    const g = n && this.readyGround(n.id);
-    if (!n || !g) return undefined;
-    const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
-    const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
+    return n && { node: n, u: (x - n.box.minX) / (n.box.maxX - n.box.minX), v: (z - n.box.minZ) / (n.box.maxZ - n.box.minZ) };
+  }
+
+  /** The hard ground at (x, z) by the land cover, for races: squares, car parks, yards; undefined on open ground, and where it is not loaded. */
+  private hardGroundAt(x: number, z: number): RoadSurface | undefined {
+    const at = this.coverAt(x, z);
+    const ground = at && this.readyGround(at.node.id);
+    return ground && hardGroundIn(ground, at);
+  }
+
+  /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
+  private streetGround(x: number, z: number): StreetGround | undefined {
+    if (this.closedAt(x, z)) return undefined;
+    const c = this.coverAt(x, z);
+    const g = c && this.readyGround(c.node.id);
+    if (!c || !g) return undefined;
+    const { u, v } = c;
     const clear = clearanceAt(g, u, v, 0);
     const px = Math.min(g.size - 1, Math.floor(u * g.size));
     const py = Math.min(g.size - 1, Math.floor(v * g.size));
@@ -1987,16 +2032,13 @@ export class WorldStreamer implements Scenery {
 
   /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
   private grassGround(x: number, z: number): GrassGround | undefined {
-    const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
-    let n = this.tree.roots.find(inside);
-    while (n?.children.length) n = n.children.find(inside);
-    const g = n && this.readyGround(n.id);
+    const c = this.coverAt(x, z);
+    const g = c && this.readyGround(c.node.id);
     const y = this.terrainHeightAt(x, z);
-    if (!n || !g || y === undefined) return undefined;
+    if (!c || !g || y === undefined) return undefined;
     // (with its height: the grass asks it under the camera too)
     if (this.closedAt(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
-    const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
-    const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
+    const { u, v } = c;
     const at = Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size));
     const o = at * 4;
     let other = 0;
@@ -2203,8 +2245,8 @@ export class WorldStreamer implements Scenery {
             const priority = boxDistanceXz(n.box, x, z) + 200 + (yields ? FLYER.later : 0);
             if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
           }
-      // what a realistic race's vehicle waits for (drivableAt), whatever level of the terrain is drawn
-      if (this.obstaclesAwaited && this.obstaclesStand)
+      // what the vehicle of a race waits for (drivableAt), whatever level of the terrain is drawn
+      if (this.coverAwaited)
         for (const { x, z } of focuses)
           for (const n of this.coverNear(x, z, COVER_LOAD_REACH)) {
             const priority = boxDistanceXz(n.box, x, z) * 0.5;
@@ -3082,7 +3124,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels) and the walls beside them, in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
    * is not waited for. The lists of the landmarks and the extra objects are waited for too, as long as they are tried. Outside the package's tiles there is nothing to wait for. `seat`: whose vehicle asks (each waits for itself).
    */
   drivableAt(x: number, z: number, seat = 0): DriveData {
@@ -3125,11 +3167,12 @@ export class WorldStreamer implements Scenery {
       const key = `walls:${wt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
-    if (this.obstaclesAwaited && this.obstaclesStand) {
+    if (this.coverAwaited)
       for (const n of this.coverNear(x, z, DRIVE_COVER_REACH)) {
         const key = groundKey(n.id);
         if (has(key) && this.isLost(key)) data.lost.push(key);
       }
+    if (this.obstaclesAwaited && this.obstaclesStand) {
       const waiting = this.objectsNear(x, z).map((o) => `objects:${o.id}`).filter((k) => status(k) !== 'done');
       if (!waiting.length) this.objectsWait[seat] = undefined;
       else if (performance.now() - (this.objectsWait[seat] ??= performance.now()) < OBJECTS_WAIT_MS) for (const k of waiting) has(k);

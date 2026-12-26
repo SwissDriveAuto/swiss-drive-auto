@@ -5,8 +5,8 @@
  * braking in time for every bend, and through the bend at the speed its
  * grip allows. The car is the built-in one (car-specs.ts: engine, brakes, air
  * drag, grip on paved roads) at the chosen top speed, or the go-kart, so the
- * estimate is a draft for designing; ramps, boosts, slopes and gravel are left
- * out.
+ * estimate is a draft for designing; ramps, boosts, slopes and open ground are
+ * left out (tracks and paths have the top speed of a paved road in a race).
  */
 import { CAR, CAR_TOP_SPEED, KART, KART_TOP_SPEED_KMH, type DriveSpecs, type VehicleKind } from './car-specs.ts';
 import { runGates, type Pose, type RaceDoc } from './race-model.ts';

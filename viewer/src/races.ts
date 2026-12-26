@@ -45,7 +45,7 @@ import { RampRide } from './ramp-ride.ts';
 import type { SplitTimes } from './split-times.ts';
 import type { UserStore } from './user-store.ts';
 import { RACE_LIMITS, type VehicleKind } from './car-specs.ts';
-import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import type { CompositeWorld } from './world.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 
@@ -124,6 +124,8 @@ export interface RacesHost {
   roadGraph?(): object | undefined;
   /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
   roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
+  /** What is hard at (x, z) beside the roads, a square or a car park, also far from the player (world-package.ts `hardGroundFileAt`). */
+  hardGroundAt?(x: number, z: number): Promise<RoadSurface | undefined>;
   /** A run began, finished or ended without a finish (the game turns these into the plugin events). */
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
@@ -981,11 +983,11 @@ export class Races {
   }
 
   /**
-   * What the driver of the go-kart should know of race `r` before the start: that much of it leads over gravel or grass;
+   * What the driver of the go-kart should know of race `r` before the start: that much of it leads over open ground;
    * '' when it does not, for the other vehicles, and until the roads of the whole course are read (the first call asks).
    */
   private groundText(r: RaceDoc | undefined, vehicle: VehicleKind): string {
-    const { roadLinesAt } = this.host;
+    const { roadLinesAt, hardGroundAt } = this.host;
     if (!r || vehicle !== 'kart' || !roadLinesAt) return '';
     // before the road graph is loaded every leg is a straight line over the grass
     const graph = this.host.roadGraph?.();
@@ -999,7 +1001,7 @@ export class Races {
     if (!this.loose.has(key)) {
       if (this.loose.size > 200) this.loose.clear();
       this.loose.set(key, 0);
-      looseShare(r, (a, b) => this.leg(a, b).line, roadLinesAt).then(
+      looseShare(r, (a, b) => this.leg(a, b).line, roadLinesAt, hardGroundAt).then(
         (share) => {
           if (graph !== this.looseGraph) return;
           this.loose.set(key, share);

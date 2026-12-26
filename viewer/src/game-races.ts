@@ -291,6 +291,7 @@ export function makeGameRaces(host: GameRacesHost) {
         return game.nav?.roads;
       },
       roadLinesAt: async (x, z) => (game.worldPkg?.coverage()(x, z) ? game.worldPkg.roadLinesAt(x, z) : undefined),
+      hardGroundAt: async (x, z) => game.worldPkg?.hardGroundFileAt(x, z),
       openBoard: (id) => void r.whole(id).then((race) => race && !game.disposed && openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(race) })),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });

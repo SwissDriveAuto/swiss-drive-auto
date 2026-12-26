@@ -308,7 +308,7 @@ export const races = {
   'races.closed.draft': '{name}: unsaved changes kept in a draft. {how}: it offers to save them',
   'races.closed.ready': '{name} is ready: {how}',
   'races.run.ready': '{name}: the clock starts when you drive off. {restart} restarts, {abort} aborts',
-  'races.run.kartLoose': 'About {percent} % of this race leads over gravel or grass, where the go-kart is slow',
+  'races.run.kartLoose': 'About {percent} % of this race leads over grass or other open ground, where the go-kart is slow',
   'races.run.readyLaps': { one: '{name}, {count} lap: the clock starts when you drive off. {restart} restarts, {abort} aborts', other: '{name}, {count} laps: the clock starts when you drive off. {restart} restarts, {abort} aborts' },
   'races.run.readyTestCheckpoint': 'Test drive of {name} from checkpoint {n}: the clock starts when you drive off. {restart} restarts, {abort} aborts',
   'races.run.readyTestRamp': 'Test drive of {name} from ramp {n}: the clock starts when you drive off. {restart} restarts, {abort} aborts',

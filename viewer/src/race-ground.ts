@@ -1,8 +1,8 @@
 /**
- * How much of a race leads over gravel or grass (pure, no DOM), for a vehicle that is slow there (the go-kart): read
- * from the files of road lines along the whole course, which is known before anything of it is loaded to drive on.
+ * How much of a race leads over open ground (pure, no DOM), for a vehicle that is slow there (the go-kart): read
+ * from the files of road lines and of land cover along the whole course, which is known before anything of it is loaded to drive on.
  */
-import type { RoadCentreline, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
+import type { RoadCentreline, RoadLinesFile } from '../../tools/map/types.ts';
 import type { LegLine } from './race-estimate.ts';
 import { runGates, type Pose, type RaceDoc } from './race-model.ts';
 import { piecesOf } from './road-middle.ts';
@@ -32,32 +32,28 @@ function boxOf(line: RoadCentreline): readonly [number, number, number, number] 
   return box;
 }
 
-/** The best surface of the roads at (x, z): where a paved road crosses a track, it is paved. */
-function surfaceIn(files: readonly RoadLinesFile[], x: number, z: number): RoadSurface | undefined {
-  let best: RoadSurface | undefined;
+/** Whether a road, a track or a path is at (x, z). */
+function isOnRoad(files: readonly RoadLinesFile[], x: number, z: number): boolean {
   for (const { lines } of files)
     for (const line of lines) {
       const [minX, minZ, maxX, maxZ] = boxOf(line);
-      if (best === line.surface || x < minX || x > maxX || z < minZ || z > maxZ) continue;
+      if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
       for (const { half, ax, az, bx, bz } of piecesOf(line)) {
         const reach = half + BESIDE;
         const [dx, dz] = [bx - ax, bz - az];
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        if (Math.hypot(ax + dx * t - x, az + dz * t - z) > reach) continue;
-        if (line.surface === 'paved') return 'paved';
-        best = line.surface;
-        break;
+        if (Math.hypot(ax + dx * t - x, az + dz * t - z) <= reach) return true;
       }
     }
-  return best;
+  return false;
 }
 
 /**
- * The share of the course (0 to 1) that is not paved: tracks and paths, and open ground where the way from gate to gate
- * follows no road. `leg` gives the line of the road route between two gates (undefined: straight on), `linesAt` the
+ * The share of the course (0 to 1) that is open ground, where races are slow (car-specs.ts `raceGround`): the way from
+ * gate to gate follows no road, track or path there, and `hardAt` says that it is no square or car park. `leg` gives the line of the road route between two gates (undefined: straight on), `linesAt` the
  * files of road lines at a place, undefined outside the map, which does not count.
  */
-export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLine, linesAt: (x: number, z: number) => Promise<readonly RoadLinesFile[] | undefined>): Promise<number> {
+export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLine, linesAt: (x: number, z: number) => Promise<readonly RoadLinesFile[] | undefined>, hardAt?: (x: number, z: number) => Promise<unknown>): Promise<number> {
   let [all, loose] = [0, 0];
   let prev: Pose | undefined = race.start;
   // one lap says it for all
@@ -77,11 +73,10 @@ export async function looseShare(race: RaceDoc, leg: (a: Pose, b: Pose) => LegLi
         const [x, z] = [ax + ((bx - ax) * next) / length, az + ((bz - az) * next) / length];
         const files = await linesAt(x, z);
         if (!files) continue;
-        const surface = surfaceIn(files, x, z);
         all++;
         // on a route there is a road, also where none is drawn (a junction, a connector); not between it and a gate beside it
         const onRoute = line && i > 1 && i < way.length - 1;
-        if (surface ? surface !== 'paved' : !onRoute) loose++;
+        if (!onRoute && !isOnRoad(files, x, z) && !(await hardAt?.(x, z))) loose++;
       }
       next -= length;
     }

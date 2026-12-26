@@ -310,7 +310,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: cambios sin guardar conservados en un borrador. {how}: te ofrecerá guardarlos',
   'races.closed.ready': '{name} está lista: {how}',
   'races.run.ready': '{name}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',
-  'races.run.kartLoose': 'Cerca del {percent} % de esta carrera va por grava o hierba: ahí el kart es lento',
+  'races.run.kartLoose': 'Cerca del {percent} % de esta carrera va por hierba u otro terreno sin camino: ahí el kart es lento',
   'races.run.readyLaps': { one: '{name}, {count} vuelta: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona', other: '{name}, {count} vueltas: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona' },
   'races.run.readyTestCheckpoint': 'Prueba de {name} desde el punto de control {n}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',
   'races.run.readyTestRamp': 'Prueba de {name} desde la rampa {n}: el cronómetro arranca cuando te pongas en marcha. {restart} reinicia, {abort} abandona',

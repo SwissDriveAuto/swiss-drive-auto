@@ -310,7 +310,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: midadas betg memorisadas tegnidas en in sboz. {how}: lura pos ti las memorisar',
   'races.closed.ready': '{name} è pronta: {how}',
   'races.run.ready': '{name}: l’ura cumenza cur che ti partas. {restart} cumenza da nov, {abort} interrumpa',
-  'races.run.kartLoose': 'Radund {percent} % da questa cursa maina sur glera u erva: là è il kart plaun',
+  'races.run.kartLoose': 'Radund {percent} % da questa cursa maina sur erva u auter terren senza via: là è il kart plaun',
   'races.run.readyLaps': { one: '{name}, {count} rundella: l’ura cumenza cur che ti partas. {restart} cumenza da nov, {abort} interrumpa', other: '{name}, {count} rundellas: l’ura cumenza cur che ti partas. {restart} cumenza da nov, {abort} interrumpa' },
   'races.run.readyTestCheckpoint': 'Prova da {name} a partir dal punct da controlla {n}: l’ura cumenza cur che ti partas. {restart} cumenza da nov, {abort} interrumpa',
   'races.run.readyTestRamp': 'Prova da {name} a partir da la rampa {n}: l’ura cumenza cur che ti partas. {restart} cumenza da nov, {abort} interrumpa',

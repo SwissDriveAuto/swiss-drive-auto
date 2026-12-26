@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { gpkgLine, gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenMedians, widenRect, type ClearLine, type GroundSources } from './ground.ts';
-import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, withoutLooks, type GroundChannel } from './ground-format.ts';
+import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, hardGroundOf, withoutLooks, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
 import type { AreaKind, MappedArea } from '../../osm-additions/format.ts';
 import type { Polygon } from '../../lib/geometry.ts';
@@ -83,6 +83,16 @@ describe('ground raster', () => {
   it('widens building rectangles and moves lines to their right', () => {
     const w = widenRect([0, 0, 10, 0, 10, 5, 0, 5], 2);
     assert.deepEqual(w.map((v) => Math.round(v * 1000) / 1000), [-2, -2, 12, -2, 12, 7, -2, 7]);
+  });
+
+  it('says where the ground is hard: paved, or gravel as a track', () => {
+    // 4 × 4 pixels: columns of asphalt, asphalt, gravel, grass
+    const size = 4;
+    const b = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (const [x, channel] of [[0, 3], [1, 3], [2, 2]] as const) b[(y * size + x) * 4 + channel] = 255;
+    const tile = { size, a: new Uint8Array(b.length), b, trees: new Uint16Array() };
+    const at = [0.02, 0.3, 0.49, 0.51, 0.74, 0.76, 0.99].map((u) => hardGroundOf(tile, u, 0.4));
+    assert.deepEqual(at, ['paved', 'paved', 'paved', 'track', 'track', undefined, undefined]);
   });
 
   it('round-trips a ground file with its clearance plane, and reads files without one', () => {

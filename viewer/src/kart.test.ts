@@ -73,7 +73,7 @@ describe('the go-kart', () => {
     assert.ok(Math.abs(kmh(kart) - 130) < 1.5, `top speed ${kmh(kart)}`);
   });
 
-  it('is slow and shaken off the road with the race rules, but stays on the ground', () => {
+  it('is shaken off the road with the race rules, but stays on the ground; only open ground is slow', () => {
     for (const surface of ['track', 'path', 'off'] as const) {
       const v = make('kart', 0, surface);
       v.raceRules = true;
@@ -82,7 +82,7 @@ describe('the go-kart', () => {
         [low, high, tilt] = [Math.min(low, v.position.y), Math.max(high, v.position.y), Math.max(tilt, Math.abs(v.pitch), Math.abs(v.roll))];
         assert.ok(v.grounded);
       });
-      assert.ok(kmh(v) < 50 && kmh(v) > 15, `${surface}: ${kmh(v)} km/h`);
+      assert.ok(surface === 'off' ? kmh(v) < 50 && kmh(v) > 15 : kmh(v) > 125, `${surface}: ${kmh(v)} km/h`);
       assert.ok(high - low > 0.01 && high - low < 0.08 && tilt > 0.2 * DEG && tilt < 3 * DEG, `${surface}: ${high - low} m, ${tilt / DEG}°`);
     }
     const road = make('kart');

@@ -168,6 +168,8 @@ export interface RoadHit {
 
 /** Surfaces in order of preference where ribbons overlap. */
 const RANK: Record<RoadSurface, number> = { paved: 3, track: 2, path: 1 };
+/** In a race a track or a path counts this far beside its edges, m: many are narrower than a vehicle. */
+const RACE_MARGIN = 1.25;
 /** Roads a car is placed on and checkpoints sit on: paved, or tracks at least this wide (m). */
 export const DRIVABLE_WIDTH = 3;
 export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
@@ -222,6 +224,8 @@ export class RoadNetwork {
   lift: ((x: number, z: number, y: number) => number) | undefined;
   /** Whether a place is paved without being a road: a runway or an apron (airport-ground.ts). */
   paved: ((x: number, z: number) => boolean) | undefined;
+  /** The hard ground beside the roads, for races: squares, car parks, yards (world-package.ts `hardGroundAt`). */
+  hardGround: ((x: number, z: number) => RoadSurface | undefined) | undefined;
   private profiled = 0;
   /** Segments of low tunnels with a flat roof. */
   private boxes = 0;
@@ -593,15 +597,21 @@ export class RoadNetwork {
     return { segment: s, x: px, z: pz, t, distance: Math.hypot(x - px, z - pz), yaw: yawOf(dx, dz) };
   }
 
-  /** The surface at (x, z): the best road ribbon covering it, else the paved ground of an airport or open ground. */
-  surfaceAt(x: number, z: number): Surface {
+  /**
+   * The surface at (x, z): the best road ribbon covering it, else the paved ground of an airport or open ground.
+   * In a `race` also what is hard beside the roads (`hardGround`), and tracks and paths reach `RACE_MARGIN` farther.
+   */
+  surfaceAt(x: number, z: number, race = false): Surface {
     let best: RoadSurface | undefined;
-    this.forEachNear(x, z, 0, (s) => {
+    const margin = race ? RACE_MARGIN : 0;
+    this.forEachNear(x, z, margin, (s) => {
       if (best && RANK[s.surface] <= RANK[best]) return;
       const { t, distance } = RoadNetwork.project(s, x, z);
-      if (distance <= s.half + this.widerAt(s, t)) best = s.surface;
+      if (distance <= s.half + this.widerAt(s, t) + (s.surface === 'paved' ? 0 : margin)) best = s.surface;
     });
-    return best !== 'paved' && this.paved?.(x, z) ? 'paved' : (best ?? 'off');
+    if (best === 'paved' || this.paved?.(x, z)) return 'paved';
+    const hard = race ? this.hardGround?.(x, z) : undefined;
+    return (hard === 'paved' ? hard : (best ?? hard)) ?? 'off';
   }
 
   /**

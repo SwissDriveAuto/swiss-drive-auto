@@ -170,7 +170,7 @@ data/world/
   | `tunnels` | the tunnel portals | every race |
   | `terrain` | the terrain tiles fitted to the roads, and those with no complete set of finer tiles below them | every race |
   | `buildings` | the walls and roofs, without colours and facades | every race |
-  | `ground` | the land cover, which places the trees and the guessed parked cars and lamps | races with trees, realistic races |
+  | `ground` | the land cover, which says where squares and car parks are and places the trees and the guessed parked cars and lamps | every race |
   | `objects` | the mapped lamps and the painted crossings of the street objects: places and headings, not the OpenStreetMap ids | realistic races |
   | `walls` | the upright sides of the walls and barriers beside the roads | every race |
 
