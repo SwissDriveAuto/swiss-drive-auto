@@ -4,6 +4,7 @@ import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameHouse } from './game-house.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GameHandle } from './game-options.ts';
+import type { GameOpenPicture } from './game-open-picture.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import type { makeGameRaces } from './game-races.ts';
@@ -44,6 +45,7 @@ export interface GameDebugHost {
   walkArea: ReturnType<typeof makeGameWalk>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   pause: GamePause;
+  openPicture: GameOpenPicture;
   toggleDriving(): Promise<void>;
   /** Measures the frame rate for `ms`. */
   measure(ms?: number): Promise<FrameSummary>;
@@ -53,7 +55,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, openPicture, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -126,6 +128,8 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
         pitch: v.pitch,
         roll: v.roll,
         speedKmh: v.speed * 3.6,
+        /** Where and how it is drawn: between two steps of the physics. */
+        drawn: v.drawn,
         surface: v.surface,
         grounded: v.grounded,
         hit: v.hit,
@@ -246,6 +250,8 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     action: onAction,
     /** The pause (game-pause.ts): `begin`, `end`, `on`, and the picture as data, `view()` (tests). */
     pause,
+    /** Opening a picture again (game-open-picture.ts): `open`, `view` (tests). */
+    openPicture,
     setView(yaw: number, pitch = 0) {
       desktop.yaw = yaw;
       desktop.pitch = pitch;

@@ -173,13 +173,13 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   shadows: { note: true },
   antialias: { note: true },
 };
-const optionLabel = (key: keyof Options): string => t(`settings.option.${key}.label` as EngineKey);
+export const optionLabel = (key: keyof Options): string => t(`settings.option.${key}.label` as EngineKey);
 function optionNote(key: keyof Options): string | undefined {
   const note = OPTION_META[key].note;
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
 /** The named choices of an option; a detail level's are the same for every kind, up to the end of its range. */
-function optionChoices(key: keyof Options): string[] | undefined {
+export function optionChoices(key: keyof Options): string[] | undefined {
   const range = OPTION_RANGES[key];
   if (DETAIL_OPTIONS.has(key) && typeof range !== 'string') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
   return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));

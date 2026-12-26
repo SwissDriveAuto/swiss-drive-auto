@@ -36,6 +36,8 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'panels.spec.ts': ['panels'],
   'parks.spec.ts': ['objects', 'ground'],
   'pause.spec.ts': ['drive', 'walk', 'races', 'look'],
+  'pause-picture.spec.ts': ['look', 'panels', 'phone'],
+  'open-picture.spec.ts': ['look', 'panels'],
   'phone.spec.ts': ['phone', 'panels', 'settings', 'start', 'objects'],
   'pitches.spec.ts': ['objects', 'ground'],
   'players.spec.ts': ['races'],
@@ -119,6 +121,9 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-placer.ts', 'objects', 'house'],
   // (what stands still, and the boxes that it hides)
   ['game-pause.ts', 'drive', 'walk', 'races', 'look', 'panels', 'phone'],
+  // (also the slot of a host, tested with the example host)
+  ['game-picture.ts game-recipe.ts pause-picture.ts picture-recipe.ts png-text.ts', 'look', 'panels', 'phone', 'objects'],
+  ['game-open-picture.ts open-picture-box.ts picture-scene.ts picture-view.ts', 'open-picture.spec.ts'],
   ['user-data.ts', 'races', 'objects.spec.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'last-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts'],
   ['landmark*.ts model-bake.ts model-folder.ts', 'landmarks.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'look.spec.ts', 'airports.spec.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'credits.spec.ts'],
   ['extra-object*.ts own-object-file.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'landmarks.spec.ts', 'credits.spec.ts', 'map-menu.spec.ts'],
@@ -195,8 +200,8 @@ export const HELPERS: readonly (readonly [importer: string, imported: string, na
   ['viewer/src/street-life.ts', 'viewer/src/car.ts', 'curve, loft'],
 ];
 
-/** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) */
-export const NO_BROWSER = ['**/*.md', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
+/** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) The municipalities are for servers: the game does not import them. */
+export const NO_BROWSER = ['**/*.md', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/municipality-at.ts', 'viewer/src/municipalities-data.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
 
 const TEST_FOLDER = 'viewer/browser-tests/';
 /** The tests that always run carry this tag. */

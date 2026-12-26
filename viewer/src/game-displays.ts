@@ -57,8 +57,9 @@ export function makeGameDisplays(host: GameDisplaysHost) {
   }
 
   function playerPosition(): { x: number; y: number; z: number; yaw: number } | undefined {
-    const car = game.driving?.active ? game.driving.vehicle : undefined;
-    const p = car?.position ?? game.walker?.position;
+    const { view } = game.seats[0];
+    const car = !view && game.driving?.active ? game.driving.vehicle : undefined;
+    const p = view?.position ?? car?.position ?? game.walker?.position;
     return p && { x: p.x, y: p.y, z: p.z, yaw: car ? car.yaw : desktop.yaw };
   }
 
@@ -78,11 +79,12 @@ export function makeGameDisplays(host: GameDisplaysHost) {
   }
 
   /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
-  function heightAboveGround({ camera, walker }: Seat): number {
-    if (!game.scenery || !(walker?.fly || inPause())) return 0;
+  function heightAboveGround({ camera, walker, view }: Seat): number {
+    const flying = view ? view.mode === 'fly' : !!walker?.fly;
+    if (!game.scenery || !(flying || inPause())) return 0;
     camera.getWorldPosition(camPos);
     // the free camera beside a vehicle or a walker: the ground right below it, so that shadows and haze start as they were
-    if (!walker?.fly) return Math.max(0, camPos.y - (game.scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - eyeHeight);
+    if (!flying) return Math.max(0, camPos.y - (game.scenery.terrainHeightAt(camPos.x, camPos.z) ?? camPos.y) - eyeHeight);
     const g = game.scenery.groundBelow(camPos.x, camPos.z);
     return g !== undefined ? camPos.y - g : 0;
   }

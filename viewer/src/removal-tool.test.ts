@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { t } from './locale.ts';
-import { confirmsTree, markersShown } from './removal-tool.ts';
+import { applyRemovals, confirmsTree, markersShown } from './removal-tool.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 
 describe('the markers of the removed objects on the map', () => {
@@ -43,5 +43,21 @@ describe('the texts about removing', () => {
     const keys = { delete: '', removeMap: '', add: '', ramp: '', prev: '', next: '', nearest: '', narrower: '', wider: '', default: '', moveHere: '', forward: '', back: '', left: '', right: '', turnLeft: '', turnRight: '', save: '', test: '' };
     const texts = [t('races.tool.removeTip', { key: '5' }), t('races.map.keysToolsRemove'), t('races.design.keysObjects', keys), t('races.design.nothingThere'), t('races.design.nothingSelected'), t('game.removed.none'), t('bindings.action.designDelete.label')];
     for (const text of texts) assert.doesNotMatch(text, /building/i);
+  });
+});
+
+describe('the trees and buildings taken out of the world', () => {
+  it('are those of the list, and those of before come back', () => {
+    const calls: [string, unknown][] = [];
+    const world = { origin: { e0: 100, n0: 100 }, lowRoadside: true, setBuildingRemovals: (b: unknown) => calls.push(['buildings', b]), setTreeEdits: (t: unknown, boxes: unknown[]) => calls.push(['trees', [t, boxes.length]]) } as unknown as Parameters<typeof applyRemovals>[0];
+    const tree = (id: string, e: number) => ({ id, kind: 'tree' as const, e, n: 90 });
+    const own = applyRemovals(world, [tree('a', 101), tree('b', 102)], false, []);
+    const picture = applyRemovals(world, [tree('x', 102), { id: 'h', kind: 'building', e: 110, n: 110, ref: 'house' }], true, own);
+    assert.deepEqual(picture.map((t) => [t.x, t.z]), [[2, 10]]);
+    assert.equal(world.lowRoadside, false, 'as in a race');
+    assert.deepEqual(calls.at(-2), ['buildings', [{ key: 'h', ref: 'house', x: 10, z: -10, w: 10, d: 10 }]]);
+    assert.deepEqual((calls.at(-1)![1] as unknown[])[1], 1, 'only the place of the tree that comes back is drawn again');
+    assert.deepEqual(applyRemovals(world, [tree('a', 101), tree('b', 102)], false, picture), own);
+    assert.equal(world.lowRoadside, true);
   });
 });

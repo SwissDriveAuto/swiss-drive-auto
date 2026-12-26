@@ -14,6 +14,7 @@ import type { makeGameLastPlace } from './game-last-place.ts';
 import type { makeGameLoad } from './game-load.ts';
 import type { GameMenu } from './game-menu.ts';
 import type { makeGameObjects } from './game-objects.ts';
+import type { GameOpenPicture } from './game-open-picture.ts';
 import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
@@ -76,14 +77,15 @@ export interface GameFrameHost {
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
-  pause: Pick<GamePause, 'frame' | 'time'>;
+  pause: Pick<GamePause, 'frame' | 'time' | 'picture'>;
+  openPicture: Pick<GameOpenPicture, 'update' | 'light'>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -126,7 +128,7 @@ export function makeGameFrame(host: GameFrameHost) {
 
   /** Whether the camera of `s` is inside the house (its lowest level's outline, below the top of the house). */
   function insideHouse(s: Seat): boolean {
-    if (!houseArea.house || !houseArea.footprint || s.driving?.active) return false;
+    if (!houseArea.house || !houseArea.footprint || (s.driving?.active && !s.view)) return false;
     s.camera.getWorldPosition(camPos);
     const top = houseArea.top(houseArea.house);
     if (camPos.y < houseArea.placement.y + houseArea.footprint.floor - 0.5 || camPos.y > top) return false;
@@ -285,18 +287,18 @@ export function makeGameFrame(host: GameFrameHost) {
       objectArea.mappedPitches?.update(eyes, game.worldPkg, objectArea.scene, graphics.quality);
       objectArea.mappedAirports?.update(eyes, game.worldPkg, graphics.dark ? graphics.quality : undefined);
     }
-    if (game.races && game.walker) {
-      camera.getWorldPosition(camPos);
-      game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
-    }
+    camera.getWorldPosition(camPos);
+    // (an opened picture has a race of its own, and the player's run waits)
+    if (!openPicture.update(worldTime / 1000, camPos) && game.races && game.walker) game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
     game.removals?.update();
     engineSound.update(dt, seat.controls && seat.driving?.active ? seat.driving.vehicle : undefined, seat.controls, seat.driving?.kind === 'bike' && !!seat.driving.bike.crash);
     seat.controls = undefined;
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(seat), indoor: insideHouse(seat), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight(seat) }, dt, still ? 0 : dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(seat), indoor: insideHouse(seat), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...(openPicture.light() ?? vehicleLight(seat)) }, dt, still ? 0 : dt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
+    if (still) pause.picture.draw();
     // a jump that waits keeps the last picture until its screen is there
     if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();

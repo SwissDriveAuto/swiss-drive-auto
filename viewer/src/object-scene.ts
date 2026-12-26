@@ -431,6 +431,11 @@ export class ObjectScene {
     return stretchesOf(path, type.width, parts.posts?.every).map((stretch) => ({ type: type.id, x: stretch.x, z: stretch.z, radius: stretch.radius, box: stretch.box, what: { stretch, parts }, laid: {} }));
   }
 
+  /** The items or places that are drawn, as they were given; none while they are hidden. */
+  get drawnItems(): readonly object[] {
+    return this.visible ? [...this.items.keys()] : [];
+  }
+
   /** Whether the objects are there to see. */
   get shown(): boolean {
     return this.visible;

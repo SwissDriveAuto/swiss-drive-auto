@@ -10,7 +10,10 @@
  */
 import type { BenchmarkReport } from './benchmark-format.ts';
 import type { ExtraObject, PluginObject } from './extra-objects.ts';
+import type { OpenPictureResult } from './game-open-picture.ts';
+import type { PausePictureTools } from './game-picture.ts';
 import type { Locale } from './i18n.ts';
+import type { PictureRecipe } from './picture-recipe.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
 import type { BoardClass } from './race-rows.ts';
@@ -306,12 +309,17 @@ export interface SlotSpecs {
   'race.startPanel': { render(race: RaceRef): Node | undefined };
   /** Content shown after a finish, until the next run or leaving the car. */
   'race.finished': { render(result: RaceFinishedEvent): Node | undefined };
+  /**
+   * Content beside "Save" in the box for pictures of the pause, for example a button that shares the picture. `render` is
+   * called each time the box opens; `take` makes the picture. Undefined: none.
+   */
+  'pause.picture': { render(picture: PausePictureTools): Node | undefined };
   /** A short status line in the top-left corner, under the location box (class `panel small`). */
   'hud.corner': { element: HTMLElement };
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'pause.picture', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {
@@ -481,6 +489,8 @@ export interface PluginContext<Handle = unknown> {
    * is being placed, or another teleport came in between. Optional for the same reason as `openMenuPage`.
    */
   teleport?(to: TeleportTarget): Promise<boolean>;
+  /** Opens a picture that was saved in the pause, as `GameHandle.openPicture` does. Optional for the same reason as `openMenuPage`. */
+  openPicture?(picture: Blob | PictureRecipe): Promise<OpenPictureResult>;
   /**
    * Holds the game's input while the plugin's own screen is over the game, as `GameHandle.holdInput` does: works from
    * `setup` on, also before `startGame` has resolved. Returns the release; a hold is also released when the game is

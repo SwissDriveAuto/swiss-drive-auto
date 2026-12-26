@@ -24,6 +24,7 @@ import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { makeGameBenchmark } from './game-benchmark.ts';
 import { makeGameControls } from './game-controls.ts';
+import { creditedSources } from './credits.ts';
 import { makeGameCredits } from './game-credits.ts';
 import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
@@ -34,7 +35,9 @@ import { makeGameLastPlace } from './game-last-place.ts';
 import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
+import { makeGameOpenPicture } from './game-open-picture.ts';
 import { makeGamePause, PAUSED_CLASS } from './game-pause.ts';
+import { makeGameRecipe } from './game-recipe.ts';
 import { makeGamePlacer } from './game-placer.ts';
 import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions, type LoadingScreen } from './game-options.ts';
 import type { GameState } from './game-state.ts';
@@ -425,6 +428,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settingsPage.openPage(page);
     return true;
   }
+  /** Closes what lies over the 3D view. */
+  function closeAll(): void {
+    menu.close(false);
+    boardDialog.close();
+    playersDialog?.close();
+    if (settingsPage.isOpen) settingsPage.close();
+    if (game.nav?.mapOpen) game.nav.toggleMap();
+  }
   /** A teleport for a plugin (`PluginContext.teleport`): that of the map, but a place without a map is always refused. */
   async function teleport({ e, n, heading, label = '' }: TeleportTarget): Promise<boolean> {
     if (disposed || !loaded || !scenery || !Number.isFinite(e) || !Number.isFinite(n) || bench.running || houseArea.placingHouse()) return false;
@@ -435,11 +446,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return false;
     }
     pause.end();
-    menu.close(false);
-    boardDialog.close();
-    playersDialog?.close();
-    if (settingsPage.isOpen) settingsPage.close();
-    if (game.nav?.mapOpen) game.nav.toggleMap();
+    closeAll();
     return (await jumps.go(x, z, { label, ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
   }
 
@@ -590,10 +597,27 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     leaveCar: () => vehicleArea.leaveCar(seat),
     leaveTrain: () => void (seat.ride = undefined),
   });
+  const gameName = options.gameName ?? 'Swiss Drive Auto';
+  const antialias = !!renderer.getContext().getContextAttributes()?.antialias;
+  const stamp = () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]);
+  const recipe = makeGameRecipe({
+    game,
+    prefs,
+    graphics,
+    antialias,
+    house: houseArea,
+    objects: objectArea,
+    stamp,
+    revisions: () => options.source?.revisions,
+    gameName,
+    hostVersion: options.versionText,
+    opened: () => openPicture.recipe(),
+  });
   const pause = makeGamePause({
     container,
     game,
     renderer,
+    scene,
     rig,
     camera,
     eyeHeight: EYE_HEIGHT,
@@ -609,13 +633,37 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const p = seat.ride?.train.end(seat.ride.train.dir);
       return p && { x: p.x, y: p.y + 2.5, z: p.z };
     },
-    stamp: () => worldPkg && packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]),
+    recipe,
+    picture: { openFile: () => openPicture.choose(), plugins, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
     onPause: () => placeArea.save(),
     onContinue(ms) {
       walkArea.delayAutopilot(ms);
       // the street's objects around the vehicle again, before its next step: the camera was elsewhere
       seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
+    signal,
+  });
+  const openPicture = makeGameOpenPicture({
+    container,
+    game,
+    renderer,
+    scene,
+    camera,
+    graphics,
+    hud,
+    prefs,
+    applied,
+    vehicles,
+    jumps,
+    objects: objectArea,
+    pause,
+    revisions: () => options.source?.revisions,
+    stamp,
+    antialias,
+    imagery: features.imagery,
+    mapAt: (x, z) => loadArea.mapAt(x, z),
+    free: () => loaded && !!seat.walker && !renderer.xr.isPresenting && !bench.running && !jumps.hold && !game.designer?.on && !placing(),
+    clear: closeAll,
     signal,
   });
   applied.start();
@@ -848,6 +896,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     loadArea,
     placeArea,
     pause,
+    openPicture,
     waitForData,
   });
   const { measure } = frameArea;
@@ -897,6 +946,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       showOnMap: mapArea.showOnMap,
       teleport,
+      openPicture: openPicture.open,
       holdInput,
       objects: objectArea.forPlugins,
       locale,
@@ -975,6 +1025,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     dispose,
     benchmark: startBenchmark,
     holdInput,
+    openPicture: openPicture.open,
     shownExtraObjects: () => objectArea.shownExtraObjects(),
     debug: gameDebug({
       game,
@@ -999,6 +1050,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walkArea,
       benchArea,
       pause,
+      openPicture,
       toggleDriving,
       measure,
       onAction: (a) => controlArea.onAction(seat, a),

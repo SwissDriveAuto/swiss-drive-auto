@@ -10,7 +10,9 @@ import type { JumpScreen } from './jump-wait.ts';
 import type { LandmarkSource } from './landmark-layer.ts';
 import type { LastPlace, LastPlaceStore } from './last-place.ts';
 import type { ColourMode } from './materials.ts';
+import type { OpenPictureResult } from './game-open-picture.ts';
 import type { PlacedObjectsStore } from './object-layer.ts';
+import type { PictureRecipe } from './picture-recipe.ts';
 import type { GamePlugin } from './plugins.ts';
 import type { RoadStorage, RoadStore } from './road-design.ts';
 import type { Options } from './settings.ts';
@@ -102,8 +104,16 @@ export interface GameOptions {
   creditsSections?: readonly CreditsSection[];
   /** Something of the host at the top of the page "Credits", above the introduction, for example its logo. */
   creditsTop?: Element;
-  /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
+  /**
+   * The game's name at the top of the help, shown as text, and in the names of saved pictures; undefined: "Swiss Drive Auto".
+   */
   gameName?: string;
+  /**
+   * The address of the logo at the bottom left of the pictures that a player saves in the pause: an image with a size of
+   * its own and a clear ground (PNG or SVG), from the page's own server or one that allows its use (CORS). Undefined:
+   * no logo.
+   */
+  pictureLogo?: string;
   /**
    * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
    * and cut when it is longer than 32 characters. Undefined or empty: no line.
@@ -197,6 +207,13 @@ export interface GameHandle {
    * nothing). After the last release, a key or button still down acts only once it is pressed again.
    */
   holdInput(): () => void;
+  /**
+   * Opens a picture that was saved in the pause: a file, or its recipe (`readRecipe`, for example from a list of your
+   * own). The game pauses and shows the view as it was in the picture; what covers it closes. The player's own game waits
+   * under it and is back after "Continue" or "Close". Resolves when the place is loaded, with what is different or missing,
+   * or with why it was not opened; then nothing has changed.
+   */
+  openPicture(picture: Blob | PictureRecipe): Promise<OpenPictureResult>;
   /** The extra objects (`extraObjects`) that are drawn now, the nearest first: for credits of the host's own. */
   shownExtraObjects(): readonly ExtraObject[];
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */

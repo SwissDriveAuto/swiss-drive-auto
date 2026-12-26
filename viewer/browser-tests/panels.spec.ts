@@ -5,7 +5,9 @@ import { expect, test, text, type Game } from './game.ts';
 
 /** Each panel of the game: how it opens. The next one opens over or after the one before. */
 const PANELS: { name: string; box: string; open(game: Game): Promise<unknown> }[] = [
-  { name: 'the settings', box: '.settings-panel', open: (game) => game.press('Comma') },
+  { name: 'the pause', box: '#pause-hint', open: (game) => game.press('KeyJ') },
+  { name: 'the pictures of the pause', box: '#pause-picture', open: (game) => game.press('Enter') },
+  { name: 'the settings', box: '.settings-panel', open: async (game) => { await game.press('Escape', 'Escape'); await game.until('the pause has ended', (vt) => !vt.pause.on); await game.press('Comma'); } },
   { name: 'the credits', box: '.settings-panel', open: async (game) => { await game.press('Escape'); await game.page.locator('#settings-button').click(); await game.page.locator('#game-menu button').nth(1).click(); } },
   { name: 'the map', box: '#map-screen .map-side', open: async (game) => { await game.press('Escape'); await game.openMap(530, -60, 0.8); } },
   { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-menu button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },

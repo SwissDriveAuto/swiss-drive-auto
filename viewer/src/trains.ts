@@ -6,7 +6,7 @@
 import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, Vector3, type Material } from 'three';
 import type { CollisionWorld } from './collider.ts';
 import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
-import { besideWay, extended, inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
+import { besideWay, extended, inTunnel, routeThrough, turnedRoute, speedLimit, standAt, type Route } from './rail-routes.ts';
 import { brakeAt, motionAt, runOver, type MotionRules, type Run } from './train-motion.ts';
 import { buildTrainModel, disposeTrainModels, trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
 
@@ -119,6 +119,20 @@ const b: Place = { ...a };
 const probe: Place = { ...a };
 const matrix = new Matrix4();
 
+/** A train of a picture that is opened: its middle on the rails and the way its front looks (a unit vector in plan). */
+export interface TrainPlace {
+  kind: TrainKind;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  /** m/s. */
+  speed: number;
+}
+/** A train of a picture is put on rails that are this near, m. */
+const ON_RAILS = 4;
+
 export class Trains implements CollisionWorld {
   readonly root = new Group();
   readonly list: Train[] = [];
@@ -132,6 +146,8 @@ export class Trains implements CollisionWorld {
   private readonly drawn = { eyes: [] as Vector3[], moved: true };
   /** The kinds whose shapes are all built. */
   private readonly ready = new Set<TrainKind>();
+  /** While a picture is opened: the trains of the game, and those of the picture that have no rails yet. */
+  private picture: { own: Train[]; waiting: TrainPlace[] } | undefined;
   private now = 0;
   private lastGuard = 0;
 
@@ -145,7 +161,47 @@ export class Trains implements CollisionWorld {
   setNet(net: RailNet): void {
     this.net = net;
     this.looked.x = Infinity;
-    for (const t of this.list) this.reroute(t, net);
+    for (const t of [...this.list, ...(this.picture?.own ?? [])]) this.reroute(t, net);
+    this.placePicture();
+  }
+
+  /** The trains of a picture that is opened, in place of those of the game, which stay as they are; undefined: the game's own again. */
+  showPicture(places: readonly TrainPlace[] | undefined): void {
+    const own = this.picture?.own ?? [...this.list];
+    this.picture = places && { own, waiting: [...places] };
+    this.list.splice(0, Infinity, ...(places ? [] : own));
+    this.drawn.moved = true;
+    this.placePicture();
+  }
+
+  /** How many trains of the picture have no rails at their place. */
+  get pictureMissing(): number {
+    return this.picture?.waiting.length ?? 0;
+  }
+
+  private placePicture(): void {
+    const { net, picture } = this;
+    if (!net || !picture) return;
+    picture.waiting = picture.waiting.filter((p) => {
+      let best: { track: number; s: number; d: number } | undefined;
+      for (const [track, { x, y, z, s }] of net.tracks.entries())
+        for (let i = 0; i < x.length - 1; i++) {
+          const [ax, ay, az] = [x[i]!, y[i]!, z[i]!];
+          const [bx, by, bz] = [x[i + 1]! - ax, y[i + 1]! - ay, z[i + 1]! - az];
+          const k = Math.max(0, Math.min(1, ((p.x - ax) * bx + (p.z - az) * bz) / (bx * bx + bz * bz || 1)));
+          const d = Math.hypot(ax + bx * k - p.x, ay + by * k - p.y, az + bz * k - p.z);
+          if (d < (best?.d ?? ON_RAILS)) best = { track, s: s[i]! + (s[i + 1]! - s[i]!) * k, d };
+        }
+      if (!best) return true;
+      let route = routeThrough(net, best.track, best.s);
+      placeOn(route, route.start, probe);
+      if (probe.dx * p.dx + probe.dz * p.dz < 0) route = turnedRoute(net, route);
+      const t = new Train(p.kind, route, route.start);
+      t.v = p.speed;
+      this.list.push(t);
+      this.drawn.moved = true;
+      return false;
+    });
   }
 
   /** Its way stays, and goes on where new tracks lie at its ends. */
@@ -225,6 +281,7 @@ export class Trains implements CollisionWorld {
     this.now = now;
     this.root.visible = this.enabled;
     if (!this.enabled || !this.net) return;
+    if (this.picture) return this.draw(eyes);
     if (Math.hypot(player.x - this.looked.x, player.z - this.looked.z) > LOOK_AGAIN) {
       Object.assign(this.looked, { x: player.x, z: player.z });
       this.park(player);
@@ -461,6 +518,7 @@ export class Trains implements CollisionWorld {
     this.material.dispose();
     disposeTrainModels();
     this.list.length = 0;
+    this.picture = undefined;
   }
 }
 
