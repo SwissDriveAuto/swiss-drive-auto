@@ -6,9 +6,16 @@ import { makeSplitRace, type SplitRaceHost } from './split-race.ts';
 import { fakePage, FakeNode } from './test-dom.ts';
 
 fakePage();
+// the parts of a table that the box with the result uses
+const grow = (tag: string) => function (this: FakeNode) {
+  const e = new FakeNode(tag);
+  this.append(e);
+  return e;
+};
+Object.assign(FakeNode.prototype, { insertRow: grow('tr'), insertCell: grow('td'), createTHead: grow('thead'), createTBody: grow('tbody') });
 
 function setup() {
-  const seats = [0, 1].map(() => ({ desktop: { yaw: 0, pitch: 0 }, walker: {}, rig: { rotation: { y: 0 } }, dataHold: false, gamepad: { rumble: () => undefined }, driving: { update: () => undefined, vehicle: { position: { x: 0, z: 0 }, pendingTime: 0 } } }));
+  const seats = [0, 1].map(() => ({ desktop: { yaw: 0, pitch: 0 }, walker: {}, rig: { rotation: { y: 0 } }, dataHold: false, gamepad: { rumble: () => undefined }, driving: { active: true, update: () => undefined, vehicle: { position: { x: 0, z: 0 }, pendingTime: 0 } } }));
   const runs = seats.map(({ driving }) => ({ driving, finished: false, out: false, clock: 0, run: { splits: [] as number[], gates: [{ x: 0, z: 0, yaw: 0, width: 8 }], next: 0, finishedIn: undefined as number | undefined, go: () => undefined } }));
   const races = {
     together: undefined as unknown,
