@@ -191,6 +191,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'aus (Arcade): sie sind während des Rennens weg; beide Arten behalten ihre eigenen Bestzeiten und Geisterautos; eine Änderung gilt ab der nächsten Fahrt',
   'settings.option.ghostCar.label': 'Geisterauto: die beste Fahrt eines Rennens nachfahren',
   'settings.option.ghostCar.note': 'ein durchscheinendes Auto, ohne Kollision',
+  'settings.option.showRaceStarts.label': 'Rennstarts anzeigen',
+  'settings.option.showRaceStarts.note': 'aus: Ein Start erscheint nur, wenn du sein Rennen auf der Karte wählst',
   'settings.option.raceStarts.label': 'Rennstarts in der Welt und auf der Minikarte',
   'settings.option.raceStarts.note': 'die grosse Karte zeigt sie mit ihrer Rennliste',
   'settings.option.raceStarts.choice.near': 'Nur in der Nähe',

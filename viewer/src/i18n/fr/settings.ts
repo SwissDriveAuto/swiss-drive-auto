@@ -191,6 +191,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'désactivé (arcade) : ils disparaissent pendant la course ; les deux types gardent leurs propres meilleurs temps et fantômes ; un changement compte dès la prochaine tentative',
   'settings.option.ghostCar.label': 'Voiture fantôme : rejouer le meilleur passage d’une course',
   'settings.option.ghostCar.note': 'une voiture translucide, sans collision',
+  'settings.option.showRaceStarts.label': 'Afficher les départs des courses',
+  'settings.option.showRaceStarts.note': 'désactivé : un départ ne s’affiche que si tu choisis sa course sur la carte',
   'settings.option.raceStarts.label': 'Départs des courses dans le monde et sur la mini-carte',
   'settings.option.raceStarts.note': 'la carte complète les montre avec sa liste de courses',
   'settings.option.raceStarts.choice.near': 'Seulement à proximité',

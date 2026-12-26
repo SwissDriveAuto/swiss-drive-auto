@@ -140,6 +140,7 @@ export function makeGameRaces(host: GameRacesHost) {
     const race = await r.prepare(id, action);
     if (game.disposed || !race?.start) return;
     if (r.racing) r.abort('', 'other-run');
+    r.choose(id);
     const p = game.driving?.active ? game.driving.vehicle.position : game.walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     // (also while a teleport holds the player over its point: the race's own replaces it)
@@ -240,6 +241,8 @@ export function makeGameRaces(host: GameRacesHost) {
       },
       rumble: (strong, weak, ms, d) => (game.seats.find((s) => s.driving === d)?.gamepad ?? gamepad).rumble(strong, weak, ms),
       ghostOn: () => options().ghostCar,
+      startsShown: () => options().showRaceStarts,
+      raceTo: () => game.nav?.raceTo,
       startsReach: () => raceStartsReach(options()),
       trees: () => !!game.worldPkg?.treesStand,
       realistic: () => options().realisticRaces,
@@ -334,9 +337,16 @@ export function makeGameRaces(host: GameRacesHost) {
       roads: () => game.nav?.roads,
       linesAt: async (x, z) => (await game.worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => game.nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-      setDestination: (x, z, label) => game.nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }),
+      setDestination(x, z, label, race) {
+        // the destination says which race it is, until the player arrives there or clears it
+        r.choose(undefined);
+        game.nav?.setDestination(x, z, label, { named: label }, { aim: 'ground' }, race);
+      },
       startRace: (id) => void startRace(id),
-      teleport: (x, z, label) => jumps.to(x, z, label, { aim: 'ground' }),
+      teleport(x, z, label, race) {
+        r.choose(race);
+        jumps.to(x, z, label, { aim: 'ground' });
+      },
       design3d() {
         if (game.nav?.mapOpen) game.nav.toggleMap();
         if (!placingHouse()) void designer?.toggle(true);
@@ -429,6 +439,7 @@ export function makeGameRaces(host: GameRacesHost) {
     async goToStart(id) {
       const race = await races?.whole(id);
       if (!races || !race?.start) return false;
+      races.choose(id);
       if (game.nav?.mapOpen) game.nav.toggleMap();
       return jumps.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, label: t('races.dest.teleport', { name: race.name }) });
     },

@@ -36,7 +36,12 @@ test.describe('races on the map', () => {
     expect([race.start?.x, ...race.checkpoints.map((c) => c.x), race.finish?.x, race.ramps[0]?.x].map((x) => Math.round(x!))).toEqual([420, 500, 560, 640, 600]);
     expect(race.start!.yaw, 'the start looks to the first checkpoint').toBeCloseTo(-Math.PI / 2, 1);
     await list(game).locator('.race-name-head').click();
+    const hint = list(game).locator('.race-name-hint');
+    await expect(hint, 'the automatic name is fine').toBeHidden();
+    await list(game).locator('.race-name').fill('Street 😀 race');
+    await expect(hint).toHaveText(text('races.name.sign', { sign: '😀' }));
     await list(game).locator('.race-name').fill('Street race');
+    await expect(hint).toBeHidden();
     await game.press('Enter');
     await game.press('Control+s');
     await game.note(text('races.note.saved', { name: 'Street race' }));

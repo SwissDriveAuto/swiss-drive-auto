@@ -171,6 +171,14 @@ describe('the list of vehicles', () => {
     return { list, log, choose };
   };
 
+  it('says whether a vehicle of a picture can be shown, also before the lists are read', async () => {
+    const { list } = make([from([entry('b')], (_, name) => file('marmotta', name))]);
+    assert.equal(await list.available('car', 'coupe'), true, 'a built-in one');
+    assert.equal(await list.available('car', 'b'), true);
+    assert.ok(list.car('b'), 'and it is read then');
+    assert.deepEqual([await list.available('bike', 'b'), await list.available('car', 'nobody')], [false, false]);
+  });
+
   it('takes good entries only, the first of two with an id, and never the id of a built-in one', async () => {
     const { list, log } = make([from([entry('b'), entry('coupe'), entry('../x'), null, { id: 'c', kind: 'boat', name: 'x' }, entry('m', 'bike')]), from([entry('b', 'car', 'other'), entry('a')]), { list: async () => Promise.reject(new Error('no answer')), fetch: async () => new Response() }, from({})]);
     await list.load();

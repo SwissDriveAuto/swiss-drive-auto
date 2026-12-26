@@ -195,6 +195,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'isključeno (arkada): nestaju tokom trke; obe vrste imaju svoja najbolja vremena i duhove; promena važi od sledeće vožnje',
   'settings.option.ghostCar.label': 'Auto-duh: ponavlja najbolju vožnju trke',
   'settings.option.ghostCar.note': 'providan auto, bez sudara',
+  'settings.option.showRaceStarts.label': 'Prikaži startove trka',
+  'settings.option.showRaceStarts.note': 'isključeno: start se prikazuje samo kad na mapi izabereš njegovu trku',
   'settings.option.raceStarts.label': 'Startovi trka u svetu i na mini-mapi',
   'settings.option.raceStarts.note': 'cela mapa ih prikazuje uz svoju listu trka',
   'settings.option.raceStarts.choice.near': 'Samo u blizini',

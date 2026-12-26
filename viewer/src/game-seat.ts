@@ -47,6 +47,8 @@ export interface Seat {
   keyLean: number;
   /** The vehicle stands still: the map data under it is not loaded yet (game-data-wait.ts). */
   dataHold: boolean;
+  /** A picture that is opened (game-open-picture.ts): where the person of the picture was, and how they moved. The world is loaded there; they themselves stay where they are. */
+  view: { position: Vector3; mode: 'drive' | 'walk' | 'fly' | 'train' } | undefined;
   /** The vehicle ran into something in the frame before, and its speed then, m/s (for the knock on the gamepad). */
   wasHit: boolean;
   lastSpeed: number;
@@ -59,7 +61,7 @@ export function makeSeat(scene: Scene, own: Pick<Seat, 'desktop' | 'gamepad'> & 
   camera.position.y = EYE_HEIGHT;
   rig.add(camera);
   scene.add(rig);
-  return { driveHud: undefined, wheelieMeter: undefined, ...own, rig, camera, light: new LightView(), padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, dataHold: false, wasHit: false, lastSpeed: 0 };
+  return { driveHud: undefined, wheelieMeter: undefined, ...own, rig, camera, light: new LightView(), padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, dataHold: false, view: undefined, wasHit: false, lastSpeed: 0 };
 }
 
 /** What the person plays with from now on (at first `any`: everything). */
@@ -71,5 +73,5 @@ export function useSource({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'
 /** Whether the person is in the air, out of their vehicle. */
 export const seatFlies = (s: Pick<Seat, 'driving' | 'walker'>): boolean => !s.driving?.active && !!s.walker?.fly;
 
-/** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there). */
-export const seatPosition = (s: Seat): Vector3 => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));
+/** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there); or where the picture was taken that is opened. */
+export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));

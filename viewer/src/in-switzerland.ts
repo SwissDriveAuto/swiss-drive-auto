@@ -5,7 +5,7 @@
  * works in every map, across the border, with swisstopo data or without, and
  * no map needs a build for it. Right to about 20 m.
  */
-import { wgs84ToLv95 } from '../../tools/lib/lv95.ts';
+import { wgs84ToLv95, type Wgs84 } from '../../tools/lib/lv95.ts';
 import { localToWgs84, type LocalFrame } from '../../tools/lib/tmerc.ts';
 import { decodeLine } from '../../tools/blocks/overview-format.ts';
 import { SWISS_BORDER, SWISS_BORDER_FRAME } from './swiss-border.ts';
@@ -42,15 +42,19 @@ export function lv95InSwitzerland(e: number, n: number): boolean {
   return inside;
 }
 
+/** The same for any place on Earth. */
+export function wgs84InSwitzerland(w: Wgs84): boolean {
+  // the formulas of LV95 hold only around Switzerland
+  if (w.lat < 45 || w.lat > 48.5 || w.lon < 5 || w.lon > 11.5) return false;
+  const { e, n } = wgs84ToLv95(w);
+  return lv95InSwitzerland(e, n);
+}
+
 /** The same for the places (x, z) of a world: in LV95, or in its own local frame (`projection`). */
 export function inSwitzerland(origin: { e0: number; n0: number }, projection?: LocalFrame): (x: number, z: number) => boolean {
   return (x, z) => {
     const p = { e: origin.e0 + x, n: origin.n0 - z };
     if (!projection) return lv95InSwitzerland(p.e, p.n);
-    const w = localToWgs84(projection, p);
-    // the formulas of LV95 hold only around Switzerland
-    if (w.lat < 45 || w.lat > 48.5 || w.lon < 5 || w.lon > 11.5) return false;
-    const { e, n } = wgs84ToLv95(w);
-    return lv95InSwitzerland(e, n);
+    return wgs84InSwitzerland(localToWgs84(projection, p));
   };
 }

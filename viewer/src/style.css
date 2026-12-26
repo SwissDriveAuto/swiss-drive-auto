@@ -2370,10 +2370,10 @@ kbd {
 }
 
 /*
- * The pause (game-pause.ts): only the picture stays, and the hint that goes away by itself. The boxes keep their places
- * and their state.
+ * The pause (game-pause.ts): only the picture stays, the hint that goes away by itself, and the box and the frame for a
+ * picture (game-picture.ts). The boxes keep their places and their state.
  */
-.yourmap-game.game-paused > :not(#app, #pause-hint) {
+.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture, #opened-picture) {
   visibility: hidden !important;
 }
 #pause-hint {
@@ -2997,4 +2997,168 @@ kbd {
   background: rgb(14 20 26 / 0.85);
   color: #f3f3f3;
   pointer-events: auto;
+}
+
+/* at the right edge: beside the frame of the high and the square format on a wide window */
+#pause-picture {
+  right: max(16px, env(safe-area-inset-right));
+  top: 50%;
+  z-index: 2;
+  width: 200px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  transition: opacity 0.15s;
+}
+/* a picture that is opened again (open-picture-box.ts): at the left edge */
+#opened-picture {
+  left: max(16px, env(safe-area-inset-left));
+  top: 50%;
+  z-index: 2;
+  width: 230px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  transition: opacity 0.15s;
+}
+#opened-picture > .opened-graphics {
+  display: grid;
+  gap: 6px;
+}
+#opened-picture > :not(:first-child, .small) {
+  margin-top: 8px;
+}
+#opened-picture summary {
+  cursor: pointer;
+}
+#opened-picture details + .small {
+  margin-top: 6px;
+}
+#opened-picture label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+#opened-picture select {
+  max-width: 110px;
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+}
+#opened-picture ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+/* it does not hide the picture while the player turns the camera */
+.camera-moves :is(#pause-picture, #opened-picture) {
+  opacity: 0;
+  pointer-events: none;
+}
+.picture-formats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#pause-picture > :not(:first-child, :last-child) {
+  margin-bottom: 8px;
+}
+#pause-picture > .picture-formats + .small {
+  margin-top: 4px;
+  text-align: center;
+}
+.picture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.picture-actions > .picture-save {
+  flex: 1;
+}
+.picture-status {
+  overflow-wrap: anywhere;
+}
+.picture-status:empty {
+  display: none;
+}
+:is(#pause-hint, #pause-picture, #opened-picture) button {
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+#pause-picture .icon-button {
+  width: 34px;
+  height: auto;
+  padding: 0;
+}
+#pause-picture .icon-button svg {
+  width: 20px;
+  height: 20px;
+}
+:is(#pause-hint, #pause-picture, #opened-picture) button:hover:not(:disabled) {
+  background: #344753;
+}
+:is(#pause-hint, #pause-picture, #opened-picture) button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:is(#pause-hint, #pause-picture, #opened-picture) button:focus-visible {
+  outline: 2px solid #4fe3ff;
+  outline-offset: 1px;
+}
+:is(#pause-hint, #pause-picture, #opened-picture) button.panel-close {
+  padding: 0 7px;
+  font-size: 18px;
+  line-height: 24px;
+}
+:is(#pause-picture, #opened-picture) [aria-checked='true'] {
+  border-color: #ffd23f;
+  box-shadow: inset 0 0 0 1px #ffd23f;
+}
+/* what will be in the picture; the rest of the screen is darker */
+#pause-frame {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#pause-frame:not(.whole) {
+  outline: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+}
+#pause-frame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (max-width: 599px) {
+  #pause-picture {
+    top: auto;
+    right: 50%;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    width: 320px;
+    transform: translateX(50%);
+  }
+  #opened-picture {
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    width: 320px;
+    max-height: 40dvh;
+    transform: translateX(-50%);
+  }
 }

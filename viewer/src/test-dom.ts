@@ -147,6 +147,10 @@ export class FakeNode extends FakeTarget {
       this.children.push(node);
     }
   }
+  appendChild(node: FakeNode): FakeNode {
+    this.append(node);
+    return node;
+  }
   /** Adds an option to a select. */
   add(option: FakeNode): void {
     this.append(option);

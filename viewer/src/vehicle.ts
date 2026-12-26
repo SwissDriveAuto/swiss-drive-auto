@@ -171,6 +171,9 @@ export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false 
 /** The uneven ground that a vehicle with `bumps` feels at (x, z), −1 to 1: always the same at one place. */
 const unevenness = (x: number, z: number): number => Math.sin(x * 4.3 + 1.7 * Math.sin(z * 0.9)) * Math.sin(z * 5.1 + 1.3 * Math.sin(x * 1.1));
 
+/** What the models of the car and the go-kart show (car.ts, kart-model.ts `sync`). */
+export type DrawnVehicle = Pick<Vehicle, 'position' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'wheelSpin' | 'braking'>;
+
 export class Vehicle implements DriveVehicle {
   readonly kind: 'car' | 'kart';
   private readonly specs: DriveSpecs;

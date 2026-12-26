@@ -43,8 +43,20 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect(mark).toHaveText(text('game.preview', { name: 'New wooden fountain' }));
     await page.screenshot({ path: info.outputPath('extra-objects.png') });
 
-    // its author and its licence are on the page of the credits
     const menuButton = page.locator('#settings-button');
+    // a picture of the pause goes to the host with its button
+    await page.keyboard.press('KeyJ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Digit3');
+    await page.locator('#pause-picture').getByRole('button', { name: 'Share' }).click();
+    await expect(page.locator('#pause-picture').getByRole('button', { name: 'Shared 1' })).toBeEnabled({ timeout });
+    expect(await page.evaluate(() => (window as unknown as { example: Vt }).example.pictures.map((p: Vt) => [p.blob.type, p.format, p.width, p.height, p.recipe.version]))).toEqual([['image/png', '1:1', 1080, 1080, 1]]);
+    await page.screenshot({ path: info.outputPath('pause-picture.png') });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(menuButton).toBeVisible();
+
+    // its author and its licence are on the page of the credits
     const entries = page.locator('#game-menu').getByRole('menuitem');
     await menuButton.click();
     await entries.filter({ hasText: text('credits.title') }).click();

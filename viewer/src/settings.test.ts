@@ -372,10 +372,15 @@ describe('nextHelpLevel', () => {
 describe('raceStartsReach', () => {
   it('only near them by default: within 50 m', () => {
     assert.equal(raceStartsReach(DEFAULT_OPTIONS), 50);
-    assert.equal(raceStartsReach({ raceStarts: 0, raceStartsRange: 200 }), 200);
+    assert.equal(raceStartsReach({ showRaceStarts: true, raceStarts: 0, raceStartsRange: 200 }), 200);
   });
 
   it('everywhere: no limit', () => {
-    assert.equal(raceStartsReach({ raceStarts: 1, raceStartsRange: 200 }), undefined);
+    assert.equal(raceStartsReach({ showRaceStarts: true, raceStarts: 1, raceStartsRange: 200 }), undefined);
+  });
+
+  it('the starts are on by default; off: no limit for the race that the player chose', () => {
+    assert.equal(DEFAULT_OPTIONS.showRaceStarts, true);
+    assert.equal(raceStartsReach({ showRaceStarts: false, raceStarts: 0, raceStartsRange: 200 }), undefined);
   });
 });

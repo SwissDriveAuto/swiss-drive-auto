@@ -26,7 +26,7 @@ test('the pitches, courts and running tracks of the map are drawn on the ground,
   await game.open({ x: 395, y: 20 });
   const drawn = '(vt) => vt.pitches.count.objects === 3 && vt.pitches.count.laid === 3 && vt.pitches.count.standing === 10 && vt.pitches.count.waiting === 0';
   await game.until('the pitch, the track and the court are drawn', drawn);
-  expect(await game.vt((vt) => [vt.pitches.bare(420, 200), vt.pitches.bare(520, 200), vt.pitches.bare(520, 260)]), 'no blades of grass on them').toEqual([true, true, false]);
+  expect(await game.vt((vt) => [[420, 200], [520, 200], [520, 260]].map(([x, z]) => vt.worldStreamer.grassMask.bare(x, z))), 'no blades of grass on them').toEqual([true, true, false]);
   await expect(game.page.locator('#race-prompt')).toContainText('Past the pitch');
   await game.press('Enter');
   await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);

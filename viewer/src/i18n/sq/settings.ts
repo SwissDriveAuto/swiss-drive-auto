@@ -191,6 +191,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'fikur (arcade): zhduken gjatë garës; të dy llojet mbajnë kohët e tyre më të mira dhe fantazmat e tyre; ndryshimi vlen nga përpjekja tjetër',
   'settings.option.ghostCar.label': 'Makinë fantazmë: riluaj përshkimin më të mirë të një gare',
   'settings.option.ghostCar.note': 'një makinë e tejdukshme, pa përplasje',
+  'settings.option.showRaceStarts.label': 'Shfaq nisjet e garave',
+  'settings.option.showRaceStarts.note': 'joaktive: një nisje shfaqet vetëm kur zgjedh garën e saj në hartë',
   'settings.option.raceStarts.label': 'Nisjet e garave në botë dhe në minihartë',
   'settings.option.raceStarts.note': 'harta e plotë i tregon me listën e saj të garave',
   'settings.option.raceStarts.choice.near': 'Vetëm pranë tyre',

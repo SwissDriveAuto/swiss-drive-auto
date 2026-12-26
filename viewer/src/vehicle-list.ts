@@ -47,6 +47,9 @@ export class VehicleList {
   private readonly items = new Map<string, Item>();
   private readonly o: VehicleListOptions;
   private listed = false;
+  private lists: Promise<void> | undefined;
+  /** The files that are read, or were: they never reject. */
+  private readonly reads = new Map<string, Promise<unknown>>();
   /** Vehicles that the player has been told about. */
   private readonly told = new Set<string>();
 
@@ -59,7 +62,20 @@ export class VehicleList {
   }
 
   /** Reads the lists of all sources; one that fails has no vehicles. */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    return (this.lists ??= this.readLists());
+  }
+
+  /** Whether a vehicle can be shown, once it is read. */
+  async available(kind: VehicleType, id: string): Promise<boolean> {
+    if (BUILT_IN.has(id)) return true;
+    await this.load();
+    const look = this.look(kind, id);
+    await this.reads.get(id);
+    return !!(look ?? this.look(kind, id));
+  }
+
+  private async readLists(): Promise<void> {
     const { sources, signal } = this.o;
     const list = await listModels(sources, entryOf, signal, (m) => this.log(m), BUILT_IN);
     if (signal.aborted) return;
@@ -94,13 +110,15 @@ export class VehicleList {
     if (!item || item.kind !== kind || item.state === 'loading' || item.state instanceof Error) return undefined;
     if (item.state) return item.state;
     item.state = 'loading';
-    void this.read(item).then(
+    const read = this.read(item).then(
       (look) => (item.state = look),
       (err: unknown) => {
         item.state = err instanceof Error ? err : new Error(String(err));
         if (!this.o.signal.aborted) this.log(`"${id}" cannot be shown: ${messageOf(err)}`);
       },
-    ).then(() => !this.o.signal.aborted && this.o.onChange());
+    );
+    this.reads.set(id, read);
+    void read.then(() => !this.o.signal.aborted && this.o.onChange());
     return undefined;
   }
 

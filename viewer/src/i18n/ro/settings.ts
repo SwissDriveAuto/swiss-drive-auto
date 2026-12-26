@@ -195,6 +195,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'dezactivat (arcade): dispar în timpul cursei; ambele tipuri au propriii cei mai buni timpi și propriile fantome; o schimbare contează de la următoarea încercare',
   'settings.option.ghostCar.label': 'Mașină fantomă: reluarea celei mai bune ture a unei curse',
   'settings.option.ghostCar.note': 'o mașină translucidă, fără coliziuni',
+  'settings.option.showRaceStarts.label': 'Arată starturile curselor',
+  'settings.option.showRaceStarts.note': 'oprit: un start apare doar dacă îi alegi cursa pe hartă',
   'settings.option.raceStarts.label': 'Starturile curselor în lume și pe minihartă',
   'settings.option.raceStarts.note': 'harta completă le arată cu lista ei de curse',
   'settings.option.raceStarts.choice.near': 'Doar în apropiere',

@@ -45,6 +45,8 @@ Not in this repository: the tools download it, and each built map names its sour
 - **Swiss maps:** © swisstopo, under the [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
 - **Maps made with OpenStreetMap:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The other sources of these maps (heights, aerial look, tree cover) are in [tools/osm-import/README.md](tools/osm-import/README.md); the map carries the exact notices and the game shows them on its page "Credits".
 - **Names of the map blocks** (in this repository): municipalities, peaks and passes © swisstopo, `viewer/src/block-names-data.ts`; the towns across the border and how well known a peak is, from [Wikidata](https://www.wikidata.org), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), `tools/blocks/known-places.json`.
+- **Municipalities and their borders** (in this repository, for the town and the canton of a place): swissBOUNDARIES3D, © swisstopo, `viewer/src/municipalities-data.ts`; simplified to 20 m by `tools/blocks/municipalities.ts`.
+- **Coarse borders of the neighbour countries** (in this repository, for the letters of race names): [Natural Earth](https://www.naturalearthdata.com), [public domain](https://www.naturalearthdata.com/about/terms-of-use/), `viewer/src/country-borders.ts`; six countries, simplified to about 1 km by `tools/blocks/country-borders.ts`.
 - **Community map data:** see [LICENSE-DATA.md](LICENSE-DATA.md).
 
 ## Software

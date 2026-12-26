@@ -196,6 +196,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.realisticRaces.note': 'выключено (аркада): на время гонки они исчезают; у обоих видов свои лучшие времена и призраки; изменение действует со следующего заезда',
   'settings.option.ghostCar.label': 'Машина-призрак: повтор лучшего заезда гонки',
   'settings.option.ghostCar.note': 'полупрозрачная машина без столкновений',
+  'settings.option.showRaceStarts.label': 'Показывать старты гонок',
+  'settings.option.showRaceStarts.note': 'выкл.: старт виден, только если выбрать его гонку на карте',
   'settings.option.raceStarts.label': 'Старты гонок в мире и на мини-карте',
   'settings.option.raceStarts.note': 'полная карта показывает их вместе со своим списком гонок',
   'settings.option.raceStarts.choice.near': 'Только рядом',

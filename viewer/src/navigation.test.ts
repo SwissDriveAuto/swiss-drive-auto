@@ -92,6 +92,24 @@ test('a failed read of the road graph is tried again when the world grows; a gro
   assert.ok(routeLength(nav)! > 900, `planned again on the grown roads: ${routeLength(nav)}`);
 });
 
+test('a destination that is the start of a race says which race, until it is cleared, changed or reached', async () => {
+  const arrived: string[] = [];
+  const nav = new Navigation({ ...host({ fetch: async (file: string) => json(file === map.graph ? small : places) } as TileSource), arrivedAtRace: (id) => arrived.push(id) });
+  await nav.load();
+  nav.setDestination(90, 0, 'Start', undefined, undefined, 'a');
+  nav.update(0);
+  assert.equal(nav.raceTo, 'a', 'on the way');
+  nav.clearDestination();
+  assert.equal(nav.raceTo, undefined);
+  nav.setDestination(90, 0, 'Start', undefined, undefined, 'a');
+  nav.setDestination(90, 0, 'A point on the map');
+  assert.equal(nav.raceTo, undefined, 'another destination');
+  assert.deepEqual(arrived, [], 'none of these is an arrival');
+  nav.setDestination(10, 0, 'Start', undefined, undefined, 'b');
+  nav.update(1);
+  assert.deepEqual([nav.raceTo, arrived], [undefined, ['b']]);
+});
+
 test('a road graph says which roads it has: the world as it was when its reading began, also when a later reading fails', async () => {
   let fail = false;
   // the world's squares are 1 km wide, one after the other

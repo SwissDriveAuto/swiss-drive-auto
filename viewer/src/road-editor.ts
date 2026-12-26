@@ -117,6 +117,8 @@ export class RoadEditor implements MapOverlay {
   private listed = LIST_STEP;
   /** The player's crossings and hidden places on the graph. */
   private laid: readonly PlacedCrossing[] = [];
+  /** The changes of a picture that is opened, in place of the player's. */
+  private picture?: readonly RoadChange[];
   private laidFrom?: { graph: NavGraph; changes: readonly RoadChange[] };
   /** The crossing clicked last. */
   private crossing?: MapCrossing;
@@ -133,6 +135,15 @@ export class RoadEditor implements MapOverlay {
     this.graph = graph;
     this.covers = covers;
     this.clear();
+  }
+  /** Draws the changes of a picture that is opened, or the player's own again (undefined). The saved ones stay as they are. */
+  showPicture(changes: readonly RoadChange[] | undefined) {
+    this.picture = changes;
+    this.refresh();
+  }
+  /** How many stretches of the changes are no longer on the map. */
+  get goneCount(): number {
+    return this.gone.size;
   }
   private clear(message = '') {
     this.points = [];
@@ -170,7 +181,7 @@ export class RoadEditor implements MapOverlay {
   }
   /** The changes, the edited one with the style chosen now. */
   private get shown(): readonly RoadChange[] {
-    return this.editing ? restyle(this.layer.changes, this.marked!, this.style) : this.layer.changes;
+    return this.picture ?? (this.editing ? restyle(this.layer.changes, this.marked!, this.style) : this.layer.changes);
   }
   private refresh(restyled = false) {
     const g = this.graph;
@@ -182,7 +193,7 @@ export class RoadEditor implements MapOverlay {
       const { spans: active, gone } = layChanges(g, origin, this.shown, this.covers);
       this.saved = active;
       this.gone = gone;
-      const { changes } = this.layer;
+      const changes = this.picture ?? this.layer.changes;
       if (this.laidFrom?.graph !== g || this.laidFrom.changes !== changes) {
         this.laidFrom = { graph: g, changes };
         this.laid = layCrossings(g, origin, changes);

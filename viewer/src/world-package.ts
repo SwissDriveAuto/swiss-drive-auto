@@ -170,6 +170,8 @@ export interface TileSource {
   openShare?(e: number, n: number): number;
   /** The areas loaded now (LV95 rectangles, a published map's open blocks): the map draws its country outline elsewhere. */
   loadedAreas?(): { minE: number; minN: number; maxE: number; maxN: number }[];
+  /** The revisions of the blocks that are open now (a published map), by their ids: a saved picture remembers those that it shows. */
+  readonly revisions?: Readonly<Record<string, { revision: string }>>;
 }
 
 export interface SourceCredits {
@@ -725,6 +727,8 @@ export class WorldStreamer implements Scenery {
   private settledCutBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
   /** The outline of the building that the house replaces, at the place of the house package. */
   private replaced: Vec2[] | undefined;
+  /** The terrain is as fine as a picture of this height asks, pixels (a picture that is saved can have more of them than the screen); undefined: the screen's. */
+  viewHeight: number | undefined;
   /** The views of the last `update`, the first seat's first: all tiles are chosen, loaded, shown and unloaded for all of them. */
   private readonly views: StreamView[] = [];
   /** Where their players are (`StreamView.focus`), in the same order. */
@@ -2115,7 +2119,7 @@ export class WorldStreamer implements Scenery {
     const low = this.opts.quality() === 'low' || this.opts.quality() === 'lowest';
     this.facadeMats.setLow(low);
     this.trees?.setPlain(low);
-    followViews(this.views, views, this.opts.renderer.getDrawingBufferSize(this.size).y, now);
+    followViews(this.views, views, this.viewHeight ?? this.opts.renderer.getDrawingBufferSize(this.size).y, now);
     const { focuses } = this;
     focuses.length = 0;
     for (let i = 0; i < this.views.length; i++) focuses.push(this.views[i]!.focus);

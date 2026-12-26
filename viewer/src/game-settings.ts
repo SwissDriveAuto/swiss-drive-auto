@@ -20,7 +20,7 @@ import type { Hud } from './hud.ts';
 import { MOUSE_SENSITIVITY } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
-import { obstacleRules } from './obstacles.ts';
+import { obstacleRules, type ObstacleMode } from './obstacles.ts';
 import type { PluginHost } from './plugins.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle } from './scenery.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, chosenVehicle, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
@@ -43,7 +43,9 @@ export interface GameSettings {
   settings: Settings;
   /** The options that the visit sets. */
   readonly url: Partial<Options>;
-  /** The options now, with those of the visit. */
+  /** Those of a picture that is opened, for as long as it shows (`showPicture`); never saved. */
+  view: Partial<Options> | undefined;
+  /** The options now, with those of the visit and of an opened picture. */
   options(): Options;
 }
 
@@ -60,8 +62,10 @@ export function loadGameSettings({ storage, visit, coarsePointer }: { storage: S
     defaults,
     settings: stored.settings,
     url,
+    view: undefined,
     options() {
-      return effectiveOptions(this.settings, url);
+      const own = effectiveOptions(this.settings, url);
+      return this.view ? { ...own, ...this.view } : own;
     },
   };
 }
@@ -115,12 +119,18 @@ export function makeGameSettings(host: GameSettingsHost) {
   /** The speed of flying now, m/s. */
   let flySpeed = FLY_SPEED;
 
+  /** The rules of the world in a picture that is opened, in place of those of the race. */
+  let viewRules: ObstacleMode | undefined;
+
   /** The ground look of the settings last applied (see useSettings). */
   let storedGround = -1;
   /** The building look of the settings last applied. */
   let storedBuilding = -1;
   /** The quality last taken from the settings (a change on the settings page applies it; `visit.quality` holds otherwise). */
   let storedQuality = options().quality;
+
+  /** While a picture is opened: what the game showed before it, and the settings then. */
+  let own: { ground: GroundLookId | undefined; buildings: BuildingStyle; quality: Quality; settings: Settings } | undefined;
 
   /** What each player on the split screen drives (split-choice.ts). */
   const choices = new SplitChoices({
@@ -149,6 +159,8 @@ export function makeGameSettings(host: GameSettingsHost) {
 
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
+    // (they count when the picture is closed)
+    if (own) return void (prefs.settings = s);
     const before = options();
     const wasRealistic = before.realisticRaces;
     prefs.settings = s;
@@ -173,28 +185,15 @@ export function makeGameSettings(host: GameSettingsHost) {
       const before = game.worldPkg.treesStand;
       game.worldPkg.showTrees = o.trees;
       if (game.worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) game.races?.classChanged();
-      game.worldPkg.farBuildings = o.farBuildings;
-      game.worldPkg.treeDetail = o.treeDetail;
-      game.worldPkg.grassDetail = o.grassDetail;
-      game.worldPkg.treeSeason = treeSeason(o);
+      useDetails(game.worldPkg, o);
     }
     if (o.quality !== storedQuality) {
       storedQuality = o.quality;
       // Graphics keeps the desktop choice through a WebXR session and shows it afterwards
       graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
     }
-    graphics.setShadows(o.shadows);
-    graphics.setSky(o.sky);
-    graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
-    if (o.resolution !== drawn.resolution) {
-      drawn.resolution = o.resolution;
-      // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
-      if (!renderer.xr.isPresenting) {
-        renderer.setPixelRatio(pixelRatio());
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      }
-    }
+    useLight(o);
+    useResolution(o);
     if (game.scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
     useVehicleLooks(o);
@@ -216,6 +215,61 @@ export function makeGameSettings(host: GameSettingsHost) {
     }
     renderHelpPanels(s.bindings);
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+  }
+
+  function useDetails(w: NonNullable<GameState['worldPkg']>, o: Options): void {
+    w.farBuildings = o.farBuildings;
+    w.treeDetail = o.treeDetail;
+    w.grassDetail = o.grassDetail;
+    w.treeSeason = treeSeason(o);
+  }
+
+  function useLight(o: Options): void {
+    graphics.setShadows(o.shadows);
+    graphics.setSky(o.sky);
+    graphics.setSnow(o.xmasEdition ? 1 : 0);
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
+  }
+
+  function useResolution(o: Options): void {
+    if (o.resolution === drawn.resolution) return;
+    drawn.resolution = o.resolution;
+    // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
+    if (renderer.xr.isPresenting) return;
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  /**
+   * Shows the world with the options of a picture that is opened, by the rules it was taken with, or as before
+   * (undefined). Only what one sees: the vehicles, a race and the saved settings stay as they are.
+   */
+  function showPicture(view: { options: Partial<Options>; rules: ObstacleMode } | undefined): void {
+    const w = game.worldPkg;
+    own ??= { ground: w?.look, buildings: buildingStyle, quality: graphics.quality, settings: prefs.settings };
+    const before = own;
+    prefs.view = view?.options;
+    viewRules = view?.rules;
+    const o = options();
+    const ground = view ? (features.imagery ? GROUND_LOOKS[o.groundLook] : 'game') : before.ground;
+    if (w) {
+      if (ground && ground !== w.look) w.setLook(ground);
+      w.showTrees = o.trees;
+      useDetails(w, o);
+    }
+    graphics.setQuality(view ? (QUALITIES[o.quality] ?? DEFAULT_QUALITY) : before.quality);
+    useLight(o);
+    useResolution(o);
+    const buildings = view ? BUILDING_LOOKS[o.buildingLook] : before.buildings;
+    if (buildings && buildings !== game.scenery?.buildingStyle && game.scenery?.hasBuildingColours) game.scenery.setBuildingStyle(buildings);
+    usePhysics(o);
+    if (view) return;
+    own = undefined;
+    // (a plugin changed them meanwhile)
+    const { settings } = prefs;
+    if (settings === before.settings) return;
+    prefs.settings = before.settings;
+    useSettings(settings);
   }
 
   /** The help and the pad layout; without a house (also: not loaded yet, or failed to load) they name none of its keys. */
@@ -254,7 +308,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     const p = physicsOf(o, !!game.races?.raceRules);
     if (game.worldPkg) {
       game.worldPkg.treeCollisions = p.treeCollisions;
-      const mode = game.races?.obstacleMode ?? 'free';
+      const mode = viewRules ?? game.races?.obstacleMode ?? 'free';
       const rules = obstacleRules(mode, o);
       // the benchmark's sweep takes some kinds away for one step, never in a race
       const gone = { share: 0, solid: false };
@@ -262,7 +316,7 @@ export function makeGameSettings(host: GameSettingsHost) {
       game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
       // a race is the same for everyone: no trains
       game.worldPkg.trains.enabled = o.trains && mode === 'free';
-      if (!game.worldPkg.trains.enabled) leaveTrain();
+      if (!game.worldPkg.trains.enabled && !viewRules) leaveTrain();
       // nor the objects that this player placed
       if (game.objectScene) game.objectScene.shown = mode === 'free';
       // nor what nobody has reviewed
@@ -432,6 +486,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     set flySpeed(speed: number) { flySpeed = speed; },
     start,
     applySettings,
+    showPicture,
     renderHelpPanels,
     usePhysics,
     useVehicleLooks,

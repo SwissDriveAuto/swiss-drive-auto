@@ -117,6 +117,9 @@ test.describe('map', () => {
     expect(length, 'metres to drive').toBeLessThan(170);
     await expect(game.page.locator('#map-screen .map-status')).toContainText('m');
     await game.press('KeyM');
+    const box = (await game.page.locator('#nav').boundingBox())!;
+    const window = game.page.viewportSize()!;
+    expect((box.width * box.height) / (window.width * window.height), 'the part of the picture that the box of the route covers').toBeLessThan(0.15);
     await game.driveUntil('the car arrives and the destination goes away', 60, (vt) => !vt.nav.state.destination || vt.driving.x > 640);
     expect(await destination(game), 'arrived').toBeFalsy();
   });
@@ -165,7 +168,8 @@ test.describe('map', () => {
     await game.drive();
     await game.openMap(-600, 200, 1);
     await game.clickMap(-560, 200);
-    await game.press('KeyT');
+    // the teleport key works outside the map too
+    await game.press('KeyM', 'KeyT');
     await game.until('the car stands on the road nearby', (vt) => Math.abs(vt.driving.x + 600) < 6 && Math.abs(vt.driving.z + 200) < 30);
   });
 

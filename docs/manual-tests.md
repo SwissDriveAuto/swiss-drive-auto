@@ -102,6 +102,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
 | D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
 | D29 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
+| D30 | Pause on a mountain road with the mountains behind the car. Press Enter and save a picture in each of the four formats. Look at them on a phone too. | Each picture looks like the screen and shows what the frame showed. Nothing is written on it, except the logo if the game has one; you see the logo well on light and on dark ground. You would like to send one to a friend. The box says in words that you understand at once what the file holds, and does not cover the view. |
+| D31 | Save a picture in the pause. Drive somewhere else and drop the file on the game. Try each choice under "Graphics" and "Change the view", then close it. | You see the same view as in the picture at once, and it does not jump when you change something. The best quality looks better. You understand each sentence in the box. After closing you are back where you were, as if nothing had happened. |
 
 ## B: Motorbike
 
@@ -187,6 +189,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R14 | Start a race on a road through a wood. Watch the trees beside the road when the car is put on the line, and after the finish. | The trees grow to their full size before you drive off, and get lower again after the race. It does not disturb you. |
 | R15 | During a race, open the map and click a place. Close the map and drive on. Then open it again and teleport. | The race goes on after the first look. The teleport takes you there, and you understand that the race ended. |
 | R16 | Start the example host as in U7. Open the race list on the map, "Public races". Move the map with "This area" off, then on, and change to "My races" and back. | You see all public races first. You understand what the box does, and why each list has its own choice. The map does not jump when you do not expect it. |
+| R17 | Settings, "Driving and sound": switch off "Show race starts". Drive past some starts. Then choose a race in the list on the map with the route button, drive there and start it. | Nothing on the way looks like a race. You find the start of your race easily, and after the race it is gone. |
 
 ## E: Race editor
 

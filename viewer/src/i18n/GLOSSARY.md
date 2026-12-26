@@ -35,6 +35,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | help | aiuto | aide | Hilfe | ayuda | ajuda | ajutor | agid | справка | ndihmë | pomoć | pagalba | yardım |
 | pause | pausa | pause | Pause | pausa | pausa | pauză | pausa | пауза | pauzë | pauza | pauzė | duraklat |
 | camera (the view) | telecamera | caméra | Kamera | cámara | câmara | cameră | camera | камера | kamerë | kamera | kamera | kamera |
+| picture (saved in the pause) | immagine | image | Bild | imagen | imagem | imagine | maletg | снимок | pamje | slika | vaizdas | resim |
 | note (message at the top) | nota | note | Hinweis | nota | nota | notă | nota | подсказка | shënim | napomena | pastaba | not |
 | key (keyboard) | tasto | touche | Taste | tecla | tecla | tastă | tasta | клавиша | tast | taster | klavišas | tuş |
 | gamepad | gamepad | manette | Gamepad | mando | comando | gamepad | gamepad | геймпад | levë loje | gejmped | žaidimų pultas | oyun kumandası |

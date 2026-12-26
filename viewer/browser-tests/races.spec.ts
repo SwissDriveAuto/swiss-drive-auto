@@ -148,6 +148,80 @@ test.describe('races', () => {
     await expect(rows(game).first()).toBeVisible();
   });
 
+  test.describe('with "Show race starts" off', () => {
+    /** The starts in the world and the dots on the minimap. */
+    const starts = (game: Game) => game.vt((vt) => [vt.races.scene.markersVisible ? vt.races.scene.startMarkers.filter((m: any) => m.root.visible).length : 0, vt.races.hud().starts.length]);
+    const setStarts = async (game: Game, on: boolean) => {
+      const page = await game.settings(text('settings.tab.driving'));
+      await page.locator('#opt-showRaceStarts').click();
+      for (const id of ['#opt-raceStarts', '#opt-raceStartsRange']) await (on ? expect(page.locator(id)).toBeEnabled() : expect(page.locator(id), 'the distance rests').toBeDisabled());
+      await game.press('Escape');
+    };
+    /** In the game with two races, 120 m from start to start; the starts are off. */
+    const without = async (game: Game, at: { x: number; y: number }) => {
+      game.addRace({ id: 'street', name: 'Street race' });
+      game.addRace({ id: 'west', name: 'West race', start: gate(300), checkpoints: [], finish: gate(340) });
+      await game.open(at);
+      await setStarts(game, false);
+      await expect.poll(() => starts(game), { message: 'no start in the world and on the minimap' }).toEqual([0, 0]);
+      await expect(prompt(game), 'no box').toBeHidden();
+    };
+    const go = (game: Game, name: string, tip: string) => rows(game).filter({ hasText: name }).getByRole('button', { name: tip, exact: true }).click();
+
+    test('no start and no box; the races on the map show them; a route to a start shows this one, until its race ends', async ({ game }) => {
+      await without(game, { x: 420, y: 15 });
+      await setStarts(game, true);
+      await expect(prompt(game), 'on again: as before').toContainText('Street race');
+      await expect.poll(() => starts(game)).toEqual([1, 1]);
+      await setStarts(game, false);
+      await expect(prompt(game)).toBeHidden();
+      await openAllRaces(game);
+      await expect(rows(game)).toHaveCount(2);
+      await game.openMap(300, 0, 1);
+      await game.clickMap(300, 20);
+      await expect(list(game).locator('.race-picked .race-title').first(), 'the flag is on the map').toContainText('West race');
+      await game.press('Escape');
+      await go(game, 'West race', text('races.button.routeTip'));
+      await expect.poll(() => starts(game), { message: 'the start of the route, more than the 50 m of the setting away' }).toEqual([1, 1]);
+      await game.press('Delete');
+      await expect.poll(() => starts(game), { message: 'the destination is cleared: dropped' }).toEqual([0, 0]);
+      // the player is at the start of this one: the route ends at once, the start stays
+      await go(game, 'Street race', text('races.button.routeTip'));
+      await game.press('KeyM');
+      await game.until('arrived', (vt) => !vt.nav.mapOpen && !vt.nav.state.destination);
+      await expect(prompt(game)).toContainText('Street race');
+      await game.press('Enter');
+      await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+      await game.driveUntil('the car reaches the finish', 120, (vt) => vt.races.run?.summary);
+      await game.vt((vt) => vt.races.abort(''));
+      await game.vt((vt) => vt.placeCar(420, -20, -Math.PI / 2));
+      await game.page.waitForTimeout(300);
+      expect(await starts(game), 'after the race').toEqual([0, 0]);
+      await expect(prompt(game)).toBeHidden();
+    });
+
+    test('a teleport to a start shows it until the player goes away; Start puts the vehicle on the line', async ({ game }) => {
+      await without(game, { x: -590, y: 200 });
+      await openAllRaces(game);
+      await go(game, 'West race', text('races.button.teleportTip'));
+      await expect(prompt(game)).toContainText('West race');
+      await expect.poll(() => starts(game)).toEqual([1, 1]);
+      await game.drive({ x: 420, y: 20, heading: 90 });
+      await expect(prompt(game), 'at the start of the other race').toBeHidden();
+      expect(await starts(game), '120 m away: still chosen').toEqual([1, 1]);
+      await game.vt((vt) => vt.placeCar(620, -20, -Math.PI / 2));
+      await expect.poll(() => starts(game), { message: 'more than 200 m away: dropped' }).toEqual([0, 0]);
+      // (the list is still open there)
+      await game.openMap();
+      await go(game, 'Street race', text('races.button.startTip', { name: 'Street race' }));
+      await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+      await game.vt((vt) => vt.races.abort(''));
+      await game.page.waitForTimeout(300);
+      expect(await starts(game), 'the race has ended').toEqual([0, 0]);
+      await expect(prompt(game)).toBeHidden();
+    });
+  });
+
   test('"This area": the list follows the map, a picked race does not change it, and off shows every race', async ({ game }) => {
     // at 1 m per pixel the map shows 1280 x 720 m
     game.addRace({ id: 'west', name: 'West race', start: gate(-600), checkpoints: [], finish: gate(-560) });

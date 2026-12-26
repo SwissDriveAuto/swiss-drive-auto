@@ -160,6 +160,23 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await expect.poll(told).toEqual(['beforeRun', 'raceReady']);
 });
 
+test('with "Show race starts" off no part has the line of a start, and Y opens the list of the races, which starts one', async ({ game }) => {
+  await twoAtStart(game, { named: false });
+  const lines = game.page.locator('.split-race-start');
+  await expect(lines.first()).toContainText('Street race');
+  const page = await game.settings(text('settings.tab.driving'));
+  await page.locator('#opt-showRaceStarts').click();
+  await game.press('Escape');
+  for (const person of [0, 1]) await expect(lines.nth(person)).toBeHidden();
+  await expect.poll(() => game.vt((vt) => [vt.races.scene.startMarkers.length, vt.races.startsNear().length])).toEqual([0, 0]);
+  await tap(game, 1, BUTTON.y);
+  await expect(result(game)).toContainText('Street race');
+  await game.page.waitForTimeout(900);
+  await tap(game, 1, BUTTON.a);
+  await game.until('both are on the line', (vt) => vt.races.together?.length === 2);
+  await expect(result(game)).toBeHidden();
+});
+
 test('a guest saves nothing; a gate, a reset and giving up count for one person only', async ({ game }) => {
   test.slow();
   await twoAtStart(game, { named: false, vehicle: 'bike' });

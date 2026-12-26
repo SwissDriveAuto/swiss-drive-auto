@@ -189,6 +189,8 @@ export const settings = {
   'settings.option.realisticRaces.note': 'off (arcade): they are gone while you race; both kinds keep their own best times and ghosts; a change counts from the next run',
   'settings.option.ghostCar.label': 'Ghost car: replay the best run of a race',
   'settings.option.ghostCar.note': 'a translucent car, no collision',
+  'settings.option.showRaceStarts.label': 'Show race starts',
+  'settings.option.showRaceStarts.note': 'off: a start shows only when you choose its race on the map',
   'settings.option.raceStarts.label': 'Race starts in the world and on the minimap',
   'settings.option.raceStarts.note': 'the full map shows them with its race list',
   'settings.option.raceStarts.choice.near': 'Only near them',
