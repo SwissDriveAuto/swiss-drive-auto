@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -41,7 +41,8 @@ const openDialog = async (game: Game): Promise<void> => {
   await game.page.getByRole('menuitem', { name: text('game.split.title') }).click();
   await expect(dialog(game)).toBeVisible();
 };
-const bothDrive = (game: Game) => game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold));
+/** Both can drive: the loading screen is gone too (what is pressed before that waits for a new press). */
+const bothDrive = (game: Game) => game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold) && !document.querySelector('.input-held'));
 const places = (game: Game) => game.vt((vt) => vt.seats.map((s: Vt) => [s.driving.vehicle.position.x, s.driving.vehicle.position.z]) as [number, number][]);
 const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
 /** Starts without the dialog: each on a half of the keyboard. */
@@ -290,4 +291,186 @@ test('a device with a finger only has no split screen', async ({ game }) => {
   await game.page.locator('#settings-button').click();
   await expect(game.page.getByRole('menuitem', { name: text('credits.title') })).toBeVisible();
   await expect(game.page.getByRole('menuitem', { name: text('game.split.title') })).toHaveCount(0);
+});
+
+test.describe('Start while the world is still loading', () => {
+  const people = [{ source: { kind: 'pad', index: 0, id: 'Pad 1' }, vehicle: 'car' }, { source: { kind: 'pad', index: 1, id: 'Pad 2' }, vehicle: 'car' }];
+  /** In every frame from now on: the screen, and how fast and where each vehicle is. */
+  const watch = (game: Game) =>
+    game.vt((vt) => {
+      const w = window as unknown as { seen: unknown[] };
+      w.seen = [];
+      const look = () => {
+        const splash = document.getElementById('splash')!;
+        w.seen.push({ covered: !splash.hidden && !splash.classList.contains('splash-out'), held: document.querySelector('.input-held') !== null, seats: vt.seats.length, speeds: vt.seats.map((s: Vt) => (s.driving?.active ? s.driving.vehicle.speed : 0)), waits: vt.seats.map((s: Vt) => s.dataHold) });
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  const seen = (game: Game) => game.page.evaluate(() => (window as unknown as { seen: unknown[] }).seen) as Promise<{ covered: boolean; held: boolean; seats: number; speeds: number[]; waits: boolean[] }[]>;
+
+  test('a screen covers the game at once, nobody can drive, and then both drive at the same moment', async ({ game }) => {
+    await pads(game);
+    await game.open({ x: -900, y: 900 });
+    await plug(game, 0);
+    await plug(game, 1);
+    await game.page.route('**/map/**', async (route) => {
+      await new Promise((r) => setTimeout(r, /lines/.test(route.request().url()) ? 2500 : 300));
+      await route.continue().catch(() => undefined);
+    });
+    // both press the gas before it starts, and keep it
+    await hold(game, 0, BUTTON.rt, 1);
+    await hold(game, 1, BUTTON.rt, 1);
+    await watch(game);
+    await game.vt((vt, who) => {
+      vt.teleport(420, vt.walker.position.y, -15);
+      void vt.split.start(who);
+    }, people);
+    await expect(game.page.locator('.splash-status')).toHaveText(text('game.split.loading'));
+    await game.until('the screen is gone', () => document.getElementById('splash')!.hidden && !document.querySelector('.input-held'), undefined, 40_000);
+    const frames = await seen(game);
+    const up = frames.findIndex((f) => f.covered);
+    expect(up, 'the screen is there at once').toBeGreaterThanOrEqual(0);
+    expect(up, 'the screen is there at once').toBeLessThan(6);
+    const covered = frames.filter((f) => f.covered);
+    expect(covered.length).toBeGreaterThan(10);
+    expect(covered.every((f) => f.held), 'the input is held').toBe(true);
+    expect(covered.flatMap((f) => f.speeds).every((s) => Math.abs(s) < 0.1), 'no vehicle moves').toBe(true);
+    const free = frames.slice(up).find((f) => !f.covered)!;
+    expect(free.seats, 'both pictures come together').toBe(2);
+    expect(free.waits, 'the ground is there for both').toEqual([false, false]);
+    // (a trigger that was down all the time waits for a new press, as after every screen)
+    for (const slot of [0, 1]) await hold(game, slot, BUTTON.rt, 0);
+    await game.page.waitForTimeout(200);
+    for (const slot of [0, 1]) await hold(game, slot, BUTTON.rt, 1);
+    await game.until('both drive', (vt) => vt.seats.every((s: Vt) => s.driving.vehicle.speed > 4));
+  });
+
+  test('without a connection it says why, and one player goes on where they were', async ({ game }) => {
+    game.allowErrors(/ERR_INTERNET_DISCONNECTED|Failed to (load|fetch)|\[world\]/);
+    await game.open({ x: -900, y: 900, up: 60 });
+    await game.page.route('**/map/**', (route) => route.abort('internetdisconnected'));
+    await game.vt((vt, who) => {
+      vt.teleport(420, vt.walker.position.y, -15);
+      void vt.split.start(who);
+    }, [{ source: { kind: 'keys', half: 'left' }, vehicle: 'car' }, { source: { kind: 'keys', half: 'right' }, vehicle: 'car' }]);
+    await expect(game.page.locator('.splash-status')).toHaveText(text('game.split.loading'));
+    await expect(game.page.locator('#splash')).toBeHidden({ timeout: 40_000 });
+    await expect(game.page.locator('#message')).not.toBeEmpty();
+    expect(await game.vt((vt) => [vt.seats.length, vt.walker.fly, !!vt.driving?.active, document.querySelector('.input-held') !== null])).toEqual([1, true, false, false]);
+  });
+});
+
+/** The boxes of both parts and of the game that are shown and lie over each other, as `a + b`. */
+const covered = (game: Game) =>
+  game.page.evaluate(() => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-others, .split-race, #settings-button, #stats-box, #message, #race-prompt')]
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e, i) => ({ id: `${e.id || e.className} ${i}`, r: e.getBoundingClientRect() }));
+    return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map((b) => `${a.id} + ${b.id}`));
+  });
+
+for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
+  test(`each one has a minimap or an arrow with the distance, and a place, and no box covers another one: ${width} × ${height}`, async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
+    await game.page.setViewportSize({ width, height });
+    // the test map has no street names: its road lines (kind, name, …) get one here
+    await game.page.route('**/map/nav/address/*.json', async (route) => {
+      const response = await route.fetch();
+      const tile = await response.json();
+      await route.fulfill({ response, json: { ...tile, names: ['Example Street'], roads: tile.roads.map((v: number, i: number) => (i % 5 === 1 ? 0 : v)) } });
+    });
+    await game.open({ x: 420, y: 15 });
+    await game.drive();
+    await splitKeys(game);
+    await expect(game.page.locator('.split-map')).toHaveCount(2);
+    await expect(game.page.locator('.split-place-name').first()).toBeVisible();
+    await expect(game.page.locator('#race-prompt')).toBeVisible();
+    await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
+    await expect(game.page.locator('.split-others:visible')).toHaveCount(0);
+    // off in the settings, off for both: the arrow to the other one stands where the minimap was (the key of the settings belongs to the right half of the keyboard here)
+    await game.page.locator('#settings-button').click();
+    await game.page.getByRole('menuitem', { name: text('game.settingsButton.label') }).click();
+    const page = await game.settings(text('settings.tab.world'));
+    await page.locator('#opt-showAddress').setChecked(false);
+    await page.locator('#opt-minimap').setChecked(false);
+    await game.press('Escape');
+    await expect(game.page.locator('.split-place-name:visible, .split-map:visible')).toHaveCount(0);
+    await expect(game.page.locator('.split-others:visible')).toHaveCount(2);
+    // the second one is far away, first behind and then before the first one
+    const other = game.page.locator('.split-guide').first().locator('.split-other').nth(1);
+    for (const x of [300, 560]) {
+      await game.vt((vt, to) => vt.seats[1].driving.placeClear(to, -20, -Math.PI / 2), x);
+      await expect(other).toContainText(/\d+ m/);
+      await expect(other.locator('.split-other-pointer')).toBeVisible();
+      await expect.poll(() => covered(game), { message: `the other one at ${x}` }).toEqual([]);
+    }
+    await game.vt((vt) => vt.split.end());
+    await expect(game.page.locator('.split-guide')).toHaveCount(0);
+  });
+
+test('the map shows both, and goes out far enough for them', async ({ game }) => {
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await splitKeys(game);
+  await game.vt((vt) => vt.seats[1].driving.placeClear(-900, 700, 0));
+  await game.press('KeyM');
+  await game.until('both are on the map', (vt) => {
+    const v = vt.nav.map.state;
+    return v.width > 1 && vt.seats.every((s: Vt) => Math.abs(s.driving.vehicle.position.x - v.cx) / v.mpp < v.width / 2 && Math.abs(s.driving.vehicle.position.z - v.cz) / v.mpp < v.height / 2);
+  });
+});
+
+test('on the split screen both gamepads open the map with D-pad up, and it stays open while the stick moves', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  for (const slot of [1, 0]) {
+    await hold(game, slot, BUTTON.up, 1);
+    await game.until('the map is open', (vt) => vt.nav.mapOpen);
+    await stick(game, slot, 1);
+    await game.page.waitForTimeout(300);
+    expect(await game.vt((vt) => vt.nav.mapOpen), 'the held button does not close it').toBe(true);
+    await stick(game, slot, 0);
+    await hold(game, slot, BUTTON.up, 0);
+    await tap(game, slot, BUTTON.up);
+    await game.until('the map is closed', (vt) => !vt.nav.mapOpen);
+  }
+  expect(await game.vt((vt) => vt.seats.length)).toBe(2);
+});
+
+test('one player: D-pad up opens the map in the vehicle and closes it again; the settings say where a button works', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 0, BUTTON.up);
+  await game.until('the map is open', (vt) => vt.nav.mapOpen);
+  await tap(game, 0, BUTTON.up);
+  await game.until('the map is closed, and the vehicle still there', (vt) => !vt.nav.mapOpen && vt.driving.active);
+  const page = await game.settings(text('settings.tab.pad'));
+  await expect(page).toContainText(text('bindings.action.driveMap.label'));
+  await expect(page.getByText(text('settings.pad.where.fly')).first()).toBeAttached();
+});
+
+test('a button on a second gamepad: one note says where two can play', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await tap(game, 0, BUTTON.a);
+  const note = game.page.locator('#message');
+  const hint = text('game.split.hint').replace('{split}', text('game.split.title'));
+  await expect(note).not.toHaveText(hint);
+  await tap(game, 1, BUTTON.a);
+  await expect(note).toHaveText(hint);
+  await expect(note).not.toHaveText(hint, { timeout: 30_000 });
+  await tap(game, 1, BUTTON.a);
+  await expect(note).not.toHaveText(hint);
 });

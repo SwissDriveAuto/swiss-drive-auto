@@ -10,8 +10,9 @@
  */
 import { inputHeld } from './input-hold.ts';
 import { MapMenu } from './map-menu.ts';
-import { choosePad, type PadState } from './gamepad.ts';
+import { buttonsDown, choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
+import { drawPerson, mppForAll, type Person } from './people.ts';
 import { pointFallback, type LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
@@ -34,6 +35,8 @@ export interface MapScreenHost {
   places(): PlaceIndex | undefined;
   /** The player now: position and view direction (yaw: 0 looks north, −z). */
   player(): { x: number; z: number; yaw: number };
+  /** Everybody at the screen in their colours, the one whose map this is too; absent or one: a white arrow for the player. */
+  people?(): readonly Person[];
   house(): { x: number; z: number } | undefined;
   destination(): { x: number; z: number; label: string; arrival?: Arrival } | undefined;
   route(): Route | undefined;
@@ -52,6 +55,8 @@ export interface MapScreenHost {
   mapAt?(x: number, z: number): MapAt;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
+  /** The pad buttons that open the map: they close it too, besides B and View. */
+  mapButtons?(): readonly number[];
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
   /** The sources of the data: the short line of credits at the bottom right names them (the game shows it only there while a map exists). */
@@ -210,8 +215,8 @@ export class MapScreen {
   private drag: { x: number; y: number; moved: boolean; id: number; overlay?: boolean } | undefined;
   /** A second finger beside the drag's: both move and zoom the map. */
   private second: { x: number; y: number; id: number } | undefined;
-  /** Pad: buttons held since before (they act only once released and pressed again), when the pad was last used. */
-  private padHeld = new Set<number>();
+  /** Pad: buttons (`slot:button`, of all gamepads: the used one can change) held since before (they act only once released and pressed again), when the pad was last used. */
+  private padHeld = new Set<string>();
   private padUsed = 0;
   private lastFrame = 0;
   /** When the map opened: the key press that opened it does not close it again. */
@@ -317,8 +322,9 @@ export class MapScreen {
     this.openedAt = performance.now();
     this.root.hidden = false;
     this.centreOnPlayer();
+    this.showPeople();
     this.host.overlay?.opened?.();
-    this.padHeld = new Set(this.padButtons());
+    this.padHeld = this.padButtons();
     this.keysHelp.textContent = this.keysText();
     this.search.value = '';
     this.showResults([]);
@@ -421,6 +427,15 @@ export class MapScreen {
     this.show(p.x, p.z);
   }
 
+  /** Far enough out for everybody at the screen, unless they are too far apart. */
+  private showPeople(): void {
+    const people = this.host.people?.() ?? [];
+    if (people.length < 2) return;
+    const { width, height } = this.canvas.getBoundingClientRect();
+    // (the panels are at the top and at both sides)
+    this.view.mpp = Math.min(this.maxMpp(), mppForAll(this.host.player(), people, width, height, this.view.mpp, { side: Math.min(320, width / 4), top: 80 }));
+  }
+
   /** The view (tests). */
   get state(): MapView {
     return { ...this.view };
@@ -498,7 +513,8 @@ export class MapScreen {
     const dest = this.host.destination();
     if (dest) this.pin(sx(dest.x), sy(dest.z), k);
     const p = this.host.player();
-    this.arrow(sx(p.x), sy(p.z), p.yaw, k);
+    const people = this.host.people?.() ?? [];
+    for (const o of people.length ? people : [{ ...p, colour: '#ffffff' }]) drawPerson(c, sx(o.x), sy(o.z), o, k);
     // the pad's cross in the middle
     if (now - this.padUsed < 4000) {
       const cx = (v.width / 2) * k;
@@ -550,26 +566,6 @@ export class MapScreen {
     c.moveTo(x0, y0);
     c.lineTo(x1, y1);
     c.stroke();
-    c.restore();
-  }
-
-  private arrow(x: number, y: number, yaw: number, k: number): void {
-    const c = this.ctx;
-    c.save();
-    c.translate(x, y);
-    // yaw 0 looks north (up on the map), positive turns left
-    c.rotate(-yaw);
-    c.beginPath();
-    c.moveTo(0, -13 * k);
-    c.lineTo(9 * k, 10 * k);
-    c.lineTo(0, 5 * k);
-    c.lineTo(-9 * k, 10 * k);
-    c.closePath();
-    c.fillStyle = '#ffffff';
-    c.strokeStyle = '#0b1014';
-    c.lineWidth = 2.5 * k;
-    c.stroke();
-    c.fill();
     c.restore();
   }
 
@@ -999,25 +995,27 @@ export class MapScreen {
 
   // ---------------------------------------------------------------- gamepad
 
-  private pad(): PadState | undefined {
+  private pads(): readonly (PadState | null)[] {
     try {
-      return choosePad((navigator.getGamepads?.() ?? []) as readonly (PadState | null)[]);
+      return navigator.getGamepads?.() ?? [];
     } catch {
-      return undefined;
+      return [];
     }
   }
 
-  private padButtons(): number[] {
-    const p = this.pad();
-    return p ? p.buttons.flatMap((b, i) => (b.pressed ? [i] : [])) : [];
+  /** The buttons that are down on every gamepad, as `slot:button`. */
+  private padButtons(): Set<string> {
+    return new Set(this.pads().flatMap((p, slot) => (p?.connected ? buttonsDown(p).map((b) => `${slot}:${b}`) : [])));
   }
 
   private pollPad(dt: number, now: number): void {
-    const p = this.pad();
+    const pads = this.pads();
+    const p = choosePad(pads);
     if (!p) return;
+    const pressed = this.padButtons();
     if (this.padPaused) {
       // a dialog over the map has the pad: what is held now must be let go before it acts on the map
-      p.buttons.forEach((b, i) => b.pressed && this.padHeld.add(i));
+      this.padHeld = pressed;
       return;
     }
     const dead = (v: number | undefined) => (v === undefined || Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
@@ -1035,9 +1033,9 @@ export class MapScreen {
       this.padUsed = now;
     }
     // buttons act on a new press only (those held when the map opened must be let go first)
-    const pressed = new Set(p.buttons.flatMap((b, i) => (b.pressed ? [i] : [])));
     for (const b of [...this.padHeld]) if (!pressed.has(b)) this.padHeld.delete(b);
-    const press = (i: number) => pressed.has(i) && !this.padHeld.has(i) && (this.padHeld.add(i), true);
+    const slot = pads.indexOf(p);
+    const press = (i: number) => pressed.has(`${slot}:${i}`) && !this.padHeld.has(`${slot}:${i}`) && (this.padHeld.add(`${slot}:${i}`), true);
     if (press(0)) {
       if (!this.host.overlay?.pick?.(this.view.cx, this.view.cz, this.view.mpp)) this.pick(this.view.cx, this.view.cz);
       this.dirty = true;
@@ -1050,6 +1048,6 @@ export class MapScreen {
     if (press(3)) this.centreOnPlayer();
     const tp = this.host.teleportBinding?.().pad;
     if (tp !== undefined && press(tp)) this.teleport();
-    if (press(1) || press(8)) this.close();
+    if (press(1) || press(8) || this.host.mapButtons?.().some(press)) this.close();
   }
 }

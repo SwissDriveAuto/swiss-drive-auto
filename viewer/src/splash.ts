@@ -32,10 +32,10 @@ export class Splash {
     this.bar.style.width = '0%';
   }
 
-  /** The same screen while a jump waits for the world. */
-  jump(place: string): JumpScreen {
+  /** The same screen while a jump waits for the world, or for what `text` says. */
+  jump(place: string, text?: string): JumpScreen {
     this.show();
-    const label = place ? t('map.teleport.loadingTo', { place }) : t('map.teleport.loading');
+    const label = text ?? (place ? t('map.teleport.loadingTo', { place }) : t('map.teleport.loading'));
     this.step(label, 0, 1);
     return { progress: (share) => this.step(label, 0, 1, share), done: () => this.done() };
   }

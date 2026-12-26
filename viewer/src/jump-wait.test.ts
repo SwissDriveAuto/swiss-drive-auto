@@ -148,3 +148,17 @@ test('a short jump keeps the last picture longer before the screen comes', () =>
   wait.update(JUMP_WAIT.nearDelayMs, false, 0.5);
   assert.equal(log.at(-1), 'open near');
 });
+
+test('without a delay the screen and the hold are there at once, and stay until the limit that is set later', () => {
+  const { wait, log } = setup();
+  wait.begin('A', 0, Infinity, 0);
+  assert.deepEqual(log, ['hold', 'open A']);
+  assert.equal(wait.keepsPicture, false);
+  wait.update(60_000, false, 0.5);
+  assert.equal(wait.waiting, true, 'as long as the work takes');
+  wait.limit(60_000, 1000);
+  wait.update(60_900, false, 0.5);
+  assert.equal(wait.waiting, true);
+  wait.update(61_000, false, 0.5);
+  assert.deepEqual(log, ['hold', 'open A', 'release', 'done A']);
+});

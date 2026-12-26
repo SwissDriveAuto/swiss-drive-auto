@@ -79,12 +79,12 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | Y; Triangle | Get into the car; at a race start: get in and start it | Get out; at a race start: start the race |
 | View; Share / Create | The map | In a race: restart it (hold: abort) |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
-| D-pad ↑ ↓ | Next / previous level of the house | |
+| D-pad ↑ ↓ | Next / previous level of the house | ↑: the map (the same button, B or View closes it), also on the split screen, from both gamepads |
 | D-pad ← → | Roof on / off; walk the stairs | |
 | Right-stick click; R3 | Graphics quality | Graphics quality |
 
 - **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down. All of these can be changed on the [settings page](#settings).
-- **Re-mapping:** this is the default layout; the settings page re-maps buttons, sticks and triggers, also for pads without the standard mapping.
+- **Re-mapping:** this is the default layout; the settings page re-maps buttons, sticks and triggers, also for pads without the standard mapping. Under an action it says where its button works (walking, flying, driving) when the heading does not.
 - **Triggers** are analogue (5 % dead zone): half throttle gives half the engine force, and the throttle, brake and steering reach the car model as analogue values, as the keyboard's full values do.
 - **Rumble:** a short knock when the car runs into a building (stronger at speed), a light pulse at each checkpoint and a longer one at the finish, where the pad and browser support it (Chromium's `vibrationActuator`); elsewhere nothing happens.
 - **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
@@ -92,16 +92,20 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 
 ## Split screen
 
-Two people drive at one computer, each on their own part of the screen: ☰ → **Split screen**. There is no entry without roads, in VR, and on a device with a finger only. In the dialog a person joins by pressing: a button on their gamepad, or a key of one half of the keyboard. Two gamepads, a gamepad and the keyboard, or both halves of one keyboard. B or the button beside the name takes a person out again, the vehicle button (LB, F or O) or the other button changes the vehicle; Start (Enter, or A of somebody who has joined) begins.
+Two people drive at one computer, each on their own part of the screen: ☰ → **Split screen**. Who uses a second gamepad while one person plays gets one note for each visit that says so (`src/second-pad.ts`; not in a race). There is no entry without roads, in VR, and on a device with a finger only. In the dialog a person joins by pressing: a button on their gamepad, or a key of one half of the keyboard. Two gamepads, a gamepad and the keyboard, or both halves of one keyboard. B or the button beside the name takes a person out again, the vehicle button (LB, F or O) or the other button changes the vehicle; Start (Enter, or A of somebody who has joined) begins.
 
 - **Keys:** the dialog lists them. Left half: W S A D, Space, Q E, X, R, F. Right half: the arrows, `/` or Num 0, `,` `.`, L, P, O. A key lights up while it arrives: many keyboards lose keys when several are held, and then one person should take a gamepad. A person with the keyboard beside one with a gamepad has the whole keyboard with their own keys.
 - **The second person** starts beside the first one, or behind them where the road has no room. The two vehicles pass through each other. A second vehicle of the same kind is blue (yellow beside a blue one). A jump on the map takes both along.
+- **The start:** from the press on Start a loading screen covers the game (`cover` in `src/game-teleport.ts`, the same screen as for a teleport). Both vehicles stand still, no key and no button does anything, Escape neither. The screen goes when the ground under both is there and both pictures are finished, 15 s after both are placed at the latest; then both can drive at the same moment. Who goes without a gamepad meanwhile gets the pause right after it. When it cannot start (no road, no map, something else began), a note says why, also with the notes off in the settings, and one player goes on where they were. The preparation takes 45 s at most; what arrives later is thrown away.
 - **The parts** are side by side on a window wider than 1.5 : 1, else one above the other (`src/split-layout.ts`). Each shows the speed of its person.
+- **Beside the speed** (`src/split-guides.ts`) each part has a frame in the colour of its person, the place in words and an own minimap (both when the settings have them on). On the minimap the other one is a dot in their colour, or a small arrow at the rim when they are farther away than it reaches, with the distance beside it (`markOther` in `src/minimap.ts`). With the minimap off, an arrow in the direction of the other one, seen from the own vehicle, and the distance stand in its place. Nothing marks the other one in the picture itself. A route is on the minimap of the first person only.
+- **The large map** shows both as arrows in their colours. It opens at the first person, and goes out until both are on it, unless they are too far apart (`src/people.ts`: a map is given the list of people).
 - **Both only drive.** Races, the editors in the 3D view, the house, the trains, walking and the help are for one player; the game says so once for each key, and at the start of a race. The menu, the map and the pause of one person stop both.
+- **Both hear both vehicles** (`Voice` in `src/engine-sound.ts`): while both sound, each has 0.7 of its volume (equal power), and the full volume again when the other one is silent. With the pictures side by side, each vehicle is a little to its side.
 - **A gamepad that is gone** stops both. A button on it, or on another one, goes on; the box also has "End the split screen".
 - **End:** ☰ → **End the split screen**. The first person goes on alone where they are.
 
-Not yet: the minimap, the wheelie bar and the engine sound of the second person, and the map shows only the first one.
+Not yet: the wheelie bar of the second person.
 
 How it works: `src/game-split.ts` adds a second seat (`src/game-seat.ts`) and removes it with all it has. `src/game-frame.ts` moves everybody, updates the map once with all views, and then for each part aims what depends on the view (`WorldStreamer.aim`, `Graphics.aim`, `Races.aim`) and draws it. The headlights of both vehicles are in both pictures. The far part of the shadow is drawn again for each view, because one map cannot be kept for two places. In the console, `vt.split.start([{ source: { kind: 'keys', half: 'left' }, vehicle: 'car' }, { source: { kind: 'keys', half: 'right' }, vehicle: 'bike' }])` starts without the dialog, and `vt.seats` has both people.
 

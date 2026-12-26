@@ -124,6 +124,8 @@ export const ACTIONS = [
   { id: 'vehicle', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
   { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  // (the map's own button restarts a race in a vehicle)
+  { id: 'drive-map', group: 'drive', kind: 'button', pad: ['b12'], only: 'pad' },
   { id: 'engine-sound', group: 'drive', kind: 'button' },
   { id: 'race-start', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
@@ -190,7 +192,7 @@ export type Action = ActionId | 'hud';
 /** What a person does with their own vehicle. */
 const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle']);
 /** What is done to the game that everybody plays. */
-const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'quality', 'buildings', 'ground', 'roads']);
+const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'drive-map', 'settings', 'quality', 'buildings', 'ground', 'roads']);
 /** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, trains, races, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */
 export const actionOwner = (a: Action): 'seat' | 'game' | undefined => (SEAT_ACTIONS.has(a) ? 'seat' : GAME_ACTIONS.has(a) ? 'game' : undefined);
 
