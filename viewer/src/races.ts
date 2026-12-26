@@ -41,6 +41,7 @@ import type { ObstacleMode } from './obstacles.ts';
 import { classLabel, RaceAttempt, runStart, type AttemptHost, type RunNotice, type RunStart, type StartOptions } from './race-attempt.ts';
 import { RACE_CLASSES } from './race-rows.ts';
 import { RampRide } from './ramp-ride.ts';
+import type { SplitTimes } from './split-times.ts';
 import type { UserStore } from './user-store.ts';
 import { RACE_LIMITS, type VehicleKind } from './car-specs.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
@@ -74,6 +75,8 @@ export interface RacesHost {
   canDrive(): boolean;
   /** Whether several people drive on a split screen: they start a race together (`startTogether`). */
   split?(): boolean;
+  /** Where the times of races on a split screen are kept (split-times.ts): not in the store. */
+  splitTimes?: Pick<SplitTimes, 'has' | 'add' | 'drop'>;
   /** Starts a race for everybody on the split screen (split-race.ts); false when it does not start. */
   startTogether?(race: RaceDoc): Promise<boolean>;
   /** Where the other people on the split screen are. */
@@ -387,7 +390,7 @@ export class Races {
       // also when they are not here yet: the file may be being read as it was before
       if (this.digests.has(id)) this.results.set(id, next);
     }
-    for (const a of this.running) if (a.driver === from) a.driver = into;
+    for (const a of this.running) if (!a.together && a.driver === from) a.driver = into;
     this.emit();
   }
 
@@ -558,6 +561,7 @@ export class Races {
     const s = this.host.store;
     // a run still being saved would write its time and ghost after this
     await this.writes;
+    this.host.splitTimes?.drop(id);
     if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id);
     this.results.delete(id);
     this.resultIds.delete(id);
@@ -577,7 +581,7 @@ export class Races {
     const id = after.id;
     // a run of the old course still being saved counts as one of its times
     await this.writes;
-    if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
+    if (!before || (!this.results.has(id) && !this.resultIds.has(id) && !this.host.splitTimes?.has(id))) return false;
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
     // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
     // (a test drive records none and goes on)
@@ -1129,7 +1133,7 @@ export class Races {
 
   /**
    * Puts everybody on the split screen on their place (`places`) at the start of `race` and makes their runs, which wait
-   * for "go" (split-race.ts). `drivers`: whose best times count, undefined for a guest. Nothing of it is told to a host:
+   * for "go" (split-race.ts). `driver`: whose best times count (split-people.ts), undefined for who has no name. Nothing of it is told to a host:
    * no `beforeRun`, and no `onRun`.
    */
   startTogether(race: RaceDoc, racers: readonly { driving: Driving; driver: string | undefined }[], places: () => readonly RaceAttempt['pose'][]): readonly RaceAttempt[] | undefined {
@@ -1232,7 +1236,7 @@ export class Races {
 
   /** The best time of a run's driver in its class. */
   private bestOf(a: RaceAttempt): BestRun | undefined {
-    return a.driver === undefined ? undefined : classResults(this.mine(a.race.id, a.driver), a.cls)?.best;
+    return a.together || a.driver === undefined ? undefined : classResults(this.mine(a.race.id, a.driver), a.cls)?.best;
   }
 
   /** The ghost of the best run in the class of `a` (each class races its own). */
@@ -1306,16 +1310,22 @@ export class Races {
     const finished = t('races.finish.time', { time: formatRaceTime(time) });
     const build = a.build.build;
     const splits = a.run.splits.map((s) => s - a.run.stood);
-    const notice = (record: boolean) => !a.together && this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...splits], record, paused: a.paused, ...(build ? { build } : {}) });
+    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...splits], record, paused: a.paused, ...(build ? { build } : {}) });
     if (!a.counts) {
       a.summary = t('races.finish.test', { time: formatRaceTime(time) });
       this.emit();
       notice(false);
       return;
     }
-    // a guest
     const { driver } = a;
+    // somebody without a name on the split screen
     if (driver === undefined) return;
+    if (a.together) {
+      // (nothing of it goes into the store)
+      const best = this.host.splitTimes?.add({ raceId: a.race.id, who: driver, time, splits, cls: a.cls, stamp: this.host.stamp, build });
+      if (best) a.newBest = { time, ...best };
+      return;
+    }
     let prevDoc = this.results.get(a.race.id);
     // a file that could not be read before is read again: writing without it would replace every earlier time
     if (!prevDoc && this.resultIds.has(a.race.id)) {
@@ -1334,7 +1344,6 @@ export class Races {
     // the race's ghost is the fastest run of all players of this computer
     const fastest = fastestBest(prevDoc, c);
     const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, splits, new Date(), c, driver, build);
-    if (record) a.newBest = { time, before: prev?.best?.time };
     const ghostRecord = record && (!fastest || time < fastest.time);
     this.results.set(a.race.id, doc);
     const cls = classLabel(c);

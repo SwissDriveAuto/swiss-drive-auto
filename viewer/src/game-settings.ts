@@ -25,6 +25,7 @@ import type { PluginHost } from './plugins.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle } from './scenery.ts';
 import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, chosenVehicle, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SplitChoices } from './split-choice.ts';
+import { SplitPeople } from './split-people.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { VehicleList } from './vehicle-list.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
@@ -123,10 +124,9 @@ export function makeGameSettings(host: GameSettingsHost) {
 
   /** What each player on the split screen drives (split-choice.ts). */
   const choices = new SplitChoices({
-    storage,
+    people: new SplitPeople(storage),
     options,
     vehicles,
-    saveFirst: (change) => void applySettings({ ...prefs.settings, options: { ...prefs.settings.options, ...change } }),
     show(place) {
       const seat = game.seats[place];
       if (!seat) return;
@@ -306,10 +306,9 @@ export function makeGameSettings(host: GameSettingsHost) {
     return !!name;
   }
 
-  /** The settings with the vehicles that the player in `seat` chose. */
+  /** The settings, on the split screen with the vehicles that the player in `seat` chose. */
   function optionsOf(seat: Seat, o: Options): Options {
-    const place = game.seats.indexOf(seat);
-    return place > 0 ? { ...o, ...choices.of(place) } : o;
+    return game.seats.length > 1 ? { ...o, ...choices.of(game.seats.indexOf(seat)) } : o;
   }
 
   /** The vehicle that the person chose (switching mid-race restarts the race with the other one). */
@@ -317,19 +316,11 @@ export function makeGameSettings(host: GameSettingsHost) {
     if (seat.driving?.switchTo(chosenVehicle(optionsOf(seat, o))) && game.races?.racing) game.races.restart();
   }
 
-  /** Makes `kind` the vehicle of the settings; while driving it takes the place of the one in use. */
-  function chooseVehicle(kind: VehicleKind): void {
-    applySettings({ ...prefs.settings, options: { ...prefs.settings.options, vehicle: VEHICLE_CHOICES.indexOf(kind) } });
-  }
-
-  /** The switch-vehicle key of `seat`: the next vehicle, remembered in the settings, or for a further player in their own choice. */
+  /** The switch-vehicle key of `seat`: the next vehicle, remembered in the settings, or on the split screen in their own choice. */
   function switchVehicle(seat: Seat): void {
-    const place = game.seats.indexOf(seat);
-    if (place > 0) return choices.step(place, 'vehicle', 1);
+    if (game.seats.length > 1) return choices.step(game.seats.indexOf(seat), 'vehicle', 1);
     const kind = nextVehicle(chosenVehicle(prefs.settings.options));
-    chooseVehicle(kind);
-    // (with two people the note would not say whose it is)
-    if (game.seats.length > 1) return;
+    applySettings({ ...prefs.settings, options: { ...prefs.settings.options, vehicle: VEHICLE_CHOICES.indexOf(kind) } });
     hud.setNote(game.driving?.active ? t(`game.vehicle.now.${kind}`) : prefs.settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
   }
 
@@ -447,7 +438,6 @@ export function makeGameSettings(host: GameSettingsHost) {
     useControls,
     useVehicleOptions,
     tellVehicleProblem,
-    chooseVehicle,
     choices,
     switchVehicle,
     nextEngineSound,

@@ -30,6 +30,7 @@ import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { Pose, RaceDoc } from './race-model.ts';
 import type { Level } from './roadnet.ts';
+import type { SplitTimes } from './split-times.ts';
 import type { UserStore } from './user-store.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
@@ -77,6 +78,8 @@ export interface GameRacesHost {
   finishedEl: HTMLElement;
   /** The settings tab with what the player removed. */
   removedTab: HTMLElement;
+  /** The times of races on the split screen. */
+  splitTimes: SplitTimes;
   /** The options now, with those of the address of the page. */
   options(): Options;
   bindings(): Bindings;
@@ -181,6 +184,7 @@ export function makeGameRaces(host: GameRacesHost) {
     const stamp = packageStamp((game.worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
       store,
+      splitTimes: host.splitTimes,
       parent: container,
       // the town a new race is named after (the address layer as it is now)
       async locality(x, z) {

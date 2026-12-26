@@ -6,7 +6,7 @@
  */
 import type { Scene } from 'three';
 import type { Driving } from './drive.ts';
-import { chosenVehicle, padOptions, type GameSettings, type makeGameSettings } from './game-settings.ts';
+import { padOptions, type GameSettings, type makeGameSettings } from './game-settings.ts';
 import { makeSeat, seatFlies, seatPosition, useSource, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -21,7 +21,6 @@ import { t } from './locale.ts';
 import { hasGamepad, SplitDialog } from './split-dialog.ts';
 import { SplitDisplay } from './split-display.ts';
 import { placeWorld } from './place-world.ts';
-import { FIRST_PLAYER, type LocalPlayers } from './players.ts';
 import { SeeThrough, overlap } from './see-through.ts';
 import { hoverBehind } from './split-fly.ts';
 import type { SplitPerson, SplitRacer } from './split-join.ts';
@@ -48,10 +47,8 @@ export interface GameSplitHost {
   keyboard: Keyboard;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'chooseVehicle' | 'choices' | 'useControls' | 'usePhysics' | 'useVehicleLooks'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'choices' | 'useControls' | 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions'>;
   vehicleArea(): Pick<ReturnType<typeof makeGameVehicles>, 'makeDriving' | 'getIn' | 'leaveCar'>;
-  /** The players of this computer, when the game has them. */
-  players: LocalPlayers | undefined;
   jumps: Pick<GameTeleport, 'cover' | 'put'>;
   /** A finger is the first pointer of this device. */
   coarsePointer: boolean;
@@ -86,7 +83,6 @@ export function makeGameSplit(host: GameSplitHost) {
     choices: applied.choices,
     bindings: () => prefs.settings.bindings,
     keyLayout: () => applied.keyLayout,
-    players: () => host.players && [host.players.current, ...host.players.list.filter((p) => p !== host.players!.current)],
     start: (people) => void start(people),
     onToggle: updatePause,
   });
@@ -187,11 +183,8 @@ export function makeGameSplit(host: GameSplitHost) {
   /** Puts both into their vehicles and splits the screen, or says why it cannot: then the game is as it was. */
   async function prepare(people: readonly [SplitPerson, SplitPerson]): Promise<string | undefined> {
     const { leaveCar } = host.vehicleArea();
-    const [{ vehicle }] = people;
-    const chosen = chosenVehicle(prefs.options());
     const walker = first.walker!;
     const foot = first.driving?.active ? undefined : { x: walker.position.x, y: walker.position.y, z: walker.position.z, yaw: first.desktop.yaw, pitch: first.desktop.pitch, fly: walker.fly };
-    if (vehicle !== chosen) applied.chooseVehicle(vehicle);
     const run = { over: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<string>((resolve) => {
@@ -209,7 +202,6 @@ export function makeGameSplit(host: GameSplitHost) {
       clearTimeout(timer);
     }
     if (failed === undefined || game.disposed) return failed;
-    if (vehicle !== chosen) applied.chooseVehicle(chosen);
     if (foot && first.driving?.active) {
       leaveCar(first);
       walker.fly = foot.fly;
@@ -248,20 +240,23 @@ export function makeGameSplit(host: GameSplitHost) {
       leave(second);
       return t('game.split.noRoom');
     }
-    applied.choices.setKind(seats.length, two.vehicle);
-    applied.choices.play(seats.length, true);
+    [one, two].forEach((p, place) => {
+      applied.choices.setKind(place, p.vehicle);
+      applied.choices.play(place, true);
+    });
     seats.push(second);
     applied.useControls(second);
     applied.usePhysics(prefs.options());
     applied.useVehicleLooks(prefs.options());
+    first.driving?.switchTo(one.vehicle);
     useSource(first, one.source);
     useSource(second, two.source);
     first.desktop.yaw = first.desktop.pitch = 0;
     told.clear();
-    // (without players of this computer the first one has the times of who plays alone)
-    racers = [one, two].map((p, i) => ({ name: p.player?.name ?? t('game.split.player', { number: i + 1 }), driver: host.players ? p.player?.id : i ? undefined : FIRST_PLAYER }));
-    // who goes on alone afterwards is the first person
-    if (one.player && one.player.id !== host.players?.current.id) void host.players?.choose(one.player.id).catch((err: unknown) => console.warn('[players] the driver was not saved', err));
+    racers = seats.map((_, i) => {
+      const who = applied.choices.who(i);
+      return { name: who?.name ?? t('game.split.player', { number: i + 1 }), driver: who?.id };
+    });
     container.classList.add(SPLIT_CLASS);
     // (a note stands over the picture of one of them)
     hud.letNotesGo(8000);
@@ -288,7 +283,10 @@ export function makeGameSplit(host: GameSplitHost) {
     if (game.races?.together) game.races.abort('');
     seeThrough.dispose();
     leave(seats.pop()!);
-    applied.choices.play(seats.length, false);
+    for (const place of [0, 1]) applied.choices.play(place, false);
+    // the vehicle of the settings again
+    applied.useVehicleLooks(prefs.options());
+    applied.useVehicleOptions(first, prefs.options());
     useSource(first, ANY_INPUT);
     container.classList.remove(SPLIT_CLASS);
     container.classList.toggle('gamepad', first.gamepad.active);

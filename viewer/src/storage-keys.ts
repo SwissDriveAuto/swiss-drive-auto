@@ -17,7 +17,13 @@ export const KEY_PREFIX = 'yourmap.';
 export const SETTINGS_KEY = `${KEY_PREFIX}settings.v1`;
 export const LEGACY_SETTINGS_KEY = 'vt.settings.v1';
 
-/** What the further players on the split screen drive (split-choice.ts). */
+/** The split screen: the names with their vehicles, and who was on each side last (split-people.ts). */
+export const SPLIT_PEOPLE_KEY = `${KEY_PREFIX}split-people.v1`;
+
+/** The times of races on the split screen, by name (split-times.ts). */
+export const SPLIT_TIMES_KEY = `${KEY_PREFIX}split-times.v1`;
+
+/** What the second person on the split screen drove before there were names: only read, once (split-people.ts). */
 export const SPLIT_VEHICLES_KEY = `${KEY_PREFIX}split-vehicles.v1`;
 
 /** The language the player chose (a `Locale` of i18n.ts); none: the browser's. Read by hosts too, before the game starts. */

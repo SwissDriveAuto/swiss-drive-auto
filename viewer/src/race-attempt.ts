@@ -79,7 +79,7 @@ export interface AttemptBegin {
   opts: StartOptions;
   fromGate: number | undefined;
   pose: { x: number; z: number; yaw: number };
-  /** Undefined: a guest, whose times are not saved. */
+  /** Undefined: somebody without a name on the split screen, whose times are not saved. */
   driver: string | undefined;
   trees: boolean;
   realistic: boolean;
@@ -105,7 +105,7 @@ export class RaceAttempt {
   readonly vehicle: VehicleKind;
   /** The note on the line: how to go on. */
   ready = '';
-  /** The player whose run it is (the driver when it was put on the line); undefined for a guest on the split screen, whose times are not saved. */
+  /** The player whose run it is (the driver when it was put on the line); on the split screen the id of their name (split-people.ts), undefined without one: then no time is saved. */
   driver: string | undefined;
   /** One of several people who drive the race at once: the clock starts at "go" (race-together.ts), and no host is told. */
   readonly together: boolean;

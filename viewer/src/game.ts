@@ -46,6 +46,7 @@ import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
 import { makeSplitFly } from './split-fly.ts';
 import { makeSplitMaps } from './split-maps.ts';
+import { SplitTimes } from './split-times.ts';
 import { makeSplitVehicles } from './split-vehicles.ts';
 import { makeSplitRace } from './split-race.ts';
 import { makeGameTeleport } from './game-teleport.ts';
@@ -510,6 +511,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openBoard,
     finishedEl,
     removedTab,
+    splitTimes: new SplitTimes(settingsStorage),
     options: () => prefs.options(),
     bindings: () => prefs.settings.bindings,
     keys,
@@ -647,7 +649,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     prefs,
     applied,
     vehicleArea: () => vehicleArea,
-    players,
     jumps,
     coarsePointer,
     onAction: (s, a, source) => controlArea.onAction(s, a, source),

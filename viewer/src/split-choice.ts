@@ -1,18 +1,17 @@
 /**
  * What each player on the split screen drives: the kind of vehicle, a model of car and of motorbike, and a colour for
- * each kind. The first player has the settings of the game for one player. Every further place has values of its own,
- * saved in the browser beside the settings. No page here, tested under `node:test`.
+ * each kind. It belongs to their name, or without one to their side (split-people.ts); the settings of the game for one
+ * player stay as they are. No page here, tested under `node:test`.
  */
 import { colourName } from './colour-choice.ts';
 import { t, type EngineKey } from './locale.ts';
-import { BIKE_LOOKS, CAR_LOOKS, chosenVehicle, MODEL_COLOUR, readOptions, VEHICLE_CHOICES, type Options, type SettingsStorage } from './settings.ts';
-import { SPLIT_VEHICLES_KEY } from './storage-keys.ts';
+import { BIKE_LOOKS, CAR_LOOKS, chosenVehicle, MODEL_COLOUR, readOptions, VEHICLE_CHOICES, type Options } from './settings.ts';
+import type { SplitName, SplitPeople } from './split-people.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { VehicleList } from './vehicle-list.ts';
 import { otherPaint, paintOf, type PaintOption } from './vehicle-paint.ts';
 import { colourOf, VEHICLE_COLOURS } from './web-colours.ts';
 
-const VERSION = 1;
 const KEYS = ['vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint'] as const satisfies readonly (keyof Options)[];
 export type VehicleChoice = Pick<Options, (typeof KEYS)[number]>;
 export type ModelOption = 'carModel' | 'bikeModel';
@@ -40,42 +39,51 @@ export interface ChoiceRow {
 }
 
 export interface SplitChoicesHost {
-  storage: SettingsStorage | undefined;
+  people: SplitPeople;
   /** The settings of the game now. */
   options(): Options;
   vehicles: Pick<VehicleList, 'of' | 'paint'>;
-  /** Puts a change of the first player into the settings. */
-  saveFirst(change: Partial<VehicleChoice>): void;
   /** Shows the choice of the player in this place on their vehicle, if they have one. */
   show(place: number): void;
 }
 
 export class SplitChoices {
   private readonly host: SplitChoicesHost;
-  /** What was saved for each place, as it was read. */
-  private readonly saved = new Map<number, unknown>();
-  /** What the further players drive while they play. */
+  /** What each player drives while they play. */
   private readonly playing = new Map<number, VehicleChoice>();
 
   constructor(host: SplitChoicesHost) {
     this.host = host;
-    try {
-      const data = JSON.parse(host.storage?.getItem(SPLIT_VEHICLES_KEY) ?? 'null') as { version?: unknown; players?: unknown } | null;
-      if (data?.version !== VERSION || typeof data.players !== 'object') return;
-      for (const [number, choice] of Object.entries(data.players ?? {})) if (/^[2-9]$/.test(number)) this.saved.set(Number(number) - 1, choice);
-    } catch {
-      // not readable, or the browser blocks it: everybody starts with the defaults
-    }
   }
 
-  /** What the player in this place (0: the first) drives. Who has never chosen starts with the vehicles of the first player in other colours. */
+  get names(): readonly SplitName[] {
+    return this.host.people.names;
+  }
+
+  /** The name of the player in this place; undefined: none. */
+  who(place: number): SplitName | undefined {
+    return this.host.people.who(place);
+  }
+
+  /** The player in this place is `id` (undefined: nobody with a name); see `SplitPeople.choose`. */
+  choose(place: number, id: string | undefined): (() => void) | undefined {
+    return this.host.people.choose(place, id, this.of(place));
+  }
+
+  /** The player in this place typed their name; false when it has no letter. */
+  type(place: number, name: string): boolean {
+    return this.host.people.type(place, name, this.of(place));
+  }
+
+  /** What the player in this place (0: the first) drives. Who has never chosen starts with the vehicles of the settings, a further one in other colours. */
   of(place: number): VehicleChoice {
-    if (place <= 0) return readOptions(this.host.options(), KEYS);
     const now = this.playing.get(place);
     if (now) return now;
+    const saved = this.host.people.vehicles(place);
+    if (place <= 0) return readOptions(saved, KEYS, readOptions(this.host.options(), KEYS));
     const before = this.of(place - 1);
     const paint = (key: PaintOption) => otherPaint(paintOf(key, before, this.host.vehicles.paint(key, before)));
-    return readOptions(this.saved.get(place), KEYS, { ...this.of(0), carPaint: paint('carPaint'), bikePaint: paint('bikePaint'), kartPaint: paint('kartPaint') });
+    return readOptions(saved, KEYS, { ...this.of(0), carPaint: paint('carPaint'), bikePaint: paint('bikePaint'), kartPaint: paint('kartPaint') });
   }
 
   kind(place: number): VehicleKind {
@@ -84,15 +92,9 @@ export class SplitChoices {
 
   /** Changes the choice of a place, remembers it and shows it. */
   change(place: number, change: Partial<VehicleChoice>): void {
-    if (place <= 0) return this.host.saveFirst(change);
     const choice = { ...this.of(place), ...change };
-    this.saved.set(place, choice);
+    this.host.people.setVehicles(place, choice);
     if (this.playing.has(place)) this.playing.set(place, choice);
-    try {
-      this.host.storage?.setItem(SPLIT_VEHICLES_KEY, JSON.stringify({ version: VERSION, players: Object.fromEntries([...this.saved].map(([p, choice]) => [p + 1, choice])) }));
-    } catch {
-      // storage full or blocked: it holds for this visit
-    }
     this.host.show(place);
   }
 
@@ -100,7 +102,7 @@ export class SplitChoices {
     if (this.kind(place) !== kind) this.change(place, { vehicle: VEHICLE_CHOICES.indexOf(kind) });
   }
 
-  /** The player in this place plays from now on (`on`), or no more: meanwhile a change of the first one does not change their vehicle. */
+  /** The player in this place plays from now on (`on`), or no more: meanwhile a change of the settings or of another player does not change their vehicle. */
   play(place: number, on: boolean): void {
     if (on) this.playing.set(place, this.of(place));
     else this.playing.delete(place);

@@ -4,7 +4,6 @@
  */
 import { BUTTON, buttonsDown, type PadState } from './gamepad.ts';
 import { HALF_BINDINGS, HALF_KEYS, type InputSource, type KeyHalf } from './input-source.ts';
-import type { Player } from './players.ts';
 import type { ChoiceRowId, SplitChoices } from './split-choice.ts';
 import { Choosing, type ChoosePress } from './split-chooser.ts';
 import type { VehicleKind } from './vehicle.ts';
@@ -12,20 +11,20 @@ import type { VehicleKind } from './vehicle.ts';
 export interface SplitPerson {
   source: InputSource;
   vehicle: VehicleKind;
-  /** Whose times are saved; undefined: a guest. */
-  player?: Player | undefined;
 }
 
 /** A person at the split screen as the races know them. */
 export interface SplitRacer {
   name: string;
-  /** The id of the player whose best times count; undefined: a guest, whose times are not saved. */
+  /** The id of their name (split-people.ts), for the best times; undefined: they have none, and no time is saved. */
   driver: string | undefined;
 }
 
 type Pads = readonly (PadState | null)[];
+/** What somebody can choose before the start. */
+export type JoinChoices = Pick<SplitChoices, 'kind' | 'rows' | 'step' | 'names' | 'who' | 'choose' | 'type'>;
 
-/** The key of each half that changes who the person is: the one for the camera, which has nothing to do here. */
+/** The key of each half that takes the next name: the one for the camera, which has nothing to do here. */
 export const PLAYER_KEY: Readonly<Record<KeyHalf, string>> = { left: HALF_BINDINGS.left['drive-view'].keys[0]!, right: HALF_BINDINGS.right['drive-view'].keys[0]! };
 
 /** One gamepad can show up as two (a program that translates it): presses on two gamepads within this time are one press, ms. */
@@ -57,21 +56,20 @@ export class SplitJoin {
   version = 0;
   /** Who chooses their vehicle now: up, down, left and right are for that. */
   readonly choosing: (Choosing | undefined)[] = [];
-  private readonly choices: Pick<SplitChoices, 'kind' | 'rows' | 'step'>;
+  private readonly choices: JoinChoices;
   private readonly buttons: JoinButtons;
-  /** The players of this computer, the one who drives now first. */
-  private readonly players: readonly Player[];
+  /** Somebody has just taken the name of the other one on their way through the names: how to undo it. */
+  private swapped: { place: number; back: () => void } | undefined;
   /** The buttons that were down on each gamepad. */
   private readonly held = new Map<number, number[]>();
   /** When a button was last pressed on each gamepad, and which gamepads want to join since when. */
   private readonly pressedAt = new Map<number, number>();
   private readonly wanting = new Map<number, number>();
 
-  /** `pads`: what is down on them at the start does not count. `choices`: what each place drives. `players`: whom they can be, in this order. */
-  constructor(choices: Pick<SplitChoices, 'kind' | 'rows' | 'step'>, pads: Pads, buttons: JoinButtons, players: readonly Player[] = []) {
+  /** `pads`: what is down on them at the start does not count. `choices`: who is in each place, and what they drive. */
+  constructor(choices: JoinChoices, pads: Pads, buttons: JoinButtons) {
     this.choices = choices;
     this.buttons = buttons;
-    this.players = players;
     this.look(pads);
   }
 
@@ -91,18 +89,19 @@ export class SplitJoin {
   remove(place: number): void {
     this.people[place] = undefined;
     this.choosing[place] = undefined;
-    this.version++;
+    this.changed();
   }
 
   /** The next one of a row of what the person in this place drives. */
   change(place: number, row: ChoiceRowId): void {
     this.choices.step(place, row, 1);
-    this.changed(place);
+    this.changed();
   }
 
-  private changed(place: number): void {
-    const p = this.people[place];
-    if (p) p.vehicle = this.choices.kind(place);
+  /** Two who change places take their vehicles along. */
+  private changed(): void {
+    this.people.forEach((p, i) => p && (p.vehicle = this.choices.kind(i)));
+    this.swapped = undefined;
     this.version++;
   }
 
@@ -113,29 +112,36 @@ export class SplitJoin {
 
   private press(place: number, what: ChoosePress): void {
     if (this.choosing[place]?.press(what)) this.choosing[place] = undefined;
-    this.changed(place);
+    this.changed();
   }
 
-  /** Who is not taken by somebody else at the screen. */
-  private free(place: number): Player[] {
-    return this.players.filter((p) => !this.people.some((other, i) => i !== place && other?.player?.id === p.id));
+  /** The person takes this name (undefined: none). */
+  take(place: number, id: string | undefined): void {
+    const back = this.choices.choose(place, id);
+    this.changed();
+    if (back) this.swapped = { place, back };
   }
 
-  /** The person is the next player (or the one before with `step` −1) who is not taken, then a guest. */
-  changePlayer(place: number, step: 1 | -1 = 1): void {
-    const p = this.people[place];
-    if (!p) return;
-    const list = [...this.free(place), undefined];
-    const at = list.findIndex((x) => x?.id === p.player?.id);
-    p.player = list[(at + step + list.length) % list.length];
-    this.version++;
+  /** The person takes the next name (or the one before with `step` −1); after the last one comes no name. */
+  next(place: number, step: 1 | -1 = 1): void {
+    if (!this.people[place]) return;
+    const list = [...this.choices.names.map(({ id }) => id), undefined];
+    const to = list[(list.indexOf(this.choices.who(place)?.id) + step + list.length) % list.length];
+    // (the name of the other one was only on the way: they get it back)
+    if (this.swapped?.place === place) this.swapped.back();
+    this.take(place, to);
+  }
+
+  /** The person typed their name; one without a letter changes nothing. */
+  type(place: number, name: string): void {
+    if (this.choices.type(place, name)) this.changed();
   }
 
   private join(source: InputSource): void {
     const free = this.people.indexOf(undefined);
     if (free < 0) return;
-    this.people[free] = { source, vehicle: this.choices.kind(free), player: this.free(free)[0] };
-    this.version++;
+    this.people[free] = { source, vehicle: this.choices.kind(free) };
+    this.changed();
   }
 
   /** A key went down; true when it is one of a half. */
@@ -153,7 +159,7 @@ export class SplitJoin {
         const press = chooseKey(half, code);
         if (press) this.press(place, press);
       } else if (HALF_BINDINGS[half]['vehicle-look'].keys.includes(code)) this.choose(place);
-      else if (PLAYER_KEY[half] === code) this.changePlayer(place);
+      else if (PLAYER_KEY[half] === code) this.next(place);
     }
     return true;
   }
@@ -209,8 +215,8 @@ export class SplitJoin {
       else if (pressed.includes(BUTTON.east)) this.remove(place);
       else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (pressed.some((b) => this.buttons.look.includes(b))) this.choose(place);
-      else if (pressed.includes(BUTTON.right)) this.changePlayer(place);
-      else if (pressed.includes(BUTTON.left)) this.changePlayer(place, -1);
+      else if (pressed.includes(BUTTON.right)) this.next(place);
+      else if (pressed.includes(BUTTON.left)) this.next(place, -1);
       else if (this.ready && pressed.some((b) => b === BUTTON.south || b === BUTTON.start)) start = true;
     }
     for (const [i, at] of [...this.wanting].sort(([a], [b]) => a - b)) {
