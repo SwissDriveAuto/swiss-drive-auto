@@ -141,7 +141,7 @@ export class RoadEditor implements MapOverlay {
     this.picture = changes;
     this.refresh();
   }
-  /** How many changes have a stretch that is no longer on the map. */
+  /** How many stretches of the changes are no longer on the map. */
   get goneCount(): number {
     return this.gone.size;
   }

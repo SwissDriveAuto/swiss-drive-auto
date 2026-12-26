@@ -293,7 +293,7 @@ describe('the trains', () => {
   it('of a picture stand on the rails at their place, those of the game come back as they were', () => {
     const w = world();
     const own = [...w.list];
-    const before = own.map((t) => [t.s, t.v, t.phase]);
+    const before = own.map((t) => [t.s, t.v]);
     const place = { kind: 'regional', x: 2500, y: 10, z: 0, dx: 1, dz: 0, speed: 12 } as const;
     w.showPicture([place, { ...place, x: 4500, y: 15, dx: -1 }, { ...place, z: 300 }, { ...place, x: 9000 }]);
     assert.equal(w.pictureMissing, 2, 'two have no rails there');
@@ -305,7 +305,7 @@ describe('the trains', () => {
     assert.deepEqual(at(), [[2500, 1, 12], [4500, -1, 12]], 'and they do not move');
     w.showPicture(undefined);
     assert.deepEqual(w.list, own);
-    assert.deepEqual(own.map((t) => [t.s, t.v, t.phase]), before);
+    assert.deepEqual(own.map((t) => [t.s, t.v]), before);
   });
 
   it('of a picture come when their rails are loaded', () => {

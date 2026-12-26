@@ -71,9 +71,9 @@ describe('the road tool', () => {
     await paint(50, 150, 'Gravel');
     const [own, saved] = [structuredClone(changes()), JSON.stringify(store)];
     assert.ok(own.length);
-    const gone = { ...own[0]!, id: 'picture-0', parts: own[0]!.parts.map((p) => ({ ...p, line: p.line.map((v) => v + 50_000) })) } as unknown as StyleChange;
+    const gone = { ...own[0]!, id: 'picture-0', parts: own[0]!.parts.map((p) => ({ ...p, line: p.line.map(([e, n]) => [e + 50_000, n]) })) } as unknown as StyleChange;
     editor.showPicture([gone]);
-    assert.equal(editor.goneCount, 1);
+    assert.equal(editor.goneCount, own[0]!.parts.length);
     editor.showPicture(undefined);
     assert.equal(editor.goneCount, 0);
     assert.deepEqual(changes(), own);

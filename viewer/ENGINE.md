@@ -293,6 +293,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `openMenuPage?(id)` | Opens the `menu.pages` entry with this `id`, for a link in a hint; false when there is no such page. See "The menu" below. Always set by the engine; optional in the type, so that a host's own test doubles of the context stay valid. |
 | `position?()` | Where the player is, LV95 metres `{ e, n }`; undefined while there is no map. Always set by the engine; optional in the type like `openMenuPage`. |
 | `showOnMap?(area)` | Opens the map on an area (LV95 metres, `{ minE, minN, maxE, maxN }`) and closes the settings or a menu page first; false without a map. Always set by the engine; optional in the type like `openMenuPage`. |
+| `openPicture?(picture)` | Opens a saved picture again: its PNG or its `PictureRecipe` (below, "Opening a picture"). Always set by the engine; optional in the type like `openMenuPage`. |
 | `teleport?(to)` | Takes the player to `{ e, n, heading?, label? }` (LV95 metres; degrees clockwise from north), see "Teleport" below. Always set by the engine; optional in the type like `openMenuPage`. |
 | `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
@@ -572,7 +573,35 @@ ctx.slot('pause.picture', {
 - **What is in it:** `picture` (format and size), `camera`, `player` (how and where), `vehicles` (one for each person at the screen: kind, model, paint, place, angles, wheels, speed), `options` (each setting that one sees, as it was in effect), `moment` (the clocks that move the traffic lights, trees, water and clouds), `world` (trees and buildings that the player removed, placed objects, changed roads, trains, and the gates, ramps, starts and ghost of a race), and `versions` (`engine`, `game` = `gameName`, `host` = your `versionText`, and `map`: its data and the published revision of each block in the view).
 - **What is not in it:** no name of a player, no account, no web address and no file path; no names, ids or addresses of placed or removed things. The one text by a player is the name of a race, when it can be read over its start in the picture. Of the player's changes it has those within 5 km of the camera, the nearest first up to a limit. `leftOut` counts what was over the limit and says when a house of the player's own (`house`) or models of plugins (`models`) were near: these are never in a file.
 - **Sources of your own:** a `TileSource` can give `revisions` (`{ '<block>': { revision } }`) to have them in the recipe. `PublishedSource` and `PublishedWorld` do.
-- The engine has no function yet that opens a recipe in the game.
+- **Opening one** in the game: `openPicture`, below.
+
+**Opening a picture.** `handle.openPicture(picture)`, also `ctx.openPicture` for a plugin (always set by the engine; optional in the type), shows the view of a saved picture again: `picture` is the PNG (a `Blob` or `File`) or a `PictureRecipe` that you have already, for example from your own list. The player can do the same without a host: drop the file on the game, or press the button for it in the box for pictures of the pause.
+
+```ts
+const result = await ctx.openPicture?.(recipe);
+if (result && !result.opened) ctx.note(result.text);
+else for (const { what, text } of result?.differences ?? []) console.info(what, text);
+```
+
+- **What the player gets:** the pause with the camera exactly where it stood, the vehicles in their pose, the world with the changes of the picture, and the clocks as they were. The box "Opened picture" has a switch for the graphics ("As in the picture", "My settings", "Best quality"), the parts of the view that can be changed (night, snow, trees, seasons, …), and the list of what is different. None of this moves the camera; the player can move it as in every pause. In a window of another shape the frame of the picture is shown.
+- **It lies over the game.** The player, the vehicle and a race stand still under it and are where they were after "Close" or "Continue", so a run is not lost and no question is needed. Nothing is saved: not the settings, the player's own removals, placed objects or roads. After a reload or a crash the game starts as if no picture had been opened. Settings that the player changes meanwhile on the settings page are saved as always and show after closing.
+- **The result** is `{ opened: true, differences }` when the place is loaded, at the latest after about 15 seconds. Each difference has `what` and `text`, a sentence in the language of the game, plain text; the box shows the same sentences.
+
+| `what` | Meaning |
+|---|---|
+| `map` | A block in the view is another version than in the picture. |
+| `place` | A part of the view is not on this map. |
+| `vehicle-model` | The model of a vehicle is not there. The built-in one stands in its place. |
+| `vehicle-moved` | The ground has changed: the vehicle was in it, or in the air although it stood on the ground. It was put on the ground at the same place. A vehicle in a jump stays in the air. |
+| `camera-below-ground`, `camera-in-building` | The camera is in something now. It is not moved. |
+| `objects`, `roads`, `trains`, `ground-look` | Placed objects, changed roads, trains or the look of the ground that this game or this map cannot show. |
+| `smooth-edges` | The setting for smooth edges was another one; it counts from the next start of the game on. |
+| `left-out`, `house`, `models` | What the file never had (`leftOut` above). |
+
+- **Not opened:** `{ opened: false, problem, text }`, and nothing has changed. `problem` is one of `RecipeError`, or `other-map` (its places are not in the coordinates of this map), `outside` (this map does not have the place), `busy` (the game cannot pause now: a jump, a benchmark, a headset, something that is being placed) or `closed` (the player went on, or opened another picture, before it was there).
+- **Saved again,** the picture gets a new recipe: the same view with the changes of the player, and the version of the map as it is now. What this game cannot show stays in it.
+- **Not the same as in the picture:** the snowflakes (their places are new each time), the head and body of a rider while they still move into a pose, a house of the player's own and models of plugins (they are not in the recipe; those of the player who opens the picture stay where they are), and everything that a newer engine or map draws in another way. Older versions of the map are not loaded: the picture shows on the map that is open.
+- A recipe is data only: nothing in it runs as code or HTML, and no address is loaded from it.
 
 **The build of a run.** `raceFinished` gives `build` when the map has race builds (the manifest's `raceBuild`, `tools/map/README.md`): `{ "<block>": { roads, tunnels, terrain, buildings, ground, walls, objects } }`, short ids of the layers that can change a race, for each block the vehicle was in during the run, and `"?": {}` when it was also where the map has no ids. Store it with the time as it is, also the groups you do not know. `compareBuilds(build, now, class)` says `same`, `other` or `unknown` for two runs, or for a run and the map (`mapBuild(manifest.raceBuild)` of the blocks' published manifests); `RACE_GROUPS` says which groups count in a class. `unknown` (a run or a map without ids, a block that is missing in `now`, a run with `"?"` whose known blocks are the same) is no reason for a mark. The engine ranks by time alone and marks times of another build; a host can rank per build instead. The engine gives no mark in the Best column that `races.board` fills.
 
@@ -596,7 +625,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` and `raceAborted` to the console; two buttons on its settings page show a new version of a fountain in the place of the old one (`insteadOf`) and take the player there (`teleport`); it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. It also has the plugin [`tryObjectPlugin`](#try-an-object). Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` and `raceAborted` to the console; buttons on its settings page open the shared pictures again (`openPicture`), show a new version of a fountain in the place of the old one (`insteadOf`) and take the player there (`teleport`); it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. It also has the plugin [`tryObjectPlugin`](#try-an-object). Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 
