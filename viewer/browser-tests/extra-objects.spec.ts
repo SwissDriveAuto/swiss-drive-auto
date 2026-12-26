@@ -263,10 +263,10 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     const go = (east: number, north: number) => page.evaluate(([x, y]) => {
       const { context, handle } = (window as unknown as { example: Vt }).example;
       const { e0, n0 } = handle.debug.worldStreamer.manifest.origin;
-      return context.teleport({ e: e0 + x!, n: n0 + y!, label: 'Far away', heading: 90 });
+      return context.teleport({ e: e0 + x!, n: n0 + y!, label: 'The old mill', heading: 90 });
     }, [east, north]);
     expect(await go(50_000, 0)).toBe(false);
-    await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'Far away' }));
+    await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'The old mill' }));
     expect(await vt((v) => v.races.racing)).toBe(true);
     const loaded = () => vt((v) => v.worldStreamer.readyAt(700, 250));
     expect(await loaded(), 'the place is not loaded yet').toBe(false);
