@@ -11,9 +11,10 @@
 import { inputHeld } from './input-hold.ts';
 import { MapMenu } from './map-menu.ts';
 import { buttonsDown, choosePad, type PadState } from './gamepad.ts';
-import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
+import { drawCross, drawHouse, drawLabels, drawPin, drawRoute, nameOf, onMap } from './map-drawing.ts';
+import { MapPainter, type MapData, type MapView } from './map-tiles.ts';
 import { drawPerson, mppForAll, type Person } from './people.ts';
-import { pointFallback, type LabelKind } from './place-label.ts';
+import type { LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './location.ts';
@@ -473,61 +474,21 @@ export class MapScreen {
     const c = this.ctx;
     const v = this.view;
     const k = v.dpr;
-    const sx = (x: number) => ((x - v.cx) / v.mpp + v.width / 2) * k;
-    const sy = (z: number) => ((z - v.cz) / v.mpp + v.height / 2) * k;
-    this.drawLabels(sx, sy);
-    // the route: a bright line with a dark edge, and a dashed line where the road ends before the destination
+    const { sx, sy } = onMap(v);
+    const places = this.host.places();
+    if (places) drawLabels(c, v, places);
     const route = this.host.route();
-    if (route && route.cum.length > 1) {
-      c.lineJoin = 'round';
-      c.lineCap = 'round';
-      c.beginPath();
-      const pts = route.pts;
-      // skip points closer than a pixel
-      let lx = Infinity;
-      let ly = Infinity;
-      for (let i = 0; i < pts.length; i += 3) {
-        const x = sx(pts[i]!);
-        const y = sy(pts[i + 1]!);
-        if (i > 0 && i < pts.length - 3 && Math.abs(x - lx) + Math.abs(y - ly) < 1.5) continue;
-        if (i === 0) c.moveTo(x, y);
-        else c.lineTo(x, y);
-        lx = x;
-        ly = y;
-      }
-      const w = Math.max(4, Math.min(12, 8 / v.mpp)) * k;
-      c.strokeStyle = MAP_COLOURS.routeCasing;
-      c.lineWidth = w + 3 * k;
-      c.stroke();
-      c.strokeStyle = MAP_COLOURS.route;
-      c.lineWidth = w;
-      c.stroke();
-      const end = pts.length - 3;
-      if (route.dest.gap > 2) this.dashed(sx(pts[end]!), sy(pts[end + 1]!), sx(route.dest.x), sy(route.dest.z));
-      const p = this.host.player();
-      if (Math.hypot(p.x - pts[0]!, p.z - pts[1]!) > 3) this.dashed(sx(p.x), sy(p.z), sx(pts[0]!), sy(pts[1]!));
-    }
+    if (route) drawRoute(c, v, route, this.host.player());
     this.host.overlay?.draw(c, sx, sy, k, v.mpp);
     const house = this.host.house();
-    if (house) this.houseMarker(sx(house.x), sy(house.z), k);
+    if (house) drawHouse(c, sx(house.x), sy(house.z), k);
     const dest = this.host.destination();
-    if (dest) this.pin(sx(dest.x), sy(dest.z), k);
+    if (dest) drawPin(c, sx(dest.x), sy(dest.z), k);
     const p = this.host.player();
     const people = this.host.people?.() ?? [];
     for (const o of people.length ? people : [{ ...p, colour: '#ffffff' }]) drawPerson(c, sx(o.x), sy(o.z), o, k);
     // the pad's cross in the middle
-    if (now - this.padUsed < 4000) {
-      const cx = (v.width / 2) * k;
-      const cy = (v.height / 2) * k;
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 2 * k;
-      c.beginPath();
-      c.moveTo(cx - 12 * k, cy);
-      c.lineTo(cx + 12 * k, cy);
-      c.moveTo(cx, cy - 12 * k);
-      c.lineTo(cx, cy + 12 * k);
-      c.stroke();
-    }
+    if (now - this.padUsed < 4000) drawCross(c, v);
     this.status.textContent = this.notice && now < this.notice.until ? this.notice.text : this.host.routeStatus();
     this.here.textContent = this.host.location();
     if (this.host.origin) {
@@ -553,131 +514,6 @@ export class MapScreen {
     const keys = key && pad ? t('map.binding.keyPad', { key, pad }) : pad ? t('map.binding.pad', { pad }) : key;
     const title = keys ? t('map.button.teleport.titleKeys', { place, keys }) : t('map.button.teleport.title', { place });
     return this.host.racing?.() ? `${title}\n${t('map.button.teleport.endsRace')}` : title;
-  }
-
-  private dashed(x0: number, y0: number, x1: number, y1: number): void {
-    const c = this.ctx;
-    const k = this.view.dpr;
-    c.save();
-    c.setLineDash([6 * k, 6 * k]);
-    c.strokeStyle = MAP_COLOURS.route;
-    c.lineWidth = 3 * k;
-    c.beginPath();
-    c.moveTo(x0, y0);
-    c.lineTo(x1, y1);
-    c.stroke();
-    c.restore();
-  }
-
-  private pin(x: number, y: number, k: number): void {
-    const c = this.ctx;
-    c.save();
-    c.translate(x, y);
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.bezierCurveTo(-4 * k, -8 * k, -10 * k, -12 * k, -10 * k, -20 * k);
-    c.arc(0, -20 * k, 10 * k, Math.PI, 0);
-    c.bezierCurveTo(10 * k, -12 * k, 4 * k, -8 * k, 0, 0);
-    c.fillStyle = '#ffd23f';
-    c.strokeStyle = '#1a1300';
-    c.lineWidth = 2 * k;
-    c.fill();
-    c.stroke();
-    c.beginPath();
-    c.arc(0, -20 * k, 4 * k, 0, Math.PI * 2);
-    c.fillStyle = '#1a1300';
-    c.fill();
-    c.restore();
-  }
-
-  private houseMarker(x: number, y: number, k: number): void {
-    const c = this.ctx;
-    c.save();
-    c.translate(x, y);
-    c.beginPath();
-    c.moveTo(0, -11 * k);
-    c.lineTo(10 * k, -2 * k);
-    c.lineTo(7 * k, -2 * k);
-    c.lineTo(7 * k, 8 * k);
-    c.lineTo(-7 * k, 8 * k);
-    c.lineTo(-7 * k, -2 * k);
-    c.lineTo(-10 * k, -2 * k);
-    c.closePath();
-    c.fillStyle = '#7cff9a';
-    c.strokeStyle = '#06210e';
-    c.lineWidth = 2 * k;
-    c.fill();
-    c.stroke();
-    c.restore();
-  }
-
-  /** Settlement, station and stop names by zoom, without overlaps (the bigger first). */
-  private drawLabels(sx: (x: number) => number, sy: (z: number) => number): void {
-    const index = this.host.places();
-    if (!index) return;
-    const v = this.view;
-    const k = v.dpr;
-    const c = this.ctx;
-    const W = v.width * k;
-    const H = v.height * k;
-    const wanted: { p: PlaceHit; size: number; prio: number }[] = [];
-    for (const p of index.places) {
-      let size = 0;
-      let prio = 0;
-      if (p.kind === 'town') {
-        // bigger places from farther out
-        const shown = p.rank >= 8 ? 800 : p.rank >= 7 ? 400 : p.rank >= 6 ? 200 : p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
-        if (v.mpp > shown) continue;
-        size = 12 + Math.min(6, p.rank);
-        prio = 10 + p.rank;
-      } else if (p.kind === 'locality') {
-        if (v.mpp > 2.5) continue;
-        size = 11;
-        prio = 5;
-      } else if (p.kind === 'station') {
-        if (v.mpp > 8) continue;
-        size = 11;
-        prio = 8;
-      } else if (p.kind === 'stop' || p.kind === 'pier' || p.kind === 'lift') {
-        if (v.mpp > 1.2) continue;
-        size = 10;
-        prio = 2;
-      } else continue;
-      const x = sx(p.x);
-      const y = sy(p.z);
-      if (x < -200 || y < -50 || x > W + 200 || y > H + 50) continue;
-      wanted.push({ p, size, prio });
-    }
-    wanted.sort((a, b) => b.prio - a.prio);
-    const boxes: [number, number, number, number][] = [];
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.lineJoin = 'round';
-    for (const { p, size } of wanted) {
-      const x = sx(p.x);
-      const y = sy(p.z);
-      const stop = p.kind !== 'town' && p.kind !== 'locality';
-      c.font = `${p.kind === 'town' ? 600 : 500} ${size * k}px system-ui, sans-serif`;
-      const w = c.measureText(p.name).width;
-      const ty = stop ? y - 10 * k : y;
-      const box: [number, number, number, number] = [x - w / 2 - 3 * k, ty - size * 0.7 * k, x + w / 2 + 3 * k, ty + size * 0.7 * k];
-      if (boxes.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) continue;
-      boxes.push(box);
-      if (stop) {
-        c.beginPath();
-        c.arc(x, y, (p.kind === 'station' ? 4.5 : 3) * k, 0, Math.PI * 2);
-        c.fillStyle = p.kind === 'station' ? '#ff6b6b' : p.kind === 'pier' ? '#6bc5ff' : '#ffffff';
-        c.strokeStyle = '#0b1014';
-        c.lineWidth = 1.5 * k;
-        c.fill();
-        c.stroke();
-      }
-      c.strokeStyle = 'rgba(10, 14, 18, 0.85)';
-      c.lineWidth = 3.5 * k;
-      c.strokeText(p.name, x, ty);
-      c.fillStyle = p.kind === 'town' ? '#ffffff' : stop ? '#e6e6e6' : '#cfd8de';
-      c.fillText(p.name, x, ty);
-    }
   }
 
   private updateScale(): void {
@@ -723,16 +559,7 @@ export class MapScreen {
 
   /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"); `arrival`: how a teleport arrives there. */
   pick(x: number, z: number, arrival?: Arrival): void {
-    let label = pointFallback();
-    let best = (40 * this.view.mpp) ** 2;
-    for (const p of this.host.places()?.places ?? []) {
-      if (p.kind === 'street') continue;
-      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-      if (d < best) {
-        best = d;
-        label = t('map.near', { place: p.name });
-      }
-    }
+    const label = nameOf(this.host.places(), x, z, this.view.mpp);
     this.host.setDestination(x, z, label, { point: label }, arrival);
     this.dirty = true;
   }
