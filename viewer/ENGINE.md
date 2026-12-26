@@ -495,6 +495,16 @@ A race that only its player sees may have any name of 1 to 80 characters. For a 
 
 Allowed are A–Z, digits, spaces, the signs `- _ – ( ) ' ’ . , & + / : ! ? # ° %`, and the letters of each country where the start, a checkpoint or the finish stands (`COUNTRY_LETTERS`, `raceCountries(race)`). The coordinates alone decide the country: exactly for Switzerland and Liechtenstein, elsewhere to a few km, so near another border the letters of both sides are allowed. Without a country of the table, or on a map with its own frame (not LV95), only A–Z. A new country is one line in `COUNTRY_LETTERS` and a run of `npm run blocks -- countries`.
 
+## The municipality of a place
+
+`municipalityAt({ e, n })` of the entry `./municipalities` says in which municipality a place (LV95, m) lies: `{ name, canton?, country }`, for example for a filter by town or canton. It needs no browser and is synchronous. The first call reads the borders (about 0.1 s), each next one takes well under 1 ms.
+
+- `name` is the official name, also with the canton in brackets where two have the same. `canton` has two letters and is missing outside Switzerland; `country` is `CH`, `LI`, or `DE` and `IT` for the two enclaves.
+- **Undefined** where there is no municipality, never the nearest one: abroad, on the parts of the large lakes that belong to none, and on the few pieces of land that two municipalities share.
+- `countryAt({ e, n })` of the same entry gives the country alone, abroad too: exact for Switzerland, with its lakes, and Liechtenstein; to about 2 km for Italy, France, Germany, Austria, Poland and Lithuania. Undefined where two of these are too near to tell.
+- The borders are those of swissBOUNDARIES3D, simplified to 20 m: a place nearer to a border than that can be on its other side. Show "© swisstopo" where you show the names.
+- The module has 0.4 MB (0.3 MB compressed). The engine itself does not load it. A page should load it only when it needs it (`await import(…)`).
+
 ## Course, presentation and layouts
 
 A host that keeps leaderboards for races players can change needs to tell a rename from a new course. The functions are pure and exported by both `./engine` and `./user-data` (a server can run them):

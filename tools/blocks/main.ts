@@ -9,6 +9,7 @@
  *   npm run blocks -- build    <selection> [--yes]    the blocks into <map dir>/<block id>
  *   npm run blocks -- overview                        the overview map for the block picker (overview.ts)
  *   npm run blocks -- countries                       the coarse borders of the neighbours (country-borders.ts)
+ *   npm run blocks -- municipalities                  the borders of the municipalities (municipalities.ts)
  *   npm run blocks -- race-build [--blocks <ids>] [--yes]   the race build of built blocks, without building (../map/world/race-build.ts)
  *   npm run blocks -- publish --blocks <ids> --to <s3|dir:path> [--yes]   built blocks to object storage (publish.ts)
  */
@@ -41,6 +42,7 @@ import { gridBlocks } from './grid-blocks.ts';
 import { downloadKnownPlaces, knownPlacesJson, type KnownPlaces } from './known-places.ts';
 import type { Overview } from './overview-format.ts';
 import { COUNTRIES_URL, countryBordersModule } from './country-borders.ts';
+import { municipalitiesModule, readMunicipalityAreas } from './municipalities.ts';
 import { borderModule, buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
@@ -56,6 +58,7 @@ export const OVERVIEW_FILE = path.join(REPO, 'viewer', 'public', 'ch-overview.js
 export const COUNTRY_PLACES_FILE = path.join(REPO, 'viewer', 'public', 'ch-places.json');
 
 /** The national border in the engine (`borderModule`). */
+export const MUNICIPALITIES_MODULE = path.join(REPO, 'viewer', 'src', 'municipalities-data.ts');
 export const COUNTRY_BORDERS_MODULE = path.join(REPO, 'viewer', 'src', 'country-borders.ts');
 export const BORDER_MODULE = path.join(REPO, 'viewer', 'src', 'swiss-border.ts');
 
@@ -87,6 +90,8 @@ Commands:
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
   countries          Write viewer/src/country-borders.ts: the coarse borders of the neighbours, for the letters of race
                      names (downloads one file of Natural Earth, 13 MB).
+  municipalities     Write viewer/src/municipalities-data.ts: the borders of the municipalities (once a year, when
+                     swissBOUNDARIES3D changes).
   names              Write viewer/src/block-names-data.ts: a name for each block of Switzerland, from the swisstopo
                      data and known-places.json (Wikidata; --refresh downloads that again).
   race-build         Write which build of the roads and what else changes a race into the manifests of
@@ -158,6 +163,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'countries') return countries(log);
+  if (command === 'municipalities') return municipalities(swisstopoDir, log);
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
   if (command === 'names') return names(swisstopoDir, values.refresh, log);
   if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), swisstopoDir, log);
@@ -471,6 +477,16 @@ async function countries(log: (l: string) => void): Promise<number> {
   const text = countryBordersModule((await res.json()) as Parameters<typeof countryBordersModule>[0]);
   await writeFile(COUNTRY_BORDERS_MODULE, text);
   log(`countries: ${(text.length / 1024).toFixed(0)} KB -> ${path.relative(REPO, COUNTRY_BORDERS_MODULE)}`);
+  return 0;
+}
+
+async function municipalities(swisstopoDir: string, log: (l: string) => void): Promise<number> {
+  const files = await countryFiles(swisstopoDir, log);
+  if (!files) return 1;
+  const areas = readMunicipalityAreas(files.boundaries);
+  const text = municipalitiesModule(areas, files.boundariesName);
+  await writeFile(MUNICIPALITIES_MODULE, text);
+  log(`municipalities: ${areas.length}, ${(text.length / 1024).toFixed(0)} KB -> ${path.relative(REPO, MUNICIPALITIES_MODULE)}`);
   return 0;
 }
 

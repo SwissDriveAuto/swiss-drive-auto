@@ -7,6 +7,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
 - `knownFields(collection, checked)` of `./user-data` removes the fields that a race, a draft, a result or a ghost does not have, for servers that store documents of strangers. The validators keep them, as before.
+- **The municipality of a place** ([viewer/ENGINE.md](viewer/ENGINE.md#the-municipality-of-a-place)): `municipalityAt({ e, n })` of the new entry `./municipalities` gives the name, the canton and the country, for servers and pages; `countryAt({ e, n })` the country alone, abroad too. The game does not load it. New command `npm run blocks -- municipalities` makes its data.
 - `npm run blocks -- publish` (and `publishBlocks`) reads `catalog.json` again for up to 15 seconds when the storage still returns the version before, instead of stopping at once. The message says if the storage is behind or if somebody else wrote the catalog ([tools/blocks/README.md](tools/blocks/README.md)). New option `wait` for tests.
 - **Three additions for plugins** ([viewer/ENGINE.md](viewer/ENGINE.md#plugins)). **What a host has to do: nothing.**
   - An object of `ctx.objects.show()` can have `insteadOf`, the id of an extra object of the host: while the new one is drawn, the old one is neither drawn nor solid; in a race the old one is there. New type `PluginObject`.

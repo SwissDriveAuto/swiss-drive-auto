@@ -13,6 +13,7 @@
     "./tools/publish": "./tools/blocks/publish.ts",
     "./tools/publish-format": "./tools/blocks/publish-format.ts",
     "./user-data": "./viewer/src/user-data.ts",
+    "./municipalities": "./viewer/src/municipality-at.ts",
     "./credits": "./viewer/src/credits-entry.ts",
     "./credits/style.css": "./viewer/src/credits.css",
     "./settings": "./viewer/src/settings-data.ts",
