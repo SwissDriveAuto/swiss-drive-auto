@@ -12,11 +12,12 @@ test.describe('settings', () => {
     await game.open(undefined, { quality: '' });
     // the options that only other options, keys or packs can change have no control of their own
     const changed: Partial<Record<keyof Options, unknown>> = {};
-    // the lightest picture first, so the rest is quick; the sound last: off, it blocks its own options
+    // the lightest picture first, so the rest is quick; the sound and the race starts last: off, they block their own options
+    const last = ['opt-showRaceStarts', 'opt-sound'];
     for (const tab of TABS) {
       const page = await game.settings(text(tab));
       const ids = await page.locator('.settings-body [id^="opt-"]:not(#opt-language)').evaluateAll((l) => l.map((e) => e.id));
-      for (const id of [...ids.filter((i) => i !== 'opt-sound'), ...ids.filter((i) => i === 'opt-sound')]) {
+      for (const id of [...ids.filter((i) => !last.includes(i)), ...ids.filter((i) => last.includes(i))]) {
         const key = id.slice(4) as keyof Options;
         const control = page.locator(`#${id}`);
         const range = OPTION_RANGES[key];
