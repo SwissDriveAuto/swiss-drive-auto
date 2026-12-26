@@ -156,7 +156,7 @@ test.describe('driving a race', () => {
     expect(await now(), 'after the run').toEqual([undefined, 'car', false]);
     // the table of all times has both
     await game.page.locator('#race-prompt').getByRole('button', { name: text('races.board.openTip') }).click();
-    await expect(game.page.locator('.board-dialog:not(.players-dialog)')).toContainText('🏎️');
+    await expect(game.page.locator('.board-dialog:not(.players-dialog, .split-dialog)')).toContainText('🏎️');
   });
 
   test('a ramp that another race always shows is gone while a race counts, and is back after it', async ({ game }) => {
