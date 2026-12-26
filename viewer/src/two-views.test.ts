@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { encodeGround } from '../../tools/map/world/ground-format.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
-import { TILE_FLAG_REFINABLE, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { makeGameDataWait, type GameDataWaitHost } from './game-data-wait.ts';
 import type { Seat } from './game-seat.ts';
 import { Graphics } from './lighting.ts';
+import { obstacleRules } from './obstacles.ts';
+import { DEFAULT_OPTIONS } from './settings.ts';
 import { followViews, type StreamView, type WorldView } from './stream-view.ts';
 import { fakePage, FakeNode } from './test-dom.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -31,6 +34,13 @@ const MANIFEST = {
 } as unknown as WorldManifest;
 const TERRAIN = new Uint8Array(gzipSync(encodeTerrain({ n: 2, skirt: 1, heights: new Float32Array(9) }))).buffer;
 const LINES = new TextEncoder().encode(JSON.stringify({ format: 'yourmap-road-lines', version: 1, lines: [] })).buffer;
+const COVER = new Uint8Array(gzipSync(encodeGround({ size: 2, a: new Uint8Array(16), b: new Uint8Array(16), trees: new Uint16Array() }))).buffer;
+/** The same square with land cover in its finest tiles. */
+const COVERED = {
+  ...MANIFEST,
+  ground: { files: 'g/{level}/{x}_{y}.bin', size: 2, tiles: 4 ** LAST },
+  terrain: { ...MANIFEST.terrain, tiles: MANIFEST.terrain.tiles.map((x) => (x[0] === LAST ? x.with(5, TILE_FLAG_GROUND) : x)) },
+} as unknown as WorldManifest;
 
 /** A person who looks along `yaw`. */
 function person(x: number, z: number, yaw = 0): WorldView & { camera: PerspectiveCamera } {
@@ -42,7 +52,7 @@ function person(x: number, z: number, yaw = 0): WorldView & { camera: Perspectiv
 }
 
 /** The world, with a source that answers each file `frames` frames after it was asked for. */
-function world(t: TestContext, o: { frames?: number; budget?: WorldOptions['budget'] } = {}) {
+function world(t: TestContext, o: { frames?: number; budget?: WorldOptions['budget']; manifest?: WorldManifest; /** A file that does not come. */ held?: (file: string) => boolean } = {}) {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, initTexture: () => undefined, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(1280, 720) } as unknown as WebGLRenderer;
@@ -50,7 +60,7 @@ function world(t: TestContext, o: { frames?: number; budget?: WorldOptions['budg
   const asked: string[] = [];
   let waiting: { file: string; at: number; answer(): void }[] = [];
   let frame = 0;
-  const w = new WorldStreamer(MANIFEST, {
+  const w = new WorldStreamer(o.manifest ?? MANIFEST, {
     renderer,
     loader: {} as WorldOptions['loader'],
     graphics: new Graphics(renderer, new Scene(), 'high'),
@@ -63,7 +73,7 @@ function world(t: TestContext, o: { frames?: number; budget?: WorldOptions['budg
             aborted.push(file);
             reject(new Error('aborted'));
           });
-          waiting.push({ file, at: frame + (o.frames ?? 1), answer: () => resolve(file.startsWith('t/') ? TERRAIN : LINES) });
+          waiting.push({ file, at: o.held?.(file) ? Infinity : frame + (o.frames ?? 1), answer: () => resolve(file.startsWith('t/') ? TERRAIN : file.startsWith('g/') ? COVER : LINES) });
         }),
     },
     quality: () => 'high',
@@ -104,6 +114,22 @@ test('the ground is there round both, 5 km apart, and both may drive', async (t)
   assert.deepEqual([w.drivableAt(1500, 4000).ok, w.drivableAt(6500, 4100, 1).ok], [true, true]);
   whole();
   assert.equal(inner.lastSelection.tau, 1.5, 'inside the budget without less detail');
+});
+
+test('in a race each one waits for the land cover at their own place, and both get it', async (t) => {
+  const views = [person(1500, 4000), person(6500, 4100, 2)];
+  /** Whether each may drive, in a race where the land cover of the tile `held` does not come. */
+  const may = async (held?: string, race = true) => {
+    const { w, run, asked } = world(t, { manifest: COVERED, held: (file) => file === `g/${LAST}/${held}.bin` });
+    w.setObstacles(obstacleRules(race ? 'arcade' : 'free', DEFAULT_OPTIONS), false, race);
+    await run(views, 80);
+    assert.ok(['3_8', '13_8'].every((x) => asked.includes(`g/${LAST}/${x}.bin`)), 'asked for round both');
+    return [w.drivableAt(1500, 4000).ok, w.drivableAt(6500, 4100, 1).ok];
+  };
+  assert.deepEqual(await may(), [true, true]);
+  assert.deepEqual(await may('3_8'), [false, true]);
+  assert.deepEqual(await may('13_8'), [true, false]);
+  assert.deepEqual(await may('13_8', false), [true, true], 'nobody waits outside a race');
 });
 
 test('who joins or leaves cancels no load of the other and changes nothing on their ground', async (t) => {

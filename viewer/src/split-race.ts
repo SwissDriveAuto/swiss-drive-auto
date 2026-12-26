@@ -222,7 +222,7 @@ export function makeSplitRace(host: SplitRaceHost) {
     const facts = [...(run.laps > 1 ? [t('races.hud.lap', { lap: run.lap + 1, laps: run.laps })] : []), t('races.hud.gate', { gate: Math.min(run.next + 1, run.gates.length), gates: run.gates.length })].join(' · ');
     const v: RaceView = { time: formatRaceTime(a.shownTime ?? 0), facts };
     if (phase === 'waiting') return { ...v, message: t('races.together.loading') };
-    if (number !== undefined) return { ...v, big: String(number) };
+    if (number !== undefined) return { ...v, big: String(number), message: game.races?.groundNote(a) };
     if (!going) return v;
     if (!a.out) v.place = t(PLACES[rules.order.indexOf(i)]!);
     const gap = rules.gaps[i];

@@ -796,7 +796,7 @@ export class Races {
     d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
-    d.raceRules = this.raceRules;
+    d.raceRules = this.racesWith(d);
   }
 
   /** Somebody has left the screen with their vehicles. */
@@ -854,12 +854,17 @@ export class Races {
     return { vehicle, trees: this.host.trees(), realistic: this.host.realistic() && this.host.obstaclesStand() };
   }
 
+  /** Whether the race rules count for this vehicle: of several people who is at the finish, or has given up, drives freely again. */
+  private racesWith(d: Driving): boolean {
+    return !!this.arming || this.running.some((r) => r.driving === d && !r.finished && !r.out);
+  }
+
   /** Tells the vehicles and the host at once when the race rules begin, change or end. */
   private syncRules(): void {
+    for (const d of this.rides.keys()) d.raceRules = this.racesWith(d);
     const mode = this.obstacleMode;
     if (mode === this.rulesTold) return;
     this.rulesTold = mode;
-    for (const d of this.rides.keys()) d.raceRules = this.raceRules;
     this.host.rulesChanged?.();
   }
 
@@ -1007,7 +1012,7 @@ export class Races {
           this.loose.set(key, share);
           // started at once from the list or a link: told on the line
           const a = this.active;
-          if (share >= MUCH_LOOSE && a?.run.state === 'armed' && a.race.id === r.id) this.host.note(this.readyText(a));
+          if (share >= MUCH_LOOSE && a && !a.together && a.run.state === 'armed' && a.race.id === r.id) this.host.note(this.readyText(a));
         },
         (err) => console.warn('[races] the ground of the course is not known', err),
       );
@@ -1017,8 +1022,13 @@ export class Races {
   }
 
   /** The note on the line: how to go on, and what to know of the way. */
+  /** What the driver of a run is told about its ground before the start (the go-kart is slow on open ground); empty without a reason. */
+  groundNote(a: RaceAttempt): string {
+    return this.groundText(a.race, a.vehicle);
+  }
+
   private readyText(a: RaceAttempt): string {
-    return [this.groundText(a.race, a.vehicle), a.ready].filter(Boolean).join(' · ');
+    return [this.groundNote(a), a.ready].filter(Boolean).join(' · ');
   }
 
   /** Every 5 s, the estimates still waiting for road routes (the road graph loads later): the panels redraw when one changes. */
@@ -1477,7 +1487,7 @@ export class Races {
     if (a && d) {
       for (const r of this.running) r.update();
       // on the line the road graph can come late: this asks again
-      if (a.run.state === 'armed') this.groundText(a.race, a.vehicle);
+      if (a.run.state === 'armed') this.groundNote(a);
       const shown = a.shownTime;
       this.scene.ghost.show(a.ghost && this.host.ghostOn() && shown !== undefined ? a.ghost.at(shown) : undefined, a.ghostVehicle);
     } else this.scene.ghost.show(undefined);

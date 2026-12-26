@@ -1,0 +1,74 @@
+/** The ground of a race with two people at the screen: the race rules of each vehicle, and what each driver is told. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Group } from 'three';
+import { Driving } from './drive.ts';
+import { newRace, type PackageStamp } from './race-model.ts';
+import { Races, type RacesHost } from './races.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { fakePage, FakeNode } from './test-dom.ts';
+import { MemoryUserStore } from './user-store.ts';
+import { CompositeWorld } from './world.ts';
+
+fakePage();
+const paint = new Proxy({} as Record<string, unknown>, { get: (o, k: string) => o[k] ?? (() => ({ width: 0, addColorStop: () => undefined })), set: (o, k: string, v) => ((o[k] = v), true) });
+Object.assign(FakeNode.prototype, { getContext: () => paint });
+
+const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 2600000, n0: 1200000 }, data: 'invented 2026' };
+
+/** A race over a square of asphalt without a road; the first person has the car, the second one the go-kart. */
+async function start() {
+  const roads = new RoadNetwork([]);
+  roads.hardGround = () => 'paved';
+  const [first, second] = [0, 1].map(() => new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 })) as [Driving, Driving];
+  second.kind = 'kart';
+  const notes: string[] = [];
+  const store = new MemoryUserStore();
+  const host: Partial<RacesHost> = {
+    store, parent: new FakeNode('div') as unknown as HTMLElement, stamp: STAMP, scene: new Group(), world: new CompositeWorld(),
+    adopt: () => undefined, keepBright: () => undefined, groundAt: () => 0, driving: () => first, canDrive: () => true,
+    split: () => true, others: () => [], player: () => ({ x: 0, y: 0, z: 0, yaw: 0, driving: true }), vehicle: () => first.kind,
+    note: (text) => void notes.push(text), hint: () => '', startKeys: () => ({ key: '', pad: '' }), ghostOn: () => false, startsShown: () => true,
+    trees: () => true, realistic: () => false, obstaclesStand: () => false, rumble: () => undefined,
+    roadGraph: () => roads, roadLinesAt: async () => [],
+  };
+  const all = new Races(host as RacesHost);
+  await all.load();
+  // (the first one drove here already, the second one comes with the race)
+  all.attach(first);
+  const race = { ...newRace('sample', STAMP), id: 'sample', start: { x: 0, z: 0, yaw: 0 }, finish: { x: 0, z: -300, yaw: 0 } };
+  const runs = all.startTogether(race, [first, second].map((driving) => ({ driving, driver: undefined })), () => [{ x: -2, z: 5, yaw: 0 }, { x: 2, z: 5, yaw: 0 }])!;
+  return { all, first, second, runs, notes, rules: () => [first.vehicle.raceRules, second.vehicle.raceRules] };
+}
+
+test('both vehicles stand on the ground of a race, and who gives up drives freely again', async () => {
+  const { all, first, second, runs, rules } = await start();
+  assert.deepEqual([first.vehicle.surface, second.vehicle.surface], ['paved', 'paved']);
+  assert.deepEqual(rules(), [true, true]);
+  all.giveUp(runs[1]!);
+  assert.deepEqual(rules(), [true, false]);
+  assert.equal(all.raceRules, true, 'the race goes on');
+  all.abort('');
+  assert.deepEqual(rules(), [false, false]);
+});
+
+test('who is at the finish drives freely, the other one is still in the race', async () => {
+  const { first, runs, rules } = await start();
+  for (const a of runs) a.run.go(0);
+  for (const z of [-299, -301]) {
+    first.vehicle.position.set(0, 0, z);
+    first.onStep!(1 / 60);
+  }
+  assert.ok(runs[0]!.finished);
+  assert.deepEqual(rules(), [false, true]);
+});
+
+test('only who has the go-kart is told of open ground, in their own part', async () => {
+  const { all, runs, notes } = await start();
+  runs.forEach((a) => all.groundNote(a));
+  await new Promise((r) => setTimeout(r, 20));
+  const [car, kart] = runs.map((a) => all.groundNote(a));
+  assert.equal(car, '');
+  assert.match(kart!, /100/);
+  assert.deepEqual(notes, [], 'no note for both');
+});
