@@ -2441,6 +2441,12 @@ kbd {
 .yourmap-game.split-screen #hud-left #stats-box {
   max-width: calc(50vw - 24px);
 }
+/* (left of the button of the game's menu: the column begins beside it here, not below) */
+@media (max-width: 960px) {
+  .yourmap-game.split-screen #hud-left > #message {
+    margin-right: 48px;
+  }
+}
 @media (max-aspect-ratio: 3/2) {
   .yourmap-game.split-screen #hud-left #stats-box {
     max-width: calc(100vw - 80px);

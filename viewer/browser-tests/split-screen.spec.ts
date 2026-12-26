@@ -401,6 +401,9 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await expect(game.page.locator('.split-map')).toHaveCount(2);
     await expect(game.page.locator('.split-place-name').first()).toBeVisible();
     await expect(game.page.locator('#race-prompt')).toBeHidden();
+    // (at once: the note about the end goes after a while)
+    await expect(game.page.locator('#message')).toBeVisible();
+    expect((await covered(game)).filter((pair) => pair.includes('message'))).toEqual([]);
     await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
     await expect(game.page.locator('.split-others:visible')).toHaveCount(0);
     // off in the settings, off for both: the arrow to the other one stands where the minimap was (the key of the settings belongs to the right half of the keyboard here)
