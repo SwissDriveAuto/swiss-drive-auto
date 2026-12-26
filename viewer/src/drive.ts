@@ -88,6 +88,8 @@ export class Driving {
   /** A vehicle has been got into (it stays parked where it was left). */
   placed = false;
   active = false;
+  /** Not drawn: a picture that is opened shows other vehicles. */
+  private away = false;
   view: CameraView = 'chase';
   /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
   extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
@@ -194,10 +196,16 @@ export class Driving {
     return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.drawn.groundPitch : v.pitch, speed: this.active ? v.speed : 0, braking: this.active && v.braking };
   }
 
+  set hidden(on: boolean) {
+    this.away = on;
+    this.showModels();
+  }
+
   private showModels(): void {
-    this.model.root.visible = this.placed && this.kind === 'car';
-    this.bikeModel.root.visible = this.placed && this.kind === 'bike';
-    this.kartModel.root.visible = this.placed && this.kind === 'kart';
+    const drawn = this.placed && !this.away;
+    this.model.root.visible = drawn && this.kind === 'car';
+    this.bikeModel.root.visible = drawn && this.kind === 'bike';
+    this.kartModel.root.visible = drawn && this.kind === 'kart';
     this.syncModel(0);
   }
 

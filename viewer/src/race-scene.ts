@@ -825,6 +825,9 @@ export class RaceScene {
       this.padMats.glow.dispose();
     }
     this.setStartMarkers([]);
+    for (const m of [this.ghost.model, this.ghost.bike, this.ghost.kart]) m.dispose();
+    this.column.geometry.dispose();
+    this.column.material.dispose();
     this.decalMap?.dispose();
     this.decalMats?.live.dispose();
     this.decalMats?.idle.dispose();

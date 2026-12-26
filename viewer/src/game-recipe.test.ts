@@ -11,7 +11,7 @@ const EYE = [2605123.4567, 1204321.9876, 812.3456] as const;
 const CAR = [2605130.25, 1204330.75, 808.125] as const;
 
 /** A game that was started in the block with this origin, with the same things at the same places of the map. */
-function gameAt(e0: number, n0: number): { recipe: PictureRecipe; look: Vector3 } {
+function gameAt(e0: number, n0: number, opened?: ReturnType<GameRecipeHost['opened']>): { recipe: PictureRecipe; look: Vector3 } {
   const world = ([e, n, y]: readonly [number, number, number]) => ({ x: e - e0, y, z: n0 - n });
   const eye = world(EYE);
   const car = world(CAR);
@@ -45,6 +45,7 @@ function gameAt(e0: number, n0: number): { recipe: PictureRecipe; look: Vector3 
     revisions: () => ({ '2600-1200': { revision: 'r-1' } }),
     gameName: 'A game',
     hostVersion: 'v1\nabc',
+    opened: () => opened,
   } as unknown as GameRecipeHost;
   const recipe = makeGameRecipe(host)({ picture: { format: 'screen', width: 1500, height: 1000 }, camera, distance: 7, time: 12 });
   assert.ok(recipe);
@@ -84,4 +85,13 @@ test('it is a recipe that can be read, with what is near, and nothing private', 
   assert.equal(recipe.versions.host, 'v1 abc');
   assert.deepEqual(recipe.versions.map.blocks, { '2600-1200': { revision: 'r-1' } });
   for (const secret of ['Example street', 'secret-id', 'My own name']) assert.ok(!JSON.stringify(recipe).includes(secret), secret);
+});
+
+test('an opened picture that is saved again has what it shows, with the camera and the map of now', () => {
+  const { vehicles, player, moment, world, leftOut, options } = gameAt(2600000, 1200000).recipe;
+  const opened = { vehicles: [{ ...vehicles[0]!, speed: 1 }], player: { ...player, mode: 'walk' as const }, options: { ...options, night: false }, moment: { lights: 1, water: 2 }, world: { ...world, trains: [] }, leftOut };
+  const { recipe } = gameAt(2696000, 1088000, opened);
+  const { versions, camera } = gameAt(2696000, 1088000).recipe;
+  assert.deepEqual(rounded(recipe), rounded({ ...recipe, ...opened, versions, camera }));
+  assert.deepEqual([recipe.player.mode, recipe.options.night, recipe.moment.water], ['walk', false, 2]);
 });

@@ -127,6 +127,24 @@ const speciesName = (tree: PickedTree | RemovalRecord['tree']) => (tree?.species
 const SELECTED_COLOUR = 0x4fe3ff;
 const ASKING_COLOUR = 0xff3b30;
 
+/** What the world needs of a removal. */
+export type AppliedRemoval = Pick<RemovalRecord, 'id' | 'kind' | 'e' | 'n' | 'ref' | 'building'>;
+
+/** Takes these trees and buildings out of the world, and puts those of before back. `trees`: those taken out before; returns those now. */
+export function applyRemovals(world: Pick<WorldStreamer, 'origin' | 'lowRoadside' | 'setBuildingRemovals' | 'setTreeEdits'>, records: readonly AppliedRemoval[], racing: boolean, treesBefore: readonly TreeRemoval[]): TreeRemoval[] {
+  const at = (r: AppliedRemoval): { x: number; z: number } => ({ x: r.e - world.origin.e0, z: world.origin.n0 - r.n });
+  // the trees beside the roads are lower in free drives only
+  world.lowRoadside = !racing;
+  world.setBuildingRemovals(records.filter((r) => r.kind === 'building').map((r) => ({ key: r.id, ...(r.ref !== undefined ? { ref: r.ref } : {}), ...at(r), w: r.building?.w ?? 10, d: r.building?.d ?? 10 })));
+  const trees: TreeRemoval[] = records.filter((r) => r.kind === 'tree').map((r) => ({ ...at(r), r: TREE_REMOVAL_RADIUS }));
+  const key = (t: TreeRemoval) => `${t.x.toFixed(2)},${t.z.toFixed(2)}`;
+  const before = new Set(treesBefore.map(key));
+  const after = new Set(trees.map(key));
+  const changed = [...trees.filter((t) => !before.has(key(t))), ...treesBefore.filter((t) => !after.has(key(t)))];
+  if (changed.length) world.setTreeEdits(trees.length ? { removed: trees, placed: [] } : undefined, changed.map((t): Box2 => ({ minX: t.x - 2, maxX: t.x + 2, minZ: t.z - 2, maxZ: t.z + 2 })));
+  return trees;
+}
+
 export class RemovalTool implements MapOverlay, WorldObjects {
   /** The map's box of the picked record (hidden without one). */
   readonly panel: HTMLElement;
@@ -139,6 +157,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   private readonly highlight: LineSegments<BufferGeometry, LineBasicMaterial>;
   private racingInSync: boolean | null = null;
   private treesApplied: TreeRemoval[] = [];
+  /** The removals of a picture that is opened, in place of the player's. */
+  private picture: { records: readonly AppliedRemoval[]; racing: boolean } | undefined;
   /** "Show removed objects" of the "Remove object" tool (for the visit). */
   private ticked = false;
   /** The record whose box is open on the map: always marked, also without the other markers. */
@@ -159,8 +179,14 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       this.sync();
       this.renderAll();
     });
-    host.world.onBuildingResolved = (key, ref) => void host.book.resolve(key, ref).catch(() => undefined);
+    host.world.onBuildingResolved = (key, ref) => void (!this.picture && host.book.resolve(key, ref).catch(() => undefined));
     this.renderAll();
+  }
+
+  /** Shows the removals of a picture that is opened, or the player's own again (undefined). The saved ones stay as they are. */
+  showPicture(picture: { records: readonly AppliedRemoval[]; racing: boolean } | undefined): void {
+    this.picture = picture;
+    this.sync();
   }
 
   private get origin(): { e0: number; n0: number } {
@@ -197,23 +223,9 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   /** Hands the world the buildings and trees removed now. */
   private sync(): void {
-    const racing = this.inPlay();
-    this.racingInSync = racing;
-    // the trees beside the roads are lower in free drives only
-    this.host.world.lowRoadside = !racing;
-    const records = this.applied;
-    this.host.world.setBuildingRemovals(
-      records
-        .filter((r) => r.kind === 'building')
-        .map((r) => ({ key: r.id, ...(r.ref !== undefined ? { ref: r.ref } : {}), ...this.toWorld(r), w: r.building?.w ?? 10, d: r.building?.d ?? 10 })),
-    );
-    const trees: TreeRemoval[] = records.filter((r) => r.kind === 'tree').map((r) => ({ ...this.toWorld(r), r: TREE_REMOVAL_RADIUS }));
-    const key = (t: TreeRemoval) => `${t.x.toFixed(2)},${t.z.toFixed(2)}`;
-    const before = new Set(this.treesApplied.map(key));
-    const after = new Set(trees.map(key));
-    const changed = [...trees.filter((t) => !before.has(key(t))), ...this.treesApplied.filter((t) => !after.has(key(t)))];
-    this.treesApplied = trees;
-    if (changed.length) this.host.world.setTreeEdits(trees.length ? { removed: trees, placed: [] } : undefined, changed.map((t): Box2 => ({ minX: t.x - 2, maxX: t.x + 2, minZ: t.z - 2, maxZ: t.z + 2 })));
+    this.racingInSync = this.inPlay();
+    const { records, racing } = this.picture ?? { records: this.applied, racing: this.racingInSync };
+    this.treesApplied = applyRemovals(this.host.world, records, racing, this.treesApplied);
   }
 
   /** Applies the removals for a race in play or not, when that changed (per frame, and at once when the race rules begin or end). */

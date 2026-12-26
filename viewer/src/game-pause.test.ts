@@ -82,3 +82,27 @@ describe('the free camera', () => {
     assert.ok(out.z > 35, 'out through the mouth');
   });
 });
+
+describe('the camera of an opened picture', () => {
+  const from = eye({ x: 5, y: -20, z: 7, yaw: 1, pitch: 1.2 });
+  it('stands exactly there, also below the ground and out of the map, until the player moves it', () => {
+    const ground = flat({ inside: () => ({ x: 0, z: 0 }) });
+    const cam = new FreeCamera(from, 33, 12);
+    assert.ok(cam.stands(from.yaw, from.pitch));
+    assert.deepEqual(cam.pose(from.yaw, from.pitch, ground), from);
+    cam.move(0.1, 0, 0, 1);
+    assert.ok(cam.fov < 33, 'a zoom');
+    assert.deepEqual(cam.pose(from.yaw, from.pitch, ground), from, 'leaves it where it is');
+    cam.move(0.1, 0, 1, 0);
+    assert.ok(!cam.stands(from.yaw, from.pitch));
+    const { x, z } = cam.pose(from.yaw, from.pitch, ground);
+    assert.deepEqual([x, z], [0, 0], 'from then on the free camera of the pause');
+  });
+
+  it('turns around the point at the saved distance', () => {
+    const cam = new FreeCamera(eye(), 50, 20);
+    assert.ok(!cam.stands(0.3, 0));
+    const p = cam.pose(0.3, -0.5, flat());
+    near(Math.hypot(p.x - 0, p.z - (8 - 20 * Math.cos(Math.atan2(2, 8)))), 20 * Math.cos(0.5), 'the distance in plan');
+  });
+});

@@ -36,6 +36,8 @@ export interface GameRecipeHost {
   gameName: string;
   /** The host's own version. */
   hostVersion: string | undefined;
+  /** What the recipe of an opened picture says of the world, as it is drawn now (game-open-picture.ts). */
+  opened(): Pick<PictureRecipe, 'player' | 'vehicles' | 'options' | 'moment' | 'world' | 'leftOut'> | undefined;
 }
 
 /** What the pause knows of the picture: its format and size, the free camera, and the time of the world, s. */
@@ -75,6 +77,24 @@ export function makeGameRecipe(host: GameRecipeHost) {
     const far = (e: number, n: number): number => Math.hypot(e - view.e, n - view.n);
     const farOf = (points: readonly (readonly [number, number, ...number[]])[]): number => Math.min(...points.map(([e, n]) => far(e, n)));
 
+    const crs = worldPkg?.manifest.crs;
+    const head = {
+      format: RECIPE_FORMAT,
+      version: RECIPE_VERSION,
+      versions: {
+        engine: ENGINE_API_VERSION,
+        game: line(host.gameName, 80),
+        ...(host.hostVersion ? { host: line(host.hostVersion, 80) } : {}),
+        map: mapVersion(host, view),
+      },
+      coordinates: coordinatesOf(crs),
+      picture,
+      camera: view,
+    } as const;
+    // (what is drawn is that of the opened picture, not the player's own)
+    const opened = host.opened();
+    if (opened) return { ...head, ...opened };
+
     const options = pictureOptions(prefs.options());
     options.quality = QUALITIES.indexOf(graphics.quality);
     options.antialias = host.antialias;
@@ -113,21 +133,9 @@ export function makeGameRecipe(host: GameRecipeHost) {
       ...(ghost ? { ghost: { kind: ghost.vehicle, ...at(ghost.pose), heading: headingOf(ghost.pose.yaw), pitch: degrees(ghost.pose.pitch), roll: degrees(ghost.pose.roll) } } : {}),
     };
 
-    const crs = worldPkg?.manifest.crs;
-    const coordinates: RecipeCoordinates = crs?.horizontal === 'local' ? { horizontal: 'local', vertical: crs.vertical, projection: crs.projection } : { horizontal: 'EPSG:2056', vertical: 'LN02' };
     const first = seats[0];
     return {
-      format: RECIPE_FORMAT,
-      version: RECIPE_VERSION,
-      versions: {
-        engine: ENGINE_API_VERSION,
-        game: line(host.gameName, 80),
-        ...(host.hostVersion ? { host: line(host.hostVersion, 80) } : {}),
-        map: { data: line(host.stamp()?.data ?? '', 2000), blocks: blocksOf(view) },
-      },
-      coordinates,
-      picture,
-      camera: view,
+      ...head,
       player: { ...at(seatPosition(first)), mode: first.driving?.active ? 'drive' : first.ride ? 'train' : walker.fly ? 'fly' : 'walk' },
       vehicles: seats.flatMap((s) => vehicleOf(s) ?? []),
       options,
@@ -143,7 +151,7 @@ export function makeGameRecipe(host: GameRecipeHost) {
           ? near(
               worldPkg.trains.list.map((train) => {
                 const p = placeOn(train.route, train.s);
-                return { kind: train.kind, ...about(p.x, p.y, p.z), heading: round(headingOf(Math.atan2(-p.dx, -p.dz))), speed: round(train.moving ? train.v : 0) };
+                return { kind: train.kind, ...about(p.x, p.y, p.z), heading: round(headingOf(Math.atan2(-p.dx, -p.dz))), speed: round(train.v) };
               }),
               RECIPE_LIMITS.trains,
             )
@@ -194,19 +202,26 @@ export function makeGameRecipe(host: GameRecipeHost) {
           : {}),
       };
     }
-
-    /** The blocks that the camera sees: their revisions in a published map, and the ids of their layers. */
-    function blocksOf(from: PictureRecipe['camera']): PictureRecipe['versions']['map']['blocks'] {
-      const revisions = host.revisions() ?? {};
-      const builds = readRaceBuilds(worldPkg?.manifest.raceBuild);
-      const seen = areasInView(from, builds.map((b) => ({ ...b.area, id: b.id, groups: b.groups })));
-      const out: PictureRecipe['versions']['map']['blocks'] = {};
-      for (const b of seen.slice(0, RECIPE_LIMITS.blocks)) out[b.id] = { ...(Object.hasOwn(revisions, b.id) ? { revision: revisions[b.id]!.revision } : {}), layers: { ...b.groups } };
-      // (a block built before there were ids of layers does not say where it is)
-      for (const [id, { revision }] of Object.entries(revisions)) if (!builds.some((b) => b.id === id) && Object.keys(out).length < RECIPE_LIMITS.blocks) out[id] = { revision };
-      return out;
-    }
   };
 }
+
+/** The system of the places on a map. */
+export const coordinatesOf = (crs: NonNullable<GameState['worldPkg']>['manifest']['crs'] | undefined): RecipeCoordinates =>
+  crs?.horizontal === 'local' ? { horizontal: 'local', vertical: crs.vertical, projection: crs.projection } : { horizontal: 'EPSG:2056', vertical: 'LN02' };
+
+/** The blocks that the camera sees: their revisions in a published map, and the ids of their layers. */
+function blocksInView({ game, revisions: published }: { game: Pick<GameState, 'worldPkg'> } & Pick<GameRecipeHost, 'revisions'>, from: PictureRecipe['camera']): PictureRecipe['versions']['map']['blocks'] {
+  const revisions = published() ?? {};
+  const builds = readRaceBuilds(game.worldPkg?.manifest.raceBuild);
+  const seen = areasInView(from, builds.map((b) => ({ ...b.area, id: b.id, groups: b.groups })));
+  const out: PictureRecipe['versions']['map']['blocks'] = {};
+  for (const b of seen.slice(0, RECIPE_LIMITS.blocks)) out[b.id] = { ...(Object.hasOwn(revisions, b.id) ? { revision: revisions[b.id]!.revision } : {}), layers: { ...b.groups } };
+  // (a block built before there were ids of layers does not say where it is)
+  for (const [id, { revision }] of Object.entries(revisions)) if (!builds.some((b) => b.id === id) && Object.keys(out).length < RECIPE_LIMITS.blocks) out[id] = { revision };
+  return out;
+}
+
+/** The version of the map that is open, as a recipe says it. */
+export const mapVersion = (host: Parameters<typeof blocksInView>[0] & Pick<GameRecipeHost, 'stamp'>, from: PictureRecipe['camera']): PictureRecipe['versions']['map'] => ({ data: line(host.stamp()?.data ?? '', 2000), blocks: blocksInView(host, from) });
 
 export type GameRecipe = ReturnType<typeof makeGameRecipe>;

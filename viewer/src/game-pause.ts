@@ -95,18 +95,29 @@ export class FreeCamera {
   /** Where the camera looks at the start. */
   readonly yaw: number;
   readonly pitch: number;
+  /** The camera of an opened picture: it stands exactly here, wherever that is, until the player moves it. */
+  private exact: CameraPose | undefined;
 
-  /** From the camera of the game, so that the picture does not jump. `vehicle`: what stands in the middle; undefined: the player's own eyes. */
-  constructor(eye: CameraPose, fov: number, vehicle?: Point) {
+  /**
+   * From the camera of the game, so that the picture does not jump. `vehicle`: what stands in the middle; undefined: the
+   * player's own eyes; a number: this is the camera of an opened picture, and the point that it turns around is so far before it, m.
+   */
+  constructor(eye: CameraPose, fov: number, vehicle?: Point | number) {
     this.fov = fov;
     this.yaw = eye.yaw;
     this.pitch = eye.pitch;
-    this.nearest = vehicle ? FREE_CAMERA.nearest : 0;
+    this.nearest = typeof vehicle === 'number' ? Math.min(vehicle, FREE_CAMERA.nearest) : vehicle ? FREE_CAMERA.nearest : 0;
     this.centre = { x: eye.x, y: eye.y, z: eye.z };
     this.distance = 0;
-    if (!vehicle) return;
-    // the point of the line of sight that is nearest to the vehicle
+    if (vehicle === undefined) return;
     const f = { x: -Math.sin(eye.yaw) * Math.cos(eye.pitch), y: Math.sin(eye.pitch), z: -Math.cos(eye.yaw) * Math.cos(eye.pitch) };
+    if (typeof vehicle === 'number') {
+      this.exact = { ...eye };
+      this.distance = vehicle;
+      this.centre = { x: eye.x + f.x * vehicle, y: eye.y + f.y * vehicle, z: eye.z + f.z * vehicle };
+      return;
+    }
+    // the point of the line of sight that is nearest to the vehicle
     const far = (vehicle.x - eye.x) * f.x + (vehicle.y - eye.y) * f.y + (vehicle.z - eye.z) * f.z;
     const at = { x: eye.x + f.x * far, y: eye.y + f.y * far, z: eye.z + f.z * far };
     if (far >= this.nearest && Math.hypot(at.x - vehicle.x, at.y - vehicle.y, at.z - vehicle.z) < 3) {
@@ -120,8 +131,17 @@ export class FreeCamera {
     }
   }
 
+  /** Whether it stands exactly as in the opened picture when the player looks along `yaw` and `pitch`. */
+  stands(yaw: number, pitch: number): boolean {
+    if (this.exact && (yaw !== this.yaw || pitch !== this.pitch)) this.exact = undefined;
+    return !!this.exact;
+  }
+
   /** Nearer (positive) or farther, up or down and zoom, each −1…1 (more with a run key). */
   move(dt: number, nearer: number, climb: number, zoom: number): void {
+    if (!nearer && !climb && !zoom) return;
+    // (a zoom leaves the camera where it is)
+    if (nearer || climb) this.exact = undefined;
     const { farthest, lowest, highest, fovMin, fovMax } = FREE_CAMERA;
     this.distance = clamp(this.distance - nearer * (2 + this.distance) * dt, this.nearest, farthest);
     this.up = clamp(this.up + climb * (2 + this.distance / 3) * dt, lowest, highest);
@@ -130,11 +150,13 @@ export class FreeCamera {
 
   /** A turn of the mouse wheel, in pixels. */
   wheel(delta: number): void {
+    this.exact = undefined;
     this.distance = clamp((this.distance + 1) * Math.exp(delta * 0.0012) - 1, this.nearest, FREE_CAMERA.farthest);
   }
 
   /** The camera when the player looks along `yaw` and `pitch`. */
   pose(yaw: number, pitch: number, ground: FreeCameraGround): CameraPose {
+    if (this.exact) return this.exact;
     const { x, z } = this.centre;
     const y = this.centre.y + this.up;
     const flat = Math.cos(pitch) * this.distance;
@@ -200,12 +222,24 @@ export interface GamePauseHost {
   train(): Point | undefined;
   recipe: GameRecipe;
   /** What a saved picture needs of the host and the map. */
-  picture: Pick<GamePictureHost, 'plugins' | 'logo' | 'gameName' | 'credits'>;
+  picture: Pick<GamePictureHost, 'plugins' | 'logo' | 'gameName' | 'credits' | 'openFile'>;
   /** Just before the world stops. */
   onPause(): void;
   /** The world goes on after `ms` of pause, with the next step. */
   onContinue(ms: number): void;
   signal: AbortSignal;
+}
+
+/** A picture that is opened, shown in the pause (game-open-picture.ts). */
+export interface PauseView {
+  /** Where its camera stands and looks; the angle of the window from top to bottom, degrees; how far before it the point lies that it turns around, m. */
+  camera: CameraPose;
+  fov: number;
+  distance: number;
+  /** The time of the world in it, ms. */
+  time: number;
+  /** The player goes on: the world is again as it was before the picture. `gone`: something else has the view now. Returns whether the pause must still wait for the world around the player. */
+  close(gone: boolean): () => boolean;
 }
 
 /** What the player had before the pause. */
@@ -223,6 +257,8 @@ export function makeGamePause(host: GamePauseHost) {
   let before: Before | undefined;
   /** The player goes on: one more frame puts the camera back, and the world loads what is seen there; then the next step is taken. */
   let leaving: 'asked' | 'back' | undefined;
+  let view: PauseView | undefined;
+  let waits: (() => boolean) | undefined;
   /** Keys that were down at the start do nothing until they are released (the throttle is not "nearer"). */
   let staleKeys = new Set<string>();
   /** The same for the sticks and triggers. */
@@ -285,6 +321,18 @@ export function makeGamePause(host: GamePauseHost) {
     showHint();
   }
 
+  /** Shows a picture that is opened, in the pause that is on or begins for it; false when there can be none now. Another one that is open must be closed before. */
+  function show(picture: PauseView): boolean {
+    begin();
+    if (!free || leaving) return false;
+    view = picture;
+    const { camera: eye } = picture;
+    free = new FreeCamera(eye, picture.fov, picture.distance);
+    Object.assign(desktop, (looked = { yaw: eye.yaw, pitch: eye.pitch }));
+    hideHint();
+    return true;
+  }
+
   /** "Continue": the world goes on in the next frame but one. */
   function end(): void {
     if (!free) return;
@@ -292,9 +340,11 @@ export function makeGamePause(host: GamePauseHost) {
     picture.close();
   }
 
-  /** `moved`: the player is somewhere else now, and looks where they were made to look. */
-  function putBack(moved = false): void {
+  /** `moved`: the player is somewhere else now, and looks where they were made to look. `gone`: something else has the view now. */
+  function putBack(moved = false, gone = moved): void {
     if (!before) return;
+    waits = view?.close(gone);
+    view = undefined;
     const b = before;
     before = undefined;
     if (!moved) {
@@ -326,8 +376,11 @@ export function makeGamePause(host: GamePauseHost) {
     if (!free) return false;
     clock.stop(last);
     const moved = place !== placeNow();
+    // (after an opened picture the world around the player comes back first)
+    if (leaving === 'back' && !ended && !moved && waits?.()) return true;
     if (ended || moved || leaving === 'back') {
-      putBack(moved);
+      putBack(moved, ended || moved);
+      waits = undefined;
       free = leaving = undefined;
       host.onContinue(clock.go(last));
       return false;
@@ -369,8 +422,9 @@ export function makeGamePause(host: GamePauseHost) {
     if (picture.busy) return void Object.assign(desktop, looked);
     const fast = key('run') ? 3 : 1;
     desktop.yaw -= (key('turn') * TURN + padMoves.turn * PAD_TURN) * dt;
-    desktop.tilt(key('look') * TURN * 0.6 * dt + padMoves.look * PAD_TURN * 0.6 * dt);
-    if (cam.distance > 1) desktop.pitch = Math.min(0.7, desktop.pitch);
+    const tilt = key('look') * TURN * 0.6 * dt + padMoves.look * PAD_TURN * 0.6 * dt;
+    if (tilt) desktop.tilt(tilt);
+    if (!cam.stands(desktop.yaw, desktop.pitch) && cam.distance > 1) desktop.pitch = Math.min(0.7, desktop.pitch);
     const steps = gamepad.raw?.buttons;
     const zoomPad = held || !gamepad.active ? 0 : (steps?.[BUTTON.up]?.pressed ? 1 : 0) - (steps?.[BUTTON.down]?.pressed ? 1 : 0);
     cam.move(dt, key('forward') * fast + padMoves.nearer, key('climb') * fast + padMoves.climb, key('fly-faster') - key('fly-slower') + zoomPad);
@@ -511,9 +565,12 @@ export function makeGamePause(host: GamePauseHost) {
   /** The box, the frame and the picture that is saved; none once the player goes on. */
   const picture = makeGamePicture({ ...host.picture, container, game, renderer, scene: host.scene, camera, paused: () => !!free && !leaving, recipe, signal });
 
+  /** The time of the world for a real one, ms. */
+  const time = (now: number): number => view?.time ?? clock.at(now);
+
   /** The recipe of a picture of the pause (picture-recipe.ts), as the camera stands now; undefined without a pause or a map. */
   function recipe(size: PictureRecipe['picture'] = { format: 'screen', ...windowSize() }): PictureRecipe | undefined {
-    return free && host.recipe({ picture: size, camera, distance: free.distance, time: clock.at(performance.now()) / 1000 });
+    return free && host.recipe({ picture: size, camera, distance: free.distance, time: time(performance.now()) / 1000 });
   }
 
   return {
@@ -527,8 +584,15 @@ export function makeGamePause(host: GamePauseHost) {
     frame,
     recipe,
     picture,
-    /** The time of the world for a real one, ms. */
-    time: (now: number): number => clock.at(now),
+    time,
+    show,
+    /** The angle of the window while a picture is opened, degrees. */
+    get fov(): number {
+      return free?.fov ?? camera.fov;
+    },
+    set fov(degrees: number) {
+      if (free) free.fov = degrees;
+    },
   };
 }
 

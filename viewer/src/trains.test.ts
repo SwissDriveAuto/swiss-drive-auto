@@ -289,4 +289,32 @@ describe('the trains', () => {
     w.update(21, [eye], player);
     assert.equal(w.list.length, 2);
   });
+
+  it('of a picture stand on the rails at their place, those of the game come back as they were', () => {
+    const w = world();
+    const own = [...w.list];
+    const before = own.map((t) => [t.s, t.v]);
+    const place = { kind: 'regional', x: 2500, y: 10, z: 0, dx: 1, dz: 0, speed: 12 } as const;
+    w.showPicture([place, { ...place, x: 4500, y: 15, dx: -1 }, { ...place, z: 300 }, { ...place, x: 9000 }]);
+    assert.equal(w.pictureMissing, 2, 'two have no rails there');
+    assert.equal(w.list.length, 2);
+    const at = () => w.list.map((t) => { const p = placeOn(t.route, t.s); return [Math.round(p.x), Math.round(p.dx), t.v]; });
+    assert.deepEqual(at(), [[2500, 1, 12], [4500, -1, 12]], 'one looks the other way');
+    w.update(5, [eye], player);
+    w.update(9, [eye], player);
+    assert.deepEqual(at(), [[2500, 1, 12], [4500, -1, 12]], 'and they do not move');
+    w.showPicture(undefined);
+    assert.deepEqual(w.list, own);
+    assert.deepEqual(own.map((t) => [t.s, t.v]), before);
+  });
+
+  it('of a picture come when their rails are loaded', () => {
+    const w = world([west]);
+    w.showPicture([{ kind: 'regional', x: 5000, y: 20, z: 0, dx: 1, dz: 0, speed: 0 }]);
+    assert.equal(w.pictureMissing, 1);
+    w.setNet(new RailNet([west, east]));
+    assert.deepEqual([w.pictureMissing, w.list.length], [0, 1]);
+    w.showPicture(undefined);
+    assert.equal(w.list.length, 2);
+  });
 });

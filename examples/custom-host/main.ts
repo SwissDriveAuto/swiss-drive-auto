@@ -8,7 +8,8 @@
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
  * same one as a preview (`extraObjects`). On the settings page two buttons show a new version in the place of the first
  * fountain and take it away again, and take the player there (`ctx.objects`, `ctx.teleport`). Pictures saved in the pause
- * have a made-up logo, and the box for them has a button of this host. Players can drop an object of their own on the
+ * have a made-up logo, and the box for them has a button of this host; its settings page lists the shared ones and opens
+ * them again (`ctx.openPicture`). Players can drop an object of their own on the
  * game (`tryObjectPlugin`).
  */
 import {
@@ -88,7 +89,8 @@ const examplePlugin: GamePlugin<GameHandle> = {
     intro.textContent = 'This page comes from the example host’s plugin. Finishes of this visit:';
     const list = document.createElement('ul');
     const actions = document.createElement('p');
-    content.append(intro, list, actions);
+    const shared = document.createElement('p');
+    content.append(intro, list, actions, shared);
 
     // a new version of the fountain in the place of the old one: only this player sees it, and in a race the old one is there
     const swap = Object.assign(document.createElement('button'), { type: 'button' });
@@ -114,6 +116,19 @@ const examplePlugin: GamePlugin<GameHandle> = {
         }),
       );
       if (!finishes.length) list.append(Object.assign(document.createElement('li'), { textContent: 'none yet' }));
+      // the shared pictures: a click shows the view again (a real host has the recipes on its server)
+      shared.replaceChildren(
+        ...pictures.flatMap(({ recipe }, i) => {
+          if (!recipe) return [];
+          const open = Object.assign(document.createElement('button'), { type: 'button', textContent: `Open picture ${i + 1}` });
+          open.addEventListener('click', async () => {
+            const result = await ctx.openPicture?.(recipe);
+            if (result && !result.opened) ctx.note(result.text);
+            else console.info('[example] opened a picture; not the same:', result?.differences.map((d) => d.what).join(', ') || 'nothing');
+          });
+          return [open, ' '];
+        }),
+      );
     };
     renderList();
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
