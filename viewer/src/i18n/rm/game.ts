@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Cumenzar',
   'game.split.started': 'Per terminar il visur dividì, avra il menu sura a dretga.',
   'game.split.onlyDrive': 'Sin il visur dividì manischais vus tuts dus mo. Per cursas, editurs, la chasa, trens ed ir a pe, termina il visur dividì en il menu.',
+  'game.split.comeToo': 'Vegns ti era?',
   'game.split.padLost': 'Il gamepad dal giugader {number} è svanì. Per cuntinuar, smatga in buttun sin quel u sin in auter gamepad.',
   'game.split.noRoom': 'Qua na datti nagina via per il segund vehichel. Va sin ina via ed emprova anc ina giada.',
   'game.split.loading': 'Visur dividì: la charta vegn chargiada per vus dus…',

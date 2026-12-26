@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Başlat',
   'game.split.started': 'Bölünmüş ekranı bitirmek için sağ üstteki menüyü aç.',
   'game.split.onlyDrive': 'Bölünmüş ekranda ikiniz de yalnızca sürersiniz. Yarış, tasarımcı, ev, tren ve yürüyüş için bölünmüş ekranı menüden bitir.',
+  'game.split.comeToo': 'Sen de gelir misin?',
   'game.split.padLost': 'Oyuncu {number} için oyun kumandası bağlı değil. Devam etmek için onda ya da başka bir kumandada bir düğmeye bas.',
   'game.split.noRoom': 'Burada ikinci araç için yol yok. Bir yola git ve yeniden dene.',
   'game.split.loading': 'Bölünmüş ekran: harita ikiniz için yükleniyor…',

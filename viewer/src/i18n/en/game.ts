@@ -137,6 +137,7 @@ export const game = {
   'game.split.start': 'Start',
   'game.split.started': 'To end the split screen, open the menu at the top right.',
   'game.split.onlyDrive': 'On the split screen you both only drive. For races, editors, the house, trains and walking, end the split screen in the menu.',
+  'game.split.comeToo': 'Teleport too?',
   'game.split.padLost': 'The gamepad of player {number} is gone. To go on, press a button on it or on another gamepad.',
   'game.split.noRoom': 'There is no road here for the second vehicle. Drive to a road and try again.',
   'game.split.loading': 'Split screen: the map is loading for both of you…',

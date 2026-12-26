@@ -255,8 +255,8 @@ export function makeGameFrame(host: GameFrameHost) {
     for (let i = 0; i < parts.length; i++) {
       const s = seats[i]!;
       const p = parts[i]!;
-      // (their map is over it)
-      if (splitMaps.isOpen(s)) continue;
+      // (their map or a loading screen is over it)
+      if (splitMaps.covers(s)) continue;
       game.worldPkg?.aim(i);
       splitMaps.aim(i);
       lightFor(s, dt, worldDt);
@@ -345,7 +345,17 @@ export function makeGameFrame(host: GameFrameHost) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, jumps.covering || seats[i]!.dataHold || splitMaps.holds(seats[i]!));
+        for (let i = 0; i < seats.length; i++) {
+          const s = seats[i]!;
+          if (!s.driving?.active) continue;
+          const at = splitMaps.heldAt(s);
+          if (at) {
+            // the teleport of one person: they look on over its point, and the world there loads
+            s.rig.position.set(at.x, at.y, at.z);
+            s.rig.rotation.y = at.yaw;
+            s.camera.rotation.set(-0.12, 0, 0);
+          } else updateDriving(s, dt, worldTime / 1000, jumps.covering || s.dataHold || splitMaps.holds(s));
+        }
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);

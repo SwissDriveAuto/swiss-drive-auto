@@ -139,6 +139,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Start',
   'game.split.started': 'Ca să închizi ecranul împărțit, deschide meniul din dreapta sus.',
   'game.split.onlyDrive': 'Pe ecranul împărțit amândoi doar conduceți. Pentru curse, editoare, casă, trenuri și mers pe jos, închide ecranul împărțit din meniu.',
+  'game.split.comeToo': 'Vii și tu?',
   'game.split.padLost': 'Gamepadul jucătorului {number} nu mai este conectat. Ca să continui, apasă un buton pe el sau pe alt gamepad.',
   'game.split.noRoom': 'Aici nu există drum pentru al doilea vehicul. Mergi la un drum și încearcă din nou.',
   'game.split.loading': 'Ecran împărțit: harta se încarcă pentru amândoi…',

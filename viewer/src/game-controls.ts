@@ -66,7 +66,7 @@ export interface GameControlsHost {
   bench: Pick<Benchmark, 'running'>;
   pause: Pick<GamePause, 'on' | 'action'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction' | 'entry'>;
-  splitMaps: Pick<SplitMaps, 'action' | 'isOpen'>;
+  splitMaps: Pick<SplitMaps, 'action' | 'busy'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
@@ -275,7 +275,7 @@ export function makeGameControls(host: GameControlsHost) {
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || !!game.nav?.mapOpen;
-    const change = gamepad.poll(mode, covered || splitMaps.isOpen(seat), desktop.layer, game.seats.flatMap((s) => (s === seat ? [] : (s.gamepad.slot ?? []))));
+    const change = gamepad.poll(mode, covered || splitMaps.busy(seat), desktop.layer, game.seats.flatMap((s) => (s === seat ? [] : (s.gamepad.slot ?? []))));
     // somebody's own gamepad is gone: the world stands still until they have one again
     if (gamepad.waiting && !pause.on) pause.action('pause', seat);
     if (seat === game.seats[0]) {

@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Démarrer',
   'game.split.started': 'Pour quitter l’écran partagé, ouvre le menu en haut à droite.',
   'game.split.onlyDrive': 'En écran partagé, vous ne pouvez que rouler. Pour les courses, les éditeurs, la maison, les trains et la marche, quitte l’écran partagé dans le menu.',
+  'game.split.comeToo': 'Venir aussi ?',
   'game.split.padLost': 'La manette du joueur {number} n’est plus là. Pour continuer, appuie sur un de ses boutons ou sur une autre manette.',
   'game.split.noRoom': 'Il n’y a pas de route ici pour le deuxième véhicule. Va sur une route et réessaie.',
   'game.split.loading': 'Écran partagé : la carte se charge pour vous deux…',

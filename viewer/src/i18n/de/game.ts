@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Start',
   'game.split.started': 'Um den geteilten Bildschirm zu beenden, öffne das Menü oben rechts.',
   'game.split.onlyDrive': 'Auf dem geteilten Bildschirm fahrt ihr beide nur. Für Rennen, Editoren, das Haus, Züge und Gehen beende ihn im Menü.',
+  'game.split.comeToo': 'Mitkommen?',
   'game.split.padLost': 'Das Gamepad von Spieler {number} ist weg. Drück eine Taste darauf oder auf einem anderen Gamepad, um weiterzufahren.',
   'game.split.noRoom': 'Hier gibt es keine Strasse für das zweite Fahrzeug. Fahr zu einer Strasse und versuch es nochmals.',
   'game.split.loading': 'Geteilter Bildschirm: Die Karte lädt für euch beide…',

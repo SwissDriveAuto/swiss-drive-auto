@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Fillo',
   'game.split.started': 'Për ta mbyllur ekranin e ndarë, hap menynë lart djathtas.',
   'game.split.onlyDrive': 'Në ekranin e ndarë të dy vetëm ngisni. Për gara, projektues, shtëpinë, trena dhe ecje, mbylle ekranin e ndarë te menyja.',
+  'game.split.comeToo': 'Vjen edhe ti?',
   'game.split.padLost': 'Leva e lojës e lojtarit {number} nuk është më e lidhur. Për të vazhduar, shtyp një buton në të ose në një levë tjetër.',
   'game.split.noRoom': 'Këtu nuk ka rrugë për mjetin e dytë. Shko te një rrugë dhe provo përsëri.',
   'game.split.loading': 'Ekrani i ndarë: harta po ngarkohet për të dy…',

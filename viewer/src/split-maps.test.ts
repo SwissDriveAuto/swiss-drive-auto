@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import { Vector3 } from 'three';
 import { defaultBindings, type Action } from './bindings.ts';
 import type { Seat } from './game-seat.ts';
@@ -26,10 +26,12 @@ function person(x: number, keys = false) {
     vehicle: { position: new Vector3(x, 0, 0), yaw: 0 },
     seat: undefined as unknown as Seat,
   };
+  const placeClear = (x: number, z: number) => void p.vehicle.position.set(x, 0, z);
   p.seat = {
     desktop: { hasKeys: keys, half: keys ? 'left' : undefined, keyBindings: HALF_BINDINGS.left, value: (id: string) => (p.down.has(id) ? 1 : 0), held: (id: string) => p.down.has(id), yaw: 0 },
     gamepad: { get raw() { return keys ? undefined : p.pad; } },
-    driving: { active: true, vehicle: p.vehicle, halt: () => !p.flying && !!++p.halts },
+    walker: { position: new Vector3() },
+    driving: { active: true, vehicle: p.vehicle, placeClear, halt: () => !p.flying && !!++p.halts },
   } as unknown as Seat;
   return p;
 }
@@ -47,6 +49,7 @@ function fakeNav() {
     aim: (own: boolean) => void (nav.shown = own),
     place: () => undefined,
     update: () => undefined,
+    teleported: () => undefined,
     dispose: () => void (nav.disposed = true),
   };
   return nav;
@@ -55,29 +58,59 @@ function fakeNav() {
 let stop = new AbortController();
 afterEach(() => {
   stop.abort();
+  mock.restoreAll();
   stop = new AbortController();
 });
 
 function setup(second = person(500)) {
   const people = [person(0), second];
-  const [first, other] = [fakeNav(), fakeNav()];
+  const navs = [fakeNav(), fakeNav()] as const;
+  const [first, other] = navs;
   const game = {
     seats: people.map((p) => p.seat),
     nav: first,
     races: { racing: false },
-    worldPkg: { source: {}, manifest: { map: { levels: [{ level: 0, size: 1000, minMetresPerPixel: 0, tiles: [] }] } } },
+    disposed: false,
+    worldPkg: { watchView: () => undefined, viewPicture: () => ({ ready: world.ready, done: 0, total: 1 }), source: {}, manifest: { map: { levels: [{ level: 0, size: 1000, minMetresPerPixel: 0, tiles: [] }] } } },
     scenery: { extent: { minX: -9000, maxX: 9000, minZ: -9000, maxZ: 9000 } },
   };
+  const world = { ready: true, moving: false, told: [] as string[] };
   const container = new FakeNode('div');
-  const maps = makeSplitMaps({ container, game, prefs: { settings: { bindings: defaultBindings() } }, hud: { notesOff: false }, credits: { sources: {} }, keyLayout: () => undefined, makeNavigation: () => other, house: () => undefined, signal: stop.signal } as unknown as SplitMapsHost);
+  const maps = makeSplitMaps({ container, game, prefs: { settings: { bindings: defaultBindings() } }, hud: { notesOff: false }, credits: { sources: {} }, keyLayout: () => undefined, makeNavigation: () => other, house: () => undefined,
+    asks: () => ({ ready: () => world.ready, ground: () => 0, bound: () => 0, queries: { road: () => undefined, blocked: () => false, top: () => 0 } }),
+    covers: () => true, openShare: () => 1, joining: () => false, reportSoon: () => undefined, moving: () => world.moving,
+    beside: (who: Seat, other: Seat) => (who.driving!.vehicle.position.copy(other.driving!.vehicle.position).x += 3),
+    teleported: (_: Seat, label: string) => world.told.push(label),
+    signal: stop.signal } as unknown as SplitMapsHost);
   let now = 1000;
+  mock.method(performance, 'now', () => now);
   const parts = partsOf(2, 1280, 720);
   const frame = (covered = false) => {
     maps.update((now += 100), covered);
     maps.draw(now, parts);
   };
   frame();
-  return { maps, people, game, navs: [first, other], frame, act: (i: number, a: Action) => maps.action(people[i]!.seat, a), open: () => maps.state.map((s) => s.open) };
+  const run = async (n: number, covered = false) => {
+    for (let i = 0; i < n; i++) {
+      frame(covered);
+      await Promise.resolve().then(() => undefined);
+    }
+  };
+  /** What a person presses and lets go. */
+  const tap = (i: number, button: number) => {
+    people[i]!.pad = pad([button]);
+    frame();
+    people[i]!.pad = pad();
+    frame();
+  };
+  /** The person opens the map, has a destination, and teleports. */
+  const jump = (i: number) => {
+    maps.action(people[i]!.seat, 'drive-map');
+    navs[i]!.setDestination(i ? -3000 : 3000, 0, i ? 'Elsewhere' : 'There');
+    tap(i, 5);
+  };
+  const x = () => people.map((p) => Math.round(p.vehicle.position.x));
+  return { world, run, tap, jump, x, maps, people, game, navs, frame, act: (i: number, a: Action) => maps.action(people[i]!.seat, a), open: () => maps.state.map((s) => s.open) };
 }
 
 test('each one opens their own map, and only their own gamepad moves it', () => {
@@ -162,4 +195,86 @@ test('nothing moves a map under a menu, a race closes the maps, and alone there 
   assert.equal(g.navs[1]!.disposed, true);
   assert.equal(g.navs[0]!.shown, true);
   assert.equal(g.act(0, 'drive-map'), false, 'the large map again');
+});
+
+test('a teleport takes only its person; the other one is asked, and yes puts them beside', async () => {
+  const g = setup();
+  g.world.ready = false;
+  g.jump(0);
+  assert.deepEqual([g.x(), g.open()], [[3000, 500], [false, false]]);
+  assert.deepEqual(g.maps.state.map((s) => s.covered), [true, false], 'the screen is over one half');
+  assert.deepEqual([g.maps.holds(g.people[0]!.seat), g.maps.holds(g.people[1]!.seat)], [true, false]);
+  assert.equal(g.act(0, 'drive-map'), true);
+  assert.deepEqual(g.open(), [false, false], 'no map behind the screen');
+  await g.run(5);
+  assert.equal(g.maps.state[1]!.asked, false, 'not there yet');
+  g.world.ready = true;
+  await g.run(12);
+  assert.deepEqual(g.maps.state.map((s) => [s.covered, s.asked]), [[false, false], [false, true]]);
+  assert.deepEqual(g.world.told, ['There']);
+  g.tap(1, 15);
+  await g.run(3);
+  assert.deepEqual(g.x(), [3000, 3003]);
+  await g.run(12);
+  assert.deepEqual(g.maps.state.map((s) => s.asked), [false, false], 'who came along asks nobody');
+});
+
+test('no, no answer, and the seconds that run only while the question is seen', async () => {
+  const g = setup();
+  g.jump(0);
+  await g.run(2);
+  const count = () => g.maps.state[1]!.count;
+  assert.equal(g.maps.state[1]!.asked, true);
+  g.tap(1, 14);
+  assert.equal(g.maps.state[1]!.asked, false, 'no');
+  await g.run(12);
+  g.jump(0);
+  await g.run(12);
+  const before = count();
+  await g.run(20, true);
+  assert.equal(count(), before, 'it stands still in a pause');
+  g.act(1, 'drive-map');
+  await g.run(20);
+  assert.equal(count(), before, 'and under their map');
+  g.act(1, 'drive-map');
+  await g.run(20);
+  assert.ok(count() < before && g.maps.state[1]!.asked);
+  g.people[1]!.pad = pad([15]);
+  g.frame(true);
+  g.frame();
+  assert.equal(g.maps.state[1]!.asked, true, 'a button from before does not answer');
+  await g.run(60);
+  assert.equal(g.maps.state[1]!.asked, false);
+  assert.deepEqual(g.x(), [3000, 500], 'no answer is a no');
+});
+
+test('the keys of a half answer; a teleport of the asked one, or of the game, takes the question away', async () => {
+  const g = setup(person(500, true));
+  g.jump(0);
+  await g.run(2);
+  assert.equal(g.maps.state[1]!.asked, true);
+  dom.press('KeyT');
+  await g.run(12);
+  assert.deepEqual(g.x(), [3000, 3003]);
+  const h = setup();
+  h.jump(0);
+  await h.run(2);
+  h.jump(1);
+  await h.run(2);
+  assert.deepEqual(h.maps.state.map((s) => s.asked), [true, false], 'now the first one is asked');
+  h.world.moving = true;
+  await h.run(1);
+  assert.deepEqual(h.maps.state.map((s) => s.asked), [false, false]);
+});
+
+test('when the split screen ends, who is still held over a point goes back', async () => {
+  const g = setup();
+  g.world.ready = false;
+  g.jump(0);
+  await g.run(3);
+  assert.equal(g.x()[0], 3000);
+  g.game.seats.pop();
+  await g.run(2);
+  assert.equal(g.people[0]!.vehicle.position.x, 0);
+  assert.equal(g.world.told.length, 0);
 });
