@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RaceDoc } from './race-model.ts';
+import { LONGEST_WAIT } from './split-landing.ts';
 import { makeSplitRace, type SplitRaceHost } from './split-race.ts';
 import { fakePage, FakeNode } from './test-dom.ts';
 
@@ -45,15 +46,18 @@ function setup() {
     frames(4);
   };
   /** Both are at the finish. */
-  const finish = () => {
-    start();
+  const cross = () => {
     runs.forEach((r, i) => {
       r.finished = true;
       r.run.finishedIn = 10 + i;
       r.run.splits = [10 + i];
     });
   };
-  return { race, races, split, seats, runs, frames, start, finish };
+  const finish = () => {
+    start();
+    cross();
+  };
+  return { race, races, split, seats, runs, frames, start, cross, finish };
 }
 
 test('the result that something else covers does not come back: the race is over', () => {
@@ -94,4 +98,35 @@ test('the list of the races goes with the split screen', () => {
   g.split.on = false;
   g.race.update(false);
   assert.equal(g.race.result.isOpen, false);
+});
+
+test('ground that still loads under a vehicle in its jump is no landing, and ends the wait only after the longest time', () => {
+  const g = setup();
+  g.start();
+  for (const s of g.seats) s.driving.vehicle.grounded = false;
+  g.cross();
+  g.frames(0.5);
+  g.seats[1]!.dataHold = true;
+  g.frames(2);
+  assert.equal(g.races.landed, 0, 'it loads');
+  g.seats[1]!.dataHold = false;
+  g.frames(1);
+  assert.equal(g.races.landed, 0, 'still in the air');
+  for (const s of g.seats) s.driving.vehicle.grounded = true;
+  g.frames(0.5);
+  assert.equal(g.races.landed, 1);
+  g.frames(2);
+  assert.equal(g.race.result.isOpen, true);
+
+  // it never loads
+  const never = setup();
+  never.start();
+  never.seats[1]!.driving.vehicle.grounded = false;
+  never.cross();
+  never.frames(0.1);
+  never.seats[1]!.dataHold = true;
+  never.frames(LONGEST_WAIT - 1);
+  assert.equal(never.races.landed, 0);
+  never.frames(4);
+  assert.equal(never.race.result.isOpen, true);
 });

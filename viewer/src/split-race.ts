@@ -193,7 +193,7 @@ export function makeSplitRace(host: SplitRaceHost) {
 
   /** What the end of the race looks at. */
   const landers = (runs: readonly RaceAttempt[]): Lander[] =>
-    runs.map(({ finished, out, driving: { active, vehicle: v } }, i) => ({ finished, out, drives: active && !seats[i]!.dataHold, grounded: v.grounded, x: v.position.x, z: v.position.z, vx: v.vx, vz: v.vz }));
+    runs.map(({ finished, out, driving: { active, vehicle: v } }) => ({ finished, out, drives: active, grounded: v.grounded, x: v.position.x, z: v.position.z, vx: v.vx, vz: v.vz }));
 
   /** The vehicles have moved for `dt` s. */
   function look(dt: number): void {
@@ -202,7 +202,9 @@ export function makeSplitRace(host: SplitRaceHost) {
     const before = [...rules.gaps];
     rules.look(racers(runs));
     if (!rules.holds && !landings.done) {
-      landings.look(dt, landers(runs));
+      // (while the map loads under somebody all stand still, also in the air: that is no landing)
+      if (seats.every((s) => !s.dataHold)) landings.look(dt, landers(runs));
+      else if (rules.phase === 'over') landings.wait(dt);
       if (landings.done) game.races.allLanded();
     }
     rules.gaps.forEach((g, i) => {

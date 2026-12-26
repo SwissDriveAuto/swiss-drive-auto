@@ -25,7 +25,7 @@ export interface Lander {
   finished: boolean;
   /** Has given up: nobody waits for them. */
   out: boolean;
-  /** Sits in the vehicle (not: flies without it, or is being teleported). */
+  /** Sits in the vehicle (not: flies without it). */
   drives: boolean;
   grounded: boolean;
   x: number;
@@ -76,7 +76,13 @@ export class Landings {
       const jumps = own.onGround < STEADY || (own.sinceFinish <= RAMP_TIME && this.ramps.some((r) => drivesTo(r, p)));
       return jumps ? [i] : [];
     });
-    if (people.every((p) => p.finished || p.out)) this.sinceLast += dt;
-    this.done = !this.waitsFor.length || this.sinceLast >= LONGEST_WAIT;
+    this.done = !this.waitsFor.length;
+    if (people.every((p) => p.finished || p.out)) this.wait(dt);
+  }
+
+  /** `dt` s after the last finish: the longest wait goes on also while the map loads and everybody stands still. */
+  wait(dt: number): void {
+    this.sinceLast += dt;
+    if (this.sinceLast >= LONGEST_WAIT) this.done = true;
   }
 }
