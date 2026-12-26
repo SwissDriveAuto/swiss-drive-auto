@@ -1,38 +1,6 @@
 /** Two people at one screen: the dialog where they join, both views and what is left afterwards (game-split.ts, game-frame.ts). */
+import { BUTTON, hold, pads, plug, stick, tap, unplug } from './fake-pads.ts';
 import { expect, test, text, type Game, type Vt } from './game.ts';
-
-interface FakePad {
-  axes: number[];
-  buttons: { pressed: boolean; touched: boolean; value: number }[];
-}
-type PadWindow = Window & { fakePads: (FakePad | null)[] };
-
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9 } as const;
-
-/** Gamepads that only this test has: `plug` puts one into a slot. */
-async function pads(game: Game): Promise<void> {
-  await game.page.addInitScript(() => {
-    const w = window as unknown as PadWindow;
-    w.fakePads = [null, null, null, null];
-    navigator.getGamepads = () => w.fakePads as unknown as Gamepad[];
-  });
-}
-const plug = (game: Game, slot: number): Promise<void> =>
-  game.page.evaluate((index) => {
-    (window as unknown as PadWindow).fakePads[index] = { id: `Pad ${index + 1}`, index, connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) } as unknown as FakePad;
-  }, slot);
-const unplug = (game: Game, slot: number): Promise<void> => game.page.evaluate((i) => void ((window as unknown as PadWindow).fakePads[i] = null), slot);
-const hold = (game: Game, slot: number, button: number, value: number): Promise<void> =>
-  game.page.evaluate(([i, b, v]) => void ((window as unknown as PadWindow).fakePads[i!]!.buttons[b!] = { pressed: v! > 0, touched: v! > 0, value: v! }), [slot, button, value]);
-const stick = (game: Game, slot: number, x: number): Promise<void> => game.page.evaluate(([i, v]) => void ((window as unknown as PadWindow).fakePads[i!]!.axes[0] = v!), [slot, x]);
-/** Two frames with the button and two without it. */
-async function tap(game: Game, slot: number, button: number): Promise<void> {
-  const frames = () => game.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await hold(game, slot, button, 1);
-  await frames();
-  await hold(game, slot, button, 0);
-  await frames();
-}
 
 const dialog = (game: Game) => game.page.locator('.split-dialog');
 const part = (game: Game, person: number) => game.page.locator('.split-part').nth(person - 1);
