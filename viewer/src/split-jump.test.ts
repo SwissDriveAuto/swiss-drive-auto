@@ -17,13 +17,14 @@ function setup(t: { mock: { method(o: object, name: string, fn: () => number): u
     desktop: { yaw: 1, pitch: 1 },
     driving: { active: true, vehicle, placeClear: (x: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, 0, z)) },
   } as unknown as Seat;
-  const world = { ground: false, picture: { ready: false, done: 0, total: 10 }, watched: [] as boolean[], said: [] as string[], map: true };
+  const world = { ground: false, picture: { ready: false, done: 0, total: 10 }, watched: [] as boolean[], said: [] as string[], map: true, reached: true, height: 0 as number | undefined };
   const part = new FakeNode('div');
   const jump = new SplitJump(seat, {
     extent: { minX: -9000, maxX: 9000, minZ: -9000, maxZ: 9000 },
     covers: () => world.map,
+    reaches: (x: number) => world.reached && x > 9000,
     ready: () => world.ground,
-    ground: () => 0,
+    ground: () => world.height,
     bound: () => 0,
     queries: { road: () => undefined, blocked: () => false, top: () => 0, object: () => 20 },
     part,
@@ -121,4 +122,20 @@ test('who flies stays in the air: over the place at once, behind the screen unti
   assert.deepEqual(g.seat.walker!.position.toArray(), [1, 2, 3], 'beside the other one');
   g.run(1000);
   assert.deepEqual([g.jump.busy, g.seat.walker!.position.toArray()], [false, [1, 2, 3]], 'and stays there');
+});
+
+test('a block that cannot be opened: back where they were, never beside the other one, and their part says why', async (t) => {
+  const g = setup(t);
+  g.world.height = undefined;
+  g.world.picture.ready = true;
+  let asked = 0;
+  const going = g.jump.go(20_000, 0, 'Far away', () => (asked++, true));
+  g.run(1000);
+  assert.deepEqual([g.jump.busy, g.world.said], [true, []]);
+  g.world.reached = false;
+  g.run(1000);
+  assert.equal(await going, false);
+  assert.deepEqual([g.jump.busy, g.vehicle.position.x, asked], [false, 0, 0]);
+  assert.equal(g.world.said.length, 1);
+  assert.match(g.world.said[0]!, /Far away/);
 });
