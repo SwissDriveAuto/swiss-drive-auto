@@ -5,6 +5,7 @@
  */
 import type { Color, Material, Mesh, Object3D } from 'three';
 import { builtInBike, type Options } from './settings.ts';
+import { colourOf } from './web-colours.ts';
 
 /** The name of the paint material in every vehicle model. */
 export const PAINT = 'paint';
@@ -22,7 +23,7 @@ export const modelPaint = (key: PaintOption, o: Pick<Options, 'bikeModel'>): num
 export const paintOf = (key: PaintOption, o: Pick<Options, 'bikeModel' | PaintOption>, own?: number): number => (o[key] < 0 ? (own ?? modelPaint(key, o)) : o[key]);
 
 /** Two colours for a second vehicle: blue, or yellow beside a blue one. */
-const SECOND_PAINT = [0x1f5fd8, 0xf2c200] as const;
+const SECOND_PAINT = [colourOf('royalblue'), colourOf('gold')] as const;
 
 /** A paint for a second vehicle that nobody takes for `first`. */
 export function otherPaint(first: number): number {

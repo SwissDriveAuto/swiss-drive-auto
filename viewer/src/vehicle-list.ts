@@ -8,8 +8,9 @@ import { isSlug } from '../../tools/lib/slug.ts';
 import type { BikeDesign } from './bike-model.ts';
 import type { CarDesign } from './car.ts';
 import { fetchModel, listModels, messageOf, modelFolder, type ModelSource } from './model-folder.ts';
-import { BIKE_LOOKS, CAR_LOOKS } from './settings.ts';
+import { BIKE_LOOKS, CAR_LOOKS, type Options } from './settings.ts';
 import type { VehicleLook } from './vehicle-file.ts';
+import type { PaintOption } from './vehicle-paint.ts';
 
 /** A vehicle in the list. Its `id` is what the settings keep. */
 export interface VehicleEntry {
@@ -80,6 +81,11 @@ export class VehicleList {
   bike(id: string): BikeDesign | undefined {
     const look = this.look('bike', id);
     return look?.kind === 'bike' ? look.design : undefined;
+  }
+
+  /** The colour that the chosen model has itself, when it comes from a file and is loaded. */
+  paint(key: PaintOption, o: Pick<Options, 'carModel' | 'bikeModel'>): number | undefined {
+    return (key === 'carPaint' ? this.car(o.carModel) : key === 'bikePaint' ? this.bike(o.bikeModel) : undefined)?.paint;
   }
 
   /** The look of a chosen vehicle; undefined while it loads (`onChange` tells) and for one that cannot be shown. */

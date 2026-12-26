@@ -154,6 +154,8 @@ export function treeSeason(o: Pick<Options, 'treeSeason' | 'xmasEdition'>): Tree
 
 /** The vehicles in the order of the `vehicle` option. */
 export const VEHICLE_CHOICES = ['car', 'bike', 'kart'] as const;
+/** The vehicle chosen in the settings. */
+export const chosenVehicle = (o: Pick<Options, 'vehicle'>): (typeof VEHICLE_CHOICES)[number] => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 /** The ids of the car's own looks. */
 export const CAR_LOOKS = ['coupe'] as const;
 /** The ids of the motorbike's own looks, in the order of `bikeLook`, the number that earlier versions saved. */
@@ -417,6 +419,13 @@ function setOption(o: Options, name: string, v: unknown): boolean {
   if (typeof v !== 'number' || !Number.isFinite(v)) return false;
   (o as unknown as Record<string, number>)[key] = Math.min(range.max, Math.max(range.min, v));
   return true;
+}
+
+/** Some options from stored data, each checked as in `fromStored`; what is missing or cannot be read is as in `defaults`. */
+export function readOptions<K extends keyof Options>(raw: unknown, keys: readonly K[], defaults: Partial<Options> = {}): Pick<Options, K> {
+  const all: Options = { ...DEFAULT_OPTIONS, ...defaults };
+  if (isRecord(raw)) for (const k of keys) if (Object.hasOwn(raw, k)) setOption(all, k, raw[k]);
+  return Object.fromEntries(keys.map((k) => [k, all[k]])) as Pick<Options, K>;
 }
 
 /** The storage the settings live in; undefined where the browser blocks it (some private modes). */

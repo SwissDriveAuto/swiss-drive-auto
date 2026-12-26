@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'prekini trku (drži)',
   'bindings.action.driveMap.label': 'Mapa tokom vožnje',
   'bindings.action.driveMap.short': 'mapa',
+  'bindings.action.vehicleLook.label': 'Izaberi vozilo, model i boju na podeljenom ekranu',
+  'bindings.action.vehicleLook.short': 'vozilo i boja (podeljeni ekran)',
   'bindings.action.raceDriver.label': 'Na startu trke: vozi sledeći igrač',
   'bindings.action.raceDriver.short': 'sledeći vozač',
   'bindings.action.designAdd.label': 'Dodaj kontrolnu tačku ovde (gde i kako stojiš ti ili auto)',

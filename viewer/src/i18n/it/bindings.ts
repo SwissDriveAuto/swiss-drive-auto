@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'interrompi la gara (tieni premuto)',
   'bindings.action.driveMap.label': 'Mappa durante la guida',
   'bindings.action.driveMap.short': 'mappa',
+  'bindings.action.vehicleLook.label': 'Scegliere veicolo, modello e colore con lo schermo diviso',
+  'bindings.action.vehicleLook.short': 'veicolo e colore (schermo diviso)',
   'bindings.action.raceDriver.label': 'Alla partenza di una gara: guida il giocatore seguente',
   'bindings.action.raceDriver.short': 'prossimo pilota',
   'bindings.action.designAdd.label': 'Aggiungi un checkpoint qui (nella posizione e direzione in cui sei tu o l’auto)',

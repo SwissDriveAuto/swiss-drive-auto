@@ -42,6 +42,7 @@ import {
 import { colourChoice } from './colour-choice.ts';
 import { decimal } from './route.ts';
 import { closeButton, iconButton } from './ui-buttons.ts';
+import { modelNames, type ModelOption } from './split-choice.ts';
 import { modelPaint, type PaintOption } from './vehicle-paint.ts';
 import { colourCode } from './web-colours.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
@@ -53,7 +54,6 @@ import { BIKE_LOOKS, CAR_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, 
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 /** The options that are the id of a vehicle. */
-export type VehicleOption = 'carModel' | 'bikeModel';
 
 export interface SettingsHost {
   /** The settings as stored (not including URL overrides). */
@@ -77,7 +77,7 @@ export interface SettingsHost {
   /** Choices known only at run time (the recorded engine sounds), by option. */
   choices?(key: keyof Options): readonly string[] | undefined;
   /** The vehicles from model files that can be chosen as the car or the motorbike (vehicle-list.ts). */
-  vehicles?(key: VehicleOption): readonly { id: string; name: string }[];
+  vehicles?(key: ModelOption): readonly { id: string; name: string }[];
   /** The colour that the chosen model has itself, when it comes from a file and is loaded. */
   modelPaint?(key: PaintOption): number | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
@@ -793,14 +793,6 @@ export class SettingsPage {
     ];
   }
 
-  private vehicleChoices(key: VehicleOption, chosen: string): Map<string, string> {
-    const own: readonly string[] = key === 'carModel' ? CAR_LOOKS : BIKE_LOOKS;
-    const names = optionChoices(key)!;
-    const all = new Map([...own.map((id, i): [string, string] => [id, names[i]!]), ...(this.host.vehicles?.(key) ?? []).map((v): [string, string] => [v.id, v.name])]);
-    if (!all.has(chosen)) all.set(chosen, t('settings.option.vehicleMissing', { name: chosen }));
-    return all;
-  }
-
   /** The benchmark's buttons (stop while it runs) and the recorded routes, each with its run button. */
   private benchmarkSection(): Node[] {
     const b = this.host.benchmark;
@@ -854,7 +846,7 @@ export class SettingsPage {
         this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
       /** The vehicles to choose, by id: the built-in ones, those from files, and the saved one when it is not there now. */
-      const vehicles = range === 'id' ? this.vehicleChoices(key as VehicleOption, value as string) : undefined;
+      const vehicles = range === 'id' ? modelNames(key as ModelOption, value as string, this.host.vehicles?.(key as ModelOption) ?? []) : undefined;
       const format = (v: Options[keyof Options]) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : typeof v === 'string' ? (vehicles?.get(v) ?? v) : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
       if (vehicles) {
         const select = el('select', { id, disabled: fromUrl });

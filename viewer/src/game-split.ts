@@ -42,7 +42,7 @@ export interface GameSplitHost {
   keyboard: Keyboard;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'chooseVehicle' | 'useControls' | 'usePhysics' | 'useVehicleLooks'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'keyLayout' | 'chooseVehicle' | 'choices' | 'useControls' | 'usePhysics' | 'useVehicleLooks'>;
   vehicleArea(): Pick<ReturnType<typeof makeGameVehicles>, 'makeDriving' | 'getIn' | 'leaveCar'>;
   jumps: Pick<GameTeleport, 'cover' | 'put'>;
   /** A finger is the first pointer of this device. */
@@ -72,7 +72,7 @@ export function makeGameSplit(host: GameSplitHost) {
   window.addEventListener('keydown', () => (keyboardSeen = true), { capture: true, once: true, signal });
 
   const dialog = new SplitDialog({
-    vehicle: () => chosenVehicle(prefs.options()),
+    choices: applied.choices,
     bindings: () => prefs.settings.bindings,
     keyLayout: () => applied.keyLayout,
     start: (people) => void start(people),
@@ -242,13 +242,14 @@ export function makeGameSplit(host: GameSplitHost) {
       return not;
     }
     const second = makeSeat(scene, { desktop: new DesktopInput(keyboard, (a) => host.onAction(second, a)), gamepad });
-    Object.assign(second, { walker, driving: d, vehicle: two.vehicle } satisfies Partial<Seat>);
+    Object.assign(second, { walker, driving: d } satisfies Partial<Seat>);
     second.camera.far = first.camera.far;
     d.switchTo(two.vehicle);
     if (!putBeside(second, d)) {
       leave(second);
       return t('game.split.noRoom');
     }
+    applied.choices.setKind(seats.length, two.vehicle);
     seats.push(second);
     applied.useControls(second);
     applied.usePhysics(prefs.options());

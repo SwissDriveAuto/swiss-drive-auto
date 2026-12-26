@@ -78,6 +78,8 @@ export const bindings = {
   'bindings.action.raceAbort.short': 'abort the race (hold)',
   'bindings.action.driveMap.label': 'Map while driving',
   'bindings.action.driveMap.short': 'map',
+  'bindings.action.vehicleLook.label': 'Choose vehicle, model and colour on the split screen',
+  'bindings.action.vehicleLook.short': 'vehicle and colour (split screen)',
   'bindings.action.raceDriver.label': 'At a race start: the next player drives',
   'bindings.action.raceDriver.short': 'next driver',
   'bindings.action.designAdd.label': 'Add a checkpoint here (where and how you stand or the car stands)',
