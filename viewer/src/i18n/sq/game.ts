@@ -146,7 +146,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Hiqe lojtarin {number}',
   'game.split.nameTip': 'Emri yt',
   'game.split.names': 'Emra të tjerë',
-  'game.split.who': 'Kliko mbi emrin për ta shkruar tëndin. Ky shfletues e mban mend, me mjetet, ngjyrat dhe kohët e tua më të mira. Emri tjetër: ← → në levën e lojës, {left} ose {right} në tastierë. Merr emrin e tjetrit dhe ju ndërroni vendet. Pa emër, kohët më të mira nuk ruhen.',
+  'game.split.who': 'Kliko mbi emrin për ta shkruar ose ndrequr. Kush është i ri, zgjedh më parë «{one}» ose «{two}» nga lista. Ky shfletues e mban mend, me mjetet, ngjyrat dhe kohët e tua më të mira. Emri tjetër: ← → në levën e lojës, {left} ose {right} në tastierë. Merr emrin e tjetrit dhe ju ndërroni vendet. Pa emër, kohët më të mira nuk ruhen.',
   'game.split.test': 'Mbani shtypur njëkohësisht të gjitha tastet që ju duhen të dyve. Nëse njëri nuk ndizet, kjo tastierë humb taste: njëri prej jush le të përdorë një levë loje.',
   'game.split.limits': 'Ngisni ose fluturoni lirshëm, ose bëni një garë bashkë. Në gamepad, {button} kalon nga ngasja te fluturimi dhe anasjelltas. Projektuesit në pamjen 3D, shtëpia, trenat dhe ecja janë për një lojtar.',
   'game.split.start': 'Fillo',

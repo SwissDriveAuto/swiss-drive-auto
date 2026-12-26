@@ -148,7 +148,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Pašalinti žaidėją {number}',
   'game.split.nameTip': 'Tavo vardas',
   'game.split.names': 'Kiti vardai',
-  'game.split.who': 'Spustelėk vardą ir įrašyk savąjį. Ši naršyklė jį įsimena su tavo transporto priemonėmis, spalvomis ir geriausiais laikais. Kitas vardas: ← → žaidimų pulte, {left} arba {right} klaviatūroje. Paimk kito žaidėjo vardą, ir jūs apsikeisite vietomis. Be vardo geriausi laikai neišsaugomi.',
+  'game.split.who': 'Spustelėk vardą, kad jį įrašytum ar pataisytum. Naujas žaidėjas pirmiausia sąraše pasirenka „{one}“ arba „{two}“. Ši naršyklė jį įsimena su tavo transporto priemonėmis, spalvomis ir geriausiais laikais. Kitas vardas: ← → žaidimų pulte, {left} arba {right} klaviatūroje. Paimk kito žaidėjo vardą, ir jūs apsikeisite vietomis. Be vardo geriausi laikai neišsaugomi.',
   'game.split.test': 'Vienu metu laikykite nuspaustus visus klavišus, kurių jums abiem reikia. Jei kuris neužsidega, ši klaviatūra pameta klavišus: tegul vienas iš jūsų ima žaidimų pultą.',
   'game.split.limits': 'Laisvai važinėjate arba skraidote, arba kartu lenktyniaujate. Žaidimų pulte {button} perjungia važiavimą ir skrydį. Kūrėjai 3D vaizde, namas, traukiniai ir ėjimas skirti vienam žaidėjui.',
   'game.split.start': 'Pradėti',

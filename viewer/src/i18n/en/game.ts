@@ -145,7 +145,7 @@ export const game = {
   'game.split.leave': 'Take player {number} out',
   'game.split.nameTip': 'Your name',
   'game.split.names': 'Other names',
-  'game.split.who': 'Click on the name to type yours. This browser remembers it, with your vehicles, colours and best times. Next name: ← → on the gamepad, {left} or {right} on the keyboard. Take the name of the other one, and you two change places. Without a name, no best times are saved.',
+  'game.split.who': 'Click on the name to type or correct it. Somebody new first takes “{one}” or “{two}” from the list. This browser remembers it, with your vehicles, colours and best times. Next name: ← → on the gamepad, {left} or {right} on the keyboard. Take the name of the other one, and you two change places. Without a name, no best times are saved.',
   'game.split.test': 'Hold all the keys that you both need at the same time. If one of them does not light up, this keyboard loses keys: one of you should use a gamepad.',
   'game.split.limits': 'You drive or fly freely, or drive a race together. On a gamepad, {button} changes between driving and flying. The editors in the 3D view, the house, trains and walking are for one player.',
   'game.split.start': 'Start',

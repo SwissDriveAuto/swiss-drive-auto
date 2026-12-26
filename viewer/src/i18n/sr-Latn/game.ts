@@ -147,7 +147,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Ukloni igrača {number}',
   'game.split.nameTip': 'Tvoje ime',
   'game.split.names': 'Druga imena',
-  'game.split.who': 'Klikni na ime i upiši svoje. Ovaj pregledač ga pamti, sa tvojim vozilima, bojama i najboljim vremenima. Sledeće ime: ← → na gejmpedu, {left} ili {right} na tastaturi. Uzmi ime drugog igrača i menjate mesta. Bez imena se najbolja vremena ne čuvaju.',
+  'game.split.who': 'Klikni na ime da ga upišeš ili ispraviš. Ko je nov, prvo bira „{one}” ili „{two}” sa liste. Ovaj pregledač ga pamti, sa tvojim vozilima, bojama i najboljim vremenima. Sledeće ime: ← → na gejmpedu, {left} ili {right} na tastaturi. Uzmi ime drugog igrača i menjate mesta. Bez imena se najbolja vremena ne čuvaju.',
   'game.split.test': 'Držite istovremeno sve tastere koji su vam oboma potrebni. Ako neki ne zasvetli, ova tastatura gubi tastere: neka jedno od vas uzme gejmped.',
   'game.split.limits': 'Vozite ili letite slobodno, ili zajedno vozite trku. Na gejmpedu {button} menja vožnju i let. Uređivači u 3D prikazu, kuća, vozovi i hodanje su za jednog igrača.',
   'game.split.start': 'Start',

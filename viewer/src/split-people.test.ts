@@ -46,7 +46,7 @@ test('who has no name takes their vehicle to the other side too', () => {
   assert.deepEqual(sides(p)[0], [undefined, 2], 'without a name again: the vehicle of the side');
 });
 
-test('a name needs a letter, and keeps its times when its spelling changes', () => {
+test('a name needs a letter, and who types over their name stays the same person', () => {
   const p = new SplitPeople(browser());
   for (const text of ['', '  ', '123', '?!']) assert.equal(p.type(0, text, drives(0)), false);
   assert.deepEqual([p.names, p.who(0)], [[], undefined]);
@@ -55,7 +55,15 @@ test('a name needs a letter, and keeps its times when its spelling changes', () 
   p.type(0, 'Ann', drives(1));
   assert.deepEqual(p.who(0), { id, name: 'Ann', vehicles: drives(0) });
   p.type(0, 'Жанна', drives(1));
+  assert.deepEqual(p.names, [{ id, name: 'Жанна', vehicles: drives(0) }], 'the old name is not in the list');
+  // without a name: somebody new
+  p.choose(0, undefined, drives(0));
+  p.type(0, 'Ben', drives(2));
   assert.notEqual(p.who(0)!.id, id);
+  assert.deepEqual(p.names.map((n) => n.name), ['Жанна', 'Ben']);
+  // a name that is known: that person, and Ben stays Ben
+  p.type(0, 'жанна', drives(2));
+  assert.deepEqual([p.who(0)!.id, p.names.map((n) => n.name)], [id, ['Жанна', 'Ben']]);
 });
 
 test('the vehicles of the second person from before there were names are taken over once', () => {

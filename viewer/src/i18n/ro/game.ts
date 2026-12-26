@@ -147,7 +147,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Scoate jucătorul {number}',
   'game.split.nameTip': 'Numele tău',
   'game.split.names': 'Alte nume',
-  'game.split.who': 'Fă clic pe nume ca să-l scrii pe al tău. Acest browser îl ține minte, cu vehiculele, culorile și cei mai buni timpi ai tăi. Numele următor: ← → pe gamepad, {left} sau {right} pe tastatură. Ia numele celuilalt și faceți schimb de locuri. Fără nume nu se salvează cei mai buni timpi.',
+  'game.split.who': 'Fă clic pe nume ca să-l scrii sau să-l corectezi. Cine este nou alege mai întâi „{one}” sau „{two}” din listă. Acest browser îl ține minte, cu vehiculele, culorile și cei mai buni timpi ai tăi. Numele următor: ← → pe gamepad, {left} sau {right} pe tastatură. Ia numele celuilalt și faceți schimb de locuri. Fără nume nu se salvează cei mai buni timpi.',
   'game.split.test': 'Țineți apăsate în același timp toate tastele de care aveți nevoie amândoi. Dacă una nu se aprinde, această tastatură pierde taste: unul dintre voi ar trebui să folosească un gamepad.',
   'game.split.limits': 'Conduceți sau zburați liber, sau faceți o cursă împreună. Pe gamepad, {button} schimbă între condus și zbor. Editoarele din vederea 3D, casa, trenurile și mersul pe jos sunt pentru un singur jucător.',
   'game.split.start': 'Start',

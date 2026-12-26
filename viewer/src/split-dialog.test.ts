@@ -48,6 +48,9 @@ test('a name is typed: no key joins, drives, changes the vehicle or starts meanw
   g.type(0, ' Ann ');
   assert.equal(g.started.length, 0, 'Enter ends the typing');
   assert.deepEqual([g.names(), g.shown()], [['Ann', undefined], ['Ann', '']]);
+  g.type(0, 'Anna');
+  g.type(0, 'Ann');
+  assert.deepEqual(g.choices.names.map((n) => n.name), ['Ann'], 'the same person with another name');
   g.type(1, 'Ben', 'Escape');
   assert.deepEqual([g.names(), g.shown(), g.dialog.isOpen], [['Ann', undefined], ['Ann', ''], true]);
   g.type(1, '42');

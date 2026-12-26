@@ -87,7 +87,10 @@ describe('joining the split screen', () => {
     };
     press(RIGHT);
     assert.deepEqual(names(), [undefined, undefined], 'nobody has typed a name');
-    for (const name of ['Ann', 'Cat']) j.type(0, name);
+    for (const name of ['Ann', 'Cat']) {
+      j.take(0, undefined);
+      j.type(0, name);
+    }
     j.type(1, 'Ben');
     assert.deepEqual(names(), ['Cat', 'Ben']);
     // Ann, Cat, Ben, none: over the name of the other one, who gets it back

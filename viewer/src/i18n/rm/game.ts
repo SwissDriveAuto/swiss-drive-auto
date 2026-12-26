@@ -146,7 +146,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Allontanar il giugader {number}',
   'game.split.nameTip': 'Tes num',
   'game.split.names': 'Auters nums',
-  'game.split.who': 'Clicca sin il num per scriver il tes. Quest navigatur al tegna endament, cun tes vehichels, tias colurs e tes megliers temps. Proxim num: ← → sin il gamepad, {left} u {right} sin la tastatura. Prenda il num da l’auter, e vus barattais las plazzas. Senza num na vegnan ils megliers temps betg memorisads.',
+  'game.split.who': 'Clicca sin il num per al scriver u curreger. Tgi ch’è nov prenda l’emprim «{one}» u «{two}» da la glista. Quest navigatur al tegna endament, cun tes vehichels, tias colurs e tes megliers temps. Proxim num: ← → sin il gamepad, {left} u {right} sin la tastatura. Prenda il num da l’auter, e vus barattais las plazzas. Senza num na vegnan ils megliers temps betg memorisads.',
   'game.split.test': 'Tegnai smatgà il medem mument tut las tastas che vus duvrais tuts dus. Sch’ina na s’envida betg, perda questa tastatura tastas: lura duess in da vus duvrar in gamepad.',
   'game.split.limits': 'Vus manischais u sgulais libramain, u faschais ina cursa ensemen. Sin il gamepad mida {button} tranter manischar e sgular. Ils editurs en la vista 3D, la chasa, trens ed ir a pe èn per in giugader.',
   'game.split.start': 'Cumenzar',

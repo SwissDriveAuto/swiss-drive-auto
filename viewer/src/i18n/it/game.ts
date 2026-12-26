@@ -146,7 +146,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Togli il giocatore {number}',
   'game.split.nameTip': 'Il tuo nome',
   'game.split.names': 'Altri nomi',
-  'game.split.who': 'Fai clic sul nome per scrivere il tuo. Questo browser lo ricorda, con i tuoi veicoli, i colori e i tempi migliori. Nome successivo: ← → sul gamepad, {left} o {right} sulla tastiera. Prendi il nome dell’altro e vi scambiate i posti. Senza un nome non si salvano i tempi migliori.',
+  'game.split.who': 'Fai clic sul nome per scriverlo o correggerlo. Chi è nuovo sceglie prima «{one}» o «{two}» dalla lista. Questo browser lo ricorda, con i tuoi veicoli, i colori e i tempi migliori. Nome successivo: ← → sul gamepad, {left} o {right} sulla tastiera. Prendi il nome dell’altro e vi scambiate i posti. Senza un nome non si salvano i tempi migliori.',
   'game.split.test': 'Tenete premuti insieme tutti i tasti che servono a entrambi. Se uno non si illumina, questa tastiera perde dei tasti: meglio che uno di voi usi un gamepad.',
   'game.split.limits': 'Guidate o volate liberamente, o fate una gara insieme. Sul gamepad, {button} passa dalla guida al volo e viceversa. Editor nella vista 3D, casa, treni e camminate sono per un giocatore.',
   'game.split.start': 'Inizia',

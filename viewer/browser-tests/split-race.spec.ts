@@ -243,7 +243,10 @@ test('two people type their names, change sides, and are there after a reload', 
   await expect(game.page.locator('.split-more').first()).toBeHidden();
   await fields(game).first().click();
   // F would change the vehicle, X the name
-  await game.page.keyboard.type('Fox');
+  await game.page.keyboard.type('Fix');
+  await game.page.keyboard.press('Enter');
+  // a mistake: the same person with another name
+  await fields(game).first().fill('Fox');
   await game.page.keyboard.press('Enter');
   await fields(game).nth(1).click();
   await game.page.keyboard.type('Ben');
@@ -253,6 +256,7 @@ test('two people type their names, change sides, and are there after a reload', 
   await expect(game.page.locator('.split-place').nth(1)).toContainText(text('settings.option.vehicle.choice.motorbike'));
   await expect(game.page.locator('.split-place').first()).toContainText(text('settings.option.vehicle.choice.car'));
   await game.page.locator('.split-more').first().click();
+  await expect(game.page.locator('.split-names').first().locator('.split-name')).toHaveText(['Ben', text('game.split.player', { number: 1 })]);
   await game.page.locator('.split-name').filter({ hasText: 'Ben' }).click();
   await expectNames(game, 'Ben', 'Fox');
   await expect(game.page.locator('.split-place').first()).toContainText(text('settings.option.vehicle.choice.motorbike'));

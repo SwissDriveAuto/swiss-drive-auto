@@ -146,7 +146,7 @@ export const game: Messages<typeof en> = {
   'game.split.leave': 'Oyuncu {number} çıksın',
   'game.split.nameTip': 'Adın',
   'game.split.names': 'Diğer adlar',
-  'game.split.who': 'Kendi adını yazmak için ada tıkla. Bu tarayıcı onu araçların, renklerin ve en iyi sürelerinle birlikte hatırlar. Sıradaki ad: kumandada ← →, klavyede {left} ya da {right}. Diğer oyuncunun adını al, yer değiştirirsiniz. Ad yoksa en iyi süreler kaydedilmez.',
+  'game.split.who': 'Adı yazmak ya da düzeltmek için üzerine tıkla. Yeni gelen önce listeden “{one}” ya da “{two}” seçer. Bu tarayıcı onu araçların, renklerin ve en iyi sürelerinle birlikte hatırlar. Sıradaki ad: kumandada ← →, klavyede {left} ya da {right}. Diğer oyuncunun adını al, yer değiştirirsiniz. Ad yoksa en iyi süreler kaydedilmez.',
   'game.split.test': 'İkinizin de ihtiyaç duyduğu tüm tuşları aynı anda basılı tutun. Biri yanmazsa bu klavye tuş kaçırıyor demektir: biriniz oyun kumandası kullansın.',
   'game.split.limits': 'Serbestçe sürer ya da uçar, ya da birlikte yarışırsınız. Oyun kolunda {button} sürüş ile uçuş arasında geçiş yapar. 3B görünümdeki tasarımcılar, ev, trenler ve yürümek tek oyuncu içindir.',
   'game.split.start': 'Başlat',

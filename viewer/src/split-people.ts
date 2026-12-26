@@ -81,12 +81,19 @@ export class SplitPeople {
     });
   }
 
-  /** The name that somebody typed: one that is known is chosen, a new one starts with `drives`. False when it has no letter. */
+  /**
+   * The name that somebody typed. One that is known is chosen; else who has a name gets a new one and stays the same
+   * person, and who has none is a new person, who starts with `drives`. False when it has no letter.
+   */
   type(side: number, text: string, drives: VehicleChoice): boolean {
     const name = cleanName(text);
     if (!/\p{L}/u.test(name)) return false;
     let known = this.known.find((k) => nameKey(k.name) === nameKey(name));
-    if (known && known.id === this.who(side)?.id) known.name = name;
+    const own = this.find(this.sides[side]?.who);
+    if (own && (!known || known === own)) {
+      own.name = name;
+      known = own;
+    }
     if (!known) {
       known = { id: `n${Math.max(0, ...this.known.map((k) => Number(k.id.slice(1)))) + 1}`, name, vehicles: drives };
       this.known.push(known);

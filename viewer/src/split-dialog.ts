@@ -203,7 +203,7 @@ export class SplitDialog {
     this.box.replaceChildren(
       titleRow(t('game.split.title'), closeButton(t('game.split.close'), () => this.close()), 'panel-title board-head'),
       el('p', '', t('game.split.join')),
-      el('p', 'small', t('game.split.who', { left: keyName(PLAYER_KEY.left, layout), right: keyName(PLAYER_KEY.right, layout) })),
+      el('p', 'small', t('game.split.who', { left: keyName(PLAYER_KEY.left, layout), right: keyName(PLAYER_KEY.right, layout), one: t('game.split.player', { number: 1 }), two: t('game.split.player', { number: 2 }) })),
       el('div', 'split-places', ...this.places),
       this.keyboard,
       el('p', 'small', t('game.split.limits', { button: padName({ type: 'button', index: FLY_BUTTON }) })),
