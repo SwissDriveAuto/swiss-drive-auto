@@ -310,3 +310,52 @@ test('a car park has its lines on both sides of each place, also where no car st
   life.update([new Vector3(0, 12, 0)], 'low', src, 1000);
   assert.equal(life.count.bays, 0);
 });
+
+test('around two cameras every car, lamp and light stands once, in the shape for the nearer one, and gone with it', () => {
+  const zebra = (x: number): MapObject => ({ kind: 'crossing', osm: `n${x}`, x, z: 0, heading: EAST });
+  const signal = (x: number): MapObject => ({ kind: 'traffic-light', osm: `s${x}`, x, z: 3, heading: EAST });
+  const src = { roads: new RoadNetwork([street({ points: [-3000, 10, 0, 3000, 10, 0] })]), ground: town, terrain: () => 10, version: () => 1, mapped: mapped(zebra(20), zebra(120), signal(30), signal(130)) };
+  const at = (x: number) => new Vector3(x, 12, 0);
+  const around = (...xs: number[]) => {
+    const life = new StreetLife();
+    life.update(xs.map(at), 'high', src, 0);
+    return life;
+  };
+  const trunks = (life: StreetLife, x = 0, r = 5000) => {
+    const out: string[] = [];
+    life.trunksNear(x, 0, r, (...t) => out.push(t.join(' ')));
+    return out.sort();
+  };
+  const sum = (a: Record<string, number>, b: Record<string, number>) => Object.fromEntries(Object.entries(a).map(([k, n]) => [k, n + b[k]!]));
+  const near = (life: StreetLife) => life.root.children.filter((c) => c.visible && /^(car|estate|tall)-paint$/.test(c.name)).reduce((n, c) => n + (c as unknown as { count: number }).count, 0);
+  const one = around(0);
+  // far apart: what each of them has alone
+  const other = around(2000);
+  const apart = around(0, 2000);
+  assert.deepEqual(apart.count, sum(one.count, other.count));
+  assert.deepEqual(trunks(apart), [...trunks(one), ...trunks(other)].sort());
+  // where the circles meet, and at one place: nothing twice, nothing missing
+  const beside = around(100);
+  for (const [life, second] of [[around(0, 100), beside], [around(100, 0), beside], [around(0, 0), one]] as const) {
+    assert.deepEqual(trunks(life), [...new Set([...trunks(one), ...trunks(second)])].sort());
+    assert.ok(life.count.signals === 2 || second === one);
+  }
+  const both = around(0, 100);
+  assert.equal(new Set(trunks(both)).size, trunks(both).length);
+  assert.ok(near(both) > near(one) && near(both) > near(beside), 'the cars beside each of them have the near shape');
+  assert.equal(near(around(0, 0)), near(one));
+  // the second one alone is moved for a vehicle that waited; what the first has stays
+  apart.place(1, at(100), 'high', src, 1000);
+  assert.deepEqual(trunks(apart), trunks(both));
+  // it drives away, and leaves
+  apart.update([at(0), at(2000)], 'high', src, 2000);
+  assert.deepEqual(trunks(apart), [...trunks(one), ...trunks(other)].sort());
+  both.update([at(0)], 'high', src, 1000);
+  assert.deepEqual([both.count, trunks(both), near(both)], [one.count, trunks(one), near(one)]);
+  assert.equal(both.root.children.length, one.root.children.length, 'the meshes of the second are gone');
+  // the rules hold for both
+  apart.setRules({ parkedCars: { share: 0, solid: false }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } });
+  assert.deepEqual([apart.count.cars, apart.count.lamps], [0, one.count.lamps + other.count.lamps]);
+  for (const life of [one, other, beside, both, apart]) life.dispose();
+  assert.equal(apart.root.children.length, 0);
+});

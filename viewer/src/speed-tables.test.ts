@@ -119,3 +119,12 @@ test('it is drawn on the road with marks on both ramps, and goes when it is off'
   layer.update([{ x: 0, z: 0 }], 100, 2);
   assert.equal(layer.count, 0);
 });
+
+test('those around a second camera are drawn too', () => {
+  const { roads, tables } = world([table(), hump, { ...cushion, x: 1000 }], [street({ points: [-100, 10, 0, 1100, 10, 0] })]);
+  const layer = new SpeedTableLayer(tables, roads, new MeshBasicMaterial());
+  for (const [eyes, count] of [[[0], 2], [[0, 1000], 3], [[0, 0], 2], [[1000], 1]] as const) {
+    layer.update(eyes.map((x) => ({ x, z: 0 })), 100, 1);
+    assert.equal(layer.count, count, eyes.join());
+  }
+});

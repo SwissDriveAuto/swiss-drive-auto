@@ -100,3 +100,30 @@ test('grass far from the camera is forgotten: its ground may have loaded again m
   grass.update([new Vector3(0, 13, 0)], 'high', src, 60_000);
   assert.equal(height(), 3);
 });
+
+test('two cameras have the grass of both, each patch once, and one of them high above has none', () => {
+  const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
+  const count = (...eyes: [number, number][]) => {
+    const grass = new Grass();
+    grass.update(eyes.map(([x, y]) => new Vector3(x, y, 0)), 'high', src, 60_000);
+    const { count: n } = grass;
+    grass.dispose();
+    return n;
+  };
+  const one = count([0, 13]);
+  assert.equal(count([0, 13], [0, 13]), one);
+  assert.equal(count([0, 13], [2000 * PATCH, 13]), one + count([2000 * PATCH, 13]));
+  const beside = count([0, 13], [2 * PATCH, 13]);
+  assert.ok(beside > one && beside < 1.5 * one, `${beside} of ${one}`);
+  assert.equal(count([0, 500], [0, 13]), one);
+  // the patches of the second are kept while the first drives
+  const grass = new Grass();
+  let asked = 0;
+  const counting = { ...src, ground: () => (asked++, lawn) };
+  const far = new Vector3(2000 * PATCH, 13, 0);
+  grass.update([new Vector3(0, 13, 0), far], 'high', counting, 60_000);
+  asked = 0;
+  grass.update([new Vector3(1000 * PATCH, 500, 0), far], 'high', counting, 60_000);
+  assert.ok(asked <= 2, `${asked}`);
+  grass.dispose();
+});

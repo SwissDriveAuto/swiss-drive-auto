@@ -1,7 +1,7 @@
 /** The way of a train over switches and borders, its motion, and the trains that wait, go, stop and stand in the way. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Vector3 } from 'three';
+import { type InstancedMesh, Vector3 } from 'three';
 import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile } from '../../tools/map/world/rails-format.ts';
 import { placeOn, RailNet } from './rail-paths.ts';
 import { routeThrough, speedLimit, standAt } from './rail-routes.ts';
@@ -104,6 +104,24 @@ describe('the trains', () => {
     assert.ok(Math.abs(placeOn(long.route, long.s).x - 2000) < 1);
     const regional = list.find((t) => t.kind === 'regional')!;
     assert.ok(Math.abs(placeOn(regional.route, regional.s).x - 600) < 1);
+  });
+
+  it('are drawn around two cameras, near each of them in the fine shape', () => {
+    const w = world();
+    const shown = (...eyes: Vector3[]) => {
+      for (let i = 0; i < 100; i++) w.update(i, eyes, player);
+      return w.root.children.filter((m) => m.visible).map((m) => `${m.name} ${(m as InstancedMesh).count}`).sort();
+    };
+    const [one, other] = [shown(eye), shown(new Vector3(600, 20, 5))];
+    assert.ok(one.length && other.length);
+    const count = (list: string[]) => list.reduce((n, s) => n + Number(s.split(' ').at(-1)), 0);
+    assert.deepEqual(shown(eye, eye), one);
+    assert.deepEqual(shown(eye, new Vector3(9e5, 20, 5)), one);
+    assert.deepEqual(shown(new Vector3(9e5, 20, 5), eye), one);
+    assert.deepEqual(shown(new Vector3(9e5, 20, 5)), []);
+    const both = shown(eye, new Vector3(600, 20, 5));
+    assert.equal(count(both), Math.max(count(one), count(other)));
+    assert.notDeepEqual(both, one);
   });
 
   it('use a platform that the border of two blocks cuts', () => {

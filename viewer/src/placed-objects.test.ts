@@ -475,6 +475,26 @@ describe('drawing placed objects', () => {
     s.dispose();
   });
 
+  it('stand and are laid around two cameras, each for the nearest', () => {
+    const s = make();
+    s.set([small, { ...small, id: 'o-far', at: [2_605_016, 1_199_984] } as ObjectItem], ORIGIN);
+    const eyes = [new Vector3(0, 500, 0), new Vector3(5000, 500, 0)];
+    const there = tile(5000, 0, 2);
+    const g: ObjectGround & { drawnVersion: number } = { drawnGround: ({ minX }) => [minX < 2500 ? { id: 'a', heights: field } : { id: 'b', heights: there }], drawnVersion: 1, terrainHeightAt: (x, z) => (x < 2500 ? field : there).at(x, z) };
+    const settle = (e: Vector3[]) => {
+      do s.update(e, g);
+      while (s.count.waiting);
+      const { near, laid, lines, standing } = s.count;
+      return [near, laid, lines, standing];
+    };
+    const one = settle([eyes[0]!]);
+    assert.ok(one[0] === 1 && one[3]! > 0);
+    assert.deepEqual(settle(eyes), one.map((n) => 2 * n));
+    assert.deepEqual(settle([eyes[0]!, eyes[0]!]), one);
+    assert.deepEqual(settle([eyes[1]!]), one);
+    s.dispose();
+  });
+
   it('lays over several frames with a little work in each, and shows the old picture until then', (t) => {
     // a clock that runs 1 ms each time it is read: the budget is a count of steps
     let now = 0;

@@ -155,3 +155,25 @@ test('the rear light shines at night, brighter when braking, and has its day loo
   small.set({ night: false });
   assert.equal(small.material.visible, false);
 });
+
+test('two views have their own light: the shaders take that of the view that is drawn', () => {
+  version = 30;
+  const uniforms = lampLightUniforms();
+  const [a, b] = [new StreetLights(uniforms), new StreetLights(uniforms)];
+  shine(a, 0);
+  shine(b, 800);
+  const aim = (i: number) => {
+    [a, b].forEach((l, k) => l.aim(k === i));
+    // the middle of the fine map
+    const { x, z } = uniforms.vtLightNearAt.value;
+    return [a.mesh.visible, b.mesh.visible, Math.round((x + 0.5 / z) / 10) * 10];
+  };
+  const [first, second] = [aim(0), uniforms.vtLightNear.value];
+  assert.deepEqual(first, [true, false, 0]);
+  assert.deepEqual(aim(1), [false, true, 800]);
+  assert.notEqual(uniforms.vtLightNear.value, second);
+  assert.deepEqual(aim(0), first);
+  assert.equal(uniforms.vtLightNear.value, second);
+  a.dispose();
+  b.dispose();
+});

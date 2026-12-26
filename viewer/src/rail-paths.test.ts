@@ -67,6 +67,17 @@ describe('rail paths in the viewer', () => {
     tracks.dispose();
   });
 
+  it('draws the tracks around two cameras, and drops those of one that leaves', () => {
+    const tracks = new RailTracks(() => undefined);
+    tracks.grow(new RailNet([file([path([[0, 0], [100, 0]]), path([[20000, 0], [20100, 0]])])]));
+    const shown = (...xs: number[]): number => {
+      for (let i = 0; i < 600; i++) tracks.update(xs.map((x) => new Vector3(x, 2, 0)), 'high');
+      return tracks.count.shown;
+    };
+    assert.deepEqual([shown(50), shown(50, 20050), shown(50, 50), shown(20050)], [1, 2, 1, 1]);
+    tracks.dispose();
+  });
+
   it('says where the ballast lies, for the grass', () => {
     const net = new RailNet([file([path([[0, 0], [100, 0], [200, 0], [300, 0]], { spans: [[100, 200, 'bridge']] })])]);
     assert.deepEqual([[50, 2], [50, 3], [150, 0], [299, -2], [303, 0], [4000, 0]].map(([x, z]) => net.onBallast(x!, z!, 2.4)), [true, false, false, true, false, false]);

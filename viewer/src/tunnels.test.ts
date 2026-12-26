@@ -292,6 +292,24 @@ describe('road tunnels in the viewer', () => {
     }
   });
 
+  it('opens the ground for the view that is drawn, and for the vehicles of all of them', () => {
+    const { tunnels, portals } = setup();
+    const p = portals.portals[0]!;
+    const [near, far] = [{ x: p.x - 50, z: p.z }, { x: p.x + 5000, z: p.z }];
+    const inHill = () => tunnels.hidesTerrain(p.x + p.dx * 4, p.y + 2, p.z + p.dz * 4);
+    tunnels.update([near]);
+    tunnels.aim(0);
+    const alone = JSON.stringify(tunnels.uniforms);
+    tunnels.update([far, near]);
+    tunnels.aim(0);
+    assert.equal(tunnels.uniforms.vtTunN.value, 0);
+    tunnels.aim(1);
+    assert.equal(JSON.stringify(tunnels.uniforms), alone);
+    assert.ok(inHill());
+    tunnels.update([far]);
+    assert.ok(!inHill());
+  });
+
   it('reads tunnel files and refuses others; a network without tunnels has none', () => {
     assert.throws(() => checkTunnels({ format: 'something-else' }));
     assert.equal(checkTunnels({ format: 'yourmap-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
