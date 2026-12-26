@@ -486,6 +486,8 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
 | P22 | On the split screen, drive apart, then find each other with the arrow and the small map. | You always know where the other one is. The arrow does not disturb you while you drive. |
 | P23 | On the split screen, look at all boxes of your half while you drive, and open the large map. | You read everything without searching. You know at once which arrow on the map is you. |
+| P24 | With one player and a gamepad, drive and press D-pad up. Choose a place on the map and close it with the same button. | The map opens and closes at once, and you drive on. Nothing else happens when you press the button. |
+| P25 | Open Settings, "Gamepad", and look for the button of the map. | You find it fast, and you understand where each button works: on foot, flying or driving. |
 
 ## H: House
 

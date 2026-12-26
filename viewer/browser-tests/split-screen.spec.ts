@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -406,4 +406,19 @@ test('the map shows both, and goes out far enough for them', async ({ game }) =>
     const v = vt.nav.map.state;
     return v.width > 1 && vt.seats.every((s: Vt) => Math.abs(s.driving.vehicle.position.x - v.cx) / v.mpp < v.width / 2 && Math.abs(s.driving.vehicle.position.z - v.cz) / v.mpp < v.height / 2);
   });
+});
+
+test('one player: D-pad up opens the map in the vehicle and closes it again; the settings say where a button works', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 0, BUTTON.up);
+  await game.until('the map is open', (vt) => vt.nav.mapOpen);
+  await tap(game, 0, BUTTON.up);
+  await game.until('the map is closed, and the vehicle still there', (vt) => !vt.nav.mapOpen && vt.driving.active);
+  const page = await game.settings(text('settings.tab.pad'));
+  await expect(page).toContainText(text('bindings.action.driveMap.label'));
+  await expect(page.getByText(text('settings.pad.where.fly')).first()).toBeAttached();
 });

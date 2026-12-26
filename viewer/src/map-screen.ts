@@ -55,6 +55,8 @@ export interface MapScreenHost {
   mapAt?(x: number, z: number): MapAt;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
+  /** The pad buttons that open the map: they close it too, besides B and View. */
+  mapButtons?(): readonly number[];
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
   /** The sources of the data: the short line of credits at the bottom right names them (the game shows it only there while a map exists). */
@@ -1044,6 +1046,6 @@ export class MapScreen {
     if (press(3)) this.centreOnPlayer();
     const tp = this.host.teleportBinding?.().pad;
     if (tp !== undefined && press(tp)) this.teleport();
-    if (press(1) || press(8)) this.close();
+    if (press(1) || press(8) || this.host.mapButtons?.().some(press)) this.close();
   }
 }

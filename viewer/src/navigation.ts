@@ -77,6 +77,8 @@ export interface NavigationHost {
   held?(): boolean;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
+  /** The pad buttons that open the map. */
+  mapButtons?(): readonly number[];
 }
 
 /** Metres from the route before a new one is found, by how one travels. */
@@ -190,6 +192,7 @@ export class Navigation {
         ...(this.host.racing ? { racing: this.host.racing } : {}),
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
+        ...(this.host.mapButtons ? { mapButtons: this.host.mapButtons } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         credits: this.host.credits,
         openCredits: () => this.host.openCredits(),

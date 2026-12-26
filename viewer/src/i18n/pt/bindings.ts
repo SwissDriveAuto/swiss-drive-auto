@@ -78,6 +78,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'começar a corrida',
   'bindings.action.raceAbort.label': 'Abandonar a corrida (comando: manter premido)',
   'bindings.action.raceAbort.short': 'abandonar a corrida (manter)',
+  'bindings.action.driveMap.label': 'Mapa a conduzir',
+  'bindings.action.driveMap.short': 'mapa',
   'bindings.action.raceDriver.label': 'Na partida de uma corrida: conduz o jogador seguinte',
   'bindings.action.raceDriver.short': 'próximo condutor',
   'bindings.action.designAdd.label': 'Adicionar um ponto de controlo aqui (onde e como tu ou o carro estão)',

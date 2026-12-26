@@ -95,7 +95,7 @@ export function makeGameControls(host: GameControlsHost) {
     if (a === 'record') return toggleRecording();
     // the benchmark moves the camera: the settings page stops it
     if (bench.running) return;
-    if (a === 'map') return mapArea.toggle();
+    if (a === 'map' || a === 'drive-map') return mapArea.toggle();
     if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
       // Space is the handbrake while driving; moving the walker waits until one is out of the car
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));

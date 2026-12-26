@@ -304,6 +304,12 @@ describe('a new default against saved bindings', () => {
     const both = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM'] }, map: { keys: ['KeyM'] } } });
     assert.deepEqual([both.settings.bindings.colours.keys, both.settings.bindings.map.keys], [['KeyM'], ['KeyM']]);
   });
+  it('D-pad up opens the map in a vehicle, unless the player has given it to something else there', () => {
+    assert.deepEqual(fromStored({ version: 1, bindings: {} }).settings.bindings['drive-map'].pad, ['b12']);
+    const own = fromStored({ version: 1, bindings: { 'drive-view': { pad: ['b12'] }, map: { pad: ['b13'] } } }).settings.bindings;
+    assert.deepEqual([own['drive-view'].pad, own['drive-map'].pad, own.map.pad], [['b12'], [], ['b13']]);
+    assert.deepEqual(fromStored({ version: 1, bindings: { fly: { pad: ['b12'] } } }).settings.bindings['drive-map'].pad, ['b12'], 'on foot it is another button');
+  });
 });
 
 describe("a device's own default quality", () => {

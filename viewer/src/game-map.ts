@@ -198,6 +198,11 @@ export function makeGameMap(host: GameMapHost) {
       racing: () => !!game.races?.racing,
       mapAt,
       held: () => !!jumps.teleporter?.holding,
+      mapButtons: () =>
+        (['map', 'drive-map'] as const).flatMap((id) => {
+          const pad = /^b(\d+)$/.exec(prefs.settings.bindings[id].pad[0] ?? '');
+          return pad ? [Number(pad[1])] : [];
+        }),
       teleportBinding() {
         const b = prefs.settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');

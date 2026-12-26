@@ -78,6 +78,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'pokreni trku',
   'bindings.action.raceAbort.label': 'Prekini trku (gejmped: drži)',
   'bindings.action.raceAbort.short': 'prekini trku (drži)',
+  'bindings.action.driveMap.label': 'Mapa tokom vožnje',
+  'bindings.action.driveMap.short': 'mapa',
   'bindings.action.raceDriver.label': 'Na startu trke: vozi sledeći igrač',
   'bindings.action.raceDriver.short': 'sledeći vozač',
   'bindings.action.designAdd.label': 'Dodaj kontrolnu tačku ovde (gde i kako stojiš ti ili auto)',

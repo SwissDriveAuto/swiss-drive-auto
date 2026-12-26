@@ -25,6 +25,8 @@ import {
   hasRoom,
   invertSource,
   keyName,
+  MODES,
+  padModesOf,
   padName,
   parsePad,
   refuseKey,
@@ -207,6 +209,13 @@ const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardr
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
+/** The ways of moving in which the action's button works; none when the heading of its group says it already. */
+export function padPlaces(a: ActionSpec): ('walk' | 'fly' | 'drive')[] {
+  const works = (['walk', 'fly', 'drive'] as const).filter((m) => padModesOf(a).includes(m));
+  const group = GROUPS[a.group].modes.filter((m) => MODES.includes(m));
+  return a.group !== 'general' && works.length === group.length && works.every((m) => group.includes(m)) ? [] : works;
+}
+
 /** Key groups shown open on the keyboard and gamepad pages (the others fold away). */
 const OPEN_GROUPS: readonly GroupId[] = ['foot', 'drive'];
 
@@ -649,7 +658,8 @@ export class SettingsPage {
     const id = a.id as ActionId;
     const tr = table.insertRow();
     const label = actionLabel(a);
-    tr.insertCell().textContent = label;
+    const places = padPlaces(a);
+    tr.insertCell().append(label, ...(places.length ? [el('div', { className: 'small' }, t('settings.pad.where', { places: formatList(activeLocale(), places.map((m) => t(`settings.pad.where.${m}`))) }))] : []));
     const cell = tr.insertCell();
     cell.className = 'pad-cell';
     const list = b[id].pad;

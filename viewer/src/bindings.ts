@@ -124,6 +124,8 @@ export const ACTIONS = [
   { id: 'vehicle', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
   { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  // (the map's own button restarts a race in a vehicle)
+  { id: 'drive-map', group: 'drive', kind: 'button', pad: ['b12'], only: 'pad' },
   { id: 'engine-sound', group: 'drive', kind: 'button' },
   { id: 'race-start', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },

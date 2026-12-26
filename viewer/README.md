@@ -79,12 +79,12 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | Y; Triangle | Get into the car; at a race start: get in and start it | Get out; at a race start: start the race |
 | View; Share / Create | The map | In a race: restart it (hold: abort) |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
-| D-pad ↑ ↓ | Next / previous level of the house | |
+| D-pad ↑ ↓ | Next / previous level of the house | ↑: the map (the same button, B or View closes it); not on the split screen |
 | D-pad ← → | Roof on / off; walk the stairs | |
 | Right-stick click; R3 | Graphics quality | Graphics quality |
 
 - **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down. All of these can be changed on the [settings page](#settings).
-- **Re-mapping:** this is the default layout; the settings page re-maps buttons, sticks and triggers, also for pads without the standard mapping.
+- **Re-mapping:** this is the default layout; the settings page re-maps buttons, sticks and triggers, also for pads without the standard mapping. Under an action it says where its button works (on foot, flying, driving) when the heading does not.
 - **Triggers** are analogue (5 % dead zone): half throttle gives half the engine force, and the throttle, brake and steering reach the car model as analogue values, as the keyboard's full values do.
 - **Rumble:** a short knock when the car runs into a building (stronger at speed), a light pulse at each checkpoint and a longer one at the finish, where the pad and browser support it (Chromium's `vibrationActuator`); elsewhere nothing happens.
 - **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
