@@ -378,10 +378,17 @@ export interface Heard {
   crashed?: boolean;
   /** −1 (left) to 1 (right). */
   pan?: number;
+  /** Of its volume, 0…1 (`heardFrom`). */
+  loudness?: number;
 }
 
 /** The part of its volume that each of `playing` vehicles has: together they are as loud as one alone (equal power). */
 export const voiceShare = (playing: number): number => 1 / Math.sqrt(Math.max(1, playing));
+
+/** Up to this distance a vehicle has its full volume, m; then it falls with the distance. */
+const FULL_VOLUME = 25;
+/** How loud a vehicle is for all people together, who are `metres` from it: each has an equal part (equal power). */
+export const heardFrom = (metres: readonly number[]): number => Math.sqrt(metres.reduce((sum, m) => sum + Math.min(1, FULL_VOLUME / Math.max(1, m)) ** 2, 0) / Math.max(1, metres.length));
 
 /** How far to the side the outermost vehicles are heard while the pictures are side by side. */
 const PAN = 0.35;
@@ -623,7 +630,7 @@ export class EngineSound {
     if (ctx.state === 'suspended' && navigator.userActivation?.hasBeenActive !== false) void ctx.resume().catch(() => undefined);
     heard.forEach((h, i) => {
       const v = this.voices[i]!;
-      if (h.vehicle && h.input) this.play(v, dt, h.vehicle, h.input, h, voiceShare(loud));
+      if (h.vehicle && h.input) this.play(v, dt, h.vehicle, h.input, h, voiceShare(loud) * (h.loudness ?? 1));
       else this.hush(v);
     });
   }
