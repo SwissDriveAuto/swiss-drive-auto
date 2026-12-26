@@ -317,7 +317,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: modificările nesalvate sunt păstrate într-o ciornă. {how}: îți va propune să le salvezi',
   'races.closed.ready': '{name} e gata: {how}',
   'races.run.ready': '{name}: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
-  'races.run.kartLoose': 'Circa {percent} % din această cursă trece prin pietriș sau iarbă: acolo kartul e lent',
+  'races.run.kartLoose': 'Circa {percent} % din această cursă trece prin iarbă sau alt teren fără drum: acolo kartul e lent',
   'races.run.readyLaps': {
     one: '{name}, {count} tur: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',
     few: '{name}, {count} tururi: cronometrul pornește când pleci de pe loc. {restart} repornește, {abort} abandonează',

@@ -317,7 +317,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: neišsaugoti pakeitimai laikomi juodraštyje. {how}: bus pasiūlyta juos išsaugoti',
   'races.closed.ready': 'Lenktynės {name} paruoštos: {how}',
   'races.run.ready': '{name}: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',
-  'races.run.kartLoose': 'Apie {percent} % šių lenktynių eina žvyru ar žole: ten kartingas lėtas',
+  'races.run.kartLoose': 'Apie {percent} % šių lenktynių eina žole ar kitu lauku be kelio: ten kartingas lėtas',
   'races.run.readyLaps': {
     one: '{name}, {count} ratas: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',
     few: '{name}, {count} ratai: laikas pradedamas skaičiuoti, kai pajudi. {restart} – iš naujo, {abort} – nutraukti',

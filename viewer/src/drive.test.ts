@@ -228,9 +228,26 @@ describe('road network', () => {
     assert.equal(roads.surfaceAt(30, 3), 'paved');
     assert.equal(roads.surfaceAt(30, 4), 'off');
     assert.equal(roads.surfaceAt(250, 100), 'path');
+    assert.equal(roads.surfaceAt(251, 100), 'off');
     assert.equal(roads.deckAt(0, 101, BASE + 9.9), BASE + 10, 'on the deck');
     assert.equal(roads.deckAt(0, 101, BASE), undefined, 'not when driving under the bridge');
     assert.equal(roads.deckAt(0, 110, BASE), undefined);
+  });
+
+  it('in a race a path has a margin, a paved road has none, and hard ground counts', () => {
+    const net = new RoadNetwork(LINES);
+    const at = (x: number, z: number) => net.surfaceAt(x, z, true);
+    // the path is 1.2 m wide
+    assert.deepEqual([at(251.8, 100), at(251.9, 100), at(248.2, 100), at(248.1, 100)], ['path', 'off', 'path', 'off']);
+    assert.deepEqual([at(30, 3), at(30, 3.6)], ['paved', 'off']);
+    net.hardGround = (x) => (x > 252 && x < 300 ? 'paved' : x > 300 ? 'track' : undefined);
+    assert.deepEqual([at(260, 100), at(310, 100), at(250, 100), at(240, 100)], ['paved', 'track', 'path', 'off']);
+    assert.deepEqual([net.surfaceAt(260, 100), net.surfaceAt(310, 100)], ['off', 'off'], 'not outside races');
+    // a square over a path is paved, a yard is no worse than the road through it
+    net.hardGround = () => 'paved';
+    assert.equal(at(250, 100), 'paved');
+    net.hardGround = () => 'track';
+    assert.deepEqual([at(30, 3), at(250, 100)], ['paved', 'path']);
   });
 
   it('finds the nearest drivable road and its direction', () => {

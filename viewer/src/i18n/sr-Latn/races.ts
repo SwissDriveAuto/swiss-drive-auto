@@ -317,7 +317,7 @@ export const races: Messages<typeof en> = {
   'races.closed.draft': '{name}: nesačuvane izmene su zadržane u nacrtu. {how}: ponudiće ti da ih sačuvaš',
   'races.closed.ready': '{name} je spremna: {how}',
   'races.run.ready': '{name}: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',
-  'races.run.kartLoose': 'Oko {percent} % ove trke vodi preko šljunka ili trave: tamo je gokart spor',
+  'races.run.kartLoose': 'Oko {percent} % ove trke vodi preko trave ili drugog terena bez puta: tamo je gokart spor',
   'races.run.readyLaps': {
     one: '{name}, {count} krug: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',
     few: '{name}, {count} kruga: sat kreće kada kreneš. {restart} počinje ponovo, {abort} prekida',

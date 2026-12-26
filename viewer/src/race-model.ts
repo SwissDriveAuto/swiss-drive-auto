@@ -34,6 +34,7 @@ export const RACE_FORMAT = formatId('race');
  * alters how fast a run can be (vehicle physics, `RACE_TOP_SPEED_KMH`, tree collision, gate crossing, the race clock):
  * a host that keeps leaderboards ranks only times made under the same version, so old times stay on their own board.
  * Version 1 is the rules of engine API 0.1.5: the car and the motorbike at 300 km/h (the go-kart, which came later, at its 130), trunks always collide, every building stands.
+ * Tracks, paths, squares and car parks became as fast as roads within version 1: only times on courses over them got faster (CHANGELOG.md).
  * Arcade runs keep to it (no parked cars and lamps, as before those existed); realistic runs are a class of their own.
  */
 export const RACE_RULES_VERSION = 1;
