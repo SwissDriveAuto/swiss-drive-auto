@@ -270,6 +270,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'geriausio laiko kartingu be medžių dar nėra',
   'races.prompt.realistic': 'realistinės lenktynės',
   'races.prompt.noRoads': 'Lenktynėms reikia kelių, o šiame pakete jų nėra',
+  'races.prompt.split': 'Padalytame ekrane lenktynių nėra: pirmiausia baik jį meniu',
   'races.prompt.editorProblem': 'Vis dar atidarytos redaktoriuje ir jomis dar negalima važiuoti: {problem}',
   'races.prompt.editorDirty': 'Vis dar atidarytos redaktoriuje, su neišsaugotais pakeitimais: išsaugok ir uždaryk arba naudok „Bandyti čia“',
   'races.prompt.editorClean': 'Vis dar atidarytos redaktoriuje: uždaryk redaktorių arba naudok „Bandyti čia“',

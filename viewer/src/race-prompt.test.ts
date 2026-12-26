@@ -5,6 +5,10 @@ import { startPrompt, type PromptInput } from './race-prompt.ts';
 const base: PromptInput = { name: 'Lake loop', kind: 'sprint', laps: 1, problem: '', moving: 'drive', canDrive: true, vehicle: 'car' };
 
 describe('the start prompt', () => {
+  it('only says on a split screen that there are no races there', () => {
+    assert.deepEqual(startPrompt({ ...base, split: true, best: 83.4 }), { title: base.name, facts: '', state: 'split', reason: 'No races on the split screen: end it in the menu first' });
+  });
+
   it('ready in a vehicle: start, with kind, length and best time', () => {
     const p = startPrompt({ ...base, best: 83.4, length: 2450 });
     assert.equal(p.state, 'ready');

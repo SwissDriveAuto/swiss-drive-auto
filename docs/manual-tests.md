@@ -50,7 +50,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | [I](#i-screens-and-languages) | Screens and languages | 30 min | A phone, a tablet; a second language |
 | [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
 | [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
-| [P](#p-two-players) | Two players | 10 min | A second person, a race |
+| [P](#p-two-players) | Two players | 15 min | A second person, a race; for P4 to P8 a map and one or two gamepads |
 | [H](#h-house) | House | 10 min | No map; for H6 to H8 your own house |
 | [U](#u-installation-and-map-build) | Installation and map build | 15 min and waiting | A second computer or a new folder |
 
@@ -477,6 +477,11 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P1 | At a race start, click the name of the driver. Add the second person. | Both of you understand the box without help. |
 | P2 | Drive the race in turns. Press P before each start. | You always see whose turn it is. |
 | P3 | After some runs each, open "All times". | You see at once who is faster. |
+| P4 | With two gamepads: menu ☰, "Split screen". Each presses a button, then start and drive ten minutes together. | Nobody needs help to join. Each drives only their own vehicle, and both pictures stay smooth. |
+| P5 | The same with one gamepad and the keyboard. | Each knows at once which half of the screen is theirs. |
+| P6 | Two people on one keyboard. In the dialog, hold all the keys that you both need, then drive. | You understand which keys are yours. The keys that light up show you if this keyboard is good enough. |
+| P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
+| P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
 
 ## H: House
 

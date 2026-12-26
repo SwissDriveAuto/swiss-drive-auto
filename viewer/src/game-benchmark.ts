@@ -21,7 +21,7 @@ import type { UserStore } from './user-store.ts';
 import { ENGINE_API_VERSION } from './version.ts';
 
 export interface GameBenchmarkHost {
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'nav' | 'races'>;
   userStore: UserStore | undefined;
   renderer: WebGLRenderer;
   camera: PerspectiveCamera;
@@ -65,7 +65,7 @@ export function makeGameBenchmark(host: GameBenchmarkHost) {
       await game.nav?.load().catch((err: unknown) => console.warn('[viewer] benchmark: the road graph could not be loaded', err));
       return { manifest: game.worldPkg.manifest, graph: game.nav?.roads };
     },
-    blocked: () => (!game.walker ? t('game.bench.notReady') : game.races?.racing ? t('game.bench.racing') : undefined),
+    blocked: () => (!game.walker ? t('game.bench.notReady') : game.races?.racing ? t('game.bench.racing') : game.seats.length > 1 ? t('game.split.onlyDrive') : undefined),
     begin() {
       if (game.driving?.active) leaveCar();
       leaveTrain();

@@ -37,6 +37,7 @@ function game(people: number) {
   const container = new FakeNode('div');
   const notes: string[] = [];
   const closed = { isOpen: false };
+  const refused: string[] = [];
   const host = {
     $: () => new FakeNode('button'),
     container,
@@ -56,16 +57,17 @@ function game(people: number) {
     objectArea: {},
     bench: { running: false },
     pause,
+    split: { on: people > 1, dialog: closed, refuseAction: (a: Action) => refused.push(a) },
     keys: () => '',
     trainAction: () => false,
     toggleDriving: async () => void did.push('out'),
   };
   const controls = makeGameControls(host as unknown as GameControlsHost);
   const frame = () => seats.forEach((s) => controls.pollGamepad(s, false));
-  return { seats, controls, pause, did, container, notes, frame };
+  return { seats, controls, pause, did, refused, container, notes, frame };
 }
 
-test('with two people an action goes to the vehicle of its person or to the game, and all others do nothing', () => {
+test('with two people an action goes to the vehicle of its person or to the game, and all others only say that they do nothing', () => {
   const g = game(2);
   const [one, two] = g.seats as [Seat, Seat];
   g.controls.onAction(two, 'drive-view');
@@ -73,6 +75,7 @@ test('with two people an action goes to the vehicle of its person or to the game
   assert.deepEqual([one.driving!.view, two.driving!.view], ['chase', 'hood']);
   for (const a of ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record', 'map', 'buildings', 'settings'] as const) g.controls.onAction(two, a);
   assert.deepEqual(g.did, ['reset 1', 'map', 'buildings', 'settings']);
+  assert.deepEqual(g.refused, ['drive', 'fly', 'design', 'race-start', 'measure', 'stairs', 'level-1', 'record']);
   const alone = game(1);
   alone.controls.onAction(alone.seats[0]!, 'drive');
   assert.deepEqual(alone.did, ['out']);

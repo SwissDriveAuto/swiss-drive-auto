@@ -71,6 +71,8 @@ export interface RacesHost {
   driving(): Driving | undefined;
   /** Whether driving is possible here at all (a world with roads). */
   canDrive(): boolean;
+  /** Whether two people drive on a split screen: they drive no races. */
+  split?(): boolean;
   player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
   /** The vehicle in use, or the one chosen to get into. */
   vehicle(): VehicleKind;
@@ -785,14 +787,19 @@ export class Races {
 
   // ---------------------------------------------------------------- playing
 
-  /** Hooks the race into the driving mode (its physics steps and ground) once it exists. */
+  /** Hooks the race into the driving mode (its physics steps and ground) once it exists: that of the one person who drives races. */
   attach(d: Driving): void {
     if (this.attached === d) return;
     this.attached = d;
-    d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
-    d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
+    this.addRamps(d);
     d.onStep = (dt) => this.step(d, dt);
     d.raceRules = this.raceRules;
+  }
+
+  /** Makes the ramps ground and walls for a vehicle, also for one that drives no race. */
+  addRamps(d: Driving): void {
+    d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
+    d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -877,6 +884,7 @@ export class Races {
       ...(draft ? { draft: { problem: problemText(draft) } } : {}),
       moving,
       canDrive: this.host.canDrive(),
+      split: !!this.host.split?.(),
       vehicle,
       // only for the race whose panel shows: the list asks this for every race, and it reads the roads of the course
       ground: id === this.atStartId ? this.groundText(this.current(id), vehicle) : '',
@@ -1384,8 +1392,13 @@ export class Races {
     }
   }
 
-  /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. */
-  update(now: number, camX: number, camZ: number, camY?: number): void {
+  /** Before a picture from (camX, camZ) at the height `camY` is drawn: the names and the columns of the starts have the size and the strength for it. */
+  aim(camX: number, camZ: number, camY: number): void {
+    this.scene.aim(camX, camZ, camY);
+  }
+
+  /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. `second`: where a second person at the screen is. */
+  update(now: number, camX: number, camZ: number, camY?: number, second?: { x: number; z: number }): void {
     this.now = now;
     const p = this.host.player();
     const d = this.host.driving();
@@ -1412,12 +1425,14 @@ export class Races {
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     const at = this.atStartId;
     if (at) this.want([at]);
+    /** Whose board and plugin content the panel shows (none on a split screen). */
+    const more = this.atPrompt?.state === 'split' ? undefined : at;
     const openBoard = this.host.openBoard;
     this.panel.show(
       this.atPrompt,
       { key: keys.key, pad: padActs ? keys.pad : '', ...(keys.driver ? { driver: keys.driver } : {}) },
-      at && this.docs.has(at) && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined,
-      at && openBoard ? { id: at, open: () => openBoard(at) } : undefined,
+      more && this.docs.has(more) && this.host.promptExtra ? { id: more, render: () => this.host.promptExtra!(more) } : undefined,
+      more && openBoard ? { id: more, open: () => openBoard(more) } : undefined,
     );
     // drafts
     this.retryEstimates();
@@ -1430,7 +1445,7 @@ export class Races {
     this.scene.markersVisible = this.host.canDrive() && !this.active;
     const reach = this.host.startsReach?.();
     this.scene.markersNear = reach === undefined ? undefined : { x: p.x, z: p.z, reach };
-    this.scene.animate(now, camX, camZ, camY);
+    this.scene.animate(now, camX, camZ, camY, second);
     // the run: recording and the ghost
     const a = this.active;
     if (a && d) {

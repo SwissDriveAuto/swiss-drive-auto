@@ -21,7 +21,7 @@ export const PROMPT_REACH = 25;
 /** … and within this height above or below it (flying), m. */
 export const PROMPT_HEIGHT = 60;
 
-export type PromptState = 'ready' | 'get-in' | 'editor' | 'unsaved' | 'not-drivable' | 'no-roads';
+export type PromptState = 'ready' | 'get-in' | 'editor' | 'unsaved' | 'not-drivable' | 'no-roads' | 'split';
 export type PromptActionId = 'start' | 'get-in-start' | 'close-editor-start' | 'save-start' | 'edit';
 
 export interface PromptInput {
@@ -38,6 +38,8 @@ export interface PromptInput {
   moving: 'drive' | 'walk' | 'fly';
   /** Driving is possible in this package (it has roads). */
   canDrive: boolean;
+  /** Two people drive on a split screen: they drive no races. */
+  split?: boolean;
   vehicle: VehicleKind;
   /** What the player should know of the way before the start (race-ground.ts), '' for nothing. */
   ground?: string;
@@ -85,6 +87,8 @@ function bestText(vehicle: VehicleKind, trees: boolean, best: number | undefined
 
 /** What the start panel says and offers (see the module comment). */
 export function startPrompt(i: PromptInput): Prompt {
+  // (short: it covers a part of one person's picture)
+  if (i.split) return { title: i.name, facts: '', state: 'split', reason: t('races.prompt.split') };
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
   const best = bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', i.realistic ? t('races.prompt.realistic') : '', best].filter(Boolean).join(' · ');

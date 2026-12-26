@@ -74,7 +74,7 @@ import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampU
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { snowOn } from './snow-cover.ts';
 import { skyMirrorUniforms } from './sky-mirror.ts';
-import { Snowfall, type Shelters } from './snowfall.ts';
+import { Snowfall, SnowView, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /** The atmospheric look (medium, high), what is the same in every light look (light-looks.ts has the rest). */
@@ -385,8 +385,16 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
 /** Normal offset of the shadow lookup, in texels of the far cascade (whose texels are about shadow distance / map size). */
 const NORMAL_BIAS_TEXELS = 1.5;
 
-/** What `update` needs to know each frame. */
-export interface FrameState {
+/** What one camera keeps from frame to frame: its eyes adapt, and the snow streaks past it. */
+export class LightView {
+  /** How far the eyes have adapted to the house and to a tunnel, 0 … 1. */
+  indoor = 0;
+  inTunnel = 0;
+  readonly snow = new SnowView();
+}
+
+/** What `aim` needs to know of a view. */
+export interface ViewState {
   /** Camera height above the ground under it, m (an estimate is fine). */
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
@@ -395,9 +403,7 @@ export interface FrameState {
   gameGround: boolean;
   /** The covered places within r of (x, z), the nearest first: no snow falls there. */
   shelters: Shelters;
-  /** The player's vehicle, whose headlights are on at night. */
-  headlights?: HeadlightPose | undefined;
-  /** Whether that vehicle is in a tunnel. */
+  /** Whether the vehicle of this view is in a tunnel. */
   inTunnel?: boolean;
 }
 
@@ -473,9 +479,7 @@ export class Graphics {
   private readonly patched = new WeakSet<Material>();
   private readonly nightly = new WeakSet<Material>();
   private readonly snowy = new WeakSet<Material>();
-  private indoor = 0;
-  private inTunnel = 0;
-  /** The snow asked for, 0 … 1; it lies only in the game look (`update`). */
+  /** The snow asked for, 0 … 1; it lies only in the game look (`aim`). */
   private snow = 0;
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
@@ -730,10 +734,17 @@ export class Graphics {
     this.lightAtNight(mat);
   }
 
-  /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. `worldDt`: the step of the world, 0 while it stands still. */
-  update(camera: Camera & { far: number }, state: FrameState, dt: number, worldDt = dt): void {
-    const s = this.settings;
+  /** Once per frame, for all views: the wind, the falling snow and the headlights (one place in `vehicles` for each person). `worldDt`: the step of the world, 0 while it stands still. */
+  step(vehicles: readonly (HeadlightPose | undefined)[], dt: number, worldDt = dt): void {
+    const { night, flakes } = this.look;
     this.uniforms.vtTime.value += worldDt;
+    this.headlights.update(vehicles, night?.headlights, dt, night?.tail);
+    if (flakes) this.snowfall?.step(worldDt);
+  }
+
+  /** Before `camera` is drawn: the sky follows it, the shadows reach as far as its height asks, its indoor fill adapts. */
+  aim(view: LightView, camera: Camera & { far: number }, state: ViewState, dt: number, worldDt = dt): void {
+    const s = this.settings;
     this.uniforms.vtSnow.value = state.gameGround ? this.snow : 0;
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
@@ -753,23 +764,22 @@ export class Graphics {
       }
     }
     // eyes adapt in about half a second
-    this.indoor += ((state.indoor ? 1 : 0) - this.indoor) * Math.min(1, dt * 4);
-    const k = this.indoor;
+    view.indoor += ((state.indoor ? 1 : 0) - view.indoor) * Math.min(1, dt * 4);
+    const k = view.indoor;
     const { hemi, indoor } = this.look.atmosphere;
     this.hemi.intensity = hemi + (indoor - hemi) * k;
     this.hemi.color.lerpColors(this.fill.sky, this.fill.indoorSky, k);
     this.hemi.groundColor.lerpColors(this.fill.ground, this.fill.indoorGround, k);
-    this.inTunnel += ((state.inTunnel ? 1 : 0) - this.inTunnel) * Math.min(1, dt * 6);
+    view.inTunnel += ((state.inTunnel ? 1 : 0) - view.inTunnel) * Math.min(1, dt * 6);
     const night = this.look.night;
     if (night) {
       this.lamps.rooms.light.value.fromArray(night.rooms).multiplyScalar(k);
-      this.lamps.vehicle.light.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
+      this.lamps.vehicle.light.value.fromArray(night.tunnels).multiplyScalar(view.inTunnel);
     }
     // (the house has walls and the light no shadows: seen from inside, none of it comes in, but it still lights the land outside)
     this.lamps.rooms.beam.value = this.lamps.rooms.street.value = 1 - k;
-    this.lamps.vehicle.street.value = 1 - this.inTunnel;
-    this.headlights.update(state.headlights, night?.headlights, dt, night?.tail);
-    if (this.look.flakes) this.snowfall?.update(camera, worldDt, state.shelters);
+    this.lamps.vehicle.street.value = 1 - view.inTunnel;
+    if (this.look.flakes) this.snowfall?.aim(view.snow, camera, worldDt, state.shelters);
   }
 
   private apply(): void {

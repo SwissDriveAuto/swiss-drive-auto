@@ -19,11 +19,11 @@ import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import { seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
+import type { makeGameSplit } from './game-split.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameVehicles } from './game-vehicles.ts';
 import type { makeGameWalk } from './game-walk.ts';
-import type { HeadlightPose } from './headlights.ts';
 import type { Hud } from './hud.ts';
 import type { InputHold } from './input-hold.ts';
 import type { Graphics } from './lighting.ts';
@@ -31,6 +31,7 @@ import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
+import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
 import type { WorldView } from './stream-view.ts';
@@ -76,14 +77,15 @@ export interface GameFrameHost {
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
-  pause: Pick<GamePause, 'frame' | 'time'>;
+  pause: Pick<GamePause, 'frame' | 'time' | 'fullView'>;
+  split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display'>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -133,11 +135,11 @@ export function makeGameFrame(host: GameFrameHost) {
     return houseArea.overHouse(camPos.x, camPos.z);
   }
 
-  /** The headlights of the vehicle that `s` uses, also where it was left, and whether it stands in a tunnel. */
-  function vehicleLight({ driving }: Seat): { headlights?: HeadlightPose; inTunnel?: boolean } {
-    if (!driving?.placed) return {};
+  /** Whether the vehicle that `s` uses, also where it was left, stands in a tunnel. */
+  function inTunnel({ driving }: Seat): boolean {
+    if (!driving?.placed) return false;
     const { x, y, z } = driving.vehicle.position;
-    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
+    return !!driving.world.roads.tubeAt(x, z, y + 0.5);
   }
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -179,6 +181,32 @@ export function makeGameFrame(host: GameFrameHost) {
     camera.updateProjectionMatrix();
   }
 
+  /** Where each picture is on the screen. */
+  let parts: readonly Part[] = [];
+  let whole = { count: 0, width: 0, height: 0 };
+
+  /** Gives each person their part of the screen and their camera its shape; the free camera of a pause has the whole screen. */
+  function shareScreen(): void {
+    // (a headset has cameras of its own)
+    if (renderer.xr.isPresenting) return;
+    const [count, width, height] = [pause.fullView ? 1 : seats.length, window.innerWidth, window.innerHeight];
+    if (whole.count !== count || whole.width !== width || whole.height !== height) {
+      whole = { count, width, height };
+      parts = partsOf(count, width, height);
+    }
+    for (let i = 0; i < seats.length; i++) {
+      const { camera } = seats[i]!;
+      const part = parts[i] ?? parts[0]!;
+      const aspect = part.width / part.height;
+      // (the free camera zooms)
+      const fov = pause.fullView ? camera.fov : count > 1 ? viewAngle(aspect) : VIEW_ANGLE;
+      if (camera.aspect === aspect && camera.fov === fov) continue;
+      camera.aspect = aspect;
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
   const views: WorldView[] = [];
 
   /** What everybody at the screen sees now: the map loads for all of them at once (the same list, filled again). */
@@ -189,9 +217,43 @@ export function makeGameFrame(host: GameFrameHost) {
       const v = (views[i] ??= { camera: s.camera, focus: s.rig.position });
       v.camera = s.camera;
       v.focus = seatPosition(s);
+      if (parts.length > 1) v.height = parts[i]!.height * renderer.getPixelRatio();
+      else delete v.height;
     }
     views.length = seats.length;
     return views;
+  }
+
+  /** Moves the light, the fog, the sky and the snow to the camera of `s`. `worldDt`: the step of the world. */
+  function lightFor(s: Seat, dt: number, worldDt: number): void {
+    graphics.aim(s.light, s.camera, { heightAboveGround: heightAboveGround(s), indoor: insideHouse(s), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, inTunnel: inTunnel(s) }, dt, worldDt);
+  }
+
+  /** Draws the picture of everybody at the screen, each in their part: what looks different from each camera is set just before. */
+  function drawParts(dt: number, worldDt: number): void {
+    const { height } = whole;
+    const { info } = renderer;
+    // (the numbers of all parts together)
+    info.autoReset = false;
+    info.reset();
+    renderer.setScissorTest(true);
+    for (let i = 0; i < parts.length; i++) {
+      const s = seats[i]!;
+      const p = parts[i]!;
+      game.worldPkg?.aim(i);
+      lightFor(s, dt, worldDt);
+      s.camera.getWorldPosition(camPos);
+      game.races?.aim(camPos.x, camPos.z, camPos.y);
+      // a rider is missing in their own view only
+      for (let j = 0; j < seats.length; j++) seats[j]!.driving?.showWhole(j !== i);
+      // (counted from the bottom)
+      renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height);
+      renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
+      renderer.render(scene, s.camera);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, whole.width, height);
+    info.autoReset = true;
   }
 
   const marks = { frame: false, drivable: false };
@@ -232,16 +294,19 @@ export function makeGameFrame(host: GameFrameHost) {
     if (readsPad) for (let i = 0; i < seats.length; i++) pollGamepad(seats[i]!, padHeld);
     else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
-    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen;
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
     confirmDialog.update(padHeld);
+    split.dialog.update(padHeld);
     if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     game.nav?.update(performance.now());
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // the pause: nothing moves, and the free camera is drawn
-    const still = pause.frame(before, dt, seat.padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
     const worldTime = pause.time(time);
+    shareScreen();
+    split.display.update(parts, seats);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -261,7 +326,7 @@ export function makeGameFrame(host: GameFrameHost) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) updateDriving(seats[i]!, dt, worldTime / 1000, seats[i]!.dataHold);
+        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, seats[i]!.dataHold);
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
@@ -287,18 +352,24 @@ export function makeGameFrame(host: GameFrameHost) {
     }
     if (game.races && game.walker) {
       camera.getWorldPosition(camPos);
-      game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
+      game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y, seats.length > 1 ? seatPosition(seats[1]!) : undefined);
     }
     game.removals?.update();
     engineSound.update(dt, seat.controls && seat.driving?.active ? seat.driving.vehicle : undefined, seat.controls, seat.driving?.kind === 'bike' && !!seat.driving.bike.crash);
     seat.controls = undefined;
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(seat), indoor: insideHouse(seat), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...vehicleLight(seat) }, dt, still ? 0 : dt);
+    const worldDt = still ? 0 : dt;
+    // the headlights of a vehicle are on also where it was left
+    graphics.step(seats.map(({ driving }) => (driving?.placed ? driving.headlights() : undefined)), dt, worldDt);
+    if (parts.length < 2) lightFor(seat, dt, worldDt);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
     // a jump that waits keeps the last picture until its screen is there
-    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) {
+      if (parts.length > 1 && parts.length === seats.length) drawParts(dt, worldDt);
+      else renderer.render(scene, camera);
+    }
     if (timed) bench.gpuTimer.end();
     markProgress();
     placeArea.update();

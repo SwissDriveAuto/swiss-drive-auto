@@ -39,7 +39,7 @@ type MapBox = Parameters<NonNullable<PluginContext['showOnMap']>>[0];
 export interface GameMapHost {
   options: Pick<GameOptions, 'outline' | 'countryPlaces' | 'userStore'>;
   container: HTMLElement;
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'raceMap' | 'removals' | 'objectEditor' | 'addressTiles'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'races' | 'raceMap' | 'removals' | 'objectEditor' | 'addressTiles'>;
   signal: AbortSignal;
   renderer: WebGLRenderer;
   scene: Scene;
@@ -210,7 +210,7 @@ export function makeGameMap(host: GameMapHost) {
     const tools: MapOverlay | undefined = placer && {
       panel: Object.assign(document.createElement('div'), { hidden: true }),
       draw: () => undefined,
-      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing, open: () => void openHousePlacer(placer) }],
+      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing || game.seats.length > 1, open: () => void openHousePlacer(placer) }],
     };
     // (the tools whose clicks come first in front)
     const list = [game.objectEditor, game.removals, game.raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);

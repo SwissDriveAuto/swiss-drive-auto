@@ -175,6 +175,14 @@ export class Driving {
     return true;
   }
 
+  /** Takes the vehicles out of the scene for good. */
+  dispose(): void {
+    for (const m of [this.model, this.bikeModel, this.kartModel]) {
+      m.root.removeFromParent();
+      m.dispose();
+    }
+  }
+
   /** In a race all vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
   set raceRules(on: boolean) {
     this.car.raceRules = this.bike.raceRules = this.kart.raceRules = on;

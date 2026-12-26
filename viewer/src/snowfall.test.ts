@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { QUALITIES } from './graphics.ts';
 import { LIGHT_LOOKS } from './light-looks.ts';
-import { FLAKES, sheltersInView, Snowfall, SNOW_REACH, wrap } from './snowfall.ts';
+import { FLAKES, sheltersInView, Snowfall, SnowView, SNOW_REACH, wrap } from './snowfall.ts';
 import { MAX_BOXES } from './tunnels.ts';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 
@@ -35,14 +35,15 @@ describe('falling snow', () => {
     const snow = new Snowfall();
     snow.show(flakes, 'high');
     const camera = new PerspectiveCamera();
+    const view = new SnowView();
     camera.position.set(12345, 300, -6789);
     camera.updateMatrixWorld();
-    snow.update(camera, 0, () => []);
+    snow.aim(view, camera, 0, () => []);
     const before = flakeX(snow);
     camera.position.x += 47.25;
     camera.rotation.y = 2;
     camera.updateMatrixWorld();
-    snow.update(camera, 0, () => []);
+    snow.aim(view, camera, 0, () => []);
     assert.ok(Math.abs(flakeX(snow) - before) < 1e-6);
   });
 
@@ -50,12 +51,13 @@ describe('falling snow', () => {
     const snow = new Snowfall();
     snow.show(flakes, 'high');
     const camera = new PerspectiveCamera();
+    const view = new SnowView();
     const streak = () => (snow.mesh.material.uniforms.vtStreak!.value as Vector3).length();
     const drive = (step: number, frames: number) => {
       for (let i = 0; i < frames; i++) {
         camera.position.z -= step;
         camera.updateMatrixWorld();
-        snow.update(camera, 1 / 60, () => []);
+        snow.aim(view, camera, 1 / 60, () => []);
       }
     };
     drive(0, 5);
@@ -71,7 +73,7 @@ describe('falling snow', () => {
     const snow = new Snowfall();
     snow.show(flakes, 'high');
     let asked = 0;
-    snow.update(new PerspectiveCamera(), 1 / 60, (_x, _z, r) => {
+    snow.aim(new SnowView(), new PerspectiveCamera(), 1 / 60, (_x, _z, r) => {
       asked = r;
       return [[0, 0, 1, 0, 5, 3, 0, 0, 1, 5]];
     });

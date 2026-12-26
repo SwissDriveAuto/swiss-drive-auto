@@ -8,6 +8,7 @@ import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import type { makeGameRaces } from './game-races.ts';
 import type { GameSettings } from './game-settings.ts';
+import type { makeGameSplit } from './game-split.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameWalk } from './game-walk.ts';
@@ -44,6 +45,7 @@ export interface GameDebugHost {
   walkArea: ReturnType<typeof makeGameWalk>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   pause: GamePause;
+  split: ReturnType<typeof makeGameSplit>;
   toggleDriving(): Promise<void>;
   /** Measures the frame rate for `ms`. */
   measure(ms?: number): Promise<FrameSummary>;
@@ -53,7 +55,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, split, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -246,6 +248,10 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     action: onAction,
     /** The pause (game-pause.ts): `begin`, `end`, `on`, and the picture as data, `view()` (tests). */
     pause,
+    /** The split screen (game-split.ts): `start([one, two])` with what each plays, without the dialog; `end()` (tests). */
+    split,
+    /** Everybody at the screen (tests). */
+    seats: game.seats,
     setView(yaw: number, pitch = 0) {
       desktop.yaw = yaw;
       desktop.pitch = pitch;

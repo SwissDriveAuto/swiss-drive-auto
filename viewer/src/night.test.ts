@@ -1,11 +1,11 @@
 /** The night: a step over any weather, and the headlights of the vehicle. Without a GPU. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Matrix3, type Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, ShaderLib, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { FACADE_UNIT } from '../../tools/map/facade-style.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
-import { headlightReach, Headlights, lightAtNight, nightUniforms, type HeadlightPose } from './headlights.ts';
-import { Graphics } from './lighting.ts';
+import { HEAD, headlightReach, Headlights, lightAtNight, nightUniforms, type HeadlightPose } from './headlights.ts';
+import { Graphics, LightView } from './lighting.ts';
 import { createRoadMaterials } from './road-material.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { disposeObject, WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -52,9 +52,14 @@ describe('the night of a weather', () => {
   });
 });
 
+/** How far the headlights reach, m. */
+const reach = (head: Matrix4): number => head.elements[HEAD.reach]!;
+
 describe('headlights', () => {
   const pose: HeadlightPose = { kind: 'car', x: 100, y: 20, z: -50, yaw: 0.7, pitch: 0.05, speed: 0 };
   const white = [1, 1, 1];
+  /** Where the lamps are. */
+  const place = ({ elements: e }: Matrix4) => new Vector3(e[3], e[7], e[11]);
 
   it('reach at least three seconds ahead at any speed', () => {
     for (const kmh of [0, 80, 150, 300]) assert.ok(headlightReach(kmh / 3.6) >= (3 * kmh) / 3.6);
@@ -64,37 +69,50 @@ describe('headlights', () => {
 
   it('stand at the front of the vehicle and look where it drives', () => {
     const h = new Headlights();
-    h.update(pose, white, 0.016);
+    h.update([pose], white, 0.016);
     const u = h.uniforms;
     const ahead = new Vector3(-Math.sin(pose.yaw), Math.tan(pose.pitch), -Math.cos(pose.yaw)).normalize();
     // 50 m along the slope from the lamps: straight ahead
-    const q = ahead.clone().multiplyScalar(50).applyMatrix3(u.vtHeadFrame.value);
+    const q = ahead.clone().multiplyScalar(50).applyMatrix3(new Matrix3().setFromMatrix4(u.vtHead0.value));
     assert.ok(Math.abs(q.x) < 1e-4 && Math.abs(q.y) < 1e-4 && Math.abs(q.z - 50) < 1e-4, `${q.toArray()}`);
     // to its right, and above it
-    const right = new Vector3(Math.cos(pose.yaw), 0, -Math.sin(pose.yaw)).applyMatrix3(u.vtHeadFrame.value);
+    const right = new Vector3(Math.cos(pose.yaw), 0, -Math.sin(pose.yaw)).applyMatrix3(new Matrix3().setFromMatrix4(u.vtHead0.value));
     assert.ok(right.x > 0.999);
-    assert.ok(new Vector3(0, 1, 0).applyMatrix3(u.vtHeadFrame.value).y > 0.99);
-    assert.ok(u.vtHeadPos.value.clone().sub(new Vector3(pose.x, pose.y, pose.z)).dot(ahead) > 1);
+    assert.ok(new Vector3(0, 1, 0).applyMatrix3(new Matrix3().setFromMatrix4(u.vtHead0.value)).y > 0.99);
+    assert.ok(place(u.vtHead0.value).sub(new Vector3(pose.x, pose.y, pose.z)).dot(ahead) > 1);
   });
 
   it('are off by day and without a vehicle, two on the car and one on the motorbike', () => {
     const h = new Headlights();
-    h.update(pose, undefined, 0.016);
-    assert.equal(h.uniforms.vtHeadReach.value, 0);
-    h.update(pose, white, 0.016);
-    assert.ok(h.uniforms.vtHeadReach.value > 0 && h.uniforms.vtHeadSide.value > 0);
-    h.update({ ...pose, kind: 'bike' }, white, 0.016);
-    assert.equal(h.uniforms.vtHeadSide.value, 0);
-    h.update(undefined, white, 0.016);
-    assert.equal(h.uniforms.vtHeadReach.value, 0);
+    h.update([pose], undefined, 0.016);
+    assert.equal(reach(h.uniforms.vtHead0.value), 0);
+    h.update([pose], white, 0.016);
+    assert.ok(reach(h.uniforms.vtHead0.value) > 0 && h.uniforms.vtHead0.value.elements[HEAD.side]! > 0);
+    h.update([{ ...pose, kind: 'bike' }], white, 0.016);
+    assert.equal(h.uniforms.vtHead0.value.elements[HEAD.side]!, 0);
+    h.update([undefined], white, 0.016);
+    assert.equal(reach(h.uniforms.vtHead0.value), 0);
+  });
+
+  it('are on for each vehicle on its own', () => {
+    const h = new Headlights();
+    h.update([pose, { ...pose, kind: 'bike', x: pose.x + 500 }], white, 0.016);
+    const u = h.uniforms;
+    assert.ok(reach(u.vtHead0.value) > 0 && reach(u.vtHead1.value) > 0);
+    assert.ok(place(u.vtHead1.value).x - place(u.vtHead0.value).x > 490);
+    h.update([undefined, pose], white, 0.016);
+    assert.equal(reach(u.vtHead0.value), 0);
+    assert.ok(reach(u.vtHead1.value) > 0);
+    h.update([pose], white, 0.016);
+    assert.equal(reach(u.vtHead1.value), 0);
   });
 
   it('do not jump when the speed or the slope does', () => {
     const h = new Headlights();
-    h.update({ ...pose, speed: 80 }, white, 0.016);
-    const before = h.uniforms.vtHeadReach.value;
-    h.update(pose, white, 0.016);
-    assert.ok(before - h.uniforms.vtHeadReach.value < 0.05 * before);
+    h.update([{ ...pose, speed: 80 }], white, 0.016);
+    const before = reach(h.uniforms.vtHead0.value);
+    h.update([pose], white, 0.016);
+    assert.ok(before - reach(h.uniforms.vtHead0.value) < 0.05 * before);
   });
 
   it('are added to every kind of lit material after its other patches', () => {
@@ -112,7 +130,7 @@ describe('headlights', () => {
       const shader = { uniforms: {}, ...lib } as WebGLProgramParametersWithUniforms;
       m.onBeforeCompile(shader, {} as WebGLRenderer);
       assert.equal(before, 1);
-      assert.equal(shader.uniforms.vtHeadReach, uniforms.vtHeadReach);
+      assert.equal(shader.uniforms.vtHead0, uniforms.vtHead0);
       assert.equal(shader.uniforms.vtLamps, lamps.light);
       assert.equal(shader.uniforms.vtLampsBeam, lamps.beam);
       assert.ok(shader.fragmentShader.includes('directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace) * vtLampsBeam + vtStreetLit(vtFrom, vtFace) * VT_OPEN * vtLampsStreet)'));
@@ -196,11 +214,15 @@ describe('the light of one game', () => {
     g.adopt(room, { lamps: 'rooms' });
     g.adopt(land);
     const headlights: HeadlightPose = { kind: 'car', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0 };
+    const view = new LightView();
     const frames = (indoor: boolean) => {
-      for (let i = 0; i < 120; i++) g.update(new PerspectiveCamera(), { heightAboveGround: 2, indoor, headlights } as Parameters<Graphics['update']>[1], 0.05);
+      for (let i = 0; i < 120; i++) {
+        g.step([headlights], 0.05);
+        g.aim(view, new PerspectiveCamera(), { heightAboveGround: 2, indoor } as Parameters<Graphics['aim']>[2], 0.05);
+      }
     };
     frames(true);
-    assert.ok((read(land.material).vtHeadReach!.value as number) > 0);
+    assert.ok(reach(read(land.material).vtHead0!.value as Matrix4) > 0);
     assert.equal(read(land.material).vtLampsBeam, undefined);
     assert.ok((read(room.material).vtLampsBeam!.value as number) < 0.01);
     frames(false);
@@ -228,7 +250,7 @@ describe('the light of one game', () => {
     const w = world(g);
     const { wallMat, roofMat } = w as unknown as { wallMat: Material; roofMat: Material };
     assert.ok(lit.has(wallMat) && lit.has(roofMat));
-    for (const m of [wallMat, roofMat]) assert.ok(read(m).vtHeadReach);
+    for (const m of [wallMat, roofMat]) assert.ok(read(m).vtHead0);
   });
 
   it('works out the light of the windows on the ground again when terrain comes in, and not else', () => {

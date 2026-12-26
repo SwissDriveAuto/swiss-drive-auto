@@ -262,6 +262,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'noch keine Bestzeit mit dem Gokart ohne Bäume',
   'races.prompt.realistic': 'realistisch',
   'races.prompt.noRoads': 'Rennen brauchen Strassen zum Fahren: Dieses Paket hat keine',
+  'races.prompt.split': 'Keine Rennen auf dem geteilten Bildschirm: Beende ihn zuerst im Menü',
   'races.prompt.editorProblem': 'Noch im Editor offen und noch nicht fahrbar: {problem}',
   'races.prompt.editorDirty': 'Noch im Editor offen, mit ungespeicherten Änderungen: Speichere und schliesse den Editor oder nutze Hier testen',
   'races.prompt.editorClean': 'Noch im Editor offen: Schliesse den Editor oder nutze Hier testen',

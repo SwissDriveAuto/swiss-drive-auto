@@ -1053,7 +1053,8 @@ kbd {
 #race-prompt.state-editor,
 #race-prompt.state-unsaved,
 #race-prompt.state-not-drivable,
-#race-prompt.state-no-roads {
+#race-prompt.state-no-roads,
+#race-prompt.state-split {
   border-color: #ffb347;
   box-shadow: 0 6px 28px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 179, 71, 0.3);
 }
@@ -1777,6 +1778,9 @@ kbd {
   padding: 5px 9px;
   cursor: pointer;
 }
+.board-box .icon-button {
+  padding: 0;
+}
 .board-box button:hover:not(:disabled) {
   background: #344753;
 }
@@ -2360,4 +2364,144 @@ kbd {
   padding-right: 14px;
   text-align: right;
   white-space: nowrap;
+}
+
+/* the split screen (game-split.ts): what belongs to one person's driving is hidden, each part has the speed */
+#split-display[hidden] {
+  display: none;
+}
+.split-part {
+  position: fixed;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+/* the line between the two pictures */
+.split-part + .split-part {
+  box-shadow: 0 0 0 2px #0e141a;
+}
+.split-dash {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  text-align: center;
+  border: 2px solid;
+  white-space: nowrap;
+}
+.split-kmh {
+  font: 600 30px/1 ui-monospace, monospace;
+}
+.split-name {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
+  display: none !important;
+}
+.yourmap-game.split-screen #race-prompt {
+  left: 25%;
+  max-width: calc(50vw - 24px);
+}
+.yourmap-game.split-screen #race-prompt {
+  bottom: 110px;
+  min-width: 0;
+  padding: 8px 14px;
+}
+.yourmap-game.split-screen #hud-left {
+  top: 10px;
+}
+.yourmap-game.split-screen #hud-left #stats-box {
+  max-width: calc(50vw - 24px);
+}
+@media (max-aspect-ratio: 3/2) {
+  .yourmap-game.split-screen #hud-left #stats-box {
+    max-width: calc(100vw - 80px);
+  }
+  .yourmap-game.split-screen #race-prompt {
+    left: 50%;
+    bottom: calc(50% + 100px);
+    max-width: 92vw;
+  }
+}
+.split-box {
+  width: min(760px, calc(100vw - 24px));
+}
+.split-box:focus {
+  outline: none;
+}
+.split-box p {
+  margin: 6px 0;
+}
+.split-places,
+.split-keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0;
+}
+.split-place {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 96px;
+  padding: 8px 12px;
+  border: 2px solid #3f505b;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.split-place.empty {
+  border-style: dashed;
+  align-items: center;
+}
+.split-press {
+  color: #ffe680;
+}
+.split-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.split-half td {
+  padding: 2px 10px 2px 0;
+}
+.split-half td:first-child {
+  white-space: nowrap;
+}
+.split-half kbd {
+  display: inline-block;
+  min-width: 1.2em;
+  margin-right: 3px;
+  padding: 1px 4px;
+  text-align: center;
+}
+.split-half kbd.arrived {
+  border-color: #6fe07a;
+}
+.split-half kbd.down {
+  background: #6fe07a;
+  border-color: #6fe07a;
+  color: #0e141a;
+}
+.split-buttons {
+  display: flex;
+  justify-content: flex-end;
+}
+.split-box .split-start {
+  min-width: 110px;
+}
+.split-box .split-start:not(:disabled) {
+  background: #2f7d4a;
+  border-color: #6fe07a;
+}
+#pause-hint button:not(.panel-close) {
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
 }

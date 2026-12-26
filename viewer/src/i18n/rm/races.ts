@@ -262,6 +262,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'anc nagin meglier temp cun il kart senza plantas',
   'races.prompt.realistic': 'cursa realistica',
   'races.prompt.noRoads': 'Cursas dovran vias per manischar: quest pachet n’ha naginas',
+  'races.prompt.split': 'Naginas cursas sin il visur dividì: termina el l’emprim en il menu',
   'races.prompt.editorProblem': 'Anc averta en l’editur ed anc betg manischabla: {problem}',
   'races.prompt.editorDirty': 'Anc averta en l’editur, cun midadas betg memorisadas: memorisescha e serra l’editur, u utilisescha Testar qua',
   'races.prompt.editorClean': 'Anc averta en l’editur: serra l’editur u utilisescha Testar qua',

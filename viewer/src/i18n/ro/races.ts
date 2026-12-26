@@ -270,6 +270,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'încă niciun cel mai bun timp cu kartul fără copaci',
   'races.prompt.realistic': 'cursă realistă',
   'races.prompt.noRoads': 'Cursele au nevoie de drumuri pe care să conduci: pachetul acesta nu are niciunul',
+  'races.prompt.split': 'Fără curse pe ecranul împărțit: închide-l mai întâi din meniu',
   'races.prompt.editorProblem': 'Încă deschisă în editor și încă nu poate fi parcursă: {problem}',
   'races.prompt.editorDirty': 'Încă deschisă în editor, cu modificări nesalvate: salveaz-o și închide editorul sau folosește Testează aici',
   'races.prompt.editorClean': 'Încă deschisă în editor: închide editorul sau folosește Testează aici',

@@ -1,7 +1,7 @@
 /**
  * The keyboard of the game: it listens once, for everybody at the screen. A key press goes to the people whose key it is
  * (`KeyTaker`, input.ts `DesktopInput`). A key that is nobody's, for example with two halves of the keyboard or with two
- * gamepads, can still do what belongs to the game (pause, the map, …).
+ * gamepads, can still do what is nobody's own (pause, the map, …).
  */
 
 /** Somebody who takes keys. */

@@ -6,20 +6,24 @@
  * trains and the doors, so there is nothing to put back. What moves by the clock (the wind, the traffic lights, the
  * water, the snow, the ghost, the beacons) gets the time of the world (`time`), which stops for as long. Loading, the
  * fading in of trees and the camera keep the real clock.
+ *
+ * Several people at the screen: anyone pauses, for all; the free camera has the whole screen, starts from the picture of
+ * the one who paused, and all of them can move it and go on.
  */
-import type { PerspectiveCamera, Group, WebGLRenderer } from 'three';
+import type { WebGLRenderer } from 'three';
 import { keyChips, keyValue, padName, padText, type Action, type ActionId } from './bindings.ts';
 import { chipsNode } from './controls-help.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
-import { BUTTON, type GamepadInput, type PadIntent } from './gamepad.ts';
+import type { Seat } from './game-seat.ts';
+import { BUTTON, type PadIntent } from './gamepad.ts';
 import type { Hud } from './hud.ts';
 import { inputHeld } from './input-hold.ts';
-import type { DesktopInput } from './input.ts';
 import { t } from './locale.ts';
 import type { PackageStamp } from './race-model.ts';
 import { treeSeason, type TreeSeason } from './settings.ts';
 import type { TouchControls } from './touch-controls.ts';
+import { VIEW_ANGLE } from './split-layout.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
 import { ENGINE_API_VERSION } from './version.ts';
 
@@ -198,13 +202,9 @@ export interface PauseView {
 
 export interface GamePauseHost {
   container: HTMLElement;
-  game: Pick<GameState, 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'designer'>;
+  game: Pick<GameState, 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'races' | 'designer'>;
   renderer: WebGLRenderer;
-  rig: Group;
-  camera: PerspectiveCamera;
   eyeHeight: number;
-  desktop: DesktopInput;
-  gamepad: GamepadInput;
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
@@ -220,6 +220,8 @@ export interface GamePauseHost {
   onPause(): void;
   /** The world goes on after `ms` of pause, with the next step. */
   onContinue(ms: number): void;
+  /** Ends the split screen (somebody's gamepad is gone). */
+  endSplit(): void;
   signal: AbortSignal;
 }
 
@@ -232,7 +234,10 @@ interface Before {
 }
 
 export function makeGamePause(host: GamePauseHost) {
-  const { container, game, renderer, rig, camera, desktop, gamepad, touch, signal } = host;
+  const { container, game, renderer, touch, signal } = host;
+  const { seats } = game;
+  /** The free camera is the first seat's, with their mouse. */
+  const { rig, camera, desktop } = seats[0];
   const clock = new WorldClock();
   let free: FreeCamera | undefined;
   let before: Before | undefined;
@@ -247,7 +252,11 @@ export function makeGamePause(host: GamePauseHost) {
   let backHeld = true;
   /** Where the player is; the world stands still, so a player who is somewhere else was put there (a race that a plugin started, a teleport). */
   let place = '';
+  /** Who paused. */
+  let by: Seat = seats[0];
   let hint: HTMLElement | undefined;
+  /** The number of the person whose gamepad is gone, 0: nobody's, as the hint says it. */
+  let hintLost = 0;
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
 
   const ground: FreeCameraGround = {
@@ -265,30 +274,36 @@ export function makeGamePause(host: GamePauseHost) {
     return [!!game.driving?.active, p.x, p.y, p.z].join();
   }
 
-  function begin(): void {
+  /** The keys that are down, of all people. */
+  const keysDown = (): Set<string> => new Set(seats.flatMap((s) => [...s.desktop.keys]));
+
+  /** The number of the first person whose gamepad is gone, or 0. */
+  const lostPad = (): number => seats.findIndex((s) => s.gamepad.waiting) + 1;
+
+  function begin(who: Seat = seats[0]): void {
     if (free || !host.canPause()) return;
     if (host.placingHouse()) return;
     if (game.designer?.on) return host.hud.setNote(t('game.pause.editor'));
     host.onPause();
     place = placeNow();
-    const d = game.driving?.active ? game.driving : undefined;
-    const p = d?.vehicle.drawn.position;
-    const eye = { x: rig.position.x, y: rig.position.y + camera.position.y, z: rig.position.z, yaw: rig.rotation.y, pitch: camera.rotation.x };
+    by = who;
+    const p = who.driving?.active ? who.driving.vehicle.drawn.position : undefined;
+    const eye = { x: who.rig.position.x, y: who.rig.position.y + who.camera.position.y, z: who.rig.position.z, yaw: who.rig.rotation.y, pitch: who.camera.rotation.x };
     before = {
       yaw: desktop.yaw,
       pitch: desktop.pitch,
       rig: { x: rig.position.x, y: rig.position.y, z: rig.position.z, yaw: rig.rotation.y },
       camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z, pitch: camera.rotation.x, roll: camera.rotation.z, fov: camera.fov },
     };
-    free = new FreeCamera(eye, camera.fov, p ? { x: p.x, y: p.y + FREE_CAMERA.vehicleHeight, z: p.z } : host.train());
+    free = new FreeCamera(eye, seats.length > 1 ? VIEW_ANGLE : camera.fov, p ? { x: p.x, y: p.y + FREE_CAMERA.vehicleHeight, z: p.z } : host.train());
     desktop.yaw = free.yaw;
     desktop.pitch = free.pitch;
-    staleKeys = new Set(desktop.keys);
+    staleKeys = keysDown();
     staleAxes = new Set(['nearer', 'climb', 'turn', 'look']);
     padRead = false;
     backHeld = true;
     leaving = undefined;
-    d?.showWhole();
+    for (const s of seats) if (s.driving?.active) s.driving.showWhole();
     game.races?.markPaused();
     if (document.pointerLockElement) document.exitPointerLock();
     container.classList.add(PAUSED_CLASS);
@@ -314,7 +329,7 @@ export function makeGamePause(host: GamePauseHost) {
     camera.position.set(b.camera.x, b.camera.y, b.camera.z);
     camera.rotation.set(b.camera.pitch, 0, b.camera.roll);
     setFov(b.camera.fov);
-    if (!moved && game.driving?.active) game.driving.showWhole(false);
+    if (!moved) for (const s of seats) if (s.driving?.active) s.driving.showWhole(false);
     container.classList.remove(PAUSED_CLASS);
     hideHint();
   }
@@ -329,7 +344,7 @@ export function makeGamePause(host: GamePauseHost) {
    * Once per frame: whether the world stands still in it; then the free camera is where the player moved it. `last`: the
    * time of the frame before, ms. `ended`: something else took over the view (a jump, a headset).
    */
-  function frame(last: number, dt: number, pad: PadIntent, ended: boolean): boolean {
+  function frame(last: number, dt: number, ended: boolean): boolean {
     if (!free) return false;
     clock.stop(last);
     const moved = place !== placeNow();
@@ -344,33 +359,39 @@ export function makeGamePause(host: GamePauseHost) {
       leaving = 'back';
       return true;
     }
-    moveCamera(free, dt, pad);
+    if (lostPad() !== hintLost) showHint();
+    moveCamera(free, dt);
     return true;
   }
 
-  function moveCamera(cam: FreeCamera, dt: number, pad: PadIntent): void {
+  /** What all sticks and triggers together want. */
+  const padSum = (of: (p: PadIntent) => number): number => seats.reduce((sum, s) => sum + of(s.padIntent), 0);
+  /** Whether a button is down on somebody's gamepad. */
+  const padDown = (button: number): boolean => seats.some(({ gamepad }) => gamepad.active && !!gamepad.raw?.buttons[button]?.pressed);
+
+  function moveCamera(cam: FreeCamera, dt: number): void {
     // (while a host holds the input nothing moves)
     const held = inputHeld(container);
-    for (const k of staleKeys) if (!desktop.keys.has(k)) staleKeys.delete(k);
-    const keys = new Set([...desktop.keys].filter((k) => !staleKeys.has(k)));
+    const allKeys = keysDown();
+    for (const k of staleKeys) if (!allKeys.has(k)) staleKeys.delete(k);
+    const keys = new Set([...allKeys].filter((k) => !staleKeys.has(k)));
     const { bindings } = host.prefs.settings;
     const key = (id: ActionId) => Math.sign(keyValue(bindings, id, keys));
     const axis = (name: string, value: number) => {
       if (padRead && Math.abs(value) < 0.05) staleAxes.delete(name);
       return held || staleAxes.has(name) ? 0 : value;
     };
-    const padMoves = { nearer: axis('nearer', pad.move.y), climb: axis('climb', pad.climb), turn: axis('turn', pad.look.x), look: axis('look', pad.look.y) };
+    const padMoves = { nearer: axis('nearer', padSum((p) => p.move.y)), climb: axis('climb', padSum((p) => p.climb)), turn: axis('turn', padSum((p) => p.look.x)), look: axis('look', padSum((p) => p.look.y)) };
     // (the intent of the frame in which the pause began was still that of the vehicle)
     padRead = true;
-    const down = !!gamepad.raw?.buttons[BUTTON.east]?.pressed;
-    if (down && !backHeld && !held && gamepad.active) end();
+    const down = padDown(BUTTON.east);
+    if (down && !backHeld && !held) end();
     backHeld = down;
     const fast = key('run') ? 3 : 1;
     desktop.yaw -= (key('turn') * TURN + padMoves.turn * PAD_TURN) * dt;
     desktop.tilt(key('look') * TURN * 0.6 * dt + padMoves.look * PAD_TURN * 0.6 * dt);
     if (cam.distance > 1) desktop.pitch = Math.min(0.7, desktop.pitch);
-    const steps = gamepad.raw?.buttons;
-    const zoomPad = held || !gamepad.active ? 0 : (steps?.[BUTTON.up]?.pressed ? 1 : 0) - (steps?.[BUTTON.down]?.pressed ? 1 : 0);
+    const zoomPad = held ? 0 : (padDown(BUTTON.up) ? 1 : 0) - (padDown(BUTTON.down) ? 1 : 0);
     cam.move(dt, key('forward') * fast + padMoves.nearer, key('climb') * fast + padMoves.climb, key('fly-faster') - key('fly-slower') + zoomPad);
     const p = cam.pose(desktop.yaw, desktop.pitch, ground);
     rig.position.set(p.x, p.y - host.eyeHeight, p.z);
@@ -387,7 +408,7 @@ export function makeGamePause(host: GamePauseHost) {
   function hintRows(): [input: string | Node, does: string][] {
     if (touch.inUse) return [[t('game.pause.drag'), t('game.pause.turn')], [t('game.pause.tap'), t('game.pause.hint')]];
     const { bindings } = host.prefs.settings;
-    if (gamepad.active)
+    if (by.gamepad.active)
       return [
         [padText(bindings, 'turn'), t('game.pause.turn')],
         [padText(bindings, 'forward'), t('game.pause.distance')],
@@ -419,9 +440,17 @@ export function makeGamePause(host: GamePauseHost) {
       tr.insertCell().append(input);
       tr.insertCell().append(does);
     }
-    hint.append(titleRow(t('game.pause.title'), closeButton(t('game.pause.continue'), end)), table);
+    const lost = (hintLost = lostPad());
+    if (!lost) {
+      hint.append(titleRow(t('game.pause.title'), closeButton(t('game.pause.continue'), end)), table);
+      hintTimer = setTimeout(hideHint, HINT_MS);
+    } else {
+      // (nobody can go on without it: it stays until the gamepad is back or the split screen ends)
+      const endSplit = Object.assign(document.createElement('button'), { type: 'button', textContent: t('game.split.end') });
+      endSplit.addEventListener('click', () => host.endSplit());
+      hint.append(titleRow(t('game.pause.title')), Object.assign(document.createElement('p'), { textContent: t('game.split.padLost', { number: lost }) }), endSplit);
+    }
     container.append(hint);
-    hintTimer = setTimeout(hideHint, HINT_MS);
   }
 
   function hideHint(): void {
@@ -430,17 +459,17 @@ export function makeGamePause(host: GamePauseHost) {
     hint = undefined;
   }
 
-  const toggleHint = (): void => (hint ? hideHint() : showHint());
+  const toggleHint = (): void => (hint && !hintLost ? hideHint() : showHint());
 
   // ---------------------------------------------------------------- keys, mouse and finger
 
   const listens = (): boolean => !!free && !leaving && !inputHeld(container);
 
-  /** A key or a button of the gamepad: true when the pause took it (all of them during a pause). */
-  function action(a: Action): boolean {
+  /** A key or a button of the gamepad of `who`: true when the pause took it (all of them during a pause). */
+  function action(a: Action, who: Seat = seats[0]): boolean {
     if (!free) {
       if (a !== 'pause') return false;
-      begin();
+      begin(who);
       return true;
     }
     if (!listens()) return true;
@@ -513,6 +542,10 @@ export function makeGamePause(host: GamePauseHost) {
     /** From the key press to the frame before the next step. */
     get on() {
       return !!free;
+    },
+    /** The free camera has the whole screen, with all the people at it. */
+    get fullView() {
+      return !!before;
     },
     begin,
     end,

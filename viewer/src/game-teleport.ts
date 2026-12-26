@@ -42,6 +42,8 @@ export interface GameTeleportHost {
   /** What the engine draws of the placed and the mapped objects, near the ground. */
   drawnObjects(): Pick<ObjectScene, 'covered' | 'laying'>[];
   leaveCar(): void;
+  /** The player was placed: who plays with them comes along. */
+  placed(): void;
   leaveTrain(): void;
   /** Ends a walk that the game does by itself. */
   stopAutopilot(): void;
@@ -176,6 +178,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
           desktop.yaw = p.yaw;
           desktop.pitch = 0;
         }
+        host.placed();
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
         game.nav?.teleported();

@@ -268,6 +268,7 @@ export const races: Messages<typeof en> = {
   'races.prompt.noBestKartNoTrees': 'henüz gokartla ağaçsız en iyi süre yok',
   'races.prompt.realistic': 'gerçekçi yarış',
   'races.prompt.noRoads': 'Yarışlar için sürülecek yollar gerekir: bu pakette hiç yol yok',
+  'races.prompt.split': 'Bölünmüş ekranda yarış yok: önce menüden bitir',
   'races.prompt.editorProblem': 'Hâlâ düzenleyicide açık ve henüz sürülemez: {problem}',
   'races.prompt.editorDirty': 'Hâlâ düzenleyicide açık ve kaydedilmemiş değişiklikler var: kaydedip kapat ya da Burada test et seçeneğini kullan',
   'races.prompt.editorClean': 'Hâlâ düzenleyicide açık: düzenleyiciyi kapat ya da Burada test et seçeneğini kullan',
