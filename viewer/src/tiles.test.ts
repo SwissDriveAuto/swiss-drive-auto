@@ -66,9 +66,9 @@ describe('world tiles: terrain level selection', () => {
 
   it('refines by screen-space error: finer near the camera, coarse far away', () => {
     // high above: one root pixel (1.95 m) covers 1000 · 1.95 / 4000 < 2 px
-    assert.deepEqual(selectTerrain(tree, above(4000), opts, all).display.map((t) => t.id), ['0/0_0']);
+    assert.deepEqual(selectTerrain(tree, [above(4000)], opts, all).display.map((t) => t.id), ['0/0_0']);
     // low: the leaves under the camera, coarser ones around
-    const low = selectTerrain(tree, above(30, -800, -800), opts, all).display;
+    const low = selectTerrain(tree, [above(30, -800, -800)], opts, all).display;
     assert.ok(low.some((t) => t.id === '2/0_0'));
     assert.ok(low.some((t) => t.level === 1), 'far tiles stay coarse');
     // the cover has no overlaps and no holes: its area equals the root's
@@ -78,7 +78,7 @@ describe('world tiles: terrain level selection', () => {
 
   it('keeps a refined tile refined within the hysteresis band', () => {
     // root texel 1.95 m: refined below 1000 · 1.95 / 2 = 977 m, merged again only above 977 · 1.25
-    const at = (h: number, prev?: ReadonlySet<string>) => selectTerrain(tree, above(h), opts, all, prev);
+    const at = (h: number, prev?: ReadonlySet<string>) => selectTerrain(tree, [above(h)], opts, all, prev);
     const first = at(900);
     assert.ok(first.refined.has('0/0_0'));
     assert.ok(at(1100, first.refined).refined.has('0/0_0'), 'still refined in the band');
@@ -88,13 +88,13 @@ describe('world tiles: terrain level selection', () => {
 
   it('refines less out of view', () => {
     const o = { ...opts, tau: 1 };
-    const inView = selectTerrain(tree, { ...above(150, -800, -800), inView: () => true }, o, all);
-    const outOfView = selectTerrain(tree, { ...above(150, -800, -800), inView: () => false }, o, all);
+    const inView = selectTerrain(tree, [{ ...above(150, -800, -800), inView: () => true }], o, all);
+    const outOfView = selectTerrain(tree, [{ ...above(150, -800, -800), inView: () => false }], o, all);
     assert.ok(outOfView.want.length < inView.want.length);
   });
 
   it('forces the levels fitted to the roads near the camera', () => {
-    const sel = selectTerrain(tree, above(3000, -800, -800), { ...opts, minRefine: { level: 2, distance: 100 } }, all);
+    const sel = selectTerrain(tree, [above(3000, -800, -800)], { ...opts, minRefine: { level: 2, distance: 100 } }, all);
     assert.ok(sel.display.some((t) => t.id === '2/0_0'));
   });
 });
@@ -104,20 +104,20 @@ describe('world tiles: no holes', () => {
 
   it('draws a tile until all its children are ready, and loads coarse tiles first', () => {
     const ready = new Set(['0/0_0', '1/0_0', '1/1_0', '1/0_1']);
-    const sel = selectTerrain(tree, above(30, -800, -800), opts, (id) => ready.has(id));
+    const sel = selectTerrain(tree, [above(30, -800, -800)], opts, (id) => ready.has(id));
     // 1/1_1 is not ready: the root stands in for all four children
     assert.deepEqual(sel.display.map((t) => t.id), ['0/0_0']);
     assert.equal(sel.want[0]!.id, '0/0_0');
     assert.ok(sel.want.findIndex((t) => t.level === 1) < sel.want.findIndex((t) => t.level === 2));
     ready.add('1/1_1');
-    const next = selectTerrain(tree, above(30, -800, -800), opts, (id) => ready.has(id));
+    const next = selectTerrain(tree, [above(30, -800, -800)], opts, (id) => ready.has(id));
     assert.ok(next.display.every((t) => t.level === 1), 'the level-1 tiles now; the leaves are not ready yet');
   });
 
   it('never refines a tile whose children were not all built', () => {
     const partial = new TileTree(manifest(['2/0_0']));
     assert.equal(partial.byId.get('1/0_0')!.refinable, false);
-    const sel = selectTerrain(partial, above(30, -800, -800), opts, all);
+    const sel = selectTerrain(partial, [above(30, -800, -800)], opts, all);
     assert.ok(sel.display.some((t) => t.id === '1/0_0'));
     assert.ok(!sel.want.some((t) => t.parent?.id === '1/0_0'));
   });
@@ -136,7 +136,7 @@ describe('world tiles: no holes', () => {
   });
 
   it('draws nothing where no ancestor is ready (the caller keeps the roots loaded)', () => {
-    assert.deepEqual(selectTerrain(tree, above(30), opts, () => false).display, []);
+    assert.deepEqual(selectTerrain(tree, [above(30)], opts, () => false).display, []);
   });
 });
 
@@ -144,10 +144,10 @@ describe('world tiles: budgets', () => {
   const tree = new TileTree(manifest());
 
   it('raises the error threshold until the wanted tiles fit the budget', () => {
-    const free = selectTerrain(tree, above(300, -800, -800), opts, all);
+    const free = selectTerrain(tree, [above(300, -800, -800)], opts, all);
     const bytes = (s: typeof free) => s.want.reduce((t, n) => t + n.bytes, 0);
     const budget = bytes(free) / 2;
-    const tight = selectTerrain(tree, above(300, -800, -800), { ...opts, budgetBytes: budget }, all);
+    const tight = selectTerrain(tree, [above(300, -800, -800)], { ...opts, budgetBytes: budget }, all);
     assert.ok(bytes(tight) <= budget);
     assert.ok(tight.tau > opts.tau);
     assert.ok(tight.display.length > 0);
@@ -176,11 +176,11 @@ describe('world tiles: budgets', () => {
     assert.equal(tiles.length, 4);
     assert.deepEqual(tiles[0]!.box, { minX: -1000, maxX: 0, minZ: -1000, maxZ: 0, minY: 400, maxY: 430 });
     const p = { x: -500, y: 420, z: -500 };
-    assert.deepEqual(selectLayer(tiles, p, 100, 1.5, () => false).map((t) => t.id), ['0_0']);
+    assert.deepEqual(selectLayer(tiles, [p], 100, 1.5, () => false).map((t) => t.id), ['0_0']);
     // 600 m from the next two tiles, 849 m from the diagonal one: loaded tiles stay within 1.5 × 550 m
     const q = { x: -600, y: 420, z: -600 };
-    assert.deepEqual(selectLayer(tiles, q, 550, 1.5, () => false).map((t) => t.id), ['0_0']);
-    assert.deepEqual(selectLayer(tiles, q, 550, 1.5, () => true).map((t) => t.id).sort(), ['0_0', '0_1', '1_0']);
+    assert.deepEqual(selectLayer(tiles, [q], 550, 1.5, () => false).map((t) => t.id), ['0_0']);
+    assert.deepEqual(selectLayer(tiles, [q], 550, 1.5, () => true).map((t) => t.id).sort(), ['0_0', '0_1', '1_0']);
   });
 });
 

@@ -26,7 +26,7 @@ function world(o: { x?: number; z?: number; y?: number; inView?: (b: Box3Like) =
     t.children.forEach(visit);
   };
   visit(root);
-  const needed = () => neededForView({ wanted, tile: (id) => byId.get(id), refined, view: { x, y, z, focal: 500, ...(o.inView ? { inView: o.inView } : {}) }, fittedLevel: 2, looks: (t) => [`ground:${t.id}`] });
+  const needed = () => neededForView({ wanted, tile: (id) => byId.get(id), refined, views: [{ x, y, z, focal: 500, ...(o.inView ? { inView: o.inView } : {}) }], fittedLevel: 2, looks: (t) => [`ground:${t.id}`] });
   return { add, needed, wanted };
 }
 const box = (minX: number, minZ: number, size: number): Box3Like => ({ minX, minZ, maxX: minX + size, maxZ: minZ + size, minY: 0, maxY: 0 });

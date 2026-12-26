@@ -40,6 +40,8 @@ export interface Seat {
   controls: VehicleInput | undefined;
   /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
   keyLean: number;
+  /** The vehicle stands still: the map data under it is not loaded yet (game-data-wait.ts). */
+  dataHold: boolean;
   /** The vehicle ran into something in the frame before, and its speed then, m/s (for the knock on the gamepad). */
   wasHit: boolean;
   lastSpeed: number;
@@ -52,7 +54,7 @@ export function makeSeat(scene: Scene, own: Pick<Seat, 'desktop' | 'gamepad' | '
   camera.position.y = EYE_HEIGHT;
   rig.add(camera);
   scene.add(rig);
-  return { ...own, rig, camera, padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, wasHit: false, lastSpeed: 0 };
+  return { ...own, rig, camera, padIntent: NO_PAD_INTENT, walker: undefined, driving: undefined, drivingLoad: undefined, ride: undefined, controls: undefined, keyLean: 0, dataHold: false, wasHit: false, lastSpeed: 0 };
 }
 
 /** What the person plays with from now on (at first `any`: everything). */

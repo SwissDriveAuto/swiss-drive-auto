@@ -165,7 +165,7 @@ function world(t: TestContext, o: { tiles?: (House[] | undefined)[]; landmarks?:
   const frame = (): void => {
     camera.position.copy(at);
     camera.updateMatrixWorld();
-    w.update(camera, at, performance.now());
+    w.update([{ camera, focus: at }], performance.now());
   };
   /** Frames until it is so. In each one either the landmark or all its buildings are drawn: never both, never none. */
   const until = async (so: () => boolean): Promise<void> => {
