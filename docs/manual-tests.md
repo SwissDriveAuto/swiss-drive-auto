@@ -165,6 +165,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M29 | Open the settings, "Try an object". Read the page and the row of the fountain. Then drop a photo, and a 3D model from the internet, on the game. | You understand what the page is for. When a file is refused, you understand why and what to change. |
 | M30 | Drop a large model, for example `viewer/public/models/landmarks/<name>/model.glb`, on the ground right in front of you. Walk around it, by day and at night. | You do not stand inside it. It fits the place, its light and its shadow look right. |
 | M31 | Teleport to a place far away, on foot, in the car and flying. Then teleport 200 m further. | Far away: a screen with the name of the place, then the finished place: the roads, the ground and the grass near you do not change any more. Nothing flickers, and the wait feels short. 200 m: no screen. |
+| M43 | Start the example host as in M25. Open the settings, "Example host", choose "Show the new fountain", then "Go to the fountain". Show the old one again. | One fountain changes into the other in the same moment. There are never two, and never none. |
 
 ## R: Races
 
