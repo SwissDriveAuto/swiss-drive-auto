@@ -516,6 +516,11 @@ export class Graphics {
     this.uniforms.vtClouds.value = on ? 1 : 0;
   }
 
+  /** The time that moves the water, the grass and the clouds, s: the steps of the world since the start. */
+  get waterTime(): number {
+    return this.uniforms.vtTime.value;
+  }
+
   /** Whether a WebXR session shows the picture now (its quality caps the detail levels, graphics.ts `detailLevel`). */
   get inXr(): boolean {
     return this.xr;

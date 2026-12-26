@@ -76,7 +76,7 @@ export interface GameFrameHost {
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
-  pause: Pick<GamePause, 'frame' | 'time'>;
+  pause: Pick<GamePause, 'frame' | 'time' | 'picture'>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
@@ -297,6 +297,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
+    if (still) pause.picture.draw();
     // a jump that waits keeps the last picture until its screen is there
     if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
     if (timed) bench.gpuTimer.end();

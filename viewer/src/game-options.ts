@@ -102,8 +102,16 @@ export interface GameOptions {
   creditsSections?: readonly CreditsSection[];
   /** Something of the host at the top of the page "Credits", above the introduction, for example its logo. */
   creditsTop?: Element;
-  /** The game's name at the top of the help, shown as text; undefined: "Swiss Drive Auto". */
+  /**
+   * The game's name at the top of the help, shown as text, and in the names of saved pictures; undefined: "Swiss Drive Auto".
+   */
   gameName?: string;
+  /**
+   * The address of the logo at the bottom left of the pictures that a player saves in the pause: an image with a size of
+   * its own and a clear ground (PNG or SVG), from the page's own server or one that allows its use (CORS). Undefined:
+   * no logo.
+   */
+  pictureLogo?: string;
   /**
    * The host's version, for example a short commit hash: the last line of the frame-rate box, shown as text on one line
    * and cut when it is longer than 32 characters. Undefined or empty: no line.

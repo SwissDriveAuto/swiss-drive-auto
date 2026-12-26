@@ -36,6 +36,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'panels.spec.ts': ['panels'],
   'parks.spec.ts': ['objects', 'ground'],
   'pause.spec.ts': ['drive', 'walk', 'races', 'look'],
+  'pause-picture.spec.ts': ['look', 'panels', 'phone'],
   'phone.spec.ts': ['phone', 'panels', 'settings', 'start', 'objects'],
   'pitches.spec.ts': ['objects', 'ground'],
   'players.spec.ts': ['races'],
@@ -119,6 +120,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-placer.ts', 'objects', 'house'],
   // (what stands still, and the boxes that it hides)
   ['game-pause.ts', 'drive', 'walk', 'races', 'look', 'panels', 'phone'],
+  // (also the slot of a host, tested with the example host)
+  ['game-picture.ts game-recipe.ts pause-picture.ts picture-recipe.ts png-text.ts', 'look', 'panels', 'phone', 'objects'],
   ['user-data.ts', 'races', 'objects.spec.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'last-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts'],
   ['landmark*.ts model-bake.ts model-folder.ts', 'landmarks.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'look.spec.ts', 'airports.spec.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'credits.spec.ts'],
   ['extra-object*.ts own-object-file.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'landmarks.spec.ts', 'credits.spec.ts', 'map-menu.spec.ts'],

@@ -2338,10 +2338,10 @@ kbd {
 }
 
 /*
- * The pause (game-pause.ts): only the picture stays, and the hint that goes away by itself. The boxes keep their places
- * and their state.
+ * The pause (game-pause.ts): only the picture stays, the hint that goes away by itself, and the box and the frame for a
+ * picture (game-picture.ts). The boxes keep their places and their state.
  */
-.yourmap-game.game-paused > :not(#app, #pause-hint) {
+.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture) {
   visibility: hidden !important;
 }
 #pause-hint {
@@ -2360,4 +2360,105 @@ kbd {
   padding-right: 14px;
   text-align: right;
   white-space: nowrap;
+}
+/* at the right edge: beside the frame of the high and the square format on a wide window */
+#pause-picture {
+  right: max(16px, env(safe-area-inset-right));
+  top: 50%;
+  z-index: 2;
+  width: 200px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  transition: opacity 0.15s;
+}
+/* it does not hide the picture while the player turns the camera */
+.camera-moves #pause-picture {
+  opacity: 0;
+  pointer-events: none;
+}
+.picture-formats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#pause-picture > :not(:first-child, :last-child) {
+  margin-bottom: 8px;
+}
+#pause-picture > .picture-formats + .small {
+  margin-top: 4px;
+  text-align: center;
+}
+.picture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.picture-actions > .picture-save {
+  flex: 1;
+}
+.picture-status {
+  overflow-wrap: anywhere;
+}
+.picture-status:empty {
+  display: none;
+}
+:is(#pause-hint, #pause-picture) button {
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+:is(#pause-hint, #pause-picture) button:hover:not(:disabled) {
+  background: #344753;
+}
+:is(#pause-hint, #pause-picture) button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:is(#pause-hint, #pause-picture) button:focus-visible {
+  outline: 2px solid #4fe3ff;
+  outline-offset: 1px;
+}
+:is(#pause-hint, #pause-picture) button.panel-close {
+  padding: 0 7px;
+  font-size: 18px;
+  line-height: 24px;
+}
+#pause-picture [aria-checked='true'] {
+  border-color: #ffd23f;
+  box-shadow: inset 0 0 0 1px #ffd23f;
+}
+/* what will be in the picture; the rest of the screen is darker */
+#pause-frame {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#pause-frame:not(.whole) {
+  outline: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+}
+#pause-frame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (max-width: 599px) {
+  #pause-picture {
+    top: auto;
+    right: 50%;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    width: 320px;
+    transform: translateX(50%);
+  }
 }

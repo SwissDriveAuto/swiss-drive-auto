@@ -6,24 +6,27 @@
  * trains and the doors, so there is nothing to put back. What moves by the clock (the wind, the traffic lights, the
  * water, the snow, the ghost, the beacons) gets the time of the world (`time`), which stops for as long. Loading, the
  * fading in of trees and the camera keep the real clock.
+ *
+ * Saving a picture of it is in game-picture.ts.
  */
-import type { PerspectiveCamera, Group, WebGLRenderer } from 'three';
+import type { PerspectiveCamera, Group, Scene, WebGLRenderer } from 'three';
 import { keyChips, keyValue, padName, padText, type Action, type ActionId } from './bindings.ts';
 import { chipsNode } from './controls-help.ts';
+import { makeGamePicture, windowSize, type GamePictureHost } from './game-picture.ts';
+import type { GameRecipe } from './game-recipe.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import { BUTTON, type GamepadInput, type PadIntent } from './gamepad.ts';
+import { PICTURE_FORMATS } from './pause-picture.ts';
+import type { PictureRecipe } from './picture-recipe.ts';
 import type { Hud } from './hud.ts';
 import { inputHeld } from './input-hold.ts';
 import type { DesktopInput } from './input.ts';
 import { t } from './locale.ts';
-import type { PackageStamp } from './race-model.ts';
-import { treeSeason, type TreeSeason } from './settings.ts';
 import type { TouchControls } from './touch-controls.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
-import { ENGINE_API_VERSION } from './version.ts';
 
-/** The game's container has this class during the pause (style.css hides all but the picture and the hint). */
+/** The game's container has this class during the pause (style.css hides all but the picture and the boxes of the pause). */
 export const PAUSED_CLASS = 'game-paused';
 
 /** The free camera: m, radians and degrees (`fov`). */
@@ -175,31 +178,11 @@ function clear(from: Point, want: Point, ground: FreeCameraGround): Point {
   return { x, y: Math.max(want.y, floor === undefined ? from.y : floor + clearance), z };
 }
 
-/** The picture of a pause as data, with all that is needed to make the same one again. Raise `version` when a field changes its meaning. */
-export interface PauseView {
-  version: 1;
-  /** `game`: the engine's version; `map`: the stamp of the map package. */
-  game: string;
-  map?: PackageStamp;
-  /** Where the player is: LV95 (or the projection of the map) and the height, m. */
-  place: { e: number; n: number; height: number };
-  /** Its place; `heading` in degrees from north, `pitch` and `fov` (from the top to the bottom of the picture) in degrees. */
-  camera: { e: number; n: number; height: number; heading: number; pitch: number; fov: number };
-  /** The vehicle in use or left standing: `model` and `paint` as the settings name them, the angles in degrees, `speed` in m/s. */
-  vehicle?: { kind: string; model?: string; paint: number; e: number; n: number; height: number; heading: number; pitch: number; roll: number; speed: number };
-  season: TreeSeason;
-  time: 'day' | 'night';
-  weather: 'sunny' | 'snowing';
-  /** Snow lies on the ground. */
-  snow: boolean;
-  /** The time of the world that moves the wind and the water, s. */
-  clock: number;
-}
-
 export interface GamePauseHost {
   container: HTMLElement;
   game: Pick<GameState, 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'designer'>;
   renderer: WebGLRenderer;
+  scene: Scene;
   rig: Group;
   camera: PerspectiveCamera;
   eyeHeight: number;
@@ -215,7 +198,9 @@ export interface GamePauseHost {
   placingHouse(): boolean;
   /** The front of the train that the player goes with. */
   train(): Point | undefined;
-  stamp(): PackageStamp | undefined;
+  recipe: GameRecipe;
+  /** What a saved picture needs of the host and the map. */
+  picture: Pick<GamePictureHost, 'plugins' | 'logo' | 'gameName' | 'credits'>;
   /** Just before the world stops. */
   onPause(): void;
   /** The world goes on after `ms` of pause, with the next step. */
@@ -244,7 +229,11 @@ export function makeGamePause(host: GamePauseHost) {
   let staleAxes = new Set<string>();
   /** The gamepad has been read as in the pause. */
   let padRead = false;
-  let backHeld = true;
+  /** The buttons of the gamepad that were seen up in this pause: the next press counts. */
+  const padUp = new Set<number>();
+  /** Where the player looked, and where the camera was, in the frame before. */
+  let looked = { yaw: 0, pitch: 0 };
+  let seen = '';
   /** Where the player is; the world stands still, so a player who is somewhere else was put there (a race that a plugin started, a teleport). */
   let place = '';
   let hint: HTMLElement | undefined;
@@ -283,10 +272,11 @@ export function makeGamePause(host: GamePauseHost) {
     free = new FreeCamera(eye, camera.fov, p ? { x: p.x, y: p.y + FREE_CAMERA.vehicleHeight, z: p.z } : host.train());
     desktop.yaw = free.yaw;
     desktop.pitch = free.pitch;
+    looked = { yaw: free.yaw, pitch: free.pitch };
     staleKeys = new Set(desktop.keys);
     staleAxes = new Set(['nearer', 'climb', 'turn', 'look']);
     padRead = false;
-    backHeld = true;
+    padUp.clear();
     leaving = undefined;
     d?.showWhole();
     game.races?.markPaused();
@@ -297,7 +287,9 @@ export function makeGamePause(host: GamePauseHost) {
 
   /** "Continue": the world goes on in the next frame but one. */
   function end(): void {
-    if (free) leaving ??= 'asked';
+    if (!free) return;
+    leaving ??= 'asked';
+    picture.close();
   }
 
   /** `moved`: the player is somewhere else now, and looks where they were made to look. */
@@ -317,6 +309,7 @@ export function makeGamePause(host: GamePauseHost) {
     if (!moved && game.driving?.active) game.driving.showWhole(false);
     container.classList.remove(PAUSED_CLASS);
     hideHint();
+    picture.close();
   }
 
   function setFov(fov: number): void {
@@ -362,9 +355,18 @@ export function makeGamePause(host: GamePauseHost) {
     const padMoves = { nearer: axis('nearer', pad.move.y), climb: axis('climb', pad.climb), turn: axis('turn', pad.look.x), look: axis('look', pad.look.y) };
     // (the intent of the frame in which the pause began was still that of the vehicle)
     padRead = true;
-    const down = !!gamepad.raw?.buttons[BUTTON.east]?.pressed;
-    if (down && !backHeld && !held && gamepad.active) end();
-    backHeld = down;
+    const pressed = (button: number): boolean => {
+      const down = !!gamepad.raw?.buttons[button]?.pressed;
+      const first = down && padUp.has(button);
+      if (down) padUp.delete(button);
+      else padUp.add(button);
+      return first && !held && gamepad.active;
+    };
+    if (pressed(BUTTON.east)) back();
+    if (pressed(BUTTON.south)) pictureKey();
+    for (const [button, by] of [[BUTTON.left, -1], [BUTTON.right, 1]] as const) if (pressed(button) && picture.isOpen) picture.step(by);
+    // the camera waits for the picture
+    if (picture.busy) return void Object.assign(desktop, looked);
     const fast = key('run') ? 3 : 1;
     desktop.yaw -= (key('turn') * TURN + padMoves.turn * PAD_TURN) * dt;
     desktop.tilt(key('look') * TURN * 0.6 * dt + padMoves.look * PAD_TURN * 0.6 * dt);
@@ -378,14 +380,33 @@ export function makeGamePause(host: GamePauseHost) {
     camera.position.set(0, host.eyeHeight, 0);
     camera.rotation.set(p.pitch, 0, 0);
     setFov(cam.fov);
+    looked = { yaw: desktop.yaw, pitch: desktop.pitch };
+    const now = [p.x, p.y, p.z, p.yaw, p.pitch, cam.fov].join();
+    picture.moves(performance.now(), now !== seen, desktop.dragging);
+    seen = now;
+  }
+
+  /** Enter, or A on the gamepad: first the box for pictures, then the picture. */
+  function pictureKey(): void {
+    if (picture.isOpen) return picture.save();
+    hideHint();
+    picture.open();
+  }
+
+  /** Escape, or B on the gamepad: closes the box for pictures first, then the pause goes on. */
+  function back(): void {
+    if (picture.isOpen) picture.close();
+    else end();
   }
 
   // ---------------------------------------------------------------- the hint
 
   const padButton = (index: number): string => padName({ type: 'button', index });
   /** How each control is named for the keyboard, the gamepad or a finger. */
-  function hintRows(): [input: string | Node, does: string][] {
-    if (touch.inUse) return [[t('game.pause.drag'), t('game.pause.turn')], [t('game.pause.tap'), t('game.pause.hint')]];
+  function hintRows(): [input: string | Node, does: string | Node][] {
+    const save = Object.assign(document.createElement('button'), { type: 'button', textContent: t('game.picture.title') });
+    save.addEventListener('click', pictureKey);
+    if (touch.inUse) return [[t('game.pause.drag'), t('game.pause.turn')], [t('game.pause.tap'), t('game.pause.hint')], ['', save]];
     const { bindings } = host.prefs.settings;
     if (gamepad.active)
       return [
@@ -393,6 +414,7 @@ export function makeGamePause(host: GamePauseHost) {
         [padText(bindings, 'forward'), t('game.pause.distance')],
         [padText(bindings, 'climb'), t('game.pause.height')],
         [`${padButton(BUTTON.up)} ${padButton(BUTTON.down)}`, t('game.pause.zoom')],
+        [padButton(BUTTON.south), save],
         [padButton(BUTTON.east), t('game.pause.continue')],
         [padText(bindings, 'help'), t('game.pause.hint')],
       ];
@@ -402,6 +424,7 @@ export function makeGamePause(host: GamePauseHost) {
       [chipsNode(chips('forward')), t('game.pause.distance')],
       [chipsNode(chips('climb')), t('game.pause.height')],
       [chipsNode([[...chips('fly-faster').flat().slice(0, 1), ...chips('fly-slower').flat().slice(0, 1)]]), t('game.pause.zoom')],
+      [chipsNode(chips('race-start')), save],
       [chipsNode([...chips('pause'), ['Esc']]), t('game.pause.continue')],
       [chipsNode(chips('help')), t('game.pause.hint')],
     ];
@@ -413,8 +436,8 @@ export function makeGamePause(host: GamePauseHost) {
     hint.setAttribute('role', 'status');
     const table = document.createElement('table');
     for (const [input, does] of hintRows()) {
-      // (a control without a key has no line)
-      if (!(typeof input === 'string' ? input : input.textContent)) continue;
+      // (a control without a key has no line, but a button works without one)
+      if (typeof does === 'string' && !(typeof input === 'string' ? input : input.textContent)) continue;
       const tr = table.insertRow();
       tr.insertCell().append(input);
       tr.insertCell().append(does);
@@ -430,7 +453,12 @@ export function makeGamePause(host: GamePauseHost) {
     hint = undefined;
   }
 
-  const toggleHint = (): void => (hint ? hideHint() : showHint());
+  /** In place of the box for pictures, which keeps its format. */
+  function toggleHint(): void {
+    picture.close();
+    if (hint) hideHint();
+    else showHint();
+  }
 
   // ---------------------------------------------------------------- keys, mouse and finger
 
@@ -446,67 +474,46 @@ export function makeGamePause(host: GamePauseHost) {
     if (!listens()) return true;
     if (a === 'pause') end();
     else if (a === 'help') toggleHint();
+    // (the key that starts a race: Enter)
+    else if (a === 'race-start') pictureKey();
     return true;
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Escape' || !listens()) return;
+    if (!listens()) return;
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    const format = picture.isOpen && digit && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) ? PICTURE_FORMATS[Number(digit[1]) - 1] : undefined;
+    if (e.code === 'Escape') back();
+    else if (format) picture.choose(format);
+    else return;
     e.preventDefault();
     e.stopPropagation();
-    end();
   }, { capture: true, signal });
   const canvas = renderer.domElement;
   canvas.addEventListener('wheel', (e) => {
     if (!listens()) return;
     e.preventDefault();
+    if (picture.busy) return;
     // (some browsers count in lines)
     free!.wheel(e.deltaY * (e.deltaMode ? 33 : 1));
   }, { passive: false, signal });
   let tap: { x: number; y: number } | undefined;
   canvas.addEventListener('pointerdown', (e) => void (tap = listens() && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined), { signal });
   canvas.addEventListener('pointerup', (e) => {
-    if (tap && listens() && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) toggleHint();
+    // (a click beside the box for pictures does not close it)
+    if (tap && listens() && !picture.isOpen && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) toggleHint();
     tap = undefined;
   }, { signal });
   signal.addEventListener('abort', hideHint, { once: true });
 
-  /** The picture as data; undefined without a pause or a map. */
-  function view(): PauseView | undefined {
-    const origin = game.scenery?.origin;
-    const { walker, driving } = game;
-    if (!free || !origin || !walker) return undefined;
-    const o = host.prefs.options();
-    const at = (p: Point) => ({ e: origin.e0 + p.x, n: origin.n0 - p.z, height: p.y });
-    const degrees = (rad: number) => (rad * 180) / Math.PI;
-    const heading = (yaw: number) => ((degrees(-yaw) % 360) + 360) % 360;
-    const v = driving?.placed ? driving.vehicle : undefined;
-    const map = host.stamp();
-    return {
-      version: 1,
-      game: ENGINE_API_VERSION,
-      ...(map ? { map } : {}),
-      place: at(driving?.active ? driving.vehicle.position : walker.position),
-      camera: { ...at({ x: rig.position.x, y: rig.position.y + camera.position.y, z: rig.position.z }), heading: heading(rig.rotation.y), pitch: degrees(camera.rotation.x), fov: camera.fov },
-      ...(v
-        ? {
-            vehicle: {
-              kind: driving!.kind,
-              ...(driving!.kind === 'kart' ? {} : { model: driving!.kind === 'car' ? o.carModel : o.bikeModel }),
-              paint: driving!.kind === 'car' ? o.carPaint : driving!.kind === 'bike' ? o.bikePaint : o.kartPaint,
-              ...at(v.drawn.position),
-              heading: heading(v.drawn.yaw),
-              pitch: degrees(v.drawn.pitch),
-              roll: degrees(v.drawn.roll),
-              speed: v.speed,
-            },
-          }
-        : {}),
-      season: treeSeason(o),
-      time: o.night ? 'night' : 'day',
-      weather: o.snowing ? 'snowing' : 'sunny',
-      snow: o.xmasEdition,
-      clock: clock.at(performance.now()) / 1000,
-    };
+  // ---------------------------------------------------------------- the picture
+
+  /** The box, the frame and the picture that is saved; none once the player goes on. */
+  const picture = makeGamePicture({ ...host.picture, container, game, renderer, scene: host.scene, camera, paused: () => !!free && !leaving, recipe, signal });
+
+  /** The recipe of a picture of the pause (picture-recipe.ts), as the camera stands now; undefined without a pause or a map. */
+  function recipe(size: PictureRecipe['picture'] = { format: 'screen', ...windowSize() }): PictureRecipe | undefined {
+    return free && host.recipe({ picture: size, camera, distance: free.distance, time: clock.at(performance.now()) / 1000 });
   }
 
   return {
@@ -518,7 +525,8 @@ export function makeGamePause(host: GamePauseHost) {
     end,
     action,
     frame,
-    view,
+    recipe,
+    picture,
     /** The time of the world for a real one, ms. */
     time: (now: number): number => clock.at(now),
   };

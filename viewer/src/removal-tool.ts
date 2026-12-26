@@ -189,17 +189,22 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   // ---------------------------------------------------------------- applying to the world
 
+  /** The records whose objects are gone now: in races every building stands. */
+  get applied(): RemovalRecord[] {
+    const racing = this.inPlay();
+    return this.host.book.records().filter((r) => appliesTo(r, racing) && !(racing && r.kind === 'building'));
+  }
+
   /** Hands the world the buildings and trees removed now. */
   private sync(): void {
     const racing = this.inPlay();
     this.racingInSync = racing;
     // the trees beside the roads are lower in free drives only
     this.host.world.lowRoadside = !racing;
-    const records = this.host.book.records().filter((r) => appliesTo(r, racing));
-    // in races every building stands
+    const records = this.applied;
     this.host.world.setBuildingRemovals(
       records
-        .filter((r) => r.kind === 'building' && !racing)
+        .filter((r) => r.kind === 'building')
         .map((r) => ({ key: r.id, ...(r.ref !== undefined ? { ref: r.ref } : {}), ...this.toWorld(r), w: r.building?.w ?? 10, d: r.building?.d ?? 10 })),
     );
     const trees: TreeRemoval[] = records.filter((r) => r.kind === 'tree').map((r) => ({ ...this.toWorld(r), r: TREE_REMOVAL_RADIUS }));
