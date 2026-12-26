@@ -11,6 +11,7 @@ export { isVehicleKind, RACE_LIMITS, type VehicleKind } from './car-specs.ts';
 export { compareBuilds, isRunBuild, mapBuild, RACE_GROUPS, type RaceBuild, type RaceGroup, type RunBuild } from './race-build.ts';
 export { COUNTRY_LETTERS, nameProblem, raceCountries, raceNameProblem, tidyRaceName, type Country, type NameProblem } from './race-name.ts';
 export { checkRace, checkResult, playerResults, FIRST_PLAYER, RESULT_VERSION, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp, type ResultDoc, type PlayerResults } from './race-model.ts';
+export type { EndPlace, PlaceName, RacePlaces } from './race-places.ts';
 export { boxText, checkDigest, digestLv95, inQuery, parseBox, raceDigest, type RaceBox, type RaceDigest, type RaceQuery } from './race-summary.ts';
 export { checkPlayers, PLAYERS_FORMAT, PLAYERS_ID, type PlayersDoc, type Player } from './players.ts';
 export { checkObjects, OBJECTS_FORMAT, type ObjectsDoc, type ObjectGroup, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup } from './object-doc.ts';

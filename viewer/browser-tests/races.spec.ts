@@ -294,6 +294,62 @@ test.describe('races', () => {
     await expect(rows(game)).toHaveCount(3);
   });
 
+  test('races by place: the search finds towns, says what a race does there, and the canton filter leaves the area', async ({ game }) => {
+    const base = game.addRace({ id: 'mine-east', name: 'My race', start: gate(600), checkpoints: [], finish: gate(800) });
+    const at = (town: string, canton: string) => ({ town, canton, country: 'CH' });
+    const [north, south, lake] = [at('Nordstädt', 'ZH'), at('Südwil (BE)', 'BE'), at('Seedorf', 'BE')];
+    const others = [
+      { doc: { ...base, id: 's-past', name: 'Past it' }, places: { start: lake, finish: south, gates: [lake, north, south] } },
+      { doc: { ...base, id: 's-to', name: 'To it' }, places: { start: south, finish: north, gates: [south, north] } },
+      { doc: { ...base, id: 's-from', name: 'From it' }, places: { start: north, finish: lake, gates: [north, lake] } },
+      { doc: { ...base, id: 's-lake', name: 'At the lake', start: gate(-600), finish: gate(-560) }, places: { start: lake, gates: [lake] } },
+      { doc: { ...base, id: 's-none', name: 'No place' } },
+    ];
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game, 700, 0, 1);
+    const canton = list(game).locator('.race-region');
+    const roles = list(game).locator('.race-roles button:visible');
+    const search = list(game).locator('.race-search');
+    await expect(canton, 'the own races do not say where they are').toBeHidden();
+    await game.vt((vt, all) => {
+      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => all.map((r: object) => ({ ...r, start() {}, goToStart() {} })) }];
+      vt.raceMap.render();
+    }, others);
+    await list(game).getByRole('tab', { name: 'Public races' }).click();
+    await areaBox(game).check();
+    // a town: without accents, the starts first, and the area lets go
+    await expect(search).toHaveAttribute('placeholder', text('races.list.searchPlaces'));
+    await search.fill('nordstad');
+    await expect(roles, 'not yet a town').toHaveCount(0);
+    await expect(areaBox(game)).toBeChecked();
+    await search.fill('nordstadt');
+    await expect(areaBox(game)).not.toBeChecked();
+    const [starts, ends, through] = [text('races.place.start'), text('races.place.finish'), text('races.place.through')];
+    await expect(rows(game)).toHaveText([new RegExp(`From it.*${starts}`), new RegExp(`To it.*${ends}`), new RegExp(`Past it.*${through}`)]);
+    await expect(roles).toHaveText([`${text('races.place.all')} 3`, `${starts} 1`, `${ends} 1`, `${through} 1`]);
+    await roles.nth(2).click();
+    await expect(rows(game)).toHaveText([/To it/]);
+    await expect(roles.nth(2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(roles.nth(2), 'the focus stays').toBeFocused();
+    // two towns, and none
+    await search.fill('sudwil seedorf');
+    await expect(rows(game)).toHaveText([/Past it/]);
+    await expect(roles).toHaveCount(0);
+    await search.fill('');
+    // the canton
+    await areaBox(game).check();
+    await expect(canton.locator('option')).toHaveText([text('races.filter.canton'), 'Bern (4)', 'Zurich (3)']);
+    await canton.selectOption('BE');
+    await expect(areaBox(game)).not.toBeChecked();
+    await expect(rows(game)).toHaveText([/Past it/, /To it/, /From it/, /At the lake/]);
+    await canton.selectOption('ZH');
+    await expect(rows(game)).toHaveCount(3);
+    // it belongs to its list
+    await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
+    await expect(canton).toBeHidden();
+    await expect(rows(game)).toHaveCount(1);
+  });
+
   test('"This area" in the list of a host: off at first, a choice of its own, and with it on the map leads', async ({ game }) => {
     const mine = game.addRace({ id: 'mine-east', name: 'My race', start: gate(600), checkpoints: [], finish: gate(800) });
     const others = [
