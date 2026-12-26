@@ -43,6 +43,7 @@ import { makeGameRaces } from './game-races.ts';
 import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
 import { EYE_HEIGHT, makeSeat, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
+import { makeSplitGuides } from './split-guides.ts';
 import { makeGameTeleport } from './game-teleport.ts';
 import { makeGameVehicles } from './game-vehicles.ts';
 import { makeGameWalk } from './game-walk.ts';
@@ -875,6 +876,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
+    splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud }),
     waitForData,
   });
   const { measure } = frameArea;

@@ -31,6 +31,7 @@ import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
+import type { makeSplitGuides } from './split-guides.ts';
 import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
@@ -79,6 +80,7 @@ export interface GameFrameHost {
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
   pause: Pick<GamePause, 'frame' | 'time' | 'fullView'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display'>;
+  splitGuides: ReturnType<typeof makeSplitGuides>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
@@ -372,6 +374,7 @@ export function makeGameFrame(host: GameFrameHost) {
     // the headlights of a vehicle are on also where it was left
     graphics.step(seats.map(({ driving }) => (driving?.placed ? driving.headlights() : undefined)), dt, worldDt);
     if (parts.length < 2) lightFor(seat, dt, worldDt);
+    host.splitGuides.update(parts, time);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());

@@ -358,3 +358,52 @@ test.describe('Start while the world is still loading', () => {
     expect(await game.vt((vt) => [vt.seats.length, vt.walker.fly, !!vt.driving?.active, document.querySelector('.input-held') !== null])).toEqual([1, true, false, false]);
   });
 });
+
+/** The boxes of both parts and of the game that are shown and lie over each other, as `a + b`. */
+const covered = (game: Game) =>
+  game.page.evaluate(() => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-other-pointer, .split-race, #settings-button, #stats-box, #message, #race-prompt')]
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e, i) => ({ id: `${e.id || e.className} ${i}`, r: e.getBoundingClientRect() }));
+    return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map((b) => `${a.id} + ${b.id}`));
+  });
+
+for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
+  test(`each one has an arrow, a place and a minimap, and no box covers another one: ${width} × ${height}`, async ({ game }) => {
+    game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
+    await game.page.setViewportSize({ width, height });
+    await game.open({ x: 420, y: 15 });
+    await game.drive();
+    await splitKeys(game);
+    await expect(game.page.locator('.split-map')).toHaveCount(2);
+    await expect(game.page.locator('.split-place-name').first()).toBeVisible();
+    await expect(game.page.locator('#race-prompt')).toBeVisible();
+    await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
+    // the second one is far away, first behind and then before the first one
+    for (const x of [300, 560]) {
+      await game.vt((vt, to) => vt.seats[1].driving.placeClear(to, -20, -Math.PI / 2), x);
+      const arrow = game.page.locator('.split-guide').first().locator('.split-other').nth(1);
+      await expect(arrow).toBeVisible();
+      await expect(arrow).toContainText(/\d+ m/);
+      await expect.poll(() => covered(game), { message: `the other one at ${x}` }).toEqual([]);
+    }
+    // off in the settings, off for both
+    const page = await game.settings(text('settings.tab.world'));
+    await page.locator('#opt-showAddress').setChecked(false);
+    await game.press('Escape');
+    await expect(game.page.locator('.split-place-name:visible')).toHaveCount(0);
+    await game.vt((vt) => vt.split.end());
+    await expect(game.page.locator('.split-guide')).toHaveCount(0);
+  });
+
+test('the map shows both, and goes out far enough for them', async ({ game }) => {
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await splitKeys(game);
+  await game.vt((vt) => vt.seats[1].driving.placeClear(-900, 700, 0));
+  await game.press('KeyM');
+  await game.until('both are on the map', (vt) => {
+    const v = vt.nav.map.state;
+    return v.width > 1 && vt.seats.every((s: Vt) => Math.abs(s.driving.vehicle.position.x - v.cx) / v.mpp < v.width / 2 && Math.abs(s.driving.vehicle.position.z - v.cz) / v.mpp < v.height / 2);
+  });
+});

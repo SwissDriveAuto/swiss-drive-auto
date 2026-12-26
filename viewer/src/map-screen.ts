@@ -12,6 +12,7 @@ import { inputHeld } from './input-hold.ts';
 import { MapMenu } from './map-menu.ts';
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
+import { drawPerson, mppForAll, type Person } from './people.ts';
 import { pointFallback, type LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
@@ -34,6 +35,8 @@ export interface MapScreenHost {
   places(): PlaceIndex | undefined;
   /** The player now: position and view direction (yaw: 0 looks north, −z). */
   player(): { x: number; z: number; yaw: number };
+  /** Everybody at the screen in their colours, the one whose map this is too; absent or one: a white arrow for the player. */
+  people?(): readonly Person[];
   house(): { x: number; z: number } | undefined;
   destination(): { x: number; z: number; label: string; arrival?: Arrival } | undefined;
   route(): Route | undefined;
@@ -317,6 +320,7 @@ export class MapScreen {
     this.openedAt = performance.now();
     this.root.hidden = false;
     this.centreOnPlayer();
+    this.showPeople();
     this.host.overlay?.opened?.();
     this.padHeld = new Set(this.padButtons());
     this.keysHelp.textContent = this.keysText();
@@ -421,6 +425,15 @@ export class MapScreen {
     this.show(p.x, p.z);
   }
 
+  /** Far enough out for everybody at the screen, unless they are too far apart. */
+  private showPeople(): void {
+    const people = this.host.people?.() ?? [];
+    if (people.length < 2) return;
+    const { width, height } = this.canvas.getBoundingClientRect();
+    // (the panels are at the top and at both sides)
+    this.view.mpp = Math.min(this.maxMpp(), mppForAll(this.host.player(), people, width, height, this.view.mpp, { side: Math.min(320, width / 4), top: 80 }));
+  }
+
   /** The view (tests). */
   get state(): MapView {
     return { ...this.view };
@@ -498,7 +511,8 @@ export class MapScreen {
     const dest = this.host.destination();
     if (dest) this.pin(sx(dest.x), sy(dest.z), k);
     const p = this.host.player();
-    this.arrow(sx(p.x), sy(p.z), p.yaw, k);
+    const people = this.host.people?.() ?? [];
+    for (const o of people.length ? people : [{ ...p, colour: '#ffffff' }]) drawPerson(c, sx(o.x), sy(o.z), o, k);
     // the pad's cross in the middle
     if (now - this.padUsed < 4000) {
       const cx = (v.width / 2) * k;
@@ -550,26 +564,6 @@ export class MapScreen {
     c.moveTo(x0, y0);
     c.lineTo(x1, y1);
     c.stroke();
-    c.restore();
-  }
-
-  private arrow(x: number, y: number, yaw: number, k: number): void {
-    const c = this.ctx;
-    c.save();
-    c.translate(x, y);
-    // yaw 0 looks north (up on the map), positive turns left
-    c.rotate(-yaw);
-    c.beginPath();
-    c.moveTo(0, -13 * k);
-    c.lineTo(9 * k, 10 * k);
-    c.lineTo(0, 5 * k);
-    c.lineTo(-9 * k, 10 * k);
-    c.closePath();
-    c.fillStyle = '#ffffff';
-    c.strokeStyle = '#0b1014';
-    c.lineWidth = 2.5 * k;
-    c.stroke();
-    c.fill();
     c.restore();
   }
 

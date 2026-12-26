@@ -21,6 +21,7 @@ import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-
 import { stackOverlays, type MapAt, type MapOverlay } from './map-screen.ts';
 import type { Minimap } from './minimap.ts';
 import { Navigation } from './navigation.ts';
+import { peopleOf } from './people.ts';
 import { resolvePlaceLabel } from './place-label.ts';
 import { checkPlaces } from './places.ts';
 import type { PluginContext } from './plugins.ts';
@@ -173,6 +174,7 @@ export function makeGameMap(host: GameMapHost) {
         const p = d?.position ?? game.walker!.position;
         return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && game.walker!.fly };
       },
+      people: () => peopleOf(game.seats),
       house,
       origin: v.origin,
       playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },

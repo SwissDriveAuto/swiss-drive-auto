@@ -15,6 +15,7 @@ import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import type { MapCredits } from './credits.ts';
 import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
+import type { Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
@@ -52,6 +53,8 @@ export interface NavigationHost {
   roads?: RoadNetwork | undefined;
   /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
   player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
+  /** Everybody at the screen, for the map (people.ts). */
+  people?(): readonly Person[];
   house(): { x: number; z: number } | undefined;
   terrainHeightAt(x: number, z: number): number | undefined;
   note(text: string): void;
@@ -175,6 +178,7 @@ export class Navigation {
         data: new MapData(map, this.host.source),
         places: () => this.places,
         player: () => this.host.player(),
+        ...(this.host.people ? { people: this.host.people } : {}),
         house: () => this.host.house(),
         destination: () => this.dest,
         route: () => this.route,

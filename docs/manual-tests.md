@@ -484,6 +484,8 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
 | P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
 | P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
+| P22 | On the split screen, drive apart, then find each other with the arrow and the small map. | You always know where the other one is. The arrow does not disturb you while you drive. |
+| P23 | On the split screen, look at all boxes of your half while you drive, and open the large map. | You read everything without searching. You know at once which arrow on the map is you. |
 
 ## H: House
 

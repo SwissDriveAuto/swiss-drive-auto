@@ -8,6 +8,7 @@
 import type { Segment } from './roadnet.ts';
 import { t, type EngineKey } from './locale.ts';
 import type { BorderLine } from './border-line.ts';
+import type { Person } from './people.ts';
 import { BORDER_STYLE } from './map-tiles.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
@@ -16,6 +17,8 @@ export interface MinimapView {
   z: number;
   yaw: number;
   range: number;
+  /** Of the arrow in the middle; white without it. */
+  colour?: string;
 }
 
 export interface MinimapLayers {
@@ -28,6 +31,8 @@ export interface MinimapLayers {
   gates?: readonly { x: number; z: number }[];
   /** The next gate: a dashed line to it and a pulsing ring, in `colour`. */
   target?: { x: number; z: number; colour: string };
+  /** The others at the screen: a dot in their colour, at the rim when they are farther away. */
+  people?: readonly Pick<Person, 'x' | 'z' | 'colour'>[];
 }
 
 const ROAD_COLOURS: Record<Segment['surface'], string> = { paved: '#e8e8e8', track: '#d3b98a', path: '#9c8a6c' };
@@ -212,6 +217,16 @@ export class Minimap {
       c.fillStyle = d.colour;
       c.fillText(label, half + ox, half + oy);
     }
+    for (const o of layers.people ?? []) {
+      const p = rim(o.x, o.z);
+      c.beginPath();
+      c.arc(p.x, p.y, 7 * u, 0, Math.PI * 2);
+      c.fillStyle = o.colour;
+      c.strokeStyle = '#0b1014';
+      c.lineWidth = 2 * u;
+      c.fill();
+      c.stroke();
+    }
     // the player
     c.beginPath();
     c.moveTo(half, half - 8 * u);
@@ -219,7 +234,7 @@ export class Minimap {
     c.lineTo(half, half + 3 * u);
     c.lineTo(half - 5 * u, half + 6 * u);
     c.closePath();
-    c.fillStyle = '#ffffff';
+    c.fillStyle = view.colour ?? '#ffffff';
     c.fill();
   }
 }
