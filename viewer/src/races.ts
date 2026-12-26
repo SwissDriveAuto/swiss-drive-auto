@@ -835,7 +835,8 @@ export class Races {
 
   /**
    * The race rules are in force (fixed top speed, trunks always collide, every building stands, vehicles leave the ground as in every race before): from before the vehicle
-   * is placed on the line until the finish or the end of the run (not while the finish summary shows).
+   * is placed on the line until the finish or the end of the run (not while the finish summary shows); of several people
+   * until all have landed after it (`allLanded`).
    */
   get raceRules(): boolean {
     return this.obstacleMode !== 'free';
@@ -845,8 +846,8 @@ export class Races {
   get obstacleMode(): ObstacleMode {
     const a = this.active;
     if (this.arming) return this.arming;
-    // (of several people the last one ends it)
-    return a && this.running.some((r) => !r.finished && !r.out) ? (a.realistic ? 'realistic' : 'arcade') : 'free';
+    // (of several people the last landing ends it: nothing appears where somebody comes down)
+    return a && this.running.some((r) => (r.together ? !r.landed : !r.finished)) ? (a.realistic ? 'realistic' : 'arcade') : 'free';
   }
 
   /** The class of a run put on the line now with `vehicle`. */
@@ -1212,6 +1213,12 @@ export class Races {
   giveUp(a: RaceAttempt): void {
     if (!this.running.includes(a) || a.finished) return;
     a.out = true;
+    this.syncRules();
+  }
+
+  /** Several people have finished their race, and nobody is in a jump any more: its obstacles and top speed end. */
+  allLanded(): void {
+    for (const a of this.running) a.landed = true;
     this.syncRules();
   }
 

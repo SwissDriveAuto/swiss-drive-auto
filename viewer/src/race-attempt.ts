@@ -111,6 +111,8 @@ export class RaceAttempt {
   readonly together: boolean;
   /** One of several people who has ended the race for themselves. */
   out = false;
+  /** Of several people: everybody is at the finish or has given up, and on the ground again (split-landing.ts). */
+  landed = false;
   /** The run is its driver's best one, saved with this time (of several people: from when the vehicle drove off); and the best time before. */
   newBest?: { time: number; before: number | undefined };
   /** The trees stood all through the run so far (before the clock starts: they stand now); with `vehicle` and `realistic` the run's class. */

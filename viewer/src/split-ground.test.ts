@@ -18,6 +18,7 @@ const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0:
 
 /** A race over a square of asphalt without a road; the first person has the car, the second one the go-kart. */
 async function start() {
+  const told: string[] = [];
   const roads = new RoadNetwork([]);
   roads.hardGround = () => 'paved';
   const [first, second] = [0, 1].map(() => new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 })) as [Driving, Driving];
@@ -29,7 +30,7 @@ async function start() {
     adopt: () => undefined, keepBright: () => undefined, groundAt: () => 0, driving: () => first, canDrive: () => true,
     split: () => true, others: () => [], player: () => ({ x: 0, y: 0, z: 0, yaw: 0, driving: true }), vehicle: () => first.kind,
     note: (text) => void notes.push(text), hint: () => '', startKeys: () => ({ key: '', pad: '' }), ghostOn: () => false, startsShown: () => true,
-    trees: () => true, realistic: () => false, obstaclesStand: () => false, rumble: () => undefined,
+    rulesChanged: () => void told.push(all.obstacleMode), trees: () => true, realistic: () => false, obstaclesStand: () => false, rumble: () => undefined,
     roadGraph: () => roads, roadLinesAt: async () => [],
   };
   const all = new Races(host as RacesHost);
@@ -38,7 +39,7 @@ async function start() {
   all.attach(first);
   const race = { ...newRace('sample', STAMP), id: 'sample', start: { x: 0, z: 0, yaw: 0 }, finish: { x: 0, z: -300, yaw: 0 } };
   const runs = all.startTogether(race, [first, second].map((driving) => ({ driving, driver: undefined })), () => [{ x: -2, z: 5, yaw: 0 }, { x: 2, z: 5, yaw: 0 }])!;
-  return { all, first, second, runs, notes, rules: () => [first.vehicle.raceRules, second.vehicle.raceRules] };
+  return { all, first, second, runs, notes, told, race, rules: () => [first.vehicle.raceRules, second.vehicle.raceRules] };
 }
 
 test('both vehicles stand on the ground of a race, and who gives up drives freely again', async () => {
@@ -61,6 +62,37 @@ test('who is at the finish drives freely, the other one is still in the race', a
   }
   assert.ok(runs[0]!.finished);
   assert.deepEqual(rules(), [false, true]);
+});
+
+test('the obstacles and the top speed of the race stay until everybody has landed, and end with the race at the latest', async () => {
+  const { all, first, second, runs, told, race, rules } = await start();
+  const finish = (attempts: typeof runs) => {
+    for (const a of attempts) a.run.go(0);
+    for (const d of [first, second])
+      for (const z of [-299, -301]) {
+        d.vehicle.position.set(0, 0, z);
+        d.onStep!(1 / 60);
+      }
+    assert.ok(attempts.every((a) => a.finished));
+  };
+  finish(runs);
+  assert.deepEqual([all.obstacleMode, all.raceRules], ['arcade', true]);
+  assert.deepEqual(rules(), [false, false], 'the ground is that of free driving from the line on');
+  all.allLanded();
+  assert.deepEqual([all.obstacleMode, all.raceRules], ['free', false]);
+  assert.deepEqual(told, ['arcade', 'free']);
+
+  // the next race has them again; ended before the landing nothing stays
+  const again = () => all.startTogether(race, [first, second].map((driving) => ({ driving, driver: undefined })), () => [{ x: -2, z: 5, yaw: 0 }, { x: 2, z: 5, yaw: 0 }])!;
+  finish(again());
+  assert.equal(all.obstacleMode, 'arcade');
+  all.abort('');
+  assert.equal(all.obstacleMode, 'free');
+  const both = again();
+  both.forEach((a) => all.giveUp(a));
+  all.allLanded();
+  assert.equal(all.obstacleMode, 'free');
+  assert.equal(told.at(-1), 'free');
 });
 
 test('only who has the go-kart is told of open ground, in their own part', async () => {

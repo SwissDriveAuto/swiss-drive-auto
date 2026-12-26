@@ -201,7 +201,10 @@ export function makeSplitRace(host: SplitRaceHost) {
     const { rules, runs, landings } = on;
     const before = [...rules.gaps];
     rules.look(racers(runs));
-    if (!rules.holds) landings.look(dt, landers(runs));
+    if (!rules.holds && !landings.done) {
+      landings.look(dt, landers(runs));
+      if (landings.done) game.races.allLanded();
+    }
     rules.gaps.forEach((g, i) => {
       if (g !== before[i]) gapAt[i] = rules.time;
     });
