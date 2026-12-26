@@ -330,6 +330,11 @@ const OPENINGS_PIXEL = 0.32;
 const OPENINGS_MS = 0.5;
 /** Then what the picture near the player does not need is loaded after all that it needs (added to the priority). */
 const LATER = 1e5;
+/**
+ * Who flies while somebody else drives: their tiles are as urgent as if they were twice as far away, and this much later.
+ * So the ground, the roads and the houses near the driver come first, then what is near the flyer, and their far view last.
+ */
+const FLYER = { times: 2, later: 1500 } as const;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
 /** So must the tiles of the walls this near: every racer meets the same ones, m. */
@@ -2083,9 +2088,21 @@ export class WorldStreamer implements Scenery {
     let least = Infinity;
     for (let i = 0; i < this.views.length; i++) {
       const v = this.views[i]!;
-      least = Math.min(least, base + boxDistance(box, v.x, v.y, v.z) + extra + (v.inView(box) ? 0 : behind));
+      least = Math.min(least, base + boxDistance(box, v.x, v.y, v.z) * (v.yields ? FLYER.times : 1) + extra + (v.inView(box) ? 0 : behind) + (v.yields ? FLYER.later : 0));
     }
     return least;
+  }
+
+  /** The same for what is around the people (not their cameras), by the distance in plan. */
+  private nearness(box: Box3Like): number {
+    let least = Infinity;
+    for (const { focus, yields } of this.views) least = Math.min(least, boxDistanceXz(box, focus.x, focus.z) * (yields ? FLYER.times : 1) + (yields ? FLYER.later : 0));
+    return least;
+  }
+
+  /** Whether only somebody in the air wants what is in `box`, not somebody who drives within `reach` of it. */
+  private onlyFlyer(box: Box3Like, reach: number): boolean {
+    return this.views.some((v) => v.yields) && !this.views.some((v) => !v.yields && boxDistanceXz(box, v.focus.x, v.focus.z) <= reach);
   }
 
   /**
@@ -2130,18 +2147,18 @@ export class WorldStreamer implements Scenery {
       for (const t of selectLayer(tiles, this.views, radius, HYSTERESIS, (id) => loaded(`${kind}:${id}`))) wanted.set(`${kind}:${t.id}`, { kind, id: t.id, file: t.file, box: t.box, priority: this.urgency(t.box, 0, extra, 2000), bytes: 0 });
     // centrelines around the players (walker or car), not the cameras
     for (const t of selectLayer(this.lineTiles, focuses, LINES_RADIUS, HYSTERESIS, (id) => loaded(`lines:${id}`)))
-      wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: nearestDistanceXz(t.box, focuses) * 0.5, bytes: 0 });
+      wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: this.nearness(t.box) * 0.5, bytes: 0 });
     // and those a vehicle there waits for (drivableAt), whatever their height
     for (const t of this.lineTiles)
-      if (!wanted.has(`lines:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+      if (!wanted.has(`lines:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH) ? FLYER.later : 0, bytes: 0 });
     // the walls that stop it there
     for (const t of this.wallTiles)
-      if (nearestDistanceXz(t.box, focuses) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+      if (nearestDistanceXz(t.box, focuses) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_WALLS_REACH) ? FLYER.later : 0, bytes: 0 });
     // what is mapped beside all of them, and a little beyond
     for (const t of selectLayer(this.objectTiles, focuses, LINES_RADIUS + OBJECTS_MARGIN, HYSTERESIS, (id) => loaded(`objects:${id}`)))
-      wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: nearestDistanceXz(t.box, focuses) * 0.5, bytes: 0 });
+      wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.nearness(t.box) * 0.5, bytes: 0 });
     for (const t of this.objectTiles)
-      if (!wanted.has(`objects:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH + OBJECTS_MARGIN) wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+      if (!wanted.has(`objects:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH + OBJECTS_MARGIN) wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH + OBJECTS_MARGIN) ? FLYER.later : 0, bytes: 0 });
     // roots stay (those within the horizon)
     for (const r0 of this.tree.roots) if (nearestDistanceXz(r0.box, this.views) <= b.horizon) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the finest ground beside the buildings near each camera, for their doors and windows
@@ -2151,7 +2168,7 @@ export class WorldStreamer implements Scenery {
       const reach = this.openingsReach(v);
       const near = reach ? [...wanted.values()].filter((w) => w.kind === 'buildings' && boxDistanceXz(w.box, v.x, v.z) <= reach) : [];
       for (const t of near.length ? this.finestNear(v.x, v.z, reach) : []) {
-        const priority = boxDistanceXz(t.box, v.x, v.z) + 1000 + (v.inView(t.box) ? 0 : 3000);
+        const priority = boxDistanceXz(t.box, v.x, v.z) + 1000 + (v.inView(t.box) ? 0 : 3000) + (v.yields ? FLYER.later : 0);
         const had = wanted.get(`terrain:${t.id}`);
         if (had) {
           // (the drawn ones keep their order; one that is there for another view's doors is as urgent as for the nearer)
@@ -2177,9 +2194,9 @@ export class WorldStreamer implements Scenery {
       }
       // by night, what says where the lamps stand as far as they shine (most of it is there for the trees)
       if (this.lampsShine)
-        for (const { x, z } of this.views)
+        for (const { x, z, yields } of this.views)
           for (const n of this.coverNear(x, z, LIGHT_REACH[this.opts.quality()])) {
-            const priority = boxDistanceXz(n.box, x, z) + 200;
+            const priority = boxDistanceXz(n.box, x, z) + 200 + (yields ? FLYER.later : 0);
             if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
           }
       // what a realistic race's vehicle waits for (drivableAt), whatever level of the terrain is drawn
@@ -2202,7 +2219,7 @@ export class WorldStreamer implements Scenery {
               const id = c.id.slice(0, c.id.lastIndexOf('/'));
               const n = this.tree.byId.get(id)!;
               const key = groundKey(id);
-              const priority = Math.min(boxDistance(n.box, v.x, n.box.minY, v.z), boxDistance(n.box, v.ahead.x, n.box.minY, v.ahead.z)) + 200;
+              const priority = Math.min(boxDistance(n.box, v.x, n.box.minY, v.z), boxDistance(n.box, v.ahead.x, n.box.minY, v.ahead.z)) + 200 + (v.yields ? FLYER.later : 0);
               if (!wanted.has(key) || (wanted.get(key)!.priority > priority)) want(n, priority);
             }
       }
@@ -2240,7 +2257,8 @@ export class WorldStreamer implements Scenery {
     }
     if (this.loading < b.maxLoads || this.objectsLoading < OBJECT_LOADS) {
       const todo = [...wanted.entries()].filter(([k]) => !this.items.has(k) && (!first || first.has(k))).sort((a, z) => a[1].priority - z[1].priority);
-      for (const [key, w] of todo) if (w.kind === 'objects' ? this.objectsLoading < OBJECT_LOADS : this.loading < b.maxLoads) this.startLoad(key, w);
+      // (one load stays free for what somebody who drives comes to)
+      for (const [key, w] of todo) if (w.kind === 'objects' ? this.objectsLoading < OBJECT_LOADS : this.loading < b.maxLoads - (this.onlyFlyer(w.box, b.roadRadius) ? 1 : 0)) this.startLoad(key, w);
     }
     // a load that is no longer wanted is cancelled
     for (const it of this.items.values()) if (it.state === 'loading' && !wanted.has(it.key) && it.abort) it.abort.abort();

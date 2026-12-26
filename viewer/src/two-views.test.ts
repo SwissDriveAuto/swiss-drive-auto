@@ -184,6 +184,30 @@ test('one jumps while the other one drives: its own picture is waited for, and n
   assert.equal(w.viewPicture(1), undefined);
 });
 
+test('who flies far away takes no load from who drives: what is near the driver comes first', async (t) => {
+  /** The files asked for in the first frames after the second one is there, by what they are near to. */
+  const order = async (flies: boolean) => {
+    const { w, run, asked } = world(t, { frames: 2 });
+    const [a, b] = [person(1500, 4000), person(6500, 4100, 2)];
+    await run([a, { ...b, flies }], 200);
+    assert.ok(w.readyAt(1500, 4000) && w.readyAt(6500, 4100), 'both get theirs in the end');
+    return asked;
+  };
+  /** When the finest ground at `x` was asked for. */
+  const near = (files: string[], x: number): number => files.findIndex((f) => f.startsWith(`t/${LAST}/${Math.floor((x / SIDE) * 2 ** LAST)}_`));
+  const alike = await order(false);
+  const flown = await order(true);
+  assert.equal(new Set(flown).size, new Set(alike).size, 'nothing is left out');
+  assert.ok(near(flown, 1500) >= 0 && near(flown, 1500) < near(flown, 6500), flown.slice(0, 30).join(' '));
+});
+
+test('a view yields only while somebody else is on the ground', () => {
+  const followed: StreamView[] = [];
+  const [a, b] = [person(0, 0), person(1000, 0)];
+  const yields = (one: boolean, two: boolean) => (followViews(followed, [{ ...a, flies: one }, { ...b, flies: two }], 720, 0), followed.map((v) => v.yields));
+  assert.deepEqual([yields(false, false), yields(false, true), yields(true, true)], [[false, false], [false, true], [false, false]]);
+});
+
 test('a view is known again by its camera, and nothing new is made while they stay', () => {
   const followed: StreamView[] = [];
   const [a, b, c] = [person(0, 0), person(1000, 0), person(50, 0)];
