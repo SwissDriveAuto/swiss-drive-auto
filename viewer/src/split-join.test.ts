@@ -59,7 +59,7 @@ describe('joining the split screen', () => {
 
   it('shares the keyboard between two, and gives all of it to one', () => {
     const j = new SplitJoin('car', [pad('one')], [LB]);
-    assert.equal(j.keyDown('KeyM'), false, 'a key of no half');
+    assert.equal(j.keyDown('KeyH'), false, 'a key of no half');
     j.keyDown('KeyD');
     j.keyDown('ArrowUp');
     assert.deepEqual(j.chosen!.map((p) => p.source), [{ kind: 'keys', half: 'left' }, { kind: 'keys', half: 'right' }]);
