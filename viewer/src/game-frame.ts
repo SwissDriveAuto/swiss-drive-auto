@@ -381,7 +381,7 @@ export function makeGameFrame(host: GameFrameHost) {
           } else if (seatFlies(s)) splitFly.fly(s, dt, holds || splitMaps.holds(s));
           else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, holds || s.dataHold || splitMaps.holds(s) || splitVehicles.holds(s));
         }
-        splitRace.look();
+        splitRace.look(dt);
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);

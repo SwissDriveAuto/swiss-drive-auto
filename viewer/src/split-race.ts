@@ -16,6 +16,7 @@ import { formatDistance } from './route.ts';
 import { PERSON_COLOURS } from './split-dialog.ts';
 import type { SplitDisplay } from './split-display.ts';
 import type { SplitRacer } from './split-join.ts';
+import { Landings, type Lander } from './split-landing.ts';
 import { SplitRaceDisplay, type RaceView } from './split-race-display.ts';
 import { gapText, PLACES, SplitResult } from './split-result.ts';
 import { startGrid } from './start-grid.ts';
@@ -26,7 +27,7 @@ import { NO_INPUT } from './vehicle.ts';
 const FRESH = 3;
 /** "Go!" stands for this long, s. */
 const GO = 1;
-/** From the end of the race to the box with the result, s. */
+/** From the end of the race, with everybody on the ground, to the box with the result, s. */
 const TO_RESULT = 1.5;
 /** The arrow to the next gate shows when it is this far to a side of where the person looks, radians. */
 const OUT_OF_VIEW = 0.6;
@@ -68,8 +69,8 @@ export function toGate(g: Pick<RunGate, 'x' | 'z' | 'yaw' | 'width'>, x: number,
 export function makeSplitRace(host: SplitRaceHost) {
   const { game, split, askConfirm } = host;
   const { seats } = game;
-  /** The race that is on: its rules, and the runs in the order of the seats. */
-  let on: { race: RaceDoc; rules: RaceTogether; runs: readonly RaceAttempt[] } | undefined;
+  /** The race that is on: its rules, the runs in the order of the seats, and who is still in a jump at the finish. */
+  let on: { race: RaceDoc; rules: RaceTogether; runs: readonly RaceAttempt[]; landings: Landings } | undefined;
   /** Somebody's place at the start was not loaded when they were put there. */
   let waited = false;
   /** On a narrow road the ones behind start in front the next time. */
@@ -132,7 +133,7 @@ export function makeSplitRace(host: SplitRaceHost) {
     const own = again ? race : structuredClone(race);
     const runs = races.startTogether(own, seats.map((s, i) => ({ driving: s.driving!, driver: split.racers[i]?.driver })), () => places(own));
     if (!runs) return false;
-    on = { race: own, rules: new RaceTogether(runs.length), runs };
+    on = { race: own, rules: new RaceTogether(runs.length), runs, landings: new Landings(own.ramps) };
     waited = false;
     sinceOver = 0;
     gapAt.length = 0;
@@ -160,7 +161,7 @@ export function makeSplitRace(host: SplitRaceHost) {
   function begin(dt: number): void {
     if (on && game.races?.together !== on.runs) clear();
     if (!on || result.isOpen) return;
-    const { rules, runs, race } = on;
+    const { rules, runs, race, landings } = on;
     const loaded = seats.every((s) => !s.dataHold);
     if (rules.holds) {
       if (!loaded) waited = true;
@@ -183,19 +184,24 @@ export function makeSplitRace(host: SplitRaceHost) {
       const clock = rules.before - a.driving.vehicle.pendingTime;
       if (loaded && !a.finished && Math.abs(a.clock - clock) > 1e-6) a.clock = clock;
     }
-    if (rules.phase !== 'over') return;
+    if (rules.phase !== 'over' || !landings.done) return;
     sinceOver += dt;
     if (sinceOver < TO_RESULT) return;
     if (runs.some((a) => a.finished)) showResult();
     else end();
   }
 
-  /** The vehicles have moved. */
-  function look(): void {
+  /** What the end of the race looks at. */
+  const landers = (runs: readonly RaceAttempt[]): Lander[] =>
+    runs.map(({ finished, out, driving: { active, vehicle: v } }, i) => ({ finished, out, drives: active && !seats[i]!.dataHold, grounded: v.grounded, x: v.position.x, z: v.position.z, vx: v.vx, vz: v.vz }));
+
+  /** The vehicles have moved for `dt` s. */
+  function look(dt: number): void {
     if (!on || game.races?.together !== on.runs) return;
-    const { rules, runs } = on;
+    const { rules, runs, landings } = on;
     const before = [...rules.gaps];
     rules.look(racers(runs));
+    if (!rules.holds) landings.look(dt, landers(runs));
     rules.gaps.forEach((g, i) => {
       if (g !== before[i]) gapAt[i] = rules.time;
     });
@@ -214,7 +220,7 @@ export function makeSplitRace(host: SplitRaceHost) {
 
   /** What the part of person `i` shows. */
   function view(i: number): RaceView {
-    const { rules, runs } = on!;
+    const { rules, runs, landings } = on!;
     const a = runs[i]!;
     const { run } = a;
     const { phase, winner, number } = rules;
@@ -231,14 +237,13 @@ export function makeSplitRace(host: SplitRaceHost) {
       const text = t('races.together.gap', { gap: gapText(gap.seconds) });
       v.gap = { text: fresh && !a.finished ? t('races.together.gapAt', { n: gap.gate + 1, gap: text }) : text, ahead: gap.seconds < 0, fresh: !!fresh };
     }
-    if (winner !== undefined) {
+    if (a.finished && !landings.done) {
+      const others = landings.waitsFor.filter((j) => j !== i).map(name);
+      v.message = others.length ? t('races.together.waiting', { name: others.join(', ') }) : t('races.together.finished');
+    } else if (winner !== undefined) {
       if (winner === i) v.big = t('races.together.youWin');
-      else v.message = t('races.together.wins', { name: name(winner) });
-      if (phase === 'racing') {
-        const others = runs.flatMap((r, j) => (j !== i && !r.finished && !r.out ? [name(j)] : []));
-        if (a.finished && others.length) v.message = t('races.together.waiting', { name: others.join(', ') });
-        else if (!a.finished && !a.out) v.message = t('races.together.goOn', { name: name(winner), keys: host.hint(seats[i]!, 'race-abort') });
-      }
+      else if (a.finished || a.out) v.message = t('races.together.wins', { name: name(winner) });
+      else v.message = t('races.together.goOn', { name: name(winner), keys: host.hint(seats[i]!, 'race-abort') });
     } else if (rules.time < GO) v.big = t('races.run.go');
     // (a missed checkpoint is more important than who has won)
     if (a.told && !a.finished) v.message = a.told;

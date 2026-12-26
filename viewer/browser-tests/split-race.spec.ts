@@ -1,7 +1,8 @@
 /** Two people at one screen in the same race (split-race.ts): the start, both runs, the result and the best times. */
-import type { PlayerResults } from '../src/race-model.ts';
+import type { PlayerResults, RaceDoc } from '../src/race-model.ts';
 import { SplitTimes } from '../src/split-times.ts';
 import { SPLIT_PEOPLE_KEY, SPLIT_TIMES_KEY } from '../src/storage-keys.ts';
+import { DEFAULT_RAMP } from '../src/ramp.ts';
 import { BUTTON, pads, plug, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
 
@@ -29,10 +30,10 @@ const knowsNames = (game: Game) =>
   }, [SPLIT_PEOPLE_KEY, JSON.stringify(ANN_AND_BEN)]);
 
 /** Two people with a gamepad each stand at the start of the race on the street; `named`: as Ann and Ben. */
-async function twoAtStart(game: Game, { named = true, vehicle = 'car' } = {}): Promise<void> {
+async function twoAtStart(game: Game, { named = true, vehicle = 'car', race = {} as Partial<RaceDoc> } = {}): Promise<void> {
   await pads(game);
   if (named) await knowsNames(game);
-  game.addRace({ id: 'street', name: 'Street race' });
+  game.addRace({ id: 'street', name: 'Street race', ...race });
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await plug(game, 0);
@@ -106,11 +107,13 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await expect(part(game, 1).locator('.split-race-gap'), 'the gap for the one in front').toContainText(/^Checkpoint 1: −\d+\.\d\d s$/);
   await expect(part(game, 2).locator('.split-race-gap'), 'the gap for the one behind').toContainText(/^Checkpoint 1: \+\d+\.\d\d s$/);
 
-  // the first one is at the finish: the other half says so at once
-  await expect(part(game, 1).locator('.split-race-big')).toHaveText(text('races.together.youWin'));
+  // the first one is at the finish: both halves say so at once, and who has won comes with the result
+  await expect(part(game, 1).locator('.split-race-message')).toHaveText(text('races.together.waiting', { name: 'Ben' }), { timeout: 40_000 });
+  await expect(part(game, 1).locator('.split-race-big')).toBeHidden();
   await expect(part(game, 2).locator('.split-race-message')).toContainText(text('races.together.wins', { name: 'Ann' }));
   await expect(result(game)).toBeHidden();
-  await expect(result(game)).toBeVisible({ timeout: 40_000 });
+  await expect(part(game, 1).locator('.split-race-big')).toHaveText(text('races.together.youWin'), { timeout: 40_000 });
+  await expect(result(game)).toBeVisible({ timeout: 10_000 });
   await expect(result(game).locator('.split-result-winner')).toHaveText(text('races.together.wins', { name: 'Ann' }));
   const rows = result(game).locator('.split-result-table tr');
   await expect(rows.first()).toContainText('Ann');
@@ -178,6 +181,40 @@ test('with "Show race starts" off no part has the line of a start, and Y opens t
   await expect(result(game)).toBeHidden();
 });
 
+test('a ramp behind the finish: who has won and the result come only after the last landing', async ({ game }) => {
+  test.slow();
+  await twoAtStart(game, { race: { checkpoints: [], finish: gate(480), ramps: [{ ...DEFAULT_RAMP, ...gate(500), width: 9 }] } });
+  await game.press('Enter');
+  await game.until('go', (vt) => vt.splitRace.rules?.phase === 'racing');
+  /** What each picture shows: who is in the air, who has jumped, and the large words. */
+  await game.vt((vt) => {
+    const w = window as unknown as { seen: { air: boolean[]; big: string[]; over: boolean; box: boolean }[] };
+    w.seen = [];
+    const look = () => {
+      if (!vt.splitRace.rules) return;
+      const box = vt.splitRace.result.isOpen as boolean;
+      const big = [...document.querySelectorAll<HTMLElement>('.split-race-big')].map((e) => (e.hidden ? '' : e.textContent!));
+      w.seen.push({ air: vt.seats.map((s: Vt) => !s.driving.vehicle.grounded), big, over: vt.splitRace.rules.phase === 'over', box });
+      if (!box) requestAnimationFrame(look);
+    };
+    look();
+  });
+  await drive(game, 80, 0);
+  await expect(part(game, 1).locator('.split-race-message')).toHaveText(text('races.together.waiting', { name: 'Ben' }), { timeout: 40_000 });
+  await game.until('the first one jumps', (vt) => vt.seats[0].driving.vehicle.airTime > 0.3);
+  await game.until('and has landed', (vt) => vt.seats[0].driving.vehicle.grounded);
+  await drive(game, 0, 80);
+  await expect(result(game)).toBeVisible({ timeout: 40_000 });
+  await expect(result(game).locator('.split-result-winner')).toHaveText(text('races.together.wins', { name: 'Ann' }));
+  const seen = await game.page.evaluate(() => (window as unknown as { seen: { air: boolean[]; big: string[]; over: boolean; box: boolean }[] }).seen);
+  const youWin = text('races.together.youWin');
+  const [over, won] = [seen.findIndex((s) => s.over), seen.findIndex((s) => s.big.includes(youWin))];
+  expect(won, 'the race is over before anybody reads who has won').toBeGreaterThan(over);
+  expect(seen.slice(over, won).some((s) => s.air[1]), 'the second one jumps behind the line').toBe(true);
+  expect(seen.slice(won).every((s) => !s.air.includes(true)), 'nobody is in the air any more').toBe(true);
+  expect(seen.slice(won, -1).every((s) => s.big[0] === youWin), 'it does not flicker').toBe(true);
+});
+
 test('a guest saves nothing; a gate, a reset and giving up count for one person only', async ({ game }) => {
   test.slow();
   await twoAtStart(game, { named: false, vehicle: 'bike' });
@@ -193,7 +230,7 @@ test('a guest saves nothing; a gate, a reset and giving up count for one person 
   // nobody can change the vehicle in the middle of a race
   await tap(game, 0, BUTTON.lb);
   expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['car', 'bike']);
-  await expect(part(game, 2).locator('.split-race-big')).toHaveText(text('races.together.youWin'), { timeout: 40_000 });
+  await expect(part(game, 2).locator('.split-race-message')).toHaveText(text('races.together.waiting', { name: text('game.split.player', { number: 1 }) }), { timeout: 40_000 });
   await drive(game, 0, 0);
   await expect(part(game, 1).locator('.split-race-message')).toContainText(text('races.together.wins', { name: text('game.split.player', { number: 2 }) }));
   await game.press('Backspace');
