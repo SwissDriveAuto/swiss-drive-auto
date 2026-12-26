@@ -46,19 +46,22 @@ export function sameCoordinates(a: RecipeCoordinates, b: RecipeCoordinates): boo
 
 type MapVersion = PictureRecipe['versions']['map'];
 
-/** How the blocks in the view differ from those of the picture: `other`: at least one is another version; `gone`: this map does not have one of them. */
-export function mapDifferences({ blocks: then, data }: MapVersion, { blocks: now, data: dataNow }: MapVersion): { other: boolean; gone: boolean } {
+/**
+ * How the blocks in the view differ from those of the picture: `other`: at least one is another version; `gone`: this map
+ * does not have one of them. A published map opens its blocks one after the other, for the picture as for now, so only
+ * those that are open in both are compared. `reaches`: whether the map has a block that is not open (yet).
+ */
+export function mapDifferences({ blocks: then, data }: MapVersion, { blocks: now, data: dataNow }: MapVersion, reaches: (id: string) => boolean): { other: boolean; gone: boolean } {
   // (a map without any ids: only the years of its data tell something)
   if (!Object.keys(then).length && !Object.keys(now).length) return { other: data !== dataNow, gone: false };
   let [other, gone] = [false, false];
   for (const [id, a] of Object.entries(then)) {
     const b = now[id];
-    if (!b) gone = true;
+    if (!b) gone ||= !reaches(id);
     // (the ids of the layers say more than a revision: a block that was only published again is the same)
     else if (a.layers && b.layers) other ||= [...new Set([...Object.keys(a.layers), ...Object.keys(b.layers)])].some((k) => a.layers![k] !== b.layers![k]);
     else if (a.revision && b.revision) other ||= a.revision !== b.revision;
   }
-  if (Object.keys(now).some((id) => !then[id]) && Object.keys(then).length) other = true;
   return { other, gone };
 }
 

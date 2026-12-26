@@ -8,6 +8,7 @@
  * player's own game.
  */
 import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { BLOCK_SIZE, parseBlockId, type Block } from '../../tools/lib/blocks.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GamePause, PauseView } from './game-pause.ts';
 import { windowSize } from './game-picture.ts';
@@ -211,7 +212,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     function differences(): PictureDifference[] {
       const out: PictureDifference[] = [];
       const say = (what: PictureDifferenceKind, text: string) => void out.push({ what, text });
-      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera));
+      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera), reaches);
       if (blocks.other) say('map', t('game.opened.different.map'));
       if (blocks.gone || eyeAt === 'none' || personAt === 'none') say('place', t('game.opened.different.place'));
       recipe.vehicles.forEach(({ model }, i) => {
@@ -235,6 +236,19 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
       if (m) say('models', t('game.opened.different.models'));
       return out;
     }
+  }
+
+  /** Whether this map has a block, open or not. */
+  function reaches(id: string): boolean {
+    let block: Block;
+    try {
+      block = parseBlockId(id);
+    } catch {
+      // (not of the Swiss grid: nobody knows where it is)
+      return false;
+    }
+    const { x, z } = placeIn(game.worldPkg!.origin, { e: block.e + BLOCK_SIZE / 2, n: block.n + BLOCK_SIZE / 2, height: 0 });
+    return host.mapAt(x, z) !== 'none';
   }
 
   /** What comes in time; undefined for what does not. */

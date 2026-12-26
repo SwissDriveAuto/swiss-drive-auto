@@ -601,7 +601,7 @@ else for (const { what, text } of result?.differences ?? []) console.info(what, 
 
 | `what` | Meaning |
 |---|---|
-| `map` | A block in the view is another version than in the picture. |
+| `map` | A block in the view is another version than in the picture. Blocks that are not open yet when the picture shows are not compared. |
 | `place` | A part of the view is not on this map. |
 | `vehicle-model` | The model of a vehicle is not there. The built-in one stands in its place. |
 | `vehicle-moved` | The ground has changed: the vehicle was in it, or in the air although it stood on the ground. It was put on the ground at the same place. A vehicle in a jump stays in the air. |
