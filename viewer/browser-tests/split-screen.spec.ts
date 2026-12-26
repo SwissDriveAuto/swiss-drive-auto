@@ -703,9 +703,9 @@ test('each half of the keyboard chooses for its own player', async ({ game }) =>
   expect(await game.vt((vt) => vt.seats[1].driving.kind)).toBe('car');
   await game.press('ArrowLeft');
   await game.until('the second one has the go-kart', (vt) => vt.seats[1].driving.kind === 'kart');
-  await game.press('Escape');
+  await game.press('Escape'); // (the box that was opened first)
   await expect(chooser(game)).toHaveCount(1);
-  await game.press('KeyU');
+  await game.press('KeyV');
   await expect(chooser(game)).toHaveCount(0);
 });
 
