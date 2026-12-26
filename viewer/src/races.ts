@@ -23,6 +23,7 @@ import { approachPose, rampApproach, rampLeg, type ApproachDeps } from './race-a
 import { courseLength, drawnLength, timesRestart } from './race-course.ts';
 import { looseShare, MUCH_LOOSE } from './race-ground.ts';
 import { estimateRace, isDetour, type EstimateVehicle, type LegLine, type RaceEstimate } from './race-time.ts';
+import type { RaceAbortReason } from './plugins.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
@@ -107,7 +108,7 @@ export interface RacesHost {
   roadGraph?(): object | undefined;
   /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
   roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
-  /** A run began or finished (the game turns these into the plugin events). */
+  /** A run began, finished or ended without a finish (the game turns these into the plugin events). */
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
   promptExtra?(id: string): Node[];
@@ -135,10 +136,11 @@ interface RunBegin {
   counts: boolean;
 }
 
-/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, `finish`. */
+/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, then either `finish` or `abort`: it ended without one. */
 export type RunNotice =
   | ({ type: 'ready' } & RunBegin)
   | ({ type: 'go' } & RunBegin)
+  | ({ type: 'abort'; reason: RaceAbortReason } & RunBegin)
   | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; realistic: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean; paused: boolean; build?: RunBuild };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
@@ -463,7 +465,7 @@ export class Races {
     } catch (err) {
       console.warn(`[races] results of ${race.id}:`, err);
     }
-    if (this.active?.race.id === race.id) this.abort('');
+    if (this.active?.race.id === race.id) this.abort('', 'race-changed');
     this.files.keep(race);
     this.sharedIds.add(race.id);
     if (result) this.results.set(race.id, result);
@@ -475,7 +477,7 @@ export class Races {
   /** Takes a shared race away (its best times and ghosts stay in the store). */
   removeShared(id: string): void {
     if (!this.sharedIds.delete(id)) return;
-    if (this.active?.race.id === id) this.abort('');
+    if (this.active?.race.id === id) this.abort('', 'race-changed');
     this.files.forget(id);
     this.results.delete(id);
     this.refreshScene();
@@ -571,7 +573,7 @@ export class Races {
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */
   async remove(id: string): Promise<void> {
     if (this.refuseShared(id, 'races.note.sharedDelete')) return;
-    if (this.active?.race.id === id) this.abort(t('races.run.deleted'));
+    if (this.active?.race.id === id) this.abort(t('races.run.deleted'), 'race-changed');
     if (this.editor?.race.id === id) this.closeEditor(true);
     const s = this.host.store;
     if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
@@ -613,7 +615,7 @@ export class Races {
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
     // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
     // (a test drive records none and goes on)
-    if (this.active?.counts && this.active.race.id === id) this.abort(t('races.run.courseChanged'));
+    if (this.active?.counts && this.active.race.id === id) this.abort(t('races.run.courseChanged'), 'race-changed');
     await this.dropTimes(id);
     return true;
   }
@@ -1118,7 +1120,7 @@ export class Races {
       return false;
     }
     this.attach(d);
-    if (this.active) this.abort();
+    if (this.active) this.abort(undefined, 'other-run');
     // the race rules before the vehicle is placed: the start is cleared of trunks and buildings as every run's is
     // (the choice of the setting is made here: a change during the run counts for the next one)
     const { realistic } = this.classNow(d.kind);
@@ -1163,7 +1165,7 @@ export class Races {
     this.refreshScene();
     this.emit();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees, realistic });
-    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, realistic, start: runStart(opts), fromGate: from?.next, counts });
+    this.host.onRun?.({ type: 'ready', ...this.beginOf(this.active) });
     const keys = { name: race.name, restart: this.host.hint('drive-run'), abort: this.host.hint('race-abort') };
     const ready =
       from
@@ -1220,12 +1222,17 @@ export class Races {
   restart(): void {
     const a = this.active;
     if (!a) return;
-    this.abort('');
+    this.abort('', 'restart');
     void this.start(a.race, { ...a.opts, how: a.opts.test ? 'test' : 'restart' });
   }
 
-  /** Ends the run without a result. */
-  abort(message = t('races.run.aborted')): void {
+  /** What the host is told of a run as it is now. */
+  private beginOf(a: ActiveRun): RunBegin {
+    return { race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), fromGate: a.fromGate, counts: a.counts };
+  }
+
+  /** Ends the run without a result, or takes away the summary of a finished one. */
+  abort(message = t('races.run.aborted'), reason: RaceAbortReason = 'given-up'): void {
     const a = this.active;
     if (!a) return;
     this.active = undefined;
@@ -1235,6 +1242,8 @@ export class Races {
     this.refreshScene();
     this.emit();
     if (message) this.host.note(message);
+    // (a finished run has its own notice)
+    if (a.run.state !== 'finished') this.host.onRun?.({ type: 'abort', reason, ...this.beginOf(a) });
   }
 
   /** One physics step of the car: gates, ramps and boosts. */
@@ -1295,7 +1304,7 @@ export class Races {
     const total = a.run.gates.length;
     if (e.type === 'start') {
       this.message(t('races.run.go'), 1.5);
-      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), fromGate: a.fromGate, counts: a.counts });
+      this.host.onRun?.({ type: 'go', ...this.beginOf(a) });
     }
     else if (e.type === 'gate') {
       const at = { n: e.index + 1, total, time: formatRaceTime(e.split) };
@@ -1381,7 +1390,7 @@ export class Races {
     const p = this.host.player();
     const d = this.host.driving();
     const driving = !!d?.active;
-    if (this.active && !driving) this.abort(t('races.run.leftCar'));
+    if (this.active && !driving) this.abort(t('races.run.leftCar'), 'left-vehicle');
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
     this.atPrompt = undefined;
