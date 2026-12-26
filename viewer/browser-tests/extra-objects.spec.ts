@@ -269,7 +269,7 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'The old mill' }));
     expect(await vt((v) => v.races.racing)).toBe(true);
     const loaded = () => vt((v) => v.worldStreamer.readyAt(700, 250));
-    expect(await loaded(), 'the place is not loaded yet').toBe(false);
+    expect(await loaded(), 'its buildings are missing').toBe(false);
     setTimeout(release, 1500);
     await page.keyboard.press('Comma');
     expect(await go(700, -250)).toBe(true);
