@@ -347,7 +347,7 @@ export function makeGameFrame(host: GameFrameHost) {
     split.display.update(parts, seats, split.racers.map((r) => r.name), splitFly.flight);
     splitVehicles.update(performance.now(), taken, parts);
     // (the button that has just answered a question is not for the box under it)
-    splitRace.update(padHeld || asked || confirmDialog.isOpen);
+    splitRace.update(padHeld || asked || confirmDialog.isOpen, taken);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;

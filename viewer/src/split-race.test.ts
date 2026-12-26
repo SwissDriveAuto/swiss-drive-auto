@@ -34,9 +34,9 @@ function setup() {
     container: new FakeNode('div'), game: { seats, races }, split, gather: () => undefined, hint: () => '', startHint: () => '',
     say: () => undefined, keyLayout: () => undefined, updatePause: () => undefined, askConfirm: () => undefined, startRace: async () => undefined,
   } as unknown as SplitRaceHost);
-  const frames = (seconds: number) => {
+  const frames = (seconds: number, over = false) => {
     for (let i = 0; i < seconds * 20; i++) {
-      race.update(false);
+      race.update(over, over);
       race.begin(0.05);
       race.look(0.05);
     }
@@ -96,7 +96,7 @@ test('the list of the races goes with the split screen', () => {
   g.race.entry()!();
   assert.equal(g.race.result.isOpen, true);
   g.split.on = false;
-  g.race.update(false);
+  g.race.update(false, false);
   assert.equal(g.race.result.isOpen, false);
 });
 
@@ -129,4 +129,24 @@ test('ground that still loads under a vehicle in its jump is no landing, and end
   assert.equal(never.races.landed, 0);
   never.frames(4);
   assert.equal(never.race.result.isOpen, true);
+});
+
+test('a page over the game during a jump at the finish keeps the race, and the result comes when the page is closed', () => {
+  const g = setup();
+  g.start();
+  g.seats[1]!.driving.vehicle.grounded = false;
+  g.cross();
+  g.frames(0.5);
+  g.race.dismiss();
+  g.frames(1, true);
+  assert.ok(g.race.rules, 'the race is still there');
+  g.seats[1]!.driving.vehicle.grounded = true;
+  g.frames(5, true);
+  assert.deepEqual([g.races.landed, g.race.result.isOpen], [1, false], 'nothing opens over the page');
+  // another page after this one
+  g.race.dismiss();
+  g.frames(1, true);
+  assert.equal(g.race.result.isOpen, false);
+  g.frames(2);
+  assert.equal(g.race.result.isOpen, true);
 });

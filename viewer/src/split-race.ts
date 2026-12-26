@@ -76,6 +76,8 @@ export function makeSplitRace(host: SplitRaceHost) {
   /** On a narrow road the ones behind start in front the next time. */
   let turn = 0;
   let sinceOver = 0;
+  /** A page, the menu, a question or something else is open over the game. */
+  let covered = false;
   /** When each one's gap was measured, on the clock of the race. */
   const gapAt: number[] = [];
 
@@ -184,7 +186,7 @@ export function makeSplitRace(host: SplitRaceHost) {
       const clock = rules.before - a.driving.vehicle.pendingTime;
       if (loaded && !a.finished && Math.abs(a.clock - clock) > 1e-6) a.clock = clock;
     }
-    if (rules.phase !== 'over' || !landings.done) return;
+    if (rules.phase !== 'over' || !landings.done || covered) return;
     sinceOver += dt;
     if (sinceOver < TO_RESULT) return;
     if (runs.some((a) => a.finished)) showResult();
@@ -285,17 +287,21 @@ export function makeSplitRace(host: SplitRaceHost) {
     return person !== undefined;
   }
 
-  /** Something else covers the game now: the box goes for good, and with the result (also one that is about to show) the race. */
+  /**
+   * Something else covers the game now: the box goes for good, and with the result (also one that is about to show) the
+   * race. While somebody is in a jump at the finish, or the result waits under what is open already, the race stays.
+   */
   function dismiss(): void {
-    if (on && (result.isOpen || on.rules.phase === 'over')) end();
+    if (on && (result.isOpen || (on.rules.phase === 'over' && on.landings.done && !covered))) end();
     else result.close();
   }
 
-  /** Per frame, also while the game is paused. `covered`: something is open over the box with the result. */
-  function update(covered: boolean): void {
+  /** Per frame, also while the game is paused. `silent`: the gamepads are not for the box with the result; `over`: something is open over the game, and the box waits. */
+  function update(silent: boolean, over: boolean): void {
+    covered = over;
     // (the list of the races is for two)
     if (!split.on) clear();
-    result.update(covered);
+    result.update(silent);
     if (on && result.isOpen) showResult();
     display.update(split.display.views, on && split.on ? seats.map((_, i) => view(i)) : undefined, split.on && !result.isOpen ? seats.map(startLine) : []);
   }
