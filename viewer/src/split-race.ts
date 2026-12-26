@@ -52,6 +52,8 @@ export interface SplitRaceHost {
   startHint(seat: Seat): string;
   /** Says something to everybody. */
   say(text: string): void;
+  /** What is printed on the keys, when the browser knows it. */
+  keyLayout(): ReadonlyMap<string, string> | undefined;
   /** The box opened or closed: keys and the mouse move nothing under it. */
   updatePause(): void;
 }
@@ -86,6 +88,7 @@ export function makeSplitRace(host: SplitRaceHost) {
     choose: (id) => void host.startRace(id),
     closed: end,
     onToggle: host.updatePause,
+    keyLayout: host.keyLayout,
   });
   host.container.append(result.root);
 

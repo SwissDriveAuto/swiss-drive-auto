@@ -709,6 +709,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return splitFly.landAll();
     },
     say: (text) => game.seats.forEach((s) => splitMaps.say(s, text, true)),
+    keyLayout: () => applied.keyLayout,
     updatePause,
   });
   applied.start();

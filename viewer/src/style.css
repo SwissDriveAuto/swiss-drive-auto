@@ -2629,6 +2629,20 @@ kbd {
   padding: 3px;
   overflow-y: auto;
 }
+.split-result-box button.selected {
+  color: #0e1a20;
+  background: #4fe3ff;
+  border-color: #4fe3ff;
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+}
+.split-result-box button.selected:hover {
+  background: #4fe3ff;
+}
+.split-result-hint {
+  margin: 12px 0 0;
+  white-space: pre-line;
+}
 .split-races button {
   display: flex;
   justify-content: space-between;

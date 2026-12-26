@@ -372,6 +372,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Ещё раз',
   'races.together.another': 'Другая гонка',
   'races.together.close': 'Закрыть и ехать дальше',
+  'races.together.howPad': 'Геймпад: выбор — левый стик или крестовина, нажать — {button}.',
+  'races.together.howKeys': 'Клавиатура: выбор — {letters} или стрелки, нажать — Enter.',
   'races.together.choose': 'Выбери гонку',
   'races.together.none': 'Здесь нет гонки, которую можно начать.',
   'races.together.choice': 'длина {length} · до старта {away}',

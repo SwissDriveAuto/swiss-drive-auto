@@ -366,6 +366,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Tekrar',
   'races.together.another': 'Başka bir yarış',
   'races.together.close': 'Kapat ve sürmeye devam et',
+  'races.together.howPad': 'Oyun kumandası: sol çubuk ya da yön tuşuyla seç, {button} ile bas.',
+  'races.together.howKeys': 'Klavye: {letters} ya da ok tuşlarıyla seç, Enter ile bas.',
   'races.together.choose': 'Yarış seç',
   'races.together.none': 'Burada başlayabilecek bir yarış yok.',
   'races.together.choice': 'uzunluk {length} · başlangıç {away} uzakta',

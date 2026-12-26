@@ -355,6 +355,8 @@ export const races = {
   'races.together.again': 'Again',
   'races.together.another': 'Another race',
   'races.together.close': 'Close and drive on',
+  'races.together.howPad': 'Gamepad: choose with the left stick or the D-pad, press with {button}.',
+  'races.together.howKeys': 'Keyboard: choose with {letters} or the arrow keys, press with Enter.',
   'races.together.choose': 'Choose a race',
   'races.together.none': 'There is no race here that can start.',
   'races.together.choice': '{length} long · start {away} away',

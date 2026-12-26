@@ -357,6 +357,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Nochmals',
   'races.together.another': 'Anderes Rennen',
   'races.together.close': 'Schliessen und weiterfahren',
+  'races.together.howPad': 'Gamepad: mit dem linken Stick oder dem Steuerkreuz wählen, mit {button} drücken.',
+  'races.together.howKeys': 'Tastatur: mit {letters} oder den Pfeiltasten wählen, mit Enter drücken.',
   'races.together.choose': 'Rennen wählen',
   'races.together.none': 'Hier gibt es kein Rennen, das starten kann.',
   'races.together.choice': '{length} lang · Start {away} entfernt',

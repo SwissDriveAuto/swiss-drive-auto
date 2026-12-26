@@ -366,6 +366,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Përsëri',
   'races.together.another': 'Një garë tjetër',
   'races.together.close': 'Mbyll dhe vazhdo të ngasësh',
+  'races.together.howPad': 'Leva e lojës: zgjidh me shkopin e majtë ose D-pad, shtyp me {button}.',
+  'races.together.howKeys': 'Tastiera: zgjidh me {letters} ose shigjetat, shtyp me Enter.',
   'races.together.choose': 'Zgjidh një garë',
   'races.together.none': 'Këtu nuk ka asnjë garë që mund të nisë.',
   'races.together.choice': 'e gjatë {length} · nisja {away} larg',

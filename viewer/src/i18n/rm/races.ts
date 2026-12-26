@@ -357,6 +357,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Anc ina giada',
   'races.together.another': 'In’autra cursa',
   'races.together.close': 'Serrar e manischar vinavant',
+  'races.together.howPad': 'Gamepad: tscherna cun il stick sanester u la crusch da direcziun, smatga cun {button}.',
+  'races.together.howKeys': 'Tastatura: tscherna cun {letters} u las frizzas, smatga cun Enter.',
   'races.together.choose': 'Tscherner ina cursa',
   'races.together.none': 'Qua na datti nagina cursa che po cumenzar.',
   'races.together.choice': '{length} lunga · partenza a {away}',

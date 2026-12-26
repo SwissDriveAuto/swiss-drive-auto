@@ -369,6 +369,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Din nou',
   'races.together.another': 'Altă cursă',
   'races.together.close': 'Închide și mergi mai departe',
+  'races.together.howPad': 'Gamepad: alege cu stickul stânga sau cu D-pad, apasă cu {button}.',
+  'races.together.howKeys': 'Tastatură: alege cu {letters} sau cu săgețile, apasă cu Enter.',
   'races.together.choose': 'Alege o cursă',
   'races.together.none': 'Aici nu există nicio cursă care poate începe.',
   'races.together.choice': 'lungime {length} · start la {away}',

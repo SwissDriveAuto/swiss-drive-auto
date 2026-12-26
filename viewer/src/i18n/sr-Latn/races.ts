@@ -369,6 +369,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Ponovo',
   'races.together.another': 'Druga trka',
   'races.together.close': 'Zatvori i nastavi vožnju',
+  'races.together.howPad': 'Gejmped: biraj levom palicom ili D-padom, pritisni sa {button}.',
+  'races.together.howKeys': 'Tastatura: biraj sa {letters} ili strelicama, pritisni sa Enter.',
   'races.together.choose': 'Izaberi trku',
   'races.together.none': 'Ovde nema trke koja može da počne.',
   'races.together.choice': 'dužina {length} · start udaljen {away}',

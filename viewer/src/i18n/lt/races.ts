@@ -369,6 +369,8 @@ export const races: Messages<typeof en> = {
   'races.together.again': 'Dar kartą',
   'races.together.another': 'Kitos lenktynės',
   'races.together.close': 'Uždaryti ir važiuoti toliau',
+  'races.together.howPad': 'Žaidimų pultas: rinkis kairiąja lazdele arba kryžminiu mygtuku, spausk {button}.',
+  'races.together.howKeys': 'Klaviatūra: rinkis {letters} arba rodyklėmis, spausk Enter.',
   'races.together.choose': 'Pasirink lenktynes',
   'races.together.none': 'Čia nėra lenktynių, kurias galima pradėti.',
   'races.together.choice': 'ilgis {length} · iki starto {away}',

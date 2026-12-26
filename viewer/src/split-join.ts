@@ -28,7 +28,7 @@ export type JoinChoices = Pick<SplitChoices, 'kind' | 'rows' | 'step' | 'names' 
 export const PLAYER_KEY: Readonly<Record<KeyHalf, string>> = { left: HALF_BINDINGS.left['drive-view'].keys[0]!, right: HALF_BINDINGS.right['drive-view'].keys[0]! };
 
 /** One gamepad can show up as two (a program that translates it): presses on two gamepads within this time are one press, ms. */
-const TWIN_MS = 100;
+export const TWIN_MS = 100;
 
 /** The buttons of a gamepad that take the next vehicle, and those that choose the model and the colour too. */
 export interface JoinButtons {
