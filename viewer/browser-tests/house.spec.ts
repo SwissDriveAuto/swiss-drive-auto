@@ -53,6 +53,7 @@ test('house: the furniture of the drawing stands in its place, stops the player,
   const carpet = await walk([[4, 2], [2, 2]]);
   expect(carpet[0], 'over the carpet').toBeLessThan(2.2);
   expect(Math.abs(carpet[1]!), 'on the floor').toBeLessThan(0.05);
+  await expect(game.page.locator('#location'), 'the name of the room').toContainText('Living room');
   const table = await walk([[3.6, 4.3], [0.6, 4.3]]);
   expect(table[0], 'the table (its side is at 2.5 m) stops the player').toBeGreaterThan(2.6);
 });
