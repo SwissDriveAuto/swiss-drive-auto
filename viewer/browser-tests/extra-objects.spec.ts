@@ -1,5 +1,5 @@
 /** The extra objects of the example host (examples/custom-host), a fountain and a preview, and its entries of the menu. It has a server of its own. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { viewerPackages } from '../package-server.ts';
@@ -9,17 +9,15 @@ import { newRace } from '../src/race-model.ts';
 
 const root = path.resolve(import.meta.dirname, '../../examples/custom-host');
 
-test('a host shows a fountain and a preview; the preview says so, and is gone during a race', async ({ page }, info) => {
-  const outDir = path.join(TEST_DIR, 'example');
-  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
+/** Builds the example host and serves it with the test map; `open` waits for the game and both fountains. */
+async function exampleHost(page: Page) {
   const port = await freePorts(1);
+  // (the tests run at the same time)
+  const outDir = path.join(TEST_DIR, `example-${port}`);
+  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages({ map: path.join(TEST_DIR, 'map') })], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
   // no real gamepad of this computer (game.ts)
   await page.addInitScript(() => void (navigator.getGamepads = () => [null, null, null, null]));
-  const errors: string[] = [];
-  page.on('pageerror', (err) => errors.push(err.message));
-  const models: string[] = [];
-  page.on('request', (r) => r.url().endsWith('.glb') && r.url().includes('/assets/') && models.push(r.url()));
   const vt = <R,>(fn: (vt: Vt) => R | Promise<R>): Promise<R> => page.evaluate(`(${fn.toString()})(window.example.handle.debug)`) as Promise<R>;
   const shown = (): Promise<string[]> => page.evaluate(() => (window as unknown as { example: Vt }).example.handle.shownExtraObjects().map((o: { id: string }) => o.id).sort());
   const timeout = SOFTWARE ? 80_000 : 20_000;
@@ -29,8 +27,17 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.getByRole('button', { name: 'Start playing' }).click();
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
   };
+  return { server, url: `http://127.0.0.1:${port}/`, vt, shown, open, timeout };
+}
+
+test('a host shows a fountain and a preview; the preview says so, and is gone during a race', async ({ page }, info) => {
+  const { server, url, vt, shown, open, timeout } = await exampleHost(page);
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const models: string[] = [];
+  page.on('request', (r) => r.url().endsWith('.glb') && r.url().includes('/assets/') && models.push(r.url()));
   try {
-    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.goto(url);
     await open();
     const mark = page.locator('#preview-mark');
     await expect(mark).toHaveText(text('game.preview', { name: 'New wooden fountain' }));
@@ -178,6 +185,109 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await open();
     expect(models.length).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a plugin shows a new version in the place of the old one, hears how each race ends, and moves the player', async ({ page }) => {
+  const { server, url, vt, shown, open, timeout } = await exampleHost(page);
+  const example = <R,>(fn: (e: any) => R | Promise<R>): Promise<R> => page.evaluate(`(${fn.toString()})(window.example)`) as Promise<R>;
+  /** The new fountain is drawn, and the old one is solid. */
+  const now = (): Promise<[boolean, boolean]> =>
+    vt((v) => {
+      const s = v.worldStreamer;
+      const drawn = s.landmarks.extrasShown(0, 0, true).map((o: { id: string }) => o.id);
+      return [drawn.includes('fountain-new'), v.teleportQueries.blocked(-3, -12)] as [boolean, boolean];
+    });
+  try {
+    // the buildings of a place 750 m away, behind the player, do not come before the test asks for them
+    let release = (): void => undefined;
+    const asked = new Promise<void>((r) => (release = r));
+    await page.route('**/map/buildings/3_2.glb', async (route) => {
+      await asked;
+      await route.continue().catch(() => undefined);
+    });
+    await page.goto(url);
+    await open();
+    const section = async () => {
+      await page.keyboard.press('Comma');
+      await page.locator('#settings').getByRole('tab', { name: 'Example host' }).click();
+      return page.locator('#settings');
+    };
+    expect(await now()).toEqual([false, true]);
+    await (await section()).getByRole('button', { name: 'Show the new fountain' }).click();
+    await page.keyboard.press('Escape');
+    await expect.poll(now, { timeout }).toEqual([true, false]);
+    expect(await shown(), 'the old one is gone').toEqual(['fountain-preview']);
+
+    // every way to end a race, each heard once
+    const reasons = () => example((e) => e.aborted.map((a: { reason: string }) => a.reason));
+    const doc = (id: string) => ({ ...newRace(id, STAMP, new Date('2020-01-02T00:00:00Z')), id, start: gate(420), checkpoints: [gate(500)], finish: gate(640) });
+    await page.evaluate(async (docs) => {
+      for (const d of docs) await (window as unknown as { example: Vt }).example.handle.debug.races.addShared(d);
+    }, [doc('street'), doc('second')]);
+    const start = async (id = 'street') => {
+      await page.evaluate((i) => (window as unknown as { example: Vt }).example.handle.debug.startRace(i), id);
+      await expect.poll(() => page.evaluate((i) => (window as unknown as { example: Vt }).example.handle.debug.races.run?.race.id === i, id), { timeout }).toBe(true);
+    };
+    await start();
+    await expect.poll(now, { timeout }).toEqual([false, true]);
+    expect(await reasons()).toEqual([]);
+    await vt((v) => v.races.restart());
+    await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
+    expect(await reasons()).toEqual(['restart']);
+    await start('second');
+    expect(await reasons()).toEqual(['restart', 'other-run']);
+    await vt((v) => v.races.abort());
+    await start();
+    await page.keyboard.press('KeyV');
+    await expect.poll(reasons, { timeout }).toEqual(['restart', 'other-run', 'given-up', 'left-vehicle']);
+    await start();
+    await example((e) => e.context.races.removeShared('street'));
+    expect((await reasons()).slice(4)).toEqual(['race-changed']);
+
+    // a finish is no such end, also when the player leaves its summary
+    await start('second');
+    await vt((v) => {
+      const a = v.races.active;
+      a.run.state = 'finished';
+      v.races.finish(a, 12);
+      v.races.abort('');
+    });
+    await expect.poll(() => example((e) => e.finishes.length), { timeout }).toBe(1);
+    expect((await reasons()).length).toBe(5);
+
+    // a refused teleport leaves the race alone; one that goes ends it. Its place is not loaded yet
+    await start('second');
+    const go = (east: number, north: number) => page.evaluate(([x, y]) => {
+      const { context, handle } = (window as unknown as { example: Vt }).example;
+      const { e0, n0 } = handle.debug.worldStreamer.manifest.origin;
+      return context.teleport({ e: e0 + x!, n: n0 + y!, label: 'Far away', heading: 90 });
+    }, [east, north]);
+    expect(await go(50_000, 0)).toBe(false);
+    await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'Far away' }));
+    expect(await vt((v) => v.races.racing)).toBe(true);
+    const loaded = () => vt((v) => v.worldStreamer.readyAt(700, 250));
+    expect(await loaded(), 'the place is not loaded yet').toBe(false);
+    setTimeout(release, 1500);
+    await page.keyboard.press('Comma');
+    expect(await go(700, -250)).toBe(true);
+    await expect(page.locator('#settings')).toBeHidden();
+    expect((await reasons()).slice(5)).toEqual(['teleport']);
+    const at = await example((e) => {
+      const { e0, n0 } = e.handle.debug.worldStreamer.manifest.origin;
+      const p = e.context.position();
+      return [p.e - e0, p.n - n0];
+    });
+    expect(Math.abs(at[0]! - 700), 'on the road beside it').toBeLessThan(30);
+    expect(await loaded()).toBe(true);
+
+    // back to the fountain; the old one again
+    await (await section()).getByRole('button', { name: 'Go to the fountain' }).click();
+    await expect.poll(now, { timeout }).toEqual([true, false]);
+    await (await section()).getByRole('button', { name: 'Show the old fountain' }).click();
+    await expect.poll(now, { timeout }).toEqual([false, true]);
   } finally {
     await server.close();
   }
