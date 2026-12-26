@@ -2,10 +2,11 @@
  * What the viewer needs from the scenery around the house: a world package
  * (world-package.ts, tiles loaded and unloaded by distance).
  */
-import type { Camera, Group, Vector3 } from 'three';
+import type { Group } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { DriveWorld } from './drive.ts';
 import type { Extent, RoadNetwork } from './roadnet.ts';
+import type { WorldView } from './stream-view.ts';
 
 /** How buildings look: facades (windows, wall materials, roof patterns; building tiles with facade attributes), coloured (vertex colours) or plain. */
 export type BuildingStyle = 'facades' | 'coloured' | 'plain';
@@ -89,8 +90,8 @@ export interface Scenery {
   settleCut(): void;
   /** Leaves out the buildings with these EGIDs (the house replaces them), from afar those inside `outline`; call before the first update. */
   hideEgids?(egids: readonly number[], outline?: readonly Vec2[]): void;
-  /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car); `worldNow` is the time of the wind and the traffic lights, which stand still in a pause (default `now`). */
-  update?(camera: Camera, focus: Vector3, now: number, worldNow?: number): void;
+  /** Per frame, once for all views together (one for each person at the screen): loads and unloads tiles for them; `worldNow` is the time of the wind and the traffic lights, which stand still in a pause (default `now`). */
+  update?(views: readonly WorldView[], now: number, worldNow?: number): void;
   /** For the stats overlay: what is on its way, and what is loaded (one group of numbers per line of the VR panel). */
   stats?(): { load: string; groups: string[][] };
   /** The roads to drive on, or why there are none. */

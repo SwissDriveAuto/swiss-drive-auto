@@ -33,6 +33,7 @@ import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
+import type { WorldView } from './stream-view.ts';
 import type { WorldStreamer } from './world-package.ts';
 
 const MEASURE_MS = 30_000;
@@ -76,8 +77,8 @@ export interface GameFrameHost {
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
   pause: Pick<GamePause, 'frame' | 'time'>;
-  /** Whether the vehicle must wait for the map data under it. */
-  waitForData(now: number, active: boolean): boolean;
+  /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
+  waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
@@ -178,6 +179,21 @@ export function makeGameFrame(host: GameFrameHost) {
     camera.updateProjectionMatrix();
   }
 
+  const views: WorldView[] = [];
+
+  /** What everybody at the screen sees now: the map loads for all of them at once (the same list, filled again). */
+  function allViews(): readonly WorldView[] {
+    for (let i = 0; i < seats.length; i++) {
+      const s = seats[i]!;
+      s.rig.updateMatrixWorld(true);
+      const v = (views[i] ??= { camera: s.camera, focus: s.rig.position });
+      v.camera = s.camera;
+      v.focus = seatPosition(s);
+    }
+    views.length = seats.length;
+    return views;
+  }
+
   const marks = { frame: false, drivable: false };
 
   /**
@@ -230,7 +246,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
-    const dataHold = waitForData(performance.now(), !!game.walker && !paused && !held && !renderer.xr.isPresenting && !!game.driving?.active);
+    waitForData(performance.now(), !!game.walker && !paused && !held && !renderer.xr.isPresenting);
     const benchPose = game.walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
     if (game.walker && !paused && benchPose) placeBenchCamera(benchPose);
     else if (game.walker && !paused && held) {
@@ -245,7 +261,7 @@ export function makeGameFrame(host: GameFrameHost) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) updateDriving(seats[i]!, dt, worldTime / 1000, dataHold);
+        for (let i = 0; i < seats.length; i++) updateDriving(seats[i]!, dt, worldTime / 1000, seats[i]!.dataHold);
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
@@ -258,9 +274,8 @@ export function makeGameFrame(host: GameFrameHost) {
     if (game.scenery?.update) {
       if (game.worldPkg && game.walker && !game.driving?.active && !benchPose && !still) keepInside(game.worldPkg, time);
       if (game.loaded) reportPosition(time);
-      rig.updateMatrixWorld(true);
       jumps.coverWorld();
-      game.scenery.update(camera, seatPosition(seat), performance.now(), pause.time(performance.now()));
+      game.scenery.update(allViews(), performance.now(), pause.time(performance.now()));
     }
     // (also once more after the last one is gone)
     if (options.extraObjects || objectArea.ownObjects.size || !previewEl.hidden) objectArea.markPreview();
@@ -293,7 +308,7 @@ export function makeGameFrame(host: GameFrameHost) {
     if (bench.measuring && game.walker && frameMs > 0 && !still) {
       camera.getWorldPosition(camPos);
       const car = game.driving?.active ? game.driving.vehicle : undefined;
-      const waiting = bench.running ? bench.waits && !!game.worldPkg && !game.worldPkg.drivableAt(camPos.x, camPos.z).ok : dataHold;
+      const waiting = bench.running ? bench.waits && !!game.worldPkg && !game.worldPkg.drivableAt(camPos.x, camPos.z).ok : seat.dataHold;
       bench.frame(
         { frameMs, jsMs, ...lastRender, mode: playMode(), x: camPos.x, y: camPos.y, z: camPos.z, ...(car ? { car: { y: car.drawn.position.y, grounded: car.grounded } } : {}), waiting },
         { x: camPos.x, y: camPos.y, z: camPos.z, yaw: rig.rotation.y, pitch: camera.rotation.x, roll: -camera.rotation.z },

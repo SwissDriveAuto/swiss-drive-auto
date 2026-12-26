@@ -57,7 +57,7 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
   const frames = async (ms = 0): Promise<void> => {
     clock.now += ms;
     for (let i = 0; i < 6; i++) {
-      w.update(camera, at, clock.now);
+      w.update([{ camera, focus: at }], clock.now);
       await new Promise((r) => setImmediate(r));
     }
   };
