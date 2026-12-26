@@ -104,7 +104,7 @@ for (const viewport of [{ width: 400, height: 844 }, { width: 360, height: 640 }
       await fits(game, '.confirm-dialog', 'a question');
       await game.press('Escape', 'Escape');
       await page.locator('#race-prompt .race-prompt-title button').click();
-      await fits(game, '.board-dialog:not(.players-dialog, .split-dialog)', '"All times"');
+      await fits(game, '.board-dialog:not(.players-dialog, .split-dialog, .split-result)', '"All times"');
       await game.press('Escape');
 
       await game.press('Comma');

@@ -162,6 +162,8 @@ export interface DriveVehicle {
   readonly drawn: DriveVehicle;
   /** How far `drawn` is behind the physics, s. */
   readonly drawnLag: number;
+  /** The frame time that no physics step has used yet, s. */
+  readonly pendingTime: number;
 }
 
 export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
@@ -238,6 +240,10 @@ export class Vehicle implements DriveVehicle {
 
   get drawnLag(): number {
     return this.motion.lag;
+  }
+
+  get pendingTime(): number {
+    return this.motion.pending;
   }
 
   /** Speeds the car up along its heading to `target` m/s within `seconds` (a ramp's boost). */

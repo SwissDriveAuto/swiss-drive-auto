@@ -50,7 +50,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | [I](#i-screens-and-languages) | Screens and languages | 30 min | A phone, a tablet; a second language |
 | [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
 | [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
-| [P](#p-two-players) | Two players | 15 min | A second person, a race; for P4 to P8 a map and one or two gamepads |
+| [P](#p-two-players) | Two players | 25 min | A second person, a race; for P4 to P8 a map and one or two gamepads |
 | [H](#h-house) | House | 10 min | No map; for H6 to H8 your own house |
 | [U](#u-installation-and-map-build) | Installation and map build | 15 min and waiting | A second computer or a new folder |
 
@@ -482,6 +482,12 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P6 | Two people on one keyboard. In the dialog, hold all the keys that you both need, then drive. | You understand which keys are yours. The keys that light up show you if this keyboard is good enough. |
 | P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
 | P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
+| P9 | On the split screen, drive to the start of a race and start it. Drive to the finish, then again. Use only the gamepads. | Nobody needs help. You always know what to press, and the countdown is fair for both. |
+| P10 | Race close together, and pass each other often. | You always know who is first, and by how much. The other vehicle never hides the road from you. |
+| P11 | One of you finishes far behind the other one. | The one behind knows at once that the race is decided, and what they can do now. The result is easy to read from the sofa. |
+| P12 | Away from every start, open the list of races with the gamepad and choose one. After it, take "Another race". | You find the race fast, and both of you know what happens. |
+| P13 | Make the window high and narrow, and drive a race. | Both of you can read everything, and nothing covers the road. |
+| P14 | In the dialog of the split screen, choose who you are. Drive a race that you both know, and open "All times". | You understand the choice without help. Each time is under the right name. |
 | P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
 | P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
 | P22 | On the split screen, drive apart, then find each other with the small map. Do it again with the small map off in the settings. | You always know where the other one is and how far. You can read the distance while you drive, and nothing disturbs you. |

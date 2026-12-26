@@ -21,7 +21,7 @@ export const PROMPT_REACH = 25;
 /** … and within this height above or below it (flying), m. */
 export const PROMPT_HEIGHT = 60;
 
-export type PromptState = 'ready' | 'get-in' | 'editor' | 'unsaved' | 'not-drivable' | 'no-roads' | 'split';
+export type PromptState = 'ready' | 'get-in' | 'editor' | 'unsaved' | 'not-drivable' | 'no-roads';
 export type PromptActionId = 'start' | 'get-in-start' | 'close-editor-start' | 'save-start' | 'edit';
 
 export interface PromptInput {
@@ -38,7 +38,7 @@ export interface PromptInput {
   moving: 'drive' | 'walk' | 'fly';
   /** Driving is possible in this package (it has roads). */
   canDrive: boolean;
-  /** Two people drive on a split screen: they drive no races. */
+  /** Several people on a split screen start the race together: no best time and no driver, which are those of one of them. */
   split?: boolean;
   vehicle: VehicleKind;
   /** What the player should know of the way before the start (race-ground.ts), '' for nothing. */
@@ -87,12 +87,10 @@ function bestText(vehicle: VehicleKind, trees: boolean, best: number | undefined
 
 /** What the start panel says and offers (see the module comment). */
 export function startPrompt(i: PromptInput): Prompt {
-  // (short: it covers a part of one person's picture)
-  if (i.split) return { title: i.name, facts: '', state: 'split', reason: t('races.prompt.split') };
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
-  const best = bestText(i.vehicle, i.trees !== false, i.best);
+  const best = i.split ? '' : bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', i.realistic ? t('races.prompt.realistic') : '', best].filter(Boolean).join(' · ');
-  const base = { title: i.name, facts, ...(i.otherBuild ? { otherBuild: true } : {}), ...(i.driver ? { driver: { ...i.driver } } : {}) };
+  const base = { title: i.name, facts, ...(i.otherBuild && !i.split ? { otherBuild: true } : {}), ...(i.driver && !i.split ? { driver: { ...i.driver } } : {}) };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {
     if (i.editing.problem) return { ...base, state: 'editor', reason: t('races.prompt.editorProblem', { problem: i.editing.problem }) };
@@ -105,7 +103,7 @@ export function startPrompt(i: PromptInput): Prompt {
   }
   if (i.problem) return { ...base, state: 'not-drivable', reason: t('races.prompt.notDrivable', { problem: i.problem }), action: { id: 'edit', label: t('races.prompt.editOnMap') } };
   const remark = [i.draft ? t('races.prompt.draftRemark') : '', i.ground ?? ''].filter(Boolean).join(' · ');
-  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t('races.prompt.start') } };
+  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t(i.split ? 'races.prompt.startTogether' : 'races.prompt.start') } };
   return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: t(`races.prompt.getIn${NAMES[i.vehicle]}`) } };
 }
 

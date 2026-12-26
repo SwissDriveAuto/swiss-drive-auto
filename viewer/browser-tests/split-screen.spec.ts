@@ -1,38 +1,6 @@
 /** Two people at one screen: the dialog where they join, both views and what is left afterwards (game-split.ts, game-frame.ts). */
+import { BUTTON, hold, pads, plug, stick, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
-
-interface FakePad {
-  axes: number[];
-  buttons: { pressed: boolean; touched: boolean; value: number }[];
-}
-type PadWindow = Window & { fakePads: (FakePad | null)[] };
-
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12 } as const;
-
-/** Gamepads that only this test has: `plug` puts one into a slot. */
-async function pads(game: Game): Promise<void> {
-  await game.page.addInitScript(() => {
-    const w = window as unknown as PadWindow;
-    w.fakePads = [null, null, null, null];
-    navigator.getGamepads = () => w.fakePads as unknown as Gamepad[];
-  });
-}
-const plug = (game: Game, slot: number): Promise<void> =>
-  game.page.evaluate((index) => {
-    (window as unknown as PadWindow).fakePads[index] = { id: `Pad ${index + 1}`, index, connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) } as unknown as FakePad;
-  }, slot);
-const unplug = (game: Game, slot: number): Promise<void> => game.page.evaluate((i) => void ((window as unknown as PadWindow).fakePads[i] = null), slot);
-const hold = (game: Game, slot: number, button: number, value: number): Promise<void> =>
-  game.page.evaluate(([i, b, v]) => void ((window as unknown as PadWindow).fakePads[i!]!.buttons[b!] = { pressed: v! > 0, touched: v! > 0, value: v! }), [slot, button, value]);
-const stick = (game: Game, slot: number, x: number): Promise<void> => game.page.evaluate(([i, v]) => void ((window as unknown as PadWindow).fakePads[i!]!.axes[0] = v!), [slot, x]);
-/** Two frames with the button and two without it. */
-async function tap(game: Game, slot: number, button: number): Promise<void> {
-  const frames = () => game.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await hold(game, slot, button, 1);
-  await frames();
-  await hold(game, slot, button, 0);
-  await frames();
-}
 
 const dialog = (game: Game) => game.page.locator('.split-dialog');
 const part = (game: Game, person: number) => game.page.locator('.split-part').nth(person - 1);
@@ -268,20 +236,6 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
 });
 
-test('at the start of a race it says that there are no races on the split screen', async ({ game }) => {
-  game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
-  await game.open({ x: 420, y: 15 });
-  await game.drive();
-  await splitKeys(game);
-  const prompt = game.page.locator('#race-prompt');
-  await expect(prompt).toContainText(text('races.prompt.split'));
-  await expect(prompt.getByRole('button')).toHaveCount(0);
-  await game.press('Enter');
-  expect(await game.vt((vt) => vt.races.racing)).toBe(false);
-  await game.vt((vt) => vt.split.end());
-  await expect(prompt.locator('.race-prompt-action')).toBeVisible();
-});
-
 test('a device with a finger only has no split screen', async ({ game }) => {
   await game.page.addInitScript(() => {
     const real = window.matchMedia.bind(window);
@@ -364,7 +318,7 @@ test.describe('Start while the world is still loading', () => {
 /** The boxes of both parts and of the game that are shown and lie over each other, as `a + b`. */
 const covered = (game: Game) =>
   game.page.evaluate(() => {
-    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-others, .split-race, #settings-button, #stats-box, #message, #race-prompt')]
+    const boxes = [...document.querySelectorAll<HTMLElement>('.split-dash, .split-map, .split-place-name, .split-others, .split-race, #settings-button, #stats-box, #message, .split-race-start')]
       .filter((e) => e.getClientRects().length > 0)
       .map((e, i) => ({ id: `${e.id || e.className} ${i}`, r: e.getBoundingClientRect() }));
     return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map((b) => `${a.id} + ${b.id}`));
@@ -385,9 +339,18 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await splitKeys(game);
     await expect(game.page.locator('.split-map')).toHaveCount(2);
     await expect(game.page.locator('.split-place-name').first()).toBeVisible();
-    await expect(game.page.locator('#race-prompt')).toBeVisible();
+    await expect(game.page.locator('.split-race-start').first()).toBeVisible();
     await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
     await expect(game.page.locator('.split-others:visible')).toHaveCount(0);
+    // the displays of a race stand in the place of that line
+    await game.press('Enter');
+    await expect(game.page.locator('.split-race')).toHaveCount(2);
+    await expect.poll(() => covered(game), { message: 'before the start of a race' }).toEqual([]);
+    await game.until('the race is on', (vt) => vt.splitRace.rules?.phase === 'racing');
+    await expect(game.page.locator('.split-race-place').first()).toBeVisible();
+    await expect.poll(() => covered(game), { message: 'in a race' }).toEqual([]);
+    await game.vt((vt) => vt.races.abort(''));
+    await expect(game.page.locator('.split-race')).toHaveCount(0);
     // off in the settings, off for both: the arrow to the other one stands where the minimap was (the key of the settings belongs to the right half of the keyboard here)
     await game.page.locator('#settings-button').click();
     await game.page.getByRole('menuitem', { name: text('game.settingsButton.label') }).click();
@@ -466,11 +429,28 @@ test('a button on a second gamepad: one note says where two can play', async ({ 
   await plug(game, 1);
   await tap(game, 0, BUTTON.a);
   const note = game.page.locator('#message');
-  const hint = text('game.split.hint').replace('{split}', text('game.split.title'));
+  const hint = text('game.split.hintButton').replace('{button}', 'Menu / Options').replace('{split}', text('game.split.title'));
   await expect(note).not.toHaveText(hint);
   await tap(game, 1, BUTTON.a);
   await expect(note).toHaveText(hint);
   await expect(note).not.toHaveText(hint, { timeout: 30_000 });
   await tap(game, 1, BUTTON.a);
   await expect(note).not.toHaveText(hint);
+});
+
+test('while that note is there, the button it names opens the split screen, and nobody needs the mouse', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 1, BUTTON.a);
+  await expect(game.page.locator('#message')).toContainText(text('game.split.title'));
+  await tap(game, 1, BUTTON.start);
+  await game.until('the dialog is open', (vt) => vt.split.dialog.isOpen);
+  await tap(game, 0, BUTTON.a);
+  await tap(game, 1, BUTTON.a);
+  await tap(game, 0, BUTTON.start);
+  await game.until('two people drive', (vt) => vt.split.on && vt.seats.length === 2);
 });

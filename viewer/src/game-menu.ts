@@ -2,7 +2,7 @@
  * The menu button at the top right (three lines), and one in the top line of
  * the map (`addButton`), with the same small menu under it:
  * the plugins' pages in the order they were added, the settings, the credits,
- * the split screen for two people, the pause (not on the map), then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
+ * a race for both people on the split screen, the split screen for two people, the pause (not on the map), then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B); the viewer's own input is paused while it is open.
@@ -26,6 +26,8 @@ export interface GameMenuHost {
   pause?(): (() => void) | undefined;
   /** The split screen for two people (game-split.ts): starts or ends it; undefined: it is not possible now, and there is no entry. */
   split?(): ReturnType<ReturnType<typeof makeGameSplit>['entry']>;
+  /** Chooses a race for everybody on the split screen (split-race.ts); undefined: not now, and there is no entry. */
+  race?(): (() => void) | undefined;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
   /** The 3D view and the map: a press on them that closes the menu does nothing else there. */
@@ -38,7 +40,7 @@ export interface GameMenuHost {
 
 /** An entry of the menu; `of`: the plugin's page or action, or which of the engine's own. */
 interface Entry {
-  of: PluginPage | PluginAction | 'settings' | 'credits' | 'split' | 'pause';
+  of: PluginPage | PluginAction | 'settings' | 'credits' | 'race' | 'split' | 'pause';
   button: HTMLButtonElement;
 }
 
@@ -207,10 +209,15 @@ export class GameMenu {
     const before = this.entries[at];
     const pause = this.host.pause?.();
     const split = this.host.split?.();
+    const race = this.host.race?.();
     this.entries = [
       ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page)),
       this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings()), 'settings'),
       this.entry(t('credits.title'), t('credits.open'), this.opens(() => this.host.openCredits()), 'credits'),
+      ...(race ? [this.entry(t('races.together.menu'), t('races.together.menuTip'), () => {
+        this.close(false);
+        race();
+      }, 'race')] : []),
       ...(split ? [this.entry(t(split.ends ? 'game.split.end' : 'game.split.title'), t(split.ends ? 'game.split.end' : 'game.split.open'), () => {
         this.close(false);
         split.run();

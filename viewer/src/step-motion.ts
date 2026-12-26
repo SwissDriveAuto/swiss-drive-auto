@@ -72,6 +72,11 @@ export class StepMotion<V extends Moving> {
     this.settle();
   }
 
+  /** The frame time that no step has used yet, s. */
+  get pending(): number {
+    return this.rest;
+  }
+
   /** How far the picture is behind the physics, s. */
   get lag(): number {
     return CAR.step * (1 - this.share);

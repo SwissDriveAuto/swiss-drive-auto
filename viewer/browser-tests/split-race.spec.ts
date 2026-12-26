@@ -1,0 +1,239 @@
+/** Two people at one screen in the same race (split-race.ts): the start, both runs, the result and the best times. */
+import type { PlayerResults } from '../src/race-model.ts';
+import { BUTTON, pads, plug, tap, unplug } from './fake-pads.ts';
+import { expect, gate, test, text, type Game, type Vt } from './game.ts';
+
+const part = (game: Game, person: number) => game.page.locator('.split-part').nth(person - 1);
+const result = (game: Game) => game.page.locator('.split-result');
+const question = (game: Game) => game.page.locator('.confirm-dialog');
+const saved = (game: Game) => game.saved<{ players: Record<string, PlayerResults> }>('results')[0]?.players ?? {};
+const phase = (game: Game) => game.vt((vt) => vt.splitRace.rules?.phase as string | undefined);
+const places = (game: Game) => game.vt((vt) => vt.seats.map((s: Vt) => [s.driving.vehicle.position.x, s.driving.vehicle.position.z]) as [number, number][]);
+
+const ANN = { id: 'player-1', name: 'Ann', colour: '#3b82f6' };
+const BEN = { id: 'player-2', name: 'Ben', colour: '#ef4444' };
+
+/** Two people with a gamepad each stand at the start of the race on the street. `guest`: the second one is nobody of the list. */
+async function twoAtStart(game: Game, { guest = false, vehicle = 'car' } = {}): Promise<void> {
+  await pads(game);
+  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: '2020-01-02T00:00:00.000Z', updated: '2020-01-02T00:00:00.000Z', current: 'player-1', counter: 2, players: [ANN, BEN] } as never);
+  game.addRace({ id: 'street', name: 'Street race' });
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  const people = [ANN, guest ? undefined : BEN].map((player, index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: index ? vehicle : 'car', player }));
+  await game.vt((vt, who) => vt.split.start(who), people);
+  await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold));
+}
+
+/** Each gamepad drives along the street by itself, up to `kmh`; 0 lets it go. */
+const drive = (game: Game, ...kmh: number[]): Promise<void> =>
+  game.vt((vt, speeds) => {
+    const w = window as unknown as { pilots?: ReturnType<typeof setInterval>; fakePads: { axes: number[]; buttons: { pressed: boolean; value: number }[] }[] };
+    clearInterval(w.pilots);
+    const lanes = vt.seats.map((s: Vt) => s.driving.vehicle.position.z) as number[];
+    const set = (pad: (typeof w.fakePads)[number], button: number, value: number) => Object.assign(pad.buttons[button]!, { pressed: value > 0, value });
+    w.pilots = setInterval(() => {
+      vt.seats.forEach((s: Vt, i: number) => {
+        const v = s.driving.vehicle;
+        const pad = w.fakePads[i];
+        if (!pad) return;
+        // to a point 20 m ahead (east) in the own lane; positive: it lies to the left
+        const turn = Math.atan2(-20, v.position.z - lanes[i]!) - v.yaw;
+        pad.axes[0] = speeds[i] ? Math.max(-1, Math.min(1, -4 * Math.atan2(Math.sin(turn), Math.cos(turn)))) : 0;
+        set(pad, 7, speeds[i] && v.speed * 3.6 < speeds[i]! ? 1 : 0);
+      });
+    }, 15);
+  }, kmh);
+
+test('a race together: a countdown for both, the gap at a checkpoint, who has won, one result, and "Again" from any gamepad', { tag: '@core' }, async ({ game }) => {
+  test.slow();
+  await twoAtStart(game);
+  await game.vt((vt) => {
+    const w = window as unknown as { told: string[] };
+    w.told = [];
+    for (const e of ['raceReady', 'raceStarted', 'raceFinished', 'raceAborted']) vt.plugins.events.on(e, () => w.told.push(e));
+    const ask = vt.plugins.beforeRun.bind(vt.plugins);
+    vt.plugins.beforeRun = (e: unknown) => (w.told.push('beforeRun'), ask(e));
+  });
+  const told = () => game.page.evaluate(() => (window as unknown as { told: string[] }).told);
+  await expect(game.page.locator('#race-prompt')).toBeHidden();
+  for (const person of [1, 2]) await expect(part(game, person).locator('.split-race-start')).toHaveText(text('races.together.startLine', { name: 'Street race', keys: 'Y' }));
+  // only who is at a start has the line, and only their button starts the race
+  await game.vt((vt) => vt.seats[0].driving.placeClear(700, -20, -Math.PI / 2));
+  await expect(part(game, 1).locator('.split-race-start')).toBeHidden();
+  await expect(part(game, 2).locator('.split-race-start')).toBeVisible();
+  await tap(game, 0, BUTTON.y);
+  await expect(result(game), 'away from every start the button has the list of the races').toContainText(text('races.together.choose'));
+  expect(await game.vt((vt) => vt.races.racing)).toBe(false);
+  await game.press('Escape');
+
+  // both press the throttle all the time: nobody moves before "go"
+  await drive(game, 90, 45);
+  await tap(game, 1, BUTTON.y);
+  await expect(part(game, 1).locator('.split-race-big')).toHaveText('3');
+  await expect(part(game, 2).locator('.split-race-big')).toHaveText(/[32]/);
+  const line = await places(game);
+  expect(Math.hypot(line[0]![0] - line[1]![0], line[0]![1] - line[1]![1]), 'side by side').toBeGreaterThan(1.9);
+  expect(line.every(([x]) => x < 421), 'nobody is over the line').toBe(true);
+  await game.until('the last second before the start', (vt) => vt.splitRace.rules.number === 1);
+  expect(await places(game), 'both stand still').toEqual(line);
+  await expect(part(game, 1).locator('.split-race-big')).toHaveText(text('races.run.go'));
+  await game.until('the race is on', (vt) => vt.splitRace.rules.phase === 'racing');
+
+  // the first checkpoint: the first one has it, the other one not yet
+  await game.until('only the first one is through the first checkpoint', (vt) => vt.races.running[0].run.next === 1 && vt.races.running[1].run.next === 0);
+  await expect(part(game, 1).locator('.split-race-facts')).toContainText('2/3');
+  await expect(part(game, 2).locator('.split-race-facts')).toContainText('1/3');
+  await expect(part(game, 1).locator('.split-race-place')).toHaveText(text('races.together.place1'));
+  await expect(part(game, 2).locator('.split-race-place')).toHaveText(text('races.together.place2'));
+  await expect(part(game, 1).locator('.split-race-gap'), 'the gap for the one in front').toContainText(/^Checkpoint 1: −\d+\.\d\d s$/);
+  await expect(part(game, 2).locator('.split-race-gap'), 'the gap for the one behind').toContainText(/^Checkpoint 1: \+\d+\.\d\d s$/);
+
+  // the first one is at the finish: the other half says so at once
+  await expect(part(game, 1).locator('.split-race-big')).toHaveText(text('races.together.youWin'));
+  await expect(part(game, 2).locator('.split-race-message')).toContainText(text('races.together.wins', { name: 'Ann' }));
+  await expect(result(game)).toBeHidden();
+  await expect(result(game)).toBeVisible({ timeout: 40_000 });
+  await expect(result(game).locator('.split-result-winner')).toHaveText(text('races.together.wins', { name: 'Ann' }));
+  const rows = result(game).locator('.split-result-table tr');
+  await expect(rows.first()).toContainText('Ann');
+  await expect(rows.nth(1)).toContainText('Ben');
+  await expect(rows.nth(1)).toContainText(/\+\d+\.\d\d s/);
+  await expect(result(game).locator('.split-result-gates tbody tr')).toHaveCount(2);
+
+  // each has a best time under their own name, in the class of their vehicle, and it is what the box says
+  await expect.poll(() => Object.keys(saved(game)).sort()).toEqual(['player-1', 'player-2']);
+  const [ann, ben] = ['player-1', 'player-2'].map((id) => saved(game)[id]!.best!);
+  expect(ann!.time).toBeLessThan(ben!.time);
+  await expect(result(game).locator('.split-result-best')).toHaveCount(2);
+  expect(await told(), 'a host hears nothing of it').toEqual([]);
+  await expect(game.page.locator('#race-finished')).toBeHidden();
+
+  // one press of the second person: both are on the line again
+  await drive(game, 0, 0);
+  await game.page.waitForTimeout(900);
+  await tap(game, 1, BUTTON.a);
+  await expect(result(game)).toBeHidden();
+  await game.until('the countdown is on again', (vt) => vt.splitRace.rules?.phase === 'countdown');
+  expect((await places(game)).every(([x]) => x < 421)).toBe(true);
+  await game.until('go', (vt) => vt.splitRace.rules?.phase === 'racing');
+
+  // the split screen ends only after a question; a race alone is told to a host as before
+  await game.page.locator('#settings-button').click();
+  await game.page.getByRole('menuitem', { name: text('game.split.end') }).click();
+  await expect(question(game)).toContainText(text('races.together.askLeave'));
+  await game.press('Enter');
+  await game.until('one player again', (vt) => vt.seats.length === 1 && !vt.races.racing);
+  expect(await told()).toEqual([]);
+  await game.vt((vt) => vt.placeCar(420, -20, -Math.PI / 2));
+  await expect(game.page.locator('#race-prompt')).toContainText('Street race');
+  await game.press('Enter');
+  await game.until('the race alone is ready', (vt) => vt.races.racing);
+  await expect.poll(told).toEqual(['beforeRun', 'raceReady']);
+});
+
+test('a guest saves nothing; a gate, a reset and giving up count for one person only', async ({ game }) => {
+  test.slow();
+  await twoAtStart(game, { guest: true, vehicle: 'bike' });
+  await game.press('Enter');
+  await game.until('go', (vt) => vt.splitRace.rules?.phase === 'racing');
+  await drive(game, 0, 60);
+  await game.until('the second one is through a gate', (vt) => vt.races.running[1].run.next === 1);
+  const before = await places(game);
+  expect(before[0]![0], 'the first one stands at the start').toBeLessThan(421);
+  expect(await game.vt((vt) => vt.races.running[0].run.next)).toBe(0);
+  await tap(game, 0, BUTTON.x);
+  expect(await game.vt((vt) => vt.races.running[1].run.next)).toBe(1);
+  // nobody can change the vehicle in the middle of a race
+  await tap(game, 0, BUTTON.lb);
+  expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['car', 'bike']);
+  await expect(part(game, 2).locator('.split-race-big')).toHaveText(text('races.together.youWin'), { timeout: 40_000 });
+  await drive(game, 0, 0);
+  await expect(part(game, 1).locator('.split-race-message')).toContainText(text('races.together.wins', { name: text('game.split.player', { number: 2 }) }));
+  await game.press('Backspace');
+  await expect(question(game)).toContainText(text('races.together.askGiveUp'));
+  await game.press('Enter');
+  await expect(result(game)).toBeVisible();
+  await expect(result(game)).toContainText(text('races.together.noFinish'));
+  await expect(result(game).locator('.split-result-best')).toHaveCount(0);
+  await game.page.waitForTimeout(900);
+  // the other button: the list of the races, with the nearest one first
+  await tap(game, 0, BUTTON.right);
+  await tap(game, 0, BUTTON.a);
+  await expect(result(game)).toContainText(text('races.together.choose'));
+  await expect(result(game).locator('.split-races button').first()).toBeFocused();
+  await game.page.waitForTimeout(900);
+  await game.press('Enter');
+  await game.until('the chosen race starts', (vt) => vt.splitRace.rules);
+  expect(saved(game), 'no time of a guest, none without a finish').toEqual({});
+});
+
+test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
+  await twoAtStart(game);
+  await game.press('Enter');
+  await game.until('go', (vt) => vt.splitRace.rules?.phase === 'racing');
+  await drive(game, 60, 60);
+  await game.until('both drive', (vt) => vt.seats.every((s: Vt) => s.driving.vehicle.speed > 5));
+  const stopped = async () => {
+    const at = await game.vt((vt) => [vt.splitRace.rules.time, ...vt.seats.map((s: Vt) => s.driving.vehicle.position.x)]);
+    await game.page.waitForTimeout(500);
+    expect(await game.vt((vt) => [vt.splitRace.rules.time, ...vt.seats.map((s: Vt) => s.driving.vehicle.position.x)])).toEqual(at);
+  };
+  await unplug(game, 1);
+  const hint = game.page.locator('#pause-hint');
+  await expect(hint).toContainText(text('game.split.padLost', { number: 2 }));
+  await stopped();
+  // ending the split screen there asks first, too
+  await hint.getByRole('button', { name: text('game.split.end') }).click();
+  await expect(question(game)).toContainText(text('races.together.askLeave'));
+  await game.press('Escape');
+  await expect(question(game)).toBeHidden();
+  await plug(game, 1);
+  await tap(game, 1, BUTTON.a);
+  await expect(hint).toBeHidden();
+  const time = await game.vt((vt) => vt.splitRace.rules.time as number);
+  await game.until('a button on it goes on', (vt, before) => vt.splitRace.rules.time > before + 0.1, time);
+  await tap(game, 0, BUTTON.rb);
+  await expect(hint).toBeVisible();
+  await stopped();
+  await tap(game, 0, BUTTON.b);
+  // (a trigger that was down all the time waits for a new press, as after every screen)
+  await drive(game, 0, 0);
+  await game.page.waitForTimeout(200);
+  await drive(game, 60, 60);
+  await game.until('it goes on', (vt) => vt.races.running.every((a: Vt) => a.run.next > 0));
+  expect(await phase(game)).toMatch(/racing|over/);
+});
+
+test('both choose who they are in the dialog, never the same person', async ({ game }) => {
+  await pads(game);
+  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: '2020-01-02T00:00:00.000Z', updated: '2020-01-02T00:00:00.000Z', current: 'player-1', counter: 2, players: [ANN, BEN] } as never);
+  game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.page.locator('#settings-button').click();
+  await game.page.getByRole('menuitem', { name: text('game.split.title') }).click();
+  await tap(game, 1, BUTTON.a);
+  await expect(game.page.locator('.split-who')).toHaveText(['Ann']);
+  await game.page.waitForTimeout(150);
+  await tap(game, 0, BUTTON.a);
+  await expect(game.page.locator('.split-who')).toHaveText(['Ann', 'Ben']);
+  await tap(game, 1, BUTTON.right);
+  await expect(game.page.locator('.split-who'), 'not Ben, who is taken').toHaveText([text('game.split.guest'), 'Ben']);
+  await tap(game, 0, BUTTON.right);
+  await game.page.locator('.split-who').nth(1).click();
+  await expect(game.page.locator('.split-who')).toHaveText([text('game.split.guest'), 'Ann']);
+  await tap(game, 0, BUTTON.start);
+  await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active));
+  expect(await game.vt((vt) => vt.split.racers.map((r: Vt) => r.driver ?? null))).toEqual([null, 'player-1']);
+  // the menu has a race for both, also far from every start
+  await game.page.locator('#settings-button').click();
+  await game.page.getByRole('menuitem', { name: text('races.together.menu') }).click();
+  await expect(result(game).locator('.split-races button')).toContainText(['Street race']);
+  await game.press('Escape');
+  await expect(result(game)).toBeHidden();
+});

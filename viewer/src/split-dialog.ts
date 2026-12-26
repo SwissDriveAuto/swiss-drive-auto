@@ -8,7 +8,8 @@ import { inputHeld } from './input-hold.ts';
 import type { PadState } from './gamepad.ts';
 import { HALF_BINDINGS, type KeyHalf } from './input-source.ts';
 import { t, type EngineKey } from './locale.ts';
-import { SplitJoin, type SplitPerson } from './split-join.ts';
+import type { Player } from './players.ts';
+import { PLAYER_KEY, SplitJoin, type SplitPerson } from './split-join.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 import type { VehicleKind } from './vehicle.ts';
 
@@ -17,6 +18,8 @@ export interface SplitDialogHost {
   vehicle(): VehicleKind;
   bindings(): Bindings;
   keyLayout(): ReadonlyMap<string, string> | undefined;
+  /** The players of this computer, the one who drives now first; undefined: the game has none, and nobody is asked who they are. */
+  players(): readonly Player[] | undefined;
   start(people: readonly [SplitPerson, SplitPerson]): void;
   /** The dialog opened or closed. */
   onToggle(): void;
@@ -85,7 +88,7 @@ export class SplitDialog {
   open(): void {
     if (this.isOpen) return;
     const buttons = this.host.bindings().vehicle.pad.flatMap((b) => (/^b\d+$/.test(b) ? [Number(b.slice(1))] : []));
-    this.join = new SplitJoin(this.host.vehicle(), padStates(), buttons);
+    this.join = new SplitJoin(this.host.vehicle(), padStates(), buttons, this.host.players());
     this.shown = -1;
     this.build();
     this.root.hidden = false;
@@ -142,12 +145,14 @@ export class SplitDialog {
   }
 
   private build(): void {
+    const layout = this.host.keyLayout();
     this.places = [el('section', 'split-place'), el('section', 'split-place')];
     this.startButton = Object.assign(el('button', 'split-start', t('game.split.start')), { type: 'button' });
     this.startButton.addEventListener('click', () => this.start());
     this.box.replaceChildren(
       titleRow(t('game.split.title'), closeButton(t('game.split.close'), () => this.close()), 'panel-title board-head'),
       el('p', '', t('game.split.join')),
+      ...(this.host.players() ? [el('p', 'small', t('game.split.who', { left: keyName(PLAYER_KEY.left, layout), right: keyName(PLAYER_KEY.right, layout) }))] : []),
       el('div', 'split-places', ...this.places),
       el('div', 'split-keys', this.half('left'), this.half('right')),
       el('p', 'small', t('game.split.test')),
@@ -191,10 +196,12 @@ export class SplitDialog {
       place.style.borderColor = person ? PERSON_COLOURS[i]! : '';
       place.classList.toggle('empty', !person);
       const name = el('strong', '', t('game.split.player', { number }));
+      const players = this.host.players();
       place.replaceChildren(
         ...(person
           ? [
               el('div', 'split-person', name, iconButton('exit', t('game.split.leave', { number }), () => (join.remove(i), this.show()))),
+              ...(players ? [this.playerButton(join, i, person.player)] : []),
               el('span', '', this.sourceName(join.chosen?.[i] ?? person)),
               el('div', 'split-person', el('span', '', t(VEHICLE_NAMES[person.vehicle])), iconButton(person.vehicle === 'bike' ? 'bike' : 'car', t('game.split.vehicle'), () => (join.changeVehicle(i), this.show()))),
             ]
@@ -202,6 +209,17 @@ export class SplitDialog {
       );
     });
     this.startButton!.disabled = !join.ready;
+  }
+
+  /** Who the person is; a click takes the next name. */
+  private playerButton(join: SplitJoin, place: number, player: Player | undefined): HTMLButtonElement {
+    const dot = el('span', 'player-dot');
+    dot.style.background = player?.colour ?? '';
+    const b = el('button', 'split-who', dot, el('span', '', player?.name ?? t('game.split.guest')));
+    b.type = 'button';
+    b.title = player ? t('game.split.whoTip') : t('game.split.guestTip');
+    b.addEventListener('click', () => (join.changePlayer(place), this.show()));
+    return b;
   }
 
   private sourceName({ source }: SplitPerson): string {

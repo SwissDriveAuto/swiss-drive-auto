@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PadState } from './gamepad.ts';
-import { SplitJoin } from './split-join.ts';
+import { PLAYER_KEY, SplitJoin } from './split-join.ts';
 
 const pad = (id: string, ...down: number[]): PadState & { id: string } => ({ id, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) }) as unknown as PadState & { id: string };
-const [A, B, LB] = [0, 1, 4];
+const [A, B, LB, RIGHT] = [0, 1, 4, 15];
 /** Frames of 20 ms with the same gamepads. */
 const hold = (j: SplitJoin, from: number, ms: number, ...pads: (ReturnType<typeof pad> | null)[]): boolean => {
   let start = false;
@@ -48,6 +48,39 @@ describe('joining the split screen', () => {
     hold(j, 1100, 100, pad('one'), null);
     hold(j, 1300, 100, pad('one', B), null);
     assert.equal(j.people[0], undefined);
+  });
+
+  it('takes the next name for each person, never one that the other one has, and a guest after the last', () => {
+    const players = ['Ann', 'Ben', 'Cat'].map((name) => ({ id: name.toLowerCase(), name, colour: '#3b82f6' }));
+    const j = new SplitJoin('car', [pad('one'), null], [LB], players);
+    const names = () => j.people.map((p) => p && (p.player?.name ?? 'guest'));
+    hold(j, 0, 200, pad('one', A), null);
+    j.keyDown('KeyW');
+    assert.deepEqual(names(), ['Ann', 'Ben']);
+    const right = (t: number) => {
+      hold(j, t, 40, pad('one'), null);
+      hold(j, t + 100, 40, pad('one', RIGHT), null);
+    };
+    right(300);
+    assert.deepEqual(names(), ['Cat', 'Ben']);
+    right(600);
+    assert.deepEqual(names(), ['guest', 'Ben']);
+    right(900);
+    assert.deepEqual(names(), ['Ann', 'Ben']);
+    j.keyDown(PLAYER_KEY.left);
+    assert.deepEqual(names(), ['Ann', 'Cat']);
+    j.changePlayer(1, -1);
+    j.changePlayer(1, -1);
+    assert.deepEqual(names(), ['Ann', 'guest'], 'before the first one comes the guest');
+  });
+
+  it('two guests can drive when there is one player only', () => {
+    const j = new SplitJoin('car', [], [LB], [{ id: 'ann', name: 'Ann', colour: '#3b82f6' }]);
+    j.keyDown('KeyW');
+    j.keyDown('ArrowUp');
+    assert.deepEqual(j.people.map((p) => p?.player?.name), ['Ann', undefined]);
+    j.changePlayer(0);
+    assert.deepEqual(j.people.map((p) => p?.player?.name), [undefined, undefined]);
   });
 
   it('lets a gamepad go that is gone, or whose slot another one has', () => {

@@ -20,6 +20,7 @@ import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import { seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { makeGameSplit } from './game-split.ts';
+import type { makeSplitRace } from './split-race.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameVehicles } from './game-vehicles.ts';
@@ -79,7 +80,8 @@ export interface GameFrameHost {
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
   pause: Pick<GamePause, 'frame' | 'time' | 'fullView'>;
-  split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display'>;
+  split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display' | 'racers' | 'beforePicture' | 'afterPicture'>;
+  splitRace: ReturnType<typeof makeSplitRace>;
   splitGuides: ReturnType<typeof makeSplitGuides>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
@@ -87,7 +89,7 @@ export interface GameFrameHost {
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitRace, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -256,13 +258,15 @@ export function makeGameFrame(host: GameFrameHost) {
       game.worldPkg?.aim(i);
       lightFor(s, dt, worldDt);
       s.camera.getWorldPosition(camPos);
-      game.races?.aim(camPos.x, camPos.z, camPos.y);
+      game.races?.aim(camPos.x, camPos.z, camPos.y, i);
       // a rider is missing in their own view only
       for (let j = 0; j < seats.length; j++) seats[j]!.driving?.showWhole(j !== i);
+      split.beforePicture(i);
       // (counted from the bottom)
       renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height);
       renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
       renderer.render(scene, s.camera);
+      split.afterPicture();
     }
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, whole.width, height);
@@ -307,7 +311,7 @@ export function makeGameFrame(host: GameFrameHost) {
     if (readsPad) for (let i = 0; i < seats.length; i++) pollGamepad(seats[i]!, padHeld);
     else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
-    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen;
+    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
     confirmDialog.update(padHeld);
@@ -319,7 +323,8 @@ export function makeGameFrame(host: GameFrameHost) {
     const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
     const worldTime = pause.time(time);
     shareScreen();
-    split.display.update(parts, seats);
+    split.display.update(parts, seats, split.racers.map((r) => r.name));
+    splitRace.update(padHeld || confirmDialog.isOpen);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -339,7 +344,10 @@ export function makeGameFrame(host: GameFrameHost) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, jumps.covering || seats[i]!.dataHold);
+        splitRace.begin(dt);
+        const holds = splitRace.holds || jumps.covering;
+        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, holds || seats[i]!.dataHold);
+        splitRace.look();
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);

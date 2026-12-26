@@ -116,7 +116,7 @@ export function makeSplitGuides({ container, game, options, minimap, locationHud
         roads: driving.world.roads,
         // (the destination is that of the one who plays alone too)
         ...(i === 0 && game.nav?.minimapRoute ? { route: game.nav.minimapRoute } : {}),
-        starts: game.races?.hud().starts ?? [],
+        starts: game.races?.startsNear(drawn.position) ?? [],
         people: peopleOf(game.seats).filter((_, other) => other !== i),
       },
       now / 1000,
