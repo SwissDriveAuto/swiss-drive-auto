@@ -370,6 +370,7 @@ From `./engine`:
 | `gameLocale(storage?, languages?)` | The language a game starts in: the stored choice, else the first supported browser language, else English. A host calls it for its own screens before the game starts (a sign-in), so both speak the same language. |
 | `storedLanguage(storage)`, `saveLanguage(storage, locale)`, `LANGUAGE_KEY` | The player's stored choice (undefined: the browser's). |
 | `activeLocale()` | The language the running game uses. |
+| `raceNameProblem(race)`, `tidyRaceName(name)` (also in `./user-data`), `raceNameProblemText(problem)`; type `NameProblem` | Whether other players may see the name of a race: see [Names of public races](#names-of-public-races). |
 | `raceProblemText(race)` | Why a race cannot be driven, in the game's language ('' when it can): for a host's own screens (the English `playable(race)` of `./user-data` is for servers and logs). |
 | `classMarker({ vehicle, trees, realistic? })`, `RACE_CLASSES` | A race class's category marker: `{ text, label }`, the vehicle's emoji with a tree when the trees stand (🚗🌲 car with trees, 🚗 car without, 🏍️🌲 / 🏍️ the motorbike, 🏎️🌲 / 🏎️ the go-kart) and 🚧 for a realistic race (🚗🌲🚧), and its words in the game's language ("Car · with trees", "Car · with trees · realistic") for the tooltip and `aria-label`. The twelve classes in the order lists show them, the arcade ones first. The same marker on every screen; a later version may draw icons instead of emoji. |
 | `raceTable(items, options?)`; types `RaceTableItem`, `RaceTableOptions`, `RaceStats`, `RaceStatsLoader`; `memoryLeaderboard`, `rankBoard`, `openingClass`, `BOARD_PAGE_SIZE`, `BOARD_MANY_PLAYS`; types `LeaderboardSource`, `BoardCategory`, `BoardEntry`, `BoardQuery`, `BoardPage` | The races table for a host's tab, and the leaderboards of the "All times" dialog: see the slots `races.stats` and `races.leaderboard` below. |
@@ -482,6 +483,16 @@ A host that lets players share races (the engine has no server for that) adds th
 - `refreshList()` draws the races list again (a tab's races or a board changed).
 - `ctx.beforeRun(hook)`: before a counted run (the start panel's action, Start, a flag; not a test drive, not a restart) is put on the start line, the engine asks every hook, one after the other, with `{ raceId, race, vehicle, start }` and waits (`vehicle`: `car`, `bike` or `kart`, what the player has now). A hook that resolves `false` cancels the run (it tells the player why with `ctx.note`); one that throws is logged and the run goes on. A second start while a hook is waiting is ignored.
 - `raceCorridor(race, margin = CORRIDOR_MARGIN)` gives LV95 circles covering the course widened by the margin (150 m by default), for `PublishedWorld.preload`: a host loads the course before the clock can start so that no collision tile is missing on the way.
+
+## Names of public races
+
+A race that only its player sees may have any name of 1 to 80 characters. For a race that others see, the engine has one rule, which a host's server applies when a race is published or renamed (`./user-data`, no browser code):
+
+- `tidyRaceName(name)` puts accents into one character (Unicode NFC) and makes spaces, dashes and the apostrophe normal. Store and show the public name like this.
+- `raceNameProblem(race)` is undefined when the name can be public, else `{ code }`: `sign` (with `sign`, the first one that is not allowed), `empty` (no letter and no digit), `signs` (more than three in a row), `address` (a web address) or `mixed` (two alphabets in one word).
+- `raceNameProblemText(problem)` (`./engine`) is the sentence for the player in the game's language. The name field of the race editor shows it as a hint and keeps every name.
+
+Allowed are A–Z, digits, spaces, the signs `- _ – ( ) ' ’ . , & + / : ! ? # ° %`, and the letters of each country where the start, a checkpoint or the finish stands (`COUNTRY_LETTERS`, `raceCountries(race)`). The coordinates alone decide the country: exactly for Switzerland and Liechtenstein, elsewhere to a few km, so near another border the letters of both sides are allowed. Without a country of the table, or on a map with its own frame (not LV95), only A–Z. A new country is one line in `COUNTRY_LETTERS` and a run of `npm run blocks -- countries`.
 
 ## Course, presentation and layouts
 

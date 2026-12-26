@@ -25,6 +25,8 @@ export { controlText, readKeyboardLayout, CONTROL_ACTIONS } from './control-text
 export type { ControlTextOptions } from './control-text.ts';
 export type { ActionId as ControlAction } from './bindings.ts';
 export { problemText as raceProblemText } from './races.ts';
+export { raceNameProblem, tidyRaceName, type NameProblem } from './race-name.ts';
+export { raceNameProblemText } from './race-name-text.ts';
 export { LANGUAGE_KEY } from './storage-keys.ts';
 
 export type { PausePicture, PausePictureTools } from './game-picture.ts';

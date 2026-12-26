@@ -167,6 +167,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['hash.ts procedural.ts', 'look'],
   ['ui-buttons.ts number-field.ts input-hold.ts', 'panels', 'hud', 'touch.spec.ts'],
   ['read-limited.ts sha256.ts', 'objects'],
+  // (the letters of a race's name)
+  ['country-at.ts country-borders.ts', 'race-edit.spec.ts'],
   ['in-switzerland.ts swiss-border.ts world-edge.ts', 'map', 'walk', 'look', 'speed-tables.spec.ts', 'zebra-crossings.spec.ts'],
   // texts: `panels` reads every panel in every language, `phone` measures them on a phone, and
   // `boxes` and `map-menu` measure the boxes and the buttons of the map in the longest languages.

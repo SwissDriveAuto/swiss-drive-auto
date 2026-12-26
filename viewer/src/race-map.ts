@@ -21,6 +21,8 @@ import { numberInput } from './number-field.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
+import { COUNTRY_LETTERS, nameProblem, raceLetters, tidyRaceName } from './race-name.ts';
+import { raceNameProblemText } from './race-name-text.ts';
 import type { Races, RaceSummary } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateText, formatEstimate } from './race-time.ts';
@@ -1330,7 +1332,7 @@ export class RaceMap implements MapOverlay {
       return el('div', { className: 'race-name-view' }, head, pencil);
     }
     const done = (keep: boolean) => {
-      const value = field.value.trim();
+      const value = tidyRaceName(field.value);
       this.nameField = undefined;
       if (keep && value && value !== r.name) void this.host.races.rename(r.id, value);
       else this.render();
@@ -1345,7 +1347,18 @@ export class RaceMap implements MapOverlay {
     ok.setAttribute('aria-label', t('races.edit.renameSave'));
     cancel.setAttribute('aria-label', t('races.edit.renameCancel'));
     ok.classList.add('race-name-ok');
-    return el('div', { className: 'race-name-edit' }, field, ok, cancel);
+    // any name can be kept: this says what a public race cannot have (nobody knows the country yet: the letters of all)
+    const letters = raceLetters(r, Object.values(COUNTRY_LETTERS).join(''));
+    const hint = el('small', { className: 'race-name-hint' });
+    hint.setAttribute('role', 'status');
+    const check = (): void => {
+      const name = tidyRaceName(field.value);
+      const problem = name ? nameProblem(name, letters) : undefined;
+      hint.textContent = problem ? raceNameProblemText(problem) : '';
+    };
+    field.oninput = check;
+    check();
+    return el('div', { className: 'race-name-edit' }, field, ok, cancel, hint);
   }
 
   /** "Test here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */

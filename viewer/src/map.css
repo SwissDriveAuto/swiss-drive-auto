@@ -304,6 +304,7 @@
 }
 #map-screen .race-name-edit {
   display: flex;
+  flex-wrap: wrap;
   flex: 1;
   gap: 4px;
   min-width: 0;
@@ -311,6 +312,13 @@
 #map-screen .race-name-edit .race-name {
   flex: 1;
   min-width: 0;
+}
+#map-screen .race-name-edit .race-name-hint {
+  flex: 0 0 100%;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-name-edit .race-name-hint:empty {
+  display: none;
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
