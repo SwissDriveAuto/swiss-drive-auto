@@ -2,13 +2,13 @@
  * Race stats and leaderboards as data (no DOM): what a host gives for the races list (`RaceStats`: plays, the typical
  * time of all players and the last play, loaded once per drawn page by `PageStats`) and what the "All times" dialog
  * shows (`LeaderboardSource`: the categories with their plays, and pages of one row per player). Without a host, the
- * dialog's source is the results of the players of this computer (`localLeaderboard`); `memoryLeaderboard` ranks any list of rows the same
+ * dialog's source is the results of the players of this computer, those of the split screen too (`localLeaderboard`); `memoryLeaderboard` ranks any list of rows the same
  * way, for a host that has its rows at hand.
  */
-import { classKey, classResults, formatRaceTime, sameClass, type RaceClass, type ResultDoc } from './race-model.ts';
+import { classKey, classResults, formatRaceTime, playerResults, sameClass, type PlayerResults, type RaceClass, type ResultDoc, type VehicleResults } from './race-model.ts';
 import { isVehicleKind } from './car-specs.ts';
 import type { RunBuild } from './race-build.ts';
-import type { Player } from './players.ts';
+import { nameKey, type Player } from './players.ts';
 import { RACE_CLASSES, classMarker, type RaceRow } from './race-rows.ts';
 import { activeLocale, t } from './locale.ts';
 
@@ -143,6 +143,8 @@ export interface BoardEntry {
   me?: boolean;
   /** The build of the map the time was driven on (`raceFinished` gives it): the dialog marks a time of another build than the map's now. It does not change the rank. */
   build?: RunBuild;
+  /** The time was driven on the split screen: the dialog marks it. The engine sets it on its own leaderboard. */
+  splitScreen?: boolean;
 }
 
 /** What the dialog asks a source for: one page of a category, or of all of them (`class` undefined). */
@@ -222,25 +224,49 @@ export function memoryLeaderboard(rows: readonly Omit<BoardEntry, 'rank'>[], cat
   };
 }
 
+/** The results that somebody has in a race. */
+export interface NamedResults {
+  name: string;
+  results: PlayerResults;
+}
+
 /**
  * The leaderboard of the players of this computer (no host): one row per player and category driven, named after the
  * player, its runs the ones kept; `me` (the current driver) is the player's own row. Results of a player no longer in
- * `players` are left out.
+ * `players` are left out. `split`: the times of the split screen (split-times.ts); who has the name of a player there
+ * is that player, with the better time of both.
  */
-export function localLeaderboard(results: Readonly<ResultDoc> | undefined, players: readonly Player[], me: string): LeaderboardSource {
+export function localLeaderboard(results: Readonly<ResultDoc> | undefined, players: readonly Player[], me: string, split: readonly NamedResults[] = []): LeaderboardSource {
+  interface Person {
+    name: string;
+    me?: boolean;
+    own?: PlayerResults | undefined;
+    split?: PlayerResults | undefined;
+  }
+  const people: Person[] = players.map((p) => ({ name: p.name, me: p.id === me, own: playerResults(results, p.id) }));
+  for (const s of split) {
+    const known = people.find((p) => nameKey(p.name) === nameKey(s.name));
+    if (known) known.split = s.results;
+    else people.push({ name: s.name, split: s.results });
+  }
   const categories: BoardCategory[] = [];
   const rows: Omit<BoardEntry, 'rank'>[] = [];
   for (const c of RACE_CLASSES) {
     let plays = 0;
     let last: string | undefined;
-    for (const player of players) {
-      const r = results && Object.hasOwn(results.players, player.id) ? classResults(results.players[player.id], c) : undefined;
-      if (!r) continue;
-      const runs = Math.max(r.recent.length, r.best ? 1 : 0);
+    for (const person of people) {
+      let runs = 0;
+      let best: { run: NonNullable<VehicleResults['best']>; split: boolean } | undefined;
+      for (const [all, split] of [[person.own, false], [person.split, true]] as const) {
+        const r = classResults(all, c);
+        if (!r) continue;
+        runs += Math.max(r.recent.length, r.best ? 1 : 0);
+        const at = r.recent[0]?.at ?? r.best?.at;
+        if (at && (!last || Date.parse(at) > Date.parse(last))) last = at;
+        if (r.best && !(best && best.run.time <= r.best.time)) best = { run: r.best, split };
+      }
       plays += runs;
-      const at = r.recent[0]?.at ?? r.best?.at;
-      if (at && (!last || Date.parse(at) > Date.parse(last))) last = at;
-      if (r.best) rows.push({ player: player.name, class: { ...c }, time: r.best.time, runs, ...(r.best.build ? { build: r.best.build } : {}), ...(player.id === me ? { me: true } : {}) });
+      if (best) rows.push({ player: person.name, class: { ...c }, time: best.run.time, runs, ...(best.run.build ? { build: best.run.build } : {}), ...(person.me ? { me: true } : {}), ...(best.split ? { splitScreen: true } : {}) });
     }
     categories.push({ class: { ...c }, plays, ...(last ? { last } : {}) });
   }

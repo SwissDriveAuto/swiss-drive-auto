@@ -246,7 +246,21 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   await expect(hint, 'a button on it goes on').toBeHidden();
   await unplug(game, 0);
   await expect(hint).toContainText(text('game.split.padLost', { number: 1 }));
-  await hint.getByRole('button', { name: text('game.split.end') }).click();
+  // A of the other one presses the golden button: a question, with No first
+  await expect(hint.locator('button.chosen')).toHaveText(text('game.split.end'));
+  const question = game.page.locator('.confirm-dialog');
+  await tap(game, 1, BUTTON.a);
+  await expect(question.locator('.confirm-box'), 'it can be seen in the pause').toBeVisible();
+  await expect(question.locator('button.chosen')).toHaveText(text('game.confirm.no'));
+  await game.page.waitForTimeout(400);
+  await tap(game, 1, BUTTON.b);
+  await expect(question).toBeHidden();
+  await expect(hint, 'the pause stays').toBeVisible();
+  await tap(game, 1, BUTTON.a);
+  await expect(question).toBeVisible();
+  await game.page.waitForTimeout(400);
+  await tap(game, 1, BUTTON.left);
+  await tap(game, 1, BUTTON.a);
   await expect(hint).toBeHidden();
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
 });
@@ -640,7 +654,7 @@ test('with gamepads only: one chooses another vehicle and colour while the other
   await expect(places.nth(1)).toContainText('Pad 2');
   // before the start: the second one takes the motorbike
   await tap(game, 1, BUTTON.down);
-  await expect(places.nth(1).locator('.split-choice-row.selected')).toHaveCount(1);
+  await expect(places.nth(1).locator('.split-choice-row.chosen')).toHaveCount(1);
   await tap(game, 1, BUTTON.right);
   await expect(places.nth(1)).toContainText(text('settings.option.vehicle.choice.motorbike'));
   await expect(places.first()).toContainText(text('settings.option.vehicle.choice.car'));

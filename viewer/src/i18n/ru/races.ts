@@ -467,6 +467,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Загрузка времён…',
   'races.board.failed': 'Не удалось загрузить времена.',
   'races.board.empty': 'Пока нет времён.',
+  'races.board.splitScreen': 'Показано на разделённом экране',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Игрок 1',
   'races.players.driver': 'За рулём: {name}',

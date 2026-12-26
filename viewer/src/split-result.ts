@@ -57,7 +57,7 @@ export class SplitResult {
   private readonly listening = new AbortController();
   private readonly hint = el('p', 'small split-result-hint');
   private buttons: HTMLButtonElement[] = [];
-  private readonly choice = new BoxChoice();
+  private readonly choice = new BoxChoice({ deaf: 800, round: true });
   private shown = '';
 
   constructor(host: SplitResultHost) {
@@ -192,7 +192,7 @@ export class SplitResult {
     if (!this.isOpen) return;
     this.showHint();
     const pressed = this.choice.update(covered);
-    if (pressed === 'press') this.choice.press();
+    if (pressed === 'press' || pressed === 'start') this.choice.press();
     else if (pressed === 'back') this.leave();
   }
 
@@ -203,7 +203,7 @@ export class SplitResult {
     if (e.ctrlKey || e.altKey || e.metaKey || e.code === 'Tab') return;
     e.preventDefault();
     if (e.key === 'Escape') return this.leave();
-    if (this.choice.key(e) || this.choice.deaf || e.repeat) return;
+    if (this.choice.deaf || this.choice.key(e) || e.repeat) return;
     if (e.key === 'Enter' || e.key === ' ') {
       const { activeElement } = document;
       // (the × can have the focus)

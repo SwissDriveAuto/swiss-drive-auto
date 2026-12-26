@@ -461,6 +461,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Süreler yükleniyor…',
   'races.board.failed': 'Süreler yüklenemedi.',
   'races.board.empty': 'Henüz süre yok.',
+  'races.board.splitScreen': 'Bölünmüş ekranda sürüldü',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Oyuncu 1',
   'races.players.driver': 'Direksiyonda: {name}',

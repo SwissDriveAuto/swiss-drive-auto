@@ -452,6 +452,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Caricamento dei tempi…',
   'races.board.failed': 'Non è stato possibile caricare i tempi.',
   'races.board.empty': 'Ancora nessun tempo.',
+  'races.board.splitScreen': 'Ottenuto con lo schermo diviso',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Giocatore 1',
   'races.players.driver': 'Alla guida: {name}',

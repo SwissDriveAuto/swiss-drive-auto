@@ -191,7 +191,7 @@ export class SplitDialog {
   private build(): void {
     const layout = this.host.keyLayout();
     this.places = [el('section', 'split-place'), el('section', 'split-place')];
-    this.startButton = Object.assign(el('button', 'split-start', t('game.split.start')), { type: 'button' });
+    this.startButton = Object.assign(el('button', 'split-start chosen', t('game.split.start')), { type: 'button' });
     this.startButton.addEventListener('click', () => this.start());
     this.keyboard = el(
       'div',

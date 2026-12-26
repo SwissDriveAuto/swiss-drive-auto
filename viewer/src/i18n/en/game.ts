@@ -124,6 +124,7 @@ export const game = {
   'game.split.hintButton': 'Two players? Press {button}, or ☰ → {split}',
   'game.split.open': 'Two people drive on this screen',
   'game.split.end': 'End the split screen',
+  'game.split.askEnd': 'End the split screen?',
   'game.split.close': 'Close without starting',
   'game.split.join': 'Each person presses a button on their own gamepad, or a key of one half of the keyboard.',
   'game.split.player': 'Player {number}',

@@ -5,10 +5,11 @@
  * a race for both people on the split screen, the split screen for two people, the pause (not on the map), then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
- * left stick, A, B); the viewer's own input is paused while it is open.
+ * left stick, A, B), which move the golden mark (box-choice.ts); the viewer's own input is paused while it is open.
  */
 import { inputHeld } from './input-hold.ts';
-import { BUTTON, choosePad, padInputsDown, type PadState } from './gamepad.ts';
+import { BoxChoice } from './box-choice.ts';
+import type { PadState } from './gamepad.ts';
 import { t } from './locale.ts';
 import type { PluginAction, PluginPage } from './plugins.ts';
 import type { makeGameSplit } from './game-split.ts';
@@ -44,7 +45,7 @@ interface Entry {
   button: HTMLButtonElement;
 }
 
-/** The entry a key moves to from entry `at` (-1: none has the focus) of `count`; undefined when the key does not move. */
+/** The entry a key moves to from entry `at` of `count`; undefined when the key does not move. */
 export function menuStep(code: string, at: number, count: number): number | undefined {
   if (!count) return undefined;
   if (code === 'ArrowDown') return (at + 1) % count;
@@ -65,13 +66,14 @@ export class GameMenu {
   private entries: Entry[] = [];
   /** Opened from the keyboard: the focus goes back to the button. Else nothing keeps it (the button would take Space or Enter meant for the vehicle). */
   private byKeyboard = false;
-  private padHeld = new Set<string>();
+  private readonly choice: BoxChoice;
   /** Aborted by `dispose`: removes the listeners. */
   private readonly listening = new AbortController();
 
   constructor(button: HTMLButtonElement, host: GameMenuHost) {
     this.button = button;
     this.host = host;
+    this.choice = new BoxChoice({ deaf: 300, round: true, column: true, pads: host.pads && (() => host.pads!()) });
     this.root.id = 'game-menu';
     this.root.hidden = true;
     this.root.setAttribute('role', 'menu');
@@ -138,7 +140,7 @@ export class GameMenu {
     this.root.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     // buttons held while opening do nothing until released
-    this.padHeld = this.padDown();
+    this.choice.open();
     this.host.onToggle(true);
     this.render();
     this.place();
@@ -184,28 +186,14 @@ export class GameMenu {
   /** Per frame while open: the gamepad. `covered`: something is open over the menu and takes the pad. */
   update(covered = false): void {
     if (!this.isOpen) return;
-    const down = this.padDown();
-    const went = (...inputs: string[]) => !covered && inputs.some((x) => down.has(x) && !this.padHeld.has(x));
-    const [up, dn, choose, back] = [went(`b${BUTTON.up}`, 'a1-'), went(`b${BUTTON.down}`, 'a1+'), went(`b${BUTTON.south}`), went(`b${BUTTON.east}`, `b${BUTTON.start}`)];
-    this.padHeld = down;
-    if (up) this.move('ArrowUp');
-    else if (dn) this.move('ArrowDown');
-    else if (choose) this.entries[this.focused()]?.button.click();
-    else if (back) this.close();
+    const pressed = this.choice.update(covered);
+    if (pressed === 'press') this.choice.press();
+    else if (pressed) this.close();
   }
 
-  private padDown(): Set<string> {
-    try {
-      const pad = choosePad(this.host.pads?.() ?? ((navigator.getGamepads?.() ?? []) as readonly (PadState | null)[]));
-      return new Set(pad ? padInputsDown(pad) : []);
-    } catch {
-      return new Set(); // blocked by a permissions policy: no pad
-    }
-  }
-
-  /** Draws the entries; the focus stays on its entry, or goes to the one that took its place. */
+  /** Draws the entries; the mark stays on its entry, or goes to the one that took its place. */
   private render(): void {
-    const at = this.focused();
+    const at = this.choice.index;
     const before = this.entries[at];
     const pause = this.host.pause?.();
     const split = this.host.split?.();
@@ -233,7 +221,7 @@ export class GameMenu {
     ];
     this.root.replaceChildren(...this.entries.map((e) => e.button));
     const same = before ? this.entries.findIndex((e) => e.of === before.of) : 0;
-    this.entries[same >= 0 ? same : Math.min(at, this.entries.length - 1)]!.button.focus();
+    this.choice.show(this.entries.map((e) => e.button), same >= 0 ? same : at);
   }
 
   private entry(text: string, title: string, run: () => void, of: Entry['of']): Entry {
@@ -257,14 +245,10 @@ export class GameMenu {
     };
   }
 
-  private focused(): number {
-    return this.entries.findIndex((e) => e.button === document.activeElement);
-  }
-
   private move(code: string): boolean {
-    const to = menuStep(code, this.focused(), this.entries.length);
+    const to = menuStep(code, this.choice.index, this.entries.length);
     if (to === undefined) return false;
-    this.entries[to]!.button.focus();
+    this.choice.choose(to);
     return true;
   }
 
@@ -287,7 +271,7 @@ export class GameMenu {
       this.host.openSettings();
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') {
       e.preventDefault();
-      if (!e.repeat) this.entries[this.focused()]?.button.click();
+      if (!e.repeat) this.choice.press();
     } else if (this.move(e.code)) e.preventDefault();
   }
 }

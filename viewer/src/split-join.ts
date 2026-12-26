@@ -2,10 +2,11 @@
  * Who plays in the split screen and with what: a person joins by pressing a button on a gamepad, or a key of one half of
  * the keyboard. No page here (split-dialog.ts shows it), tested under `node:test`.
  */
+import { TWIN_MS } from './box-choice.ts';
 import { BUTTON, buttonsDown, type PadState } from './gamepad.ts';
 import { HALF_BINDINGS, HALF_KEYS, type InputSource, type KeyHalf } from './input-source.ts';
 import type { ChoiceRowId, SplitChoices } from './split-choice.ts';
-import { Choosing, type ChoosePress } from './split-chooser.ts';
+import { ChooseInput, Choosing, type ChoosePress } from './split-chooser.ts';
 import type { VehicleKind } from './vehicle.ts';
 
 export interface SplitPerson {
@@ -27,8 +28,8 @@ export type JoinChoices = Pick<SplitChoices, 'kind' | 'rows' | 'step' | 'names' 
 /** The key of each half that takes the next name: the one for the camera, which has nothing to do here. */
 export const PLAYER_KEY: Readonly<Record<KeyHalf, string>> = { left: HALF_BINDINGS.left['drive-view'].keys[0]!, right: HALF_BINDINGS.right['drive-view'].keys[0]! };
 
-/** One gamepad can show up as two (a program that translates it): presses on two gamepads within this time are one press, ms. */
-export const TWIN_MS = 100;
+/** While left or right stays pushed, the next name comes this often, ms. */
+const NAMES_MS = 400;
 
 /** The buttons of a gamepad that take the next vehicle, and those that choose the model and the colour too. */
 export interface JoinButtons {
@@ -56,6 +57,8 @@ export class SplitJoin {
   version = 0;
   /** Who chooses their vehicle now: up, down, left and right are for that. */
   readonly choosing: (Choosing | undefined)[] = [];
+  /** Left and right of each place's gamepad: the names. */
+  private readonly names = [new ChooseInput(NAMES_MS), new ChooseInput(NAMES_MS)];
   private readonly choices: JoinChoices;
   private readonly buttons: JoinButtons;
   /** Somebody has just taken the name of the other one on their way through the names: how to undo it. */
@@ -140,6 +143,7 @@ export class SplitJoin {
   private join(source: InputSource): void {
     const free = this.people.indexOf(undefined);
     if (free < 0) return;
+    this.names[free]!.wait();
     this.people[free] = { source, vehicle: this.choices.kind(free) };
     this.changed();
   }
@@ -184,6 +188,7 @@ export class SplitJoin {
   rest(pads: Pads): void {
     this.look(pads);
     for (const c of this.choosing) c?.input.wait();
+    for (const n of this.names) n.wait();
   }
 
   private placeOf(index: number): number {
@@ -209,14 +214,20 @@ export class SplitJoin {
       const choosing = this.choosing[place];
       if (choosing) {
         // (their other buttons do nothing meanwhile)
+        this.names[place]!.wait();
         for (const p of choosing.input.pad(pads[i]!, now)) if (this.choosing[place]) this.press(place, p);
-      } else if (!pressed.length) continue;
-      else if (place < 0) this.wanting.set(i, now);
-      else if (pressed.includes(BUTTON.east)) this.remove(place);
+        continue;
+      }
+      if (place < 0) {
+        if (pressed.length) this.wanting.set(i, now);
+        continue;
+      }
+      const way = this.names[place]!.pad(pads[i]!, now);
+      if (pressed.includes(BUTTON.east)) this.remove(place);
       else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (pressed.some((b) => this.buttons.look.includes(b))) this.choose(place);
-      else if (pressed.includes(BUTTON.right)) this.next(place);
-      else if (pressed.includes(BUTTON.left)) this.next(place, -1);
+      else if (way.includes('right')) this.next(place);
+      else if (way.includes('left')) this.next(place, -1);
       else if (this.ready && pressed.some((b) => b === BUTTON.south || b === BUTTON.start)) start = true;
     }
     for (const [i, at] of [...this.wanting].sort(([a], [b]) => a - b)) {

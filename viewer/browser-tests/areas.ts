@@ -80,7 +80,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['last-place.ts', 'start', 'drive'],
   ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
   // (the second person at the same screen)
-  ['split-*.ts game-split.ts box-choice.ts', 'split-screen.spec.ts', 'split-race.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
+  ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'split-race.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
   ['ramp-ride.ts', 'races'],
@@ -119,6 +119,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['settings-page.ts', 'settings', 'panels'],
   ['location.ts hud.ts location-hud.ts compass.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
   ['game-menu.ts confirm-dialog.ts', 'panels', 'hud', 'phone', 'map', 'settings', 'races'],
+  ['box-choice.ts', 'panels', 'races'],
   ['touch-*.ts', 'phone', 'panels', 'hud', 'map'],
   // objects and landmarks
   ['object-!(page).ts fence-panels.ts', 'objects'],

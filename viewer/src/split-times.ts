@@ -3,8 +3,10 @@
  * (race-model.ts `ResultDoc`), but only in this browser (`localStorage`). No page here, tested under `node:test`.
  */
 import { addResult, checkResult, classResults, playerResults, type PackageStamp, type RaceClass, type ResultDoc } from './race-model.ts';
+import type { NamedResults } from './race-board.ts';
 import type { RunBuild } from './race-build.ts';
 import type { SettingsStorage } from './settings.ts';
+import type { SplitName } from './split-people.ts';
 import { SPLIT_TIMES_KEY } from './storage-keys.ts';
 
 const VERSION = 1;
@@ -51,6 +53,14 @@ export class SplitTimes {
   /** The best time of `who` in a race. */
   best(raceId: string, who: string, cls: RaceClass): number | undefined {
     return classResults(playerResults(this.races.get(raceId)?.get(who), who), cls)?.best?.time;
+  }
+
+  /** What each of these names has in a race; who has no time there is left out. */
+  resultsOf(raceId: string, names: readonly SplitName[]): NamedResults[] {
+    return names.flatMap(({ id, name }) => {
+      const results = playerResults(this.races.get(raceId)?.get(id), id);
+      return results ? [{ name, results }] : [];
+    });
   }
 
   /** Adds a run; the best time before it when it is their best one now (`before` undefined: their first). */

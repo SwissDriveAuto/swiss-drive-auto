@@ -26,6 +26,17 @@ test('each name has its own best time in each race and class, also the next time
   assert.deepEqual(later.add(run('street', 'n1', 49)), { before: 50 });
 });
 
+test('the times of a race come with the names of now; who has none there, or is no longer known, is not in it', () => {
+  const t = new SplitTimes(browser());
+  t.add(run('street', 'n1', 50));
+  t.add(run('street', 'n3', 40));
+  t.add(run('other', 'n2', 30));
+  const names = [{ id: 'n1', name: 'Ann' }, { id: 'n2', name: 'Ben' }];
+  assert.deepEqual(t.resultsOf('street', names).map((r) => [r.name, r.results.best?.time]), [['Ann', 50]]);
+  assert.deepEqual(t.resultsOf('nowhere', names), []);
+  assert.deepEqual(new SplitTimes(undefined).resultsOf('street', names), []);
+});
+
 test('a race that is gone takes its times along, no others', () => {
   const storage = browser();
   const t = new SplitTimes(storage);

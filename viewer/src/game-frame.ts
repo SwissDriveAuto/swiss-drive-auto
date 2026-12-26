@@ -332,20 +332,22 @@ export function makeGameFrame(host: GameFrameHost) {
     const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
+    const asked = confirmDialog.isOpen;
     confirmDialog.update(padHeld);
     split.dialog.update(padHeld);
     if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     game.nav?.update(performance.now());
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // the pause: nothing moves, and the free camera is drawn
-    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen, asked || confirmDialog.isOpen);
     const worldTime = pause.time(time);
     const taken = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen;
     splitMaps.update(performance.now(), taken);
     shareScreen();
     split.display.update(parts, seats, split.racers.map((r) => r.name), splitFly.flight);
     splitVehicles.update(performance.now(), taken, parts);
-    splitRace.update(padHeld || confirmDialog.isOpen);
+    // (the button that has just answered a question is not for the box under it)
+    splitRace.update(padHeld || asked || confirmDialog.isOpen);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;

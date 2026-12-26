@@ -31,6 +31,13 @@ describe('choosing a vehicle on the split screen', () => {
     assert.deepEqual(input.pad(pad([], 0, -1), 1080), ['up']);
   });
 
+  it('one push of the stick is one step, also when it trembles at its limit or rolls to a diagonal', () => {
+    const input = new ChooseInput();
+    input.pad(pad([]), 0);
+    const got = [[0, 0.61], [0, 0.58], [0, 0.62], [0.7, 0.6], [0.3, 0.9], [0.1, 0.3], [0.1, 0.61]].flatMap(([x, y], i) => input.pad(pad([], x, y), 20 + i * 20));
+    assert.deepEqual(got, ['down', 'down'], 'the second one after it was let go');
+  });
+
   it('the keys that drive choose, and the handbrake is done', () => {
     const input = new ChooseInput();
     const keys = (steer: number, throttle: number, handbrake = false) => ({ value: (id: string) => (id === 'steer' ? steer : id === 'throttle' ? throttle : 0), held: () => handbrake });

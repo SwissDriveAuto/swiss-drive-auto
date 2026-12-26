@@ -556,17 +556,12 @@ kbd {
   overflow-wrap: anywhere;
   color: #f3f3f3;
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   cursor: pointer;
 }
 #game-menu button:hover {
   background: #3a4458;
-}
-#game-menu button:focus {
-  background: #2c3442;
-  outline: 2px solid #ffd23f;
-  outline-offset: -1px;
 }
 #settings {
   position: fixed;
@@ -687,13 +682,6 @@ kbd {
 .settings-panel :focus {
   outline: 2px solid #ffd23f;
   outline-offset: 1px;
-}
-/* golden: the open tab, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
-.settings-tabs button.active,
-.yourmap-game button.chosen:not(:disabled),
-.yourmap-game button.chosen:hover:not(:disabled) {
-  background: #4b5a78;
-  border-color: #ffd23f;
 }
 .settings-table {
   border-collapse: collapse;
@@ -1491,11 +1479,8 @@ kbd {
   padding: 7px 14px;
   cursor: pointer;
 }
-.confirm-buttons button:hover,
-.confirm-buttons button:focus {
+.confirm-buttons button:hover {
   background: #344753;
-  outline: 2px solid #4fe3ff;
-  outline-offset: 1px;
 }
 
 /* the mouse cursor hides while the pad is in use or while driving, until the mouse moves */
@@ -1822,9 +1807,6 @@ kbd {
 .board-box select:focus-visible {
   outline: 2px solid #4fe3ff;
   outline-offset: 1px;
-}
-.yourmap-game button.chosen:focus-visible {
-  outline: none;
 }
 .board-box .board-head strong {
   overflow-wrap: anywhere;
@@ -2377,9 +2359,9 @@ kbd {
 
 /*
  * The pause (game-pause.ts): only the picture stays, the hint that goes away by itself, and the box and the frame for a
- * picture (game-picture.ts). The boxes keep their places and their state.
+ * picture (game-picture.ts), and a question. The boxes keep their places and their state.
  */
-.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture, #opened-picture) {
+.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture, #opened-picture, .confirm-dialog) {
   visibility: hidden !important;
 }
 #pause-hint {
@@ -2665,7 +2647,6 @@ kbd {
 .split-place {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 4px;
   box-sizing: border-box;
   min-height: 96px;
@@ -2676,6 +2657,7 @@ kbd {
 }
 .split-place.empty {
   border-style: dashed;
+  justify-content: center;
   align-items: center;
 }
 .split-press {
@@ -2745,10 +2727,6 @@ kbd {
 }
 .split-box .split-start {
   min-width: 110px;
-}
-.split-box .split-start:not(:disabled) {
-  background: #2f7d4a;
-  border-color: #6fe07a;
 }
 /* the buttons in the parts of the split screen, dark as those of the other boxes */
 :is(.half-map, .split-vehicle) .panel-close,
@@ -2966,14 +2944,10 @@ kbd {
   text-align: left;
   cursor: pointer;
 }
-.split-choice .split-choice-row.selected {
-  border-color: #ffd23f;
-  box-shadow: 0 0 0 1px #ffd23f;
-}
-.split-choice-row.selected .split-choice-value::before {
+.split-choice-row.chosen .split-choice-value::before {
   content: '‹';
 }
-.split-choice-row.selected .split-choice-value::after {
+.split-choice-row.chosen .split-choice-value::after {
   content: '›';
 }
 .split-choice-label {
@@ -3157,4 +3131,16 @@ kbd {
     max-height: 40dvh;
     transform: translateX(-50%);
   }
+}
+/* golden: the open tab of the settings, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
+.settings-tabs button.active,
+#game-menu button.chosen,
+#pause-hint button.chosen,
+.yourmap-game button.chosen:not(:disabled),
+.yourmap-game button.chosen:hover:not(:disabled) {
+  background: #4b5a78;
+  border-color: #ffd23f;
+}
+.yourmap-game button.chosen:focus-visible {
+  outline: none;
 }

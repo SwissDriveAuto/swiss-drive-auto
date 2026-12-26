@@ -323,11 +323,23 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
-  const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({ container, userStore, features, game, hud, plugins, confirmDialog, updatePause });
-  /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
+  const splitTimes = new SplitTimes(settingsStorage);
+  const { players, playersDialog, boardDialog, openBoard } = makeRaceDialogs({
+    container,
+    userStore,
+    features,
+    game,
+    hud,
+    plugins,
+    confirmDialog,
+    splitResults: (raceId) => splitTimes.resultsOf(raceId, applied.choices.names),
+    updatePause,
+  });
+  /** Asks a yes / no question in a dialog (on the split screen No has the mark at first); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
-    confirmDialog.ask(question, onYes);
+    // (on the split screen a button of the other one could end the race of both)
+    confirmDialog.ask(question, onYes, { noFirst: game.seats.length > 1 });
   }
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
@@ -518,7 +530,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openBoard,
     finishedEl,
     removedTab,
-    splitTimes: new SplitTimes(settingsStorage),
+    splitTimes,
     options: () => prefs.options(),
     bindings: () => prefs.settings.bindings,
     keys,
@@ -660,7 +672,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the street's objects around the vehicle again, before its next step: the camera was elsewhere
       seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
-    endSplit: () => splitRace.leaving(split.end)(),
+    endSplit: () => (splitRace.rules ? splitRace.leaving(split.end)() : askConfirm(t('game.split.askEnd'), split.end)),
     signal,
   });
   const openPicture = makeGameOpenPicture({

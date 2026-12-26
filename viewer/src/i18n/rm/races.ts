@@ -452,6 +452,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Ils temps chargian…',
   'races.board.failed': 'Ils temps n’han betg pudì vegnir chargads.',
   'races.board.empty': 'Anc nagins temps.',
+  'races.board.splitScreen': 'Fatg sin il visur dividì',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Giugader 1',
   'races.players.driver': 'Al volant: {name}',

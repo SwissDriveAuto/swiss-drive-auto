@@ -109,6 +109,32 @@ describe('joining the split screen', () => {
     assert.deepEqual(names(), ['Ann', undefined], 'no letter, no name');
   });
 
+  it('the left stick takes the next name too: one for each push, and slowly on while it stays', () => {
+    const c = choices();
+    const j = new SplitJoin(c, [pad('one'), null], BUTTONS);
+    const stick = (x: number) => ({ ...pad('one'), axes: [x, 0, 0, 0] });
+    hold(j, 0, 200, pad('one', A), null);
+    for (const name of ['Ann', 'Ben', 'Cat']) {
+      j.take(0, undefined);
+      j.type(0, name);
+    }
+    j.take(0, undefined);
+    hold(j, 300, 40, stick(0), null);
+    hold(j, 400, 200, stick(1), null);
+    assert.equal(c.who(0)?.name, 'Ann');
+    hold(j, 620, 300, stick(1), null);
+    assert.equal(c.who(0)?.name, 'Ben');
+    hold(j, 940, 40, stick(0), null);
+    hold(j, 1000, 40, stick(-1), null);
+    assert.equal(c.who(0)?.name, 'Ann');
+    // while the vehicle is chosen the stick is for that, and it must be let go afterwards
+    hold(j, 1100, 40, pad('one', DOWN), null);
+    hold(j, 1200, 40, stick(1), null);
+    hold(j, 1300, 40, { ...pad('one', A), axes: [1, 0, 0, 0] }, null);
+    hold(j, 1400, 900, stick(1), null);
+    assert.equal(c.who(0)?.name, 'Ann');
+  });
+
   it('two with a name each change sides with one press, and back', () => {
     const c = choices();
     const j = new SplitJoin(c, [], BUTTONS);

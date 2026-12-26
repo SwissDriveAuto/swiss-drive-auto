@@ -464,6 +464,7 @@ export const races: Messages<typeof en> = {
   'races.board.loading': 'Učitavanje vremena…',
   'races.board.failed': 'Vremena nisu mogla da se učitaju.',
   'races.board.empty': 'Još nema vremena.',
+  'races.board.splitScreen': 'Odvoženo na podeljenom ekranu',
   // the players of this computer (players.ts, players-dialog.ts)
   'races.players.firstName': 'Igrač 1',
   'races.players.driver': 'Za volanom: {name}',

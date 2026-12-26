@@ -13,6 +13,9 @@ Object.defineProperty(navigator, 'getGamepads', { value: () => [pad ?? null], co
 /** A gamepad with these buttons down. */
 const hold = (...down: number[]): PadState => ({ connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) }) as unknown as PadState;
 
+let now = 10_000;
+Object.defineProperty(performance, 'now', { value: () => now, configurable: true });
+
 const undo: (() => void)[] = [];
 afterEach(() => {
   while (undo.length) undo.pop()!();
@@ -219,6 +222,7 @@ test('actions stand below the settings and the credits, stay there when pages co
   g.gear.blur();
   g.menu.open();
   dom.press('End');
+  now += 400;
   pad = hold(0);
   g.menu.update();
   g.menu.update();
@@ -266,6 +270,7 @@ test('the gamepad: Menu goes from the settings to the menu, the d-pad moves, A c
   assert.equal(g.menu.isOpen, true, 'the held button does not close it again');
   const tap = (b: number) => {
     pad = hold();
+    now += 400;
     g.menu.update();
     pad = hold(b);
     g.menu.update();
@@ -292,6 +297,29 @@ test('the gamepad: Menu goes from the settings to the menu, the d-pad moves, A c
   g.menu.open();
   tap(1);
   assert.equal(g.menu.isOpen, false);
+});
+
+test('one entry always has the mark: the stick moves it one step for each push, and a click beside it takes only the focus', () => {
+  const g = game();
+  const marks = () => g.root.children.filter((b) => b.classList.contains('chosen')).map((b) => b.textContent);
+  g.gear.click();
+  assert.deepEqual(marks(), ['Settings']);
+  now += 400;
+  const push = (x: number, y: number) => {
+    pad = { ...hold(), axes: [x, y, 0, 0] };
+    now += 100;
+    g.menu.update();
+  };
+  for (const y of [0, 0.61, 0.58, 0.9, 0.5]) push(0, y);
+  assert.deepEqual(marks(), ['Credits']);
+  push(0, 0);
+  push(1, 0.2);
+  assert.deepEqual(marks(), ['Credits'], 'the entries stand in a column');
+  push(0, 0);
+  (document.activeElement as HTMLElement).blur();
+  assert.deepEqual(marks(), ['Credits']);
+  dom.press('Enter');
+  assert.equal(g.title(), 'Credits');
 });
 
 test('a page whose onShow throws still opens', () => {
