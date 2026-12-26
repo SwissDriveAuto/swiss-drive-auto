@@ -28,6 +28,12 @@ function same(found: number[], expected: number[], what: string): void {
   found.forEach((v, i) => expect(v, `${what}, value ${i}`).toBeCloseTo(expected[i]!, 6));
 }
 
+/** The cameras of two recipes, but for the last digits of a turn into degrees and back. */
+function sameCamera(found: PictureRecipe['camera'], expected: PictureRecipe['camera']): void {
+  expect(Object.keys(found)).toEqual(Object.keys(expected));
+  for (const k of Object.keys(expected) as (keyof typeof expected)[]) expect(found[k], k).toBeCloseTo(expected[k], 6);
+}
+
 async function pause(game: Game): Promise<void> {
   await game.press('KeyJ');
   await game.until('paused', (vt) => vt.pause.on);
@@ -133,7 +139,7 @@ test('saved, opened in another place by dropping the file, saved again: the same
   const { camera, ...seen } = rest;
   const { camera: camera0, versions: _, ...seen0 } = first.recipe;
   expect(seen).toEqual(seen0);
-  for (const k of Object.keys(camera0) as (keyof typeof camera0)[]) expect(camera[k], k).toBeCloseTo(camera0[k], 6);
+  sameCamera(camera, camera0);
   await expect(opened(game).locator('li')).toHaveCount(0);
 
   // Escape closes the box for saving, then the picture: the player goes on where they were
@@ -193,7 +199,7 @@ test('a chosen file with the best graphics, night, snow and without trees: the f
   const changed = await save(game);
   expect(changed.recipe.options).toMatchObject({ night: true, snowing: true, trees: false, treeSeason: 1 });
   expect(await differ(game, best.png, changed.png)).toBeGreaterThan(0.3);
-  expect(changed.recipe.camera).toEqual(best.recipe.camera);
+  sameCamera(changed.recipe.camera, best.recipe.camera);
   expect(await kept(game), 'nothing is saved while it is open').toEqual(stored);
 
   await opened(game).getByRole('button', { name: text('game.opened.close') }).click();
@@ -284,7 +290,7 @@ test('two versions of the map with one changed object: the same framing in both 
     await expect(opened(game)).toContainText(text('game.opened.different.map'));
     same(await framing(game), from, newer ? 'newer to older' : 'older to newer');
     const now = await save(game);
-    expect(now.recipe.camera).toEqual(then.recipe.camera);
+    sameCamera(now.recipe.camera, then.recipe.camera);
     expect(now.recipe.versions.map, 'the version of the map as it is now').not.toEqual(then.recipe.versions.map);
     const other = await differ(game, then.png, now.png);
     expect(other, 'the tower').toBeGreaterThan(0.002);
