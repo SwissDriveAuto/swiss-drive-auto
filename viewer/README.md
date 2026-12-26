@@ -79,7 +79,7 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | Y; Triangle | Get into the car; at a race start: get in and start it | Get out; at a race start: start the race |
 | View; Share / Create | The map | In a race: restart it (hold: abort) |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
-| D-pad ↑ ↓ | Next / previous level of the house | ↑: the map (the same button, B or View closes it); not on the split screen |
+| D-pad ↑ ↓ | Next / previous level of the house | ↑: the map (the same button, B or View closes it), also on the split screen, from both gamepads |
 | D-pad ← → | Roof on / off; walk the stairs | |
 | Right-stick click; R3 | Graphics quality | Graphics quality |
 

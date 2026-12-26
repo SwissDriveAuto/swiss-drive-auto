@@ -408,6 +408,28 @@ test('the map shows both, and goes out far enough for them', async ({ game }) =>
   });
 });
 
+test('on the split screen both gamepads open the map with D-pad up, and it stays open while the stick moves', async ({ game }) => {
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  for (const slot of [1, 0]) {
+    await hold(game, slot, BUTTON.up, 1);
+    await game.until('the map is open', (vt) => vt.nav.mapOpen);
+    await stick(game, slot, 1);
+    await game.page.waitForTimeout(300);
+    expect(await game.vt((vt) => vt.nav.mapOpen), 'the held button does not close it').toBe(true);
+    await stick(game, slot, 0);
+    await hold(game, slot, BUTTON.up, 0);
+    await tap(game, slot, BUTTON.up);
+    await game.until('the map is closed', (vt) => !vt.nav.mapOpen);
+  }
+  expect(await game.vt((vt) => vt.seats.length)).toBe(2);
+});
+
 test('one player: D-pad up opens the map in the vehicle and closes it again; the settings say where a button works', async ({ game }) => {
   await pads(game);
   await game.open({ x: 420, y: 15 });
