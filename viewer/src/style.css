@@ -2434,7 +2434,11 @@ kbd {
 .yourmap-game.split-screen #hud-left {
   top: 10px;
 }
-/* (under the displays of a race at the top of the first part) */
+/* (under the displays of a race at the top of the parts) */
+.yourmap-game.split-screen #message {
+  top: 140px;
+  right: 10px;
+}
 .yourmap-game.split-screen #hud-left #stats-box {
   margin-top: 130px;
   max-width: calc(50vw - 24px);

@@ -198,7 +198,11 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   await tap(game, 0, BUTTON.rb);
   await expect(hint).toBeVisible();
   await stopped();
-  await tap(game, 0, BUTTON.rb);
+  await tap(game, 0, BUTTON.b);
+  // (a trigger that was down all the time waits for a new press, as after every screen)
+  await drive(game, 0, 0);
+  await game.page.waitForTimeout(200);
+  await drive(game, 60, 60);
   await game.until('it goes on', (vt) => vt.races.running.every((a: Vt) => a.run.next > 0));
   expect(await phase(game)).toMatch(/racing|over/);
 });
