@@ -5,10 +5,10 @@
 import { Vector3, type Group, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { makeGameHouse } from './game-house.ts';
-import { FAST_FLY, type makeGameSettings } from './game-settings.ts';
+import { flyingSpeed, lookAndWish } from './fly-move.ts';
+import type { makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
-import { PAD_PITCH, PAD_TURN, TURN_SPEED } from './game-vehicles.ts';
 import type { NO_PAD_INTENT } from './gamepad.ts';
 import type { Hud } from './hud.ts';
 import type { InputHold } from './input-hold.ts';
@@ -16,7 +16,6 @@ import { SnapTurn, type DesktopInput, type XrInput } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import { toWorld } from './placement.ts';
-import { FLY_SPEED_MAX } from './settings.ts';
 import { stairPath } from './spawn.ts';
 import { PathFollower } from './walker.ts';
 
@@ -154,34 +153,8 @@ export function makeGameWalk(host: GameWalkHost) {
     let wish = autopilotWish(dt);
     let dy = 0;
     if (!wish) {
-      // A/D and the left/right arrows turn; Q/E step sideways (default keys, see bindings.ts).
-      const pad = padIntent();
-      const turn = desktop.value('turn');
-      desktop.yaw -= Math.sign(turn) * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
-      rig.rotation.y = desktop.yaw;
-      // I/K look up and down from the keyboard; the right stick too.
-      desktop.tilt(desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt);
-      camera.rotation.set(desktop.pitch, 0, 0);
-      // keys give full steps, the left stick analogue ones; together at most a full step
-      let fwd = Math.sign(desktop.value('forward'));
-      let side = desktop.value('strafe');
-      const keyLen = Math.hypot(fwd, side) || 1;
-      fwd = fwd / keyLen + pad.move.y;
-      side = side / keyLen + pad.move.x;
-      const len = Math.max(1, Math.hypot(fwd, side));
-      fwd /= len;
-      side /= len;
-      const shift = desktop.held('run') || pad.fast;
-      const speed = w.fly ? Math.min(applied.flySpeed * (shift ? FAST_FLY : 1), Math.max(applied.flySpeed, FLY_SPEED_MAX / 3.6)) : shift ? RUN_SPEED : WALK_SPEED;
-      const s = Math.sin(desktop.yaw);
-      const c = Math.cos(desktop.yaw);
-      // forward = (-sin, -cos), right = (cos, -sin)
-      wish = [(-s * fwd + c * side) * speed * dt, (-c * fwd - s * side) * speed * dt];
-      if (w.fly) {
-        // Flying follows the view: looking up or down while moving forward climbs or descends.
-        const climb = fwd * Math.sin(desktop.pitch) + desktop.value('climb') + pad.climb;
-        dy = climb * speed * dt;
-      }
+      const shift = desktop.held('run') || padIntent().fast;
+      [wish, dy] = lookAndWish({ rig, camera, desktop, padIntent: padIntent() }, dt, w.fly ? flyingSpeed(applied.flySpeed, shift) : shift ? RUN_SPEED : WALK_SPEED, w.fly);
     }
     w.step(dt, wish[0], wish[1], dy);
     camera.position.y = w.fly ? eyeHeight : w.eyeHeight;

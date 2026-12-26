@@ -12,10 +12,12 @@ import { QUALITIES } from './graphics.ts';
 import type { Graphics } from './lighting.ts';
 import { pathOf } from './object-doc.ts';
 import { areasInView, bareObject, bareRoad, nearest, pictureOptions, RECIPE_FORMAT, RECIPE_LIMITS, RECIPE_REACH, RECIPE_VERSION, type PictureRecipe, type RecipeCoordinates, type RecipePlace, type RecipeRoad, type RecipeVehicle, type RecipeWorld } from './picture-recipe.ts';
+import type { OpenBlock } from './picture-view.ts';
 import { readRaceBuilds } from './race-build.ts';
 import type { PackageStamp } from './race-model.ts';
 import { placeOn } from './rail-paths.ts';
 import { BUILDING_LOOKS, GROUND_LOOKS } from './scenery.ts';
+import type { Options } from './settings.ts';
 import { ENGINE_API_VERSION } from './version.ts';
 
 /** The longest texts of the placed objects and of the changes to roads, bytes. */
@@ -25,6 +27,8 @@ const ROAD_BYTES = 80_000;
 export interface GameRecipeHost {
   game: Pick<GameState, 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'races' | 'removals' | 'objectScene' | 'roadEditor'>;
   prefs: Pick<GameSettings, 'options'>;
+  /** The options with the vehicles that the person in `seat` chose (game-settings.ts). */
+  optionsOf(seat: Seat, options: Options): Options;
   graphics: Pick<Graphics, 'quality' | 'waterTime'>;
   /** Whether the picture has smooth edges (the setting counts from the next start on). */
   antialias: boolean;
@@ -169,16 +173,18 @@ export function makeGameRecipe(host: GameRecipeHost) {
     };
 
     /** The vehicle of a person as it is drawn, also where it was left standing. */
-    function vehicleOf({ driving }: Seat): RecipeVehicle | undefined {
+    function vehicleOf(seat: Seat): RecipeVehicle | undefined {
+      const { driving } = seat;
       if (!driving?.placed) return undefined;
+      const own = host.optionsOf(seat, prefs.options());
       const { kind } = driving;
       const v = driving.vehicle.drawn;
       const bike = kind === 'bike' ? driving.bike.drawn : undefined;
       const crash = bike?.crash;
       return {
         kind,
-        ...(kind === 'kart' ? {} : { model: kind === 'car' ? options.carModel : options.bikeModel }),
-        paint: kind === 'car' ? options.carPaint : kind === 'bike' ? options.bikePaint : options.kartPaint,
+        ...(kind === 'kart' ? {} : { model: kind === 'car' ? own.carModel : own.bikeModel }),
+        paint: kind === 'car' ? own.carPaint : kind === 'bike' ? own.bikePaint : own.kartPaint,
         ...at(v.position),
         heading: headingOf(v.yaw),
         // (after a jump with a turn over the front, more than once round)
@@ -219,6 +225,12 @@ function blocksInView({ game, revisions: published }: { game: Pick<GameState, 'w
   // (a block built before there were ids of layers does not say where it is)
   for (const [id, { revision }] of Object.entries(revisions)) if (!builds.some((b) => b.id === id) && Object.keys(out).length < RECIPE_LIMITS.blocks) out[id] = { revision };
   return out;
+}
+
+/** The blocks that are open now, in the view or not. */
+export function openBlocks({ game, revisions }: Parameters<typeof blocksInView>[0]): OpenBlock[] {
+  const builds = readRaceBuilds(game.worldPkg?.manifest.raceBuild);
+  return [...builds, ...Object.keys(revisions() ?? {}).flatMap((id) => (builds.some((b) => b.id === id) ? [] : [{ id }]))];
 }
 
 /** The version of the map that is open, as a recipe says it. */

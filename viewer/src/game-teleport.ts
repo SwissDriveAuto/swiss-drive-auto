@@ -4,6 +4,7 @@
  * jump waits (jump-wait.ts) until the picture near the player is finished.
  */
 import type { Group, WebGLRenderer } from 'three';
+import { coverScreen } from './cover-screen.ts';
 import { FINISHED_VIEW } from './finished-view.ts';
 import type { GameOptions, LoadingScreen } from './game.ts';
 import type { GameState } from './game-state.ts';
@@ -15,12 +16,12 @@ import { lv95Of } from './location.ts';
 import type { ObjectScene } from './object-scene.ts';
 import type { PluginHost } from './plugins.ts';
 import type { Scenery } from './scenery.ts';
-import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { TELEPORT, Teleporter, type Arrival, type MoveMode } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import type { CompositeWorld } from './world.ts';
 
 export interface GameTeleportHost {
-  options: Pick<GameOptions, 'loading' | 'source'>;
+  options: Pick<GameOptions, 'container' | 'loading' | 'source'>;
   game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'nav' | 'races'>;
   splash: LoadingScreen;
   /** Stops the keys, the mouse and the pad until the returned function is called. */
@@ -42,6 +43,8 @@ export interface GameTeleportHost {
   /** What the engine draws of the placed and the mapped objects, near the ground. */
   drawnObjects(): Pick<ObjectScene, 'covered' | 'laying'>[];
   leaveCar(): void;
+  /** The player was placed: who plays with them comes along. */
+  placed(): void;
   leaveTrain(): void;
   /** Ends a walk that the game does by itself. */
   stopAutopilot(): void;
@@ -59,13 +62,24 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
   let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
   /** The teleport asked for last took the player along: held over its point, or placed at once. */
   let taken = false;
+  /** The number of the last teleport that took the player along. */
+  let lastTaken = 0;
   let teleporter: Teleporter | undefined;
   /** The teleport on its way ended a race: its notes say so. */
   let raceLeft = false;
-  let teleportQueries: PlaceQueries | undefined;
+  let asks: ReturnType<typeof teleportWorld> | undefined;
 
-  /** The screen of a jump that waits for the world, when the host has one (jump-wait.ts). */
-  const jumpWait = options.loading?.jump && new JumpWait({ open: (label) => host.splash.jump!(label), holdInput: host.holdInput });
+  /** The host has a screen for a jump that waits for the world. */
+  const hasScreen = !!options.loading?.jump;
+  /** What `cover` prepares, as its screen says it; undefined: no `cover` is on. */
+  let covering: string | undefined;
+  /** The work of `cover` is not done yet. */
+  let preparing = false;
+  /** The screen of a jump that waits for the world, or of what is prepared (jump-wait.ts). */
+  const jumpWait = new JumpWait({
+    open: (label) => (!hasScreen ? coverScreen(options.container, covering ?? '') : covering === undefined ? host.splash.jump!(label) : host.splash.jump!('', covering)),
+    holdInput: host.holdInput,
+  });
   /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
   let opens = false;
   const OPENING_SHARE = 0.25;
@@ -74,7 +88,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
 
   /** A screen covers the game: the world makes the picture near the player first, and quickly. */
   function coverWorld(): void {
-    const covered = !game.loaded || !!jumpWait?.waiting;
+    const covered = !game.loaded || jumpWait.waiting;
     game.worldPkg?.coverView(covered);
     for (const s of host.drawnObjects()) s.covered = covered;
   }
@@ -101,7 +115,6 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
 
   /** Every frame, after the world has heard where the player is. */
   function updateJump(now: number): void {
-    if (!jumpWait) return;
     // there is no page to see in VR
     if (renderer.xr.isPresenting) return jumpWait.end();
     const p = host.position();
@@ -115,7 +128,35 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     const files = opened < 1 || !total || game.worldPkg.outside(p.x, p.z) ? 0 : done / total;
     // (an opened picture in a block that is still opening: nothing holds the player there)
     const there = !opens || host.covers(p.x, p.z);
-    jumpWait.update(now, ready && there && !teleporter?.holding && !teleporter?.rising, opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files);
+    const share = opens ? OPENING_SHARE * opened + (1 - OPENING_SHARE) * files : files;
+    // (what is prepared needs more files later: half of the bar until then)
+    jumpWait.update(now, ready && there && !preparing && !teleporter?.holding && !teleporter?.rising, covering === undefined ? share : preparing ? share / 2 : (1 + share) / 2);
+  }
+
+  /**
+   * Covers the game at once while `work` prepares something, and then until the picture near everybody at the screen is
+   * finished, as after a jump; nobody can do anything meanwhile. `text` says what is prepared. `work` returns why it
+   * failed, or undefined: a failure takes the screen away at once. Resolves with the same when the screen is gone.
+   */
+  async function cover(text: string, work: () => Promise<string | undefined>): Promise<string | undefined> {
+    covering = text;
+    preparing = true;
+    opens = false;
+    jumpWait.begin('', performance.now(), Infinity, 0);
+    try {
+      const failed = await work();
+      if (failed === undefined) jumpWait.limit(performance.now(), JUMP_WAIT.maxMs);
+      else jumpWait.end();
+      preparing = false;
+      await jumpWait.over();
+      return failed;
+    } catch (err) {
+      jumpWait.end();
+      throw err;
+    } finally {
+      preparing = false;
+      covering = undefined;
+    }
   }
 
   /** The view is somewhere else now, and nobody moved (an opened picture, and back again): the screen of a jump until the world there is loaded. Resolves then. */
@@ -125,7 +166,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     opens = !host.covers(p.x, p.z);
     host.reportSoon();
     const limit = opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs;
-    if (jumpWait) {
+    if (hasScreen) {
       jumpWait.begin('', performance.now(), limit);
       return jumpWait.over();
     }
@@ -145,7 +186,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       roads: () => game.driving?.world.roads ?? game.worldPkg?.network,
       ...(game.worldPkg ? { trunksNear: (x: number, z: number, reach: number) => game.worldPkg!.trunksNear(x, z, reach), streamer: game.worldPkg } : {}),
     });
-    teleportQueries = tw.queries;
+    asks = tw;
     return new Teleporter({
       mode: moveMode,
       player() {
@@ -194,6 +235,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
           desktop.yaw = p.yaw;
           desktop.pitch = 0;
         }
+        host.placed();
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
         game.nav?.teleported();
@@ -218,7 +260,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     void go(x, z, { ...arrival, label });
   }
 
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone: false when it was refused, or when another one took the player along meanwhile. */
   async function go(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !game.scenery) return false;
     placedAt = undefined;
@@ -227,10 +269,12 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
     const going = teleporter.go(x, z, opts);
     // (a refused one takes the player nowhere)
+    if (taken) lastTaken++;
+    const mine = lastTaken;
     if (taken) {
       // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
       opens = teleporter.far;
-      jumpWait?.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
+      if (hasScreen) jumpWait.begin(opts?.label ?? '', performance.now(), opens ? TELEPORT.farHoldMs + 500 : JUMP_WAIT.maxMs, near ? JUMP_WAIT.nearDelayMs : JUMP_WAIT.delayMs);
       host.reportSoon();
     }
     const ok = await going;
@@ -239,9 +283,10 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       const p = placedAt ?? { ...host.place(), mode: moveMode() };
       const { e, n } = lv95Of(game.scenery.origin, p.x, p.z);
       plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
-      await jumpWait?.over();
+      // (it waits for the screen of a later teleport too)
+      await jumpWait.over();
     }
-    return ok;
+    return ok && mine === lastTaken;
   }
 
   /** Puts the player at a point at once, without waiting for the world there. */
@@ -266,13 +311,23 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     },
     /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point. */
     get queries() {
-      return teleportQueries;
+      return asks?.queries;
+    },
+    /** The same with what is loaded and how high it is, for a teleport of one person on the split screen (split-jump.ts). */
+    get asks() {
+      return asks;
     },
     /** Where the player is held while the world loads after a teleport (no physics until then). */
     get hold() {
       return teleportHold;
     },
     jumpWait,
+    hasScreen,
+    cover,
+    /** `cover` holds everybody: nothing may drive. */
+    get covering() {
+      return covering !== undefined && jumpWait.waiting;
+    },
     /** The picture near the player was finished behind the screen, at the last frame. */
     get pictureReady() {
       return pictureReady;

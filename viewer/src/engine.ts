@@ -52,6 +52,7 @@ export type {
   TeleportedEvent,
   TeleportTarget,
   SettingsChangedEvent,
+  SplitScreenChangedEvent,
   SlotSpecs,
   SlotName,
   PluginPage,

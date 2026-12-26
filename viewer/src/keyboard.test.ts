@@ -19,9 +19,14 @@ describe('the halves of the keyboard', () => {
   it('have each action of a person once, and nothing else', () => {
     for (const half of ['left', 'right'] as const) {
       const bound = ACTIONS.filter(({ id }) => HALF_BINDINGS[half][id].keys.length).map((a) => a.id);
-      assert.deepEqual(bound, ACTIONS.filter((a) => actionOwner(a.id) === 'seat').map((a) => a.id), half);
-      const all = Object.values(HALF_BINDINGS[half]).flatMap((b) => [...b.keys, ...b.neg]);
-      assert.equal(new Set(all).size, all.length, 'no key does two things');
+      // (`fly` does what `drive` does)
+      assert.deepEqual(bound, ACTIONS.filter((a) => actionOwner(a.id) === 'seat' && a.id !== 'fly').map((a) => a.id), half);
+      const both = ['drive', 'drive-map'];
+      for (const group of ['drive', 'foot']) {
+        const ids = ACTIONS.filter((a) => a.group === group || both.includes(a.id)).map((a) => a.id);
+        const all = ids.flatMap((id) => [...HALF_BINDINGS[half][id].keys, ...HALF_BINDINGS[half][id].neg]);
+        assert.equal(new Set(all).size, all.length, `no key does two things (${group === 'drive' ? 'driving' : 'in the air'})`);
+      }
     }
   });
 });
@@ -85,6 +90,32 @@ describe('the keyboard of several people', () => {
     assert.deepEqual(actions, ['one drive-view', 'one drive-reset', 'one vehicle', 'two drive-view', 'two drive-reset', 'two vehicle']);
   });
 
+  it('opens the map with C and M of the halves, in every mode, and with M of the whole keyboard', () => {
+    halves();
+    for (const mode of ['drive', 'fly'] as const) {
+      one.mode = two.mode = mode;
+      down('KeyC');
+      down('KeyM');
+    }
+    assert.deepEqual(actions.splice(0), ['one drive-map', 'two drive-map', 'one drive-map', 'two drive-map']);
+    one.mode = two.mode = 'drive';
+    one.use({ kind: 'pad', index: 0, id: 'Pad' });
+    two.use({ kind: 'keys', half: 'all' });
+    down('KeyM');
+    assert.deepEqual(actions, ['two map']);
+  });
+
+  it('gives every button action of a half with its key', () => {
+    halves();
+    for (const [half, name] of [['left', 'one'], ['right', 'two']] as const)
+      for (const a of ACTIONS) {
+        const [key] = HALF_BINDINGS[half][a.id].keys;
+        if (a.kind !== 'button' || !key) continue;
+        down(key);
+        assert.deepEqual(actions.splice(0), [`${name} ${a.id}`]);
+      }
+  });
+
   it('keeps the keys of a half from the browser, but not a shortcut of the browser', () => {
     halves();
     assert.equal(down('Slash').defaultPrevented, true);
@@ -93,14 +124,14 @@ describe('the keyboard of several people', () => {
     assert.deepEqual(actions, []);
   });
 
-  it('lets a key of nobody do only what belongs to the game, with the own keys of the first person', () => {
+  it('lets a key of nobody ask for what is nobody’s own, with the own keys of the first person', () => {
     halves();
     const own = defaultBindings();
     own.map.keys = ['KeyG'];
     one.bindings = own;
-    // the pause, the map (its own key), the help; get in, the designer, the driver of races: nothing
-    for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'KeyV', 'F2', 'Enter']) down(code);
-    assert.deepEqual(actions, ['one pause', 'one map', 'one help']);
+    // the pause, the map (its own key; M is the map of the right half), the help; the game says of the others that they do nothing now (game-controls.ts)
+    for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'F2', 'Enter']) down(code);
+    assert.deepEqual(actions, ['one pause', 'one map', 'two drive-map', 'one help', 'one design', 'one race-start']);
     // two gamepads: the right half is free, and the comma opens the settings again
     one.use({ kind: 'pad', index: 0, id: 'a' });
     two.use({ kind: 'pad', index: 1, id: 'b' });

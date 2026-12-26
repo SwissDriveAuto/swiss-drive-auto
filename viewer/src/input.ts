@@ -81,12 +81,17 @@ export class DesktopInput implements KeyTaker {
   }
 
   /** The half of the keyboard that the person has, if they share it. */
-  private get half(): KeyHalf | undefined {
+  get half(): KeyHalf | undefined {
     return this.source.kind === 'keys' && this.source.half !== 'all' ? this.source.half : undefined;
   }
 
+  /** They play with keys, not with a gamepad only. */
+  get hasKeys(): boolean {
+    return this.source.kind !== 'pad';
+  }
+
   /** What their keys do. */
-  private get keyBindings(): Bindings {
+  get keyBindings(): Bindings {
     return this.half ? HALF_BINDINGS[this.half] : this.bindings;
   }
 
@@ -112,7 +117,7 @@ export class DesktopInput implements KeyTaker {
 
   gameKey(e: KeyboardEvent): void {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-    this.act(e, keyActions(this.bindings, e.code, this.mode, this.layer).filter((a) => actionOwner(a) === 'game'));
+    this.act(e, keyActions(this.bindings, e.code, this.mode, this.layer).filter((a) => actionOwner(a) !== 'seat'));
   }
 
   private act(e: KeyboardEvent, actions: readonly ActionId[]): void {

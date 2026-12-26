@@ -111,6 +111,7 @@ const ELSEWHERE: Partial<Record<ActionId, string>> = {
   lean: 'drive.spec.ts',
   'drive-run': 'race-drive.spec.ts',
   'race-abort': 'race-drive.spec.ts',
+  'vehicle-look': 'split-screen.spec.ts',
   'map-teleport': 'map.spec.ts',
   roof: 'house.spec.ts',
   stairs: 'house.spec.ts',

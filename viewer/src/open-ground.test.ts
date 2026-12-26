@@ -1,8 +1,8 @@
-/** Outside races every vehicle stays fast on every ground, and very steep ground holds it back as in a race (car-specs.ts `openGround`). Made-up ground. */
+/** Outside races every vehicle stays fast on every ground, and very steep ground holds it back (car-specs.ts `openGround`); in a race only open ground is slow (`raceGround`). Made-up ground. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Bike } from './bike.ts';
-import { CAR, onSlope, openGround, STEEP, SURFACES, type Surface } from './car-specs.ts';
+import { Bike, BIKE_SURFACES } from './bike.ts';
+import { CAR, KART_SURFACES, onSlope, openGround, raceGround, STEEP, SURFACES, type Surface } from './car-specs.ts';
 import { Vehicle, type VehicleInput } from './vehicle.ts';
 
 type Kind = 'car' | 'bike' | 'kart';
@@ -115,7 +115,40 @@ describe('free driving off the road', () => {
   });
 });
 
+describe('a race off the road', () => {
+  it('is as fast on a track and a path as on a paved road, and slow on open ground', () => {
+    for (const kind of KINDS)
+      for (const scale of kind === 'kart' ? [1] : [1, 2.5]) {
+        const top = (surface: Surface) => kmh(run(make(kind, { surface, race: true, scale }), 60));
+        const [paved, track, path, off] = [top('paved'), top('track'), top('path'), top('off')];
+        assert.ok(track > 0.99 * paved && path > 0.99 * paved && path <= track, `${kind}: ${[paved, track, path].join(', ')} km/h`);
+        assert.ok(off < 0.72 * paved, `${kind}: ${off} km/h on open ground`);
+      }
+  });
+
+  it('asks for the surface by the rules of races', () => {
+    for (const kind of KINDS)
+      for (const race of [true, false]) {
+        const asked = new Set<boolean>();
+        const env = { groundAt: () => 0, surfaceAt: (_x: number, _z: number, r: boolean): Surface => (asked.add(r), 'paved') };
+        const v = kind === 'bike' ? new Bike(env) : new Vehicle(env, kind);
+        v.raceRules = race;
+        v.place(0, 0, 0);
+        run(v, 0.1);
+        assert.deepEqual([...asked], [race]);
+      }
+  });
+});
+
 describe('the values of the grounds', () => {
+  it('in a race a paved road and open ground have the slow values, a track and a path those of free driving at full speed', () => {
+    for (const slow of [SURFACES, BIKE_SURFACES, KART_SURFACES]) {
+      const [race, open] = [raceGround(slow), openGround(slow)];
+      assert.deepEqual([race.paved, race.off], [slow.paved, slow.off]);
+      for (const s of ['track', 'path'] as const) assert.deepEqual(race[s], { ...open[s], topSpeed: slow.paved.topSpeed });
+    }
+  });
+
   it('a paved road is the same outside races, and very steep ground too', () => {
     const open = openGround(SURFACES);
     assert.equal(open.paved, SURFACES.paved);

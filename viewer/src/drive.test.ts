@@ -228,9 +228,26 @@ describe('road network', () => {
     assert.equal(roads.surfaceAt(30, 3), 'paved');
     assert.equal(roads.surfaceAt(30, 4), 'off');
     assert.equal(roads.surfaceAt(250, 100), 'path');
+    assert.equal(roads.surfaceAt(251, 100), 'off');
     assert.equal(roads.deckAt(0, 101, BASE + 9.9), BASE + 10, 'on the deck');
     assert.equal(roads.deckAt(0, 101, BASE), undefined, 'not when driving under the bridge');
     assert.equal(roads.deckAt(0, 110, BASE), undefined);
+  });
+
+  it('in a race a path has a margin, a paved road has none, and hard ground counts', () => {
+    const net = new RoadNetwork(LINES);
+    const at = (x: number, z: number) => net.surfaceAt(x, z, true);
+    // the path is 1.2 m wide
+    assert.deepEqual([at(251.8, 100), at(251.9, 100), at(248.2, 100), at(248.1, 100)], ['path', 'off', 'path', 'off']);
+    assert.deepEqual([at(30, 3), at(30, 3.6)], ['paved', 'off']);
+    net.hardGround = (x) => (x > 252 && x < 300 ? 'paved' : x > 300 ? 'track' : undefined);
+    assert.deepEqual([at(260, 100), at(310, 100), at(250, 100), at(240, 100)], ['paved', 'track', 'path', 'off']);
+    assert.deepEqual([net.surfaceAt(260, 100), net.surfaceAt(310, 100)], ['off', 'off'], 'not outside races');
+    // a square over a path is paved, a yard is no worse than the road through it
+    net.hardGround = () => 'paved';
+    assert.equal(at(250, 100), 'paved');
+    net.hardGround = () => 'track';
+    assert.deepEqual([at(30, 3), at(250, 100)], ['paved', 'path']);
   });
 
   it('finds the nearest drivable road and its direction', () => {
@@ -291,6 +308,25 @@ describe('driving mode', () => {
     w.fly = true;
     w.step(1 / 60, 0, 0, 1);
     assert.equal(w.position.y, BASE + 1, 'and so does flying');
+  });
+
+  it('comes to rest without a driver: at once on the ground, in a jump after it has landed', () => {
+    const d = new Driving(world());
+    const w = new Walker(ground);
+    w.position.set(8, BASE, -50);
+    d.enter(w, 0.4);
+    for (let i = 0; i < 120; i++) d.update(1 / 60, full, w);
+    const v = d.vehicle;
+    d.park();
+    assert.equal(d.active, false);
+    assert.ok(d.settle(1 / 60) && v.speed === 0);
+    v.position.y = BASE + 6;
+    v.grounded = false;
+    const { x, z } = v.position;
+    let frames = 0;
+    while (!d.settle(1 / 60) && frames < 600) frames++;
+    assert.ok(frames > 20 && frames < 600, `it fell for ${frames} frames`);
+    assert.ok(Math.abs(v.position.y - BASE) < 0.5 && Math.hypot(v.position.x - x, v.position.z - z) < 1, 'below where it was');
   });
 
   it('leaves the vehicle with the headlights of a standing one', () => {

@@ -62,13 +62,13 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
-  async function makeDriving({ walker, gamepad }: Seat): Promise<Driving | string> {
+  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `around`: also waits for the roads near the walker (they are there already for a vehicle that is put beside another one). */
+  async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>, around = true): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
     // a world package: wait for the road tiles around the player
-    if (dr.around && walker) {
+    if (dr.around && walker && around) {
       hud.setNote(t('game.drive.loadingRoads'));
       await dr.around(walker.position.x, walker.position.z);
     }
@@ -88,13 +88,15 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
     graphics.adopt(d.kartModel.root, { lamps: 'vehicle' });
     scene.add(d.model.root, d.bikeModel.root, d.kartModel.root);
+    // (two people see it in their own picture; the note would not say whose it is)
+    const note = (text: string) => game.seats.length === 1 && hud.setNote(text);
     d.bike.onCrash = (cause) => {
-      hud.setNote(t(`game.crash.${cause}`));
+      note(t(`game.crash.${cause}`));
       gamepad.rumble(1, 0.8, 450);
     };
     for (const v of [d.car, d.kart])
       v.onCrash = () => {
-        hud.setNote(t(`game.crash.${v.kind}Fast`));
+        note(t(`game.crash.${v.kind}Fast`));
         gamepad.rumble(1, 0.8, 450);
       };
     game.races?.attach(d);
@@ -103,11 +105,16 @@ export function makeGameVehicles(host: GameVehiclesHost) {
 
   /** Gets in or out; `back`: in, where the vehicle stood on an earlier visit. */
   async function toggleDriving(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }): Promise<void> {
-    const { walker, desktop, gamepad } = seat;
-    if (!walker) return;
     if (renderer.xr.isPresenting) return; // desktop only
     if (seat.driving?.active) return leaveCar(seat);
-    if (placingHouse()) return;
+    const why = await getIn(seat, back);
+    if (why) hud.setNote(why);
+  }
+
+  /** Gets into the vehicle, or returns why not ('' when it is said already, or there is nothing to say). `wanted`: asked once the roads are there, false when it is too late for it. */
+  async function getIn(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }, wanted = () => true): Promise<string> {
+    const { walker, desktop, gamepad } = seat;
+    if (!walker || placingHouse()) return '';
     seat.ride = undefined;
     stopAutopilot();
     seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => {
@@ -115,30 +122,26 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
     });
     const d = await seat.drivingLoad;
-    if (game.disposed) return;
+    if (game.disposed || !wanted()) return '';
     if (typeof d === 'string') {
       // not kept: the roads may come later (a neighbouring block joins)
       seat.drivingLoad = undefined;
-      hud.setNote(d);
-      return;
+      return d;
     }
     // someone who got on a train meanwhile stays there
-    if (seat.ride) return;
+    if (seat.ride) return '';
     seat.driving = d;
     usePhysics(prefs.options());
-    useVehicleLooks(prefs.options());
-    useVehicleOptions(d, prefs.options());
+    useVehicleLooks();
+    useVehicleOptions(seat, prefs.options());
     const msg = d.enter(walker, desktop.yaw, back);
-    if (msg) {
-      hud.setNote(msg);
-      return;
-    }
+    if (msg) return msg;
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;
-    seat.driveHud.visible = true;
+    if (seat.driveHud) seat.driveHud.visible = true;
     if (touch.inUse) {
       if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t('game.touch.hint.drive'));
-      return;
+      return '';
     }
     const b = prefs.settings.bindings;
     const hint = (id: ActionId, text: EngineKey) => {
@@ -159,6 +162,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       .filter(Boolean)
       .join(', ');
     if (!tellVehicleProblem(d.kind, prefs.options())) showHint(t(`game.drive.hint.${d.kind}`, { list }));
+    return '';
   }
 
   function leaveCar({ rig, camera, desktop, driveHud, walker, driving }: Seat): void {
@@ -166,7 +170,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
     if (game.races?.racing) game.races.abort(t('races.run.leftCar'), 'left-vehicle');
     const yaw = driving.exit(walker);
-    driveHud.visible = false;
+    if (driveHud) driveHud.visible = false;
     desktop.yaw = yaw;
     desktop.pitch = 0;
     rig.position.copy(walker.position);
@@ -211,10 +215,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     rig.position.set(pose.x, pose.y - eyeHeight, pose.z);
     rig.rotation.y = pose.yaw;
     camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
+    // (a split screen has displays of its own)
+    if (!driveHud || game.seats.length > 1) return;
     driveHud.route = game.nav?.minimapRoute;
     driveHud.race = game.races?.hud();
     driveHud.update(d, now, camera);
-    seat.wheelieMeter.update(bike ? d.bike : undefined);
+    seat.wheelieMeter?.update(bike ? d.bike : undefined);
   }
 
   // ---------------------------------------------------------------- trains
@@ -289,5 +295,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { toggleDriving, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
+  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
 }

@@ -10,8 +10,8 @@
 import type { PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GamePause, PauseView } from './game-pause.ts';
-import { windowSize } from './game-picture.ts';
-import { coordinatesOf, mapVersion, type GameRecipeHost } from './game-recipe.ts';
+import { inTime, windowSize } from './game-picture.ts';
+import { coordinatesOf, mapVersion, openBlocks, type GameRecipeHost } from './game-recipe.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -26,7 +26,7 @@ import { OpenPictureBox } from './open-picture-box.ts';
 import { otherShape, windowFov } from './pause-picture.ts';
 import { checkRecipe, pictureOptions, readRecipe, RecipeError, type PictureOptions, type PictureRecipe, type RecipeProblem, type RecipeVehicle } from './picture-recipe.ts';
 import { PictureScene, placeIn } from './picture-scene.ts';
-import { mapDifferences, mustMove, onGround, sameCoordinates, viewOptions, type PictureGraphics, type SceneChanges } from './picture-view.ts';
+import { mapDifferences, missingBlock, mustMove, onGround, sameCoordinates, viewOptions, type PictureGraphics, type SceneChanges } from './picture-view.ts';
 import { applyRemovals, type AppliedRemoval } from './removal-tool.ts';
 import type { RoadChange } from './road-changes.ts';
 import { GROUND_LOOKS } from './scenery.ts';
@@ -197,7 +197,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
 
     const models = Promise.all(recipe.vehicles.map(({ kind, model }) => (kind === 'kart' || model === undefined ? true : vehicles.available(kind, model))));
     const roads = recipe.world.roads.length && !game.nav?.roads ? game.nav?.load() : undefined;
-    const [found] = await Promise.all([inTime(models), inTime(roads?.catch(() => undefined)), jumps.lookThere()]);
+    const [found] = await Promise.all([inTime(models, WAIT_MS), inTime(roads?.catch(() => undefined), WAIT_MS), jumps.lookThere()]);
     if (!isOpen()) return refuse('closed');
 
     scene.setRace(recipe.world.race);
@@ -211,7 +211,12 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     function differences(): PictureDifference[] {
       const out: PictureDifference[] = [];
       const say = (what: PictureDifferenceKind, text: string) => void out.push({ what, text });
-      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera));
+      const open = openBlocks(host);
+      const mapAt = (e: number, n: number): MapAt => {
+        const { x, z } = placeIn(w!.origin, { e, n, height: 0 });
+        return host.mapAt(x, z);
+      };
+      const blocks = mapDifferences(recipe.versions.map, mapVersion(host, recipe.camera), (id) => missingBlock(id, open, mapAt));
       if (blocks.other) say('map', t('game.opened.different.map'));
       if (blocks.gone || eyeAt === 'none' || personAt === 'none') say('place', t('game.opened.different.place'));
       recipe.vehicles.forEach(({ model }, i) => {
@@ -236,9 +241,6 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
       return out;
     }
   }
-
-  /** What comes in time; undefined for what does not. */
-  const inTime = <T>(work: Promise<T> | undefined): Promise<T | undefined> => Promise.race([work, new Promise<undefined>((r) => setTimeout(r, WAIT_MS))]);
 
   /** The options as they are in effect without a picture (the quality can be one for this visit). */
   function ownOptions(): PictureOptions {
@@ -305,8 +307,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     const w = game.worldPkg!;
     const terrain = w.terrainHeightAt(x, z);
     if (terrain !== undefined && y < terrain) return w.network.tubeAt(x, z, y, 1.5, true) ? undefined : 'ground';
-    const top = w.objectTopAt(x, z);
-    return top !== undefined && y < top ? 'building' : undefined;
+    return w.insideBuilding(x, y, z) ? 'building' : undefined;
   }
 
   // ---------------------------------------------------------------- closing
@@ -375,7 +376,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     // (a zoom of the player stays)
     if (pause.fov === view.fov) pause.fov = fov;
     view.fov = fov;
-    pause.picture.useShape({ format: picture.format, screen: shape });
+    pause.picture.useShape({ screen: shape });
   }, { signal });
 
   return {
@@ -383,7 +384,7 @@ export function makeGameOpenPicture(host: GameOpenPictureHost) {
     choose,
     /** A picture is opened: what it shows takes the place of the race and the vehicles. Per frame; `now`: the time of the world, s. */
     update(now: number, eye: { x: number; y: number; z: number }): boolean {
-      view?.scene.update(now, eye);
+      view?.scene.update(now, eye, performance.now() / 1000);
       return !!view;
     },
     /** The light of the vehicle in the picture, in place of the player's; undefined: no picture is opened. */

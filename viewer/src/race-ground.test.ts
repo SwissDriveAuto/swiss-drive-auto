@@ -12,10 +12,9 @@ const race = (x: number, more: Partial<RaceDoc> = {}): RaceDoc => ({ ...newRace(
 const straight = () => undefined;
 
 describe('the ground of a race', () => {
-  it('a paved road is none of it; half a track is half', async () => {
+  it('a road, a track and a path are none of it', async () => {
     assert.equal(await looseShare(race(1000), straight, async () => file(road('paved', 0, 1000))), 0);
-    assert.equal(await looseShare(race(1000), straight, async () => file(road('paved', 0, 500), road('track', 500, 1000))), 0.5);
-    assert.equal(await looseShare(race(1000), straight, async () => file(road('track', 0, 1000), road('paved', 0, 1000, 2))), 0, 'beside each other: the paved one');
+    assert.equal(await looseShare(race(1000), straight, async () => file(road('paved', 0, 500), road('track', 500, 750), road('path', 750, 1000))), 0);
   });
 
   it('a way without a road is open ground, but not a gap in the drawn roads of a route', async () => {
@@ -26,10 +25,17 @@ describe('the ground of a race', () => {
     assert.equal(await looseShare(race(100), () => [0, 300, 0, 100, 300, 0], async () => file(road('paved', 0, 100, 300))), 1);
   });
 
+  it('a square or a car park beside the roads is none of it, and is asked for only where no road is', async () => {
+    const asked: number[] = [];
+    const hardAt = async (x: number) => (asked.push(x), x < 900 ? 'paved' : undefined);
+    assert.equal(await looseShare(race(1000), straight, async () => file(road('track', 0, 500)), hardAt), 0.1);
+    assert.ok(asked.length === 20 && asked.every((x) => x > 500), asked.join());
+  });
+
   it('counts one lap, and only what is on the map', async () => {
     const asked: number[] = [];
     const circuit = race(0, { kind: 'circuit', laps: 5, checkpoints: [gate(400)] });
-    const share = await looseShare(circuit, straight, async (x) => (asked.push(x), x < 200 ? file(road('path', 0, 200)) : undefined));
+    const share = await looseShare(circuit, straight, async (x) => (asked.push(x), x < 200 ? [] : undefined));
     assert.equal(share, 1);
     assert.equal(asked.length, 32);
     assert.equal(await looseShare(circuit, straight, async () => undefined), 0);

@@ -89,7 +89,7 @@ describe('the build of a run', () => {
     const ground = { '2592-1200': { ...IDS, ground: 'bbbb0004' } };
     assert.equal(compareBuilds(A, ground, arcade), 'other', 'the ground places the trees');
     assert.equal(compareBuilds(A, ground, realistic), 'other');
-    assert.equal(compareBuilds(A, ground, noTrees), 'same', 'nothing of the ground is in the way');
+    assert.equal(compareBuilds(A, ground, noTrees), 'other', 'the ground says where squares and car parks are');
     const { ground: _, ...without } = IDS;
     assert.equal(compareBuilds({ '2592-1200': without }, A, realistic), 'other', 'the map got the layer since');
     const objects = { '2592-1200': { ...IDS, objects: 'bbbb0005' } };

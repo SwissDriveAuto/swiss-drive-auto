@@ -19,7 +19,7 @@ const PLACE_WAIT_MS = 30_000;
 export interface GameLastPlaceHost {
   /** Where the place is kept; undefined: nowhere. */
   store: LastPlaceStore | undefined;
-  game: Pick<GameState, 'loaded' | 'worldPkg' | 'walker' | 'driving' | 'races' | 'designer' | 'ride'>;
+  game: Pick<GameState, 'loaded' | 'worldPkg' | 'walker' | 'driving' | 'races' | 'designer' | 'ride' | 'seats'>;
   signal: AbortSignal;
   renderer: WebGLRenderer;
   /** At the feet of the player. */
@@ -91,7 +91,8 @@ export function makeGameLastPlace(host: GameLastPlaceHost) {
     if (ground !== undefined && p.y < ground - 3 && !w.network.tubeAt(p.x, p.z, p.y + 0.5) && !overHouse(p.x, p.z)) return undefined;
     const { origin } = w;
     const degrees = (rad: number) => (rad * 180) / Math.PI;
-    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (game.races?.run ? chosenVehicle(prefs.options()) : d.kind) : game.walker.fly ? 'fly' : 'walk' };
+    // (the vehicle of a race or of the split screen is not the one that the player chose for playing alone)
+    return { e: origin.e0 + p.x, n: origin.n0 - p.z, y: p.y, heading: ((degrees(-p.yaw) % 360) + 360) % 360, pitch: d ? 0 : degrees(desktop.pitch), mode: d ? (game.races?.run || game.seats.length > 1 ? chosenVehicle(prefs.options()) : d.kind) : game.walker.fly ? 'fly' : 'walk' };
   }
 
   /** Not at every frame; and when the page is hidden, closed or loaded again. */

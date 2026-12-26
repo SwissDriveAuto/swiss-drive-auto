@@ -339,7 +339,7 @@ export function choosePad<T extends PadState & { mapping?: string }>(pads: reado
   return picker.pick(pads);
 }
 
-const buttonsDown = (pad: PadState): number[] => pad.buttons.flatMap((b, i) => (b.pressed ? [i] : []));
+export const buttonsDown = (pad: PadState): number[] => pad.buttons.flatMap((b, i) => (b.pressed ? [i] : []));
 
 /**
  * The gamepad of one person in a split screen: always the one they joined with. When it is gone, the person waits

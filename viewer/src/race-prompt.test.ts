@@ -5,6 +5,11 @@ import { startPrompt, type PromptInput } from './race-prompt.ts';
 const base: PromptInput = { name: 'Lake loop', kind: 'sprint', laps: 1, problem: '', moving: 'drive', canDrive: true, vehicle: 'car' };
 
 describe('the start prompt', () => {
+  it('on a split screen everybody starts together, and nothing is said of one person: no best time, no driver', () => {
+    const p = startPrompt({ ...base, split: true, best: 83.4, otherBuild: true, length: 2450, driver: { name: 'Ann', colour: '#3b82f6' } });
+    assert.deepEqual(p, { title: base.name, facts: 'Sprint · 2.5 km', state: 'ready', reason: '', action: { id: 'start', label: 'Start the race together' } });
+  });
+
   it('ready in a vehicle: start, with kind, length and best time', () => {
     const p = startPrompt({ ...base, best: 83.4, length: 2450 });
     assert.equal(p.state, 'ready');

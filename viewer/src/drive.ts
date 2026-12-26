@@ -116,7 +116,7 @@ export class Driving {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
       roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level),
-      surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
+      surfaceAt: (x: number, z: number, race: boolean) => world.roads.surfaceAt(x, z, race),
       obstacles: world.obstacles,
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
@@ -175,6 +175,14 @@ export class Driving {
     this.model = this.model.replaceBy(look);
     this.showModels();
     return true;
+  }
+
+  /** Takes the vehicles out of the scene for good. */
+  dispose(): void {
+    for (const m of [this.model, this.bikeModel, this.kartModel]) {
+      m.root.removeFromParent();
+      m.dispose();
+    }
   }
 
   /** In a race all vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
@@ -258,6 +266,15 @@ export class Driving {
     this.outOfWalls();
   }
 
+  /** At rest where it is, at once; false in the air: it lands first. */
+  halt(): boolean {
+    const v = this.vehicle;
+    if (!v.grounded) return false;
+    const { x, y, z } = v.position;
+    v.place(x, z, v.yaw, y + 0.3, v.level);
+    return true;
+  }
+
   /**
    * Puts the vehicle at rest where it stood on an earlier visit, its wheels then at height `y`: on the ground, the
    * bridge or the tunnel's deck that is there now. Where none is near that height any more (a newer map), as `placeClear`.
@@ -331,10 +348,26 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
-    // the vehicle stays parked where it was left, with its whole rider (hidden in the rider's own view)
+    this.park();
+    return v.yaw;
+  }
+
+  /** Nobody drives any more: the vehicle stays where it was left, with its whole rider (hidden in the rider's own view). */
+  park(): void {
     this.active = false;
     this.showWhole();
-    return v.yaw;
+  }
+
+  /** A frame of a vehicle that was left while it moved: it stands at once, or lands first (or gets up after a crash). True when it stands. */
+  settle(dt: number): boolean {
+    if (this.vehicle.grounded && !(this.kind === 'bike' && this.bike.crash)) {
+      this.halt();
+      this.syncModel(0);
+      return true;
+    }
+    this.vehicle.update(dt, { throttle: 0, steer: 0, handbrake: true, lean: 0 });
+    this.syncModel(dt);
+    return false;
   }
 
   /** Whether the whole rider is drawn, also in the rider's own view (a camera looks from outside); the next `update` decides again. */

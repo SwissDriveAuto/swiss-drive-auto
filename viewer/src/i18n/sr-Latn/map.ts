@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Prevuci za pomeranje · točkić ili + − za zumiranje · klik postavlja odredište · / pretraga · C centriraj · Delete obriši · {key} teleportuj se · M ili Esc zatvori.',
   'map.keys.pad': 'Gejmped: levi stik pomera, okidači zumiraju, A odredište, X obriši, Y centriraj, B zatvori.',
   'map.keys.padTeleport': 'Gejmped: levi stik pomera, okidači zumiraju, A odredište, X obriši, Y centriraj, {pad} teleportuj se, B zatvori.',
+  'map.half.keys': '{move} pomeri · {zoom} zumiraj · {pick} odredište · {teleport} teleportuj se · {clear} obriši · {centre} centriraj · {close} zatvori',
+  'map.half.close': 'Zatvori mapu',
   'map.point': 'Tačka na mapi',
   'map.near': 'Blizu: {place}',
   'map.noMap': '{place}: još nema mape, tamo ništa nije objavljeno',

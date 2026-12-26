@@ -224,7 +224,7 @@ describe('the engines of the go-kart', () => {
       sound.packs = packs;
       sound.choice.kart = choice;
       const run = (seconds: number, driving = true) => {
-        for (let i = 0; i < seconds * 60; i++) sound.update(1 / 60, driving ? kart(36) : undefined, driving ? gas : undefined);
+        for (let i = 0; i < seconds * 60; i++) sound.update(1 / 60, [{ vehicle: driving ? kart(36) : undefined, input: driving ? gas : undefined }]);
       };
       // the loops of a recording load at the first frame
       run(0.1);

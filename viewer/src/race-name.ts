@@ -43,7 +43,19 @@ export const tidyRaceName = (name: string): string =>
 
 /** Ends of web addresses with more than two letters; each country has one of two. */
 const ENDINGS = 'com|net|org|info|biz|app|dev|xyz|site|online|shop|store|club|link|live|page|blog|web|swiss|top|vip|pro|games?';
-const ADDRESS = new RegExp(`(?<![\\p{L}\\d])www\\.|\\bhttps?:|:/|\\p{L}[\\p{L}\\d-]+\\.(?:[a-z]{2}|${ENDINGS})(?![\\p{L}\\d])`, 'iu');
+/** Those that count after one letter or after digits, where others are abbreviations and units ("S.ta Maria", "12.km"). */
+const SHORT_ENDINGS = `ch|li|it|fr|de|at|pl|lt|eu|uk|us|me|io|co|tv|ly|gg|cc|ws|ai|${ENDINGS}`;
+const ADDRESS = new RegExp(
+  [
+    '(?<![\\p{L}\\d])www\\.|\\bhttps?:|:/',
+    `\\p{L}[\\p{L}\\d-]+\\.(?:[a-z]{2}|${ENDINGS})(?![\\p{L}\\d])`,
+    `(?<![\\p{L}\\d])(?:\\p{L}|\\d[\\p{L}\\d-]+)\\.(?:${SHORT_ENDINGS})(?![\\p{L}\\d])`,
+    `(?<![\\p{L}\\d])\\d\\.(?:${ENDINGS})(?![\\p{L}\\d])`,
+  ].join('|'),
+  'iu',
+);
+/** Any ending with a path. After a short word it must be in small letters: "St.Gallen/Chur" is two places. */
+const ADDRESS_PATH = /(?:\p{L}[\p{L}\d-]{3,}\.[A-Za-z]{2,}|\p{L}[\d-]*\.[a-z]{2,})\/\S/u;
 
 /** What stops `name` (as `tidyRaceName` leaves it) from being public where these letters are used; undefined: nothing. */
 export function nameProblem(name: string, letters: string): NameProblem | undefined {
@@ -52,7 +64,7 @@ export function nameProblem(name: string, letters: string): NameProblem | undefi
   // (a sign as people see it can be several characters)
   for (const { segment } of new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(name)) if (![...segment].every(allowed)) return { code: 'sign', sign: segment };
   if (!/[\p{L}\d]/u.test(name)) return { code: 'empty' };
-  if (ADDRESS.test(name)) return { code: 'address' };
+  if (ADDRESS.test(name) || ADDRESS_PATH.test(name)) return { code: 'address' };
   if (/[^\p{L}\d ]{4}/u.test(name)) return { code: 'signs' };
   if (name.split(/[^\p{L}]+/u).some((word) => /\p{Script=Latin}/u.test(word) && /\P{Script=Latin}/u.test(word))) return { code: 'mixed' };
   return undefined;

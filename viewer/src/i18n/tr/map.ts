@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Kaydırmak için sürükle · yakınlaştırmak için tekerlek veya + − · hedef için tıkla · aramak için / · C ortala · Delete temizle · {key} ışınlan · M veya Esc kapat.',
   'map.keys.pad': 'Kumanda: sol çubuk kaydırır, tetikler yakınlaştırır, A hedef, X temizle, Y ortala, B kapat.',
   'map.keys.padTeleport': 'Kumanda: sol çubuk kaydırır, tetikler yakınlaştırır, A hedef, X temizle, Y ortala, {pad} ışınlan, B kapat.',
+  'map.half.keys': '{move} kaydır · {zoom} yakınlaştır · {pick} hedef · {teleport} ışınlan · {clear} temizle · {centre} ortala · {close} kapat',
+  'map.half.close': 'Haritayı kapat',
   'map.point': 'Haritada nokta',
   'map.near': '{place} yakını',
   'map.noMap': '{place}: henüz harita yok, orada hiçbir şey yayınlanmadı',

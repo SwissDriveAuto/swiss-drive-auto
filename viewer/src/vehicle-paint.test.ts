@@ -7,7 +7,7 @@ import { KartModel } from './kart-model.ts';
 import { CarModel } from './car.ts';
 import { GhostCar } from './race-scene.ts';
 import { BIKE_LOOKS, DEFAULT_OPTIONS, MODEL_COLOUR } from './settings.ts';
-import { MODEL_PAINT, modelPaint, PAINT, paintOf, paintVehicle } from './vehicle-paint.ts';
+import { MODEL_PAINT, modelPaint, PAINT, otherPaint, paintOf, paintVehicle } from './vehicle-paint.ts';
 
 /** The materials under `root` that have a colour, with it. */
 function colours(root: Object3D): Map<MeshPhongMaterial, number> {
@@ -52,6 +52,12 @@ describe('the paint of the vehicles', () => {
       assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeModel: look, bikePaint: MODEL_COLOUR }), MODEL_PAINT[look]);
       assert.equal(paintOf('bikePaint', { ...DEFAULT_OPTIONS, bikeModel: look, bikePaint: 0 }), 0, 'black is a choice');
     });
+  });
+
+  it('gives a second vehicle a colour that is not like the first one', () => {
+    assert.equal(otherPaint(MODEL_PAINT.car), otherPaint(0xffffff));
+    assert.notEqual(otherPaint(otherPaint(MODEL_PAINT.car)), otherPaint(MODEL_PAINT.car));
+    assert.notEqual(otherPaint(MODEL_PAINT.motocross), MODEL_PAINT.motocross);
   });
 
   it('leaves the ghost as it is', () => {

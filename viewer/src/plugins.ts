@@ -123,7 +123,7 @@ export interface BenchmarkFinishedEvent {
 export interface SettingsChangedEvent {
   /** The stored settings. */
   settings: Settings;
-  /** The options in effect (the stored ones with this visit's overrides). */
+  /** The options in effect (the stored ones with this visit's overrides; never those of an opened picture). */
   options: Options;
 }
 
@@ -136,6 +136,14 @@ export interface WorldReadyEvent {
   stamp?: PackageStamp;
 }
 
+/** The split screen for two people began or ended, or a race of the two did. */
+export interface SplitScreenChangedEvent {
+  /** Two people play now. */
+  on: boolean;
+  /** They drive a race together: from the line until everybody has finished, given up and landed, or the race ends in another way. */
+  racing: boolean;
+}
+
 /** Every event and its payload. */
 export interface GameEvents {
   worldReady: WorldReadyEvent;
@@ -145,6 +153,7 @@ export interface GameEvents {
   raceAborted: RaceAbortedEvent;
   teleported: TeleportedEvent;
   settingsChanged: SettingsChangedEvent;
+  splitScreenChanged: SplitScreenChangedEvent;
   benchmarkFinished: BenchmarkFinishedEvent;
 }
 
@@ -365,7 +374,7 @@ export class SlotRegistry {
 export interface PluginSettings {
   /** The stored settings. */
   get(): Settings;
-  /** The options in effect (with this visit's overrides). */
+  /** The options in effect (with this visit's overrides; never those of an opened picture). */
   options(): Options;
   /** Applies and saves new settings (as the settings page does); false when they could not be saved. */
   apply(s: Settings): boolean;
@@ -380,6 +389,8 @@ export interface BeforeRunEvent {
   vehicle: VehicleKind;
   /** `normal` or `teleport` (a test drive and a restart do not ask). */
   start: RaceStartKind;
+  /** Two people start the race together on the split screen (then `vehicle` is that of the first one). No race event comes for it. */
+  together?: boolean;
 }
 
 /** A hook that may hold a counted run back: resolves `false` to cancel it (and says why itself, with `note`). */

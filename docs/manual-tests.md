@@ -50,7 +50,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | [I](#i-screens-and-languages) | Screens and languages | 30 min | A phone, a tablet; a second language |
 | [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
 | [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
-| [P](#p-two-players) | Two players | 10 min | A second person, a race |
+| [P](#p-two-players) | Two players | 25 min | A second person, a race; for P4 to P8 a map and one or two gamepads |
 | [H](#h-house) | House | 10 min | No map; for H6 to H8 your own house |
 | [U](#u-installation-and-map-build) | Installation and map build | 15 min and waiting | A second computer or a new folder |
 
@@ -98,12 +98,13 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It stays fast, shakes and slides a little more, and you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
 | D25 | Drive a race on roads with the go-kart to the finish. Press N and drive it again. | It is a good race also at 130 km/h, and the estimated time is about right. The ghost is a go-kart and looks real when you drive beside it. |
-| D26 | With the go-kart, go to the start of a race that leads over a track or a meadow. Drive it. | Before the start you read how much of it is gravel or grass, and it is true. You are slow there, but you get to the finish. |
+| D26 | With the go-kart, go to the start of a race that leads over a meadow. Drive it. | Before the start you read how much of it is open ground, and it is true. You are slow there, but you get to the finish. |
 | D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
-| D28 | Do a race that leads over gravel or grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
+| D28 | Do a race that leads over grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
 | D29 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
 | D30 | Pause on a mountain road with the mountains behind the car. Press Enter and save a picture in each of the four formats. Look at them on a phone too. | Each picture looks like the screen and shows what the frame showed. Nothing is written on it, except the logo if the game has one; you see the logo well on light and on dark ground. You would like to send one to a friend. The box says in words that you understand at once what the file holds, and does not cover the view. |
 | D31 | Save a picture in the pause. Drive somewhere else and drop the file on the game. Try each choice under "Graphics" and "Change the view", then close it. | You see the same view as in the picture at once, and it does not jump when you change something. The best quality looks better. You understand each sentence in the box. After closing you are back where you were, as if nothing had happened. |
+| D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
 
 ## B: Motorbike
 
@@ -481,6 +482,38 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P1 | At a race start, click the name of the driver. Add the second person. | Both of you understand the box without help. |
 | P2 | Drive the race in turns. Press P before each start. | You always see whose turn it is. |
 | P3 | After some runs each, open "All times". | You see at once who is faster. |
+| P4 | With two gamepads: menu ☰, "Split screen". Each presses a button, then start and drive ten minutes together. | Nobody needs help to join. Each drives only their own vehicle, and both pictures stay smooth. |
+| P5 | The same with one gamepad and the keyboard. | Each knows at once which half of the screen is theirs. |
+| P6 | Two people on one keyboard. In the dialog, hold all the keys that you both need, then drive. | You understand which keys are yours. The keys that light up show you if this keyboard is good enough. |
+| P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
+| P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
+| P9 | On the split screen, drive to the start of a race and start it. Drive to the finish, then again. Use only the gamepads. | Nobody needs help. You always know what to press, and the countdown is fair for both. |
+| P10 | Race close together, and pass each other often. | You always know who is first, and by how much. The other vehicle never hides the road from you. |
+| P11 | One of you finishes far behind the other one. | The one behind knows at once that the race is decided, and what they can do now. The result is easy to read from the sofa. |
+| P12 | Away from every start, open the list of races with the gamepad and choose one. After it, take "Another race". | You find the race fast, and both of you know what happens. |
+| P13 | Make the window high and narrow, and drive a race. | Both of you can read everything, and nothing covers the road. |
+| P15 | In the dialog of the split screen, both type a name, correct one of them, and choose a vehicle and a colour. Load the game again and open the dialog. | You find out without help how to type and correct a name. The wrong one is not in the list. Names, vehicles and colours are there again. |
+| P16 | Now change places on the sofa: change sides in the dialog, once with the mouse and once with the gamepads only. | It takes a few seconds, and nobody has to think about it. Each vehicle comes along with its name. |
+| P17 | Finish a race for two. Without the mouse, each of you moves to the other button and back, with the stick and with the D-pad, and one of you presses it. | From the sofa you see at once which button is chosen. One push is one step. |
+| P18 | With gamepads only: start the split screen from the menu, choose names and vehicles, drive a race, end it before the finish, and end the split screen. | Nobody needs the mouse. You always see at once which button is chosen, and nothing ends by accident. |
+| P19 | Drive a race alone, and the same race on the split screen with typed names, one of them your name as the driver. Then open "All times" of the race. | You see at once who is faster. You find out what the small mark at a time means, and nobody is there twice in one category. |
+| P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
+| P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
+| P22 | On the split screen, drive apart, then find each other with the small map. Do it again with the small map off in the settings. | You always know where the other one is and how far. You can read the distance while you drive, and nothing disturbs you. |
+| P23 | On the split screen, look at all boxes of your half while you drive, and open your map. | You read everything without searching. You know at once which arrow on the map is you. |
+| P24 | With one player and a gamepad, drive and press D-pad up. Choose a place on the map and close it with the same button. | The map opens and closes at once, and you drive on. Nothing else happens when you press the button. |
+| P25 | Open Settings, "Gamepad", and look for the button of the map. | You find it fast, and you understand where each button works: walking, flying or driving. |
+| P26 | Drive alone with a gamepad. Then press a button on a second gamepad. | A short note says where two can play. It comes only once, and you find the entry at once. |
+| P27 | On the split screen, one of you opens the map and chooses a destination while the other one drives. Then both open the map. | Each controls only their own map, and finds the buttons without help. The picture of the one who drives stays smooth. |
+| P28 | On the split screen, one of you teleports far away from the map. The other one drives fast all the time. | Only one half shows the loading screen. The other picture does not stop or jerk. When the screen goes, the new place is complete. |
+| P29 | After such a teleport, answer "Teleport too?" once with yes, once with no, and once not at all. | You have time to read and to answer while you drive. After yes you stand beside the other one. |
+| P30 | On the split screen, each of you chooses another vehicle, model and colour while the other one drives: once with gamepads, once with both halves of the keyboard. | You find the button without help. You see the change at once, and nothing disturbs the one who drives. |
+| P31 | On the split screen for the first time, both take the same kind of vehicle. Drive close to each other. | You always know which vehicle is yours. |
+| P34 | On the split screen, drive a race with a ramp at the finish, or a little after it. Do it once close together and once far apart. | You both enjoy your jump to the end, and the result never covers it. Who is first knows at once that they are at the finish. You do not wait longer than you expect. |
+| P40 | On the split screen, one of you flies (R3, or 1 / 0 on the keyboard) and follows the other one, who drives over jumps. | You find the buttons without help. It is easy to follow the vehicle and to look at it. |
+| P41 | One of you flies very fast over new areas. The other one drives fast in another direction all the time. | The driver's picture stays smooth, and the road is always there in time. |
+| P42 | Leave the vehicle to fly in the middle of a jump. Later get in again, once above a road and once far from every road. | The empty vehicle lands and stays there. You are back on a road, or a note says why not. |
+| P43 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
 
 ## H: House
 

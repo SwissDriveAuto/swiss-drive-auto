@@ -51,6 +51,8 @@ export class Hud {
   /** The VR panel's lines. */
   private lines: string[] = [];
   private note = '';
+  private noteMs = 0;
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
   /** The text the copy icons after the coordinates copy (the position with a link, game.ts). */
   copyText?: () => string;
 
@@ -137,13 +139,30 @@ export class Hud {
   /** No notes at all (the notes setting); clearing one still works. */
   notesOff = false;
 
-  /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. */
-  setNote(text: string): void {
-    if (this.notesOff && text) return;
+  /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. `always`: also with the notes off. */
+  setNote(text: string, always = false): void {
+    if (this.notesOff && text && !always) return;
     this.note = text;
     this.message.textContent = text;
     this.message.hidden = text === '';
     this.redraw();
+    this.timeNote();
+  }
+
+  /** From now on a note goes after `ms`, also the one on the screen; 0: later ones stay until the next one. */
+  letNotesGo(ms: number): void {
+    this.noteMs = ms;
+    if (ms) this.timeNote();
+  }
+
+  private timeNote(): void {
+    clearTimeout(this.noteTimer);
+    if (this.noteMs && this.note) this.noteTimer = setTimeout(() => this.setNote(''), this.noteMs);
+  }
+
+  /** Whether `note` is the one on the screen. */
+  shows(note: string): boolean {
+    return this.note === note;
   }
 
   /** Shows `text` in the place of `note`, unless another note has taken it already. */

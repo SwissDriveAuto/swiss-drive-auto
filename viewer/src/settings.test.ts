@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assign, defaultBindings } from './bindings.ts';
+import { assign, defaultBindings, keyActions } from './bindings.ts';
 import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
 import { MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultOptions, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
@@ -303,6 +303,14 @@ describe('a new default against saved bindings', () => {
     // a saved map binding is the user's own too: nothing is taken
     const both = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM'] }, map: { keys: ['KeyM'] } } });
     assert.deepEqual([both.settings.bindings.colours.keys, both.settings.bindings.map.keys], [['KeyM'], ['KeyM']]);
+  });
+  it('D-pad up opens the map in a vehicle, unless the player has given it to something else there', () => {
+    assert.deepEqual(fromStored({ version: 1, bindings: {} }).settings.bindings['drive-map'].pad, ['b12']);
+    const own = fromStored({ version: 1, bindings: { 'drive-view': { pad: ['b12'] }, map: { pad: ['b13'] } } }).settings.bindings;
+    assert.deepEqual([own['drive-view'].pad, own['drive-map'].pad, own.map.pad], [['b12'], [], ['b13']]);
+    const stored = fromStored({ version: 1, bindings: { 'drive-map': { keys: ['KeyC'] }, sprint: { keys: ['KeyC'] } } }).settings.bindings;
+    assert.deepEqual([stored['drive-map'].keys, stored.sprint.keys, keyActions(stored, 'KeyC', 'walk')], [[], [], ['crouch']], 'no key for what only the gamepad does');
+    assert.deepEqual(fromStored({ version: 1, bindings: { fly: { pad: ['b12'] } } }).settings.bindings['drive-map'].pad, ['b12'], 'on foot it is another button');
   });
 });
 

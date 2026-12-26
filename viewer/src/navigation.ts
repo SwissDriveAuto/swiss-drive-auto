@@ -8,13 +8,14 @@
  * destination is named from the address layer (place-label.ts) once its
  * tile has loaded: the map panel, the banner and the arrival say the same.
  */
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, type Object3D } from 'three';
 import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import type { MapCredits } from './credits.ts';
 import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
+import type { Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
@@ -52,6 +53,8 @@ export interface NavigationHost {
   roads?: RoadNetwork | undefined;
   /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
   player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
+  /** Everybody at the screen, for the map (people.ts). */
+  people?(): readonly Person[];
   house(): { x: number; z: number } | undefined;
   terrainHeightAt(x: number, z: number): number | undefined;
   note(text: string): void;
@@ -76,6 +79,12 @@ export interface NavigationHost {
   arrivedAtRace?(id: string): void;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
+  /** The pad buttons that open the map. */
+  mapButtons?(): readonly number[];
+  /** The navigation whose road graph and places this one uses: for another person at the screen, who has a destination of their own. */
+  shares?: Navigation;
+  /** Another map than the large one is open for the player (half-map.ts): the destination stays, also near them. */
+  choosing?(): boolean;
 }
 
 /** Metres from the route before a new one is found, by how one travels. */
@@ -90,7 +99,7 @@ const RIBBON_AHEAD = 600;
 const RIBBON_WIDTH = { car: 3.2, foot: 1.4 };
 const RIBBON_LIFT = 0.35;
 
-interface Destination {
+export interface Destination {
   x: number;
   z: number;
   label: string;
@@ -126,6 +135,10 @@ export class Navigation {
   private readonly next: HTMLElement;
   private readonly rest: HTMLElement;
   private readonly ribbon: Mesh;
+  /** Holds the ribbon: `aim` hides it in the pictures of the others. */
+  private readonly own = new Group();
+  /** Those who use this one's graph and places. */
+  private readonly followers = new Set<Navigation>();
   private ribbonAt = -Infinity;
   /** The route in the middle of the drawn roads, and its `version` when the ribbon was made. */
   private drawn: DrawnRoute | undefined;
@@ -137,7 +150,7 @@ export class Navigation {
 
   constructor(host: NavigationHost) {
     this.host = host;
-    this.panel = Object.assign(document.createElement('div'), { id: 'nav', hidden: true });
+    this.panel = Object.assign(document.createElement('div'), { ...(host.shares ? { className: 'split-nav' } : { id: 'nav' }), hidden: true });
     this.arrow = Object.assign(document.createElement('div'), { className: 'nav-arrow' });
     this.next = Object.assign(document.createElement('div'), { className: 'nav-next' });
     this.rest = Object.assign(document.createElement('div'), { className: 'nav-rest' });
@@ -150,13 +163,19 @@ export class Navigation {
     this.ribbon.renderOrder = 5;
     this.ribbon.visible = false;
     this.ribbon.name = 'route-ribbon';
-    host.scene.add(this.ribbon);
+    this.own.add(this.ribbon);
+    host.scene.add(this.own);
+    host.shares?.followers.add(this);
   }
 
   /** Stops the map screen's listeners and takes the route panel and the map off the page. */
   dispose(): void {
+    this.host.shares?.followers.delete(this);
     this.screen?.dispose();
     this.panel.remove();
+    this.own.removeFromParent();
+    this.ribbon.geometry.dispose();
+    (this.ribbon.material as MeshBasicMaterial).dispose();
   }
 
   get mapOpen(): boolean {
@@ -177,8 +196,9 @@ export class Navigation {
     if (!this.screen) {
       this.screen = new MapScreen({
         data: new MapData(map, this.host.source),
-        places: () => this.places,
+        places: () => this.placeIndex,
         player: () => this.host.player(),
+        ...(this.host.people ? { people: this.host.people } : {}),
         house: () => this.host.house(),
         destination: () => this.dest,
         route: () => this.route,
@@ -190,6 +210,7 @@ export class Navigation {
         ...(this.host.racing ? { racing: this.host.racing } : {}),
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
+        ...(this.host.mapButtons ? { mapButtons: this.host.mapButtons } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         credits: this.host.credits,
         openCredits: () => this.host.openCredits(),
@@ -250,6 +271,8 @@ export class Navigation {
 
   /** Loads the road graph and the place index (once, and again after `setWorld`). */
   load(): Promise<void> {
+    const { shares } = this.host;
+    if (shares) return shares.load();
     const map = this.host.map;
     if (!map) return Promise.resolve();
     if (this.loading) return this.loading;
@@ -273,7 +296,7 @@ export class Navigation {
       });
       if (this.graphProblem && this.problem === this.graphProblem) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
-      if (this.dest) this.plan();
+      for (const n of [this, ...this.followers]) if (n.dest) n.plan();
     })().catch((err: unknown) => {
       if (generation !== this.loads) return;
       console.error('[map]', err);
@@ -297,7 +320,35 @@ export class Navigation {
 
   /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */
   get roads(): NavGraph | undefined {
-    return this.graph;
+    return this.host.shares ? this.host.shares.roads : this.graph;
+  }
+
+  /** The places with a name, once loaded with the map. */
+  get placeIndex(): PlaceIndex | undefined {
+    return this.host.shares ? this.host.shares.placeIndex : this.places;
+  }
+
+  /** The country's outline, once the host has read it. */
+  get country(): OutlineLayer | undefined {
+    return this.host.shares ? this.host.shares.country : this.outline;
+  }
+
+  get destination(): Readonly<Destination> | undefined {
+    return this.dest;
+  }
+
+  get currentRoute(): Route | undefined {
+    return this.route;
+  }
+
+  /** Before a picture is drawn: whether it is that of the one who follows this route. */
+  aim(own: boolean): void {
+    this.own.visible = own;
+  }
+
+  /** The directions stand at the top of this part of a split screen; undefined: of the whole one. */
+  place(part?: { x: number; y: number; width: number }): void {
+    Object.assign(this.panel.style, part ? { left: `${part.x + part.width / 2}px`, top: `${part.y + 10}px`, maxWidth: `${Math.round(part.width * 0.7)}px` } : { left: '', top: '', maxWidth: '' });
   }
 
   /** The map's view (tests and the race designer). */
@@ -345,7 +396,7 @@ export class Navigation {
   /** Finds the route from the player to the destination. */
   private plan(): void {
     const dest = this.dest;
-    const g = this.graph;
+    const g = this.roads;
     if (!dest || !g) return;
     const t0 = performance.now();
     this.lastRoute = t0;
@@ -363,7 +414,7 @@ export class Navigation {
   private setRoute(route: Route | undefined): void {
     this.route = route;
     this.tracker = route && new RouteTracker(route);
-    this.drawn = route && this.graph && new DrawnRoute(this.graph, route, this.host.roads);
+    this.drawn = route && this.roads && new DrawnRoute(this.roads, route, this.host.roads);
     this.offSince = 0;
     this.ribbonAt = -Infinity;
     this.ribbon.visible = false;
@@ -373,8 +424,9 @@ export class Navigation {
     }
   }
 
-  private status(): string {
-    if (!this.graph) return this.problem || translate('map.nav.loading');
+  /** The destination with the way to it, or why there is none. */
+  status(): string {
+    if (!this.roads) return this.problem || this.host.shares?.problem || translate('map.nav.loading');
     if (!this.dest) return translate('map.nav.noDestination');
     const to = translate('map.nav.to', { place: this.dest.label });
     if (!this.route || !this.tracker) return this.problem || to;
@@ -392,7 +444,7 @@ export class Navigation {
   /** State for tests. */
   get state() {
     return {
-      loaded: !!this.graph,
+      loaded: !!this.roads,
       mapOpen: this.mapOpen,
       view: this.screen?.state,
       destination: this.dest,
@@ -407,7 +459,7 @@ export class Navigation {
 
   /** Search the places (tests). */
   search(q: string) {
-    return this.places?.search(q, 8, this.host.player()) ?? [];
+    return this.placeIndex?.search(q, 8, this.host.player()) ?? [];
   }
 
   /** Map screen access for tests. */
@@ -430,7 +482,7 @@ export class Navigation {
     t.update(p.x, p.z);
     // arrived: at the destination, or at the end of the road to it (not while the map is open: a point chosen near the
     // player stays, to teleport to its height and heading)
-    if (!this.mapOpen && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
+    if (!this.mapOpen && !this.host.choosing?.() && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
       // (after a teleport its own note stays: it says that a race ended, for example)
       if (performance.now() > this.quietUntil) this.host.note(translate('map.nav.arrived', { place: dest.label }));
       if (dest.race !== undefined) this.host.arrivedAtRace?.(dest.race);
@@ -444,7 +496,7 @@ export class Navigation {
     // off the route: far from it, and a road is nearer (away from all roads, a new route would start at the same place)
     if (t.offset > limit && !this.offSince && now - this.offChecked > 1000) {
       this.offChecked = now;
-      const road = this.graph?.nearest(p.x, p.z, mode, t.offset, undefined, true);
+      const road = this.roads?.nearest(p.x, p.z, mode, t.offset, undefined, true);
       if (road && road.distance + limit < t.offset) this.offSince = now;
     } else if (t.offset <= limit) this.offSince = 0;
     if (now - this.lastRoute > REROUTE_GAP_MS && (mode !== r.mode || (this.offSince && now - this.offSince > OFF_ROUTE_SECONDS * 1000))) {
@@ -461,7 +513,7 @@ export class Navigation {
     const next = t.next();
     const left = t.remaining;
     const eta = formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap));
-    this.panel.hidden = this.mapOpen;
+    this.panel.hidden = this.mapOpen || !!this.host.choosing?.();
     if (next && next.distance < 3000) {
       this.arrow.textContent = TURN_ARROWS[next.maneuver.kind];
       this.next.textContent = translate('map.nav.turnIn', { distance: formatDistance(next.distance), turn: turnText(next.maneuver) });

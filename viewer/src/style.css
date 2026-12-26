@@ -556,17 +556,12 @@ kbd {
   overflow-wrap: anywhere;
   color: #f3f3f3;
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   cursor: pointer;
 }
 #game-menu button:hover {
   background: #3a4458;
-}
-#game-menu button:focus {
-  background: #2c3442;
-  outline: 2px solid #ffd23f;
-  outline-offset: -1px;
 }
 #settings {
   position: fixed;
@@ -687,10 +682,6 @@ kbd {
 .settings-panel :focus {
   outline: 2px solid #ffd23f;
   outline-offset: 1px;
-}
-.settings-tabs button.active {
-  background: #4b5a78;
-  border-color: #ffd23f;
 }
 .settings-table {
   border-collapse: collapse;
@@ -1418,6 +1409,34 @@ kbd {
   }
 }
 
+/* the engine's own screen while something is prepared (cover-screen.ts), for a host without a loading screen for jumps */
+.cover-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 40%, #2b3a52 0%, #1d2430 45%, #0f131a 100%);
+  text-align: center;
+}
+.cover-track {
+  width: min(360px, 80vw);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.cover-fill {
+  height: 100%;
+  width: 0;
+  background: #ff5a4e;
+  transition: width 0.3s ease-out;
+}
+
 /* The yes / no question (confirm-dialog.ts), over the map too. */
 .confirm-dialog {
   position: fixed;
@@ -1460,11 +1479,8 @@ kbd {
   padding: 7px 14px;
   cursor: pointer;
 }
-.confirm-buttons button:hover,
-.confirm-buttons button:focus {
+.confirm-buttons button:hover {
   background: #344753;
-  outline: 2px solid #4fe3ff;
-  outline-offset: 1px;
 }
 
 /* the mouse cursor hides while the pad is in use or while driving, until the mouse moves */
@@ -1777,6 +1793,9 @@ kbd {
   padding: 5px 9px;
   cursor: pointer;
 }
+.board-box .icon-button {
+  padding: 0;
+}
 .board-box button:hover:not(:disabled) {
   background: #344753;
 }
@@ -1919,7 +1938,8 @@ kbd {
   gap: 6px;
   flex: 1 1 auto;
 }
-.players-box input[type='text'] {
+.players-box input[type='text'],
+.split-name-field {
   flex: 1 1 10em;
   min-width: 0;
   font: inherit;
@@ -2339,9 +2359,9 @@ kbd {
 
 /*
  * The pause (game-pause.ts): only the picture stays, the hint that goes away by itself, and the box and the frame for a
- * picture (game-picture.ts). The boxes keep their places and their state.
+ * picture (game-picture.ts), and a question. The boxes keep their places and their state.
  */
-.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture, #opened-picture) {
+.yourmap-game.game-paused > :not(#app, #pause-hint, #pause-frame, #pause-picture, #opened-picture, .confirm-dialog) {
   visibility: hidden !important;
 }
 #pause-hint {
@@ -2361,6 +2381,594 @@ kbd {
   text-align: right;
   white-space: nowrap;
 }
+
+/* the split screen (game-split.ts): what belongs to one person's driving is hidden, each part has the speed */
+#split-display[hidden] {
+  display: none;
+}
+/* (over the frame rate, which would hide the countdown) */
+.split-part {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+/* the line between the two pictures */
+.split-part + .split-part {
+  box-shadow: 0 0 0 2px #0e141a;
+}
+.split-dash {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  text-align: center;
+  border: 2px solid var(--person);
+  white-space: nowrap;
+}
+.split-kmh {
+  font: 600 30px/1 ui-monospace, monospace;
+}
+.split-name {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.yourmap-game.split-screen :is(#drive, #minimap, #compass, #location, #drive-keys, #race-prompt, #race-finished, #VRButton, #touch-controls, #help, #help-pad) {
+  display: none !important;
+}
+.yourmap-game.split-screen #hud-left {
+  top: 10px;
+}
+/* (under the displays of a race at the top of the parts) */
+.yourmap-game.split-screen #message {
+  top: 140px;
+  right: 10px;
+}
+.yourmap-game.split-screen #hud-left #stats-box {
+  margin-top: 130px;
+  max-width: calc(50vw - 24px);
+}
+/* (left of the button of the game's menu: the column begins beside it here, not below) */
+@media (max-width: 960px) {
+  .yourmap-game.split-screen #hud-left > #message {
+    margin-right: 48px;
+  }
+}
+@media (max-aspect-ratio: 3/2) {
+  .yourmap-game.split-screen #hud-left #stats-box {
+    max-width: calc(100vw - 80px);
+  }
+}
+/* a race on the split screen (split-race-display.ts): the numbers at the top of each part, the countdown and the messages in its middle */
+.split-race {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 14px;
+  min-width: 210px;
+  text-align: center;
+  border: 2px solid var(--person);
+  white-space: nowrap;
+}
+.split-race > [hidden],
+.split-race-middle > [hidden] {
+  display: none;
+}
+.split-race-start {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 130px);
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 1px solid var(--person);
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-race-start[hidden] {
+  display: none;
+}
+.split-race-place {
+  font: 700 26px/1.1 system-ui, sans-serif;
+  color: #ffd23f;
+}
+.split-race-time {
+  font: 600 30px/1.1 ui-monospace, monospace;
+}
+.split-race-place[hidden] + .split-race-time,
+.split-race-facts,
+.split-race-gap,
+.split-race-distance {
+  grid-column: 1 / -1;
+}
+.split-race-facts,
+.split-race-distance {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.split-race-gap {
+  justify-self: center;
+  font: 600 15px/1.3 ui-monospace, monospace;
+  color: #ff9d8f;
+}
+.split-race-gap.ahead {
+  color: #7fe38b;
+}
+.split-race-gap.fresh {
+  margin: 3px 0;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: #7d2a20;
+  color: #fff;
+  font-size: 19px;
+}
+.split-race-gap.fresh.ahead {
+  background: #1f6b33;
+}
+.split-race-middle {
+  position: absolute;
+  top: 27%;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  text-shadow: 0 0 6px #000, 0 2px 3px #000;
+}
+.split-race-big {
+  font: 800 clamp(44px, 9vmin, 96px)/1 system-ui, sans-serif;
+  color: #ffe680;
+}
+.split-race-message,
+.split-race-arrow {
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgb(14 20 26 / 0.72);
+  font-size: 17px;
+}
+.split-race-arrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split-race-pointer {
+  display: inline-block;
+  color: #ffd23f;
+  font-size: 24px;
+  line-height: 1;
+}
+@media (max-aspect-ratio: 3/2) {
+  /* one above the other: low and wide, so the numbers go to the left */
+  .split-race,
+  .split-race-start {
+    left: 10px;
+    transform: none;
+  }
+}
+.split-result-box {
+  width: min(640px, calc(100vw - 24px));
+}
+.split-result-winner {
+  margin: 4px 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffd23f;
+}
+.split-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 18px;
+}
+.split-result-table td {
+  padding: 6px 12px 6px 0;
+  vertical-align: baseline;
+}
+.split-result-table td:nth-child(2) {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.split-result-table td:nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+}
+.split-result-name {
+  padding-left: 8px;
+  border-left: 5px solid;
+}
+.split-result-best {
+  display: block;
+  color: #7fe38b;
+}
+.split-result-scroll {
+  max-height: 32vh;
+  margin: 10px 0;
+  overflow-y: auto;
+}
+.split-result-gates {
+  width: 100%;
+  border-collapse: collapse;
+}
+.split-result-gates :is(th, td) {
+  padding: 2px 10px 2px 0;
+  text-align: right;
+}
+.split-result-gates :is(th, td):first-child {
+  text-align: left;
+}
+.split-result .split-buttons {
+  gap: 10px;
+  margin-top: 12px;
+}
+.split-races {
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  padding: 3px;
+  overflow-y: auto;
+}
+.split-result-hint {
+  margin: 12px 0 0;
+  white-space: pre-line;
+}
+.split-races button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  text-align: left;
+}
+.split-box {
+  width: min(760px, calc(100vw - 24px));
+}
+.split-box:focus {
+  outline: none;
+}
+.split-box p {
+  margin: 6px 0;
+}
+.split-places,
+.split-keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0;
+}
+.split-place {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 96px;
+  padding: 8px 12px;
+  border: 2px solid #3f505b;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.split-place.empty {
+  border-style: dashed;
+  justify-content: center;
+  align-items: center;
+}
+.split-press {
+  color: #ffe680;
+}
+.split-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split-name-field {
+  flex: 1;
+  min-width: 0;
+  font-weight: bold;
+}
+/* (who has not typed one is "Player 1", which is no hint) */
+.split-name-field::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+.split-names {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.split-more[hidden],
+.split-names[hidden] {
+  display: none;
+}
+.split-name {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.split-keys td {
+  padding: 2px 10px 2px 0;
+}
+.split-keys td:first-child {
+  white-space: nowrap;
+}
+.split-keys kbd {
+  display: inline-block;
+  min-width: 1.2em;
+  margin-right: 3px;
+  padding: 1px 4px;
+  text-align: center;
+}
+.split-keys kbd.arrived {
+  border-color: #6fe07a;
+}
+.split-keys kbd.down {
+  background: #6fe07a;
+  border-color: #6fe07a;
+  color: #0e141a;
+}
+.split-buttons {
+  display: flex;
+  justify-content: flex-end;
+}
+/* (in sight also in a low window, where the rest scrolls) */
+.split-box > .split-buttons {
+  position: sticky;
+  bottom: -14px;
+  margin: 0 -16px -14px;
+  padding: 8px 16px 12px;
+  background: #0e141a;
+}
+.split-box .split-start {
+  min-width: 110px;
+}
+/* the buttons in the parts of the split screen, dark as those of the other boxes */
+:is(.half-map, .split-vehicle) .panel-close,
+.split-question button {
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  color: inherit;
+  cursor: pointer;
+}
+:is(.half-map, .split-vehicle) .panel-close:hover,
+.split-question button:hover {
+  background: #344753;
+}
+.split-question button {
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 14px;
+}
+#pause-hint button:not(.panel-close) {
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+
+/* what each person on the split screen has beside the speed (split-guides.ts): the minimap, or the arrows to the others in its place, and the place in words */
+.split-guide {
+  position: fixed;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid var(--person);
+  pointer-events: none;
+}
+.split-guide [hidden] {
+  display: none;
+}
+.split-map {
+  position: absolute;
+}
+.split-place-name {
+  position: absolute;
+  left: 10px;
+  bottom: 24px;
+  max-width: calc(50% - 90px);
+  box-sizing: border-box;
+  font: 13px/1.3 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.split-others {
+  position: absolute;
+  display: grid;
+  gap: 6px;
+}
+.split-other {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.split-other-pointer {
+  width: 20px;
+  height: 20px;
+  background: var(--person);
+  clip-path: polygon(50% 0, 95% 95%, 50% 72%, 5% 95%);
+}
+/* the map of one person on the split screen, over their part (half-map.ts), and what the game says to one person (split-maps.ts) */
+.half-map {
+  position: fixed;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  overflow: hidden;
+  border: 2px solid var(--person);
+  background: #e9ecef;
+  pointer-events: none;
+}
+.half-map[hidden] {
+  display: none;
+}
+.half-map > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.half-map > :not(canvas) {
+  position: relative;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: rgb(14 20 26 / 0.8);
+  color: #f3f3f3;
+  font: 13px/1.35 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.half-map > .half-map-head {
+  align-self: stretch;
+  margin: 0;
+  padding: 4px 6px 4px 12px;
+  font-size: 15px;
+}
+/* (beside the button of the game's menu) */
+.half-map.corner > .half-map-head {
+  margin-right: 44px;
+}
+.half-map .panel-close {
+  pointer-events: auto;
+}
+.half-map > .half-map-status {
+  padding: 5px 12px;
+  white-space: pre-line;
+}
+.half-map > .half-map-keys {
+  margin-top: auto;
+  padding: 5px 12px;
+}
+.half-map > .half-map-credit {
+  padding: 1px 8px;
+  font-size: 11px;
+}
+.yourmap-game.split-screen :is(#settings-button, #game-menu) {
+  z-index: 11;
+}
+.split-note {
+  z-index: 6;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  color: #ffe680;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* the teleport of one person on the split screen: its screen over their part (split-jump.ts), and the question to the other one (split-question.ts) */
+.split-cover {
+  position: fixed;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.split-cover > .cover-screen {
+  position: absolute;
+  box-sizing: border-box;
+}
+.split-cover .cover-track {
+  width: min(360px, 80%);
+}
+.split-question {
+  position: fixed;
+  /* (over the directions of a route) */
+  z-index: 13;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
+  width: max-content;
+  padding: 8px 14px;
+  border: 2px solid var(--person);
+  border-radius: 10px;
+  background: rgb(14 20 26 / 0.9);
+  color: #f3f3f3;
+  font: 16px/1.3 system-ui, sans-serif;
+}
+.split-question[hidden] {
+  display: none;
+}
+.split-question button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.split-question-count {
+  min-width: 1.2em;
+  font: 700 24px/1 ui-monospace, monospace;
+  color: #ffd23f;
+  text-align: center;
+}
+/* the height of who flies on the split screen */
+.split-height {
+  font: 600 14px/1.2 ui-monospace, monospace;
+}
+.split-height:empty {
+  display: none;
+}
+/* the vehicle of a player on the split screen (split-rows.ts): the rows in the dialog, and the box in their part (split-vehicles.ts) */
+.split-choice {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0;
+}
+.split-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 4px 9px;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  background: #26343d;
+  color: inherit;
+  font: 13px/1.3 system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.split-choice-row.chosen .split-choice-value::before {
+  content: '‹';
+}
+.split-choice-row.chosen .split-choice-value::after {
+  content: '›';
+}
+.split-choice-label {
+  opacity: 0.85;
+}
+.split-choice-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.split-vehicle {
+  z-index: 4;
+  box-sizing: border-box;
+  width: 300px;
+  border: 2px solid var(--person);
+  background: rgb(14 20 26 / 0.85);
+  color: #f3f3f3;
+  pointer-events: auto;
+}
+
 /* at the right edge: beside the frame of the high and the square format on a wide window */
 #pause-picture {
   right: max(16px, env(safe-area-inset-right));
@@ -2523,4 +3131,16 @@ kbd {
     max-height: 40dvh;
     transform: translateX(-50%);
   }
+}
+/* golden: the open tab of the settings, and the button of a box that a press takes (box-choice.ts), whatever the pointer and the focus do */
+.settings-tabs button.active,
+#game-menu button.chosen,
+#pause-hint button.chosen,
+.yourmap-game button.chosen:not(:disabled),
+.yourmap-game button.chosen:hover:not(:disabled) {
+  background: #4b5a78;
+  border-color: #ffd23f;
+}
+.yourmap-game button.chosen:focus-visible {
+  outline: none;
 }

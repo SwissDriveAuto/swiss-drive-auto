@@ -12,6 +12,7 @@ import type { Driving } from './drive.ts';
 import { ENGINE_OPTION, engineChoices, nextEngine, type EngineSound } from './engine-sound.ts';
 import type { GameFeatures, GameHandle, VisitOptions } from './game.ts';
 import { physicsOf } from './game-races.ts';
+import type { Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import type { PadOptions } from './gamepad.ts';
 import { DEFAULT_QUALITY, deviceQuality, nextQuality, QUALITIES, type Quality } from './graphics.ts';
@@ -22,7 +23,9 @@ import { t, type EngineKey } from './locale.ts';
 import { obstacleRules, type ObstacleMode } from './obstacles.ts';
 import type { PluginHost } from './plugins.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle } from './scenery.ts';
-import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, chosenVehicle, defaultOptions, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { SplitChoices } from './split-choice.ts';
+import { SplitPeople } from './split-people.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { VehicleList } from './vehicle-list.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
@@ -42,7 +45,9 @@ export interface GameSettings {
   readonly url: Partial<Options>;
   /** Those of a picture that is opened, for as long as it shows (`showPicture`); never saved. */
   view: Partial<Options> | undefined;
-  /** The options now, with those of the visit and of an opened picture. */
+  /** The player's options now, with those of the visit: what plugins get, and what the player's vehicles show. */
+  own(): Options;
+  /** The options that the game shows now: the player's, and over them those of an opened picture. */
   options(): Options;
 }
 
@@ -60,15 +65,18 @@ export function loadGameSettings({ storage, visit, coarsePointer }: { storage: S
     settings: stored.settings,
     url,
     view: undefined,
+    own() {
+      return effectiveOptions(this.settings, url);
+    },
     options() {
-      const own = effectiveOptions(this.settings, url);
-      return this.view ? { ...own, ...this.view } : own;
+      return this.view ? { ...this.own(), ...this.view } : this.own();
     },
   };
 }
 
-/** The vehicle chosen in the settings. */
-export const chosenVehicle = (o: Options): VehicleKind => VEHICLE_CHOICES[o.vehicle] ?? 'car';
+export { chosenVehicle };
+/** The one that the switch-vehicle key takes after `kind`. */
+export const nextVehicle = (kind: VehicleKind): VehicleKind => VEHICLE_CHOICES[(VEHICLE_CHOICES.indexOf(kind) + 1) % VEHICLE_CHOICES.length]!;
 
 export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
@@ -128,6 +136,31 @@ export function makeGameSettings(host: GameSettingsHost) {
   /** While a picture is opened: what the game showed before it, and the settings then. */
   let own: { ground: GroundLookId | undefined; buildings: BuildingStyle; quality: Quality; settings: Settings } | undefined;
 
+  /** What each player on the split screen drives (split-choice.ts). */
+  const choices = new SplitChoices({
+    people: new SplitPeople(storage),
+    options: () => prefs.own(),
+    vehicles,
+    show(place) {
+      const seat = game.seats[place];
+      if (!seat) return;
+      useVehicleLooks();
+      useVehicleOptions(seat, options());
+    },
+  });
+
+  /** The keys, the mouse and the gamepad of a person as the settings say. */
+  function useControls({ desktop, gamepad, driveHud }: Pick<Seat, 'desktop' | 'gamepad' | 'driveHud'>): void {
+    const { bindings } = prefs.settings;
+    const o = options();
+    desktop.bindings = bindings;
+    desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
+    desktop.invertY = o.invertMouseY;
+    gamepad.mapper.bindings = bindings;
+    Object.assign(gamepad.mapper.options, padOptions(o));
+    if (driveHud) driveHud.showMap = o.minimap;
+  }
+
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
     // (they count when the picture is closed)
@@ -138,14 +171,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     const o = options();
     if (o.showRemoved !== before.showRemoved) game.removals?.refresh();
     game.nav?.mapScreen?.settingsChanged();
-    for (const { desktop, gamepad, driveHud } of game.seats) {
-      desktop.bindings = s.bindings;
-      desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
-      desktop.invertY = o.invertMouseY;
-      gamepad.mapper.bindings = s.bindings;
-      Object.assign(gamepad.mapper.options, padOptions(o));
-      driveHud.showMap = o.minimap;
-    }
+    for (const seat of game.seats) useControls(seat);
     hud.statsVisible = o.showStats;
     hud.notesOff = o.notes === 2;
     if (hud.notesOff) hud.setNote('');
@@ -174,8 +200,8 @@ export function makeGameSettings(host: GameSettingsHost) {
     useResolution(o);
     if (game.scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
-    useVehicleLooks(o);
-    for (const { driving } of game.seats) if (driving) useVehicleOptions(driving, o);
+    useVehicleLooks();
+    for (const seat of game.seats) useVehicleOptions(seat, o);
     // the lists and panels of races show the times and the estimate of the vehicle
     if (o.vehicle !== before.vehicle) game.races?.classChanged();
     engineSound.volume = o.sound ? o.soundVolume : 0;
@@ -252,7 +278,8 @@ export function makeGameSettings(host: GameSettingsHost) {
 
   /** The help and the pad layout; without a house (also: not loaded yet, or failed to load) they name none of its keys. */
   function renderHelpPanels(b: Bindings): void {
-    const hide = helpHidden(hiddenActions(), houseReady());
+    // (`vehicle-look` is for the split screen, which has no help)
+    const hide = helpHidden([...hiddenActions(), 'vehicle-look'], houseReady());
     renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), b, keyLayout, hide);
     renderPadLayout($<HTMLTableElement>('help-pad-keys'), b, hide);
     // the engine's own catalog text, with its <kbd> tags
@@ -263,7 +290,7 @@ export function makeGameSettings(host: GameSettingsHost) {
   function applySettings(s: Settings): boolean {
     useSettings(s);
     const saved = saveSettings(storage, s, prefs.defaults);
-    plugins.events.emit('settingsChanged', { settings: s, options: options() });
+    plugins.events.emit('settingsChanged', { settings: s, options: prefs.own() });
     return saved;
   }
 
@@ -290,7 +317,7 @@ export function makeGameSettings(host: GameSettingsHost) {
       // the benchmark's sweep takes some kinds away for one step, never in a race
       const gone = { share: 0, solid: false };
       const swept = mode === 'free' ? sweptOff : new Set<SweepItem>();
-      game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
+      game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic', mode !== 'free');
       // a race is the same for everyone: no trains
       game.worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!game.worldPkg.trains.enabled && !viewRules) leaveTrain();
@@ -307,22 +334,22 @@ export function makeGameSettings(host: GameSettingsHost) {
   }
 
   /**
-   * The looks and the rear lights, on the player's vehicles and on the ghost; the paint, and a look from a model file, on
-   * the player's alone: the ghost is a built-in one, whoever drove the run.
+   * The looks and the rear lights, on the vehicles of each player and on the ghost; the paint, and a look from a model
+   * file, on the players' alone: the ghost is a built-in one, whoever drove the run. Also while a picture is opened, when
+   * a model file was read for it: what the picture shows is not on them.
    */
-  function useVehicleLooks(o: Options): void {
-    const car = vehicles.car(o.carModel);
-    const bike = vehicles.bike(o.bikeModel);
-    for (const { driving } of game.seats) {
+  function useVehicleLooks(): void {
+    const o = prefs.own();
+    for (const seat of game.seats) {
+      const { driving } = seat;
       if (!driving) continue;
-      if (driving.setCarLook(car)) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
-      if (driving.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
+      const own = optionsOf(seat, o);
+      if (driving.setCarLook(vehicles.car(own.carModel))) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
+      if (driving.setBikeLook(vehicles.bike(own.bikeModel) ?? builtInBike(own.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
       driving.night = o.night;
       driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
-      paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
-      paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
-      paintVehicle(driving.kartModel.root, paintOf('kartPaint', o));
-      if (driving.active) tellVehicleProblem(driving.kind, o);
+      for (const [{ root }, key] of [[driving.model, 'carPaint'], [driving.bikeModel, 'bikePaint'], [driving.kartModel, 'kartPaint']] as const) paintVehicle(root, paintOf(key, own, vehicles.paint(key, own)));
+      if (driving.active) tellVehicleProblem(driving.kind, own);
     }
     if (game.races) {
       game.races.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
@@ -339,17 +366,24 @@ export function makeGameSettings(host: GameSettingsHost) {
     return !!name;
   }
 
-  /** The chosen vehicle (switching mid-race restarts the race with the other one). */
-  function useVehicleOptions(d: Driving, o: Options): void {
-    if (d.switchTo(chosenVehicle(o)) && game.races?.racing) game.races.restart();
+  /** The settings, on the split screen with the vehicles that the player in `seat` chose. */
+  function optionsOf(seat: Seat, o: Options): Options {
+    return game.seats.length > 1 ? { ...o, ...choices.of(game.seats.indexOf(seat)) } : o;
   }
 
-  /** The switch-vehicle key: the next vehicle, remembered in the settings; while driving it takes the place of the one in use. */
-  function switchVehicle(): void {
-    const vehicle = (VEHICLE_CHOICES.indexOf(chosenVehicle(prefs.settings.options)) + 1) % VEHICLE_CHOICES.length;
-    const next = { ...prefs.settings, options: { ...prefs.settings.options, vehicle } };
-    applySettings(next);
-    const kind = chosenVehicle(next.options);
+  /** What the player in `seat` drives, or what they chose while they do not. */
+  const vehicleOf = (seat: Seat): VehicleKind => (seat.driving?.active ? seat.driving.kind : chosenVehicle(optionsOf(seat, options())));
+
+  /** The vehicle that the person chose (switching mid-race restarts the race with the other one). */
+  function useVehicleOptions(seat: Seat, o: Options): void {
+    if (seat.driving?.switchTo(chosenVehicle(optionsOf(seat, o))) && game.races?.racing) game.races.restart();
+  }
+
+  /** The switch-vehicle key of `seat`: the next vehicle, remembered in the settings, or on the split screen in their own choice. */
+  function switchVehicle(seat: Seat): void {
+    if (game.seats.length > 1) return choices.step(game.seats.indexOf(seat), 'vehicle', 1);
+    const kind = nextVehicle(chosenVehicle(prefs.settings.options));
+    applySettings({ ...prefs.settings, options: { ...prefs.settings.options, vehicle: VEHICLE_CHOICES.indexOf(kind) } });
     hud.setNote(game.driving?.active ? t(`game.vehicle.now.${kind}`) : prefs.settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
   }
 
@@ -465,8 +499,12 @@ export function makeGameSettings(host: GameSettingsHost) {
     renderHelpPanels,
     usePhysics,
     useVehicleLooks,
+    useControls,
     useVehicleOptions,
     tellVehicleProblem,
+    choices,
+    optionsOf,
+    vehicleOf,
     switchVehicle,
     nextEngineSound,
     toggleOption,

@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Trascina per spostare · rotella o + − per lo zoom · clicca per impostare la destinazione · / per cercare · C centra · Canc cancella · {key} teletrasporto · M o Esc chiude.',
   'map.keys.pad': 'Gamepad: levetta sinistra sposta, grilletti zoom, A destinazione, X cancella, Y centra, B chiude.',
   'map.keys.padTeleport': 'Gamepad: levetta sinistra sposta, grilletti zoom, A destinazione, X cancella, Y centra, {pad} teletrasporto, B chiude.',
+  'map.half.keys': '{move} sposta · {zoom} zoom · {pick} destinazione · {teleport} teletrasporto · {clear} cancella · {centre} centra · {close} chiudi',
+  'map.half.close': 'Chiudi la mappa',
   'map.point': 'Punto sulla mappa',
   'map.near': 'Vicino a {place}',
   'map.noMap': 'Ancora nessuna mappa a {place}: lì non è pubblicato nulla',

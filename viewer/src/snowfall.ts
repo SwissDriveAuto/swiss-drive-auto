@@ -10,6 +10,8 @@
  *
  * At night the flakes are dark but for those in the headlights and under the street lamps.
  *
+ * Several cameras: the flakes fall once for all (`step`), and the box goes to each camera before it is drawn (`aim`).
+ *
  * No flakes show inside the `shelters` (tunnels, the house), wherever the
  * camera is: from inside one sees the snow fall outside.
  */
@@ -95,7 +97,7 @@ void main() {
   vec3 at0 = (modelMatrix * vec4(p, 1.0)).xyz;
   if (near < 0.4 || vtInOpening(at0)) return;
   // (display values, like the colour)
-  if (vtHeadReach > 0.0) vtLit += 0.6 * sqrt(vtHeadBeam(at0));
+  if (VT_HEADS_ON) vtLit += 0.6 * sqrt(vtHeadBeam(at0));
   if (vtStreetLight.r > 0.0) vtLit += 0.7 * sqrt(vtStreetLit(at0, vec3(0.0, 1.0, 0.0)));
   vtLit = min(vtLit, 1.0);
   // where it was a moment ago, in front of the eye
@@ -148,6 +150,14 @@ function flakeGeometry(count: number): InstancedBufferGeometry {
   return g;
 }
 
+/** What the flakes remember of one camera: the streaks follow its speed. */
+export class SnowView {
+  readonly before = new Vector3();
+  readonly velocity = new Vector3();
+  /** Which snowfall it has seen: it starts again from rest in a new one. */
+  fall = 0;
+}
+
 export class Snowfall {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private readonly openings = openingUniforms();
@@ -156,10 +166,9 @@ export class Snowfall {
   /** How far the flakes have drifted, m, each coordinate within one period. */
   private readonly drift = new Vector3();
   private readonly eye = new Vector3();
-  private readonly before = new Vector3();
-  private readonly velocity = new Vector3();
   private readonly ahead = new Vector3();
-  private fresh = true;
+  /** Counts the times that it began to snow. */
+  private fall = 1;
 
   /** `night`: the lights that the flakes show at night. */
   constructor(night: NightUniforms = nightUniforms()) {
@@ -192,7 +201,7 @@ export class Snowfall {
   show(flakes: LightLook['flakes'], quality: Quality): void {
     this.mesh.visible = !!flakes;
     if (!flakes) {
-      this.fresh = true;
+      this.fall++;
       return;
     }
     // (the shader writes display values, like the sky's)
@@ -201,16 +210,27 @@ export class Snowfall {
     this.mesh.geometry.instanceCount = FLAKES[quality];
   }
 
-  /** Per frame: moves the box with the camera. Without a step (`dt` 0, a pause) the flakes hang in the air and keep their streaks. */
-  update(camera: Camera, dt: number, shelters: Shelters): void {
+  /** Once per frame: the flakes fall. Without a step (`dt` 0, a pause) they hang in the air. */
+  step(dt: number): void {
+    const { drift, uniforms: u } = this;
+    drift.addScaledVector(FALL, dt);
+    drift.set(wrap(drift.x, WIDTH) * WIDTH, wrap(drift.y, HEIGHT) * HEIGHT, wrap(drift.z, WIDTH) * WIDTH);
+    u.vtSway.value = (u.vtSway.value + dt * 0.9) % (2 * Math.PI);
+  }
+
+  /** Before `camera` is drawn: moves the box there. `dt`: the step of this frame (without one the streaks stay). */
+  aim(view: SnowView, camera: Camera, dt: number, shelters: Shelters): void {
+    const { before, velocity } = view;
+    const fresh = view.fall !== this.fall;
     camera.getWorldPosition(this.eye);
-    if (dt > 0 && !this.fresh) {
-      this.ahead.subVectors(this.eye, this.before).divideScalar(dt);
-      if (this.ahead.length() > JUMP) this.velocity.set(0, 0, 0);
-      else this.velocity.lerp(this.ahead, 1 - Math.exp(-dt * 12));
+    if (fresh) velocity.set(0, 0, 0);
+    else if (dt > 0) {
+      this.ahead.subVectors(this.eye, before).divideScalar(dt);
+      if (this.ahead.length() > JUMP) velocity.set(0, 0, 0);
+      else velocity.lerp(this.ahead, 1 - Math.exp(-dt * 12));
     }
-    if (dt > 0 || this.fresh) this.before.copy(this.eye);
-    this.fresh = false;
+    if (dt > 0 || fresh) before.copy(this.eye);
+    view.fall = this.fall;
 
     const at = this.mesh.position;
     camera.getWorldDirection(this.ahead);
@@ -218,12 +238,9 @@ export class Snowfall {
     this.mesh.updateMatrixWorld();
 
     const u = this.uniforms;
-    this.drift.addScaledVector(FALL, dt);
-    this.drift.set(wrap(this.drift.x, WIDTH) * WIDTH, wrap(this.drift.y, HEIGHT) * HEIGHT, wrap(this.drift.z, WIDTH) * WIDTH);
     u.vtOffset.value.set(wrap(this.drift.x - at.x, WIDTH), wrap(this.drift.y - at.y, HEIGHT), wrap(this.drift.z - at.z, WIDTH));
-    u.vtSway.value = (u.vtSway.value + dt * 0.9) % (2 * Math.PI);
-    u.vtStreak.value.subVectors(FALL, this.velocity).multiplyScalar(EXPOSURE).clampLength(0, MAX_STREAK);
-    u.vtOpacity.value = this.opacity * MathUtils.lerp(1, 0.5, Math.min(1, this.velocity.length() / FAST));
+    u.vtStreak.value.subVectors(FALL, velocity).multiplyScalar(EXPOSURE).clampLength(0, MAX_STREAK);
+    u.vtOpacity.value = this.opacity * MathUtils.lerp(1, 0.5, Math.min(1, velocity.length() / FAST));
     setOpenings(this.openings, sheltersInView(shelters(at.x, at.z, SNOW_REACH), this.eye, this.ahead));
   }
 }

@@ -8,6 +8,7 @@ import { padText, type ActionId } from './bindings.ts';
 import { BorderLine } from './border-line.ts';
 import type { GameCredits } from './game-credits.ts';
 import type { GameMenu } from './game-menu.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -21,6 +22,7 @@ import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-
 import { stackOverlays, type MapAt, type MapOverlay } from './map-screen.ts';
 import type { Minimap } from './minimap.ts';
 import { Navigation } from './navigation.ts';
+import { peopleOf } from './people.ts';
 import { resolvePlaceLabel } from './place-label.ts';
 import { checkPlaces } from './places.ts';
 import type { PluginContext } from './plugins.ts';
@@ -39,7 +41,7 @@ type MapBox = Parameters<NonNullable<PluginContext['showOnMap']>>[0];
 export interface GameMapHost {
   options: Pick<GameOptions, 'outline' | 'countryPlaces' | 'userStore'>;
   container: HTMLElement;
-  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'walker' | 'driving' | 'races' | 'raceMap' | 'removals' | 'objectEditor' | 'addressTiles'>;
+  game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'races' | 'raceMap' | 'removals' | 'objectEditor' | 'addressTiles'>;
   signal: AbortSignal;
   renderer: WebGLRenderer;
   scene: Scene;
@@ -72,6 +74,10 @@ export interface GameMapHost {
   /** Whether there is a map at (x, z). */
   hasMap(x: number, z: number): boolean;
   mapAt(x: number, z: number): MapAt;
+  /** On the split screen: says something in the part of `seat`; false when there is one picture. */
+  sayTo(seat: Seat, text: string): boolean;
+  /** Whether `seat` has the map of their part open, or is held by a teleport of their own. */
+  choosing(seat: Seat): boolean;
 }
 
 export function makeGameMap(host: GameMapHost) {
@@ -157,6 +163,7 @@ export function makeGameMap(host: GameMapHost) {
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
+    const [first] = game.seats;
     return new Navigation({
       parent: container,
       map: game.worldPkg?.manifest.map,
@@ -171,13 +178,15 @@ export function makeGameMap(host: GameMapHost) {
       player: () => {
         const d = game.driving?.active ? game.driving.vehicle : undefined;
         const p = d?.position ?? game.walker!.position;
-        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && game.walker!.fly };
+        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d || game.seats.length > 1, flying: !d && game.walker!.fly };
       },
+      people: () => peopleOf(game.seats),
       house,
       origin: v.origin,
       playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
       terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
-      note: (text) => hud.setNote(text),
+      note: (text) => void (host.sayTo(first, text) || hud.setNote(text)),
+      choosing: () => host.choosing(first),
       location: () => (prefs.options().showAddress ? locationHud.line : ''),
       isMapKey: (code) => prefs.settings.bindings.map.keys.includes(code),
       onMapOpen(open) {
@@ -190,12 +199,16 @@ export function makeGameMap(host: GameMapHost) {
       onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
       ...(game.worldPkg ? { coverage: () => game.worldPkg!.coverage() } : {}),
       ...mapOverlay(),
-      // the address lookup at the time of asking: a block with addresses may join later
-      label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (game.addressTiles ? resolvePlaceLabel(game.addressTiles, x, z, kind) : Promise.resolve('')),
+      label: labelOf,
       teleport: jumps.to,
       racing: () => !!game.races?.racing,
       mapAt,
       held: () => !!jumps.teleporter?.holding,
+      mapButtons: () =>
+        (['map', 'drive-map'] as const).flatMap((id) => {
+          const pad = /^b(\d+)$/.exec(prefs.settings.bindings[id].pad[0] ?? '');
+          return pad ? [Number(pad[1])] : [];
+        }),
       arrivedAtRace: (id) => game.races?.choose(id),
       teleportBinding() {
         const b = prefs.settings.bindings['map-teleport'];
@@ -205,13 +218,47 @@ export function makeGameMap(host: GameMapHost) {
     });
   }
 
+  /** The destination and the route of a second person on the split screen: on the same roads, without a large map (split-maps.ts). */
+  function navigationOf(seat: Seat, parent: HTMLElement): Navigation {
+    const w = game.worldPkg!;
+    return new Navigation({
+      parent,
+      map: undefined,
+      source: w.source,
+      credits: credits.sources,
+      openCredits: credits.open,
+      covered: () => false,
+      extent: w.extent,
+      scene,
+      roads: w.network,
+      player() {
+        const { x, z } = seatPosition(seat);
+        const flying = seatFlies(seat);
+        // (nobody walks on the split screen: a route is for a vehicle)
+        return { x, z, yaw: flying ? seat.desktop.yaw : (seat.driving?.vehicle.yaw ?? 0), driving: true, flying };
+      },
+      house,
+      terrainHeightAt: (x, z) => w.terrainHeightAt(x, z),
+      note: (text) => void host.sayTo(seat, text),
+      choosing: () => host.choosing(seat),
+      location: () => '',
+      isMapKey: () => false,
+      onMapOpen: () => undefined,
+      label: labelOf,
+      shares: nav!,
+    });
+  }
+
+  // the address lookup at the time of asking: a block with addresses may join later
+  const labelOf = (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]): Promise<string> => (game.addressTiles ? resolvePlaceLabel(game.addressTiles, x, z, kind) : Promise.resolve(''));
+
   /** What is drawn and edited over the map, and the entries of its "Edit map" menu. */
   function mapOverlay(): { overlay?: MapOverlay } {
     const placer = housePlacer();
     const tools: MapOverlay | undefined = placer && {
       panel: Object.assign(document.createElement('div'), { hidden: true }),
       draw: () => undefined,
-      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing, open: () => void openHousePlacer(placer) }],
+      mapTools: () => [{ id: 'house', label: t('edit.house.open'), disabled: !!game.races?.editor || !!game.races?.racing || game.seats.length > 1, open: () => void openHousePlacer(placer) }],
     };
     // (the tools whose clicks come first in front)
     const list = [game.objectEditor, game.removals, game.raceMap ?? roadEditor, tools].filter((o): o is NonNullable<typeof o> => !!o);
@@ -246,6 +293,7 @@ export function makeGameMap(host: GameMapHost) {
     get roadEditor() { return roadEditor; },
     setupRoadTool,
     setup,
+    navigationOf,
     toggle,
     teleportToDestination,
     showOnMap,

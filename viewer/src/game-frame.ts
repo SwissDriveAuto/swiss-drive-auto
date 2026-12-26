@@ -5,7 +5,7 @@
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
-import type { EngineSound } from './engine-sound.ts';
+import { type EngineSound, type Heard, heardFrom, voicePan } from './engine-sound.ts';
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
 import type { makeGameDisplays } from './game-displays.ts';
@@ -18,13 +18,14 @@ import type { GameOpenPicture } from './game-open-picture.ts';
 import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
-import { seatPosition, type Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
+import type { makeGameSplit } from './game-split.ts';
+import type { makeSplitRace } from './split-race.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameVehicles } from './game-vehicles.ts';
 import type { makeGameWalk } from './game-walk.ts';
-import type { HeadlightPose } from './headlights.ts';
 import type { Hud } from './hud.ts';
 import type { InputHold } from './input-hold.ts';
 import type { Graphics } from './lighting.ts';
@@ -32,6 +33,11 @@ import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
+import type { SplitFly } from './split-fly.ts';
+import type { makeSplitGuides } from './split-guides.ts';
+import type { SplitMaps } from './split-maps.ts';
+import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
+import type { SplitVehicles } from './split-vehicles.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
 import type { WorldView } from './stream-view.ts';
@@ -77,7 +83,13 @@ export interface GameFrameHost {
   benchArea: ReturnType<typeof makeGameBenchmark>;
   loadArea: Pick<ReturnType<typeof makeGameLoad>, 'worldReaches' | 'reportPosition'>;
   placeArea: Pick<ReturnType<typeof makeGameLastPlace>, 'update'>;
-  pause: Pick<GamePause, 'frame' | 'time' | 'picture'>;
+  pause: Pick<GamePause, 'frame' | 'time' | 'picture' | 'fullView'>;
+  split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display' | 'racers' | 'beforePicture' | 'afterPicture'>;
+  splitRace: ReturnType<typeof makeSplitRace>;
+  splitGuides: ReturnType<typeof makeSplitGuides>;
+  splitMaps: SplitMaps;
+  splitFly: SplitFly;
+  splitVehicles: SplitVehicles;
   openPicture: Pick<GameOpenPicture, 'update' | 'light'>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
@@ -85,7 +97,7 @@ export interface GameFrameHost {
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -135,11 +147,11 @@ export function makeGameFrame(host: GameFrameHost) {
     return houseArea.overHouse(camPos.x, camPos.z);
   }
 
-  /** The headlights of the vehicle that `s` uses, also where it was left, and whether it stands in a tunnel. */
-  function vehicleLight({ driving }: Seat): { headlights?: HeadlightPose; inTunnel?: boolean } {
-    if (!driving?.placed) return {};
+  /** Whether the vehicle that `s` uses, also where it was left, stands in a tunnel. */
+  function inTunnel({ driving }: Seat): boolean {
+    if (!driving?.placed) return false;
     const { x, y, z } = driving.vehicle.position;
-    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
+    return !!driving.world.roads.tubeAt(x, z, y + 0.5);
   }
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -155,21 +167,22 @@ export function makeGameFrame(host: GameFrameHost) {
   let lastEdgeNote = 0;
 
   /** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
-  function keepInside(w: WorldStreamer, time: number): void {
-    const p = game.walker!.position;
+  function keepInside(s: Seat, w: WorldStreamer, time: number): void {
+    const p = s.walker!.position;
+    const hold = splitMaps.heldAt(s) ?? (s === seat ? jumps.hold : undefined);
     if (!w.outside(p.x, p.z, 2)) return;
     // a joined block whose ground is still loading: a flyer, or a teleport waiting there, stays (a walker is held out)
-    if ((game.walker!.fly || jumps.hold) && w.loadingAt(p.x, p.z)) return;
+    if ((s.walker!.fly || hold) && w.loadingAt(p.x, p.z)) return;
     // a teleport waiting over a block of the map that is still opening (teleport.ts holds it, or brings the player back)
-    if (jumps.hold && worldReaches(p.x, p.z)) return;
+    if (hold && worldReaches(p.x, p.z)) return;
     const q = w.nearestInside(p.x, p.z, 2);
     p.x = q.x;
     p.z = q.z;
-    rig.position.x = p.x;
-    rig.position.z = p.z;
+    s.rig.position.x = p.x;
+    s.rig.position.z = p.z;
     if (time - lastEdgeNote > 4000) {
       lastEdgeNote = time;
-      hud.setNote(t('game.map.edge'));
+      if (!splitMaps.say(s, t('game.map.edge'))) hud.setNote(t('game.map.edge'));
     }
   }
 
@@ -179,6 +192,47 @@ export function makeGameFrame(host: GameFrameHost) {
     if (camera.near === near) return;
     camera.near = near;
     camera.updateProjectionMatrix();
+  }
+
+  /** Where each picture is on the screen. */
+  let parts: readonly Part[] = [];
+  let whole = { count: 0, width: 0, height: 0 };
+
+  /** Gives each person their part of the screen and their camera its shape; the free camera of a pause has the whole screen. */
+  function shareScreen(): void {
+    // (a headset has cameras of its own)
+    if (renderer.xr.isPresenting) return;
+    const [count, width, height] = [pause.fullView ? 1 : seats.length, window.innerWidth, window.innerHeight];
+    if (whole.count !== count || whole.width !== width || whole.height !== height) {
+      whole = { count, width, height };
+      parts = partsOf(count, width, height);
+    }
+    for (let i = 0; i < seats.length; i++) {
+      const { camera } = seats[i]!;
+      const part = parts[i] ?? parts[0]!;
+      const aspect = part.width / part.height;
+      // (the free camera zooms)
+      const fov = pause.fullView ? camera.fov : count > 1 ? viewAngle(aspect) : VIEW_ANGLE;
+      if (camera.aspect === aspect && camera.fov === fov) continue;
+      camera.aspect = aspect;
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  /** What everybody at the screen hears: the vehicle of each one who drove in this frame. */
+  function everyVehicleHeard(): Heard[] {
+    // (a headset or the free camera has one picture)
+    const beside = parts.length > 1 && parts[1]!.x > 0;
+    // (somebody in the air may be far from the others; while all drive, each sits in what is heard)
+    const apart = seats.some(seatFlies);
+    return seats.map((s, i) => {
+      const { driving, controls: input } = s;
+      s.controls = undefined;
+      const vehicle = driving?.active ? driving.vehicle : undefined;
+      const loudness = apart && vehicle ? heardFrom(seats.map((o) => o.rig.position.distanceTo(vehicle.position))) : 1;
+      return { vehicle, input, crashed: driving?.kind === 'bike' && !!driving.bike.crash, pan: voicePan(i, seats.length, beside), loudness };
+    });
   }
 
   const views: WorldView[] = [];
@@ -191,9 +245,50 @@ export function makeGameFrame(host: GameFrameHost) {
       const v = (views[i] ??= { camera: s.camera, focus: s.rig.position });
       v.camera = s.camera;
       v.focus = seatPosition(s);
+      v.flies = seats.length > 1 && seatFlies(s);
+      if (parts.length > 1) v.height = parts[i]!.height * renderer.getPixelRatio();
+      else delete v.height;
     }
     views.length = seats.length;
     return views;
+  }
+
+  /** Moves the light, the fog, the sky and the snow to the camera of `s`. `worldDt`: the step of the world. */
+  function lightFor(s: Seat, dt: number, worldDt: number): void {
+    const pictured = openPicture.light();
+    graphics.aim(s.light, s.camera, { heightAboveGround: heightAboveGround(s), indoor: insideHouse(s), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, inTunnel: pictured ? pictured.inTunnel : inTunnel(s) }, dt, worldDt);
+  }
+
+  /** Draws the picture of everybody at the screen, each in their part: what looks different from each camera is set just before. */
+  function drawParts(dt: number, worldDt: number): void {
+    const { height } = whole;
+    const { info } = renderer;
+    // (the numbers of all parts together)
+    info.autoReset = false;
+    info.reset();
+    renderer.setScissorTest(true);
+    for (let i = 0; i < parts.length; i++) {
+      const s = seats[i]!;
+      const p = parts[i]!;
+      // (their map or a loading screen is over it)
+      if (splitMaps.covers(s)) continue;
+      game.worldPkg?.aim(i);
+      splitMaps.aim(i);
+      lightFor(s, dt, worldDt);
+      s.camera.getWorldPosition(camPos);
+      game.races?.aim(camPos.x, camPos.z, camPos.y, i);
+      // a rider is missing in their own view only
+      for (let j = 0; j < seats.length; j++) seats[j]!.driving?.showWhole(j !== i || seatFlies(s));
+      split.beforePicture(i);
+      // (counted from the bottom)
+      renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height);
+      renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
+      renderer.render(scene, s.camera);
+      split.afterPicture();
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, whole.width, height);
+    info.autoReset = true;
   }
 
   const marks = { frame: false, drivable: false };
@@ -234,16 +329,25 @@ export function makeGameFrame(host: GameFrameHost) {
     if (readsPad) for (let i = 0; i < seats.length; i++) pollGamepad(seats[i]!, padHeld);
     else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
-    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+    const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
     settingsPage.update(performance.now(), padHeld || dialogOpen);
     menu.update(padHeld || dialogOpen);
+    const asked = confirmDialog.isOpen;
     confirmDialog.update(padHeld);
+    split.dialog.update(padHeld);
     if (game.nav?.mapScreen) game.nav.mapScreen.padPaused = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen;
     game.nav?.update(performance.now());
     const held = !!jumps.teleporter?.update(performance.now(), jumps.pictureReady) && !!jumps.hold;
     // the pause: nothing moves, and the free camera is drawn
-    const still = pause.frame(before, dt, seat.padIntent, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen);
+    const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen, asked || confirmDialog.isOpen);
     const worldTime = pause.time(time);
+    const taken = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen;
+    splitMaps.update(performance.now(), taken);
+    shareScreen();
+    split.display.update(parts, seats, split.racers.map((r) => r.name), splitFly.flight);
+    splitVehicles.update(performance.now(), taken, parts);
+    // (the button that has just answered a question is not for the box under it)
+    splitRace.update(padHeld || asked || confirmDialog.isOpen, taken);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -256,14 +360,29 @@ export function makeGameFrame(host: GameFrameHost) {
       const h = jumps.hold!;
       rig.position.set(h.x, h.y, h.z);
       // (behind a screen nobody looks round: what they will see is loaded)
-      rig.rotation.y = desktop.yaw = game.driving?.active || jumps.jumpWait ? h.yaw : desktop.yaw;
+      rig.rotation.y = desktop.yaw = game.driving?.active || jumps.hasScreen ? h.yaw : desktop.yaw;
       camera.position.y = eyeHeight;
       camera.rotation.set(-0.12, 0, 0);
     } else if (game.walker && !paused) {
       updateTrains(dt);
+      // (also when one player goes on alone in the air, above a vehicle that still falls)
+      splitFly.update(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) updateDriving(seats[i]!, dt, worldTime / 1000, seats[i]!.dataHold);
+      else if (seat.driving?.active || seats.length > 1) {
+        splitRace.begin(dt);
+        const holds = splitRace.holds || jumps.covering;
+        for (let i = 0; i < seats.length; i++) {
+          const s = seats[i]!;
+          const at = splitMaps.heldAt(s);
+          if (at) {
+            // (the world there loads)
+            s.rig.position.set(at.x, at.y, at.z);
+            s.rig.rotation.y = at.yaw;
+            s.camera.rotation.set(-0.12, 0, 0);
+          } else if (seatFlies(s)) splitFly.fly(s, dt, holds || splitMaps.holds(s));
+          else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, holds || s.dataHold || splitMaps.holds(s) || splitVehicles.holds(s));
+        }
+        splitRace.look(dt);
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);
@@ -274,7 +393,7 @@ export function makeGameFrame(host: GameFrameHost) {
     if (still) updateTrains(0);
     if (!paused && !held && !dialogOpen) (objectArea.placer ?? houseArea.placer)?.update(performance.now());
     if (game.scenery?.update) {
-      if (game.worldPkg && game.walker && !game.driving?.active && !benchPose && !still) keepInside(game.worldPkg, time);
+      if (game.worldPkg && !benchPose && !still) for (const s of seats) if (s.walker && !s.driving?.active) keepInside(s, game.worldPkg, time);
       if (game.loaded) reportPosition(time);
       jumps.coverWorld();
       game.scenery.update(allViews(), performance.now(), pause.time(performance.now()));
@@ -289,18 +408,26 @@ export function makeGameFrame(host: GameFrameHost) {
     }
     camera.getWorldPosition(camPos);
     // (an opened picture has a race of its own, and the player's run waits)
-    if (!openPicture.update(worldTime / 1000, camPos) && game.races && game.walker) game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y);
+    if (!openPicture.update(worldTime / 1000, camPos) && game.races && game.walker) game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y, seats.length > 1 ? seatPosition(seats[1]!) : undefined);
     game.removals?.update();
-    engineSound.update(dt, seat.controls && seat.driving?.active ? seat.driving.vehicle : undefined, seat.controls, seat.driving?.kind === 'bike' && !!seat.driving.bike.crash);
-    seat.controls = undefined;
+    engineSound.update(dt, everyVehicleHeard());
     aimEl.hidden = !game.designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(seat), indoor: insideHouse(seat), gameGround: !game.scenery || game.worldPkg?.look === 'game', shelters, ...(openPicture.light() ?? vehicleLight(seat)) }, dt, still ? 0 : dt);
+    const worldDt = still ? 0 : dt;
+    const pictured = openPicture.light();
+    // the headlights of a vehicle are on also where it was left
+    graphics.step(pictured ? [pictured.headlights] : seats.map(({ driving }) => (driving?.placed ? driving.headlights() : undefined)), dt, worldDt);
+    if (parts.length < 2) lightFor(seat, dt, worldDt);
+    host.splitGuides.update(parts, time);
+    splitMaps.draw(performance.now(), parts);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
     jumps.updateJump(performance.now());
     if (still) pause.picture.draw();
     // a jump that waits keeps the last picture until its screen is there
-    if ((!mapOpen && !jumps.jumpWait?.keepsPicture) || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if ((!mapOpen && !jumps.jumpWait.keepsPicture) || renderer.xr.isPresenting) {
+      if (parts.length > 1 && parts.length === seats.length) drawParts(dt, worldDt);
+      else renderer.render(scene, camera);
+    }
     if (timed) bench.gpuTimer.end();
     markProgress();
     placeArea.update();

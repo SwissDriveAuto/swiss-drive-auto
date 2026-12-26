@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Ziehen zum Verschieben · Mausrad oder + − zum Zoomen · Klick setzt das Ziel · / zum Suchen · C zentrieren · Entf löschen · {key} teleportieren · M oder Esc schliessen.',
   'map.keys.pad': 'Gamepad: linker Stick verschiebt, Trigger zoomen, A Ziel, X löschen, Y zentrieren, B schliessen.',
   'map.keys.padTeleport': 'Gamepad: linker Stick verschiebt, Trigger zoomen, A Ziel, X löschen, Y zentrieren, {pad} teleportieren, B schliessen.',
+  'map.half.keys': '{move} verschieben · {zoom} zoomen · {pick} Ziel · {teleport} teleportieren · {clear} löschen · {centre} zentrieren · {close} schliessen',
+  'map.half.close': 'Karte schliessen',
   'map.point': 'Punkt auf der Karte',
   'map.near': 'Bei {place}',
   'map.noMap': 'Noch keine Karte bei {place}: dort ist nichts veröffentlicht',

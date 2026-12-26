@@ -9,6 +9,9 @@ import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import type { makeGameRaces } from './game-races.ts';
 import type { GameSettings } from './game-settings.ts';
+import type { makeGameSplit } from './game-split.ts';
+import type { SplitMaps } from './split-maps.ts';
+import type { makeSplitRace } from './split-race.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
 import type { makeGameWalk } from './game-walk.ts';
@@ -45,6 +48,9 @@ export interface GameDebugHost {
   walkArea: ReturnType<typeof makeGameWalk>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   pause: GamePause;
+  split: ReturnType<typeof makeGameSplit>;
+  splitMaps: SplitMaps;
+  splitRace: ReturnType<typeof makeSplitRace>;
   openPicture: GameOpenPicture;
   toggleDriving(): Promise<void>;
   /** Measures the frame rate for `ms`. */
@@ -55,7 +61,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, openPicture, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, openPicture, split, splitMaps, splitRace, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -250,6 +256,14 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     action: onAction,
     /** The pause (game-pause.ts): `begin`, `end`, `on`, and the picture as data, `view()` (tests). */
     pause,
+    /** The split screen (game-split.ts): `start([one, two])` with what each plays, without the dialog; `end()` (tests). */
+    split,
+    /** The maps in its parts (split-maps.ts). */
+    splitMaps,
+    /** The race on the split screen (split-race.ts): `rules` while there is one (tests). */
+    splitRace,
+    /** Everybody at the screen (tests). */
+    seats: game.seats,
     /** Opening a picture again (game-open-picture.ts): `open`, `view` (tests). */
     openPicture,
     setView(yaw: number, pitch = 0) {

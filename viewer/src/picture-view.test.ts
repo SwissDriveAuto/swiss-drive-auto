@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PictureOptions, PictureRecipe, RecipeVehicle } from './picture-recipe.ts';
 import { pictureOptions } from './picture-recipe.ts';
-import { mapDifferences, mustMove, onGround, sameCoordinates, SCENE_OPTIONS, VEHICLE_ROOM, viewOptions } from './picture-view.ts';
+import { mapDifferences, missingBlock, mustMove, onGround, sameCoordinates, SCENE_OPTIONS, VEHICLE_ROOM, viewOptions } from './picture-view.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 
 const mine: PictureOptions = { ...pictureOptions(DEFAULT_OPTIONS), quality: 1, shadows: false, night: false, trees: true };
@@ -27,7 +27,7 @@ describe('the options of an opened picture', () => {
 
 describe('another version of the map', () => {
   type Blocks = PictureRecipe['versions']['map']['blocks'];
-  const compare = (a: Blocks, b: Blocks) => mapDifferences({ data: 'x', blocks: a }, { data: 'y', blocks: b });
+  const compare = (a: Blocks, b: Blocks, why?: 'other' | 'gone') => mapDifferences({ data: 'x', blocks: a }, { data: 'y', blocks: b }, () => why);
   it('is told by the layers, or else by the revision', () => {
     const a = { x: { revision: '1', layers: { roads: 'r1' } } };
     assert.deepEqual(compare(a, a), { other: false, gone: false });
@@ -35,11 +35,33 @@ describe('another version of the map', () => {
     assert.deepEqual(compare(a, { x: { revision: '1', layers: { roads: 'r2' } } }), { other: true, gone: false });
     assert.deepEqual(compare(a, { x: { revision: '1', layers: { roads: 'r1', trees: 't' } } }), { other: true, gone: false });
     assert.deepEqual(compare({ x: { revision: '1' } }, { x: { revision: '2' } }), { other: true, gone: false });
-    assert.deepEqual(compare(a, {}), { other: false, gone: true });
-    assert.deepEqual(compare(a, { ...a, y: {} }), { other: true, gone: false }, 'a new block in the view');
+    assert.deepEqual(compare(a, {}, 'gone'), { other: false, gone: true });
+    assert.deepEqual(compare(a, {}, 'other'), { other: true, gone: false });
     assert.deepEqual(compare({}, a), { other: false, gone: false }, 'the picture does not say it');
     assert.deepEqual(compare({}, {}), { other: true, gone: false }, 'a map without ids: other data');
-    assert.deepEqual(mapDifferences({ data: 'x', blocks: {} }, { data: 'x', blocks: {} }), { other: false, gone: false });
+    assert.deepEqual(mapDifferences({ data: 'x', blocks: {} }, { data: 'x', blocks: {} }, () => undefined), { other: false, gone: false });
+  });
+
+  it('is not told by blocks that are open in one of them only: a published map opens them one after the other', () => {
+    const a = { x: { layers: { roads: 'r1' } } };
+    const b = { ...a, y: { layers: { roads: 'r7' } } };
+    assert.deepEqual(compare(b, a), { other: false, gone: false }, 'not open yet');
+    assert.deepEqual(compare(a, b), { other: false, gone: false }, 'it was not open in the picture');
+    assert.deepEqual(compare(b, { x: { layers: { roads: 'r2' } } }), { other: true, gone: false });
+  });
+
+  it('is told by a block that is missing only when the map there surely is another one, or there is none', () => {
+    const [id, own] = ['2592-1200', '2601-1203'];
+    const area = { minE: 2_592_000, minN: 1_200_000, maxE: 2_608_000, maxN: 1_216_000 };
+    const nowhere = { minE: 0, minN: 0, maxE: 1, maxN: 1 };
+    assert.equal(missingBlock(id, [{ id, area }], () => 'here'), undefined, 'open, but behind the camera');
+    assert.equal(missingBlock(id, [{ id }], () => 'here'), undefined, 'the same without a race build');
+    assert.equal(missingBlock(id, [{ id: '2608-1200', area: nowhere }], () => 'far'), undefined, 'not open yet');
+    assert.equal(missingBlock(id, [], () => 'here'), undefined, 'a map without ids does not tell');
+    assert.equal(missingBlock(id, [{ id: '2608-1200', area: nowhere }], () => 'here'), undefined, 'the map there has no id');
+    assert.equal(missingBlock(id, [{ id: '2608-1200', area: nowhere }], () => 'none'), 'gone');
+    assert.equal(missingBlock(id, [{ id: own, area }], () => 'here'), 'other', 'another package of the same place');
+    assert.equal(missingBlock(own, [{ id, area }], () => 'here'), 'other', 'a picture on such a package');
   });
 
   it('the same coordinates', () => {

@@ -1,12 +1,14 @@
 /** How the street objects of a world package load beside its roads, and what a vehicle waits for. Without a GPU. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { encodeGround } from '../../tools/map/world/ground-format.ts';
 import { OBJECT_KINDS } from '../../tools/map/world/objects-format.ts';
 import { TILE_FLAG_GROUND, type WorldManifest } from '../../tools/map/world/types.ts';
 import { Graphics } from './lighting.ts';
 import { LoadError } from './load-failure.ts';
-import { obstacleRules } from './obstacles.ts';
+import { obstacleRules, type ObstacleMode } from './obstacles.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
@@ -41,7 +43,7 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const warn = t.mock.method(console, 'warn', () => undefined);
-  const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
+  const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, shadowMap: {}, initTexture: () => undefined, getDrawingBufferSize: (v: { set(x: number, y: number): unknown }) => v.set(800, 600) } as unknown as WebGLRenderer;
   const w = new WorldStreamer({ ...MANIFEST, ...more.manifest } as WorldManifest, {
     renderer,
     loader: {} as WorldOptions['loader'],
@@ -61,7 +63,7 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
       await new Promise((r) => setImmediate(r));
     }
   };
-  const race = (mode: 'arcade' | 'realistic') => w.setObstacles(obstacleRules(mode, DEFAULT_OPTIONS), mode === 'realistic');
+  const race = (mode: ObstacleMode) => w.setObstacles(obstacleRules(mode, DEFAULT_OPTIONS), mode === 'realistic', mode !== 'free');
   return { w, frames, race, warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => m.includes('o/0_0')) };
 }
 
@@ -154,6 +156,34 @@ test('a vehicle waits for its road; the reason of a failure is kept, and a road 
   answer = () => bytes(LINES);
   await frames(300100);
   assert.ok(w.network.hasTile('0_0'), 'it is still asked for now and then');
+});
+
+test('every race waits for the land cover, which says where a square is; free driving does not', async (t) => {
+  // asphalt in the west half of the square, 250 pixels of 4 m
+  const size = 250;
+  const b = new Uint8Array(size * size * 4).map((_, i) => (i % 4 === 3 && (i >> 2) % size < size / 2 ? 255 : 0));
+  const file = gzipSync(encodeGround({ size, a: new Uint8Array(b.length), b, trees: new Uint16Array() }));
+  let up = false;
+  const { w, frames, race } = world(t, async () => bytes(OBJECTS), undefined, {
+    manifest: { terrain: { ...MANIFEST.terrain, tiles: [[0, 0, 0, 0, 1, TILE_FLAG_GROUND, 0]] } },
+    fetch: (f) => {
+      if (!f.startsWith('g/')) return undefined;
+      if (!up) throw new LoadError(f, { status: 503 });
+      return new Uint8Array(file).buffer;
+    },
+  });
+  race('free');
+  await frames();
+  assert.equal(w.drivableAt(500, 500).ok, true);
+  race('arcade');
+  await frames();
+  assert.equal(w.drivableAt(500, 500).ok, false);
+  up = true;
+  for (let i = 0; i < 20 && !w.drivableAt(500, 500).ok; i++) await frames(3000);
+  assert.equal(w.drivableAt(500, 500).ok, true);
+  const at = (x: number, r: boolean) => w.network.surfaceAt(x, 300, r);
+  assert.deepEqual([at(400, true), at(600, true), at(400, false)], ['paved', 'off', 'off']);
+  assert.deepEqual([await w.hardGroundFileAt(400, 300), await w.hardGroundFileAt(600, 300)], ['paved', undefined]);
 });
 
 test('land cover given up in a realistic race is told, and the run is not one on this build of the map', async (t) => {

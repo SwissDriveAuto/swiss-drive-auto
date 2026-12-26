@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Trage pentru a deplasa · rotița sau + − pentru zoom · clic pentru a seta destinația · / pentru căutare · C centrează · Delete șterge · {key} teleportare · M sau Esc închide.',
   'map.keys.pad': 'Gamepad: stick-ul stâng deplasează, trăgaciurile fac zoom, A destinație, X șterge, Y centrează, B închide.',
   'map.keys.padTeleport': 'Gamepad: stick-ul stâng deplasează, trăgaciurile fac zoom, A destinație, X șterge, Y centrează, {pad} teleportare, B închide.',
+  'map.half.keys': '{move} deplasează · {zoom} zoom · {pick} destinație · {teleport} teleportare · {clear} șterge · {centre} centrează · {close} închide',
+  'map.half.close': 'Închide harta',
   'map.point': 'Punct pe hartă',
   'map.near': 'Lângă {place}',
   'map.noMap': 'Încă nu există hartă la {place}: acolo nu s-a publicat nimic',
