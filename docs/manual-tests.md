@@ -492,10 +492,10 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P27 | On the split screen, one of you opens the map and chooses a destination while the other one drives. Then both open the map. | Each controls only their own map, and finds the buttons without help. The picture of the one who drives stays smooth. |
 | P28 | On the split screen, one of you teleports far away from the map. The other one drives fast all the time. | Only one half shows the loading screen. The other picture does not stop or jerk. When the screen goes, the new place is complete. |
 | P29 | After such a teleport, answer "Teleport too?" once with yes, once with no, and once not at all. | You have time to read and to answer while you drive. After yes you stand beside the other one. |
-| P30 | On the split screen, one of you flies (R3, or 1 / 0 on the keyboard) and follows the other one, who drives over jumps. | You find the buttons without help. It is easy to follow the vehicle and to look at it. |
-| P31 | One of you flies very fast over new areas. The other one drives fast in another direction all the time. | The driver's picture stays smooth, and the road is always there in time. |
-| P32 | Leave the vehicle to fly in the middle of a jump. Later get in again, once above a road and once far from every road. | The empty vehicle lands and stays there. You are back on a road, or a note says why not. |
-| P33 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
+| P40 | On the split screen, one of you flies (R3, or 1 / 0 on the keyboard) and follows the other one, who drives over jumps. | You find the buttons without help. It is easy to follow the vehicle and to look at it. |
+| P41 | One of you flies very fast over new areas. The other one drives fast in another direction all the time. | The driver's picture stays smooth, and the road is always there in time. |
+| P42 | Leave the vehicle to fly in the middle of a jump. Later get in again, once above a road and once far from every road. | The empty vehicle lands and stays there. You are back on a road, or a note says why not. |
+| P43 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
 
 ## H: House
 
