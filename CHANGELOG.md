@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- `npm run blocks -- publish` (and `publishBlocks`) reads `catalog.json` again for up to 15 seconds when the storage still returns the version before, instead of stopping at once. The message says if the storage is behind or if somebody else wrote the catalog ([tools/blocks/README.md](tools/blocks/README.md)). New option `wait` for tests.
 - **Three additions for plugins** ([viewer/ENGINE.md](viewer/ENGINE.md#plugins)). **What a host has to do: nothing.**
   - An object of `ctx.objects.show()` can have `insteadOf`, the id of an extra object of the host: while the new one is drawn, the old one is neither drawn nor solid; in a race the old one is there. New type `PluginObject`.
   - The new event `raceAborted`, with a `reason`, when a run ends without a finish. After each `raceReady` comes either this or `raceFinished`. New types `RaceAbortedEvent` and `RaceAbortReason`.
