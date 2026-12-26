@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PadState } from './gamepad.ts';
+import type { VehicleChoice } from './split-choice.ts';
 import { PLAYER_KEY, SplitJoin } from './split-join.ts';
+import { SplitPeople } from './split-people.ts';
 
 const pad = (id: string, ...down: number[]): PadState & { id: string } => ({ id, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) }) as unknown as PadState & { id: string };
-const [A, B, LB, DOWN, RIGHT] = [0, 1, 4, 13, 15];
+const [A, B, LB, DOWN, LEFT, RIGHT] = [0, 1, 4, 13, 14, 15];
 const BUTTONS = { vehicle: [LB], look: [DOWN] };
 const KINDS = ['car', 'bike', 'kart'] as const;
 /** Everybody has a car at first; `steps`: what was changed. */
 function choices(steps: string[] = []) {
   const kinds = [0, 0];
+  const people = new SplitPeople(undefined);
   return {
+    get names() {
+      return people.names;
+    },
+    who: (place: number) => people.who(place),
+    choose: (place: number, id: string | undefined) => people.choose(place, id, {} as VehicleChoice),
+    type: (place: number, name: string) => people.type(place, name, {} as VehicleChoice),
     kind: (place: number) => KINDS[kinds[place]!]!,
     rows: () => (['vehicle', 'model', 'colour'] as const).map((id) => ({ id, label: id, value: '' })),
     step(place: number, row: string, by: 1 | -1) {
@@ -64,37 +73,52 @@ describe('joining the split screen', () => {
     assert.equal(j.people[0], undefined);
   });
 
-  it('takes the next name for each person, never one that the other one has, and a guest after the last', () => {
-    const players = ['Ann', 'Ben', 'Cat'].map((name) => ({ id: name.toLowerCase(), name, colour: '#3b82f6' }));
-    const j = new SplitJoin(choices(), [pad('one'), null], BUTTONS, players);
-    const names = () => j.people.map((p) => p && (p.player?.name ?? 'guest'));
+  it('takes the next name for each person with a gamepad and with a key, and no name after the last', () => {
+    const c = choices();
+    const j = new SplitJoin(c, [pad('one'), null], BUTTONS);
+    const names = () => [0, 1].map((i) => c.who(i)?.name);
     hold(j, 0, 200, pad('one', A), null);
     j.keyDown('KeyW');
-    assert.deepEqual(names(), ['Ann', 'Ben']);
-    const right = (t: number) => {
+    let t = 300;
+    const press = (button: number) => {
       hold(j, t, 40, pad('one'), null);
-      hold(j, t + 100, 40, pad('one', RIGHT), null);
+      hold(j, t + 100, 40, pad('one', button), null);
+      t += 200;
     };
-    right(300);
+    press(RIGHT);
+    assert.deepEqual(names(), [undefined, undefined], 'nobody has typed a name');
+    for (const name of ['Ann', 'Cat']) j.type(0, name);
+    j.type(1, 'Ben');
     assert.deepEqual(names(), ['Cat', 'Ben']);
-    right(600);
-    assert.deepEqual(names(), ['guest', 'Ben']);
-    right(900);
+    // Ann, Cat, Ben, none: over the name of the other one, who gets it back
+    press(RIGHT);
+    assert.deepEqual(names(), ['Ben', 'Cat'], 'the two change places');
+    press(RIGHT);
+    assert.deepEqual(names(), [undefined, 'Ben']);
+    press(RIGHT);
     assert.deepEqual(names(), ['Ann', 'Ben']);
+    press(LEFT);
+    assert.deepEqual(names(), [undefined, 'Ben']);
+    press(RIGHT);
     j.keyDown(PLAYER_KEY.left);
-    assert.deepEqual(names(), ['Ann', 'Cat']);
-    j.changePlayer(1, -1);
-    j.changePlayer(1, -1);
-    assert.deepEqual(names(), ['Ann', 'guest'], 'before the first one comes the guest');
+    assert.deepEqual(names(), ['Ann', undefined]);
+    j.type(1, ' - ');
+    assert.deepEqual(names(), ['Ann', undefined], 'no letter, no name');
   });
 
-  it('two guests can drive when there is one player only', () => {
-    const j = new SplitJoin(choices(), [], BUTTONS, [{ id: 'ann', name: 'Ann', colour: '#3b82f6' }]);
+  it('two with a name each change sides with one press, and back', () => {
+    const c = choices();
+    const j = new SplitJoin(c, [], BUTTONS);
     j.keyDown('KeyW');
     j.keyDown('ArrowUp');
-    assert.deepEqual(j.people.map((p) => p?.player?.name), ['Ann', undefined]);
-    j.changePlayer(0);
-    assert.deepEqual(j.people.map((p) => p?.player?.name), [undefined, undefined]);
+    j.type(0, 'Ann');
+    j.type(1, 'Ben');
+    j.next(0);
+    assert.deepEqual([c.who(0)?.name, c.who(1)?.name], ['Ben', 'Ann']);
+    // the other one has done something meanwhile: that stays
+    j.change(1, 'vehicle');
+    j.next(0, -1);
+    assert.deepEqual([c.who(0)?.name, c.who(1)?.name], ['Ann', 'Ben']);
   });
 
   it('lets a gamepad go that is gone, or whose slot another one has', () => {

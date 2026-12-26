@@ -80,7 +80,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
       letNotesGo: () => undefined,
     },
     prefs: { settings: { bindings: defaultBindings() }, options: () => ({ vehicle: 0 }) },
-    applied: { keyLayout: undefined, choices: { setKind: (place: number, v: string) => log.push(`place ${place} ${v}`), play: () => undefined }, chooseVehicle: (v: string) => log.push(`vehicle ${v}`), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
+    applied: { keyLayout: undefined, choices: { setKind: (place: number, v: string) => log.push(`place ${place} ${v}`), play: () => undefined, who: (place: number) => (place ? { id: 'n1', name: 'Ann' } : undefined) }, useVehicleOptions: () => log.push('vehicle of the settings'), useControls: () => undefined, usePhysics: () => undefined, useVehicleLooks: () => undefined },
     vehicleArea: () => area,
     jumps: {
       async cover(text: string, work: () => Promise<string | undefined>) {
@@ -111,7 +111,8 @@ test('behind the screen both get their vehicle, then the picture is split', asyn
   assert.equal(g.covers.length, 1, 'a second press changes nothing');
   await starts;
   assert.equal(g.seats.length, 2);
-  assert.deepEqual(g.log, ['place 1 bike'], 'the kind of the second one is remembered for this place');
+  assert.deepEqual(g.log, ['place 0 car', 'place 1 bike'], 'the kind of each is remembered');
+  assert.deepEqual(g.split.racers, [{ name: t('game.split.player', { number: 1 }), driver: undefined }, { name: 'Ann', driver: 'n1' }]);
   assert.ok(g.container.classList.contains(SPLIT_CLASS));
   assert.equal(g.note(), '');
   g.split.end();

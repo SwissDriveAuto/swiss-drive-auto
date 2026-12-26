@@ -1950,7 +1950,8 @@ kbd {
   gap: 6px;
   flex: 1 1 auto;
 }
-.players-box input[type='text'] {
+.players-box input[type='text'],
+.split-name-field {
   flex: 1 1 10em;
   min-width: 0;
   font: inherit;

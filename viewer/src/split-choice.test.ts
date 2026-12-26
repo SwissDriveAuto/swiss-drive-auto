@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_OPTIONS, MODEL_COLOUR, type Options } from './settings.ts';
 import { SplitChoices } from './split-choice.ts';
-import { SPLIT_VEHICLES_KEY } from './storage-keys.ts';
+import { SplitPeople } from './split-people.ts';
+import { SPLIT_PEOPLE_KEY, SPLIT_VEHICLES_KEY } from './storage-keys.ts';
 import { otherPaint, paintOf } from './vehicle-paint.ts';
 import { colourOf, VEHICLE_COLOURS } from './web-colours.ts';
 
@@ -14,10 +15,9 @@ function setup({ saved, added = [], options = {} }: { saved?: string; added?: st
   const shown: number[] = [];
   const make = () =>
     new SplitChoices({
-      storage,
+      people: new SplitPeople(storage),
       options: () => settings,
       vehicles: { of: (kind) => (kind === 'car' ? added.map((id) => ({ id, kind, name: `The ${id}` })) : []), paint: () => undefined },
-      saveFirst: (change) => void Object.assign(settings, change),
       show: (place) => void shown.push(place),
     });
   return { data, settings, shown, make, choices: make() };
@@ -70,15 +70,31 @@ describe('the vehicles of the split screen', () => {
     assert.equal(choices.kind(2), 'kart', 'who has chosen nothing follows the first one again');
   });
 
-  it('a change of the first player goes into the settings', () => {
+  it('a change of the first player leaves the settings as they are, and is there the next time', () => {
     const g = setup();
+    const before = { ...g.settings };
     g.choices.step(0, 'colour', 1);
-    assert.equal(g.settings.carPaint, colourOf(VEHICLE_COLOURS[0]!));
+    assert.equal(g.choices.of(0).carPaint, colourOf(VEHICLE_COLOURS[0]!));
     g.choices.step(0, 'colour', -1);
-    assert.equal(g.settings.carPaint, MODEL_COLOUR);
+    assert.equal(g.choices.of(0).carPaint, MODEL_COLOUR);
     g.choices.setKind(0, 'kart');
-    assert.equal(g.settings.vehicle, 2);
-    assert.equal(g.data.size, 0);
+    assert.deepEqual(g.settings, before);
+    assert.equal(g.make().kind(0), 'kart');
+  });
+
+  it('the vehicles go with the name to the other side, and a new name starts with those of its side', () => {
+    const { choices } = setup();
+    choices.setKind(0, 'kart');
+    choices.setKind(1, 'bike');
+    const [left, right] = [choices.of(0), choices.of(1)];
+    choices.type(0, 'Ann');
+    choices.type(1, 'Ben');
+    assert.deepEqual([choices.of(0), choices.of(1)], [left, right]);
+    choices.step(1, 'colour', 1);
+    const ben = choices.of(1);
+    choices.choose(0, choices.who(1)!.id);
+    assert.deepEqual([choices.who(0)!.name, choices.who(1)!.name], ['Ben', 'Ann']);
+    assert.deepEqual([choices.of(0), choices.of(1)], [ben, left]);
   });
 
   it('what is saved and cannot be read is as at the first time', () => {
@@ -92,7 +108,7 @@ describe('the vehicles of the split screen', () => {
 
   it('works without a storage, or with one that is full', () => {
     const g = setup();
-    const full = new SplitChoices({ storage: { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); }, removeItem: () => undefined }, options: () => g.settings, vehicles: { of: () => [], paint: () => undefined }, saveFirst: () => undefined, show: () => undefined });
+    const full = new SplitChoices({ people: new SplitPeople({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); }, removeItem: () => undefined }), options: () => g.settings, vehicles: { of: () => [], paint: () => undefined }, show: () => undefined });
     full.step(1, 'vehicle', -1);
     assert.equal(full.kind(1), 'kart');
   });
@@ -107,7 +123,8 @@ describe('the vehicles of the split screen', () => {
     assert.equal(g.choices.of(1).carModel, 'coupe', 'round and round');
     g.choices.step(1, 'model', 1);
     // a car that is not there any more is kept, and says so
-    const later = setup({ saved: g.data.get(SPLIT_VEHICLES_KEY)! }).choices;
+    const { sides } = JSON.parse(g.data.get(SPLIT_PEOPLE_KEY)!) as { sides: { vehicles: object }[] };
+    const later = setup({ saved: JSON.stringify({ version: 1, players: { 2: sides[1]!.vehicles } }) }).choices;
     assert.equal(values(later, 1)[1]![1], 'van (not available)');
     later.step(1, 'model', 1);
     assert.equal(later.of(1).carModel, 'coupe');

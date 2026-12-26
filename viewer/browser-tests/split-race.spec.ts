@@ -1,28 +1,42 @@
 /** Two people at one screen in the same race (split-race.ts): the start, both runs, the result and the best times. */
 import type { PlayerResults } from '../src/race-model.ts';
+import { SPLIT_PEOPLE_KEY, SPLIT_TIMES_KEY } from '../src/storage-keys.ts';
 import { BUTTON, pads, plug, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
 
 const part = (game: Game, person: number) => game.page.locator('.split-part').nth(person - 1);
 const result = (game: Game) => game.page.locator('.split-result');
 const question = (game: Game) => game.page.locator('.confirm-dialog');
-const saved = (game: Game) => game.saved<{ players: Record<string, PlayerResults> }>('results')[0]?.players ?? {};
+/** The times that the browser keeps, by the id of the name. */
+const saved = async (game: Game): Promise<Record<string, PlayerResults>> => {
+  const data = await game.page.evaluate((key) => localStorage.getItem(key), SPLIT_TIMES_KEY);
+  const { results } = JSON.parse(data ?? '{"results":[]}') as { results: [string, { players: Record<string, PlayerResults> }][] };
+  return Object.fromEntries(results.map(([who, doc]) => [who, doc.players[who]!]));
+};
+/** What the user folder has of races and players: a race for two changes nothing there. */
+const inUserFolder = (game: Game) => ['results', 'ghosts', 'players'].map((c) => game.saved(c));
 const phase = (game: Game) => game.vt((vt) => vt.splitRace.rules?.phase as string | undefined);
 const places = (game: Game) => game.vt((vt) => vt.seats.map((s: Vt) => [s.driving.vehicle.position.x, s.driving.vehicle.position.z]) as [number, number][]);
 
-const ANN = { id: 'player-1', name: 'Ann', colour: '#3b82f6' };
-const BEN = { id: 'player-2', name: 'Ben', colour: '#ef4444' };
+/** Ann was on the left side last, and Ben on the right one. */
+const ANN_AND_BEN = { version: 1, names: [{ id: 'n1', name: 'Ann' }, { id: 'n2', name: 'Ben' }], sides: [{ who: 'n1' }, { who: 'n2' }] };
 
-/** Two people with a gamepad each stand at the start of the race on the street. `guest`: the second one is nobody of the list. */
-async function twoAtStart(game: Game, { guest = false, vehicle = 'car' } = {}): Promise<void> {
+/** The browser knows Ann and Ben, unless it already has names. */
+const knowsNames = (game: Game) =>
+  game.page.addInitScript(([key, people]) => {
+    if (!localStorage.getItem(key!)) localStorage.setItem(key!, people!);
+  }, [SPLIT_PEOPLE_KEY, JSON.stringify(ANN_AND_BEN)]);
+
+/** Two people with a gamepad each stand at the start of the race on the street; `named`: as Ann and Ben. */
+async function twoAtStart(game: Game, { named = true, vehicle = 'car' } = {}): Promise<void> {
   await pads(game);
-  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: '2020-01-02T00:00:00.000Z', updated: '2020-01-02T00:00:00.000Z', current: 'player-1', counter: 2, players: [ANN, BEN] } as never);
+  if (named) await knowsNames(game);
   game.addRace({ id: 'street', name: 'Street race' });
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await plug(game, 0);
   await plug(game, 1);
-  const people = [ANN, guest ? undefined : BEN].map((player, index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: index ? vehicle : 'car', player }));
+  const people = [0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: index ? vehicle : 'car' }));
   await game.vt((vt, who) => vt.split.start(who), people);
   await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active && !s.dataHold));
 }
@@ -104,8 +118,10 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
   await expect(result(game).locator('.split-result-gates tbody tr')).toHaveCount(2);
 
   // each has a best time under their own name, in the class of their vehicle, and it is what the box says
-  await expect.poll(() => Object.keys(saved(game)).sort()).toEqual(['player-1', 'player-2']);
-  const [ann, ben] = ['player-1', 'player-2'].map((id) => saved(game)[id]!.best!);
+  await expect.poll(async () => Object.keys(await saved(game)).sort()).toEqual(['n1', 'n2']);
+  const times = await saved(game);
+  const [ann, ben] = ['n1', 'n2'].map((id) => times[id]!.best!);
+  expect(inUserFolder(game)).toEqual([[], [], []]);
   expect(ann!.time).toBeLessThan(ben!.time);
   await expect(result(game).locator('.split-result-best')).toHaveCount(2);
   expect(await told(), 'a host hears nothing of it').toEqual([]);
@@ -136,7 +152,7 @@ test('a race together: a countdown for both, the gap at a checkpoint, who has wo
 
 test('a guest saves nothing; a gate, a reset and giving up count for one person only', async ({ game }) => {
   test.slow();
-  await twoAtStart(game, { guest: true, vehicle: 'bike' });
+  await twoAtStart(game, { named: false, vehicle: 'bike' });
   await game.press('Enter');
   await game.until('go', (vt) => vt.splitRace.rules?.phase === 'racing');
   await drive(game, 0, 60);
@@ -167,7 +183,7 @@ test('a guest saves nothing; a gate, a reset and giving up count for one person 
   await game.page.waitForTimeout(900);
   await game.press('Enter');
   await game.until('the chosen race starts', (vt) => vt.splitRace.rules);
-  expect(saved(game), 'no time of a guest, none without a finish').toEqual({});
+  expect(await saved(game), 'no time without a name, none without a finish').toEqual({});
 });
 
 test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
@@ -207,29 +223,77 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   expect(await phase(game)).toMatch(/racing|over/);
 });
 
-test('both choose who they are in the dialog, never the same person', async ({ game }) => {
+const openDialog = async (game: Game) => {
+  await game.page.locator('#settings-button').click();
+  await game.page.getByRole('menuitem', { name: text('game.split.title') }).click();
+};
+const fields = (game: Game) => game.page.locator('.split-name-field');
+const expectNames = async (game: Game, ...names: string[]) => {
+  for (const [i, name] of names.entries()) await expect(fields(game).nth(i)).toHaveValue(name);
+};
+
+test('two people type their names, change sides, and are there after a reload', async ({ game }) => {
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  const settings = await game.vt((vt) => JSON.stringify(vt.settings.options ?? null));
+  await openDialog(game);
+  await game.press('KeyW');
+  await game.press('ArrowUp');
+  await expectNames(game, '', '');
+  await expect(game.page.locator('.split-more').first()).toBeHidden();
+  await fields(game).first().click();
+  // F would change the vehicle, X the name
+  await game.page.keyboard.type('Fox');
+  await game.page.keyboard.press('Enter');
+  await fields(game).nth(1).click();
+  await game.page.keyboard.type('Ben');
+  // a click that ends the typing arrives too
+  await game.page.locator('.split-place').nth(1).getByRole('button', { name: text('game.split.vehicle') }).click();
+  await expectNames(game, 'Fox', 'Ben');
+  await expect(game.page.locator('.split-place').nth(1)).toContainText(text('settings.option.vehicle.choice.motorbike'));
+  await expect(game.page.locator('.split-place').first()).toContainText(text('settings.option.vehicle.choice.car'));
+  await game.page.locator('.split-more').first().click();
+  await game.page.locator('.split-name').filter({ hasText: 'Ben' }).click();
+  await expectNames(game, 'Ben', 'Fox');
+  await expect(game.page.locator('.split-place').first()).toContainText(text('settings.option.vehicle.choice.motorbike'));
+
+  await game.reload();
+  await game.drive();
+  await openDialog(game);
+  await game.press('KeyW');
+  await game.press('ArrowUp');
+  await expectNames(game, 'Ben', 'Fox');
+  await game.press('Enter');
+  await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active));
+  expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['bike', 'car']);
+  // one player again: the vehicle of the settings
+  await game.vt((vt) => vt.split.end());
+  expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['car']);
+  expect(await game.vt((vt) => JSON.stringify(vt.settings.options ?? null))).toBe(settings);
+  expect(inUserFolder(game)).toEqual([[], [], []]);
+});
+
+test('with gamepads only: two people change sides, never the same person', async ({ game }) => {
   await pads(game);
-  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: '2020-01-02T00:00:00.000Z', updated: '2020-01-02T00:00:00.000Z', current: 'player-1', counter: 2, players: [ANN, BEN] } as never);
+  await knowsNames(game);
   game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await plug(game, 0);
   await plug(game, 1);
-  await game.page.locator('#settings-button').click();
-  await game.page.getByRole('menuitem', { name: text('game.split.title') }).click();
+  await openDialog(game);
   await tap(game, 1, BUTTON.a);
-  await expect(game.page.locator('.split-who')).toHaveText(['Ann']);
+  await expectNames(game, 'Ann');
   await game.page.waitForTimeout(150);
   await tap(game, 0, BUTTON.a);
-  await expect(game.page.locator('.split-who')).toHaveText(['Ann', 'Ben']);
+  await expectNames(game, 'Ann', 'Ben');
   await tap(game, 1, BUTTON.right);
-  await expect(game.page.locator('.split-who'), 'not Ben, who is taken').toHaveText([text('game.split.guest'), 'Ben']);
-  await tap(game, 0, BUTTON.right);
-  await game.page.locator('.split-who').nth(1).click();
-  await expect(game.page.locator('.split-who')).toHaveText([text('game.split.guest'), 'Ann']);
+  await expectNames(game, 'Ben', 'Ann');
+  await tap(game, 1, BUTTON.right);
+  await expectNames(game, '', 'Ben');
   await tap(game, 0, BUTTON.start);
   await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active));
-  expect(await game.vt((vt) => vt.split.racers.map((r: Vt) => r.driver ?? null))).toEqual([null, 'player-1']);
+  expect(await game.vt((vt) => vt.split.racers.map((r: Vt) => r.driver ?? null))).toEqual([null, 'n2']);
   // the menu has a race for both, also far from every start
   await game.page.locator('#settings-button').click();
   await game.page.getByRole('menuitem', { name: text('races.together.menu') }).click();
