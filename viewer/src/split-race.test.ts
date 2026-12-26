@@ -15,9 +15,11 @@ const grow = (tag: string) => function (this: FakeNode) {
 Object.assign(FakeNode.prototype, { insertRow: grow('tr'), insertCell: grow('td'), createTHead: grow('thead'), createTBody: grow('tbody') });
 
 function setup() {
-  const seats = [0, 1].map(() => ({ desktop: { yaw: 0, pitch: 0 }, walker: {}, rig: { rotation: { y: 0 } }, dataHold: false, gamepad: { rumble: () => undefined }, driving: { active: true, update: () => undefined, vehicle: { position: { x: 0, z: 0 }, pendingTime: 0 } } }));
+  const seats = [0, 1].map(() => ({ desktop: { yaw: 0, pitch: 0 }, walker: {}, rig: { rotation: { y: 0 } }, dataHold: false, gamepad: { rumble: () => undefined }, driving: { active: true, update: () => undefined, vehicle: { position: { x: 0, z: 0 }, vx: 0, vz: 0, grounded: true, pendingTime: 0 } } }));
   const runs = seats.map(({ driving }) => ({ driving, finished: false, out: false, clock: 0, run: { splits: [] as number[], gates: [{ x: 0, z: 0, yaw: 0, width: 8 }], next: 0, finishedIn: undefined as number | undefined, go: () => undefined } }));
   const races = {
+    landed: 0,
+    allLanded: () => void races.landed++,
     together: undefined as unknown,
     startTogether: () => (races.together = runs),
     abort: () => void (races.together = undefined),
@@ -35,20 +37,23 @@ function setup() {
     for (let i = 0; i < seconds * 20; i++) {
       race.update(false);
       race.begin(0.05);
-      race.look();
+      race.look(0.05);
     }
+  };
+  const start = () => {
+    race.start({ name: 'Sample', ramps: [] as RaceDoc['ramps'] } as RaceDoc);
+    frames(4);
   };
   /** Both are at the finish. */
   const finish = () => {
-    race.start({ name: 'Sample' } as RaceDoc);
-    frames(4);
+    start();
     runs.forEach((r, i) => {
       r.finished = true;
       r.run.finishedIn = 10 + i;
       r.run.splits = [10 + i];
     });
   };
-  return { race, races, split, frames, finish };
+  return { race, races, split, seats, runs, frames, start, finish };
 }
 
 test('the result that something else covers does not come back: the race is over', () => {
@@ -61,20 +66,22 @@ test('the result that something else covers does not come back: the race is over
   assert.deepEqual([g.race.result.isOpen, g.races.together, g.race.rules], [false, undefined, undefined]);
 });
 
-test('nor does it open later over what covers the game', () => {
-  const g = setup();
-  g.finish();
-  g.frames(0.5);
-  assert.deepEqual([g.race.result.isOpen, g.race.rules?.phase], [false, 'over']);
-  g.race.dismiss();
-  g.frames(3);
-  assert.equal(g.race.result.isOpen, false);
+test('nor does it open later when it was about to show', () => {
+  const [left, covered] = [setup(), setup()];
+  for (const g of [left, covered]) {
+    g.finish();
+    g.frames(0.5);
+    assert.deepEqual([g.race.result.isOpen, g.race.rules?.phase, g.races.landed], [false, 'over', 1]);
+  }
+  covered.race.dismiss();
+  for (const g of [left, covered]) g.frames(3);
+  assert.deepEqual([left, covered].map((g) => g.race.result.isOpen), [true, false]);
+  assert.equal(covered.races.together, undefined);
 });
 
 test('a race that is still driven goes on', () => {
   const g = setup();
-  g.race.start({ name: 'Sample' } as RaceDoc);
-  g.frames(4);
+  g.start();
   g.race.dismiss();
   g.frames(1);
   assert.equal(g.race.rules?.phase, 'racing');
