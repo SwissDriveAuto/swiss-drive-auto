@@ -67,6 +67,19 @@ describe('the road tool', () => {
     await start();
   });
 
+  it('draws the changes of a picture in place of its own, and saves nothing of them', async () => {
+    await paint(50, 150, 'Gravel');
+    const [own, saved] = [structuredClone(changes()), JSON.stringify(store)];
+    assert.ok(own.length);
+    const gone = { ...own[0]!, id: 'picture-0', parts: own[0]!.parts.map((p) => ({ ...p, line: p.line.map((v) => v + 50_000) })) } as unknown as StyleChange;
+    editor.showPicture([gone]);
+    assert.equal(editor.goneCount, 1);
+    editor.showPicture(undefined);
+    assert.equal(editor.goneCount, 0);
+    assert.deepEqual(changes(), own);
+    assert.equal(JSON.stringify(store), saved);
+  });
+
   it('shows a clicked road at once, and the rest when its tile is there', async () => {
     assert.match(text(), /Click a road to see what it is/);
     click(50, 1);

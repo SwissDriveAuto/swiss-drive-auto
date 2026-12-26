@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CANVAS_PIXELS, logoPlace, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type Size } from './pause-picture.ts';
+import { CANVAS_PIXELS, logoPlace, otherShape, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type Size, windowFov } from './pause-picture.ts';
 
 const LIMITS = { side: 16384, pixels: CANVAS_PIXELS };
 const HD = { width: 1920, height: 1080 };
@@ -55,4 +55,21 @@ test('the name of the file', () => {
   assert.equal(pictureName('Swiss Drive Auto', { width: 1080, height: 1920 }, now), 'swiss-drive-auto-20260102-030405-1080x1920.png');
   assert.equal(pictureName('Éxample: Drive!', { width: 1, height: 2 }, now), 'example-drive-20260102-030405-1x2.png');
   assert.equal(pictureName('…', { width: 1, height: 2 }, now), 'picture-20260102-030405-1x2.png');
+});
+
+test('an opened picture: the angle of the window that shows its frame, also in a window of another shape', () => {
+  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a}, not ${b}`);
+  const phone = { width: 393, height: 852 };
+  for (const window of [HD, phone])
+    for (const format of PICTURE_FORMATS) {
+      const screen = otherShape({ format, ...HD }, window);
+      assert.equal(screen, format === 'screen' && window === phone ? 1920 / 1080 : undefined, format);
+      near(pictureFov(format, windowFov(format, 50, window, screen), window, screen), 50, format);
+    }
+  assert.equal(windowFov('screen', 50, HD), 50, 'the very same number');
+  assert.equal(otherShape({ format: 'screen', width: 1279, height: 720 }, HD), undefined, 'rounded to pixels');
+  const frame = pictureFrame('screen', phone, 16 / 9);
+  near(frame.width / frame.height, 16 / 9, 'its shape');
+  const s = pictureSize('screen', phone, 2, LIMITS, 16 / 9);
+  assert.ok(Math.abs(s.width / s.height - 16 / 9) < 0.01);
 });

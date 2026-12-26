@@ -37,6 +37,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'parks.spec.ts': ['objects', 'ground'],
   'pause.spec.ts': ['drive', 'walk', 'races', 'look'],
   'pause-picture.spec.ts': ['look', 'panels', 'phone'],
+  'open-picture.spec.ts': ['look', 'panels'],
   'phone.spec.ts': ['phone', 'panels', 'settings', 'start', 'objects'],
   'pitches.spec.ts': ['objects', 'ground'],
   'players.spec.ts': ['races'],
