@@ -26,7 +26,7 @@ function seat(x: number, z: number, yaw = 0): Seat {
 
 function setup(seats: Seat[], options = { minimap: true, showAddress: true }) {
   const container = new FakeNode('div');
-  const guides = makeSplitGuides({ container, game: { seats, nav: undefined, races: undefined, addressTiles: undefined }, options: () => options, minimap: {}, locationHud: { tunnelAt: undefined } } as unknown as SplitGuidesHost);
+  const guides = makeSplitGuides({ container, game: { seats, races: undefined, addressTiles: undefined }, navOf: () => undefined, options: () => options, minimap: {}, locationHud: { tunnelAt: undefined } } as unknown as SplitGuidesHost);
   const parts = partsOf(seats.length, 1280, 720);
   const root = container.children[0]!;
   return { guides, parts, root, options, list: (i: number) => root.children[i]!.children.find((e) => e.className.includes('split-others'))!, map: (i: number) => root.children[i]!.children.find((e) => e.className === 'split-map')! };

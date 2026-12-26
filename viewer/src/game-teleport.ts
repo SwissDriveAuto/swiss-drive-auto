@@ -16,7 +16,7 @@ import { lv95Of } from './location.ts';
 import type { ObjectScene } from './object-scene.ts';
 import type { PluginHost } from './plugins.ts';
 import type { Scenery } from './scenery.ts';
-import { TELEPORT, Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { TELEPORT, Teleporter, type Arrival, type MoveMode } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import type { CompositeWorld } from './world.ts';
 
@@ -65,7 +65,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
   let teleporter: Teleporter | undefined;
   /** The teleport on its way ended a race: its notes say so. */
   let raceLeft = false;
-  let teleportQueries: PlaceQueries | undefined;
+  let asks: ReturnType<typeof teleportWorld> | undefined;
 
   /** The host has a screen for a jump that waits for the world. */
   const hasScreen = !!options.loading?.jump;
@@ -166,7 +166,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       roads: () => game.driving?.world.roads ?? game.worldPkg?.network,
       ...(game.worldPkg ? { trunksNear: (x: number, z: number, reach: number) => game.worldPkg!.trunksNear(x, z, reach), streamer: game.worldPkg } : {}),
     });
-    teleportQueries = tw.queries;
+    asks = tw;
     return new Teleporter({
       mode: moveMode,
       player() {
@@ -288,7 +288,11 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     },
     /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point. */
     get queries() {
-      return teleportQueries;
+      return asks?.queries;
+    },
+    /** The same with what is loaded and how high it is, for a teleport of one person on the split screen (split-jump.ts). */
+    get asks() {
+      return asks;
     },
     /** Where the player is held while the world loads after a teleport (no physics until then). */
     get hold() {

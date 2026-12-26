@@ -11,9 +11,11 @@ export interface GameDataWaitHost {
   container: HTMLElement;
   game: Pick<GameState, 'worldPkg' | 'scenery' | 'seats' | 'races'>;
   signal: AbortSignal;
+  /** Whether a teleport of its own holds this seat (split-jump.ts): its screen says so. */
+  jumps(seat: Seat): boolean;
 }
 
-export function makeGameDataWait({ options, container, game, signal }: GameDataWaitHost) {
+export function makeGameDataWait({ options, container, game, signal, jumps }: GameDataWaitHost) {
   /** A block that is being opened is named to a driver within this distance of it, m. */
   const JOINING_NEAR = 1000;
   const askAgain = () => {
@@ -40,6 +42,10 @@ export function makeGameDataWait({ options, container, game, signal }: GameDataW
       const v = active && seat.driving?.active && worldPkg ? seat.driving.vehicle.position : undefined;
       const state = v && worldPkg!.drivableAt(v.x, v.z, i);
       seat.dataHold = !!state && !state.ok;
+      if (jumps(seat)) {
+        waited.add(seat);
+        continue;
+      }
       if (!state || (told && !(told.ok && !state.ok))) continue;
       told = state;
       at = v;
@@ -48,7 +54,7 @@ export function makeGameDataWait({ options, container, game, signal }: GameDataW
     dataWait.update(now, told && { waiting: !told.ok, online: navigator.onLine, networkErrors: told.networkErrors, reason: told.reason, lost: told.lost, block });
     for (let i = 0; i < seats.length; i++) {
       const seat = seats[i]!;
-      if (seat.dataHold) waited.add(seat);
+      if (seat.dataHold || jumps(seat)) waited.add(seat);
       else if (active && seat.driving?.active && worldPkg && waited.delete(seat)) {
         // what stands there is placed before the vehicle drives on
         const v = seat.driving.vehicle.position;

@@ -485,10 +485,13 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
 | P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
 | P22 | On the split screen, drive apart, then find each other with the small map. Do it again with the small map off in the settings. | You always know where the other one is and how far. You can read the distance while you drive, and nothing disturbs you. |
-| P23 | On the split screen, look at all boxes of your half while you drive, and open the large map. | You read everything without searching. You know at once which arrow on the map is you. |
+| P23 | On the split screen, look at all boxes of your half while you drive, and open your map. | You read everything without searching. You know at once which arrow on the map is you. |
 | P24 | With one player and a gamepad, drive and press D-pad up. Choose a place on the map and close it with the same button. | The map opens and closes at once, and you drive on. Nothing else happens when you press the button. |
 | P25 | Open Settings, "Gamepad", and look for the button of the map. | You find it fast, and you understand where each button works: walking, flying or driving. |
 | P26 | Drive alone with a gamepad. Then press a button on a second gamepad. | A short note says where two can play. It comes only once, and you find the entry at once. |
+| P27 | On the split screen, one of you opens the map and chooses a destination while the other one drives. Then both open the map. | Each controls only their own map, and finds the buttons without help. The picture of the one who drives stays smooth. |
+| P28 | On the split screen, one of you teleports far away from the map. The other one drives fast all the time. | Only one half shows the loading screen. The other picture does not stop or jerk. When the screen goes, the new place is complete. |
+| P29 | After such a teleport, answer "Teleport too?" once with yes, once with no, and once not at all. | You have time to read and to answer while you drive. After yes you stand beside the other one. |
 
 ## H: House
 

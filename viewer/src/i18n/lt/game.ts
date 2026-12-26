@@ -140,6 +140,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Pradėti',
   'game.split.started': 'Norėdamas baigti padalytą ekraną, atidaryk meniu viršuje dešinėje.',
   'game.split.onlyDrive': 'Padalytame ekrane abu tik vairuojate. Jei nori lenktynių, kūrėjų, namo, traukinių ar ėjimo, baik padalytą ekraną meniu.',
+  'game.split.comeToo': 'Keliausi kartu?',
   'game.split.padLost': 'Žaidėjo {number} žaidimų pultas atsijungė. Kad tęstum, paspausk jo arba kito pulto mygtuką.',
   'game.split.noRoom': 'Čia nėra kelio antrajai transporto priemonei. Nuvažiuok prie kelio ir bandyk dar kartą.',
   'game.split.loading': 'Padalytas ekranas: žemėlapis įkeliamas jums abiem…',

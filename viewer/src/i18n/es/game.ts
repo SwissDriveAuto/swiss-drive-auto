@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Empezar',
   'game.split.started': 'Para terminar la pantalla dividida, abre el menú de arriba a la derecha.',
   'game.split.onlyDrive': 'En la pantalla dividida los dos solo conducís. Para carreras, editores, la casa, trenes y caminar, termina la pantalla dividida en el menú.',
+  'game.split.comeToo': '¿Vienes también?',
   'game.split.padLost': 'El mando del jugador {number} ya no está. Para seguir, pulsa un botón en él o en otro mando.',
   'game.split.noRoom': 'Aquí no hay carretera para el segundo vehículo. Ve a una carretera e inténtalo de nuevo.',
   'game.split.loading': 'Pantalla dividida: el mapa se está cargando para los dos…',

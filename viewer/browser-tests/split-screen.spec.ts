@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12, left: 14, right: 15, teleport: 5 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -222,7 +222,7 @@ test('the picture of one person does not change when the other one looks around'
   expect(other.right).toBeLessThan(still.right + 0.5);
 });
 
-test('side by side on a wide window, one above the other on a high one; the map stops both', async ({ game }) => {
+test('side by side on a wide window, one above the other on a high one; the pause stops both', async ({ game }) => {
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await splitKeys(game);
@@ -238,12 +238,12 @@ test('side by side on a wide window, one above the other on a high one; the map 
   await game.page.setViewportSize(size);
   await game.page.keyboard.down('ArrowUp');
   await game.until('the second one drives', (vt) => vt.seats[1].driving.vehicle.speed > 6);
-  await game.press('KeyM');
-  await game.until('the map is open', (vt) => vt.nav.mapOpen);
+  await game.press('KeyJ');
+  await expect(game.page.locator('.game-paused')).toHaveCount(1);
   const at = (await places(game))[1]!;
   await game.page.waitForTimeout(500);
   expect(apart((await places(game))[1]!, at)).toBe(0);
-  await game.press('KeyM');
+  await game.press('KeyJ');
   await game.page.keyboard.up('ArrowUp');
 });
 
@@ -268,18 +268,22 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
 });
 
-test('at the start of a race it says that there are no races on the split screen', async ({ game }) => {
+test('the split screen shows no race starts, and they are back when it ends', async ({ game }) => {
   game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
   await game.open({ x: 420, y: 15 });
   await game.drive();
-  await splitKeys(game);
   const prompt = game.page.locator('#race-prompt');
-  await expect(prompt).toContainText(text('races.prompt.split'));
-  await expect(prompt.getByRole('button')).toHaveCount(0);
+  const starts = () => game.vt((vt) => [vt.races.scene.markersVisible, vt.races.hud().starts.length]);
+  await expect(prompt.locator('.race-prompt-action')).toBeVisible();
+  expect(await starts()).toEqual([true, 1]);
+  await splitKeys(game);
+  await expect(prompt).toBeHidden();
+  expect(await starts()).toEqual([false, 0]);
   await game.press('Enter');
   expect(await game.vt((vt) => vt.races.racing)).toBe(false);
   await game.vt((vt) => vt.split.end());
   await expect(prompt.locator('.race-prompt-action')).toBeVisible();
+  expect(await starts()).toEqual([true, 1]);
 });
 
 test('a device with a finger only has no split screen', async ({ game }) => {
@@ -385,7 +389,7 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await splitKeys(game);
     await expect(game.page.locator('.split-map')).toHaveCount(2);
     await expect(game.page.locator('.split-place-name').first()).toBeVisible();
-    await expect(game.page.locator('#race-prompt')).toBeVisible();
+    await expect(game.page.locator('#race-prompt')).toBeHidden();
     await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
     await expect(game.page.locator('.split-others:visible')).toHaveCount(0);
     // off in the settings, off for both: the arrow to the other one stands where the minimap was (the key of the settings belongs to the right half of the keyboard here)
@@ -409,19 +413,33 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await expect(game.page.locator('.split-guide')).toHaveCount(0);
   });
 
-test('the map shows both, and goes out far enough for them', async ({ game }) => {
+/** What the maps of the halves show. */
+const halfMaps = (game: Game) => game.vt((vt) => vt.splitMaps.state) as Promise<{ open: boolean; view: { cx: number; cz: number; mpp: number; width: number; height: number }; destination?: { x: number; z: number } }[]>;
+
+test('each half of the keyboard has a map of its own, which goes out far enough for both', async ({ game }) => {
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await splitKeys(game);
   await game.vt((vt) => vt.seats[1].driving.placeClear(-900, 700, 0));
   await game.press('KeyM');
   await game.until('both are on the map', (vt) => {
-    const v = vt.nav.map.state;
-    return v.width > 1 && vt.seats.every((s: Vt) => Math.abs(s.driving.vehicle.position.x - v.cx) / v.mpp < v.width / 2 && Math.abs(s.driving.vehicle.position.z - v.cz) / v.mpp < v.height / 2);
+    const { open, view: v } = vt.splitMaps.state[1];
+    return open && v.width > 1 && vt.seats.every((s: Vt) => Math.abs(s.driving.vehicle.position.x - v.cx) / v.mpp < v.width / 2 && Math.abs(s.driving.vehicle.position.z - v.cz) / v.mpp < v.height / 2);
   });
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(1);
+  // the first one drives on, the second one stands
+  await game.page.keyboard.down('KeyW');
+  await game.until('the first one drives', (vt) => vt.seats[0].driving.vehicle.speed > 4);
+  expect(await game.vt((vt) => vt.seats[1].driving.vehicle.speed)).toBe(0);
+  await game.page.keyboard.up('KeyW');
+  await game.press('KeyC');
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(2);
+  await game.press('Escape');
+  await game.press('Escape');
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(0);
 });
 
-test('on the split screen both gamepads open the map with D-pad up, and it stays open while the stick moves', async ({ game }) => {
+test('each gamepad opens its own map with D-pad up, moves only that one, and has its own destination', async ({ game }) => {
   await pads(game);
   await game.open({ x: 420, y: 15 });
   await game.drive();
@@ -431,16 +449,89 @@ test('on the split screen both gamepads open the map with D-pad up, and it stays
   await bothDrive(game);
   for (const slot of [1, 0]) {
     await hold(game, slot, BUTTON.up, 1);
-    await game.until('the map is open', (vt) => vt.nav.mapOpen);
-    await stick(game, slot, 1);
+    await game.until('the map is open', (vt, i) => vt.splitMaps.state[i].open, slot);
     await game.page.waitForTimeout(300);
-    expect(await game.vt((vt) => vt.nav.mapOpen), 'the held button does not close it').toBe(true);
-    await stick(game, slot, 0);
+    expect((await halfMaps(game))[slot]!.open, 'the held button does not close it').toBe(true);
     await hold(game, slot, BUTTON.up, 0);
-    await tap(game, slot, BUTTON.up);
-    await game.until('the map is closed', (vt) => !vt.nav.mapOpen);
   }
+  const before = await halfMaps(game);
+  await stick(game, 1, 1);
+  await game.until('the map of the second one moves', (vt, x) => vt.splitMaps.state[1].view.cx > x + 20, before[1]!.view.cx);
+  await stick(game, 1, 0);
+  expect((await halfMaps(game))[0]!.view.cx).toBeCloseTo(before[0]!.view.cx, 3);
+  await tap(game, 1, BUTTON.a);
+  await game.until('the second one has a destination', (vt) => !!vt.splitMaps.state[1].destination);
+  expect((await halfMaps(game))[0]!.destination).toBeUndefined();
+  // no text and no box leaves its half, and the × is not under the button of the menu
+  for (const size of [{ width: 1280, height: 720 }, { width: 900, height: 1000 }]) {
+    await game.page.setViewportSize(size);
+    await expect.poll(() => game.page.evaluate(() => {
+      const menu = document.getElementById('settings-button')!.getBoundingClientRect();
+      return [...document.querySelectorAll('.half-map')].every((map) => {
+        const m = map.getBoundingClientRect();
+        const x = map.querySelector('.panel-close')!.getBoundingClientRect();
+        return [...map.children].every((e) => { const r = e.getBoundingClientRect(); return r.left >= m.left && r.right <= m.right + 1 && r.top >= m.top && r.bottom <= m.bottom + 1; }) && (x.right <= menu.left || x.left >= menu.right || x.top >= menu.bottom || x.bottom <= menu.top);
+      });
+    })).toBe(true);
+  }
+  await tap(game, 0, BUTTON.up);
+  await tap(game, 1, BUTTON.up);
+  await expect(game.page.locator('.half-map:visible')).toHaveCount(0);
   expect(await game.vt((vt) => vt.seats.length)).toBe(2);
+});
+
+test('a teleport takes one along; the other one drives on, and says yes, no or nothing', async ({ game }) => {
+  test.setTimeout(150_000);
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  const question = game.page.locator('.split-question:visible');
+  /** The first one chooses the place at the cross of their map, `by` metres to the side, and teleports. */
+  const teleport = async (by: number): Promise<void> => {
+    await tap(game, 0, BUTTON.up);
+    await game.until('the map is open', (vt) => vt.splitMaps.state[0].open);
+    const from = (await halfMaps(game))[0]!.view.cx;
+    await stick(game, 0, Math.sign(by));
+    await game.until('the map is there', (vt, [x, d]) => Math.abs(vt.splitMaps.state[0].view.cx - x) > d, [from, Math.abs(by)] as const);
+    await stick(game, 0, 0);
+    await tap(game, 0, BUTTON.a);
+    await game.until('a destination', (vt) => !!vt.splitMaps.state[0].destination);
+    await tap(game, 0, BUTTON.teleport);
+    await game.until('on the way, or there', (vt) => !vt.splitMaps.state[0].open);
+  };
+  const second = (await places(game))[1]!;
+  await teleport(-150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await expect(question).toContainText(text('game.split.comeToo'));
+  expect(await game.vt((vt) => vt.splitMaps.state.map((s: Vt) => s.asked))).toEqual([false, true]);
+  expect(apart((await places(game))[1]!, second), 'the second one is where they were').toBeLessThan(2);
+  // the box is in the part of the second one, over nothing else
+  for (const size of [{ width: 1280, height: 720 }, { width: 900, height: 1000 }]) {
+    await game.page.setViewportSize(size);
+    await expect.poll(() => game.page.evaluate(() => {
+      const [p, q] = [document.querySelectorAll('.split-guide')[1]!, document.querySelector('.split-question:not([hidden])')!].map((e) => e.getBoundingClientRect());
+      return q!.left >= p!.left && q!.right <= p!.right && q!.top >= p!.top && q!.bottom <= p!.bottom;
+    }), { timeout: 2000 }).toBe(true);
+  }
+  await tap(game, 1, BUTTON.right);
+  await game.until('beside each other', (vt) => {
+    const [a, b] = vt.seats.map((s: Vt) => s.driving.vehicle.position);
+    return !vt.splitMaps.state[1].busy && Math.hypot(a.x - b.x, a.z - b.z) < 15;
+  });
+  await expect(question).toHaveCount(0);
+  await teleport(150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await tap(game, 1, BUTTON.left);
+  await expect(question).toHaveCount(0);
+  const stays = (await places(game))[1]!;
+  await teleport(-150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await expect(question).toHaveCount(0, { timeout: 15_000 });
+  expect(apart((await places(game))[1]!, stays)).toBeLessThan(2);
 });
 
 test('one player: D-pad up opens the map in the vehicle and closes it again; the settings say where a button works', async ({ game }) => {

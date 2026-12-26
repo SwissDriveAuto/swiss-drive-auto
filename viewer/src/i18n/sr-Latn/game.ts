@@ -139,6 +139,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Start',
   'game.split.started': 'Da završiš podeljeni ekran, otvori meni gore desno.',
   'game.split.onlyDrive': 'Na podeljenom ekranu oboje samo vozite. Za trke, uređivače, kuću, vozove i hodanje završi podeljeni ekran u meniju.',
+  'game.split.comeToo': 'Dolaziš i ti?',
   'game.split.padLost': 'Gejmped igrača {number} više nije povezan. Za nastavak pritisni dugme na njemu ili na drugom gejmpedu.',
   'game.split.noRoom': 'Ovde nema puta za drugo vozilo. Dođi do puta i pokušaj ponovo.',
   'game.split.loading': 'Podeljeni ekran: mapa se učitava za oboje…',

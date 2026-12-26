@@ -162,6 +162,28 @@ test('a screen goes when the picture of both is finished', async (t) => {
   assert.ok(w.readyAt(1500, 4000) && w.readyAt(6500, 4100));
 });
 
+test('one jumps while the other one drives: its own picture is waited for, and nothing hurries', async (t) => {
+  const { w, run } = world(t, { frames: 3 });
+  const [a, b] = [person(1500, 4000), person(1500, 4100, 2)];
+  await run([a, b], 80);
+  const far = person(6500, 4100, 2);
+  w.watchView(1, true);
+  await run([a, far], 1);
+  assert.deepEqual([w.viewPicture(1)!.ready, w.viewPicture(0)], [false, undefined]);
+  let frames = 0;
+  for (; frames < 400 && !w.viewPicture(1)!.ready; frames++) {
+    await run([a, far], 1);
+    assert.ok(w.drivableAt(1500, 4000, 0).ok, 'the first one drives on');
+  }
+  const { ready, done, total } = w.viewPicture(1)!;
+  assert.ok(ready && done === total && total > 0);
+  assert.ok(w.readyAt(6500, 4100));
+  assert.ok(frames * 16 > 1100, 'the trees have time');
+  assert.equal(w.view.ready, false, 'the screen for all is another thing');
+  w.watchView(1, false);
+  assert.equal(w.viewPicture(1), undefined);
+});
+
 test('a view is known again by its camera, and nothing new is made while they stay', () => {
   const followed: StreamView[] = [];
   const [a, b, c] = [person(0, 0), person(1000, 0), person(50, 0)];
@@ -226,9 +248,11 @@ test('each vehicle waits for its own ground, and the panel is about the one that
     races: { dataReady: () => ready++ },
     worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number, _z: number, seat: number) => placed.push([x, seat]) },
   } as unknown as GameDataWaitHost['game'];
+  /** Who is on the way of a teleport of their own. */
+  let jumping: Seat | undefined;
   const panel = new FakeNode('div');
   const container = { querySelector: (id: string) => (id === '#data-wait' ? panel : new FakeNode('div')) };
-  const wait = makeGameDataWait({ options: { dataMessage: (m) => void said.push(m?.kind) }, container: container as unknown as HTMLElement, game, signal: new AbortController().signal });
+  const wait = makeGameDataWait({ options: { dataMessage: (m) => void said.push(m?.kind) }, container: container as unknown as HTMLElement, game, signal: new AbortController().signal, jumps: (s) => s === jumping });
   const run = (active = true) => {
     for (let i = 0; i < 40; i++) wait((clock.now += 50), active);
     return seats.map((s) => s.dataHold);
@@ -247,4 +271,14 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   missing.clear();
   run();
   assert.deepEqual([placed, ready], [[[5000, 1], [100, 0]], 1]);
+  // who teleports has a screen of their own: no panel, and what stands there is placed when they drive again
+  missing.add(100);
+  jumping = seats[0];
+  run();
+  assert.equal(panel.hidden, true);
+  assert.equal(placed.length, 2);
+  missing.clear();
+  jumping = undefined;
+  run();
+  assert.deepEqual(placed.at(-1), [100, 0]);
 });

@@ -138,6 +138,7 @@ export const game: Messages<typeof en> = {
   'game.split.start': 'Inizia',
   'game.split.started': 'Per terminare lo schermo diviso, apri il menu in alto a destra.',
   'game.split.onlyDrive': 'Con lo schermo diviso si può solo guidare. Per gare, editor, casa, treni e camminate, termina lo schermo diviso nel menu.',
+  'game.split.comeToo': 'Vieni anche tu?',
   'game.split.padLost': 'Il gamepad del giocatore {number} non c’è più. Per continuare, premi un pulsante su quello o su un altro gamepad.',
   'game.split.noRoom': 'Qui non c’è una strada per il secondo veicolo. Vai su una strada e riprova.',
   'game.split.loading': 'Schermo diviso: la mappa si sta caricando per voi due…',

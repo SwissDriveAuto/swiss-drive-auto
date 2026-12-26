@@ -31,6 +31,10 @@ export class FakeEvent {
   stopPropagation(): void {
     this.stopped = true;
   }
+  /** (the other listeners of the same element still hear it here) */
+  stopImmediatePropagation(): void {
+    this.stopped = true;
+  }
 }
 
 class FakeTarget {

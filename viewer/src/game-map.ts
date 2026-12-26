@@ -8,6 +8,7 @@ import { padText, type ActionId } from './bindings.ts';
 import { BorderLine } from './border-line.ts';
 import type { GameCredits } from './game-credits.ts';
 import type { GameMenu } from './game-menu.ts';
+import { seatPosition, type Seat } from './game-seat.ts';
 import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -73,6 +74,10 @@ export interface GameMapHost {
   /** Whether there is a map at (x, z). */
   hasMap(x: number, z: number): boolean;
   mapAt(x: number, z: number): MapAt;
+  /** On the split screen: says something in the part of `seat`; false when there is one picture. */
+  sayTo(seat: Seat, text: string): boolean;
+  /** Whether `seat` has the map of their part open, or is held by a teleport of their own. */
+  choosing(seat: Seat): boolean;
 }
 
 export function makeGameMap(host: GameMapHost) {
@@ -158,6 +163,7 @@ export function makeGameMap(host: GameMapHost) {
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
+    const [first] = game.seats;
     return new Navigation({
       parent: container,
       map: game.worldPkg?.manifest.map,
@@ -179,7 +185,8 @@ export function makeGameMap(host: GameMapHost) {
       origin: v.origin,
       playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
       terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
-      note: (text) => hud.setNote(text),
+      note: (text) => void (host.sayTo(first, text) || hud.setNote(text)),
+      choosing: () => host.choosing(first),
       location: () => (prefs.options().showAddress ? locationHud.line : ''),
       isMapKey: (code) => prefs.settings.bindings.map.keys.includes(code),
       onMapOpen(open) {
@@ -192,8 +199,7 @@ export function makeGameMap(host: GameMapHost) {
       onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
       ...(game.worldPkg ? { coverage: () => game.worldPkg!.coverage() } : {}),
       ...mapOverlay(),
-      // the address lookup at the time of asking: a block with addresses may join later
-      label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (game.addressTiles ? resolvePlaceLabel(game.addressTiles, x, z, kind) : Promise.resolve('')),
+      label: labelOf,
       teleport: jumps.to,
       racing: () => !!game.races?.racing,
       mapAt,
@@ -210,6 +216,38 @@ export function makeGameMap(host: GameMapHost) {
       },
     });
   }
+
+  /** The destination and the route of a second person on the split screen: on the same roads, without a large map (split-maps.ts). */
+  function navigationOf(seat: Seat, parent: HTMLElement): Navigation {
+    const w = game.worldPkg!;
+    return new Navigation({
+      parent,
+      map: undefined,
+      source: w.source,
+      credits: credits.sources,
+      openCredits: credits.open,
+      covered: () => false,
+      extent: w.extent,
+      scene,
+      roads: w.network,
+      player() {
+        const { x, z } = seatPosition(seat);
+        return { x, z, yaw: seat.driving?.vehicle.yaw ?? 0, driving: true, flying: false };
+      },
+      house,
+      terrainHeightAt: (x, z) => w.terrainHeightAt(x, z),
+      note: (text) => void host.sayTo(seat, text),
+      choosing: () => host.choosing(seat),
+      location: () => '',
+      isMapKey: () => false,
+      onMapOpen: () => undefined,
+      label: labelOf,
+      shares: nav!,
+    });
+  }
+
+  // the address lookup at the time of asking: a block with addresses may join later
+  const labelOf = (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]): Promise<string> => (game.addressTiles ? resolvePlaceLabel(game.addressTiles, x, z, kind) : Promise.resolve(''));
 
   /** What is drawn and edited over the map, and the entries of its "Edit map" menu. */
   function mapOverlay(): { overlay?: MapOverlay } {
@@ -252,6 +290,7 @@ export function makeGameMap(host: GameMapHost) {
     get roadEditor() { return roadEditor; },
     setupRoadTool,
     setup,
+    navigationOf,
     toggle,
     teleportToDestination,
     showOnMap,

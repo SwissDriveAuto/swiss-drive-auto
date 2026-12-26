@@ -25,6 +25,8 @@ export const map: Messages<typeof en> = {
   'map.keys.mouseTeleport': 'Glisser pour déplacer · molette ou + − pour zoomer · clic pour définir la destination · / pour chercher · C centrer · Suppr effacer · {key} se téléporter · M ou Échap fermer.',
   'map.keys.pad': 'Manette : stick gauche pour déplacer, gâchettes pour zoomer, A destination, X effacer, Y centrer, B fermer.',
   'map.keys.padTeleport': 'Manette : stick gauche pour déplacer, gâchettes pour zoomer, A destination, X effacer, Y centrer, {pad} se téléporter, B fermer.',
+  'map.half.keys': '{move} déplacer · {zoom} zoomer · {pick} destination · {teleport} se téléporter · {clear} effacer · {centre} centrer · {close} fermer',
+  'map.half.close': 'Fermer la carte',
   'map.point': 'Point sur la carte',
   'map.near': 'Près de {place}',
   'map.noMap': 'Pas encore de carte à {place} : rien n’y est publié',
