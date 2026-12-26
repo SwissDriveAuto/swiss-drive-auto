@@ -18,8 +18,8 @@ export type RunBuild = Record<string, Record<string, string>>;
 export const UNKNOWN_BLOCK = '?';
 
 /**
- * In which races a group counts. The `ground` layer says where the trees stand, and the parked cars and lamps of
- * realistic races: it counts where one can hit them. The street `objects` are the mapped lamps, traffic lights, benches, fountains, bus stops and speed tables, and move the parked cars.
+ * In which races a group counts. The `ground` layer says where squares and car parks are, as fast as roads in every race,
+ * and where the trees stand, and the parked cars and lamps of realistic races. The street `objects` are the mapped lamps, traffic lights, benches, fountains, bus stops and speed tables, and move the parked cars.
  */
 export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>> = {
   roads: () => true,
@@ -27,7 +27,7 @@ export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>>
   terrain: () => true,
   buildings: () => true,
   walls: () => true,
-  ground: (c) => c.trees || !!c.realistic,
+  ground: () => true,
   objects: (c) => !!c.realistic,
 };
 

@@ -18,7 +18,10 @@ export interface SurfaceGrip {
   hardOver?: number;
 }
 
-/** The car on each surface in races; outside them `openGround` changes all but the paved roads. */
+/**
+ * The car on each surface as slow as it can be: this holds for paved roads everywhere, for open ground in races
+ * (`raceGround`) and for very steep ground outside them (`openGround`, `onSlope`).
+ */
 export const SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   paved: { topSpeed: 36, grip: 1, rolling: 0.15 },
   track: { topSpeed: 22, grip: 0.75, rolling: 0.5 },
@@ -34,13 +37,23 @@ const OPEN = {
 } as const;
 
 /**
- * The surfaces of a vehicle outside races, from those of its races: no ground is slow there, so that a meadow is a
+ * The surfaces of a vehicle outside races, from its slow ones: no ground is slow there, so that a meadow is a
  * run-up to a jump, and none brakes a vehicle that comes from a road fast. Paved roads stay as they are.
  */
-export function openGround(race: Readonly<Record<Surface, SurfaceGrip>>): Readonly<Record<Surface, SurfaceGrip>> {
-  const top = race.paved.topSpeed;
-  const open = (s: keyof typeof OPEN): SurfaceGrip => ({ topSpeed: top * OPEN[s].share, grip: Math.max(race[s].grip, OPEN[s].grip), rolling: Math.min(race[s].rolling, OPEN[s].rolling), hardOver: top });
-  return { paved: race.paved, track: open('track'), path: open('path'), off: open('off') };
+export function openGround(slow: Readonly<Record<Surface, SurfaceGrip>>): Readonly<Record<Surface, SurfaceGrip>> {
+  const top = slow.paved.topSpeed;
+  const open = (s: keyof typeof OPEN): SurfaceGrip => ({ topSpeed: top * OPEN[s].share, grip: Math.max(slow[s].grip, OPEN[s].grip), rolling: Math.min(slow[s].rolling, OPEN[s].rolling), hardOver: top });
+  return { paved: slow.paved, track: open('track'), path: open('path'), off: open('off') };
+}
+
+/**
+ * The surfaces of a vehicle in races, from its slow ones: tracks and paths have the top speed of a paved road, with the
+ * grip and the rolling resistance of free driving, so a race can lead over them; only open ground is slow.
+ */
+export function raceGround(slow: Readonly<Record<Surface, SurfaceGrip>>): Readonly<Record<Surface, SurfaceGrip>> {
+  const { track, path } = openGround(slow);
+  const { topSpeed } = slow.paved;
+  return { paved: slow.paved, track: { ...track, topSpeed }, path: { ...path, topSpeed }, off: slow.off };
 }
 
 /**
@@ -52,19 +65,20 @@ export const STEEP = { from: (22 * Math.PI) / 180, all: (32 * Math.PI) / 180 } a
 /** How steep ground is that rises by `along` and `across` (rad) under a vehicle, whichever way it goes, rad. */
 export const steepness = (along: number, across: number): number => Math.atan(Math.hypot(Math.tan(along), Math.tan(across)));
 
-/** The open ground `open` as it is where it is `steep` rad steep: on the way to the values of races (`race`) there. */
-export function onSlope(open: SurfaceGrip, race: SurfaceGrip, steep: number): SurfaceGrip {
+/** The ground `open` of free driving as it is where it is `steep` rad steep: on the way to the `slow` values there. */
+export function onSlope(open: SurfaceGrip, slow: SurfaceGrip, steep: number): SurfaceGrip {
   const k = Math.min(1, (steep - STEEP.from) / (STEEP.all - STEEP.from));
-  if (open === race || !(k > 0)) return open;
-  if (k === 1) return race;
+  if (open === slow || !(k > 0)) return open;
+  if (k === 1) return slow;
   const mix = (a: number, b: number) => a + (b - a) * k;
-  return { topSpeed: mix(open.topSpeed, race.topSpeed), grip: mix(open.grip, race.grip), rolling: mix(open.rolling, race.rolling), hardOver: mix(open.hardOver ?? open.topSpeed, race.topSpeed) };
+  return { topSpeed: mix(open.topSpeed, slow.topSpeed), grip: mix(open.grip, slow.grip), rolling: mix(open.rolling, slow.rolling), hardOver: mix(open.hardOver ?? open.topSpeed, slow.topSpeed) };
 }
 
 /** What the driving model of the car (vehicle.ts) needs to know of a vehicle on four wheels. */
 export interface DriveSpecs {
-  /** In races, and outside them (`openGround`). */
+  /** The slow ones (`SURFACES`), those in races (`raceGround`) and outside them (`openGround`). */
   surfaces: Readonly<Record<Surface, SurfaceGrip>>;
+  raceSurfaces: Readonly<Record<Surface, SurfaceGrip>>;
   openSurfaces: Readonly<Record<Surface, SurfaceGrip>>;
   wheelbase: number;
   /** Distance between the left and right wheels, m. */
@@ -153,10 +167,11 @@ export const CAR = {
   bodyLow: 1.0,
   bodyCircles: [-1.25, 0, 1.25],
   surfaces: SURFACES,
+  raceSurfaces: raceGround(SURFACES),
   openSurfaces: openGround(SURFACES),
 } as const satisfies DriveSpecs & Record<string, unknown>;
 
-/** The go-kart on each surface with the race rules: a little faster than the car on a paved road, slow off it. */
+/** The go-kart on each surface as slow as it can be (as `SURFACES`): a little faster than the car on a paved road, slow off it. */
 export const KART_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   paved: { topSpeed: 38, grip: 1, rolling: 0.2 },
   track: { topSpeed: 13, grip: 0.6, rolling: 1 },
@@ -190,6 +205,7 @@ export const KART = {
   bodyLow: 0.4,
   bodyCircles: [-0.3, 0.3],
   surfaces: KART_SURFACES,
+  raceSurfaces: raceGround(KART_SURFACES),
   openSurfaces: openGround(KART_SURFACES),
 } as const satisfies DriveSpecs & Record<string, unknown>;
 

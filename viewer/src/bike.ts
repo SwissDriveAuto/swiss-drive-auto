@@ -35,12 +35,12 @@
  */
 import { Euler, Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { onSlope, openGround, steepness } from './car-specs.ts';
+import { onSlope, openGround, raceGround, steepness } from './car-specs.ts';
 import { StepMotion, wrapAngle } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
-/** The bike on each surface in races: lower top speeds than the car on roads, more grip off them. */
+/** The bike on each surface as slow as it can be (car-specs.ts `SURFACES`): lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   paved: { topSpeed: 29, grip: 1, rolling: 0.2 },
   track: { topSpeed: 25, grip: 0.92, rolling: 0.4 },
@@ -48,7 +48,8 @@ export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   off: { topSpeed: 20, grip: 0.82, rolling: 0.7 },
 };
 
-/** Outside races it is fast on every ground. */
+/** In races it is fast on tracks and paths too, outside them on every ground. */
+const RACE_SURFACES = raceGround(BIKE_SURFACES);
 const OPEN_SURFACES = openGround(BIKE_SURFACES);
 
 /** The run over which the bike measures how steeply the ground rises at a wheel, m. */
@@ -248,7 +249,7 @@ export class Bike implements DriveVehicle {
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.groundPitch = this.pitch = g?.pitch ?? 0;
-    this.surface = this.env.surfaceAt(x, z);
+    this.surface = this.env.surfaceAt(x, z, this.raceRules);
     this.motion.reset();
   }
 
@@ -296,8 +297,8 @@ export class Bike implements DriveVehicle {
     const rz = -Math.sin(this.yaw);
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
-    const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = this.raceRules ? BIKE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
+    const surface = (this.surface = this.env.surfaceAt(p.x, p.z, this.raceRules));
+    const s = this.raceRules ? RACE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     const steerIn = Math.max(-1, Math.min(1, input.steer));
     const lean = Math.max(-1, Math.min(1, input.lean ?? 0));

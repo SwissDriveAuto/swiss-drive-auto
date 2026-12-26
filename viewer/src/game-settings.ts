@@ -290,7 +290,7 @@ export function makeGameSettings(host: GameSettingsHost) {
       // the benchmark's sweep takes some kinds away for one step, never in a race
       const gone = { share: 0, solid: false };
       const swept = mode === 'free' ? sweptOff : new Set<SweepItem>();
-      game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
+      game.worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic', mode !== 'free');
       // a race is the same for everyone: no trains
       game.worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!game.worldPkg.trains.enabled && !viewRules) leaveTrain();

@@ -5,7 +5,7 @@
  *
  * - Longitudinal: engine force that fades out towards the surface's top
  *   speed, brakes, reverse, rolling resistance, air drag, and the slope's
- *   share of gravity. Off the road only races are slow (`raceRules`);
+ *   share of gravity. Only races are slow, and only on open ground (`raceRules`);
  *   outside them the vehicle stays fast there (car-specs.ts `openGround`).
  * - Steering: a bicycle model (yaw rate = v / wheelbase · tan steer) with
  *   less steering lock at speed, and the yaw rate capped by the surface grip
@@ -49,7 +49,8 @@ export interface VehicleEnv {
   levelAt?(x: number, z: number, y: number, last: Level | undefined, airborne: boolean): Level | undefined;
   /** A flat roof over a vehicle at (x, z), y on `level` (in a low tunnel): it stops a jump. */
   roofAt?(x: number, z: number, y: number, level: Level | undefined): number | undefined;
-  surfaceAt(x: number, z: number): Surface;
+  /** `race`: by the rules of races, where squares and car parks count too and a track or a path has a margin (roadnet.ts `surfaceAt`). */
+  surfaceAt(x: number, z: number, race: boolean): Surface;
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
@@ -144,7 +145,7 @@ export interface DriveVehicle {
   topSpeedScale: number;
   /**
    * In a race (races.ts sets it, from before the vehicle stands on the line until the finish) the vehicle keeps the rules
-   * that all race times, records and ghosts were driven with: gravel, paths and grass are slow, and it leaves the ground
+   * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
    * only where that falls below its height. Off: it stays fast on every ground (car-specs.ts `openGround`) and takes off
    * by its flight (take-off.ts). It counts on the ground only, so a change during a flight does nothing before the
    * landing, and it changes how the vehicle speeds up and slows down, never its speed.
@@ -231,7 +232,7 @@ export class Vehicle implements DriveVehicle {
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
     this.roll = g?.roll ?? 0;
-    this.surface = this.env.surfaceAt(x, z);
+    this.surface = this.env.surfaceAt(x, z, this.raceRules);
     this.motion.reset();
   }
 
@@ -280,8 +281,8 @@ export class Vehicle implements DriveVehicle {
     const rz = -Math.sin(this.yaw);
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
-    const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = this.raceRules ? S.surfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
+    const surface = (this.surface = this.env.surfaceAt(p.x, p.z, this.raceRules));
+    const s = this.raceRules ? S.raceSurfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 

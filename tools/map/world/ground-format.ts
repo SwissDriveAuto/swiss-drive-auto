@@ -132,17 +132,30 @@ export const encodeClearance = (d: number): number => Math.max(0, Math.min(255, 
 export function clearanceAt(tile: GroundTile, u: number, v: number, ch: 0 | 1): number | undefined {
   const c = tile.clearance;
   if (!c) return undefined;
-  const n = tile.size;
+  return CLEARANCE_MIN + bilinear(tile.size, u, v, (x, y) => c[(y * tile.size + x) * 2 + ch]!) * CLEARANCE_STEP;
+}
+
+/** A value of the pixels (`at`) at (u, v) in a tile of `n` × `n` (0–1 from its north-west corner): bilinear between pixel centres, linear beyond the outer ones. */
+function bilinear(n: number, u: number, v: number, at: (x: number, y: number) => number): number {
   const fx = u * n - 0.5;
   const fy = v * n - 0.5;
   const i = Math.min(n - 2, Math.max(0, Math.floor(fx)));
   const j = Math.min(n - 2, Math.max(0, Math.floor(fy)));
   const s = fx - i;
   const t = fy - j;
-  const at = (x: number, y: number) => c[(y * n + x) * 2 + ch]!;
   const top = at(i, j) + (at(i + 1, j) - at(i, j)) * s;
   const bottom = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * s;
-  return CLEARANCE_MIN + (top + (bottom - top) * t) * CLEARANCE_STEP;
+  return top + (bottom - top) * t;
+}
+
+/**
+ * The hard ground at (u, v) in the tile (as `clearanceAt`), as the surface of a road like it: `paved` where at least
+ * half of it is asphalt (roads, squares, car parks, pavements), `track` where asphalt and gravel make half (yards,
+ * car parks and squares of gravel, tracks); undefined on all other ground.
+ */
+export function hardGroundOf(tile: GroundTile, u: number, v: number): 'paved' | 'track' | undefined {
+  const [gravel, asphalt] = [2, 3].map((k) => bilinear(tile.size, u, v, (x, y) => tile.b[(y * tile.size + x) * 4 + k]!)) as [number, number];
+  return asphalt >= 127.5 ? 'paved' : asphalt + gravel >= 127.5 ? 'track' : undefined;
 }
 
 /** The uncompressed bytes of a ground file. */
