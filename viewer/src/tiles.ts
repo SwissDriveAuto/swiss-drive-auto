@@ -411,7 +411,8 @@ export function selectLayer<T extends LayerTile>(tiles: readonly T[], points: re
   const out: { t: T; d: number }[] = [];
   for (const t of tiles) {
     const d = nearestDistance(t.box, points);
-    if (d <= radius * (loaded(t.id) ? hysteresis : 1)) out.push({ t, d });
+    // (in every frame, for all tiles of the open blocks: `loaded` is asked only where its answer matters)
+    if (d <= radius || (d <= radius * hysteresis && loaded(t.id))) out.push({ t, d });
   }
   return out.sort((a, b) => a.d - b.d).map((o) => o.t);
 }

@@ -46,6 +46,17 @@ for (const [collection, doc] of Object.entries(DOCS) as [RaceCollection, RaceDoc
   });
 }
 
+test('a date is written again, so that no other text comes through', () => {
+  for (const text of ['visit evil 1', '2026-01-01 (call me now)']) {
+    const doc = { ...RACE, created: text, updated: text };
+    assert.doesNotThrow(() => validateDoc('races', doc.id, doc), 'an old file stays readable');
+    const iso = new Date(text).toISOString();
+    assert.deepEqual(knownFields('races', doc), { ...RACE, created: iso, updated: iso });
+    const { players } = knownFields('results', { ...RESULT, players: { 'player-1': { best: { ...best, at: text }, recent: [{ time: 60, at: text }] } } });
+    assert.deepEqual([players['player-1']!.best!.at, players['player-1']!.recent[0]!.at], [iso, iso]);
+  }
+});
+
 test('a long list of datasets ends after a whole one, and a text that is no list is left out', () => {
   const data = Array.from({ length: 100 }, (_, i) => `invented${i} 2026`).join(', ');
   const kept = knownFields('races', { ...RACE, package: { ...STAMP, data } }).package.data;

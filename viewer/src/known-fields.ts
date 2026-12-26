@@ -15,6 +15,8 @@ type Fields<T> = { readonly [K in keyof T]-?: Keep<NonNullable<T[K]>> };
 
 /** A text, a number or a yes and no, which the check has read. */
 const plain = <T extends string | number | boolean>(value: T): T => value;
+/** A date, written again: the check takes all that `Date.parse` reads, also a sentence with a number in it. */
+const date: Keep<string> = (text) => new Date(text).toISOString();
 /** A run's build: the check reads all of it and drops one with anything else in it. */
 const build: Keep<RunBuild> = (value) => value;
 const list = <T>(keep: Keep<T>): Keep<T[]> => (values) => values.map(keep);
@@ -43,11 +45,11 @@ const stamp = only<PackageStamp>({ format: (text) => text.slice(0, STAMP_FORMAT_
 const pose = { x: plain, z: plain, yaw: plain } satisfies Fields<Pose>;
 const gate = only<RaceDoc['checkpoints'][number]>({ ...pose, width: plain, tone: plain });
 const ramp = only<Ramp>({ ...pose, length: plain, width: plain, angle: plain, boost: only<Boost>({ mode: plain, value: plain }) });
-const head = { format: plain, version: plain, id: plain, created: plain, updated: plain, package: stamp } as const;
+const head = { format: plain, version: plain, id: plain, created: date, updated: date, package: stamp } as const;
 
 const race = only<RaceDoc>({ ...head, name: plain, kind: plain, laps: plain, gateWidth: plain, start: only<Pose>(pose), finish: gate, checkpoints: list(gate), ramps: list(ramp), showRamps: plain });
 
-const run = { time: plain, at: plain, build } as const;
+const run = { time: plain, at: date, build } as const;
 const vehicle = {
   best: only<NonNullable<VehicleResults['best']>>({ ...run, splits: list<number>(plain) }),
   buildBest: only<NonNullable<VehicleResults['buildBest']>>(run),
@@ -63,5 +65,5 @@ const KNOWN = { races: race, drafts: race, results: result, ghosts: ghost } sati
 /** The collections that `knownFields` knows: those of the races. */
 export type RaceCollection = keyof typeof KNOWN;
 
-/** A document as its check returned it (`checkRace`, `checkResult`, `checkGhost`), without the fields that its format does not have. The texts of the map stamp are cut to a sensible length. */
+/** A document as its check returned it (`checkRace`, `checkResult`, `checkGhost`), without the fields that its format does not have. Dates are written as `toISOString` does, and the texts of the map stamp are cut to a sensible length. */
 export const knownFields = <T extends RaceDoc | ResultDoc | GhostDoc>(collection: RaceCollection, checked: T): T => (KNOWN[collection] as unknown as Keep<T>)(checked);

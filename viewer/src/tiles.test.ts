@@ -281,6 +281,10 @@ describe('world tiles: budgets', () => {
     const q = { x: -600, y: 420, z: -600 };
     assert.deepEqual(selectLayer(tiles, [q], 550, 1.5, () => false).map((t) => t.id), ['0_0']);
     assert.deepEqual(selectLayer(tiles, [q], 550, 1.5, () => true).map((t) => t.id).sort(), ['0_0', '0_1', '1_0']);
+    // it is asked only of those between the two distances: this runs in every frame for all tiles of the open blocks
+    const asked: string[] = [];
+    selectLayer(tiles, [q], 550, 1.5, (id) => asked.push(id) > 0);
+    assert.deepEqual(asked.sort(), ['0_1', '1_0']);
   });
 });
 

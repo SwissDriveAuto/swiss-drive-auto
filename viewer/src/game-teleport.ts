@@ -62,6 +62,8 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
   let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
   /** The teleport asked for last took the player along: held over its point, or placed at once. */
   let taken = false;
+  /** The number of the last teleport that took the player along. */
+  let lastTaken = 0;
   let teleporter: Teleporter | undefined;
   /** The teleport on its way ended a race: its notes say so. */
   let raceLeft = false;
@@ -258,7 +260,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     void go(x, z, { ...arrival, label });
   }
 
-  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone. */
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone: false when it was refused, or when another one took the player along meanwhile. */
   async function go(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !game.scenery) return false;
     placedAt = undefined;
@@ -267,6 +269,8 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     const near = !!from && Math.hypot(x - from.x, z - from.z) <= JUMP_WAIT.near;
     const going = teleporter.go(x, z, opts);
     // (a refused one takes the player nowhere)
+    if (taken) lastTaken++;
+    const mine = lastTaken;
     if (taken) {
       // a block that must be opened first may take longer (and who cannot get there is back before the screen goes)
       opens = teleporter.far;
@@ -279,9 +283,10 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       const p = placedAt ?? { ...host.place(), mode: moveMode() };
       const { e, n } = lv95Of(game.scenery.origin, p.x, p.z);
       plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
+      // (it waits for the screen of a later teleport too)
       await jumpWait.over();
     }
-    return ok;
+    return ok && mine === lastTaken;
   }
 
   /** Puts the player at a point at once, without waiting for the world there. */

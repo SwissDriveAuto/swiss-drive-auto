@@ -47,6 +47,11 @@ test('no web address and no mail address', () => {
   for (const name of ['St. Moritz', 'Nr. 5', 'S.Antonino', '1.de Etappe', 'Etappe 2.km', 'Bern. So.', 'Pass 2.0']) assert.equal(swiss(name), undefined, name);
 });
 
+test('a short domain, one of digits, and any ending with a path are web addresses too', () => {
+  for (const name of ['t.me/abc', 'see t.me', 'x.com', 'X.COM', '24.ch', '24-7.ch', '123.com', 'example.tech/abc', 'Example.Tech/abc', 'see my-page.photos/a now']) assert.equal(code(name), 'address', name);
+  for (const name of ['S.Antonino', 'St.Gallen - Chur', 'St.Gallen/Chur', 'S.Pietro/S.Antonino', 'S.ta Maria', 'P.za Grande', 'Tour 2.0', 'Tour 2.0/3.0', 'Km 12.5', '2.etappe/3.etappe']) assert.equal(swiss(name), undefined, name);
+});
+
 test('accents of two parts, other spaces and dashes are made normal first', () => {
   assert.equal(tidyRaceName('  Zu\u0308rich\u00a0 \u2009—\u3000Sud\u2011Est ‘99 '), 'Zürich – Sud-Est ’99');
   assert.equal(code('Zu\u0308rich'), undefined);

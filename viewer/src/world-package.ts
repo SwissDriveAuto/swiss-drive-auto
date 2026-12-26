@@ -2208,7 +2208,7 @@ export class WorldStreamer implements Scenery {
       wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: this.nearness(t.box) * 0.5, bytes: 0 });
     // and those a vehicle there waits for (drivableAt), whatever their height
     for (const t of this.lineTiles)
-      if (!wanted.has(`lines:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH) ? FLYER.later : 0, bytes: 0 });
+      if (nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH && !wanted.has(`lines:${t.id}`)) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH) ? FLYER.later : 0, bytes: 0 });
     // the walls that stop it there
     for (const t of this.wallTiles)
       if (nearestDistanceXz(t.box, focuses) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_WALLS_REACH) ? FLYER.later : 0, bytes: 0 });
@@ -2216,7 +2216,7 @@ export class WorldStreamer implements Scenery {
     for (const t of selectLayer(this.objectTiles, focuses, LINES_RADIUS + OBJECTS_MARGIN, HYSTERESIS, (id) => loaded(`objects:${id}`)))
       wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.nearness(t.box) * 0.5, bytes: 0 });
     for (const t of this.objectTiles)
-      if (!wanted.has(`objects:${t.id}`) && nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH + OBJECTS_MARGIN) wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH + OBJECTS_MARGIN) ? FLYER.later : 0, bytes: 0 });
+      if (nearestDistanceXz(t.box, focuses) <= DRIVE_LINES_REACH + OBJECTS_MARGIN && !wanted.has(`objects:${t.id}`)) wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_LINES_REACH + OBJECTS_MARGIN) ? FLYER.later : 0, bytes: 0 });
     // roots stay (those within the horizon)
     for (const r0 of this.tree.roots) if (nearestDistanceXz(r0.box, this.views) <= b.horizon) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the finest ground beside the buildings near each camera, for their doors and windows
