@@ -58,6 +58,7 @@ function game(people: number) {
     bench: { running: false },
     pause,
     split: { on: people > 1, dialog: closed, refuseAction: (a: Action) => refused.push(a) },
+    splitVehicles: { action: () => false, busy: () => false },
     keys: () => '',
     trainAction: () => false,
     toggleDriving: async () => void did.push('out'),

@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'interrumper la cursa (tegnair)',
   'bindings.action.driveMap.label': 'Charta durant manischar',
   'bindings.action.driveMap.short': 'charta',
+  'bindings.action.vehicleLook.label': 'Tscherner vehichel, model e colur sin il visur dividì',
+  'bindings.action.vehicleLook.short': 'vehichel e colur (visur dividì)',
   'bindings.action.raceDriver.label': 'A la partenza d’ina cursa: il proxim giugader maina',
   'bindings.action.raceDriver.short': 'proxim manischader',
   'bindings.action.designAdd.label': 'Agiuntar qua in punct da controlla (nua e co che ti u l’auto stais)',

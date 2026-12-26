@@ -33,6 +33,7 @@ import { headingOf, lv95Of } from './location.ts';
 import type { SettingsPage } from './settings-page.ts';
 import type { makeSplitGuides } from './split-guides.ts';
 import { partsOf, VIEW_ANGLE, viewAngle, type Part } from './split-layout.ts';
+import type { SplitVehicles } from './split-vehicles.ts';
 import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import type { TouchControls } from './touch-controls.ts';
 import type { WorldView } from './stream-view.ts';
@@ -81,13 +82,14 @@ export interface GameFrameHost {
   pause: Pick<GamePause, 'frame' | 'time' | 'fullView'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'dialog' | 'display'>;
   splitGuides: ReturnType<typeof makeSplitGuides>;
+  splitVehicles: SplitVehicles;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
 }
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, split, splitVehicles, waitForData } = host;
   const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -320,6 +322,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const worldTime = pause.time(time);
     shareScreen();
     split.display.update(parts, seats);
+    splitVehicles.update(performance.now(), padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen, parts);
     // the map pauses the game too: nothing moves and the 3D view is not drawn behind it
     const mapOpen = !!game.nav?.mapOpen;
     const paused = mapOpen || still;
@@ -339,7 +342,7 @@ export function makeGameFrame(host: GameFrameHost) {
       updateTrains(dt);
       if (renderer.xr.isPresenting) updateXr(dt);
       else if (seat.driving?.active) {
-        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, jumps.covering || seats[i]!.dataHold);
+        for (let i = 0; i < seats.length; i++) if (seats[i]!.driving?.active) updateDriving(seats[i]!, dt, worldTime / 1000, jumps.covering || seats[i]!.dataHold || splitVehicles.holds(seats[i]!));
       } else if (seat.ride) updateRide(seat, seat.ride, dt);
       else updateDesktop(dt);
       houseArea.doors?.update(game.driving?.active ? rig.position : game.walker.position, dt);

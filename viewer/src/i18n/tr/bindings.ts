@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'yarışı iptal et (basılı tut)',
   'bindings.action.driveMap.label': 'Sürüş sırasında harita',
   'bindings.action.driveMap.short': 'harita',
+  'bindings.action.vehicleLook.label': 'Bölünmüş ekranda araç, model ve renk seç',
+  'bindings.action.vehicleLook.short': 'araç ve renk (bölünmüş ekran)',
   'bindings.action.raceDriver.label': 'Bir yarış başlangıcında: sonraki oyuncu sürer',
   'bindings.action.raceDriver.short': 'sonraki sürücü',
   'bindings.action.designAdd.label': 'Buraya bir kontrol noktası ekle (senin ya da arabanın durduğu yere ve yöne göre)',

@@ -34,6 +34,7 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-view': { keys: ['KeyX'] },
     'drive-reset': { keys: ['KeyR'] },
     vehicle: { keys: ['KeyF'] },
+    'vehicle-look': { keys: ['KeyV'] },
   }),
   right: onlyKeys({
     throttle: { keys: ['ArrowUp'], neg: ['ArrowDown'] },
@@ -44,6 +45,7 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     'drive-view': { keys: ['KeyL'] },
     'drive-reset': { keys: ['KeyP'] },
     vehicle: { keys: ['KeyO'] },
+    'vehicle-look': { keys: ['KeyU'] },
   }),
 };
 

@@ -80,6 +80,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceAbort.short': 'nutraukti lenktynes (laikyti)',
   'bindings.action.driveMap.label': 'Žemėlapis vairuojant',
   'bindings.action.driveMap.short': 'žemėlapis',
+  'bindings.action.vehicleLook.label': 'Pasirinkti transporto priemonę, modelį ir spalvą padalytame ekrane',
+  'bindings.action.vehicleLook.short': 'transporto priemonė ir spalva (padalytas ekranas)',
   'bindings.action.raceDriver.label': 'Lenktynių starte: vairuoja kitas žaidėjas',
   'bindings.action.raceDriver.short': 'kitas vairuotojas',
   'bindings.action.designAdd.label': 'Pridėti kontrolinį tašką čia (ten, kur ir kaip stovi tu ar automobilis)',

@@ -97,9 +97,10 @@ describe('the keyboard of several people', () => {
     halves();
     const own = defaultBindings();
     own.map.keys = ['KeyG'];
+    own.drive.keys = ['KeyZ'];
     one.bindings = own;
     // the pause, the map (its own key), the help; the game says of the others that they do nothing now (game-controls.ts)
-    for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'KeyV', 'F2', 'Enter']) down(code);
+    for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'KeyZ', 'F2', 'Enter']) down(code);
     assert.deepEqual(actions, ['one pause', 'one map', 'one help', 'one drive', 'one design', 'one race-start']);
     // two gamepads: the right half is free, and the comma opens the settings again
     one.use({ kind: 'pad', index: 0, id: 'a' });

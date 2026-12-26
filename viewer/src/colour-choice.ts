@@ -34,7 +34,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
 }
 
 /** The name of a web colour, or else the code. */
-const nameOf = (colour: number): string => ALL_COLOURS.find((name) => colourOf(name) === colour) ?? colourCode(colour);
+export const colourName = (colour: number): string => ALL_COLOURS.find((name) => colourOf(name) === colour) ?? colourCode(colour);
 
 /** `line`: the swatch and the default button; `panel`: all colours, only while it is open. */
 export function colourChoice({ id, label, value, own, disabled, open, onOpen, all, onAll, choose }: ColourChoice): { line: HTMLElement; panel: HTMLElement | undefined } {
@@ -68,7 +68,7 @@ export function colourChoice({ id, label, value, own, disabled, open, onOpen, al
     const colour = value ?? own;
     standard.disabled = disabled || value === undefined;
     sample.style.background = colourCode(colour);
-    name.textContent = nameOf(colour);
+    name.textContent = colourName(colour);
     swatch.ariaLabel = `${label}: ${name.textContent}`;
     for (const radio of grid.querySelectorAll('input')) radio.checked = parseColour(radio.value) === value;
     picker.value = code.value = colourCode(colour);
