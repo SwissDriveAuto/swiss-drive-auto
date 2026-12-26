@@ -18,16 +18,17 @@ const race = (id: string, from: keyof typeof AT, to: keyof typeof AT): RaceDoc =
 /** The list of a player: `races` can be changed; `computed` counts the races that were computed. */
 function setUp(...list: RaceDoc[]) {
   const races = new Map<string, PlacedCourse | undefined>(list.map((r) => [r.id, r]));
-  const state = { races, computed: 0, gate: undefined as (() => Promise<void>) | undefined, loads: 0, changes: 0, fail: false, settlements: undefined as ReturnType<NonNullable<ConstructorParameters<typeof OwnRacePlaces>[0]['settlements']>> };
+  const state = { races, computed: 0, gates: 0, shown: true, gate: undefined as (() => Promise<void>) | undefined, loads: 0, changes: 0, fail: false, settlements: undefined as ReturnType<NonNullable<ConstructorParameters<typeof OwnRacePlaces>[0]['settlements']>> };
   let wake = (): void => undefined;
   const places = new OwnRacePlaces({
     course: (id) => races.get(id),
     settlements: () => state.settlements,
+    shown: () => state.shown,
     changed: () => (state.changes++, wake()),
     load: async () => {
       state.loads++;
       if (state.fail) throw new Error('offline');
-      return { ...computing, racePlacesInSteps: (course, settlements, rest) => (state.computed++, computing.racePlacesInSteps(course, settlements, () => state.gate?.() ?? rest())) };
+      return { ...computing, racePlacesInSteps: (course, settlements, rest) => (state.computed++, computing.racePlacesInSteps(course, settlements, async () => (state.gates++, await state.gate?.(), rest()))) };
     },
   });
   const want = (): void => places.want([...races.keys()]);
@@ -112,6 +113,32 @@ describe("the places of the player's own races", () => {
       await t.quiet();
       assert.deepEqual([t.state.computed, t.places.of('a') && t.regions()], [computed, change === 'none' || change === 'moved' ? regions : undefined], change);
     }
+  });
+
+  it('a lookup that is not valid any more stops at the next gate', async () => {
+    const long = (id: string, at: keyof typeof AT) => ({ ...race(id, at, at), checkpoints: Array.from({ length: 50 }, () => pose(at)) });
+    const t = setUp(long('a', 'bern'));
+    t.state.gate = async () => {
+      if (t.state.gates !== 1) return;
+      t.state.races.delete('a');
+      t.want();
+    };
+    t.want();
+    await t.quiet();
+    assert.equal(t.state.gates, 1);
+  });
+
+  it('nothing is computed while the list is not shown; shown again, it goes on', async () => {
+    const t = setUp(race('a', 'bern', 'thun'), race('b', 'zurich', 'zurich'));
+    t.want();
+    t.state.shown = false;
+    await t.quiet();
+    assert.deepEqual([t.state.computed, t.places.outdated], [0, true]);
+    t.state.shown = true;
+    await t.update();
+    assert.deepEqual([t.regions(), t.places.outdated], [{ BE: 1, ZH: 1 }, false]);
+    t.state.settlements = { origin: STAMP.origin, places: [] };
+    assert.equal(t.places.outdated, true, 'other settlements');
   });
 
   it('have the villages once the settlements are here', async () => {

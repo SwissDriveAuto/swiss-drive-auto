@@ -98,7 +98,8 @@ export { assertReplaces };
 
 /** In memory, for tests (and a page without the server's storage). */
 export class MemoryUserStore implements UserStore {
-  readonly deletesForGood = true;
+  /** (a subclass that keeps what is removed says false) */
+  readonly deletesForGood: boolean = true;
   private readonly data = new Map<string, { text: string; modified: number }>();
 
   async list(collection: Collection): Promise<StoredEntry[]> {

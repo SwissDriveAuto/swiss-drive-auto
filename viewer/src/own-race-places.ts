@@ -11,6 +11,8 @@ export interface OwnRacePlacesHost {
   course(id: string): PlacedCourse | undefined;
   /** The settlements around, for villages and for towns abroad; the same object while they are the same. */
   settlements?(): SettlementFile | undefined;
+  /** The list of the player's races is on screen: without it the work stops, until `want` is called again (`outdated`). */
+  shown(): boolean;
   /** Places are new or other ones. */
   changed(): void;
   /** Tests: another module. */
@@ -37,10 +39,14 @@ export class OwnRacePlaces {
   private readonly host: OwnRacePlacesHost;
   private readonly known = new Map<string, Made & { places: RacePlaces | undefined }>();
   private readonly due = new Map<string, Made & { course: PlacedCourse }>();
-  /** The race that is computed now; another one, or none, when it changed or went meanwhile: its places are then not kept. */
+  /** The race that is computed now; another one, or none, when it changed or went meanwhile: the work on it then stops. */
   private doing: (Made & { id: string }) | undefined;
   private working = false;
   private failedAt = -Infinity;
+  /** The settlements of the last `want`. */
+  private settlements: SettlementFile | undefined;
+  /** The list went away before the work was done. */
+  private stopped = false;
 
   constructor(host: OwnRacePlacesHost) {
     this.host = host;
@@ -51,12 +57,18 @@ export class OwnRacePlaces {
     return this.known.get(id)?.places;
   }
 
+  /** The list on screen should call `want` again: its work was stopped, or there are other settlements. */
+  get outdated(): boolean {
+    return this.stopped || this.host.settlements?.() !== this.settlements;
+  }
+
   /** These are the player's races now: computes what is new or changed, and says so with `changed`. Cheap when nothing did. */
   want(ids: readonly string[]): void {
     const all = new Set(ids);
     for (const map of [this.known, this.due]) for (const id of map.keys()) if (!all.has(id)) map.delete(id);
     if (this.doing && !all.has(this.doing.id)) this.doing = undefined;
-    const settlements = this.host.settlements?.();
+    const settlements = (this.settlements = this.host.settlements?.());
+    this.stopped = false;
     for (const id of ids) {
       const course = this.host.course(id);
       this.due.delete(id);
@@ -80,28 +92,38 @@ export class OwnRacePlaces {
   private async work(): Promise<void> {
     this.working = true;
     let since = 0;
-    const rest = async (): Promise<void> => {
-      if (performance.now() - since < SLICE_MS) return;
-      await new Promise((done) => setTimeout(done));
-      since = performance.now();
+    const stopUnlessShown = (): void => {
+      if (this.host.shown()) return;
+      this.stopped = true;
+      this.due.clear();
+      this.doing = undefined;
     };
     let news = false;
     try {
       const m = await (this.host.load?.() ?? import('./race-places-at.ts'));
       since = performance.now();
-      await m.readBorders(rest);
+      stopUnlessShown();
       let names: { of: SettlementFile | undefined; list: Settlement[] } | undefined;
       for (let next = this.next(); next; next = this.next()) {
         const [id, { course, key, settlements }] = next;
-        if (names?.of !== settlements || !names) names = { of: settlements, list: settlements ? m.settlementsOf(settlements) : [] };
         const doing = (this.doing = { id, key, settlements });
+        const valid = (): boolean => this.doing === doing;
+        const rest = async (): Promise<boolean> => {
+          if (performance.now() - since >= SLICE_MS) {
+            await new Promise((done) => setTimeout(done));
+            since = performance.now();
+            stopUnlessShown();
+          }
+          return valid();
+        };
+        await m.readBorders(rest);
+        if (!valid()) continue;
+        if (names?.of !== settlements || !names) names = { of: settlements, list: settlements ? m.settlementsOf(settlements) : [] };
         const places = await m.racePlacesInSteps(course, names.list, rest);
-        if (this.doing === doing) {
-          news ||= JSON.stringify(places) !== JSON.stringify(this.of(id));
-          this.known.set(id, { key, settlements, places });
-          this.doing = undefined;
-        }
-        await rest();
+        if (!valid()) continue;
+        news ||= JSON.stringify(places) !== JSON.stringify(this.of(id));
+        this.known.set(id, { key, settlements, places });
+        this.doing = undefined;
       }
     } catch (err) {
       console.warn('[races] the places of the own races could not be computed; the list works without them', err);

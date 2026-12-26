@@ -110,6 +110,9 @@ export interface Destination {
   race?: string;
 }
 
+/** Whether two lists have the same places, in the same order. */
+const samePlaces = (a: PlacesFile['places'] | undefined, b: PlacesFile['places']): boolean => a?.length === b.length && b.every((p, i) => p === a[i] || p.join() === a[i]!.join());
+
 export class Navigation {
   private readonly host: NavigationHost;
   private screen: MapScreen | undefined;
@@ -117,7 +120,7 @@ export class Navigation {
   private places: PlaceIndex | undefined;
   /** What the index is made from: the loaded area's places, the map's place overview, the country's places. */
   private placeParts: { loaded?: PlacesFile; overview?: PlacesFile; country?: CountryPlaces } = {};
-  /** The places of the whole map from the first load (a later one reads the same again), else the country's, with their origin. */
+  /** The places of the whole map (the same object while a later load reads the same again), else the country's, with their origin. */
   private wide: { overview?: SettlementFile | undefined; country?: SettlementFile | undefined } = {};
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
@@ -301,7 +304,7 @@ export class Navigation {
         if (!o || generation !== this.loads) return;
         this.placeParts.overview = o;
         // (the same one while it has the same places: another one has the places of all own races computed again)
-        if (this.wide.overview?.places.length !== o.places.length) this.wide.overview = this.withOrigin(o);
+        if (!samePlaces(this.wide.overview?.places, o.places)) this.wide.overview = this.withOrigin(o);
         // the far places' labels on a map open now
         this.rebuildPlaces();
       });

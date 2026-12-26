@@ -311,8 +311,8 @@ export interface SlotSpecs {
   /** Extra buttons of the player's own races, in the race's box; with `place: 'first'` also in the race's row and in the editor. */
   'races.raceActions': {
     buttons(race: RaceRef): readonly PluginButton[];
-    /** True for a race of which everybody has a copy that stays when the player deletes their own: "Delete" then says so. `race.race` is undefined until the race is read. */
-    isPublic?(race: RaceRef): boolean;
+    /** Whether everybody has a copy of the race that stays when the player deletes their own; undefined: not known now. "Delete" says so. `race.race` is undefined until the race is read. */
+    isPublic?(race: RaceRef): boolean | undefined;
   };
   /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
   'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };

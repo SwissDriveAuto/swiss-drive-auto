@@ -75,12 +75,12 @@ function* decoding(): Generator<undefined, Border[]> {
   return out;
 }
 
-/** Reads the borders now, for a page that must not stop for it (about 0.1 s): `rest` is awaited between short steps. Without it the first `municipalityAt` reads them. */
-export async function readBorders(rest: () => Promise<void>): Promise<void> {
+/** Reads the borders now, for a page that must not stop for it (about 0.1 s): `rest` is awaited between short steps, and ends the reading when it answers false. Without it the first `municipalityAt` reads them. */
+export async function readBorders(rest: () => Promise<boolean | void>): Promise<void> {
   if (borders) return;
   const steps = decoding();
   let step = steps.next();
-  for (; !step.done; step = steps.next()) await rest();
+  for (; !step.done; step = steps.next()) if ((await rest()) === false) return;
   borders ??= step.value;
 }
 

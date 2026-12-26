@@ -339,6 +339,7 @@ export function makeGameRaces(host: GameRacesHost) {
       roadEditor: game.roadEditor,
       races: r,
       roads: () => game.nav?.roads,
+      mapOpen: () => !!game.nav?.mapOpen,
       ...(lv95 ? { settlements: () => game.nav?.settlements } : {}),
       linesAt: async (x, z) => (await game.worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => game.nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
@@ -373,7 +374,10 @@ export function makeGameRaces(host: GameRacesHost) {
           (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
         );
       },
-      isPublic: (race) => plugins.slots.get('races.raceActions').some((entry) => plugins.call('isPublic of a races.raceActions entry', () => entry.isPublic?.(structuredClone(race)))),
+      isPublic: (race) => {
+        const answers = plugins.slots.get('races.raceActions').flatMap((entry) => (entry.isPublic ? [plugins.call('isPublic of a races.raceActions entry', () => entry.isPublic!(structuredClone(race)))] : []));
+        return answers.includes(true) || (answers.includes(undefined) ? undefined : false);
+      },
       hasStats: () => plugins.slots.get('races.stats').length > 0,
       loadStats: (ids) => {
         const entry = plugins.slots.get('races.stats')[0];

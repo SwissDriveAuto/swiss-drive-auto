@@ -50,6 +50,8 @@ export interface RaceMapHost {
   /** The files of road lines at a point (world-package.ts `roadLinesAt`): where the road is drawn that an item is placed on. */
   linesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
   player(): { x: number; z: number; yaw: number };
+  /** Whether the map is on screen. */
+  mapOpen(): boolean;
   /** The map is in LV95, so the player's own races have places (own-race-places.ts), with these settlements once they are here. Omitted: no places. */
   settlements?(): SettlementFile | undefined;
   /** The start of race `race` is the destination on the map. */
@@ -80,8 +82,8 @@ export interface RaceMapHost {
   tabs?(): readonly PluginPage[];
   /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`); undefined: no plugin gives any. */
   raceButtons?(race: RaceRef): readonly PluginButton[] | undefined;
-  /** Whether everybody has a copy of one of the player's own races, which stays when the player deletes theirs (plugins' `races.raceActions`). */
-  isPublic?(race: RaceRef): boolean;
+  /** Whether everybody has a copy of one of the player's own races, which stays when the player deletes theirs (plugins' `races.raceActions`); undefined: not known. */
+  isPublic?(race: RaceRef): boolean | undefined;
   /** A plugin gives the leaderboards of the player's own races (plugins' `races.board`): the list has a Best column. */
   hasBoards?(): boolean;
   /** The leaderboard of one of the player's own races; undefined: none (not published). */
@@ -564,6 +566,8 @@ export class RaceMap implements MapOverlay {
   private picked: string | undefined;
   /** The player's own race behind it (`Entry.mine`): a host may give its published copy another id, for example after an update. */
   private pickedMine: string | undefined;
+  /** The last copy that the list went to (`duplicate`). */
+  private copied: string | undefined;
   /** The picked race, while its document is not here yet: the map shows its course once it is. */
   private fitWhenHere: string | undefined;
   private lastMpp = 6;
@@ -662,8 +666,11 @@ export class RaceMap implements MapOverlay {
     this.ownPlaces = host.settlements && new OwnRacePlaces({
       course: (id) => host.races.course(id),
       settlements: () => host.settlements!(),
+      shown: () => host.mapOpen() && this.listShown && !this.currentPage(),
       changed: () => {
         if (!this.listShown) return;
+        // a copy just made stays on the page, also when its places give it another place in the list
+        if (this.copied && this.copied === this.picked) this.page = this.pageWith(this.copied);
         this.render();
         this.redraw?.();
       },
@@ -1244,11 +1251,12 @@ export class RaceMap implements MapOverlay {
     return mine && [this.tab, id, mine.id].join('\n');
   }
 
-  /** What "Delete" does to a race of the player's own, in whole sentences; undefined: it goes into the trash folder. */
-  private deleteNote({ tab, mine }: Entry): string | undefined {
-    if (!mine) return undefined;
-    if (tab || this.host.isPublic?.({ id: mine.id, name: mine.name, race: this.host.races.race(mine.id) })) return t('races.button.deletePublicTip');
-    return this.host.races.deletesForGood ? t('races.button.deleteForGoodTip') : undefined;
+  /** What "Delete" does to a race of the player's own, and what stays; `plain`: it only goes into the trash folder. */
+  private deleteWords({ id, name }: Pick<RaceSummary, 'id' | 'name'>, tab: TabRace | undefined): { tip: string; plain: boolean } {
+    const { deletesForGood } = this.host.races;
+    const isPublic = tab || !this.host.isPublic ? !!tab : this.host.isPublic({ id, name, race: this.host.races.race(id) });
+    const words = [t(deletesForGood ? 'races.button.deleteForGoodTip' : 'races.button.deleteTip'), ...(isPublic === false ? [] : [t(isPublic ? 'races.button.deletePublicTip' : 'races.button.deleteMaybePublicTip')])];
+    return { tip: words.join(' '), plain: !deletesForGood && words.length === 1 };
   }
 
   /** The race whose name or start flag was clicked: its facts and times, and all its actions (delete asks once more, in words, with a × to keep the race). */
@@ -1262,8 +1270,8 @@ export class RaceMap implements MapOverlay {
     const facts = [kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : []), ...(r.tab?.owner ? [t('races.info.by', { owner: r.tab.owner })] : [])].join(' · ');
     const labelled = (label: string, value: HTMLElement) => el('div', { className: 'race-picked-time' }, el('small', { textContent: label }), value);
     const confirming = !!mine && this.confirmDelete === this.deleteKey(r);
-    const deleteNote = this.deleteNote(r);
-    const deleteTip = deleteNote ?? t('races.button.deleteTip');
+    const words = mine && this.deleteWords(mine, r.tab);
+    const deleteTip = words?.tip ?? '';
     const remove = () => {
       if (!confirming) {
         this.confirmDelete = this.deleteKey(r);
@@ -1315,7 +1323,7 @@ export class RaceMap implements MapOverlay {
             ]
           : []),
       ),
-      ...(confirming && deleteNote ? [el('small', { className: 'race-why', textContent: deleteNote })] : []),
+      ...(confirming && !words?.plain ? [el('small', { className: 'race-why', textContent: deleteTip })] : []),
     );
     box.dataset.race = r.id;
     box.setAttribute('role', 'region');
@@ -1331,10 +1339,16 @@ export class RaceMap implements MapOverlay {
     this.tab = MY_RACES;
     // the copy stands in the list: neither the part of the map that was on screen, nor what was searched for in the other list, nor an earlier filter hides it
     this.listState.byArea = this.listState.areaBack = false;
-    const place = (): number => this.shown().findIndex((r) => r.id === copy.id);
-    if (place() < 0) this.clearFilters();
-    this.page = Math.floor(place() / PAGE_SIZE);
+    if (!this.shown().some((r) => r.id === copy.id)) this.clearFilters();
+    this.copied = copy.id;
+    this.page = this.pageWith(copy.id);
     this.showRace(copy.id);
+  }
+
+  /** The page of the list that has race `id`; the current one when none has it. */
+  private pageWith(id: string): number {
+    const at = this.shown().findIndex((r) => r.id === id);
+    return at < 0 ? this.page : Math.floor(at / PAGE_SIZE);
   }
 
   /** The current list without a search and filters. */
@@ -1861,6 +1875,8 @@ export class RaceMap implements MapOverlay {
     const [width, height] = [c.canvas.width / k, c.canvas.height / k];
     // the map is drawn several times a second while it is open, so the area needs no timer
     if (this.area.seen({ x: (width / 2 - sx(0) / k) * mpp, z: (height / 2 - sy(0) / k) * mpp, mpp, width, height }, performance.now())) this.followArea();
+    // the list came back before its places were done, or the map has other settlements
+    if (this.ownPlaces?.outdated && this.listShown && !this.currentPage()) this.render();
     const races = this.host.races;
     const e = this.editor;
     const shown = this.pickedRace();

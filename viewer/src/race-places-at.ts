@@ -85,11 +85,11 @@ export function racePlaces(course: PlacedCourse, settlements: readonly Settlemen
   return step.value;
 }
 
-/** `racePlaces` in small steps, for a page that must not stop: `rest` is called after each gate. */
-export async function racePlacesInSteps(course: PlacedCourse, settlements: readonly Settlement[], rest: () => Promise<void>): Promise<RacePlaces | undefined> {
+/** `racePlaces` in small steps, for a page that must not stop: `rest` is awaited after each gate, and ends the work when it answers false (then undefined). */
+export async function racePlacesInSteps(course: PlacedCourse, settlements: readonly Settlement[], rest: () => Promise<boolean | void>): Promise<RacePlaces | undefined> {
   const steps = placing(course, settlements);
   let step = steps.next();
-  for (; !step.done; step = steps.next()) await rest();
+  for (; !step.done; step = steps.next()) if ((await rest()) === false) return undefined;
   return step.value;
 }
 

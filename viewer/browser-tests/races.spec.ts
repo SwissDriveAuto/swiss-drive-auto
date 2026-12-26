@@ -677,7 +677,7 @@ test.describe('races', () => {
     await tab('Public').click();
     await openBox(game, 'My race');
     // (what "Delete" does is said in other words there)
-    const inTab = [...pattern.slice(0, -1), text('races.button.deletePublicTip')];
+    const inTab = [...pattern.slice(0, -1), `${text('races.button.deleteTip')} ${text('races.button.deletePublicTip')}`];
     await expect.poll(labels, 'the same buttons, each once').toEqual(inTab);
     await expect(box.locator('.race-why'), 'a disabled action does not say why the race cannot start').toHaveCount(0);
     for (const name of ['Other race', 'Gone race']) {
@@ -720,11 +720,11 @@ test.describe('races', () => {
     const saved = () => game.saved<RaceDoc>('races').map((r) => r.id);
     await tab('Public').click();
     await openBox(game, 'My race');
-    const del = box.getByRole('button', { name: text('races.button.deletePublicTip') });
+    const del = box.getByRole('button', { name: inTab.at(-1)! });
     const really = box.getByRole('button', { name: text('races.button.reallyDelete') });
     await expect(box.locator('.race-why')).toHaveCount(0);
     await del.click();
-    await expect(box.locator('.race-why'), 'the question says that the public race stays').toHaveText(text('races.button.deletePublicTip'));
+    await expect(box.locator('.race-why'), 'the question says that the public race stays').toHaveText(inTab.at(-1)!);
     // the question is for this saved race: not for another one that the host names meanwhile, nor after another tab
     const other = saved().find((id) => id !== 'mine')!;
     const own = (id: string) => game.vt((vt, race) => (((window as unknown as { own: string }).own = race), vt.raceMap.render()), id);
