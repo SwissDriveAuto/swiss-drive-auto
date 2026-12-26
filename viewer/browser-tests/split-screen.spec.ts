@@ -7,7 +7,7 @@ interface FakePad {
 }
 type PadWindow = Window & { fakePads: (FakePad | null)[] };
 
-const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12 } as const;
+const BUTTON = { a: 0, x: 2, rt: 7, start: 9, up: 12, left: 14, right: 15, teleport: 5 } as const;
 
 /** Gamepads that only this test has: `plug` puts one into a slot. */
 async function pads(game: Game): Promise<void> {
@@ -222,7 +222,7 @@ test('the picture of one person does not change when the other one looks around'
   expect(other.right).toBeLessThan(still.right + 0.5);
 });
 
-test('side by side on a wide window, one above the other on a high one; the map stops both', async ({ game }) => {
+test('side by side on a wide window, one above the other on a high one; the pause stops both', async ({ game }) => {
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await splitKeys(game);
@@ -238,12 +238,12 @@ test('side by side on a wide window, one above the other on a high one; the map 
   await game.page.setViewportSize(size);
   await game.page.keyboard.down('ArrowUp');
   await game.until('the second one drives', (vt) => vt.seats[1].driving.vehicle.speed > 6);
-  await game.press('KeyM');
-  await game.until('the map is open', (vt) => vt.nav.mapOpen);
+  await game.press('KeyJ');
+  await expect(game.page.locator('.game-paused')).toHaveCount(1);
   const at = (await places(game))[1]!;
   await game.page.waitForTimeout(500);
   expect(apart((await places(game))[1]!, at)).toBe(0);
-  await game.press('KeyM');
+  await game.press('KeyJ');
   await game.page.keyboard.up('ArrowUp');
 });
 
@@ -478,6 +478,60 @@ test('each gamepad opens its own map with D-pad up, moves only that one, and has
   await tap(game, 1, BUTTON.up);
   await expect(game.page.locator('.half-map:visible')).toHaveCount(0);
   expect(await game.vt((vt) => vt.seats.length)).toBe(2);
+});
+
+test('a teleport takes one along; the other one drives on, and says yes, no or nothing', async ({ game }) => {
+  test.setTimeout(150_000);
+  await pads(game);
+  await game.open({ x: 420, y: 15 });
+  await game.drive();
+  await plug(game, 0);
+  await plug(game, 1);
+  await game.vt((vt) => vt.split.start([0, 1].map((index) => ({ source: { kind: 'pad', index, id: `Pad ${index + 1}` }, vehicle: 'car' }))));
+  await bothDrive(game);
+  const question = game.page.locator('.split-question:visible');
+  /** The first one chooses the place at the cross of their map, `by` metres to the side, and teleports. */
+  const teleport = async (by: number): Promise<void> => {
+    await tap(game, 0, BUTTON.up);
+    await game.until('the map is open', (vt) => vt.splitMaps.state[0].open);
+    const from = (await halfMaps(game))[0]!.view.cx;
+    await stick(game, 0, Math.sign(by));
+    await game.until('the map is there', (vt, [x, d]) => Math.abs(vt.splitMaps.state[0].view.cx - x) > d, [from, Math.abs(by)] as const);
+    await stick(game, 0, 0);
+    await tap(game, 0, BUTTON.a);
+    await game.until('a destination', (vt) => !!vt.splitMaps.state[0].destination);
+    await tap(game, 0, BUTTON.teleport);
+    await game.until('on the way, or there', (vt) => !vt.splitMaps.state[0].open);
+  };
+  const second = (await places(game))[1]!;
+  await teleport(-150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await expect(question).toContainText(text('game.split.comeToo'));
+  expect(await game.vt((vt) => vt.splitMaps.state.map((s: Vt) => s.asked))).toEqual([false, true]);
+  expect(apart((await places(game))[1]!, second), 'the second one is where they were').toBeLessThan(2);
+  // the box is in the part of the second one, over nothing else
+  for (const size of [{ width: 1280, height: 720 }, { width: 900, height: 1000 }]) {
+    await game.page.setViewportSize(size);
+    await expect.poll(() => game.page.evaluate(() => {
+      const [p, q] = [document.querySelectorAll('.split-guide')[1]!, document.querySelector('.split-question:not([hidden])')!].map((e) => e.getBoundingClientRect());
+      return q!.left >= p!.left && q!.right <= p!.right && q!.top >= p!.top && q!.bottom <= p!.bottom;
+    }), { timeout: 2000 }).toBe(true);
+  }
+  await tap(game, 1, BUTTON.right);
+  await game.until('beside each other', (vt) => {
+    const [a, b] = vt.seats.map((s: Vt) => s.driving.vehicle.position);
+    return !vt.splitMaps.state[1].busy && Math.hypot(a.x - b.x, a.z - b.z) < 15;
+  });
+  await expect(question).toHaveCount(0);
+  await teleport(150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await tap(game, 1, BUTTON.left);
+  await expect(question).toHaveCount(0);
+  const stays = (await places(game))[1]!;
+  await teleport(-150);
+  await expect(question).toHaveCount(1, { timeout: 30_000 });
+  await expect(question).toHaveCount(0, { timeout: 15_000 });
+  expect(apart((await places(game))[1]!, stays)).toBeLessThan(2);
 });
 
 test('one player: D-pad up opens the map in the vehicle and closes it again; the settings say where a button works', async ({ game }) => {
