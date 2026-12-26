@@ -69,7 +69,7 @@ export interface GameControlsHost {
   bench: Pick<Benchmark, 'running'>;
   pause: Pick<GamePause, 'on' | 'action'>;
   split: Pick<ReturnType<typeof makeGameSplit>, 'on' | 'dialog' | 'refuseAction' | 'entry'>;
-  splitMaps: Pick<SplitMaps, 'action' | 'busy'>;
+  splitMaps: Pick<SplitMaps, 'action' | 'busy' | 'say'>;
   splitFly: Pick<SplitFly, 'action'>;
   splitVehicles: Pick<SplitVehicles, 'action' | 'busy'>;
   splitRace: Pick<ReturnType<typeof makeSplitRace>, 'action' | 'result'>;
@@ -167,10 +167,13 @@ export function makeGameControls(host: GameControlsHost) {
         driving.view = driving.view === 'chase' ? 'hood' : 'chase';
         seat.desktop.yaw = seat.desktop.pitch = 0;
         break;
-      case 'drive-reset':
+      case 'drive-reset': {
         if (!driving?.active) break;
-        hud.setNote(driving.reset() ? t('game.drive.reset') : t('game.drive.noReset'));
+        const note = driving.reset() ? t('game.drive.reset') : t('game.drive.noReset');
+        // (on the split screen only this person reads it, for a while)
+        if (!splitMaps.say(seat, note)) hud.setNote(note);
         break;
+      }
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
         if (driving?.active && game.races?.racing) game.races.restart();
