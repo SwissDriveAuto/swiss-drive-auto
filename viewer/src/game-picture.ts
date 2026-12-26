@@ -333,7 +333,10 @@ export function makeGamePicture(host: GamePictureHost) {
   }
 
   function say(what: string): void {
-    if (box) box.status.textContent = what;
+    if (!box) return;
+    box.status.textContent = what;
+    // (on a low screen it stands below the edge of the box)
+    if (what) box.status.scrollIntoView({ block: 'nearest' });
   }
 
   window.addEventListener('resize', showFrame, { signal });

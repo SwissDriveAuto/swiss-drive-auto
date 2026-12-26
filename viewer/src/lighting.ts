@@ -516,6 +516,11 @@ export class Graphics {
     this.uniforms.vtClouds.value = on ? 1 : 0;
   }
 
+  /** The time that moves the water, the grass and the clouds, s: the steps of the world since the start. */
+  get waterTime(): number {
+    return this.uniforms.vtTime.value;
+  }
+
   /** Whether a WebXR session shows the picture now (its quality caps the detail levels, graphics.ts `detailLevel`). */
   get inXr(): boolean {
     return this.xr;
@@ -728,11 +733,6 @@ export class Graphics {
     this.patched.add(mat);
     patchWorldMaterial(mat, this.uniforms, mode);
     this.lightAtNight(mat);
-  }
-
-  /** The time that moves the water, the grass and the clouds, s: the steps of the world since the start. */
-  get waterTime(): number {
-    return this.uniforms.vtTime.value;
   }
 
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. `worldDt`: the step of the world, 0 while it stands still. */

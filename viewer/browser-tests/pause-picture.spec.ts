@@ -158,10 +158,12 @@ test('the recipe in a saved file has the camera, the vehicle, the settings and t
   expect(recipe.options.quality, 'medium, only for this visit').toBe(2);
   // a value that no recipe can have: the picture is saved all the same, and the box says what is missing
   await game.vt((vt) => void Object.defineProperty(vt.graphics, 'waterTime', { get: () => NaN }));
+  await page.setViewportSize({ width: 844, height: 390 });
   const plain = page.waitForEvent('download');
   await game.press('Enter');
   const file = await plain;
   await expect(box(game)).toContainText(text('game.picture.plain', { file: file.suggestedFilename() }));
+  await expect(box(game).getByRole('status'), 'also on a low screen').toBeInViewport({ ratio: 1 });
   await expect(readRecipe(new Blob([new Uint8Array(await readFile(await file.path()))]))).rejects.toMatchObject({ problem: 'no-recipe' });
 });
 
