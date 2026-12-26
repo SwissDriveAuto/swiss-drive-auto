@@ -14,3 +14,4 @@ export { checkPlayers, PLAYERS_FORMAT, PLAYERS_ID, type PlayersDoc, type Player 
 export { checkObjects, OBJECTS_FORMAT, type ObjectsDoc, type ObjectGroup, type ObjectItem, type PlacedArea, type PlacedLine, type PlacedObject, type SavedGroup } from './object-doc.ts';
 export { checkRoads, ROADS_FORMAT, type RoadsDoc, type RoadChange, type StyleChange, type StylePart } from './road-changes.ts';
 export type { Stretch } from './road-place.ts';
+export { checkRecipe, readRecipe, RecipeError, RECIPE_FORMAT, RECIPE_VERSION, writeRecipe, type PictureRecipe, type RecipeProblem } from './picture-recipe.ts';

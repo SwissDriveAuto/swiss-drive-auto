@@ -127,6 +127,8 @@ export const game = {
   'game.picture.making': 'The picture is being made…',
   'game.picture.saved': 'Saved: {file}',
   'game.picture.invite': 'Save the picture and show it to your friends!',
+  'game.picture.recipe': 'The file holds the view and its place, so that the picture can be made again. Social networks remove this: keep the original file.',
+  'game.picture.plain': 'Saved, but without the view and its place: {file}',
   'game.picture.failed': 'The picture could not be made. Try another format.',
   'game.fly.on': 'Fly / no-clip on',
   'game.fly.off': 'Fly off: walking',

@@ -130,6 +130,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Imaginea este în curs de creare…',
   'game.picture.saved': 'Salvată: {file}',
   'game.picture.invite': 'Salvează imaginea și arat-o prietenilor tăi!',
+  'game.picture.recipe': 'Fișierul conține vederea și locul ei, ca imaginea să poată fi refăcută. Rețelele sociale le șterg: păstrează fișierul original.',
+  'game.picture.plain': 'Salvată, dar fără vedere și locul ei: {file}',
   'game.picture.failed': 'Imaginea nu a putut fi creată. Încearcă alt format.',
   'game.fly.on': 'Zbor / no-clip activat',
   'game.fly.off': 'Zbor dezactivat: mers pe jos',

@@ -1,6 +1,7 @@
 /** Saving a picture in the pause (game-picture.ts). */
 import { readFile } from 'node:fs/promises';
 import { creditsIn } from '../../tools/lib/credits.ts';
+import { readRecipe } from '../src/picture-recipe.ts';
 import { logoPlace, type PictureFormat, type Size } from '../src/pause-picture.ts';
 import { expect, test, text, type Game, type Vt } from './game.ts';
 
@@ -107,6 +108,63 @@ test('a picture of each format: its size, the scene, the logo, no box; then the 
   await game.hold('KeyW', 'the car drives', (vt) => vt.driving.speedKmh > 20);
 });
 
+test('the recipe in a saved file has the camera, the vehicle, the settings and the changes of the game', async ({ game }) => {
+  const { page } = game;
+  // in a bend, so that the wheels, the angles and the speed say something
+  await game.open({ x: 420, y: 20 }, { quality: 'medium' });
+  await game.drive();
+  await page.keyboard.down('KeyW');
+  await game.until('the car drives', (vt) => vt.driving.speedKmh > 30);
+  await page.keyboard.down('KeyD');
+  await game.until('the car leans in the bend', (vt) => Math.abs(vt.driving.drawn.steer) > 0.02 && Math.abs(vt.driving.drawn.roll) > 0.002);
+  await game.press('KeyJ');
+  await game.until('paused', (vt) => vt.pause.on);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('KeyD');
+  // the camera somewhere else than behind the car
+  await page.mouse.move(640, 300);
+  await page.mouse.down();
+  await page.mouse.move(760, 330, { steps: 5 });
+  await page.mouse.up();
+  await game.press('Enter');
+  await expect(box(game)).toContainText(text('game.picture.recipe'));
+  await page.waitForTimeout(1000);
+  const download = page.waitForEvent('download');
+  await game.press('Enter');
+  const recipe = await readRecipe(new Blob([new Uint8Array(await readFile(await (await download).path()))]));
+  const now = await game.vt((vt) => {
+    const { camera } = vt;
+    const { origin } = vt.village.manifest;
+    camera.updateWorldMatrix(true, false);
+    const at = camera.getWorldPosition(camera.position.clone());
+    const to = camera.getWorldDirection(camera.position.clone());
+    const car = vt.driving.drawn;
+    const place = (p: { x: number; y: number; z: number }) => [origin.e0 + p.x, origin.n0 - p.z, p.y];
+    return { eye: place(at), to: [to.x, -to.z, to.y], fov: camera.fov, car: place(car.position), angles: [-car.yaw, car.pitch, car.roll, car.steer, car.wheelSpin], speed: car.speed, water: vt.graphics.uniforms.vtTime.value };
+  });
+  const near = (found: number[], expected: number[], what: string) => found.forEach((v, i) => expect(v, `${what} ${i}`).toBeCloseTo(expected[i]!, 6));
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const { camera: c, vehicles } = recipe;
+  near([c.e, c.n, c.height], now.eye, 'the place of the camera');
+  near([Math.sin(rad(c.heading)) * Math.cos(rad(c.pitch)), Math.cos(rad(c.heading)) * Math.cos(rad(c.pitch)), Math.sin(rad(c.pitch))], now.to, 'where it looks');
+  expect([c.fov, c.aspect]).toEqual([now.fov, 1280 / 720]);
+  expect(vehicles).toHaveLength(1);
+  const car = vehicles[0]!;
+  expect(car.speed).toBe(now.speed);
+  expect(car.speed).toBeGreaterThan(5);
+  near([car.e, car.n, car.height], now.car, 'the place of the car');
+  near([Math.sin(rad(car.heading)), Math.cos(rad(car.heading)), rad(car.pitch), rad(car.roll), rad(car.steer), rad(car.wheels)], [Math.sin(now.angles[0]!), Math.cos(now.angles[0]!), ...now.angles.slice(1)], 'the car');
+  expect(recipe).toMatchObject({ coordinates: { horizontal: 'EPSG:2056', vertical: 'LN02' }, picture: { format: 'screen', ...SIZES.screen }, moment: { water: now.water }, player: { mode: 'drive' }, leftOut: {} });
+  expect(recipe.options.quality, 'medium, only for this visit').toBe(2);
+  // a value that no recipe can have: the picture is saved all the same, and the box says what is missing
+  await game.vt((vt) => void Object.defineProperty(vt.graphics, 'waterTime', { get: () => NaN }));
+  const plain = page.waitForEvent('download');
+  await game.press('Enter');
+  const file = await plain;
+  await expect(box(game)).toContainText(text('game.picture.plain', { file: file.suggestedFilename() }));
+  await expect(readRecipe(new Blob([new Uint8Array(await readFile(await file.path()))]))).rejects.toMatchObject({ problem: 'no-recipe' });
+});
+
 test('a picture without a logo is the scene alone, as on the screen: nothing is written on it', async ({ game }) => {
   const { page } = game;
   await pauseInTheCar(game, { quality: 'medium' }, '');
@@ -205,7 +263,7 @@ test('the frame, the keys and the gamepad; the box goes away while the camera mo
   expect(await game.vt((vt) => vt.pause.on)).toBe(true);
 });
 
-test('a host gets the picture and the view; a device that cannot make it says so, and all is as before', async ({ game }) => {
+test('a host gets the picture and its recipe; a device that cannot make it says so, and all is as before', async ({ game }) => {
   await pauseInTheCar(game);
   await game.vt((vt) => {
     const w = window as unknown as { tools: unknown };
@@ -218,17 +276,17 @@ test('a host gets the picture and the view; a device that cannot make it says so
   const got = await game.page.evaluate(async () => {
     const { tools } = window as unknown as { tools: { format: string; take(): Promise<Vt> } };
     const [a, b] = await Promise.all([tools.take(), tools.take()]);
-    return { same: a === b, now: tools.format, type: a.blob.type, bytes: a.blob.size, format: a.format, width: a.width, height: a.height, credits: a.credits, view: JSON.parse(JSON.stringify(a.view)) };
+    return { same: a === b, now: tools.format, type: a.blob.type, bytes: a.blob.size, format: a.format, width: a.width, height: a.height, credits: a.credits, recipe: a.recipe };
   });
-  expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, view: { version: 1, vehicle: { kind: 'car', model: 'coupe' }, season: 'summer', time: 'day', weather: 'sunny' } });
+  expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, recipe: { version: 1, picture: { format: '1.91:1', width: 2400, height: 1260 }, vehicles: [{ kind: 'car', model: 'coupe' }] } });
   expect(got.bytes).toBeGreaterThan(20_000);
   const attribution = await game.vt((vt) => vt.village.manifest.attribution as string);
   expect(attribution).toContain('© swisstopo');
   expect(got.credits.split('\n'), 'every notice of the map, whole').toEqual(expect.arrayContaining(creditsIn(attribution)));
   const fov = await game.vt((vt) => vt.camera.fov);
-  expect(got.view.camera.aspect).toBeCloseTo(1200 / 630, 9);
-  expect(Math.tan((got.view.camera.fov * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360), 'the angle of the picture, not of the window').toBeCloseTo(672 / 720, 9);
-  expect(got.view.map).toBeTruthy();
+  expect(got.recipe.camera.aspect).toBeCloseTo(1200 / 630, 9);
+  expect(Math.tan((got.recipe.camera.fov * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360), 'the angle of the picture, not of the window').toBeCloseTo(672 / 720, 9);
+  expect(got.recipe.versions.map.data).toBeTruthy();
   // no memory for a file: smaller ones are tried, then the box says it
   const before = await state(game);
   await game.page.evaluate(() => {

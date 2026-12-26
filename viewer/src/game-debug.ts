@@ -126,6 +126,8 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
         pitch: v.pitch,
         roll: v.roll,
         speedKmh: v.speed * 3.6,
+        /** Where and how it is drawn: between two steps of the physics. */
+        drawn: v.drawn,
         surface: v.surface,
         grounded: v.grounded,
         hit: v.hit,

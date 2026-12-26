@@ -130,6 +130,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Slika se pravi…',
   'game.picture.saved': 'Sačuvano: {file}',
   'game.picture.invite': 'Sačuvaj sliku i pokaži je prijateljima!',
+  'game.picture.recipe': 'Fajl sadrži pogled i njegovo mesto, da bi slika mogla ponovo da se napravi. Društvene mreže to uklanjaju: sačuvaj originalni fajl.',
+  'game.picture.plain': 'Sačuvano, ali bez pogleda i njegovog mesta: {file}',
   'game.picture.failed': 'Slika nije mogla da se napravi. Probaj drugi format.',
   'game.fly.on': 'Letenje / prolaz kroz zidove uključeno',
   'game.fly.off': 'Letenje isključeno: hodaš',

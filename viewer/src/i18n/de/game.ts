@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Das Bild wird gemacht…',
   'game.picture.saved': 'Gespeichert: {file}',
   'game.picture.invite': 'Speichere das Bild und zeig es deinen Freunden!',
+  'game.picture.recipe': 'Die Datei enthält die Ansicht und ihren Ort, damit man das Bild neu machen kann. Soziale Netzwerke entfernen das: Behalte die Originaldatei.',
+  'game.picture.plain': 'Gespeichert, aber ohne die Ansicht und ihren Ort: {file}',
   'game.picture.failed': 'Das Bild konnte nicht gemacht werden. Versuche ein anderes Format.',
   'game.fly.on': 'Fliegen / No-Clip ein',
   'game.fly.off': 'Fliegen aus: Du gehst',

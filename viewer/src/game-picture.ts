@@ -11,7 +11,7 @@ import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from 
 import type { GameState } from './game-state.ts';
 import { t } from './locale.ts';
 import { CANVAS_PIXELS, drawLogo, PICTURE_FORMATS, pictureFov, pictureFrame, pictureName, pictureSize, type PictureFormat, type PictureLimits, type Size } from './pause-picture.ts';
-import { writeRecipe, type PictureRecipe } from './picture-recipe.ts';
+import { readRecipe, writeRecipe, type PictureRecipe } from './picture-recipe.ts';
 import type { PluginHost } from './plugins.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
 
@@ -35,8 +35,8 @@ export interface PausePicture {
   fileName: string;
   /** The notices of the sources of the map, word for word as on the page "Credits", one on each line: for the place where the picture is published. */
   credits: string;
-  /** All that is needed to make the same picture again: what `readRecipe(blob)` gives. */
-  recipe: PictureRecipe;
+  /** All that is needed to make the same picture again: what `readRecipe(blob)` gives. Undefined when it could not be written: the picture is there all the same. */
+  recipe: PictureRecipe | undefined;
 }
 
 /** What the `pause.picture` slot gets. */
@@ -154,7 +154,7 @@ export function makeGamePicture(host: GamePictureHost) {
     j.ready = false;
     const size = sizeNow(j.format, j.pixels);
     let canvas: HTMLCanvasElement;
-    let recipe: PictureRecipe;
+    let recipe: PictureRecipe | undefined;
     try {
       [canvas, recipe] = shoot(j.format, size);
       if (logo) drawLogo(canvas.getContext('2d')!, size, logo);
@@ -164,14 +164,22 @@ export function makeGamePicture(host: GamePictureHost) {
     canvas.toBlob((blob) => {
       if (job !== j) return;
       if (!blob) return again(j, size, new Error('the browser made no file of the picture'));
-      void writeRecipe(blob, recipe).then(
-        (whole) => {
-          const picture: PausePicture = { blob: whole, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), credits: host.credits(), recipe };
-          if (job === j) end(() => j.done(picture));
-        },
-        (err: unknown) => void (job === j && end(() => j.fail(err))),
-      );
+      void withRecipe(blob, recipe).then((file) => {
+        if (job === j) end(() => j.done({ ...file, format: j.format, ...size, fileName: pictureName(host.gameName, size, new Date()), credits: host.credits() }));
+      });
     }, 'image/png');
+  }
+
+  /** The file with its recipe inside. A picture is worth more than its recipe: without one it is still saved. */
+  async function withRecipe(png: Blob, recipe: PictureRecipe | undefined): Promise<Pick<PausePicture, 'blob' | 'recipe'>> {
+    if (!recipe) return { blob: png, recipe };
+    try {
+      const blob = await writeRecipe(png, recipe);
+      return { blob, recipe: await readRecipe(blob) };
+    } catch (err) {
+      console.warn('the picture is saved without its recipe', err);
+      return { blob: png, recipe: undefined };
+    }
   }
 
   /** A picture that is too large for the device gets smaller. */
@@ -182,8 +190,17 @@ export function makeGamePicture(host: GamePictureHost) {
     j.ready = true;
   }
 
+  function recipeOf(picture: PictureRecipe['picture']): PictureRecipe | undefined {
+    try {
+      return host.recipe(picture);
+    } catch (err) {
+      console.warn('the picture has no recipe', err);
+      return undefined;
+    }
+  }
+
   /** The scene in this format and size, without the logo, and its recipe. All that it changes is as before when it returns or throws. */
-  function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, PictureRecipe] {
+  function shoot(f: PictureFormat, size: Size): [HTMLCanvasElement, PictureRecipe | undefined] {
     const before = { size: renderer.getSize(new Vector2()), ratio: renderer.getPixelRatio(), fov: camera.fov, aspect: camera.aspect };
     const shape = { fov: pictureFov(f, camera.fov, windowSize()), aspect: size.width / size.height };
     try {
@@ -199,9 +216,7 @@ export function makeGamePicture(host: GamePictureHost) {
       if (!pen) throw new Error('the browser has no canvas of this size');
       // in the same task as the drawing: after it the buffer is empty
       pen.drawImage(renderer.domElement, 0, 0);
-      const recipe = host.recipe({ format: f, ...size });
-      if (!recipe) throw new Error('there is no map');
-      return [canvas, recipe];
+      return [canvas, recipeOf({ format: f, ...size })];
     } finally {
       renderer.setDrawingBufferSize(before.size.x, before.size.y, before.ratio);
       camera.fov = before.fov;
@@ -215,14 +230,14 @@ export function makeGamePicture(host: GamePictureHost) {
     if (job) return;
     say('');
     try {
-      const { blob, fileName } = await take();
+      const { blob, fileName, recipe } = await take();
       const url = URL.createObjectURL(blob);
       const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
       document.body.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      say(t('game.picture.saved', { file: fileName }));
+      say(t(recipe ? 'game.picture.saved' : 'game.picture.plain', { file: fileName }));
     } catch (err) {
       if (err instanceof Cancelled) return;
       console.warn('the picture could not be saved', err);
@@ -264,7 +279,7 @@ export function makeGamePicture(host: GamePictureHost) {
       actions.replaceChildren(saveButton, ...own);
     };
     fill();
-    root.append(titleRow(t('game.picture.title'), closeButton(t('game.picture.close'), close)), choices, size, actions, Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.picture.invite') }), status);
+    root.append(titleRow(t('game.picture.title'), closeButton(t('game.picture.close'), close)), choices, size, actions, Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.picture.invite') }), Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.picture.recipe') }), status);
     const frame = Object.assign(document.createElement('div'), { id: 'pause-frame' });
     frame.setAttribute('aria-hidden', 'true');
     const marks = document.createElement('canvas');

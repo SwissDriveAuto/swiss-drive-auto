@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Il maletg vegn fatg…',
   'game.picture.saved': 'Memorisà: {file}',
   'game.picture.invite': 'Memorisescha il maletg e mussa el a tes amis!',
+  'game.picture.recipe': 'La datoteca cuntegna la vista ed il lieu, per ch’ins possia refar il maletg. Las raits socialas als allontaneschan: tegna la datoteca originala.',
+  'game.picture.plain': 'Memorisà, ma senza la vista ed il lieu: {file}',
   'game.picture.failed': 'I n’è betg reussì da far il maletg. Emprova in auter format.',
   'game.fly.on': 'Sgular / no-clip activà',
   'game.fly.off': 'Sgular deactivà: ti vas a pe',

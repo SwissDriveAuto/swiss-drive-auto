@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Resim hazırlanıyor…',
   'game.picture.saved': 'Kaydedildi: {file}',
   'game.picture.invite': 'Resmi kaydet ve arkadaşlarına göster!',
+  'game.picture.recipe': 'Dosya, resmin yeniden yapılabilmesi için görünümü ve yerini içerir. Sosyal ağlar bunları siler: özgün dosyayı sakla.',
+  'game.picture.plain': 'Kaydedildi, ama görünüm ve yeri olmadan: {file}',
   'game.picture.failed': 'Resim oluşturulamadı. Başka bir biçim dene.',
   'game.fly.on': 'Uçuş / no-clip açık',
   'game.fly.off': 'Uçuş kapalı: yürüyorsun',

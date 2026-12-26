@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'L’image est en préparation…',
   'game.picture.saved': 'Enregistrée : {file}',
   'game.picture.invite': 'Enregistre l’image et montre-la à tes amis !',
+  'game.picture.recipe': 'Le fichier contient la vue et son lieu, pour pouvoir refaire l’image. Les réseaux sociaux les enlèvent : garde le fichier original.',
+  'game.picture.plain': 'Enregistrée, mais sans la vue ni son lieu : {file}',
   'game.picture.failed': 'L’image n’a pas pu être créée. Essaie un autre format.',
   'game.fly.on': 'Vol / no-clip activé',
   'game.fly.off': 'Vol désactivé : à pied',

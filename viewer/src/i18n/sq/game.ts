@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Pamja po krijohet…',
   'game.picture.saved': 'U ruajt: {file}',
   'game.picture.invite': 'Ruaje pamjen dhe tregojua miqve të tu!',
+  'game.picture.recipe': 'Skedari përmban pamjen dhe vendin e saj, që ajo të mund të bëhet përsëri. Rrjetet sociale i heqin këto: ruaje skedarin origjinal.',
+  'game.picture.plain': 'U ruajt, por pa të dhënat e pamjes dhe vendin e saj: {file}',
   'game.picture.failed': 'Pamja nuk u krijua dot. Provo një format tjetër.',
   'game.fly.on': 'Fluturimi / no-clip aktiv',
   'game.fly.off': 'Fluturimi joaktiv: në këmbë',

@@ -131,6 +131,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Снимок создаётся…',
   'game.picture.saved': 'Сохранено: {file}',
   'game.picture.invite': 'Сохрани снимок и покажи его друзьям!',
+  'game.picture.recipe': 'В файле сохранены вид и его место, чтобы снимок можно было сделать снова. Соцсети их удаляют: храни исходный файл.',
+  'game.picture.plain': 'Сохранено, но без вида и его места: {file}',
   'game.picture.failed': 'Не удалось сделать снимок. Попробуй другой формат.',
   'game.fly.on': 'Полёт / сквозь стены: вкл.',
   'game.fly.off': 'Полёт выкл.: идёшь пешком',

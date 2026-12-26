@@ -131,6 +131,8 @@ export const game: Messages<typeof en> = {
   'game.picture.making': 'Vaizdas kuriamas…',
   'game.picture.saved': 'Išsaugota: {file}',
   'game.picture.invite': 'Išsaugok vaizdą ir parodyk jį draugams!',
+  'game.picture.recipe': 'Faile yra rodinys ir jo vieta, kad vaizdą būtų galima padaryti iš naujo. Socialiniai tinklai tai pašalina: pasilik originalų failą.',
+  'game.picture.plain': 'Išsaugota, bet be rodinio ir jo vietos: {file}',
   'game.picture.failed': 'Vaizdo sukurti nepavyko. Pabandyk kitą formatą.',
   'game.fly.on': 'Skrydis / pro sienas: įjungta',
   'game.fly.off': 'Skrydis išjungtas: eini pėsčiomis',

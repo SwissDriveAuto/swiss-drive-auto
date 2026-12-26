@@ -527,7 +527,7 @@ More reasons can come later: treat one that you do not know as `given-up`. `race
 **Pictures of the pause.** In the pause the player saves a picture as PNG on the own device: the whole screen, 1.91:1, 1:1 or 9:16 ([viewer/README.md](README.md#pause) has the sizes). It is the scene alone, without any box, with your logo when you give one. The terms of the map data ask for the sources where a picture is published, and the picture itself does not have them: put `credits` (below) beside it. Without a host there is only saving.
 
 - **Your logo:** `pictureLogo` is the address of an image, drawn at the bottom left with a soft shadow, at most 28 % of the width and 15 % of the shorter side. Take a PNG or an SVG with a clear ground that can be read on light and on dark land, at least 300 pixels high; an SVG needs `width` and `height`. From another server it needs CORS (`Access-Control-Allow-Origin`). When it cannot be read, the console says so and the pictures have no logo. The engine reads it when the box opens for the first time.
-- **Your own button:** the slot `pause.picture` stands beside "Save". `picture.take()` makes the picture that the frame shows and gives a `PausePicture`: `blob` (the PNG, with your logo), `format` (`screen`, `1.91:1`, `1:1`, `9:16`), `width`, `height`, `fileName`, `credits` and `view`. `credits` is a text: the notices of the sources of the open map, word for word as on the page "Credits", one on each line. `picture.format` is the format chosen now.
+- **Your own button:** the slot `pause.picture` stands beside "Save". `picture.take()` makes the picture that the frame shows and gives a `PausePicture`: `blob` (the PNG, with your logo), `format` (`screen`, `1.91:1`, `1:1`, `9:16`), `width`, `height`, `fileName`, `credits` and `recipe` (below). `credits` is a text: the notices of the sources of the open map, word for word as on the page "Credits", one on each line. `picture.format` is the format chosen now.
 
 ```ts
 ctx.slot('pause.picture', {
@@ -535,8 +535,8 @@ ctx.slot('pause.picture', {
     const button = Object.assign(document.createElement('button'), { type: 'button', textContent: myText('share') });
     button.addEventListener('click', async () => {
       try {
-        const { blob, fileName, credits, view } = await picture.take();
-        await myServer.upload(blob, fileName, credits, view);
+        const { blob, fileName, credits, recipe } = await picture.take();
+        await myServer.upload(blob, fileName, credits, recipe);
       } catch { /* the player went on or closed the box, or the device could not make it */ }
     });
     return button;
@@ -546,7 +546,22 @@ ctx.slot('pause.picture', {
 
 - `take()` takes up to about four seconds: it waits for finer terrain first. The camera stands meanwhile. It rejects when the player closes the box or goes on, and when the device cannot make the picture. A browser opens its share dialog (`navigator.share`) only shortly after a click: when that fails, show a second button for the picture that is ready.
 - The frame loop goes on in the pause. For a dialog of your own put it outside the container (all else in it is hidden) and call `holdInput`.
-- **The view as data:** `view` is a `PauseView`, plain JSON with a `version` (now 1): the versions of the engine (`game`) and of the map (`map`), the player's `place`, the `camera` (its place, `heading`, `pitch`, `fov` and `aspect` of the picture), the `vehicle` (kind, model, paint, place, angles, speed), `season`, `time`, `weather`, `snow` and `clock`. Places are in the coordinates of the map (LV95). Keep it with the picture, to make the same one again later; the engine has no function for that yet. It says where the player was: ask before you publish it.
+- **The recipe:** `recipe` is a `PictureRecipe`, plain JSON with a `version` (now 1): all that changes what one sees, so that the same picture can be made again. The same recipe is inside the PNG, so the file alone is enough. It is undefined in the rare case that it could not be written (the console says why); the picture is there all the same. It says where the player was, and the box tells the player so: ask before you publish the place.
+
+**The recipe of a picture.** These functions are in `./engine` and, for a server, in `./user-data`. They need no page.
+
+| Function | What it does |
+|---|---|
+| `readRecipe(file: Blob): Promise<PictureRecipe>` | The recipe inside a PNG, which can come from anybody. It reads files up to 64 MB with a recipe up to 512 kB, checks every value against its type and range, and leaves out what it does not know. |
+| `writeRecipe(png: Blob, recipe): Promise<Blob>` | The same picture with the recipe inside, in the place of one that it has. Use it when your server made the file smaller or changed it: most tools for images remove the text. |
+| `checkRecipe(json: unknown): PictureRecipe` | The same check for JSON, for example from your database. |
+| `RecipeError` | What all three throw. `problem` is `not-png` (no PNG, or cut off), `too-large`, `no-recipe` (a picture without one: social networks and most messengers remove it), `newer` (made with a later version of the game) or `broken` (a wrong value; `message` names it, for the console). |
+
+- **Places** (`e`, `n`) are in the coordinates of the map that `coordinates` names (`EPSG:2056`, which is LV95, for Swiss maps; else the map's own projection), and `height` is above the sea (`LN02` for Swiss maps), never above the ground. Nothing depends on the block where the game started or on the version of the map, so a recipe fits every version of the map, newer or older, with the same framing. Angles are in degrees, `heading` clockwise from north.
+- **What is in it:** `picture` (format and size), `camera`, `player` (how and where), `vehicles` (one for each person at the screen: kind, model, paint, place, angles, wheels, speed), `options` (each setting that one sees, as it was in effect), `moment` (the clocks that move the traffic lights, trees, water and clouds), `world` (trees and buildings that the player removed, placed objects, changed roads, trains, and the gates, ramps, starts and ghost of a race), and `versions` (`engine`, `game` = `gameName`, `host` = your `versionText`, and `map`: its data and the published revision of each block in the view).
+- **What is not in it:** no name of a player, no account, no web address and no file path; no names, ids or addresses of placed or removed things. The one text by a player is the name of a race, when it can be read over its start in the picture. Of the player's changes it has those within 5 km of the camera, the nearest first up to a limit. `leftOut` counts what was over the limit and says when a house of the player's own (`house`) or models of plugins (`models`) were near: these are never in a file.
+- **Sources of your own:** a `TileSource` can give `revisions` (`{ '<block>': { revision } }`) to have them in the recipe. `PublishedSource` and `PublishedWorld` do.
+- The engine has no function yet that opens a recipe in the game.
 
 **The build of a run.** `raceFinished` gives `build` when the map has race builds (the manifest's `raceBuild`, `tools/map/README.md`): `{ "<block>": { roads, tunnels, terrain, buildings, ground, walls, objects } }`, short ids of the layers that can change a race, for each block the vehicle was in during the run, and `"?": {}` when it was also where the map has no ids. Store it with the time as it is, also the groups you do not know. `compareBuilds(build, now, class)` says `same`, `other` or `unknown` for two runs, or for a run and the map (`mapBuild(manifest.raceBuild)` of the blocks' published manifests); `RACE_GROUPS` says which groups count in a class. `unknown` (a run or a map without ids, a block that is missing in `now`, a run with `"?"` whose known blocks are the same) is no reason for a mark. The engine ranks by time alone and marks times of another build; a host can rank per build instead. The engine gives no mark in the Best column that `races.board` fills.
 
