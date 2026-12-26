@@ -1392,6 +1392,14 @@ export class Races {
     }
   }
 
+  /**
+   * Whether the starts are shown: in the world, on the minimaps, and as the panel at a start. Not during a run, and not
+   * on the split screen: two people cannot race there yet. (With races for two, the second condition goes.)
+   */
+  private get startsShown(): boolean {
+    return !this.active && !this.host.split?.();
+  }
+
   /** Before a picture from (camX, camZ) at the height `camY` is drawn: the names and the columns of the starts have the size and the strength for it. */
   aim(camX: number, camZ: number, camY: number): void {
     this.scene.aim(camX, camZ, camY);
@@ -1407,7 +1415,7 @@ export class Races {
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
     this.atPrompt = undefined;
-    if (!this.active) {
+    if (this.startsShown) {
       let best = START_REACH;
       for (const id of this.digests.keys()) {
         const r = this.facts(id)!;
@@ -1442,7 +1450,7 @@ export class Races {
       if (e && !this.testing) this.scene.setRamps(e.race.id, e.race.ramps);
       this.styleGates();
     }
-    this.scene.markersVisible = this.host.canDrive() && !this.active;
+    this.scene.markersVisible = this.host.canDrive() && this.startsShown;
     const reach = this.host.startsReach?.();
     this.scene.markersNear = reach === undefined ? undefined : { x: p.x, z: p.z, reach };
     this.scene.animate(now, camX, camZ, camY, second);
@@ -1490,7 +1498,7 @@ export class Races {
     const reach = this.host.startsReach?.();
     const p = reach === undefined ? undefined : this.host.player();
     const near = (s: { x: number; z: number }) => !p || Math.hypot(s.x - p.x, s.z - p.z) <= reach!;
-    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
+    const starts = !this.startsShown ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;

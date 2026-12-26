@@ -268,18 +268,22 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   expect(await game.vt((vt) => [vt.seats.length, vt.driving.active])).toEqual([1, true]);
 });
 
-test('at the start of a race it says that there are no races on the split screen', async ({ game }) => {
+test('the split screen shows no race starts, and they are back when it ends', async ({ game }) => {
   game.addRace({ id: 'street', name: 'Street race', start: gate(420) });
   await game.open({ x: 420, y: 15 });
   await game.drive();
-  await splitKeys(game);
   const prompt = game.page.locator('#race-prompt');
-  await expect(prompt).toContainText(text('races.prompt.split'));
-  await expect(prompt.getByRole('button')).toHaveCount(0);
+  const starts = () => game.vt((vt) => [vt.races.scene.markersVisible, vt.races.hud().starts.length]);
+  await expect(prompt.locator('.race-prompt-action')).toBeVisible();
+  expect(await starts()).toEqual([true, 1]);
+  await splitKeys(game);
+  await expect(prompt).toBeHidden();
+  expect(await starts()).toEqual([false, 0]);
   await game.press('Enter');
   expect(await game.vt((vt) => vt.races.racing)).toBe(false);
   await game.vt((vt) => vt.split.end());
   await expect(prompt.locator('.race-prompt-action')).toBeVisible();
+  expect(await starts()).toEqual([true, 1]);
 });
 
 test('a device with a finger only has no split screen', async ({ game }) => {
@@ -385,13 +389,14 @@ for (const [width, height] of [[1280, 720], [1920, 1080], [900, 1000]] as const)
     await splitKeys(game);
     await expect(game.page.locator('.split-map')).toHaveCount(2);
     await expect(game.page.locator('.split-place-name').first()).toBeVisible();
-    await expect(game.page.locator('#race-prompt')).toBeVisible();
+    await expect(game.page.locator('#race-prompt')).toBeHidden();
     await expect.poll(() => covered(game), { message: 'side by side' }).toEqual([]);
     // the second one is far away, first behind and then before the first one
     for (const x of [300, 560]) {
       await game.vt((vt, to) => vt.seats[1].driving.placeClear(to, -20, -Math.PI / 2), x);
       const arrow = game.page.locator('.split-guide').first().locator('.split-other').nth(1);
-      await expect(arrow).toBeVisible();
+      // (the arrow itself is a point: its triangle has a size)
+      await expect(arrow.locator('.split-other-pointer')).toBeVisible();
       await expect(arrow).toContainText(/\d+ m/);
       await expect.poll(() => covered(game), { message: `the other one at ${x}` }).toEqual([]);
     }
