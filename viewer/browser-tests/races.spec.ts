@@ -649,6 +649,76 @@ test.describe('races', () => {
     await expect(game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Far race' }) })).toBeVisible();
   });
 
+  test("an own race in a host's tab has the buttons of My races, for the saved race; others and one whose saved race is gone have the host's", async ({ game }) => {
+    const mine = game.addRace({ id: 'mine', name: 'My race' });
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game);
+    await game.vt((vt, doc) => {
+      const w = window as unknown as { version: number; asked: unknown[] };
+      Object.assign(w, { version: 1, asked: [] });
+      // the published course ends elsewhere than the saved one
+      const copy = (id: string, name: string, x: number) => ({ doc: { ...doc, id, name, start: { ...doc.start!, x }, checkpoints: [] }, start: () => w.asked.push(`start ${id}`), goToStart: () => w.asked.push(`go ${id}`), buttons: [{ icon: 'link', label: 'Copy link', onClick() {} }] });
+      const { host } = vt.raceMap;
+      host.raceButtons = (race: { id: string; race: { id: string } }) => [{ label: 'Publish', place: 'first', disabled: true, title: 'Not now', onClick() {} }, { icon: 'link', label: 'Copy link', onClick: () => w.asked.push(`link ${race.id} ${race.race.id}`) }];
+      host.tabs = () => [{ id: 'public', title: 'Public', content: document.createElement('div'), races: () => [{ ...copy(`s-mine-${w.version}`, 'My race', 440), ownRace: 'mine' }, copy('s-other', 'Other race', 480), { ...copy('s-gone', 'Gone race', 520), ownRace: 'gone' }] }];
+      vt.raceMap.render();
+    }, mine);
+    const tab = (name: string) => list(game).getByRole('tab', { name });
+    const box = list(game).locator('.race-picked');
+    const labels = () => box.locator('.race-actions button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent));
+    const asked = () => game.vt(() => (window as unknown as { asked: string[] }).asked.splice(0));
+    // the box of "My races" is the pattern
+    await openBox(game, 'My race');
+    await expect.poll(labels).toContain('Copy link');
+    const pattern = await labels();
+    expect(pattern.slice(-3)).toEqual([text('races.button.duplicateTip'), text('races.button.editTip'), text('races.button.deleteTip')]);
+    const others = [...pattern.slice(0, 4), 'Copy link'];
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    await expect.poll(labels, 'the same buttons, each once').toEqual(pattern);
+    await expect(box.locator('.race-why'), 'a disabled action does not say why the race cannot start').toHaveCount(0);
+    for (const name of ['Other race', 'Gone race']) {
+      await openBox(game, name);
+      expect(await labels(), name).toEqual(others);
+    }
+    // a click on its flag; the host's actions get the saved race, Start and teleport are those of the published one
+    await box.getByRole('button', { name: text('races.button.closeBox') }).click();
+    await game.openMap(530, 0, 1);
+    const flag = await game.mapPoint(440, 20);
+    await game.page.mouse.click(flag.x, flag.y);
+    await expect.poll(labels).toEqual(pattern);
+    await box.getByRole('button', { name: 'Copy link' }).click();
+    await box.getByRole('button', { name: text('races.button.startTip', { name: 'My race' }) }).click();
+    await box.getByRole('button', { name: text('races.button.teleportTip') }).click();
+    expect(await asked()).toEqual(['link mine mine', 'start s-mine-1', 'go s-mine-1']);
+    // the host publishes an update, under another id: the box stays
+    await game.vt((vt) => (((window as unknown as { version: number }).version = 2), vt.raceMap.render()));
+    await expect(box).toHaveAttribute('data-race', 's-mine-2');
+    // edit: the saved race; closed, the player is back on the tab
+    await box.getByRole('button', { name: text('races.button.editTip') }).click();
+    await game.until('the editor is open', (vt) => vt.races.editor);
+    expect([(await edited(game)).id, (await edited(game)).checkpoints.length]).toEqual(['mine', 2]);
+    await list(game).getByRole('button', { name: text('races.button.stopEditingTip') }).click();
+    await expect(tab('Public')).toHaveAttribute('aria-selected', 'true');
+    await expect(rows(game)).toHaveCount(3);
+    // a copy stands in "My races": the player goes there
+    await openBox(game, 'My race');
+    await box.getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await expect(tab(text('races.tab.mine'))).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toContainText(text('races.list.copyName', { name: 'My race' }));
+    // delete asks once more and takes the saved race; the published one stays, with the host's buttons
+    const saved = () => game.saved<RaceDoc>('races').map((r) => r.id);
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    await box.getByRole('button', { name: text('races.button.deleteTip') }).click();
+    expect(saved()).toContain('mine');
+    await box.getByRole('button', { name: text('races.button.reallyDelete') }).click();
+    await expect.poll(saved).not.toContain('mine');
+    await expect.poll(labels).toEqual(others);
+    await expect(rows(game)).toHaveCount(3);
+    expect(await game.vt((vt) => vt.raceMap.pageRaces().map((r: { id: string }) => r.id)), 'its flag too').toContain('s-mine-2');
+  });
+
   test("an own race without a start: a host's disabled button gives no reason in its row or box", async ({ game }) => {
     game.addRace({ id: 'empty', name: 'Without start', start: undefined, checkpoints: [], finish: undefined });
     await game.open({ x: 420, y: 320 });

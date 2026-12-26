@@ -238,6 +238,12 @@ export interface TabRace {
   doc: RaceDoc;
   /** Who made it, shown in its box. */
   owner?: string;
+  /**
+   * It is a published copy of this race of the player's own, by its id in their store. While they have that race, the box
+   * has the buttons of "My races" too: edit, duplicate and delete, and those of `races.raceActions` in place of
+   * `buttons`. They act on the player's race; Start, teleport and route stay those of `doc`.
+   */
+  ownRace?: string;
   /** Where it is, as far as the host knows: the search then also finds its towns, and the list gets the filter "Canton" (race-places.ts). */
   places?: RacePlaces;
   /** Its leaderboard, per class: the Best and My best columns and the time column (the median of the class most players drove). */
