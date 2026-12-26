@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- **Split screen for two people** ([viewer/README.md](viewer/README.md#split-screen)). A new entry of the menu; both drive on one computer with gamepads or one keyboard. **What a host has to do: nothing.** A host that puts its own boxes over the 3D view can hide them while the container has the class `split-screen`. `ctx.position()` and the race events stay those of the first person; there are no races on the split screen.
 - **Three additions for plugins** ([viewer/ENGINE.md](viewer/ENGINE.md#plugins)). **What a host has to do: nothing.**
   - An object of `ctx.objects.show()` can have `insteadOf`, the id of an extra object of the host: while the new one is drawn, the old one is neither drawn nor solid; in a race the old one is there. New type `PluginObject`.
   - The new event `raceAborted`, with a `reason`, when a run ends without a finish. After each `raceReady` comes either this or `raceFinished`. New types `RaceAbortedEvent` and `RaceAbortReason`.
