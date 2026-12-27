@@ -274,8 +274,8 @@ export class SplitJoin {
       if (pressed.includes(BUTTON.east)) this.remove(place);
       // (not with the stick: people push it to try it; before the vehicle button, which can be any)
       else if (this.upToStart && pressed.includes(BUTTON.up)) this.toStart(place, true);
-      else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (pressed.some((b) => this.buttons.look.includes(b))) this.choose(place);
+      else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (way.includes('right')) this.next(place);
       else if (way.includes('left')) this.next(place, -1);
     }

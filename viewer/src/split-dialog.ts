@@ -89,7 +89,8 @@ export class SplitDialog {
   /** Below it: who still chooses, or how a gamepad gets to it. */
   private startHint: HTMLElement | undefined;
   /** Somebody typed or chose after the last frame: what was pressed meanwhile does not count. */
-  private wasBusy = false;
+  private wasTyping = false;
+  private wasChoosing = false;
   /** What is about the keyboard only. */
   private keyboard: HTMLElement | undefined;
   /** The key caps on the page by their code (a key can have two: driving and flying). */
@@ -158,9 +159,10 @@ export class SplitDialog {
     if (!this.join) return;
     // (nobody starts while somebody types)
     const typing = this.typing >= 0;
-    if (covered || typing || (this.wasBusy && this.chooser === undefined)) this.join.rest(padStates());
+    if (covered || typing || this.wasTyping || (this.wasChoosing && this.chooser === undefined)) this.join.rest(padStates());
     else if (this.join.pads(padStates(), performance.now())) return this.start();
-    this.wasBusy = typing || this.chooser !== undefined;
+    this.wasTyping = typing;
+    this.wasChoosing = this.chooser !== undefined;
     this.show();
   }
 
@@ -322,6 +324,8 @@ export class SplitDialog {
     name.setAttribute('aria-label', t('game.split.nameTip'));
     name.addEventListener('input', () => (form.edited = true));
     name.addEventListener('change', () => this.typed(i));
+    // (the same name again is no change for the browser)
+    name.addEventListener('blur', () => form.edited && this.typed(i));
     const more = this.button('split-more', '▾', () => ((this.listOf = this.listOf === i ? undefined : i), join.version++));
     more.title = t('game.split.names');
     more.setAttribute('aria-label', more.title);
