@@ -46,6 +46,15 @@ describe('what the direction of an object counts from', () => {
     assert.equal(beside([], [], 0, 0), undefined);
   });
 
+  it('is measured from the drawn side of a street that is wider or narrower for a part', () => {
+    // 4 m wide, from north to south; 40 m from its start 1.5 m wider on each side, at its end as wide as usual
+    const road = street(180, 4, 0, 0, { taper: [0, 0, 40, 1.5, 80, 0] });
+    assert.ok(beside([road], [], 7.2, 0));
+    assert.equal(beside([road], [], 7.2, 38), undefined);
+    assert.equal(beside([street(180, 4)], [], 7.2, 0), undefined);
+    assert.equal(beside([street(180, 8, 0, 0, { taper: [0, -2, 80, -2] })], [], 7.2, 0), undefined);
+  });
+
   it('is the nearer one of a street and a wall', () => {
     const [road, house] = [street(20, 6), wall(65, 9, 0)];
     assert.equal(beside([road], [house], 4.5, 0)!.kind, 'street');
@@ -90,20 +99,48 @@ describe('turning', () => {
   });
 });
 
-it('reads the edges once for a square, tells when they are there, and forgets them', async () => {
-  let [reads, told] = [0, 0];
+describe('the edges around the places', () => {
   const edge: Edge = { kind: 'building', a: [0, 0], b: [9, 0], half: 0 };
-  const around = new Surroundings(async () => (reads++, [edge]), () => told++);
-  const first = around.at(1, 1, BENCH);
-  assert.ok(first instanceof Promise);
-  assert.equal(around.at(30, 9, BENCH), first);
-  await first;
-  assert.deepEqual([around.at(12, 25, BENCH), reads, told], [[edge], 1, 1]);
-  const late = around.at(40, 1, BENCH);
-  around.clear();
-  await late;
-  assert.deepEqual([reads, told], [2, 1]);
-  assert.ok(around.at(1, 1, BENCH) instanceof Promise);
+  const rest = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  it('are read once for a square; what is on its way when the map changes is not used', async () => {
+    let [reads, told] = [0, 0];
+    const around = new Surroundings(async () => (reads++, [edge]), () => told++);
+    assert.equal(around.known(1, 1, BENCH), undefined);
+    const first = around.read(1, 1, BENCH);
+    assert.equal(around.read(30, 9, BENCH), first);
+    await first;
+    assert.deepEqual([around.known(12, 25, BENCH), reads, told], [[edge], 1, 1]);
+    const late = around.read(40, 1, BENCH);
+    around.clear();
+    await late;
+    assert.deepEqual([reads, told, around.known(40, 1, BENCH), around.known(1, 1, BENCH)], [2, 1, undefined, undefined]);
+  });
+
+  it('are not read for the squares that the mouse sweeps over, only where it rests', async () => {
+    const reads: number[] = [];
+    const around = new Surroundings(async (x) => (reads.push(x), [edge]), () => {});
+    for (let x = 0; x < 100; x++) around.wish(x * 32 + 1, 1, BENCH);
+    await rest(100);
+    assert.deepEqual(reads, [99 * 32 + 16]);
+    assert.ok(around.known(99 * 32 + 1, 1, BENCH));
+  });
+
+  it('are read for at most two squares at a time under the mouse, and kept for the last hundred', async () => {
+    let answers: (() => void)[] = [];
+    const slow = new Surroundings(() => new Promise((done) => answers.push(() => done([edge]))), () => {});
+    for (const x of [0, 40, 80]) {
+      slow.wish(x, 1, BENCH);
+      await rest(80);
+    }
+    assert.equal(answers.length, 2);
+    answers.forEach((answer) => answer());
+    await rest(100);
+    assert.equal(answers.length, 3);
+    const many = new Surroundings(async () => [edge], () => {});
+    for (let i = 0; i < 101; i++) await many.read(i * 32 + 1, 1, BENCH);
+    assert.deepEqual([many.known(1, 1, BENCH), many.known(33, 1, BENCH)], [undefined, [edge]]);
+  });
 });
 
 it('finds the walls of the map around a place over the side of a tile, without the cut there', async () => {

@@ -73,7 +73,7 @@ export interface GameLoadHost {
   applied: Pick<ReturnType<typeof makeGameSettings>, 'buildingStyle' | 'flySpeed' | 'renderHelpPanels'>;
   jumps: GameTeleport;
   houseArea: ReturnType<typeof makeGameHouse>;
-  objectArea: Pick<ReturnType<typeof makeGameObjects>, 'showOwnObjects' | 'drawMapped' | 'setup'>;
+  objectArea: Pick<ReturnType<typeof makeGameObjects>, 'showOwnObjects' | 'drawMapped' | 'setup' | 'editor'>;
   mapArea: Pick<ReturnType<typeof makeGameMap>, 'setupRoadTool' | 'setup'>;
   raceArea: Pick<ReturnType<typeof makeGameRaces>, 'setup'>;
   /** Give the game what was loaded; from then on `game` has it. */
@@ -309,6 +309,7 @@ export function makeGameLoad(host: GameLoadHost) {
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     useAddresses(layer ? new AddressTiles(layer, w.source) : undefined);
     game.nav?.setWorld(w.manifest.map, credits.show(w));
+    objectArea.editor?.mapChanged();
     minimap.border?.add(w.manifest.map?.border);
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }

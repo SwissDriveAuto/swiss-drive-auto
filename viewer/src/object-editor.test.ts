@@ -136,16 +136,28 @@ describe('the object designer', () => {
       assert.equal(layer.objects.length, 1);
     });
 
-    it('drops an answer about the roads that comes after something else was chosen, and refuses nothing when they cannot be read', async () => {
-      let answer: ((files: RoadLinesFile[]) => void) | undefined;
-      await start(store, () => new Promise((done) => (answer = done)));
+    it('places what was clicked also when the roads are known only after something else was chosen, says also then what was refused, and refuses nothing when they cannot be read', async () => {
+      const answers: ((files: RoadLinesFile[]) => void)[] = [];
+      const answer = async (files: RoadLinesFile[]) => {
+        while (answers.length) {
+          answers.splice(0).forEach((done) => done(files));
+          await settled();
+        }
+      };
+      await start(store, () => new Promise((done) => answers.push(done)));
       press('Shrub');
       click([0, 0]);
       key('Escape');
-      answer!([]);
-      await settled();
-      assert.equal(layer.objects.length, 0);
-      await start(store, () => Promise.reject(new Error('offline')));
+      await answer([]);
+      assert.deepEqual([layer.objects.length, refused()], [1, false]);
+      assert.match(panel().textContent, /Choose an object/, 'it is not selected');
+      press('Shrub');
+      click([50, 0]);
+      editor.close();
+      await answer([road]);
+      editor.open();
+      assert.deepEqual([layer.objects.length, refused()], [1, true]);
+      await start(new MemoryUserStore(), () => Promise.reject(new Error('offline')));
       press('Shrub');
       click([50, 0]);
       await settled();
@@ -302,6 +314,162 @@ describe('the object designer', () => {
       click([300, 300], [300, 300]);
       await settled();
       assert.equal(layer.objects.length, 3);
+    });
+
+    describe('while the map is still read', () => {
+      let answers: ((files: RoadLinesFile[]) => void)[] = [];
+      /** All that was asked for is there, also what is asked for then. */
+      const answer = async (...files: RoadLinesFile[]) => {
+        while (answers.length) {
+          answers.splice(0).forEach((done) => done(files));
+          await settled();
+        }
+      };
+      const slow = async () => {
+        answers = [];
+        await layer.settled();
+        await start(store, () => new Promise((done) => answers.push(done)), async () => []);
+      };
+      const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+      it('keeps both corners of a click when the next object is begun', async () => {
+        await slow();
+        press('Swimming pool');
+        write('Size', 'two');
+        click([200, 200], [208, 216]);
+        key('Escape');
+        click([260, 260]);
+        await answer();
+        assert.deepEqual(layer.objects.map((o) => [o.at, [...o.size].sort((a, b) => a - b)]), [[[1204, 792], [8, 16]]]);
+      });
+
+      it('takes back the last click with Undo also while it waits, and nothing before it', async () => {
+        await place('Bench', [200, 200]);
+        const before = structuredClone(layer.objects);
+        await slow();
+        layer.update(before[0]!.id, { name: 'Invented' });
+        press('Bench');
+        click([300, 300]);
+        assert.equal(all('Undo')[0]!.disabled, false);
+        key('KeyZ', { key: 'z', ctrlKey: true });
+        await answer();
+        assert.deepEqual(layer.objects.map((o) => o.name), ['Invented']);
+        // now the one before
+        press('Undo');
+        assert.deepEqual(layer.objects, before);
+        press('Redo');
+        assert.deepEqual(layer.objects.map((o) => o.name), ['Invented']);
+      });
+
+      it('turns a group with a tree by each press, in one direction after the other', async () => {
+        await place('Bench', [200, 200]);
+        key('Escape');
+        await place('Deciduous tree', [210, 200]);
+        await slow();
+        editor.click(200, 200, shift, MPP);
+        editor.click(210, 200, shift, MPP);
+        press('Turn 45° to the right');
+        press('Turn 45° to the right');
+        await answer();
+        assert.equal(layer.objects[0]!.heading, 90);
+        press('Turn 45° to the right');
+        press('Turn 45° to the right');
+        press('Undo');
+        await answer();
+        assert.equal(layer.objects[0]!.heading, 135);
+      });
+
+      it('turns the handle freely until it is known what is beside the object, then by 45° from there', async () => {
+        await place('Bench', BY_STREET);
+        write('Direction (°)', '0');
+        await slow();
+        tap(...BY_STREET);
+        const to = (deg: number, far: number): [number, number] => [BY_STREET[0] + far * Math.sin((deg * Math.PI) / 180), BY_STREET[1] - far * Math.cos((deg * Math.PI) / 180)];
+        const grab = () => assert.ok(editor.down(...to(object().heading, 0.3 + 26 * 0.01), none, 0.01));
+        grab();
+        await answer(street);
+        assert.match(panel().textContent, /Align with the street/);
+        editor.move(...to(344, 5), none);
+        editor.up(...to(344, 5), none, true);
+        assert.equal(object().heading, 345);
+        // let go before it is known: it waits for that
+        await slow();
+        tap(...BY_STREET);
+        grab();
+        editor.move(...to(32, 5), none);
+        editor.up(...to(32, 5), none, true);
+        assert.equal(object().heading, 345);
+        await answer(street);
+        assert.equal(object().heading, 30);
+        // never known: as the player saw it
+        await slow();
+        tap(...BY_STREET);
+        grab();
+        editor.move(...to(52, 5), none);
+        editor.up(...to(52, 5), none, true);
+        await later(400);
+        assert.equal(object().heading, 52);
+      });
+
+      it('leaves the field in which the player writes, whatever arrives', async () => {
+        await place('Bench', BY_STREET);
+        await slow();
+        const failing = store.put.bind(store);
+        tap(...BY_STREET);
+        const typed = (label: string, value: string) => {
+          const input = field(label);
+          input.focus();
+          input.value = value;
+          input.dispatch(new FakeEvent('input'));
+          return () => assert.deepEqual([field(label) === input, page.focused === input, input.value], [true, true, value], label);
+        };
+        const direction = typed('Direction (°)', '12');
+        await answer(street);
+        assert.match(panel().textContent, /Align with the street/);
+        direction();
+        editor.mapChanged();
+        await answer();
+        assert.match(panel().textContent, /count from north/);
+        direction();
+        // a save that fails
+        store.put = () => Promise.reject(new Error('no connection'));
+        const name = typed('Name', 'Invented');
+        layer.update(object().id, { options: { colour: 'white' } });
+        await layer.settled();
+        assert.equal(layer.state, 'failed');
+        name();
+        store.put = failing;
+        // a copy of a tree that waits for the roads
+        await slow();
+        press('Deciduous tree');
+        click([300, 300]);
+        await answer();
+        press('Duplicate the object');
+        const other = typed('Name', 'My tree');
+        await answer();
+        assert.equal(layer.objects.length, 3);
+        other();
+      });
+
+      it('reads again what is beside an object when the map has grown, also what was on its way', async () => {
+        await slow();
+        press('Bench');
+        click(BY_STREET);
+        const before = answers.splice(0);
+        editor.mapChanged();
+        before.forEach((done) => done([]));
+        await settled();
+        await answer(street);
+        assert.equal(object().heading, 300);
+        key('Escape');
+        editor.mapChanged();
+        tap(...BY_STREET);
+        await answer();
+        assert.match(panel().textContent, /count from north/);
+        editor.mapChanged();
+        await answer(street);
+        assert.match(panel().textContent, /Align with the street/);
+      });
     });
 
     it('turns no saved object when it is loaded or picked', async () => {
@@ -471,6 +639,30 @@ describe('the object designer', () => {
     assert.match(panel().textContent, /m²/);
     press('Undo');
     assert.equal(layer.areas.length, 2);
+  });
+
+  it('turns, moves, copies and keeps no line that would be too long then', async () => {
+    const items = [
+      { id: 'l-1', kind: 'line', type: 'wooden-fence', points: [[-1500, 1000], [3500, 1000]], height: 1 },
+      { id: 'o-1', kind: 'object', type: 'bench', at: [1000, 1000], heading: 0, size: [1.8, 0.6] },
+    ];
+    await store.put('objects', 'lv95', { format: 'yourmap-objects', version: 1, id: 'lv95', revision: 'r-1', items });
+    await start();
+    tap(20, 0);
+    editor.click(0, 0, { shiftKey: true } as PointerEvent, MPP);
+    assert.match(panel().textContent, /2 things selected/);
+    press('Turn 45° to the right');
+    assert.deepEqual([layer.items, layer.lines.length, layer.canUndo], [items, 1, false]);
+    assert.match(panel().textContent, /at most 5000 m/);
+    press('Turn 45° to the right');
+    assert.deepEqual([layer.items, layer.canUndo], [items, false]);
+    // the handle
+    const top = -0.3 - 26 * MPP;
+    assert.ok(drag([0, top], [20, -20]));
+    assert.deepEqual([layer.items, layer.canUndo], [items, false]);
+    press('Turn around');
+    assert.doesNotMatch(panel().textContent, /at most/);
+    assert.deepEqual([layer.lines.length, layer.objects[0]!.heading], [1, 180]);
   });
 
   it('says when an area would have too many objects', () => {
