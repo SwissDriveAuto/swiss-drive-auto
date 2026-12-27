@@ -93,7 +93,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-displays.ts', 'boxes.spec.ts', 'map.spec.ts', 'last-place.spec.ts', 'race-drive.spec.ts', 'move.spec.ts', 'look.spec.ts', 'pause.spec.ts'],
   ['walker.ts', 'walk', 'start'],
   // races
-  ['race-*.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
+  ['race-*.ts own-race-places.ts municipality-at.ts municipalities-data.ts country-at.ts races.ts ghost.ts ramp.ts beacon.ts start-marker.ts players.ts players-dialog.ts', 'races'],
   // (also what a race changes on the map, where it starts, and what an open editor keeps closed)
   ['game-races.ts', 'races', 'jump.spec.ts', 'phone.spec.ts', 'last-place.spec.ts', 'car-parks.spec.ts', 'pitches.spec.ts', 'roundabout.spec.ts', 'speed-tables.spec.ts', 'touch.spec.ts', 'map-menu.spec.ts', 'road-styles.spec.ts', 'objects.spec.ts', 'try-object.spec.ts', 'extra-objects.spec.ts'],
   ['game-race-dialogs.ts', 'races', 'panels.spec.ts'],
