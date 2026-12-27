@@ -86,6 +86,8 @@ export class SplitDialog {
   private startButton: HTMLButtonElement | undefined;
   /** Below it: who still chooses, or how a gamepad gets to it. */
   private startHint: HTMLElement | undefined;
+  /** Somebody typed in the last frame: what was pressed meanwhile does not count. */
+  private wasTyping = false;
   /** What is about the keyboard only. */
   private keyboard: HTMLElement | undefined;
   /** The key caps on the page by their code (a key can have two: driving and flying). */
@@ -153,8 +155,10 @@ export class SplitDialog {
   update(covered = false): void {
     if (!this.join) return;
     // (nobody starts while somebody types)
-    if (covered || this.typing >= 0) this.join.rest(padStates());
+    const typing = this.typing >= 0;
+    if (covered || typing || this.wasTyping) this.join.rest(padStates());
     else if (this.join.pads(padStates(), performance.now())) return this.start();
+    this.wasTyping = typing;
     this.show();
   }
 

@@ -124,3 +124,48 @@ test('nobody starts while somebody still chooses, and the dialog says who', () =
   assert.equal(g.started.length, 1);
   g.dialog.dispose();
 });
+
+test('A that was pressed while somebody typed starts nothing', () => {
+  const pads = [0, 1].map((index) => ({ id: `Pad ${index}`, index, connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }));
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
+  const g = setup();
+  try {
+    g.dialog.close();
+    g.dialog.open();
+    const later = performance.now.bind(performance);
+    let ahead = 0;
+    performance.now = () => later() + ahead;
+    const press = (pad: number, button: number) => {
+      for (const pressed of [true, false]) {
+        pads[pad]!.buttons[button]!.pressed = pressed;
+        for (let i = 0; i < 2; i++) {
+          ahead += 200;
+          g.dialog.update();
+        }
+      }
+    };
+    try {
+      press(0, 0);
+      press(1, 0);
+      press(1, 12);
+      assert.ok(g.start().classList.contains('chosen'));
+      g.field(0).focus();
+      g.dialog.update();
+      g.field(0).value = 'UNKNOWN';
+      pads[1]!.buttons[0]!.pressed = true;
+      g.key('Enter');
+      g.dialog.update();
+      assert.deepEqual([g.started.length, g.names()[0]], [0, 'UNKNOWN']);
+      pads[1]!.buttons[0]!.pressed = false;
+      g.dialog.update();
+      press(1, 0);
+      assert.equal(g.started.length, 1);
+    } finally {
+      delete (performance as { now?: unknown }).now;
+    }
+  } finally {
+    g.dialog.dispose();
+    if (before) Object.defineProperty(globalThis, 'navigator', before);
+  }
+});

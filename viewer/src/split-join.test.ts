@@ -124,7 +124,8 @@ describe('joining the split screen', () => {
     press(RIGHT);
     assert.notEqual(names()[0], undefined);
     press(LEFT);
-    assert.equal(names()[0], undefined);
+    press(LEFT);
+    assert.deepEqual(names(), [undefined, 'Ann']);
   });
 
   it('the left stick takes the next name too: one for each push, and slowly on while it stays', () => {
@@ -252,9 +253,41 @@ describe('joining the split screen', () => {
     assert.equal(j.chooser, 1);
     press([UP], []);
     assert.equal(press([A], []), false, 'the other one still chooses');
-    assert.equal(press([], [A]), false, 'A closes their choice');
+    assert.equal(press([A], [A]), false, 'A closes their choice in the same moment');
     assert.equal(press([], [A]), false, 'and starts nothing, though the first one is at the button');
     assert.equal(press([A], []), true);
+  });
+
+  it('every binding of the vehicle buttons leaves a way to Start', () => {
+    const j = new SplitJoin(choices(), [pad('one'), pad('two')], { vehicle: [UP], look: [B] });
+    hold(j, 0, 200, pad('one', A), pad('two'));
+    hold(j, 300, 200, pad('one'), pad('two', A));
+    hold(j, 600, 100, pad('one', UP), pad('two'));
+    hold(j, 800, 100, pad('one'), pad('two'));
+    assert.equal(hold(j, 1000, 100, pad('one', A), pad('two')), true);
+  });
+
+  it('the keys take no name away: not from who sits there without one, and not after a swap from the list', () => {
+    const c = choices();
+    const j = new SplitJoin(c, [], BUTTONS);
+    const names = () => [0, 1].map((i) => c.who(i)?.name);
+    j.keyDown('KeyW');
+    j.keyDown('ArrowUp');
+    c.type(0, 'Cora');
+    c.choose(0, undefined);
+    c.type(0, 'Alex');
+    j.next(1);
+    assert.deepEqual(names(), ['Alex', 'Cora']);
+    j.next(1);
+    assert.deepEqual(names(), ['Cora', 'Alex'], 'two with names change places');
+    j.next(1);
+    assert.deepEqual(names(), ['Alex', undefined]);
+    c.type(1, 'Ben');
+    j.type(0, 'UNKNOWN');
+    j.take(0, c.who(1)!.id);
+    assert.deepEqual(names(), ['Ben', 'UNKNOWN']);
+    j.next(0);
+    assert.deepEqual(names(), ['Cora', 'UNKNOWN']);
   });
 
   it('a name that was typed stays, whatever anybody presses or pushes', () => {

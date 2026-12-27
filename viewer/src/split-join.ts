@@ -134,13 +134,8 @@ export class SplitJoin {
   /** The person takes this name (undefined: none). */
   take(place: number, id: string | undefined): void {
     this.nameless.delete(place);
-    this.put(place, id);
-  }
-
-  private put(place: number, id: string | undefined): void {
-    const back = this.choices.choose(place, id);
+    this.choices.choose(place, id);
     this.changed();
-    if (back) this.swapped = { place, back };
   }
 
   /**
@@ -152,13 +147,17 @@ export class SplitJoin {
     const own = this.choices.who(place)?.id;
     if (own !== undefined && this.typed.has(own)) return;
     if (own === undefined) this.nameless.add(place);
-    const list: (string | undefined)[] = this.choices.names.map(({ id }) => id).filter((id) => !this.typed.has(id));
+    // (who has no name cannot swap it for the one of the other)
+    const taken = own === undefined ? this.choices.who(1 - place)?.id : undefined;
+    const list: (string | undefined)[] = this.choices.names.map(({ id }) => id).filter((id) => !this.typed.has(id) && id !== taken);
     if (this.nameless.has(place)) list.push(undefined);
     const to = list[(list.indexOf(own) + step + list.length) % list.length];
     if (to === own) return;
     // (the name of the other one was only on the way: they get it back)
     if (this.swapped?.place === place) this.swapped.back();
-    this.put(place, to);
+    const back = this.choices.choose(place, to);
+    this.changed();
+    if (back) this.swapped = { place, back };
   }
 
   /** The person typed their name; one without a letter changes nothing. */
@@ -233,6 +232,8 @@ export class SplitJoin {
       const own = pads[p.source.index];
       if (!own?.connected || (own.id ?? '') !== p.source.id) this.remove(i);
     });
+    // (who presses A while the other one is just done has not seen the button free)
+    const free = this.ready && this.chooser === undefined;
     const before = new Map(this.held);
     this.look(pads);
     for (const [i, down] of this.held) {
@@ -265,12 +266,12 @@ export class SplitJoin {
         continue;
       }
       if (pressed.includes(BUTTON.east)) this.remove(place);
+      // (not with the stick: people push it to try it; before the vehicle buttons, which can be any)
+      else if (pressed.includes(BUTTON.up)) this.toStart(place, true);
       else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (pressed.some((b) => this.buttons.look.includes(b))) this.choose(place);
       else if (way.includes('right')) this.next(place);
       else if (way.includes('left')) this.next(place, -1);
-      // (not with the stick: people push it to try it)
-      else if (pressed.includes(BUTTON.up)) this.toStart(place, true);
     }
     for (const [i, at] of [...this.wanting].sort(([a], [b]) => a - b)) {
       if (now - at < TWIN_MS) continue;
@@ -278,7 +279,7 @@ export class SplitJoin {
       const twin = this.people.some((p) => p?.source.kind === 'pad' && Math.abs((this.pressedAt.get(p.source.index) ?? -Infinity) - at) < TWIN_MS);
       if (!twin && pads[i]?.connected) this.join({ kind: 'pad', index: i, id: pads[i].id ?? '' });
     }
-    return start && this.ready && this.chooser === undefined;
+    return start && free && this.ready && this.chooser === undefined;
   }
 
   private toStart(place: number, on: boolean): void {
