@@ -659,6 +659,18 @@ const vehicles = (game: Game) =>
   ) as Promise<{ kind: string; paint: string; look: unknown }[]>;
 const chooser = (game: Game) => game.page.locator('.split-vehicle');
 
+/** Waits until the game has drawn some frames. */
+const frames = (game: Game): Promise<void> => game.vt(async () => {
+  for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+});
+
+/** Holds a key for some frames, as a person does: the game looks once in each frame which of these keys are down. It is let go before a held key repeats (450 ms). */
+async function holdForFrames(game: Game, key: string): Promise<void> {
+  await game.page.keyboard.down(key);
+  await frames(game);
+  await game.page.keyboard.up(key);
+}
+
 test('with gamepads only: one chooses another vehicle and colour while the other one drives, and both are there after a reload', async ({ game }) => {
   test.setTimeout(120_000);
   await pads(game);
@@ -757,10 +769,15 @@ test('each half of the keyboard chooses for its own player', async ({ game }) =>
   await expect(chooser(game)).toHaveCount(1);
   await game.press('KeyV');
   await expect(chooser(game)).toHaveCount(2);
-  // (held as a person does: the game looks once in each frame which of these keys are down, and a press of the script can be over before)
-  await game.hold('KeyD', 'the first one has the motorbike', (vt) => vt.seats[0].driving.kind === 'bike');
-  expect(await game.vt((vt) => vt.seats[1].driving.kind)).toBe('car');
-  await game.hold('ArrowLeft', 'the second one has the go-kart', (vt) => vt.seats[1].driving.kind === 'kart');
+  // (a key that is down in the first frame of a box does nothing there)
+  await expect(chooser(game).locator('.split-choice-row.chosen')).toHaveCount(2);
+  await frames(game);
+  // one step each: the wrong way, or a second step, is another vehicle
+  const kinds = async () => (await vehicles(game)).map((v) => v.kind);
+  await holdForFrames(game, 'KeyD');
+  await expect.poll(kinds, 'the first one has the motorbike, the second one still the car').toEqual(['bike', 'car']);
+  await holdForFrames(game, 'ArrowLeft');
+  await expect.poll(kinds, 'the second one has the go-kart, the first one still the motorbike').toEqual(['bike', 'kart']);
   await game.press('Escape'); // (the box that was opened first)
   await expect(chooser(game)).toHaveCount(1);
   await game.press('KeyV');
