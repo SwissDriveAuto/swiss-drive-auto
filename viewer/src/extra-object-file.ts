@@ -38,10 +38,11 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
 export function checkPluginObject(raw: PluginObject): PluginObject | string {
   const checked = checkExtraObject(raw);
   if (typeof checked === 'string') return checked;
-  const { insteadOf } = raw as { insteadOf?: unknown };
-  if (insteadOf === undefined) return checked.entry;
-  if (typeof insteadOf !== 'string' || !isSlug(insteadOf)) return `"${checked.entry.id}" is left out: "insteadOf" is not an id`;
-  return { ...checked.entry, insteadOf };
+  const { insteadOf, hidesBuildings } = raw as { insteadOf?: unknown; hidesBuildings?: unknown };
+  const no = (why: string): string => `"${checked.entry.id}" is left out: ${why}`;
+  if (insteadOf !== undefined && (typeof insteadOf !== 'string' || !isSlug(insteadOf))) return no('"insteadOf" is not an id');
+  if (hidesBuildings !== undefined && typeof hidesBuildings !== 'boolean') return no('"hidesBuildings" is not true or false');
+  return { ...checked.entry, ...(insteadOf === undefined ? {} : { insteadOf }), ...(hidesBuildings ? { hidesBuildings } : {}) };
 }
 
 function solidOf({ collision, size }: ExtraObject): readonly CollisionShape[] | undefined {

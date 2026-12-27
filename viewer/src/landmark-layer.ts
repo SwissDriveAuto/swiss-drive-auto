@@ -21,6 +21,7 @@ import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { insideModel } from './building-plans.ts';
+import type { ObjectGround } from './buildings-under.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
 import { FOOT, LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
@@ -101,7 +102,7 @@ interface Item extends LandmarkEntry {
   /** Loads its model and where it stands. */
   read(signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost?: ModelCost }>;
   /** An extra object: its entry, its area, the most it can cost, and what it costs (once it was read). */
-  extra?: { entry: PluginObject; area: string; most: ModelCost; cost?: ModelCost; /** The plain buildings that it stands for. */ replaces: readonly BuildingBox[] };
+  extra?: { entry: PluginObject; area: string; most: ModelCost; cost?: ModelCost; /** The plain buildings that it stands for. */ replaces: readonly BuildingBox[]; /** The place that it covers: another one after each move. */ ground: ObjectGround };
   /** Undefined: far away. `failed` stays. */
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
@@ -145,6 +146,8 @@ export class LandmarkLayer {
   private nextOwn: readonly PluginObject[] | undefined;
   /** Those of the player's own objects that stand for an extra object. */
   private standIns: readonly Item[] = [];
+  /** Those of them that hide the plain buildings that they stand on. */
+  private hiders: readonly Item[] = [];
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
   /** Ids that came twice: told once. */
@@ -209,7 +212,7 @@ export class LandmarkLayer {
       items.push({
         ...listed, ...this.standing(listed),
         read: (signal) => readExtra(entry, signal),
-        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) },
+        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), ground: this.groundOf(entry) },
         ...(this.failed.has(id) ? { state: 'failed' } : {}),
       });
     }
@@ -251,6 +254,7 @@ export class LandmarkLayer {
     });
     this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
     this.standIns = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.insteadOf !== undefined);
+    this.hiders = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length);
   }
 
   /** Whether an object of the player's own is drawn in the place of this extra object: then it is neither drawn nor solid. */
@@ -277,6 +281,21 @@ export class LandmarkLayer {
     return this.standIns.length > 0 && this.items.some((i) => i.state === landmark && this.covered(i));
   }
 
+  /** The places where the plain buildings are not drawn now, because an own object that hides them is. */
+  hidingGrounds(): readonly ObjectGround[] {
+    return this.hiders.length ? this.hiders.filter((i) => isModel(i.state) && i.state.root.visible).map((i) => i.extra!.ground) : [];
+  }
+
+  /** The place that an own object covers; undefined: it is not drawn now. */
+  ownGround(id: string): ObjectGround | undefined {
+    const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
+    return item && isModel(item.state) && item.state.root.visible ? item.extra!.ground : undefined;
+  }
+
+  private groundOf({ place, size }: PluginObject): ObjectGround {
+    return { x: place.at[0] - this.o.origin.e0, z: this.o.origin.n0 - place.at[1], width: size.width, length: size.length, heading: place.heading };
+  }
+
   /** Puts an own object somewhere else, at once; false: there is none with this id. */
   moveOwn(id: string, place: ExtraObject['place']): boolean {
     const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
@@ -293,6 +312,7 @@ export class LandmarkLayer {
   private putOwn(item: Item, entry: PluginObject): void {
     const { at, heading, height } = entry.place;
     item.extra!.entry = entry;
+    item.extra!.ground = this.groundOf(entry);
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
     this.chosen = undefined;
     if (isModel(item.state)) this.turnTo(item.state.root, entry.place);
@@ -566,6 +586,7 @@ export class LandmarkLayer {
     }
     this.items = [];
     this.standIns = [];
+    this.hiders = [];
     this.root.removeFromParent();
   }
 }

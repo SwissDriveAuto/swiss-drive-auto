@@ -133,7 +133,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-picture.ts game-recipe.ts pause-picture.ts picture-recipe.ts png-text.ts', 'look', 'panels', 'phone', 'objects'],
   ['game-open-picture.ts open-picture-box.ts picture-scene.ts picture-view.ts', 'open-picture.spec.ts'],
   ['user-data.ts', 'races', 'objects.spec.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'last-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts'],
-  ['landmark*.ts model-bake.ts model-folder.ts', 'landmarks.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'look.spec.ts', 'airports.spec.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'credits.spec.ts'],
+  ['landmark*.ts buildings-under.ts model-bake.ts model-folder.ts', 'landmarks.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'look.spec.ts', 'airports.spec.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'credits.spec.ts'],
   ['extra-object*.ts own-object-file.ts', 'extra-objects.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'landmarks.spec.ts', 'credits.spec.ts', 'map-menu.spec.ts'],
   ['try-object.ts', 'try-object.spec.ts', 'workshop.spec.ts', 'extra-objects.spec.ts', 'panels.spec.ts', 'phone.spec.ts'],
   ['workshop-objects.ts workshop-page.ts /viewer/workshop-server.ts', 'workshop.spec.ts', 'try-object.spec.ts', 'extra-objects.spec.ts', 'settings.spec.ts'],
