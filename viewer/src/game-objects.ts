@@ -129,7 +129,7 @@ export function makeGameObjects(host: GameObjectsHost) {
         game.roadEditor?.close();
       },
       confirm: askConfirm,
-      roadsAt: (x, z, reach) => w.roadLinesAt(x, z, reach),
+      roadsAt: (x, z, reach, each) => w.roadLinesAt(x, z, reach, each),
       wallsNear: async (x, z, reach) => (await game.nav?.mapScreen?.data.wallsNear(x, z, reach)) ?? [],
     });
     let shown: typeof layer.items | undefined;

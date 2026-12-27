@@ -846,6 +846,8 @@
 #map-screen .object-saved button[aria-pressed='true'] { outline: 2px solid #00e6ff; }
 #map-screen .object-limit { color: #ffd23f; }
 #map-screen .object-beside { display: contents; }
+/* (while a change waits for the map: not `disabled`, which takes the focus away) */
+#map-screen .object-editor [aria-disabled='true'] { opacity: 0.45; cursor: default; }
 /* the colours of a type: the chosen one has a ring */
 #map-screen .object-colours { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 #map-screen .object-colours button { width: 26px; height: 26px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; background: var(--colour); }

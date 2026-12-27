@@ -361,7 +361,7 @@ describe('the object designer', () => {
         assert.deepEqual(layer.objects.map((o) => o.name), ['Invented']);
       });
 
-      it('turns a group with a tree by each press, in one direction after the other', async () => {
+      it('turns a group with a tree by one press at a time', async () => {
         await place('Bench', [200, 200]);
         key('Escape');
         await place('Deciduous tree', [210, 200]);
@@ -371,12 +371,185 @@ describe('the object designer', () => {
         press('Turn 45° to the right');
         press('Turn 45° to the right');
         await answer();
-        assert.equal(layer.objects[0]!.heading, 90);
+        assert.equal(layer.objects[0]!.heading, 45);
         press('Turn 45° to the right');
+        await answer();
+        assert.equal(layer.objects[0]!.heading, 90);
         press('Turn 45° to the right');
         press('Undo');
         await answer();
-        assert.equal(layer.objects[0]!.heading, 135);
+        assert.equal(layer.objects[0]!.heading, 90);
+      });
+
+      describe('one change waits', () => {
+        const items = [
+          { id: 'l-1', kind: 'line', type: 'hedge', points: [[1200, 1000], [1220, 1000], [1240, 1000]], height: 1 },
+          { id: 'l-2', kind: 'line', type: 'tree', points: [[1200, 900], [1230, 900]], every: 10, size: [5, 5], heading: 0, along: true },
+          { id: 'a-1', kind: 'area', type: 'tree', points: [[1300, 1000], [1330, 1000], [1330, 970]], every: 10, size: [5, 5], heading: 0, scatter: 0.5, seed: 3 },
+          { id: 'o-1', kind: 'object', type: 'tree', at: [1200, 800], heading: 0, size: [5, 5] },
+          { id: 'o-2', kind: 'object', type: 'bench', at: [1210, 800], heading: 0, size: [1.8, 0.6], group: 'g-1' },
+          { id: 'o-3', kind: 'object', type: 'shrub', at: [1220, 797], heading: 0, size: [1.5, 1.5], group: 'g-1' },
+          { id: 'o-4', kind: 'object', type: 'bench', at: [1230, 800], heading: 0, size: [1.8, 0.6] },
+          { id: 'g-1', kind: 'group', name: 'Invented' },
+        ];
+        const loading = () => panel().textContent.includes('The map is loading…');
+        const controls = () => panel().all().filter((n) => n.tag === 'button' || n.tag === 'input') as (FakeNode & { readOnly?: boolean; checked: boolean })[];
+        const off = () => controls().filter((n) => n.getAttribute('aria-disabled') === 'true');
+        beforeEach(async () => {
+          await store.put('objects', 'lv95', { format: 'yourmap-objects', version: 1, id: 'lv95', revision: 'r-1', items });
+          await slow();
+          assert.equal(layer.items.length, items.length);
+        });
+        /** What the player can select, how the change that waits begins, and what is there to drag. */
+        const cases: [string, () => void, () => void, [number, number]][] = [
+          ['a hedge', () => (tap(210, 0), tap(220, 0)), () => drag([200, 0], [200, 20]), [210, 0]],
+          ['a row', () => tap(205, 100), () => write('Spacing (m)', '7'), [205, 100]],
+          ['an area', () => tap(325, 10), () => write('Spacing (m)', '7'), [325, 10]],
+          ['a tree', () => tap(200, 200), () => drag([200, 200], [200, 220]), [200, 200]],
+          ['a group', () => tap(210, 200), () => press('Turn 45° to the right'), [210, 200]],
+          ['several things', () => [[200, 200], [230, 200], [210, 200]].forEach(([x, z]) => editor.click(x!, z!, shift, MPP)), () => press('Put them in one line'), [200, 200]],
+        ];
+        for (const [name, select, begin, at] of cases)
+          it(`takes no other change of ${name}, by a button, a field, a key or a drag`, async () => {
+            select();
+            assert.deepEqual([off().length, loading()], [0, false]);
+            begin();
+            assert.deepEqual([layer.items, loading()], [items, true]);
+            const free = controls().filter((n) => !off().includes(n)).map((n) => n.getAttribute('aria-label') ?? n.parent!.children[0]!.textContent);
+            assert.ok(off().length > 5);
+            for (const n of free) assert.ok(['Close', 'Undo', 'Redo', 'Select several'].some((s) => n!.includes(s)), `${n} is on`);
+            for (const n of off()) {
+              n.focus();
+              if (n.tag === 'button') n.click();
+              else {
+                if (n.type !== 'checkbox') assert.equal(n.readOnly, true);
+                n.dispatch(new FakeEvent('keydown', { code: 'ArrowUp' }));
+                n.checked = !n.checked;
+                n.value = '8';
+                n.dispatch(new FakeEvent('change'));
+              }
+              assert.ok(page.focused === n, 'the focus stays');
+            }
+            page.focused.blur();
+            key('Delete');
+            key('KeyY', { key: 'y', ctrlKey: true });
+            assert.equal(drag(at, [at[0] + 30, at[1] + 30]), false);
+            assert.deepEqual([layer.items, asked, loading()], [items, undefined, true]);
+            await answer();
+            assert.deepEqual([off().length, loading(), controls().some((n) => n.readOnly)], [0, false, false]);
+            assert.notDeepEqual(layer.items, items);
+            press('Undo');
+            assert.deepEqual([layer.items, layer.canUndo], [items, false], 'it was one change');
+            // and Undo while it waits
+            begin();
+            press('Undo');
+            assert.deepEqual([off().length, loading(), all('Redo')[0]!.disabled], [0, false, false]);
+            await answer();
+            assert.deepEqual(layer.items, items);
+          });
+
+        it('places new things behind it, and takes no change while one of them waits', async () => {
+          tap(210, 0);
+          drag([200, 0], [200, 20]);
+          key('Escape');
+          press('Shrub');
+          click([400, 400]);
+          key('Escape');
+          tap(200, 200);
+          assert.deepEqual([off().length > 5, loading()], [true, true]);
+          assert.equal(drag([200, 200], [200, 220]), false);
+          // the shrub first, then the hedge
+          press('Undo');
+          assert.equal(loading(), true);
+          press('Undo');
+          assert.equal(loading(), false);
+          await answer();
+          assert.deepEqual(layer.items, items);
+          key('Escape');
+          press('Shrub');
+          click([400, 400]);
+          assert.equal(loading(), false, 'placing goes on');
+          key('Escape');
+          tap(200, 200);
+          assert.equal(loading(), true);
+          await answer();
+          assert.deepEqual([loading(), off().length, layer.items.length], [false, 0, items.length + 1]);
+        });
+
+        it('turns no field off for a change that has not to wait', () => {
+          tap(230, 200);
+          const seen: unknown[] = [];
+          for (const n of controls()) {
+            const { setAttribute } = n;
+            n.setAttribute = (k, v) => (k === 'aria-disabled' && seen.push(v), setAttribute.call(n, k, v));
+          }
+          press('Turn 45° to the right');
+          write('Direction (°)', '12');
+          assert.deepEqual([seen, layer.objects.at(-1)!.heading], [[], 12]);
+        });
+
+        it('offers Undo and Redo again when it ends, also when it was refused or failed', async () => {
+          const road: RoadLinesFile = { format: ROAD_LINES_FORMAT, version: 1, lines: [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [250, 500, -100, 250, 500, 100] }] };
+          tap(210, 0);
+          write('Name', 'Invented hedge');
+          press('Undo');
+          await layer.settled();
+          const redo = () => !all('Redo')[0]!.disabled;
+          assert.equal(redo(), true);
+          drag([240, 0], [260, 0]);
+          assert.equal(redo(), false);
+          await answer(road);
+          assert.match(panel().textContent, /road/);
+          assert.equal(redo(), true, 'refused');
+          layer.update = () => { throw new Error('made up'); };
+          drag([240, 0], [240, 20]);
+          await answer();
+          assert.equal(redo(), true, 'failed');
+        });
+      });
+
+      it('lets a click that waits land without the choice of a size after it being lost', async () => {
+        await slow();
+        press('Swimming pool');
+        click([200, 200]);
+        write('Size', 'two');
+        await answer();
+        assert.equal(layer.objects.length, 1);
+        assert.match(panel().textContent, /Choose|corner/);
+        click([260, 260], [268, 276]);
+        await answer();
+        assert.equal(layer.objects.length, 2);
+      });
+
+      it('reads nothing for the mouse any more when the tool or the map is closed', async () => {
+        const { MapScreen, stackOverlays } = await import('./map-screen.ts');
+        const canvas = new Proxy({}, { get: () => () => {}, set: () => true }) as CanvasRenderingContext2D;
+        const map = { open: true, root: {}, editMenu: { close() {} }, search: { blur() {} }, host: { onClose() {}, overlay: undefined as unknown } };
+        for (const close of [() => editor.close(), () => MapScreen.prototype.close.call(map as unknown as InstanceType<typeof MapScreen>)]) {
+          await slow();
+          Object.assign(map.host, { overlay: stackOverlays({ panel: document.createElement('div'), draw() {} }, editor) });
+          press('Bench');
+          const over = (x: number, z: number) => {
+            editor.hover(x, z);
+            editor.draw(canvas, (v) => v, (v) => v, 1, MPP);
+          };
+          over(200, 200);
+          await later(100);
+          assert.equal(answers.length, 1, 'it is read where the mouse rests');
+          over(300, 200);
+          close();
+          await later(100);
+          assert.equal(answers.length, 1);
+        }
+      });
+
+      it('refuses a hedge over a road that is known, also when another file does not come', async () => {
+        const road: RoadLinesFile = { format: ROAD_LINES_FORMAT, version: 1, lines: [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [205, 500, -100, 205, 500, 100] }] };
+        await start(store, (x) => (x < 210 ? Promise.resolve([road]) : new Promise(() => {})), async () => []);
+        press('Hedge');
+        click([200, 0], [240, 0], [240, 0]);
+        await settled();
+        assert.ok(panel().textContent.includes(en['edit.object.limit.road'] as string));
       });
 
       it('turns the handle freely until it is known what is beside the object, then by 45° from there', async () => {

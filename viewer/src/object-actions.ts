@@ -1,8 +1,7 @@
 /**
  * What the player does with the placed objects, one action after the other (pure). An action may have to wait for the
- * map (what is beside an object, whether a road is there). Then those that come later wait behind it, so all happen in
- * the order in which they were made, as if the map had been there at once. What an action needs (a place, an angle) it
- * takes when it is made; how the things stand it reads when it is its turn.
+ * map (what is beside an object, whether a road is there); those that come later wait behind it. The tool changes
+ * nothing that is there while one waits, so only new things ever stand behind another action.
  */
 
 /** Does its work, or gives a promise of the rest of it. */
@@ -10,10 +9,13 @@ export type Action = () => void | Promise<Action>;
 
 export class Actions {
   private readonly list: { run: Action }[] = [];
-
+  private readonly wentOn: () => void;
   /** An action waits for the map. */
-  get waiting(): boolean {
-    return this.list.length > 0;
+  waiting = false;
+
+  /** `wentOn`: called after an action that waited has gone on, however that ended. */
+  constructor(wentOn: () => void) {
+    this.wentOn = wentOn;
   }
 
   /** Does it now, or when those before it are done. */
@@ -24,37 +26,45 @@ export class Actions {
 
   /** Drops the last action that still waits; false when none does. */
   cancel(): boolean {
-    return !!this.list.pop();
+    const dropped = !!this.list.pop();
+    if (!this.list.length) this.waiting = false;
+    return dropped;
   }
 
   private next(): void {
-    for (let first = this.list[0]; first; first = this.list[0]) {
-      const now = first;
-      const done = (): void => {
-        // (not when it was dropped)
-        if (this.list[0] === now) this.list.shift();
-      };
+    this.waiting = false;
+    for (let now = this.list[0]; now; now = this.list[0]) {
       let rest: void | Promise<Action>;
       try {
         rest = now.run();
       } catch (err) {
-        done();
+        this.list.shift();
         throw err;
       }
       if (rest) {
-        const go = (run: Action): void => {
-          if (this.list[0] !== now) return;
-          now.run = run;
-          this.next();
-        };
-        void rest.then(go, (err: unknown) => {
-          console.warn('[placed objects]', err);
-          go(() => {});
-        });
+        this.waiting = true;
+        const first = now;
+        void rest.then((run) => this.goOn(first, run), (err: unknown) => this.goOn(first, () => { throw err; }));
         return;
       }
-      done();
+      this.list.shift();
     }
+  }
+
+  /** The first action has what it waited for. One that fails is left out. */
+  private goOn(first: { run: Action }, run: Action): void {
+    // (not when it was dropped)
+    if (this.list[0] !== first) return;
+    first.run = run;
+    for (let done = false; !done; ) {
+      try {
+        this.next();
+        done = true;
+      } catch (err) {
+        console.warn('[placed objects]', err);
+      }
+    }
+    this.wentOn();
   }
 }
 

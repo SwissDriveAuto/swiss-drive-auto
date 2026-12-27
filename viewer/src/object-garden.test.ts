@@ -5,7 +5,7 @@ import { partsOf, type PlotType } from './object-catalog.ts';
 import type { ObjectItem } from './object-doc.ts';
 import { GARDEN } from './object-garden-types.ts';
 import { ObjectScene } from './object-scene.ts';
-import { onRoad, roadsNear, spotsOf } from './object-roads.ts';
+import { onRoad, roadUnder, spotsOf } from './object-roads.ts';
 
 const types = GARDEN.types.filter((t): t is PlotType => 'presets' in t && !t.tree);
 const ORIGIN = { e0: 1000, n0: 1000 };
@@ -80,11 +80,23 @@ describe('what grows and the roads', () => {
     assert.deepEqual(spotsOf({ id: 'o-1', kind: 'object', type: 'bench', at: [1000, 1000], heading: 0, size: [1.8, 0.6] } as ObjectItem, ORIGIN), []);
   });
 
-  it('asks for the roads all along a line, each file once', async () => {
+  it('asks for the roads all along a line, and looks at each file once', async () => {
     const asked: number[] = [];
-    const files = await roadsNear(hedge([0, 0], [100, 0]), async (x) => (asked.push(x), [road]));
-    assert.equal(files.length, 1);
+    let looked = 0;
+    const beside = { ...road, get lines() { return looked++, []; } };
+    assert.equal(await roadUnder(hedge([0, 0], [100, 0]), async (x) => (asked.push(x), [beside])), false);
+    assert.equal(looked, 1);
     asked.sort((a, b) => a - b);
     assert.ok(asked[0]! < 8 && asked.at(-1)! >= 92 && asked.every((x, i) => !i || x - asked[i - 1]! <= 16), String(asked));
+  });
+
+  it('knows a road as soon as its file is there, whatever becomes of the others', async () => {
+    const way = hedge([-10, 0], [100, 0]);
+    const never = new Promise<RoadLinesFile[]>(() => {});
+    assert.equal(await roadUnder(way, (x) => (x < 0 ? Promise.resolve([road]) : never)), true);
+    assert.equal(await roadUnder(way, async (x) => { if (x < 0) throw new Error('made up'); return x > 90 ? [road] : []; }), true);
+    // of two files around one place
+    assert.equal(await roadUnder(way, (_x, _z, look) => (look(road), never)), true);
+    assert.equal(await roadUnder(way, () => Promise.reject(new Error('made up'))), false);
   });
 });

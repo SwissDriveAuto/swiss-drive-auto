@@ -49,10 +49,18 @@ describe('what the direction of an object counts from', () => {
   it('is measured from the drawn side of a street that is wider or narrower for a part', () => {
     // 4 m wide, from north to south; 40 m from its start 1.5 m wider on each side, at its end as wide as usual
     const road = street(180, 4, 0, 0, { taper: [0, 0, 40, 1.5, 80, 0] });
-    assert.ok(beside([road], [], 7.2, 0));
-    assert.equal(beside([road], [], 7.2, 38), undefined);
-    assert.equal(beside([street(180, 4)], [], 7.2, 0), undefined);
-    assert.equal(beside([street(180, 8, 0, 0, { taper: [0, -2, 80, -2] })], [], 7.2, 0), undefined);
+    assert.ok(beside([road], [], 7.5, 0));
+    assert.equal(beside([road], [], 7.5, 38), undefined);
+    assert.equal(beside([street(180, 4)], [], 7.5, 0), undefined);
+    assert.equal(beside([street(180, 8, 0, 0, { taper: [0, -2, 80, -2] })], [], 7.5, 0), undefined);
+  });
+
+  it('counts the shoulder to the street, of an older file the usual one of its surface', () => {
+    // 4 m wide, a bench of 1.8 m: near up to 6.9 m without a shoulder
+    assert.ok(beside([street(0, 4, 0, 0, { shoulder: 0.45 })], [], 7.3, 0));
+    assert.equal(beside([street(0, 4, 0, 0, { shoulder: 0 })], [], 7.3, 0), undefined);
+    assert.ok(beside([street(0, 4)], [], 7.3, 0));
+    assert.equal(beside([street(0, 4, 0, 0, { surface: 'path' })], [], 7.3, 0), undefined);
   });
 
   it('is the nearer one of a street and a wall', () => {
@@ -140,6 +148,25 @@ describe('the edges around the places', () => {
     const many = new Surroundings(async () => [edge], () => {});
     for (let i = 0; i < 101; i++) await many.read(i * 32 + 1, 1, BENCH);
     assert.deepEqual([many.known(1, 1, BENCH), many.known(33, 1, BENCH)], [undefined, [edge]]);
+  });
+
+  it('do not wait for ever behind squares that never come, and end when the tool closes', async () => {
+    const asked: number[] = [];
+    const around = new Surroundings((x) => (asked.push(x), x > 3 * 32 ? Promise.resolve([edge]) : new Promise(() => {})), () => {});
+    for (const x of [0, 40]) {
+      around.wish(x, 1, BENCH);
+      await rest(80);
+    }
+    around.wish(100, 1, BENCH);
+    await rest(200);
+    assert.deepEqual(asked, [16, 48]);
+    await rest(1000);
+    assert.deepEqual([asked, !!around.known(100, 1, BENCH)], [[16, 48, 112], true]);
+    // closed while one is wished
+    around.wish(200, 1, BENCH);
+    around.clear();
+    await rest(100);
+    assert.equal(asked.length, 3);
   });
 });
 

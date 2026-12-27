@@ -31,7 +31,7 @@ import { HANDLE, lineGrab, lineHandles, nearestOn, pulledLine, SMALL, startHeadi
 import { numberInput, showNumber, writer } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { clamp, cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, inRing, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, savedPoints, tidy, toWorld, worldPoints, type Corner, type Plot, type SizeLimits } from './object-plot.ts';
-import { onRoad, roadsNear, spotsOf } from './object-roads.ts';
+import { roadUnder, spotsOf } from './object-roads.ts';
 import { edgeBeside, edgesAround, headingOf, parallelTo, Surroundings, turnedBy, type Edge } from './object-turn.ts';
 import { shortcutLetter } from './race-editor.ts';
 import { closeButton, iconButton, iconSvg, titleRow } from './ui-buttons.ts';
@@ -44,8 +44,8 @@ export interface ObjectEditorHost {
   /** Closes the other panels of the map before this one opens. */
   opening(): void;
   confirm(question: string, onYes: () => void): void;
-  /** The files with the drawn roads within `reach` m of a place (absent: at it); without it something that grows can stand on a road. */
-  roadsAt?(x: number, z: number, reach?: number): Promise<readonly RoadLinesFile[]>;
+  /** The files with the drawn roads within `reach` m of a place (absent: at it), and `each` of them as soon as it is there; without it something that grows can stand on a road. */
+  roadsAt?(x: number, z: number, reach?: number, each?: (file: RoadLinesFile) => void): Promise<readonly RoadLinesFile[]>;
   /** The walls `[ax, az, bx, bz]` of the buildings within `reach` m of a place; without it objects are not turned by buildings. */
   wallsNear?(x: number, z: number, reach: number): Promise<readonly (readonly [number, number, number, number])[]>;
 }
@@ -156,8 +156,11 @@ export class ObjectEditor implements MapOverlay {
   private limit: Limit | undefined;
   /** Counts what the player selects or chooses: what comes to stand later is only selected when that is still the same. */
   private step = 0;
-  /** What changes the objects, in the order in which the player did it. The tool may be closed meanwhile: what was done counts. */
-  private readonly actions = new Actions();
+  /** What changes the objects, in the order in which the player did it. While one waits for the map, only new things can be placed (`alter`). The tool may be closed meanwhile: what was done counts. */
+  private readonly actions = new Actions(() => {
+    this.render();
+    this.redraw?.();
+  });
   /** What the last click placed, or the line it ended, while that waits: until then the click after it does nothing. Of the step in which it was made. */
   private landing: { step: number; at?: { x: number; z: number }; items?: readonly ObjectItem[] } | undefined;
   /** m per pixel of the map, as last drawn or pressed. */
@@ -228,9 +231,15 @@ export class ObjectEditor implements MapOverlay {
     if (this.host.layer.writable) this.picker.focus();
   }
 
+  /** The map was closed: nothing is read for the mouse any more. */
+  closed(): void {
+    this.around.clear();
+  }
+
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.around.clear();
     this.clear();
     this.several = false;
     this.render();
@@ -331,6 +340,12 @@ export class ObjectEditor implements MapOverlay {
     this.redraw?.();
   }
 
+  /** The same for what changes things that are there: not while something waits for the map. So it always begins with the things as the player sees them. */
+  private alter(action: Action): void {
+    if (this.actions.waiting) this.render();
+    else this.act(action);
+  }
+
   private refuse(limit: Limit): void {
     this.landing = undefined;
     this.limit = limit;
@@ -352,27 +367,19 @@ export class ObjectEditor implements MapOverlay {
       return was && JSON.stringify(spotsOf(was, origin)) === JSON.stringify(now) ? [] : now;
     }) : [];
     if (!spots.length) return go();
-    return within(ROAD_PATIENCE, roadsNear(spots, (x, z) => roadsAt!(x, z)).catch(() => [])).then((files) => () => (onRoad(spots, files ?? []) ? this.refuse('road') : go()));
+    return within(ROAD_PATIENCE, roadUnder(spots, (x, z, look) => roadsAt!(x, z, undefined, look))).then((road) => () => (road ? this.refuse('road') : go()));
   }
 
-  /** Changes the picked thing; `change` may depend on how it stands then. */
-  private change(change: Change | ((item: Thing) => Change)): void {
-    const id = this.picked;
-    if (id === undefined) return;
-    this.act(() => {
-      const [item] = this.thingsOf([id]);
-      if (!item) return;
-      const part = typeof change === 'function' ? change(item) : change;
-      return this.settle([{ ...item, ...part } as Thing], () => this.host.layer.update(id, part));
-    });
+  /** Changes the picked thing. */
+  private change(part: Change): void {
+    const { item } = this;
+    if (item) this.alter(() => this.settle([{ ...item, ...part } as Thing], () => this.host.layer.update(item.id, part)));
   }
 
-  /** Changes these things together. */
-  private changeAll(ids: readonly string[], make: (things: readonly Thing[]) => readonly Thing[]): void {
-    this.act(() => {
-      const now = this.thingsOf(ids);
-      if (!now.length) return;
-      const things = make(now);
+  /** Changes the selected things together. */
+  private changeAll(make: (things: readonly Thing[]) => readonly Thing[]): void {
+    this.alter(() => {
+      const things = make(this.members);
       return this.settle(things, () => this.host.layer.replace(things));
     });
   }
@@ -630,7 +637,7 @@ export class ObjectEditor implements MapOverlay {
   down(x: number, z: number, e: PointerEvent, mpp: number): boolean {
     this.mpp = mpp;
     if (this.isOpen) this.applyTyped();
-    if (!this.isOpen || this.placing || this.stamp || !this.host.layer.writable) return false;
+    if (!this.isOpen || this.placing || this.stamp || this.actions.waiting || !this.host.layer.writable) return false;
     // (a press that adds to the selection drags nothing; with Shift a handle still turns, freely)
     if (this.several) return false;
     if (this.chosen.length) return this.pressGroup(x, z, e.shiftKey);
@@ -693,7 +700,7 @@ export class ObjectEditor implements MapOverlay {
   up(x: number, z: number, e: PointerEvent, dragged: boolean): void {
     const [d, l, g] = [this.drag, this.lineDrag, this.groupDrag];
     this.drag = this.lineDrag = this.groupDrag = undefined;
-    if (g && dragged) return this.changeAll(this.chosen, (things) => things.map((m) => moved(m, { ...g.motion, about: boxOf(things).middle })));
+    if (g && dragged) return this.changeAll((things) => things.map((m) => moved(m, g.motion)));
     if (g) return void this.pick(x, z, this.mpp, e.shiftKey);
     if (l) return this.lineUp(l, x, z, dragged);
     // a click, perhaps on something that lies on the picked object
@@ -709,11 +716,10 @@ export class ObjectEditor implements MapOverlay {
     if (!to) return;
     const free = to.free || this.byNorth.has(id);
     const go = (edge: Edge | null | undefined): void => {
-      if (!this.thingsOf([id]).length) return;
       this.heading = ObjectEditor.turnedTo(from, to, edge);
       this.host.layer.update(id, { heading: this.heading });
     };
-    this.act(() => {
+    this.alter(() => {
       const edge = free ? null : this.beside(from);
       return edge === undefined ? this.besideSoon(from).then((found) => () => go(found)) : go(edge);
     });
@@ -725,11 +731,7 @@ export class ObjectEditor implements MapOverlay {
     if (id !== this.line?.id) return;
     // (after a drag nothing is left picked, so that Delete is about the line)
     this.point = dragged || grab.kind !== 'point' ? undefined : grab.index;
-    if (dragged) {
-      const saved = savedPoints(points, this.host.origin);
-      // (of one point only that one: another may have been moved and still wait)
-      this.change((line) => ({ points: grab.kind === 'point' && (line as Line).points.length === saved.length ? (line as Line).points.map((p, i) => (i === grab.index ? saved[i]! : p)) : saved }));
-    }
+    if (dragged) this.change({ points: savedPoints(points, this.host.origin) });
     this.render();
     this.redraw?.();
   }
@@ -801,23 +803,18 @@ export class ObjectEditor implements MapOverlay {
 
   /** Removes the picked point, else the picked item, after a question. */
   private deletePicked(): void {
+    if (this.actions.waiting) return;
     const { line, point } = this;
     if (!line || !this.sparePoint) return this.askDelete();
     this.point = undefined;
-    this.change((now) => ({ points: (now as Line).points.filter((_, i) => i !== point) }));
+    this.change({ points: line.points.filter((_, i) => i !== point) });
   }
 
   /** Places the same thing once more beside the picked one, and picks it. */
   private duplicate(): void {
     if (!this.host.layer.writable) return;
-    const { step } = this;
-    const selected = (): readonly string[] => (this.picked === undefined ? this.chosen : [this.picked]);
-    const ids = selected();
-    // (a second copy is one of the first, also when that one waited)
-    this.act(() => {
-      const things = this.thingsOf(step === this.step ? selected() : ids);
-      return things.length ? this.land(this.copies(things, ids === this.chosen || things.length > 1), step) : undefined;
-    });
+    const { item, members, step } = this;
+    this.alter(() => this.land(this.copies(item ? [item] : members, !item), step));
   }
 
   /** Copies beside these things; `together`: beside all of them. */
@@ -842,16 +839,17 @@ export class ObjectEditor implements MapOverlay {
   }
 
   private askDelete(): void {
+    if (this.actions.waiting) return;
     const { chosen, group } = this;
     const { layer, confirm } = this.host;
     if (chosen.length) {
       const all = t('edit.object.askDeleteAll', { count: chosen.length });
-      if (layer.writable) confirm(group?.name ? t('edit.object.askDelete', { object: group.name }) : all, () => this.act(() => layer.remove(...chosen)));
+      if (layer.writable) confirm(group?.name ? t('edit.object.askDelete', { object: group.name }) : all, () => this.alter(() => layer.remove(...chosen)));
       return;
     }
     const o = this.item;
     if (!o || !this.host.layer.writable) return;
-    this.host.confirm(t('edit.object.askDelete', { object: this.nameOf(o) }), () => this.act(() => this.host.layer.remove(o.id)));
+    this.host.confirm(t('edit.object.askDelete', { object: this.nameOf(o) }), () => this.alter(() => this.host.layer.remove(o.id)));
   }
 
   // ---------------------------------------------------------------- the panel
@@ -895,12 +893,12 @@ export class ObjectEditor implements MapOverlay {
     else {
       parts.push(note(this.hint()), this.limitBox);
       this.fresh.push(() => {
-        const text = this.limit ? this.limitText(this.limit) : '';
+        const text = this.limit ? this.limitText(this.limit) : this.actions.waiting && (this.item || this.chosen.length) ? t('races.together.loading') : '';
         if (this.limitBox.textContent !== text) this.limitBox.textContent = text;
         this.limitBox.hidden = !text;
       });
-      if (chosen.length) parts.push(...this.groupParts(group), this.turnRow(el('span', { textContent: t('edit.object.turn') }), (by) => this.turnAll(by)));
-      else if (item) parts.push(...this.itemParts(item));
+      if (chosen.length) parts.push(...this.held([...this.groupParts(group), this.turnRow(el('span', { textContent: t('edit.object.turn') }), (by) => this.turnAll(by))]));
+      else if (item) parts.push(...this.held(this.itemParts(item)));
       else parts.push(this.picker.root, ...(placing ? this.choices(placing) : []));
       if (item || chosen.length || this.several) parts.push(this.severalBox());
       const step = (label: string, able: () => boolean, run: () => void): HTMLButtonElement => {
@@ -920,6 +918,22 @@ export class ObjectEditor implements MapOverlay {
     this.fresh.forEach((write) => write());
     // (the search field moved with the panel)
     if (focused && this.panel.contains(focused)) focused.focus();
+  }
+
+  /** The fields and buttons in these parts are off while something waits for the map. They keep the focus, which `disabled` would take away; what they do then, `alter` leaves out. */
+  private held(parts: HTMLElement[]): HTMLElement[] {
+    const controls = parts.flatMap((part) => [...part.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')]);
+    let off = false;
+    this.fresh.push(() => {
+      if (off === this.actions.waiting) return;
+      off = !off;
+      for (const c of controls) {
+        if (c instanceof HTMLInputElement) c.readOnly = off;
+        if (off) c.setAttribute('aria-disabled', 'true');
+        else c.removeAttribute('aria-disabled');
+      }
+    });
+    return parts;
   }
 
   private hint(): string {
@@ -971,6 +985,7 @@ export class ObjectEditor implements MapOverlay {
     if (limits) select.add(new Option(t('edit.object.twoCorners'), TWO_CORNERS, false, !placing.size));
     select.addEventListener('change', () => {
       const size = presets[Number(select.value)];
+      this.clear();
       this.placing = { type, ...(size ? { size } : {}) };
       this.render();
       this.redraw?.();
@@ -991,10 +1006,10 @@ export class ObjectEditor implements MapOverlay {
     const { layer } = this.host;
     const count = this.chosen.length;
     const { chosen } = this;
-    const change = (part: Partial<ObjectGroup>): void => group && this.act(() => layer.update(group.id, part));
+    const change = (part: Partial<ObjectGroup>): void => group && this.alter(() => layer.update(group.id, part));
     const makeOrEnd = group
-      ? iconButton('ungroup', t('edit.object.ungroup'), () => this.act(() => layer.ungroup(group.id)))
-      : iconButton('group', t('edit.object.makeGroup'), () => this.act(() => layer.makeGroup(newId('g'), chosen)));
+      ? iconButton('ungroup', t('edit.object.ungroup'), () => this.alter(() => layer.ungroup(group.id)))
+      : iconButton('group', t('edit.object.makeGroup'), () => this.alter(() => layer.makeGroup(newId('g'), chosen)));
     const parts: HTMLElement[] = [
       el(
         'div',
@@ -1002,7 +1017,7 @@ export class ObjectEditor implements MapOverlay {
         el('strong', { textContent: t('edit.object.selected', { count }) }),
         // (two are always in one line)
         ...(this.unitsOf(this.members).length > 2
-          ? [iconButton('inLine', t('edit.object.inLine'), () => this.changeAll(chosen, (things) => inLine(this.unitsOf(things)))), iconButton('evenly', t('edit.object.evenly'), () => this.changeAll(chosen, (things) => evenly(this.unitsOf(things))))]
+          ? [iconButton('inLine', t('edit.object.inLine'), () => this.changeAll((things) => inLine(this.unitsOf(things)))), iconButton('evenly', t('edit.object.evenly'), () => this.changeAll((things) => evenly(this.unitsOf(things))))]
           : []),
         makeOrEnd,
         iconButton('keep', t('edit.object.saveGroup'), () => this.saveGroup(), this.kept || count > MAX_SAVED),
@@ -1041,16 +1056,14 @@ export class ObjectEditor implements MapOverlay {
 
   /** Keeps the selected things as a pattern to place again. */
   private saveGroup(): void {
-    const { chosen, step } = this;
     const { layer } = this.host;
     if (!layer.writable) return;
-    this.act(() => {
-      const things = this.thingsOf(chosen);
-      if (!things.length) return;
+    this.alter(() => {
+      const things = this.members;
       const saved = savedGroup(things, this.wholeGroup(things)?.name ?? t('edit.object.groupNumber', { number: layer.savedGroups.length + 1 }));
       const problem = saved.of.flatMap((thing) => (isLine(thing) && problemOf(thing)) || [])[0];
       if (problem) return this.refuse(problem);
-      if (step === this.step) this.kept = true;
+      this.kept = true;
       layer.add(saved);
     });
   }
@@ -1081,7 +1094,7 @@ export class ObjectEditor implements MapOverlay {
       this.row(t('edit.object.name'), name),
       ...(item.kind === 'object' ? this.objectFields(type as PlotType) : this.lineFields(type as LineType)),
       ...type.options.map((option) => {
-        const choose = (v: boolean | string): void => this.change((now) => ({ options: { ...now.options, [option.id]: v } }));
+        const choose = (v: boolean | string): void => this.change({ options: { ...this.item?.options, [option.id]: v } });
         const now = (): unknown => optionsOf(type, this.item!.options)[option.id];
         if (option.sort === 'colour') return this.swatches(option, now as () => string, choose);
         const box = el('input', { type: 'checkbox' });
@@ -1112,7 +1125,7 @@ export class ObjectEditor implements MapOverlay {
   /** The button back to the nearest preset size, for a type that has other sizes. */
   private resetButton(type: PlotType): HTMLButtonElement[] {
     if (!type.limits && type.presets.length < 2) return [];
-    const reset = iconButton('resetSize', '', () => this.change((now) => ({ size: nearestPreset(type, (now as PlacedObject).size) })));
+    const reset = iconButton('resetSize', '', () => this.change({ size: nearestPreset(type, this.object!.size) }));
     this.follow(() => {
       const { size } = this.object!;
       const standard = nearestPreset(type, size);
@@ -1127,8 +1140,8 @@ export class ObjectEditor implements MapOverlay {
   private sizeFields(limits: SizeLimits | undefined, size: (item: Thing) => Size): HTMLElement[] {
     if (!limits) return [];
     return [
-      this.number(t('edit.object.width'), 0.1, limits.width, () => size(this.item!)[0], (v) => this.change((now) => ({ size: cleanSize([v, size(now)[1]], limits) }))),
-      this.number(t('edit.object.length'), 0.1, limits.length, () => size(this.item!)[1], (v) => this.change((now) => ({ size: cleanSize([size(now)[0], v], limits) }))),
+      this.number(t('edit.object.width'), 0.1, limits.width, () => size(this.item!)[0], (v) => this.change({ size: cleanSize([v, size(this.item!)[1]], limits) })),
+      this.number(t('edit.object.length'), 0.1, limits.length, () => size(this.item!)[1], (v) => this.change({ size: cleanSize([size(this.item!)[0], v], limits) })),
     ];
   }
 
@@ -1146,7 +1159,7 @@ export class ObjectEditor implements MapOverlay {
 
   /** Turns the selected things together around their middle. */
   private turnAll(by: number): void {
-    this.changeAll(this.chosen, (members) => {
+    this.changeAll((members) => {
       const now = JSON.stringify(members);
       let start = [...(this.spin?.states ?? [])].find(([, state]) => state === now)?.[0];
       if (!this.spin || start === undefined) {
@@ -1163,8 +1176,11 @@ export class ObjectEditor implements MapOverlay {
 
   private objectFields(type: PlotType): HTMLElement[] {
     /** Turns it, also for the next new one. */
-    const look = (to: (now: number) => number): void => this.change((now) => ({ heading: (this.heading = to((now as PlacedObject).heading)) }));
-    const heading = this.number(t('edit.object.heading'), 1, [-360, 360], () => this.object!.heading, (v) => look(() => cleanHeading(v)));
+    const look = (heading: number): void => {
+      if (!this.actions.waiting) this.heading = heading;
+      this.change({ heading });
+    };
+    const heading = this.number(t('edit.object.heading'), 1, [-360, 360], () => this.object!.heading, (v) => look(cleanHeading(v)));
     let shown = '';
     this.follow(() => {
       const beside = this.beside(plotOf(this.object!, this.host.origin));
@@ -1173,7 +1189,7 @@ export class ObjectEditor implements MapOverlay {
       shown = now;
       this.besideBox.replaceChildren(...this.besideParts(this.object!.id, beside));
     });
-    return [...this.sizeFields(type.limits, (o) => (o as PlacedObject).size), this.turnRow(heading, (by) => look((now) => turnedBy(now, by))), this.besideBox];
+    return [...this.sizeFields(type.limits, (o) => (o as PlacedObject).size), this.turnRow(heading, (by) => look(turnedBy(this.object!.heading, by))), this.besideBox];
   }
 
   /** What the direction of the object counts from. With a street or a building beside it, a box to count from north instead. */
@@ -1223,18 +1239,16 @@ export class ObjectEditor implements MapOverlay {
     const box = el('input', { type: 'checkbox' });
     box.addEventListener('change', () => {
       const along = box.checked;
-      this.change((line) => {
-        // the first one keeps looking where it does
-        const start = startHeading(worldPoints((line as PlacedLine).points, this.host.origin));
-        return { along, heading: cleanHeading(rowOf(type, line as PlacedLine).heading + (along ? -start : start)) };
-      });
+      // the first one keeps looking where it does
+      const start = startHeading(worldPoints(this.line!.points, this.host.origin));
+      this.change({ along, heading: cleanHeading(now().heading + (along ? -start : start)) });
     });
     this.follow(() => (box.checked = now().along));
     return [
       this.lengthNote(),
       this.everyField(type, () => now().every),
       ...this.sizeFields(type.limits, (line) => rowOf(type, line as PlacedLine).size),
-      this.number(t('edit.object.heading'), 1, [-360, 360], () => now().heading, (v) => this.change((line) => ({ heading: cleanHeading(v), along: rowOf(type, line as PlacedLine).along }))),
+      this.number(t('edit.object.heading'), 1, [-360, 360], () => now().heading, (v) => this.change({ heading: cleanHeading(v), along: now().along })),
       this.row(t('edit.object.along'), box),
     ];
   }

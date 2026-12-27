@@ -99,6 +99,8 @@ export interface MapOverlay {
   readonly topButton?: HTMLElement;
   /** The overlay's entries of the "Edit map" menu, asked for each time the map is drawn or the menu opens (without any there is no menu). */
   mapTools?(): readonly MapTool[];
+  /** The map was closed; its tool stays open for the next time. */
+  closed?(): void;
   /** Closes the panel of the overlay's tool, which gives its place to another overlay's (`stackOverlays`). */
   close?(): void;
   /** The map opens, centred on the player: its first drawing follows. */
@@ -149,6 +151,9 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
       ),
     opened: () => {
       for (const o of list) o.opened?.();
+    },
+    closed: () => {
+      for (const o of list) o.closed?.();
     },
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
@@ -339,6 +344,7 @@ export class MapScreen {
     this.editMenu.close();
     this.search.blur();
     this.drag = this.second = undefined;
+    this.host.overlay?.closed?.();
     this.host.onClose();
   }
 
@@ -816,6 +822,7 @@ export class MapScreen {
 
   /** Stops listening to the keyboard and takes the map off the page. */
   dispose(): void {
+    this.host.overlay?.closed?.();
     this.listening.abort();
     this.root.remove();
   }

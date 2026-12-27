@@ -5,7 +5,8 @@ import { Actions, within } from './object-actions.ts';
 const settled = () => new Promise((done) => setImmediate(done));
 
 it('does actions in their order: at once, or behind one that waits', async () => {
-  const [actions, did]: [Actions, string[]] = [new Actions(), []];
+  const did: string[] = [];
+  const actions = new Actions(() => did.push('-'));
   const say = (what: string) => () => void did.push(what);
   actions.do(say('a'));
   assert.deepEqual([did, actions.waiting], [['a'], false]);
@@ -14,14 +15,15 @@ it('does actions in their order: at once, or behind one that waits', async () =>
   actions.do(say('c'));
   first();
   await settled();
-  assert.deepEqual([did, actions.waiting], [['a'], true]);
+  assert.deepEqual([did, actions.waiting], [['a', '-'], true]);
   second();
   await settled();
-  assert.deepEqual([did, actions.waiting], [['a', 'b', 'c'], false]);
+  assert.deepEqual([did, actions.waiting], [['a', '-', 'b', 'c', '-'], false]);
 });
 
 it('drops the last one that waits, also the one under way, and goes on after an error', async () => {
-  const [actions, did]: [Actions, string[]] = [new Actions(), []];
+  const did: string[] = [];
+  const actions = new Actions(() => did.push('-'));
   const say = (what: string) => () => void did.push(what);
   let answer = (): void => {};
   actions.do(() => new Promise((done) => (answer = () => done(say('a')))));
@@ -34,6 +36,12 @@ it('drops the last one that waits, also the one under way, and goes on after an 
   assert.throws(() => actions.do(() => { throw new Error('made up'); }));
   actions.do(say('d'));
   assert.deepEqual(did, ['c', 'd']);
+  // one that waited, and one behind it
+  actions.do(() => Promise.reject(new Error('made up')));
+  actions.do(() => { throw new Error('made up'); });
+  actions.do(say('e'));
+  await settled();
+  assert.deepEqual([did, actions.waiting], [['c', 'd', 'e', '-'], false]);
 });
 
 it('waits only so long', async () => {

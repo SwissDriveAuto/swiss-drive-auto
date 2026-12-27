@@ -60,8 +60,8 @@ export function onRoad(spots: readonly Spot[], files: readonly RoadLinesFile[]):
   return false;
 }
 
-/** The files of roads that the spots need. */
-export async function roadsNear(spots: readonly Spot[], filesAt: (x: number, z: number) => Promise<readonly RoadLinesFile[]>): Promise<RoadLinesFile[]> {
+/** Whether a road crosses one of the spots. Each file is looked at when it comes: a road that is known counts also when another file is late or cannot be read, and what cannot be read has no road. `filesAt` gives the files around a place together, and may give each before to `look`. */
+export async function roadUnder(spots: readonly Spot[], filesAt: (x: number, z: number, look: (file: RoadLinesFile) => void) => Promise<readonly RoadLinesFile[]>): Promise<boolean> {
   const asked = new Map<string, Point>();
   const ask = (x: number, z: number): unknown => asked.set(`${Math.floor(x / STEP)} ${Math.floor(z / STEP)}`, [x, z]);
   for (const { path } of spots)
@@ -72,7 +72,12 @@ export async function roadsNear(spots: readonly Spot[], filesAt: (x: number, z: 
       const steps = Math.ceil(Math.hypot(next[0] - x, next[1] - z) / STEP);
       for (let k = 1; k < steps; k++) ask(x + ((next[0] - x) * k) / steps, z + ((next[1] - z) * k) / steps);
     });
-  const files = new Set<RoadLinesFile>();
-  for (const at of asked.values()) for (const file of await filesAt(...at)) files.add(file);
-  return [...files];
+  return new Promise((done) => {
+    const seen = new Set<RoadLinesFile>();
+    const look = (file: RoadLinesFile): void => {
+      if (!seen.has(file) && onRoad(spots, [file])) done(true);
+      seen.add(file);
+    };
+    void Promise.allSettled([...asked.values()].map(async ([x, z]) => (await filesAt(x, z, look)).forEach(look))).then(() => done(false));
+  });
 }
