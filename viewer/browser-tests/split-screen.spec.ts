@@ -1,5 +1,5 @@
 /** Two people at one screen: the dialog where they join, both views and what is left afterwards (game-split.ts, game-frame.ts). */
-import { BUTTON, hold, pads, plug, stick, tap, unplug } from './fake-pads.ts';
+import { BUTTON, hold, pads, plug, pressStart, stick, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
 
 const dialog = (game: Game) => game.page.locator('.split-dialog');
@@ -35,7 +35,17 @@ test('two people join with their gamepads, and each drives only their own vehicl
   await expect(dialog(game).locator('.split-place').nth(1)).toContainText('Pad 1');
   await expect(dialog(game).locator('.split-half').first(), 'two gamepads need no keys').toBeHidden();
   await expect(start).toBeInViewport({ ratio: 1 });
+  // A and Menu from anywhere else start nothing, and nobody starts while the other one chooses
+  await tap(game, 0, BUTTON.a);
   await tap(game, 0, BUTTON.start);
+  await tap(game, 2, BUTTON.down);
+  await expect(start).toBeDisabled();
+  await expect(dialog(game)).toContainText(text('game.split.stillChoosing', { name: text('game.split.player', { number: 1 }) }));
+  await pressStart(game, 0);
+  await tap(game, 2, BUTTON.a);
+  await expect(start).toBeEnabled();
+  await expect(start, 'the golden mark').toHaveClass(/chosen/);
+  await tap(game, 0, BUTTON.a);
   await bothDrive(game);
   await expect(dialog(game)).toBeHidden();
 
@@ -74,6 +84,9 @@ test('two people on one keyboard: the keys light up as they arrive, and each hal
   // the vehicle of the second person
   await dialog(game).locator('.split-place').nth(1).getByRole('button', { name: text('game.split.vehicle') }).click();
   await game.press('Enter');
+  await expect(dialog(game), 'Enter that is not on the button does nothing').toBeVisible();
+  await dialog(game).getByRole('button', { name: text('game.split.start'), exact: true }).focus();
+  await game.press('Enter');
   await bothDrive(game);
   expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['car', 'bike']);
   const before = await places(game);
@@ -94,7 +107,7 @@ test('the dialog closes with Escape and ×, and a person can leave it', async ({
   await game.press('KeyW');
   const first = dialog(game).locator('.split-place').first();
   await expect(first).toContainText(text('game.split.left'));
-  await first.getByRole('button', { name: text('game.split.leave', { number: 1 }) }).click();
+  await first.getByRole('button', { name: text('game.split.leave', { name: text('game.split.player', { number: 1 }) }) }).click();
   await expect(first).toContainText(text('game.split.empty'));
   await game.press('Escape');
   await expect(dialog(game)).toBeHidden();
@@ -247,12 +260,12 @@ test('a gamepad that goes stops both, and the split screen can end there', async
   await bothDrive(game);
   await unplug(game, 1);
   const hint = game.page.locator('#pause-hint');
-  await expect(hint).toContainText(text('game.split.padLost', { number: 2 }));
+  await expect(hint).toContainText(text('game.split.padLost', { name: text('game.split.player', { number: 2 }) }));
   await plug(game, 1);
   await tap(game, 1, BUTTON.a);
   await expect(hint, 'a button on it goes on').toBeHidden();
   await unplug(game, 0);
-  await expect(hint).toContainText(text('game.split.padLost', { number: 1 }));
+  await expect(hint).toContainText(text('game.split.padLost', { name: text('game.split.player', { number: 1 }) }));
   // A of the other one presses the golden button: a question, with No first
   await expect(hint.locator('button.chosen')).toHaveText(text('game.split.end'));
   const question = game.page.locator('.confirm-dialog');
@@ -667,7 +680,7 @@ test('with gamepads only: one chooses another vehicle and colour while the other
   await expect(places.first()).toContainText(text('settings.option.vehicle.choice.car'));
   await tap(game, 1, BUTTON.a);
   await expect(dialog(game), 'A is done, and does not start').toBeVisible();
-  await tap(game, 1, BUTTON.a);
+  await pressStart(game, 1);
   await bothDrive(game);
   const before = await vehicles(game);
   expect(before.map((v) => v.kind)).toEqual(['car', 'bike']);
@@ -712,7 +725,7 @@ test('with gamepads only: one chooses another vehicle and colour while the other
   await expect(places.first()).toContainText('Pad 1');
   await tap(game, 1, BUTTON.a);
   await expect(places.nth(1)).toContainText('Pad 2');
-  await tap(game, 0, BUTTON.start);
+  await pressStart(game, 0);
   await bothDrive(game);
   expect(await vehicles(game)).toEqual(after);
 });
@@ -763,7 +776,7 @@ test('who has the whole keyboard beside a gamepad opens the choice of their vehi
   await game.vt((vt) => vt.split.start([{ source: { kind: 'keys', half: 'all' }, vehicle: 'car' }, { source: { kind: 'pad', index: 0, id: 'Pad 1' }, vehicle: 'car' }]));
   await bothDrive(game);
   await game.press('F4');
-  await expect(game.page.getByRole('dialog', { name: text('game.split.yourVehicle', { number: 1 }) })).toBeVisible();
+  await expect(game.page.getByRole('dialog', { name: text('game.split.yourVehicle', { name: text('game.split.player', { number: 1 }) }) })).toBeVisible();
   await expect(chooser(game)).toHaveCount(1);
   await game.press('F4');
   await expect(chooser(game)).toHaveCount(0);
@@ -782,6 +795,6 @@ test('while that note is there, the button it names opens the split screen, and 
   await game.until('the dialog is open', (vt) => vt.split.dialog.isOpen);
   await tap(game, 0, BUTTON.a);
   await tap(game, 1, BUTTON.a);
-  await tap(game, 0, BUTTON.start);
+  await pressStart(game, 0);
   await game.until('two people drive', (vt) => vt.split.on && vt.seats.length === 2);
 });

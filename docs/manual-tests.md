@@ -514,6 +514,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P41 | One of you flies very fast over new areas. The other one drives fast in another direction all the time. | The driver's picture stays smooth, and the road is always there in time. |
 | P42 | Leave the vehicle to fly in the middle of a jump. Later get in again, once above a road and once far from every road. | The empty vehicle lands and stays there. You are back on a road, or a note says why not. |
 | P43 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
+| P44 | Open the dialog of the split screen with two gamepads. Type a name, choose vehicles, and both press all buttons and push the sticks. Then start. | It never starts before you want it. You find out without help how to start with the gamepad. The typed name is there while you drive. |
 
 ## H: House
 

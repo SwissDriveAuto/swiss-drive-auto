@@ -26,7 +26,7 @@ function setup() {
   const rows = (['vehicle', 'model', 'colour'] as const).map((id) => ({ id, label: id, value: `the ${id}` }));
   const game = { seats, races: { racing: false } };
   const container = new FakeNode('div');
-  const vehicles = makeSplitVehicles({ container, game, choices: { rows: () => rows, step: (place: number, row: ChoiceRowId, by: number) => void steps.push(`${place} ${row} ${by}`) }, keyLayout: () => undefined, signal: new AbortController().signal } as unknown as SplitVehiclesHost);
+  const vehicles = makeSplitVehicles({ container, game, choices: { who: (place: number) => (place ? { id: 'n1', name: 'Ben' } : undefined), rows: () => rows, step: (place: number, row: ChoiceRowId, by: number) => void steps.push(`${place} ${row} ${by}`) }, keyLayout: () => undefined, signal: new AbortController().signal } as unknown as SplitVehiclesHost);
   const frame = (taken = false) => vehicles.update((now += 20), taken, parts);
   const boxes = () => container.all().filter((n) => n.classList.contains('split-vehicle'));
   return { vehicles, seats: seats as [Seat, Seat], keys, grounded, steps, game, frame, boxes };

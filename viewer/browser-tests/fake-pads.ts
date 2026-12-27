@@ -33,3 +33,8 @@ export async function tap(game: Game, slot: number, button: number): Promise<voi
   await hold(game, slot, button, 0);
   await frames();
 }
+/** The button "Start" of the dialog before the split screen: up to it, then A. */
+export async function pressStart(game: Game, slot: number): Promise<void> {
+  await tap(game, slot, BUTTON.up);
+  await tap(game, slot, BUTTON.a);
+}

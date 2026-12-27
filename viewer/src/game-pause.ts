@@ -237,6 +237,8 @@ export interface GamePauseHost {
   onContinue(ms: number): void;
   /** Asks whether the split screen should end (somebody's gamepad is gone). */
   endSplit(): void;
+  /** What the player in this place of the split screen is called. */
+  playerName(place: number): string;
   signal: AbortSignal;
 }
 
@@ -549,7 +551,7 @@ export function makeGamePause(host: GamePauseHost) {
       picture.close();
       const endSplit = Object.assign(document.createElement('button'), { type: 'button', className: 'chosen', textContent: t('game.split.end') });
       endSplit.addEventListener('click', () => host.endSplit());
-      hint.append(titleRow(t('game.pause.title')), Object.assign(document.createElement('p'), { textContent: t('game.split.padLost', { number: lost }) }), endSplit);
+      hint.append(titleRow(t('game.pause.title')), Object.assign(document.createElement('p'), { textContent: t('game.split.padLost', { name: host.playerName(lost - 1) }) }), endSplit);
     }
     container.append(hint);
   }

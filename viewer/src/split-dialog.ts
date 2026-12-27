@@ -5,12 +5,13 @@
  */
 import { actionShort, actionSpec, keyName, padName, padText, type ActionId, type Bindings } from './bindings.ts';
 import { inputHeld } from './input-hold.ts';
-import type { PadState } from './gamepad.ts';
+import { BUTTON, type PadState } from './gamepad.ts';
 import { FLY_BUTTON, HALF_BINDINGS, type KeyHalf } from './input-source.ts';
 import { t } from './locale.ts';
 import { PLAYER_LIMITS } from './players.ts';
 import { chooseKeys } from './split-chooser.ts';
 import { PLAYER_KEY, SplitJoin, type JoinChoices, type SplitPerson } from './split-join.ts';
+import { playerLabel } from './split-choice.ts';
 import { choiceRows } from './split-rows.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
@@ -62,9 +63,13 @@ export const hasGamepad = (): boolean => gamepads().some((p) => p?.connected);
 /** What stands in a place while somebody is there. It stays the same while they choose, so that a click on it always arrives, also when it ends the typing of a name. */
 interface Form {
   name: HTMLInputElement;
+  /** Something was typed in it, also when it is the same name again. */
+  edited: boolean;
   /** Opens the list of the other names. */
   more: HTMLButtonElement;
   names: HTMLElement;
+  /** Takes the person out. */
+  exit: HTMLButtonElement;
   source: HTMLElement;
   rows: HTMLElement;
   hint: HTMLElement;
@@ -81,6 +86,11 @@ export class SplitDialog {
   /** The place whose list of names is open. */
   private listOf: number | undefined;
   private startButton: HTMLButtonElement | undefined;
+  /** Below it: who still chooses, or how a gamepad gets to it. */
+  private startHint: HTMLElement | undefined;
+  /** Somebody typed or chose after the last frame: what was pressed meanwhile does not count. */
+  private wasTyping = false;
+  private wasChoosing = false;
   /** What is about the keyboard only. */
   private keyboard: HTMLElement | undefined;
   /** The key caps on the page by their code (a key can have two: driving and flying). */
@@ -116,7 +126,7 @@ export class SplitDialog {
     this.build();
     this.root.hidden = false;
     this.show();
-    // (no button has the focus: Enter starts)
+    // (no button has the focus: Enter does nothing until somebody goes to one)
     this.box.focus();
     this.host.onToggle();
   }
@@ -148,14 +158,23 @@ export class SplitDialog {
   update(covered = false): void {
     if (!this.join) return;
     // (nobody starts while somebody types)
-    if (covered || this.typing >= 0) this.join.rest(padStates());
+    const typing = this.typing >= 0;
+    if (covered || typing || this.wasTyping || (this.wasChoosing && this.chooser === undefined)) this.join.rest(padStates());
     else if (this.join.pads(padStates(), performance.now())) return this.start();
+    this.wasTyping = typing;
+    this.wasChoosing = this.chooser !== undefined;
     this.show();
   }
 
+  /** The place of somebody who still chooses their vehicle or their name. */
+  private get chooser(): number | undefined {
+    return this.join?.chooser ?? this.listOf;
+  }
+
+  /** Only the button "Start" comes here: a click, Enter on it, or A of a gamepad that has moved to it. */
   private start(): void {
     const people = this.join?.chosen;
-    if (!people) return;
+    if (!people || this.chooser !== undefined) return;
     this.close();
     this.host.start(people);
   }
@@ -170,7 +189,10 @@ export class SplitDialog {
       // (Enter of a keyboard that composes letters belongs to the word)
       if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
       e.preventDefault();
-      if (e.key === 'Escape') name.value = this.host.choices.who(typing)?.name ?? '';
+      if (e.key === 'Escape') {
+        name.value = this.host.choices.who(typing)?.name ?? '';
+        this.forms[typing]!.edited = false;
+      }
       this.typed(typing);
       this.box.focus();
       return;
@@ -183,16 +205,17 @@ export class SplitDialog {
       this.join.version++;
     } else if (e.key === 'Enter') {
       if (document.activeElement instanceof HTMLButtonElement && this.box.contains(document.activeElement)) return;
+      // (it ended the typing of a name, or somebody tries it: only the button itself starts)
       e.preventDefault();
-      if (!e.repeat) this.start();
     } else if (this.join.keyDown(e.code)) e.preventDefault();
   }
 
   private build(): void {
     const layout = this.host.keyLayout();
     this.places = [el('section', 'split-place'), el('section', 'split-place')];
-    this.startButton = Object.assign(el('button', 'split-start chosen', t('game.split.start')), { type: 'button' });
+    this.startButton = Object.assign(el('button', 'split-start', t('game.split.start')), { type: 'button' });
     this.startButton.addEventListener('click', () => this.start());
+    this.startHint = el('span', 'small split-start-hint');
     this.keyboard = el(
       'div',
       '',
@@ -207,7 +230,7 @@ export class SplitDialog {
       el('div', 'split-places', ...this.places),
       this.keyboard,
       el('p', 'small', t('game.split.limits', { button: padName({ type: 'button', index: FLY_BUTTON }) })),
-      el('div', 'split-buttons', this.startButton),
+      el('div', 'split-buttons', this.startHint, this.startButton),
     );
   }
 
@@ -255,6 +278,9 @@ export class SplitDialog {
       const { choices } = this.host;
       const own = choices.who(i);
       if (this.typing !== i) form.name.value = own?.name ?? '';
+      const leave = t('game.split.leave', { name: playerLabel(choices, i) });
+      form.exit.title = leave;
+      form.exit.setAttribute('aria-label', leave);
       form.more.hidden = !choices.names.length;
       form.more.setAttribute('aria-expanded', String(this.listOf === i));
       const others = [...choices.names, undefined].filter((n) => n?.id !== own?.id);
@@ -268,7 +294,18 @@ export class SplitDialog {
     });
     // (two gamepads need no keys, and the dialog is short)
     this.keyboard!.hidden = !!join.chosen?.every(({ source }) => source.kind === 'pad');
-    this.startButton!.disabled = !join.ready;
+    const { chooser } = this;
+    this.startButton!.disabled = !join.ready || chooser !== undefined;
+    // (the golden mark: A presses it)
+    this.startButton!.classList.toggle('chosen', join.atStart.size > 0);
+    const pad = (index: number) => padName({ type: 'button', index });
+    this.startHint!.textContent = !join.ready
+      ? ''
+      : chooser !== undefined
+        ? t('game.split.stillChoosing', { name: playerLabel(this.host.choices, chooser) })
+        : join.upToStart && join.people.some((p) => p?.source.kind === 'pad')
+          ? t('game.split.startPad', { up: pad(BUTTON.up), start: t('game.split.start'), button: pad(BUTTON.south) })
+          : '';
   }
 
   /** Which button or key opens the choice of the vehicle, or what it does while it is open. */
@@ -285,13 +322,17 @@ export class SplitDialog {
     const number = i + 1;
     const name = Object.assign(el('input', 'split-name-field'), { type: 'text', maxLength: PLAYER_LIMITS.name, placeholder: t('game.split.player', { number }), title: t('game.split.nameTip'), autocomplete: 'off', spellcheck: false });
     name.setAttribute('aria-label', t('game.split.nameTip'));
+    name.addEventListener('input', () => (form.edited = true));
     name.addEventListener('change', () => this.typed(i));
+    // (the same name again is no change for the browser)
+    name.addEventListener('blur', () => form.edited && this.typed(i));
     const more = this.button('split-more', '▾', () => ((this.listOf = this.listOf === i ? undefined : i), join.version++));
     more.title = t('game.split.names');
     more.setAttribute('aria-label', more.title);
-    const form = { name, more, names: el('div', 'split-names'), source: el('span'), rows: el('div'), hint: el('span', 'small') };
+    const exit = iconButton('exit', '', () => (join.remove(i), this.show()));
+    const form: Form = { name, edited: false, more, exit, names: el('div', 'split-names'), source: el('span'), rows: el('div'), hint: el('span', 'small') };
     place.replaceChildren(
-      el('div', 'split-person', name, more, iconButton('exit', t('game.split.leave', { number }), () => (join.remove(i), this.show()))),
+      el('div', 'split-person', name, more, exit),
       form.names,
       form.source,
       form.rows,
@@ -321,7 +362,8 @@ export class SplitDialog {
     const form = this.forms[i];
     if (!join || !form) return;
     const own = this.host.choices.who(i)?.name ?? '';
-    if (form.name.value !== own) join.type(i, form.name.value);
+    if (form.edited || form.name.value !== own) join.type(i, form.name.value);
+    form.edited = false;
     form.name.value = this.host.choices.who(i)?.name ?? '';
     this.show();
   }

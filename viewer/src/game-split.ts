@@ -18,6 +18,7 @@ import { DesktopInput, type Action } from './input.ts';
 import type { Keyboard } from './keyboard.ts';
 import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
+import { playerLabel } from './split-choice.ts';
 import { hasGamepad, SplitDialog } from './split-dialog.ts';
 import { SplitDisplay } from './split-display.ts';
 import { placeWorld } from './place-world.ts';
@@ -253,10 +254,7 @@ export function makeGameSplit(host: GameSplitHost) {
     useSource(second, two.source);
     first.desktop.yaw = first.desktop.pitch = 0;
     told.clear();
-    racers = seats.map((_, i) => {
-      const who = applied.choices.who(i);
-      return { name: who?.name ?? t('game.split.player', { number: i + 1 }), driver: who?.id };
-    });
+    racers = seats.map((_, i) => ({ name: playerLabel(applied.choices, i), driver: applied.choices.who(i)?.id }));
     container.classList.add(SPLIT_CLASS);
     // (a note stands over the picture of one of them)
     hud.letNotesGo(8000);

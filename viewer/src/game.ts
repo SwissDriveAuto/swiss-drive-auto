@@ -50,6 +50,7 @@ import { makeSplitGuides } from './split-guides.ts';
 import { makeSplitFly } from './split-fly.ts';
 import { makeSplitMaps } from './split-maps.ts';
 import { SplitTimes } from './split-times.ts';
+import { playerLabel } from './split-choice.ts';
 import { makeSplitVehicles } from './split-vehicles.ts';
 import { makeSplitRace } from './split-race.ts';
 import { makeGameTeleport } from './game-teleport.ts';
@@ -673,6 +674,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       seats.forEach(({ driving }, i) => driving?.active && worldPkg?.placeObstacles(driving.vehicle.position.x, driving.vehicle.position.z, i));
     },
     endSplit: () => (splitRace.rules ? splitRace.leaving(split.end)() : askConfirm(t('game.split.askEnd'), split.end)),
+    playerName: (place) => playerLabel(applied.choices, place),
     signal,
   });
   const openPicture = makeGameOpenPicture({

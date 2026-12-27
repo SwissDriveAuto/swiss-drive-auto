@@ -9,7 +9,7 @@ import type { Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import { t } from './locale.ts';
 import { personColour } from './people.ts';
-import type { SplitChoices } from './split-choice.ts';
+import { playerLabel, type SplitChoices } from './split-choice.ts';
 import { chooseKeys, Choosing, type ChoosePress } from './split-chooser.ts';
 import type { Part } from './split-layout.ts';
 import { choiceRows } from './split-rows.ts';
@@ -18,7 +18,7 @@ import { closeButton, titleRow } from './ui-buttons.ts';
 export interface SplitVehiclesHost {
   container: HTMLElement;
   game: Pick<GameState, 'seats' | 'races'>;
-  choices: Pick<SplitChoices, 'rows' | 'step'>;
+  choices: Pick<SplitChoices, 'rows' | 'step' | 'who'>;
   keyLayout(): ReadonlyMap<string, string> | undefined;
   signal: AbortSignal;
 }
@@ -55,7 +55,7 @@ export function makeSplitVehicles({ container, game, choices, keyLayout, signal 
     if (!driving?.active || place < 0 || game.races?.racing) return;
     const el = Object.assign(document.createElement('div'), { className: 'panel split-vehicle' });
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', t('game.split.yourVehicle', { number: place + 1 }));
+    el.setAttribute('aria-label', t('game.split.yourVehicle', { name: playerLabel(choices, place) }));
     el.style.setProperty('--person', personColour(place));
     root.append(el);
     boxes.push({ seat, driving, place, root: el, choosing: new Choosing(choices, place), shown: '', view: driving.view, stands: false });
@@ -83,7 +83,7 @@ export function makeSplitVehicles({ container, game, choices, keyLayout, signal 
     // (over the place in words, beside the vehicle)
     Object.assign(box.root.style, { left: `${part.x + 12}px`, bottom: `${window.innerHeight - part.y - part.height + 84}px`, maxWidth: `${part.width - 24}px` });
     box.root.replaceChildren(
-      titleRow(t('game.split.yourVehicle', { number: place + 1 }), closeButton(t('game.split.driveOn'), () => close(box))),
+      titleRow(t('game.split.yourVehicle', { name: playerLabel(choices, place) }), closeButton(t('game.split.driveOn'), () => close(box))),
       choiceRows(rows, choosing.row, (row) => choices.step(place, row, 1)),
       Object.assign(document.createElement('div'), { className: 'small', textContent: t('game.split.chooseKeys', keys) }),
     );
