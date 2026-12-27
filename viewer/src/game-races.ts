@@ -4,7 +4,7 @@
  * races.ts, their dialogs in game-race-dialogs.ts.
  */
 import { Raycaster, Vector2, Vector3, type Group, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
-import type { WorldStreamer } from './world-package.ts';
+import { projectionOf, type WorldStreamer } from './world-package.ts';
 import type { Scenery } from './scenery.ts';
 import type { CompositeWorld } from './world.ts';
 import type { Hud } from './hud.ts';
@@ -333,10 +333,14 @@ export function makeGameRaces(host: GameRacesHost) {
       groundAt,
       ...(removals ? { objects: removals } : {}),
     });
+    // (a world with a frame of its own lies elsewhere)
+    const lv95 = !!game.worldPkg && !projectionOf(game.worldPkg.manifest);
     raceMap = new RaceMap({
       roadEditor: game.roadEditor,
       races: r,
       roads: () => game.nav?.roads,
+      mapOpen: () => !!game.nav?.mapOpen,
+      ...(lv95 ? { settlements: () => game.nav?.settlements } : {}),
       linesAt: async (x, z) => (await game.worldPkg?.roadLinesAt(x, z)) ?? [],
       player: () => game.nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
       setDestination(x, z, label, race) {
@@ -363,10 +367,17 @@ export function makeGameRaces(host: GameRacesHost) {
       confirm: askConfirm,
       keys: (id) => keys(id),
       tabs: () => plugins.slots.get('races.tabs'),
-      raceButtons: (race) =>
-        plugins.slots.get('races.raceActions').flatMap((entry) =>
+      raceButtons: (race) => {
+        const entries = plugins.slots.get('races.raceActions');
+        if (!entries.length) return undefined;
+        return entries.flatMap((entry) =>
           (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
-        ),
+        );
+      },
+      isPublic: (race) => {
+        const answers = plugins.slots.get('races.raceActions').flatMap((entry) => (entry.isPublic ? [plugins.call('isPublic of a races.raceActions entry', () => entry.isPublic!(structuredClone(race)))] : []));
+        return answers.includes(true) || (answers.includes(undefined) ? undefined : false);
+      },
       hasStats: () => plugins.slots.get('races.stats').length > 0,
       loadStats: (ids) => {
         const entry = plugins.slots.get('races.stats')[0];

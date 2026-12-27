@@ -172,6 +172,8 @@ const RANK: Record<RoadSurface, number> = { paved: 3, track: 2, path: 1 };
 const RACE_MARGIN = 1.25;
 /** Roads a car is placed on and checkpoints sit on: paved, or tracks at least this wide (m). */
 export const DRIVABLE_WIDTH = 3;
+/** A track or a path, paved ones too: every road is at least `DRIVABLE_WIDTH` wide. */
+const hasRaceMargin = (s: Segment) => s.surface !== 'paved' || s.half * 2 < DRIVABLE_WIDTH;
 export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
 
 /** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
@@ -599,7 +601,7 @@ export class RoadNetwork {
 
   /**
    * The surface at (x, z): the best road ribbon covering it, else the paved ground of an airport or open ground.
-   * In a `race` also what is hard beside the roads (`hardGround`), and tracks and paths reach `RACE_MARGIN` farther.
+   * In a `race` also what is hard beside the roads (`hardGround`), and tracks and paths, paved ones too, reach `RACE_MARGIN` farther.
    */
   surfaceAt(x: number, z: number, race = false): Surface {
     let best: RoadSurface | undefined;
@@ -607,7 +609,7 @@ export class RoadNetwork {
     this.forEachNear(x, z, margin, (s) => {
       if (best && RANK[s.surface] <= RANK[best]) return;
       const { t, distance } = RoadNetwork.project(s, x, z);
-      if (distance <= s.half + this.widerAt(s, t) + (s.surface === 'paved' ? 0 : margin)) best = s.surface;
+      if (distance <= s.half + this.widerAt(s, t) + (hasRaceMargin(s) ? margin : 0)) best = s.surface;
     });
     if (best === 'paved' || this.paved?.(x, z)) return 'paved';
     const hard = race ? this.hardGround?.(x, z) : undefined;

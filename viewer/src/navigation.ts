@@ -19,6 +19,7 @@ import type { Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
+import type { SettlementFile } from './race-places-at.ts';
 import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 import { DrawnRoute } from './road-middle.ts';
@@ -109,6 +110,9 @@ export interface Destination {
   race?: string;
 }
 
+/** Whether two lists have the same places, in the same order. */
+const samePlaces = (a: PlacesFile['places'] | undefined, b: PlacesFile['places']): boolean => a?.length === b.length && b.every((p, i) => p === a[i] || p.join() === a[i]!.join());
+
 export class Navigation {
   private readonly host: NavigationHost;
   private screen: MapScreen | undefined;
@@ -116,6 +120,8 @@ export class Navigation {
   private places: PlaceIndex | undefined;
   /** What the index is made from: the loaded area's places, the map's place overview, the country's places. */
   private placeParts: { loaded?: PlacesFile; overview?: PlacesFile; country?: CountryPlaces } = {};
+  /** The places of the whole map (the same object while a later load reads the same again), else the country's, with their origin. */
+  private wide: { overview?: SettlementFile | undefined; country?: SettlementFile | undefined } = {};
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
@@ -258,7 +264,13 @@ export class Navigation {
   /** The country's places (the host read them): searched and labelled beyond the loaded area. */
   setCountryPlaces(country: CountryPlaces): void {
     this.placeParts.country = country;
+    this.wide.country = this.withOrigin(country.file);
     this.rebuildPlaces();
+  }
+
+  private withOrigin(file: PlacesFile): SettlementFile | undefined {
+    const { origin } = this.host;
+    return origin && { origin, places: file.places };
   }
 
   /** The search index again from its parts (the loaded area's places first: no index before them). */
@@ -291,6 +303,8 @@ export class Navigation {
       void overview.then((o) => {
         if (!o || generation !== this.loads) return;
         this.placeParts.overview = o;
+        // (the same one while it has the same places: another one has the places of all own races computed again)
+        if (!samePlaces(this.wide.overview?.places, o.places)) this.wide.overview = this.withOrigin(o);
         // the far places' labels on a map open now
         this.rebuildPlaces();
       });
@@ -326,6 +340,11 @@ export class Navigation {
   /** The places with a name, once loaded with the map. */
   get placeIndex(): PlaceIndex | undefined {
     return this.host.shares ? this.host.shares.placeIndex : this.places;
+  }
+
+  /** The settlements of the whole map, else of the country, once one of them is here (race-places-at.ts `settlementsOf`). */
+  get settlements(): SettlementFile | undefined {
+    return this.wide.overview ?? this.wide.country;
   }
 
   /** The country's outline, once the host has read it. */

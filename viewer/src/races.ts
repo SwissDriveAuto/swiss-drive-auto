@@ -33,7 +33,8 @@ import { problemText, problemWords, RaceEditor, sameSelection, type Selection } 
 export { problemText };
 import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, RaceRun, runGateLook, runGates, stampDiffers, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type BestRun, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type PlayerResults, type ResultDoc } from './race-model.ts';
 import { RaceFiles } from './race-files.ts';
-import { digestProblem, raceFacts, type RaceDigest } from './race-summary.ts';
+import type { PlacedCourse } from './race-places-at.ts';
+import { digestCourse, digestProblem, raceFacts, type RaceDigest } from './race-summary.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { boostLabel } from './race-map.ts';
@@ -416,6 +417,12 @@ export class Races {
     return r ? raceFacts(r) : this.digests.get(id);
   }
 
+  /** Where the race goes as it is now (`current`), also before its document is here; undefined while that is not known. */
+  course(id: string): PlacedCourse | undefined {
+    const digest = this.digests.get(id);
+    return this.current(id) ?? (digest && digestCourse(digest));
+  }
+
   /** Whether `id` is another player's race added with `addShared`. */
   isShared(id: string): boolean {
     return this.sharedIds.has(id);
@@ -547,6 +554,11 @@ export class Races {
     this.files.keep(next);
     this.emit();
     return next;
+  }
+
+  /** The store has no trash: `remove` deletes a race for good. */
+  get deletesForGood(): boolean {
+    return !!this.host.store.deletesForGood;
   }
 
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */

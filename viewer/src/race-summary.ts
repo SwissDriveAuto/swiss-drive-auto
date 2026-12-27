@@ -6,7 +6,8 @@
  */
 import { RACE_TOP_SPEED_KMH } from './car-specs.ts';
 import { estimateRace } from './race-estimate.ts';
-import { checkPose, checkStamp, courseProblem, frameMove, isIso, isNum, isObj, isSlug, LIMITS, Problems, type PackageStamp, type Pose, type RaceDoc, type RaceKind, type RaceProblem } from './race-model.ts';
+import { checkPose, checkStamp, courseProblem, frameMove, frameShift, isIso, isNum, isObj, isSlug, LIMITS, Problems, type PackageStamp, type Pose, type RaceDoc, type RaceKind, type RaceProblem } from './race-model.ts';
+import type { PlacedCourse } from './race-places-at.ts';
 
 export interface RaceDigest {
   id: string;
@@ -27,6 +28,11 @@ export interface RaceDigest {
   next?: Pose;
   /** The race has a finish gate. */
   finish: boolean;
+  /**
+   * Where the checkpoints stand, in their order, then the finish if there is one: `[x, z]` to the metre, in the frame of
+   * `package`. For the places of the race (own-race-places.ts). Digests from before this field have none.
+   */
+  way?: [x: number, z: number][];
   showRamps: boolean;
   /** Length (all laps), m, and estimated time, s, along straight lines from gate to gate; none without a start or a gate. */
   length?: number;
@@ -51,7 +57,7 @@ const poseOf = ({ x, z, yaw }: Pose): Pose => ({ x, z, yaw });
 /** The first gate after the start. */
 const nextGate = (r: RaceDoc): Pose | undefined => r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
 
-/** A race's digest without its length and time (quick: the list asks for the edited race's in every frame). */
+/** A race's digest without its way, length and time (quick: the list asks for the edited race's in every frame). */
 export function raceFacts(r: RaceDoc): RaceDigest {
   const next = nextGate(r);
   return {
@@ -74,7 +80,8 @@ export function raceFacts(r: RaceDoc): RaceDigest {
 /** The digest of a race. */
 export function raceDigest(r: RaceDoc): RaceDigest {
   const e = estimateRace(r, RACE_TOP_SPEED_KMH);
-  return { ...raceFacts(r), ...(e ? { length: Math.round(e.length * 10) / 10, seconds: Math.round(e.seconds * 100) / 100 } : {}) };
+  const way = [...r.checkpoints, ...(r.finish ? [r.finish] : [])].map(({ x, z }): [number, number] => [Math.round(x), Math.round(z)]);
+  return { ...raceFacts(r), way, ...(e ? { length: Math.round(e.length * 10) / 10, seconds: Math.round(e.seconds * 100) / 100 } : {}) };
 }
 
 /** Why the race cannot be driven (race-model.ts `raceProblem`). */
@@ -84,7 +91,21 @@ export const digestProblem = (d: RaceDigest): RaceProblem | '' => courseProblem(
 export function digestInFrame(d: RaceDigest, now: PackageStamp): RaceDigest {
   const move = frameMove(d.package, now);
   if (!move) return d;
-  return { ...d, package: { ...d.package, origin: { ...now.origin! } }, ...(d.start ? { start: move(d.start) } : {}), ...(d.next ? { next: move(d.next) } : {}) };
+  const { dx, dz } = frameShift(d.package, now)!;
+  return {
+    ...d,
+    package: { ...d.package, origin: { ...now.origin! } },
+    ...(d.start ? { start: move(d.start) } : {}),
+    ...(d.next ? { next: move(d.next) } : {}),
+    ...(d.way ? { way: d.way.map(([x, z]): [number, number] => [Math.round(x + dx), Math.round(z + dz)]) } : {}),
+  };
+}
+
+/** Where the race goes, as its document says it (race-places-at.ts `racePlaces`); undefined when the digest does not know it. */
+export function digestCourse({ package: made, kind, start, gates, finish, way }: RaceDigest): PlacedCourse | undefined {
+  if (!way) return undefined;
+  const points = way.map(([x, z]) => ({ x, z }));
+  return { package: made, kind, checkpoints: points.slice(0, gates), ...(start ? { start } : {}), ...(finish ? { finish: points[gates]! } : {}) };
 }
 
 /** Where the race starts in LV95, m; undefined without a start, or when its package names no origin. */
@@ -123,6 +144,11 @@ export function checkDigest(json: unknown): RaceDigest {
   for (const [k, max] of [['gates', LIMITS.checkpoints], ['ramps', LIMITS.ramps]] as const) if (!Number.isInteger(json[k]) || !isNum(json[k], 0, max)) p.add(k, `not 0–${max}`);
   for (const k of ['start', 'next']) if (json[k] !== undefined) checkPose(json[k], k, p);
   for (const k of ['finish', 'showRamps']) if (typeof json[k] !== 'boolean') p.add(k, 'not true or false');
+  if (json.way !== undefined) {
+    const at = (v: unknown): boolean => isNum(v, -LIMITS.coordinate, LIMITS.coordinate);
+    const { way } = json;
+    if (!Array.isArray(way) || way.length !== Number(json.gates) + Number(json.finish) || !way.every((p) => Array.isArray(p) && p.length === 2 && p.every(at))) p.add('way', 'not the places of the checkpoints and the finish');
+  }
   for (const k of ['length', 'seconds']) if (json[k] !== undefined && !isNum(json[k], 0)) p.add(k, 'not a number');
   p.throwIfAny('race summary');
   return json as unknown as RaceDigest;

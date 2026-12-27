@@ -351,7 +351,8 @@ test('the window gets another shape: the format that the player chose stays, and
   expect(before).toBeLessThan(90);
   await expect(chosen).toHaveText('1:1');
   const wide = await game.vt((vt) => vt.camera.fov);
-  await game.press('Equal');
+  // (held for some frames: a tap between two of them zooms nothing)
+  await game.page.keyboard.press('Equal', { delay: 100 });
   await game.until('it is zoomed', (vt, was) => vt.camera.fov < was, wide);
   expect(await game.vt((vt) => vt.camera.fov), 'without a jump').toBeGreaterThan(95);
 });

@@ -14,17 +14,37 @@ const NEAR = 3000;
 const REACH = 15_000;
 const DEGREE = 111_195;
 
-/** The rings of each country as flat lon, lat degrees; decoded at the first question. */
-let outlines: [Country, number[][]][] | undefined;
-const decoded = (): [Country, number[][]][] =>
-  Object.entries(COUNTRY_BORDERS).map(([country, rings]) => [country as Country, rings.split('\n').map((ring) => decodeLine(ring.split(' ').map(Number)).map((v) => v * COUNTRY_BORDERS_UNIT))]);
+/** A ring as flat lon, lat degrees, and the box around it. */
+interface Ring {
+  line: number[];
+  west: number;
+  east: number;
+  south: number;
+  north: number;
+}
 
-/** The distance to the outline, m; 0 inside. */
-function distance(rings: readonly number[][], { lon, lat }: Wgs84): number {
+/** The rings of each country; decoded at the first question. */
+let outlines: [Country, Ring[]][] | undefined;
+const decoded = (): [Country, Ring[]][] =>
+  Object.entries(COUNTRY_BORDERS).map(([country, rings]) => [country as Country, rings.split('\n').map((ring) => ringOf(decodeLine(ring.split(' ').map(Number)).map((v) => v * COUNTRY_BORDERS_UNIT)))]);
+
+function ringOf(line: number[]): Ring {
+  const r: Ring = { line, west: Infinity, east: -Infinity, south: Infinity, north: -Infinity };
+  for (let i = 0; i < line.length; i += 2) {
+    [r.west, r.east] = [Math.min(r.west, line[i]!), Math.max(r.east, line[i]!)];
+    [r.south, r.north] = [Math.min(r.south, line[i + 1]!), Math.max(r.north, line[i + 1]!)];
+  }
+  return r;
+}
+
+/** The distance to the outline, m; 0 inside, Infinity when it is more than `REACH`. */
+function distance(rings: readonly Ring[], { lon, lat }: Wgs84): number {
   const kx = DEGREE * Math.cos((lat * Math.PI) / 180);
   let inside = false;
   let nearest = Infinity;
-  for (const r of rings)
+  for (const { line: r, west, east, south, north } of rings) {
+    // (quick: most rings are far away)
+    if (Math.max(west - lon, lon - east) * kx > REACH || Math.max(south - lat, lat - north) * DEGREE > REACH) continue;
     for (let i = 0; i + 3 < r.length; i += 2) {
       const [x0, y0, x1, y1] = [(r[i]! - lon) * kx, (r[i + 1]! - lat) * DEGREE, (r[i + 2]! - lon) * kx, (r[i + 3]! - lat) * DEGREE];
       if (y0 > 0 !== y1 > 0 && 0 < x0 - (y0 * (x1 - x0)) / (y1 - y0)) inside = !inside;
@@ -32,6 +52,7 @@ function distance(rings: readonly number[][], { lon, lat }: Wgs84): number {
       const f = Math.min(1, Math.max(0, -(x0 * dx + y0 * dy) / (dx * dx + dy * dy || 1)));
       nearest = Math.min(nearest, Math.hypot(x0 + f * dx, y0 + f * dy));
     }
+  }
   return inside ? 0 : nearest;
 }
 
@@ -39,7 +60,7 @@ function distance(rings: readonly number[][], { lon, lat }: Wgs84): number {
 export function countriesAt(place: Wgs84): Country[] {
   // (Liechtenstein has the same letters, and the outline is that of both)
   if (wgs84InSwitzerland(place)) return ['CH'];
-  const all = (outlines ??= decoded()).map(([country, rings]) => ({ country, d: distance(rings, place) })).sort((a, b) => a.d - b.d);
+  const all = (outlines ??= decoded()).map(([country, rings]) => ({ country, d: distance(rings, place) })).filter(({ d }) => d <= REACH).sort((a, b) => a.d - b.d);
   const near = all.filter(({ d }) => d <= NEAR);
-  return (near.length ? near : all.slice(0, 1).filter(({ d }) => d <= REACH)).map(({ country }) => country);
+  return (near.length ? near : all.slice(0, 1)).map(({ country }) => country);
 }

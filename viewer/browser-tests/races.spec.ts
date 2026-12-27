@@ -258,7 +258,7 @@ test.describe('races', () => {
     await expect(list(game)).toContainText(text('races.list.noAreaMatch'));
     await expect(search).toBeFocused();
     await search.pressSequentially('xyz');
-    await expect(list(game), 'no such race anywhere').toContainText(text('races.list.noMatch', { query: 'eastxyz' }));
+    await expect(list(game), 'no such race anywhere').toContainText(text('races.list.noMatchPlaces', { query: 'eastxyz' }));
     await search.fill('');
     await expect(rows(game)).toHaveText([/West race/, /Without start/]);
     // a picked race moves the map, not the list, also when its box closes
@@ -310,7 +310,6 @@ test.describe('races', () => {
     const canton = list(game).locator('.race-region');
     const roles = list(game).locator('.race-roles button:visible');
     const search = list(game).locator('.race-search');
-    await expect(canton, 'the own races do not say where they are').toBeHidden();
     await game.vt((vt, all) => {
       vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Public races', content: document.createElement('div'), races: () => ((window as { noRaces?: boolean }).noRaces ? [] : all.map((r: object) => ({ ...r, start() {}, goToStart() {} }))) }];
       vt.raceMap.render();
@@ -419,8 +418,51 @@ test.describe('races', () => {
     await areaBox(game).uncheck();
     // it belongs to its list
     await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
-    await expect(canton).toBeHidden();
+    await expect(canton.locator('option'), 'the one own race').toHaveText([text('races.filter.canton'), 'Bern (1)']);
     await expect(rows(game)).toHaveCount(1);
+  });
+
+  test('own races by place: town and canton without publishing, also of a race that is not on screen, and after a gate moved', async ({ game }) => {
+    // (the test map is in the canton of Bern; the other race starts far outside of it, in a big town)
+    const far = { x: 82_000, z: -47_000, yaw: 0 };
+    game.addRace({ id: 'near', name: 'Near race', start: gate(600), checkpoints: [], finish: gate(800) });
+    game.addRace({ id: 'far', name: 'Far race', start: far, checkpoints: [], finish: { ...far, z: far.z + 300 } });
+    let borders = 0;
+    game.page.on('request', (r) => void (/municipalities-data|race-places-at/.test(r.url()) && borders++));
+    await game.open({ x: 420, y: 320 });
+    await game.openMap(700, 0, 1);
+    expect(borders, 'the borders are not loaded before the list shows').toBe(0);
+    await openRaces(game, 700, 0, 1);
+    const canton = list(game).locator('.race-region');
+    const search = list(game).locator('.race-search');
+    const all = text('races.filter.canton');
+    await expect(canton.locator('option'), 'of all races').toHaveText([all, 'Bern (1)', 'Zurich (1)']);
+    expect(borders).toBeGreaterThan(0);
+    await expect(areaBox(game)).toBeChecked();
+    await expect(rows(game), 'on screen').toHaveText([/Near race/]);
+    await canton.selectOption('ZH');
+    await expect(areaBox(game), 'a canton leaves the area').not.toBeChecked();
+    await expect(rows(game)).toHaveText([/Far race/]);
+    await canton.selectOption('');
+    await areaBox(game).check();
+    await search.fill('zurich');
+    await expect(areaBox(game), 'and so does a town').not.toBeChecked();
+    await expect(rows(game)).toHaveText([new RegExp(`Far race.*${text('races.place.start')}`)]);
+    // the whole race moves beside the other one
+    await edit(game);
+    await game.vt((vt, [start, finish]) => {
+      const e = vt.races.editor;
+      e.move(start!.x, start!.z, 0, { kind: 'start' });
+      e.move(finish!.x, finish!.z, 0, { kind: 'finish' });
+    }, [gate(600, 60), gate(800, 60)]);
+    await button(game, text('races.button.save')).click();
+    await game.until('saved', (vt) => !vt.races.editor.dirty);
+    await list(game).getByRole('button', { name: text('races.button.stopEditingTip') }).click();
+    await expect(canton.locator('option')).toHaveText([all, 'Bern (2)']);
+    await expect(rows(game), 'the town has no race any more').toHaveCount(0);
+    await search.fill('');
+    await canton.selectOption('BE');
+    await expect(rows(game)).toHaveText([/Far race/, /Near race/]);
   });
 
   test('"This area" in the list of a host: off at first, a choice of its own, and with it on the map leads', async ({ game }) => {
@@ -605,6 +647,112 @@ test.describe('races', () => {
     await expect(box.getByRole('button', { name: 'No map' })).toBeDisabled();
     await (await openBox(game, 'Far race')).getByRole('button', { name: text('races.board.openTip') }).click();
     await expect(game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Far race' }) })).toBeVisible();
+  });
+
+  test("an own race in a host's tab has the buttons of My races, for the saved race; others and one whose saved race is gone have the host's", async ({ game }) => {
+    const mine = game.addRace({ id: 'mine', name: 'My race' });
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game);
+    await game.vt((vt, doc) => {
+      const w = window as unknown as { version: number; asked: unknown[]; own: string; public: string[] };
+      Object.assign(w, { version: 1, asked: [], own: 'mine', public: [] });
+      // the published course ends elsewhere than the saved one
+      const copy = (id: string, name: string, x: number) => ({ doc: { ...doc, id, name, start: { ...doc.start!, x }, checkpoints: [] }, start: () => w.asked.push(`start ${id}`), goToStart: () => w.asked.push(`go ${id}`), buttons: [{ icon: 'link', label: 'Copy link', onClick() {} }] });
+      const { host } = vt.raceMap;
+      host.raceButtons = (race: { id: string; race: { id: string } }) => [{ label: 'Publish', place: 'first', disabled: true, title: 'Not now', onClick() {} }, { icon: 'link', label: 'Copy link', onClick: () => w.asked.push(`link ${race.id} ${race.race.id}`) }];
+      host.isPublic = (race: { id: string }) => w.public.includes(race.id);
+      host.tabs = () => [{ id: 'public', title: 'Public', content: document.createElement('div'), races: () => [{ ...copy(`s-mine-${w.version}`, 'My race', 440), ownRace: w.own }, copy('s-other', 'Other race', 480), { ...copy('s-gone', 'Gone race', 520), ownRace: 'gone' }] }];
+      vt.raceMap.render();
+    }, mine);
+    const tab = (name: string) => list(game).getByRole('tab', { name });
+    const box = list(game).locator('.race-picked');
+    const labels = () => box.locator('.race-actions button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent));
+    const asked = () => game.vt(() => (window as unknown as { asked: string[] }).asked.splice(0));
+    // the box of "My races" is the pattern
+    await openBox(game, 'My race');
+    await expect.poll(labels).toContain('Copy link');
+    const pattern = await labels();
+    expect(pattern.slice(-3)).toEqual([text('races.button.duplicateTip'), text('races.button.editTip'), text('races.button.deleteTip')]);
+    const others = (name: string) => [text('races.button.startTip', { name }), ...pattern.slice(1, 4), 'Copy link'];
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    // (what "Delete" does is said in other words there)
+    const inTab = [...pattern.slice(0, -1), `${text('races.button.deleteTip')} ${text('races.button.deletePublicTip')}`];
+    await expect.poll(labels, 'the same buttons, each once').toEqual(inTab);
+    await expect(box.locator('.race-why'), 'a disabled action does not say why the race cannot start').toHaveCount(0);
+    for (const name of ['Other race', 'Gone race']) {
+      await openBox(game, name);
+      expect(await labels(), name).toEqual(others(name));
+    }
+    // a click on its flag; the host's actions get the saved race, Start and teleport are those of the published one
+    await box.getByRole('button', { name: text('races.button.closeBox') }).click();
+    // (the flag stands under the list's panel, not behind it)
+    await game.openMap(530, 180, 1);
+    const flag = await game.mapPoint(440, 20);
+    await game.page.mouse.click(flag.x, flag.y);
+    await expect.poll(labels).toEqual(inTab);
+    await box.getByRole('button', { name: 'Copy link' }).click();
+    await box.getByRole('button', { name: text('races.button.startTip', { name: 'My race' }) }).click();
+    await box.getByRole('button', { name: text('races.button.teleportTip') }).click();
+    expect(await asked()).toEqual(['link mine mine', 'start s-mine-1', 'go s-mine-1']);
+    // the host publishes an update, under another id: the box stays
+    await game.vt((vt) => (((window as unknown as { version: number }).version = 2), vt.raceMap.render()));
+    await expect(box).toHaveAttribute('data-race', 's-mine-2');
+    // edit: the saved race; closed, the player is back on the tab
+    await box.getByRole('button', { name: text('races.button.editTip') }).click();
+    await game.until('the editor is open', (vt) => vt.races.editor);
+    expect([(await edited(game)).id, (await edited(game)).checkpoints.length]).toEqual(['mine', 2]);
+    await list(game).getByRole('button', { name: text('races.button.stopEditingTip') }).click();
+    await expect(tab('Public')).toHaveAttribute('aria-selected', 'true');
+    await expect(rows(game)).toHaveCount(3);
+    // a copy stands in "My races", also when that list shows another part of the map and has a filter: the player goes there
+    const copyName = text('races.list.copyName', { name: 'My race' });
+    await tab(text('races.tab.mine')).click();
+    await list(game).locator('.race-area input').check();
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    await game.openMap(6000, 6000, 1);
+    await game.vt((vt) => (vt.raceMap.timeFilter.value = 'gt10'));
+    await box.getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await expect(tab(text('races.tab.mine'))).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toContainText(copyName);
+    await expect(rows(game).filter({ hasText: copyName })).toHaveCount(1);
+    // delete asks once more and takes the saved race; the published one stays, with the host's buttons
+    const saved = () => game.saved<RaceDoc>('races').map((r) => r.id);
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    const del = box.getByRole('button', { name: inTab.at(-1)! });
+    const really = box.getByRole('button', { name: text('races.button.reallyDelete') });
+    await expect(box.locator('.race-why')).toHaveCount(0);
+    await del.click();
+    await expect(box.locator('.race-why'), 'the question says that the public race stays').toHaveText(inTab.at(-1)!);
+    // the question is for this saved race: not for another one that the host names meanwhile, nor after another tab
+    const other = saved().find((id) => id !== 'mine')!;
+    const own = (id: string) => game.vt((vt, race) => (((window as unknown as { own: string }).own = race), vt.raceMap.render()), id);
+    await own(other);
+    await expect(really).toHaveCount(0);
+    await own('mine');
+    await expect(really).toHaveCount(0);
+    await del.click();
+    await expect(really).toBeVisible();
+    await tab(text('races.tab.mine')).click();
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    await expect(really).toHaveCount(0);
+    // in "My races" the host says which race is public
+    await tab(text('races.tab.mine')).click();
+    await game.vt((vt) => (((window as unknown as { public: string[] }).public = ['mine']), vt.raceMap.render()));
+    await rows(game).filter({ hasNotText: copyName }).locator('.race-link').click();
+    await expect(del).toBeVisible();
+    await tab('Public').click();
+    await openBox(game, 'My race');
+    await del.click();
+    expect(saved()).toContain('mine');
+    await box.getByRole('button', { name: text('races.button.reallyDelete') }).click();
+    await expect.poll(saved).not.toContain('mine');
+    await expect.poll(labels).toEqual(others('My race'));
+    await expect(rows(game)).toHaveCount(3);
+    expect(await game.vt((vt) => vt.raceMap.pageRaces().map((r: { id: string }) => r.id)), 'its flag too').toContain('s-mine-2');
   });
 
   test("an own race without a start: a host's disabled button gives no reason in its row or box", async ({ game }) => {

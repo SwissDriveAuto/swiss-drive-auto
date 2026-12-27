@@ -53,6 +53,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | save | salva | enregistrer | speichern | guardar | guardar | salvează | memorisar | сохранить | ruaj | sačuvaj | išsaugoti | kaydet |
 | delete | elimina | supprimer | löschen | eliminar | eliminar | șterge | stizzar | удалить | fshi | obriši | ištrinti | sil |
 | share / publish | pubblica | publier | veröffentlichen | publicar | publicar | publică | publitgar | опубликовать | publiko | objavi | paskelbti | yayınla |
+| unpublish | ritira | retirer | zurückziehen | retirar | retirar | retrage | retrair | снять с публикации | tërhiq | povuci | atšaukti paskelbimą | yayından kaldır |
 | sign in | accedi | se connecter | anmelden | iniciar sesión | iniciar sessão | conectare | s'annunziar | войти | hyr | prijavi se | prisijungti | giriş yap |
 | map coordinates | coordinate della mappa | coordonnées de la carte | Kartenkoordinaten | coordenadas del mapa | coordenadas do mapa | coordonatele hărții | coordinatas da la charta | координаты карты | koordinatat e hartës | koordinate mape | žemėlapio koordinatės | harita koordinatları |
 | credits | crediti | crédits | Nachweise | créditos | créditos | credite | funtaunas | авторы | meritat | zasluge | autoriai | emeği geçenler |

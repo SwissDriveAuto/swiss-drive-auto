@@ -238,6 +238,12 @@ export interface TabRace {
   doc: RaceDoc;
   /** Who made it, shown in its box. */
   owner?: string;
+  /**
+   * It is a published copy of this race of the player's own, by its id in their store. While they have that race, the box
+   * has the buttons of "My races" too: edit, duplicate and delete, and those of `races.raceActions` in place of
+   * `buttons`. They act on the player's race; Start, teleport and route stay those of `doc`.
+   */
+  ownRace?: string;
   /** Where it is, as far as the host knows: the search then also finds its towns, and the list gets the filter "Canton" (race-places.ts). */
   places?: RacePlaces;
   /** Its leaderboard, per class: the Best and My best columns and the time column (the median of the class most players drove). */
@@ -303,7 +309,11 @@ export interface SlotSpecs {
   /** An extra tab of the map's races list, beside "My races". */
   'races.tabs': PluginPage;
   /** Extra buttons of the player's own races, in the race's box; with `place: 'first'` also in the race's row and in the editor. */
-  'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
+  'races.raceActions': {
+    buttons(race: RaceRef): readonly PluginButton[];
+    /** Whether everybody has a copy of the race that stays when the player deletes their own; undefined: not known now. "Delete" says so. `race.race` is undefined until the race is read. */
+    isPublic?(race: RaceRef): boolean | undefined;
+  };
   /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
   'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };
   /**

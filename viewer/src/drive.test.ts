@@ -250,6 +250,12 @@ describe('road network', () => {
     assert.deepEqual([at(30, 3), at(250, 100)], ['paved', 'path']);
   });
 
+  it('in a race a paved path has the margin of the other paths', () => {
+    const net = new RoadNetwork([{ kind: '2m Weg', surface: 'paved', width: 2.2, carried: false, points: [0, BASE, 0, 0, BASE, 200] }]);
+    assert.deepEqual([net.surfaceAt(2.3, 100, true), net.surfaceAt(2.4, 100, true)], ['paved', 'off']);
+    assert.deepEqual([net.surfaceAt(1, 100), net.surfaceAt(1.2, 100)], ['paved', 'off'], 'not outside races');
+  });
+
   it('finds the nearest drivable road and its direction', () => {
     const h = roads.nearest(20, -30)!;
     assert.ok(h);

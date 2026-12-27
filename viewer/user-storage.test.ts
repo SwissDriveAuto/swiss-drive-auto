@@ -124,7 +124,7 @@ describe('user storage', () => {
       const good = readFileSync(file, 'utf8');
       rmSync(file);
       assert.deepEqual([ids(), indexed()], [['a'], ['a']]);
-      for (const bad of ['{', '[]', good.replace('"version":1', '"version":99'), good.replace('"gates":0', '"gates":"none"')]) {
+      for (const bad of ['{', '[]', good.replace('"version":2', '"version":99'), good.replace('"gates":0', '"gates":"none"')]) {
         writeFileSync(file, bad);
         assert.equal(warnings(() => assert.deepEqual(ids(), ['a'])), 1);
         assert.equal(readFileSync(file, 'utf8'), good);
