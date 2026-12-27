@@ -267,7 +267,7 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   };
   await unplug(game, 1);
   const hint = game.page.locator('#pause-hint');
-  await expect(hint).toContainText(text('game.split.padLost', { name: text('game.split.player', { number: 2 }) }));
+  await expect(hint).toContainText(text('game.split.padLost', { name: 'Ben' }));
   await stopped();
   // ending the split screen there asks first, too
   await hint.getByRole('button', { name: text('game.split.end') }).click();
