@@ -92,6 +92,11 @@ export class SplitJoin {
     return place < 0 ? undefined : place;
   }
 
+  /** D-pad up goes to "Start"; for who has given it to the vehicle choice, the way is below its last row. */
+  get upToStart(): boolean {
+    return !this.buttons.look.includes(BUTTON.up);
+  }
+
   /** What each person plays with; undefined until both are there. Who has the keyboard alone has all of it, with their own keys. */
   get chosen(): readonly [SplitPerson, SplitPerson] | undefined {
     const [one, two] = this.people;
@@ -134,7 +139,8 @@ export class SplitJoin {
   /** The person takes this name (undefined: none). */
   take(place: number, id: string | undefined): void {
     this.nameless.delete(place);
-    this.choices.choose(place, id);
+    // (two who change places on purpose: both keep a name)
+    if (this.choices.choose(place, id)) this.nameless.clear();
     this.changed();
   }
 
@@ -266,8 +272,8 @@ export class SplitJoin {
         continue;
       }
       if (pressed.includes(BUTTON.east)) this.remove(place);
-      // (not with the stick: people push it to try it; before the vehicle buttons, which can be any)
-      else if (pressed.includes(BUTTON.up)) this.toStart(place, true);
+      // (not with the stick: people push it to try it; before the vehicle button, which can be any)
+      else if (this.upToStart && pressed.includes(BUTTON.up)) this.toStart(place, true);
       else if (pressed.some((b) => this.buttons.vehicle.includes(b))) this.change(place, 'vehicle');
       else if (pressed.some((b) => this.buttons.look.includes(b))) this.choose(place);
       else if (way.includes('right')) this.next(place);

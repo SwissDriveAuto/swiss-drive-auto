@@ -63,6 +63,8 @@ export const hasGamepad = (): boolean => gamepads().some((p) => p?.connected);
 /** What stands in a place while somebody is there. It stays the same while they choose, so that a click on it always arrives, also when it ends the typing of a name. */
 interface Form {
   name: HTMLInputElement;
+  /** Something was typed in it, also when it is the same name again. */
+  edited: boolean;
   /** Opens the list of the other names. */
   more: HTMLButtonElement;
   names: HTMLElement;
@@ -86,8 +88,8 @@ export class SplitDialog {
   private startButton: HTMLButtonElement | undefined;
   /** Below it: who still chooses, or how a gamepad gets to it. */
   private startHint: HTMLElement | undefined;
-  /** Somebody typed in the last frame: what was pressed meanwhile does not count. */
-  private wasTyping = false;
+  /** Somebody typed or chose after the last frame: what was pressed meanwhile does not count. */
+  private wasBusy = false;
   /** What is about the keyboard only. */
   private keyboard: HTMLElement | undefined;
   /** The key caps on the page by their code (a key can have two: driving and flying). */
@@ -156,9 +158,9 @@ export class SplitDialog {
     if (!this.join) return;
     // (nobody starts while somebody types)
     const typing = this.typing >= 0;
-    if (covered || typing || this.wasTyping) this.join.rest(padStates());
+    if (covered || typing || (this.wasBusy && this.chooser === undefined)) this.join.rest(padStates());
     else if (this.join.pads(padStates(), performance.now())) return this.start();
-    this.wasTyping = typing;
+    this.wasBusy = typing || this.chooser !== undefined;
     this.show();
   }
 
@@ -185,7 +187,10 @@ export class SplitDialog {
       // (Enter of a keyboard that composes letters belongs to the word)
       if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
       e.preventDefault();
-      if (e.key === 'Escape') name.value = this.host.choices.who(typing)?.name ?? '';
+      if (e.key === 'Escape') {
+        name.value = this.host.choices.who(typing)?.name ?? '';
+        this.forms[typing]!.edited = false;
+      }
       this.typed(typing);
       this.box.focus();
       return;
@@ -296,7 +301,7 @@ export class SplitDialog {
       ? ''
       : chooser !== undefined
         ? t('game.split.stillChoosing', { name: playerLabel(this.host.choices, chooser) })
-        : join.people.some((p) => p?.source.kind === 'pad')
+        : join.upToStart && join.people.some((p) => p?.source.kind === 'pad')
           ? t('game.split.startPad', { up: pad(BUTTON.up), start: t('game.split.start'), button: pad(BUTTON.south) })
           : '';
   }
@@ -315,12 +320,13 @@ export class SplitDialog {
     const number = i + 1;
     const name = Object.assign(el('input', 'split-name-field'), { type: 'text', maxLength: PLAYER_LIMITS.name, placeholder: t('game.split.player', { number }), title: t('game.split.nameTip'), autocomplete: 'off', spellcheck: false });
     name.setAttribute('aria-label', t('game.split.nameTip'));
+    name.addEventListener('input', () => (form.edited = true));
     name.addEventListener('change', () => this.typed(i));
     const more = this.button('split-more', '▾', () => ((this.listOf = this.listOf === i ? undefined : i), join.version++));
     more.title = t('game.split.names');
     more.setAttribute('aria-label', more.title);
     const exit = iconButton('exit', '', () => (join.remove(i), this.show()));
-    const form = { name, more, exit, names: el('div', 'split-names'), source: el('span'), rows: el('div'), hint: el('span', 'small') };
+    const form: Form = { name, edited: false, more, exit, names: el('div', 'split-names'), source: el('span'), rows: el('div'), hint: el('span', 'small') };
     place.replaceChildren(
       el('div', 'split-person', name, more, exit),
       form.names,
@@ -352,7 +358,8 @@ export class SplitDialog {
     const form = this.forms[i];
     if (!join || !form) return;
     const own = this.host.choices.who(i)?.name ?? '';
-    if (form.name.value !== own) join.type(i, form.name.value);
+    if (form.edited || form.name.value !== own) join.type(i, form.name.value);
+    form.edited = false;
     form.name.value = this.host.choices.who(i)?.name ?? '';
     this.show();
   }

@@ -159,6 +159,16 @@ test('A that was pressed while somebody typed starts nothing', () => {
       assert.deepEqual([g.started.length, g.names()[0]], [0, 'UNKNOWN']);
       pads[1]!.buttons[0]!.pressed = false;
       g.dialog.update();
+      // the same while somebody chooses with the mouse
+      g.all('split-more')[0]!.click();
+      g.dialog.update();
+      pads[1]!.buttons[0]!.pressed = true;
+      g.all('split-more')[0]!.click();
+      g.dialog.update();
+      g.dialog.update();
+      assert.equal(g.started.length, 0);
+      pads[1]!.buttons[0]!.pressed = false;
+      g.dialog.update();
       press(1, 0);
       assert.equal(g.started.length, 1);
     } finally {

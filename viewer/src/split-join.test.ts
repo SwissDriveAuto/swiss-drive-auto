@@ -265,6 +265,12 @@ describe('joining the split screen', () => {
     hold(j, 600, 100, pad('one', UP), pad('two'));
     hold(j, 800, 100, pad('one'), pad('two'));
     assert.equal(hold(j, 1000, 100, pad('one', A), pad('two')), true);
+    // up opens the choice: it stays so
+    const k = new SplitJoin(choices(), [pad('one'), null], { vehicle: [LB], look: [UP] });
+    hold(k, 0, 200, pad('one', A), null);
+    hold(k, 300, 100, pad('one'), null);
+    hold(k, 500, 100, pad('one', UP), null);
+    assert.equal(k.chooser, 0);
   });
 
   it('the keys take no name away: not from who sits there without one, and not after a swap from the list', () => {
