@@ -167,6 +167,32 @@ export class MapData {
     return undefined;
   }
 
+  /** The walls, `[ax, az, bx, bz]` in the world, of the mapped buildings whose box is at most `reach` m from (x, z), from the finest level: its tiles are read when they are not there. */
+  async wallsNear(x: number, z: number, reach: number): Promise<[number, number, number, number][]> {
+    const level = this.manifest.levels.length - 1;
+    const { size } = this.manifest.levels[level]!;
+    const { originX, originZ } = this.manifest;
+    const tiles: [x: number, y: number][] = [];
+    for (let ty = Math.floor((z - reach - originZ) / size); ty <= Math.floor((z + reach - originZ) / size); ty++)
+      for (let tx = Math.floor((x - reach - originX) / size); tx <= Math.floor((x + reach - originX) / size); tx++) tiles.push([tx, ty]);
+    await Promise.all(tiles.map(([tx, ty]) => this.tile(level, tx, ty) === undefined && this.tiles.get(`${level}/${tx}_${ty}`)));
+    const out: [number, number, number, number][] = [];
+    for (const [tx, ty] of tiles) {
+      const [west, north] = [originX + tx * size, originZ + ty * size];
+      // (a building over the side of a tile is cut a little outside of it: that cut is no wall, and the next tile has the real ones)
+      const outside = (a: number, b: number, from: number): boolean => Math.max(a, b) < from || Math.min(a, b) > from + size;
+      for (const s of this.tile(level, tx, ty)?.areas.get('building') ?? []) {
+        if (s.minX > x + reach || s.maxX < x - reach || s.minZ > z + reach || s.maxZ < z - reach) continue;
+        for (const ring of s.parts)
+          for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+            const [ax, az, bx, bz] = [ring[j]!, ring[j + 1]!, ring[i]!, ring[i + 1]!];
+            if (!outside(ax, bx, west) && !outside(az, bz, north)) out.push([ax, az, bx, bz]);
+          }
+      }
+    }
+    return out;
+  }
+
   private tile(level: number, x: number, y: number): Tile | null | undefined {
     if (!this.exists[level]!.has(`${x}_${y}`)) return null;
     const key = `${level}/${x}_${y}`;

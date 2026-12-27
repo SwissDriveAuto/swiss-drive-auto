@@ -1237,10 +1237,16 @@ export class WorldStreamer implements Scenery {
 
   private readonly lineFiles = new Map<string, Promise<RoadLinesFile>>();
 
-  /** The files of road lines within 10 m of a point (a carriageway may be drawn in the next tile), read when they are not kept from the last times; rejects when one cannot be read. */
-  roadLinesAt(x: number, z: number): Promise<RoadLinesFile[]> {
-    const near = this.lineTiles.filter((lt) => boxDistanceXz(lt.box, x, z) <= 10);
-    return Promise.all(near.map(({ file }) => kept(this.lineFiles, file, LINE_FILES_KEPT, () => readJson(this.source, file).then(checkRoadLines))));
+  /** The files of road lines within `reach` m of a point (10: a carriageway may be drawn in the next tile), read when they are not kept from the last times; rejects when one cannot be read, but only when all have been tried. `each` gets every file as soon as it is there. */
+  async roadLinesAt(x: number, z: number, reach = 10, each: (file: RoadLinesFile) => void = () => {}): Promise<RoadLinesFile[]> {
+    const near = this.lineTiles.filter((lt) => boxDistanceXz(lt.box, x, z) <= reach);
+    const files = near.map(async ({ file }) => {
+      const lines = await kept(this.lineFiles, file, LINE_FILES_KEPT, () => readJson(this.source, file).then(checkRoadLines));
+      each(lines);
+      return lines;
+    });
+    await Promise.allSettled(files);
+    return Promise.all(files);
   }
 
   private readonly groundFiles = new Map<string, Promise<GroundTile | undefined>>();

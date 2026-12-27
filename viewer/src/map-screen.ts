@@ -99,6 +99,8 @@ export interface MapOverlay {
   readonly topButton?: HTMLElement;
   /** The overlay's entries of the "Edit map" menu, asked for each time the map is drawn or the menu opens (without any there is no menu). */
   mapTools?(): readonly MapTool[];
+  /** The map was closed; its tool stays open for the next time. */
+  closed?(): void;
   /** Closes the panel of the overlay's tool, which gives its place to another overlay's (`stackOverlays`). */
   close?(): void;
   /** The map opens, centred on the player: its first drawing follows. */
@@ -149,6 +151,9 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
       ),
     opened: () => {
       for (const o of list) o.opened?.();
+    },
+    closed: () => {
+      for (const o of list) o.closed?.();
     },
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
@@ -339,6 +344,7 @@ export class MapScreen {
     this.editMenu.close();
     this.search.blur();
     this.drag = this.second = undefined;
+    this.host.overlay?.closed?.();
     this.host.onClose();
   }
 
@@ -451,6 +457,8 @@ export class MapScreen {
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastFrame || now)) / 1000));
     this.lastFrame = now;
     this.pollPad(dt, now);
+    // (a button of the pad may have closed it)
+    if (!this.open) return;
     const r = this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (this.canvas.width !== Math.round(r.width * dpr) || this.canvas.height !== Math.round(r.height * dpr)) {
@@ -816,6 +824,7 @@ export class MapScreen {
 
   /** Stops listening to the keyboard and takes the map off the page. */
   dispose(): void {
+    this.host.overlay?.closed?.();
     this.listening.abort();
     this.root.remove();
   }

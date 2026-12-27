@@ -63,6 +63,7 @@ export function numberInput(opts: { min: number; max: number; step: number }, ap
   input.addEventListener('keydown', (e) => {
     if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;
     e.preventDefault();
+    if (input.readOnly) return;
     step(e.code === 'ArrowUp' ? opts.step : -opts.step);
   });
   return { input, show, step };
