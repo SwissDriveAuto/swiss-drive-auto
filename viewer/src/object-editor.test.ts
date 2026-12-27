@@ -280,6 +280,30 @@ describe('the object designer', () => {
       assert.equal(object().heading, 45);
     });
 
+    it('places what was clicked also when Escape or the next type comes before the map has answered, and a double click places one', async () => {
+      press('Bench');
+      click(BY_STREET);
+      assert.equal(layer.objects.length, 0, 'it waits');
+      key('Escape');
+      await settled();
+      assert.deepEqual(layer.objects.map((o) => o.heading), [300]);
+      assert.match(panel().textContent, /Choose an object/, 'and is not selected');
+      press('Bench');
+      click(BY_WALL);
+      press('Hedge');
+      await settled();
+      assert.deepEqual(layer.objects.map((o) => o.heading), [300, 160]);
+      click([200, 0], [220, 0]);
+      key('Enter');
+      await settled();
+      assert.equal(layer.lines.length, 1, 'the hedge goes on');
+      key('Escape');
+      press('Bench');
+      click([300, 300], [300, 300]);
+      await settled();
+      assert.equal(layer.objects.length, 3);
+    });
+
     it('turns no saved object when it is loaded or picked', async () => {
       await place('Bench', BY_STREET);
       write('Direction (°)', '17');

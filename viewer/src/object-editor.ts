@@ -72,6 +72,8 @@ interface Placing {
   line?: Point[];
   /** They are the corners of an area. */
   area?: boolean;
+  /** It was clicked, and waits for what is beside it. */
+  waits?: boolean;
 }
 
 type Drag = { id: string; from: Plot; plot: Plot; x: number; z: number } & ({ kind: 'move' } | { kind: 'turn'; steps: number } | { kind: 'corner'; corner: Corner });
@@ -305,14 +307,15 @@ export class ObjectEditor implements MapOverlay {
     return !this.limit;
   }
 
-  /** Adds these things and selects them, unless there would be too many on the map. */
-  private add(...items: (Thing | ObjectGroup)[]): void {
+  /** Adds these things and selects them (`keepSelection`: only adds them), unless there would be too many on the map. */
+  private add(items: readonly (Thing | ObjectGroup)[], keepSelection = false): void {
     const { layer } = this.host;
     if (layer.items.length + items.length > MAX_ITEMS) {
       this.limit = 'items';
       return this.render();
     }
     this.offRoad(items, () => {
+      if (keepSelection) return layer.add(...items);
       this.clear();
       const ids = items.filter((i) => i.kind !== 'group').map((i) => i.id);
       if (ids.length === 1) this.picked = ids[0];
@@ -380,8 +383,7 @@ export class ObjectEditor implements MapOverlay {
   // ---------------------------------------------------------------- the map
 
   /** What a click at the pointer would place now. */
-  private outline(at = this.pointer): Plot | undefined {
-    const p = this.placing;
+  private outline(at = this.pointer, p = this.placing): Plot | undefined {
     if (!p || !at || p.line || isStrip(p.type)) return undefined;
     const { limits, row } = p.type;
     const [w, l] = p.size ?? p.type.presets[0];
@@ -426,7 +428,7 @@ export class ObjectEditor implements MapOverlay {
     this.limit = problemOf(line);
     if (ends && !this.limit) {
       this.seed = newSeed();
-      return this.add(line);
+      return this.add([line]);
     }
     if (!this.limit) placing.line = [...points];
     this.render();
@@ -443,7 +445,7 @@ export class ObjectEditor implements MapOverlay {
     if (!this.host.layer.writable) return true;
     const { placing, stamp } = this;
     if (stamp) {
-      this.add(...placedGroup(stamp, savedPoints([[x, z]], this.host.origin)[0]!));
+      this.add(placedGroup(stamp, savedPoints([[x, z]], this.host.origin)[0]!));
       return true;
     }
     if (!placing) {
@@ -462,17 +464,21 @@ export class ObjectEditor implements MapOverlay {
 
   /** Places one object, when it is known what is beside it: normally at once. Afterwards nothing turns it by itself. */
   private placeAt(placing: Placing, at: { x: number; z: number }): void {
+    // (the second click of a double click)
+    if (placing.waits) return;
     const place = this.placeOf(placing, at);
-    const go = (): void => {
-      const plot = this.outline(at);
+    const go = (moved: boolean): void => {
+      const plot = this.outline(at, placing);
       if (!plot) return;
       if (!this.beside(place)) this.heading = plot.heading;
-      this.add({ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) });
+      this.add([{ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) }], moved);
     };
-    if (this.beside(place) !== undefined) return go();
-    const step = ++this.step;
+    if (this.beside(place) !== undefined) return go(false);
+    placing.waits = true;
     void Promise.race([this.around.at(place.x, place.z, place.size), new Promise((done) => setTimeout(done, PATIENCE))]).then(() => {
-      if (step === this.step && this.isOpen) go();
+      placing.waits = false;
+      // the click counts, also when the player has gone on since: then nothing else changes
+      go(this.placing !== placing);
     });
   }
 
@@ -698,16 +704,16 @@ export class ObjectEditor implements MapOverlay {
       const { min, max, middle } = boxOf(members);
       // (a copy of a group is a group of its own)
       const group: ObjectGroup | undefined = this.group && { ...this.group, id: newId('g') };
-      return this.add(...(group ? [group] : []), ...copiesOf(members, { about: middle, turn: 0, by: [max[0] - min[0] + 2, 0] }, group?.id));
+      return this.add([...(group ? [group] : []), ...copiesOf(members, { about: middle, turn: 0, by: [max[0] - min[0] + 2, 0] }, group?.id)]);
     }
     if (object) {
       const plot = plotOf(object, origin);
       const [x, z] = toWorld(plot, plot.size[0] + 1, 0);
-      this.add({ ...object, id: newId('o'), ...placeOfPlot({ ...plot, x, z }, origin) });
+      this.add([{ ...object, id: newId('o'), ...placeOfPlot({ ...plot, x, z }, origin) }]);
     } else if (line) {
       const points = worldPoints(line.points, origin);
       const [dx, dz] = isArea(line) ? [Math.max(...points.map((p) => p[0])) - Math.min(...points.map((p) => p[0])) + 2, 0] : toWorld({ x: 0, z: 0, heading: startHeading(points) }, this.widthOf(line) + 2, 0);
-      this.add({ ...line, id: newId(isArea(line) ? 'a' : 'l'), points: savedPoints(points.map(([x, z]) => [x + dx, z + dz]), origin) });
+      this.add([{ ...line, id: newId(isArea(line) ? 'a' : 'l'), points: savedPoints(points.map(([x, z]) => [x + dx, z + dz]), origin) }]);
     }
   }
 
