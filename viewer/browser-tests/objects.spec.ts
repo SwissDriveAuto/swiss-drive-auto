@@ -407,6 +407,42 @@ test('objects: a planted tree grows without a trunk to drive into, and a shrub i
   await expect.poll(() => objects(game).map((o) => o.type)).toEqual(['shrub']);
 });
 
+test('objects: while a row of trees waits for the roads its fields are off and keep the focus, and then each arrow key counts', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game, 0.1);
+  const { x, y } = HERE;
+  await panel(game).getByRole('button', { name: text('edit.object.type.tree'), exact: true }).click();
+  await field(game, 'placement').selectOption({ label: text('edit.object.placement.row') });
+  await game.clickMap(x, y);
+  await game.clickMap(x + 30, y);
+  await game.press('Enter');
+  await expect.poll(() => lines(game)[0]?.every).toBe(10);
+  await game.reload();
+  await game.until('the row is drawn', '(vt) => vt.objects.count.objects === 1 && vt.objects.count.waiting === 0');
+  let release = (): void => {};
+  const held = new Promise<void>((done) => (release = done));
+  await game.page.route(/\/roads\/lines\//, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openTool(game, 0.1);
+  await game.clickMap(x + 5, y);
+  const every = field(game, 'every');
+  await every.focus();
+  await game.press('ArrowUp', 'ArrowUp');
+  await expect(panel(game).getByRole('alert')).toHaveText(text('races.together.loading'));
+  await expect(every).toBeFocused();
+  await expect(every).toHaveAttribute('readonly', '');
+  await expect(every).toHaveValue('10');
+  await expect(act(game, 'delete')).toHaveAttribute('aria-disabled', 'true');
+  release();
+  await expect(every).toHaveValue('10.1');
+  await expect(every).toBeFocused();
+  await expect(panel(game).getByRole('alert')).toBeHidden();
+  await game.press('ArrowUp');
+  await expect.poll(() => lines(game)[0]?.every).toBe(10.2);
+});
+
 /** The place `far` m from (x, y) in a direction, degrees from north. */
 const away = (x: number, y: number, deg: number, far: number): [number, number] => [x + far * Math.sin((deg * Math.PI) / 180), y + far * Math.cos((deg * Math.PI) / 180)];
 
