@@ -756,7 +756,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 
 ## Placed objects
 
-Pass `placedObjects: { store }` to `startGame` to show the objects that the player placed (collection `objects`, [format](README.md#objects)). `store` is a `UserStore`, usually the same one as `userStore`; its `get` and `put` are used, and `list` when it has one (then the document is read only when `list('objects')` names it). With `put` the map's "Edit map" menu has the entry "Place objects". With only a `get` the objects are shown and cannot be changed: there is no entry then.
+Pass `placedObjects: { store }` to `startGame` to show the objects that the player placed (collection `objects`, [format](README.md#place-objects)). `store` is a `UserStore`, usually the same one as `userStore`; its `get` and `put` are used, and `list` when it has one (then the document is read only when `list('objects')` names it). With `put` the map's "Edit map" menu has the entry "Place objects". With only a `get` the objects are shown and cannot be changed: there is no entry then.
 
 - One document holds all objects of a player: `lv95` for the Swiss maps, one more for each map with a projection of its own.
 - Your backend checks a document with `validateDoc('objects', id, doc)` and then compares it with the stored one: `assertReplaces(stored, doc)` throws when it was made from another revision (both from `./user-data`). Do this in the same transaction as the write and answer 409. Without it two tabs that save at the same moment can overwrite each other; the engine itself only looks right before it saves.

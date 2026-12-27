@@ -4,7 +4,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## Unreleased
 
-- The entry of the menu "Edit map" that was "Objects" is now "Place objects", in every language, and so is the title of its panel. A host has nothing to do; only tests that click the entry by its text need the new text.
+- The entry "Objects" of the menu "Edit map" is now "Place objects", in every language. The title of its panel and the name of its close button ("Close the “Place objects” tool") changed with it. A host has nothing to do; only tests that look for one of these texts need the new one.
 
 ## 0.3.0 — 2026-12-27
 
