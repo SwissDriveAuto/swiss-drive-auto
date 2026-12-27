@@ -1,8 +1,9 @@
-/** The go-kart: quick, fast through curves with a soft slide, slow off the road, and only for free drives. */
+/** The go-kart: quick, fast through curves with a soft slide, shaken off the road. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Vector3, type Mesh, type Object3D } from 'three';
-import { KART } from './car-specs.ts';
+import { Bike } from './bike.ts';
+import { CAR_TOP_SPEED, KART, RACE_LIMITS, RACE_TOP_SPEED_KMH } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { Driving } from './drive.ts';
 import { engineAt, KART_VOICE, SoundModel } from './engine-sound.ts';
@@ -10,7 +11,8 @@ import { KartModel } from './kart-model.ts';
 import { startPrompt } from './race-prompt.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { FOREARM, UPPER_ARM } from './rider.ts';
-import { raceKind, Vehicle, type Surface, type VehicleInput } from './vehicle.ts';
+import { BIKE_TOP_SPEED_KMH } from './settings.ts';
+import { Vehicle, type Surface, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
 const DEG = Math.PI / 180;
@@ -31,7 +33,7 @@ const uneven = () => {
   let seed = 7;
   return () => 0.004 + 0.056 * ((seed = (seed * 16807) % 2147483647) / 2147483647);
 };
-function run(v: Vehicle, seconds: number, input: (t: number) => VehicleInput, frame: () => number = EVEN, each?: () => void): void {
+function run(v: Vehicle | Bike, seconds: number, input: (t: number) => VehicleInput, frame: () => number = EVEN, each?: () => void): void {
   for (let t = 0; t < seconds; ) {
     const dt = frame();
     v.update(dt, input(t));
@@ -62,24 +64,25 @@ function curve(kind: 'car' | 'kart', r: number, frame: () => number = EVEN): { s
 }
 
 describe('the go-kart', () => {
-  it('reaches about 120 km/h on a paved road and starts quicker than the car', () => {
+  it('reaches 130 km/h on a paved road and starts quicker than the car', () => {
     const [kart, car] = [make('kart'), make('car')];
     run(kart, 2, () => gas());
     run(car, 2, () => gas());
     assert.ok(kmh(kart) > 60 && kmh(kart) > kmh(car) * 1.3, `after 2 s: kart ${kmh(kart)}, car ${kmh(car)}`);
     run(kart, 30, () => gas());
-    assert.ok(Math.abs(kmh(kart) - 120) < 6, `top speed ${kmh(kart)}`);
+    assert.ok(Math.abs(kmh(kart) - 130) < 1.5, `top speed ${kmh(kart)}`);
   });
 
-  it('is slow and shaken off the road, but stays on the ground', () => {
+  it('is shaken off the road with the race rules, but stays on the ground; only open ground is slow', () => {
     for (const surface of ['track', 'path', 'off'] as const) {
       const v = make('kart', 0, surface);
+      v.raceRules = true;
       let [low, high, tilt] = [Infinity, -Infinity, 0];
       run(v, 15, () => gas(), EVEN, () => {
         [low, high, tilt] = [Math.min(low, v.position.y), Math.max(high, v.position.y), Math.max(tilt, Math.abs(v.pitch), Math.abs(v.roll))];
         assert.ok(v.grounded);
       });
-      assert.ok(kmh(v) < 50 && kmh(v) > 15, `${surface}: ${kmh(v)} km/h`);
+      assert.ok(surface === 'off' ? kmh(v) < 50 && kmh(v) > 15 : kmh(v) > 125, `${surface}: ${kmh(v)} km/h`);
       assert.ok(high - low > 0.01 && high - low < 0.08 && tilt > 0.2 * DEG && tilt < 3 * DEG, `${surface}: ${high - low} m, ${tilt / DEG}°`);
     }
     const road = make('kart');
@@ -95,7 +98,7 @@ describe('the go-kart', () => {
       for (const v of [kart, car]) run(v, 40, () => gas());
       const top = { kart: kmh(kart), car: kmh(car) };
       const most = { kart: 0, car: 0 };
-      run(kart, 5, () => gas(0.336), frame(), () => void (most.kart = Math.max(most.kart, slip(kart))));
+      run(kart, 5, () => gas(0.354), frame(), () => void (most.kart = Math.max(most.kart, slip(kart))));
       run(car, 5, () => gas(1), frame(), () => void (most.car = Math.max(most.car, slip(car))));
       const turned = (v: Vehicle) => Math.abs(v.yaw);
       assert.ok(Math.abs(turned(kart) / turned(car) - 1) < 0.05, `the same curve: ${turned(kart)}, ${turned(car)}`);
@@ -112,7 +115,7 @@ describe('the go-kart', () => {
     });
 
     it(`never spins by itself, and the slide ends when the wheel is straight, at ${name} frame rates`, () => {
-      for (const speed of [30, 60, 90, 120]) {
+      for (const speed of [30, 60, 90, 130]) {
         const v = make('kart', speed);
         // the wheel thrown from side to side, on and off the throttle
         run(v, 12, (t) => ({ throttle: t % 5 > 4 ? 0 : 1, steer: Math.sign(Math.sin(t * 2.2)), handbrake: false }), frame(), () => assert.ok(slip(v) < 16 * DEG, `${speed} km/h: ${slip(v) / DEG}°`));
@@ -156,7 +159,7 @@ describe('the go-kart', () => {
 
 describe('the sound of the go-kart', () => {
   it('has no gears: the revs follow the speed and the throttle, and the tyres squeal in a curve', () => {
-    const { voice, pack } = engineAt('kart', [{ name: 'x', vehicle: 'car', loops: [{ file: 'a', rpm: 1000 }] }], 0);
+    const { voice, pack } = engineAt('kart', [{ name: 'x', vehicle: 'car', loops: [{ file: 'a', rpm: 1000 }] }], 1);
     assert.equal(voice, KART_VOICE);
     assert.equal(pack, undefined);
     const m = new SoundModel(voice);
@@ -171,7 +174,11 @@ describe('the sound of the go-kart', () => {
     };
     assert.ok(at(1, gas(0, { throttle: 0 })).rpm < voice.idle * 1.05, 'idle');
     const start = at(1, gas());
+    // (the highest tone only near the top speed: not yet at 120 km/h)
+    const quick = at(4, gas());
+    assert.ok(kmh(v) > 110 && kmh(v) < 125 && quick.rpm < voice.redline * 0.96, `${quick.rpm} rpm at ${kmh(v)} km/h`);
     const fast = at(15, gas());
+    assert.ok(fast.rpm > voice.redline * 0.99, `${fast.rpm} rpm at the top speed`);
     assert.ok(fast.rpm > 13000 && fast.rpm > start.rpm && fast.skid === 0, `${start.rpm} then ${fast.rpm} rpm`);
     assert.equal(fast.freq, fast.rpm / 60, 'a two-stroke single fires at every turn');
     assert.equal(m.gear, 1);
@@ -245,10 +252,30 @@ describe('driving the go-kart', () => {
     assert.equal(d.kartModel.firstPerson, false);
   });
 
-  it('gives its place to the car for a race: one sentence says so at the start', () => {
-    assert.deepEqual([raceKind('kart'), raceKind('car'), raceKind('bike')], ['car', 'car', 'bike']);
-    const base = { name: 'x', kind: 'sprint', laps: 1, problem: '', moving: 'drive', canDrive: true, vehicle: 'car' } as const;
-    assert.equal(startPrompt({ ...base, swapped: true }).reason, 'This race uses the car: the go-kart has no races yet');
-    assert.equal(startPrompt(base).reason, '');
+  it('drives races of its own: its best time, its button, and what the way is like', () => {
+    const base = { name: 'x', kind: 'sprint', laps: 1, problem: '', moving: 'walk', canDrive: true, vehicle: 'kart' } as const;
+    const p = startPrompt(base);
+    assert.deepEqual([p.facts, p.action?.label, p.reason], ['Sprint · no best time with the go-kart yet', 'Get in and start (go-kart)', '']);
+    assert.equal(startPrompt({ ...base, best: 61.5, trees: false }).facts, 'Sprint · best go-kart without trees 1:01.50');
+    assert.equal(startPrompt({ ...base, ground: 'Much gravel' }).reason, 'Much gravel');
+  });
+
+  it('leaves the ground in a race by the rule of the other vehicles', () => {
+    const { d } = drive();
+    d.raceRules = true;
+    assert.ok(d.car.raceRules && d.bike.raceRules && d.kart.raceRules);
+  });
+
+  it('reaches in a race what hosts are told of each vehicle, and not more', () => {
+    for (const [kind, limit] of Object.entries(RACE_LIMITS) as [VehicleKind, { topSpeed: number; acceleration: number }][]) {
+      const v = kind === 'bike' ? new Bike(flat()) : new Vehicle(flat(), kind);
+      if (kind !== 'kart') v.topSpeedScale = RACE_TOP_SPEED_KMH / (kind === 'car' ? CAR_TOP_SPEED : BIKE_TOP_SPEED_KMH);
+      v.raceRules = true;
+      v.place(0, 0, 0);
+      run(v, 1, () => gas());
+      assert.ok(v.speed <= limit.acceleration && v.speed > limit.acceleration * 0.7, `${kind}: ${v.speed} m/s after 1 s`);
+      run(v, 90, () => gas());
+      assert.ok(Math.abs(v.speed * 3.6 - limit.topSpeed) < limit.topSpeed * 0.03, `${kind}: ${v.speed * 3.6} km/h`);
+    }
   });
 });

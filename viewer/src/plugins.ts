@@ -9,10 +9,14 @@
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
 import type { BenchmarkReport } from './benchmark-format.ts';
-import type { ExtraObject } from './extra-objects.ts';
+import type { ExtraObject, PluginObject } from './extra-objects.ts';
+import type { OpenPictureResult } from './game-open-picture.ts';
+import type { PausePictureTools } from './game-picture.ts';
 import type { Locale } from './i18n.ts';
+import type { PictureRecipe } from './picture-recipe.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
+import type { RacePlaces } from './race-places.ts';
 import type { BoardClass } from './race-rows.ts';
 import type { LeaderboardSource, RaceStatsLoader } from './race-board.ts';
 
@@ -28,6 +32,8 @@ export interface PhysicsOptions {
   /** Top speeds on paved roads, km/h (settings.ts `carTopSpeed`, `bikeTopSpeed`). */
   carTopSpeed: number;
   bikeTopSpeed: number;
+  /** Always the same: the go-kart has no setting (car-specs.ts `KART_TOP_SPEED_KMH`). */
+  kartTopSpeed: number;
   /** Tree trunks stop the vehicle (in races: the trees stand). */
   treeCollisions: boolean;
 }
@@ -58,6 +64,19 @@ export interface RaceStartedEvent {
   physics: PhysicsOptions;
 }
 
+/**
+ * Why a run ended without a finish: `given-up` the player ended the race or the test drive; `left-vehicle` they got out;
+ * `teleport`; `restart` back to the start line, also by a change of the vehicle; `other-run` another run was started;
+ * `race-changed` the race was deleted, taken away, replaced, or saved with another course.
+ */
+export type RaceAbortReason = 'given-up' | 'left-vehicle' | 'teleport' | 'restart' | 'other-run' | 'race-changed';
+
+/** `raceAborted`: after a `raceReady` comes either this or `raceFinished`, once. The clock may not have started yet. */
+export interface RaceAbortedEvent extends RaceStartedEvent {
+  /** More reasons can come: treat one that you do not know as `given-up`. */
+  reason: RaceAbortReason;
+}
+
 export interface RaceFinishedEvent {
   raceId: string;
   race: RaceDoc;
@@ -74,6 +93,8 @@ export interface RaceFinishedEvent {
   splits: number[];
   /** A new best time of this player in this class, `vehicle`, `trees` and `realistic` (always false for a test drive). */
   record: boolean;
+  /** The player paused the game (the free camera) at least once while the clock was running. The clock stood still meanwhile, and the vehicle went on from the same state: whether the run counts is the host's choice. Optional (added in 0.3.0), so events that a host makes itself still compile; the engine always gives it. */
+  paused?: boolean;
   stamp: PackageStamp;
   /** The build of the map the run was driven on, per block (race-build.ts): keep it with the time. Absent on a map without race builds. */
   build?: RunBuild;
@@ -102,7 +123,7 @@ export interface BenchmarkFinishedEvent {
 export interface SettingsChangedEvent {
   /** The stored settings. */
   settings: Settings;
-  /** The options in effect (the stored ones with this visit's overrides). */
+  /** The options in effect (the stored ones with this visit's overrides; never those of an opened picture). */
   options: Options;
 }
 
@@ -115,14 +136,24 @@ export interface WorldReadyEvent {
   stamp?: PackageStamp;
 }
 
+/** The split screen for two people began or ended, or a race of the two did. */
+export interface SplitScreenChangedEvent {
+  /** Two people play now. */
+  on: boolean;
+  /** They drive a race together: from the line until everybody has finished, given up and landed, or the race ends in another way. */
+  racing: boolean;
+}
+
 /** Every event and its payload. */
 export interface GameEvents {
   worldReady: WorldReadyEvent;
   raceReady: RaceStartedEvent;
   raceStarted: RaceStartedEvent;
   raceFinished: RaceFinishedEvent;
+  raceAborted: RaceAbortedEvent;
   teleported: TeleportedEvent;
   settingsChanged: SettingsChangedEvent;
+  splitScreenChanged: SplitScreenChangedEvent;
   benchmarkFinished: BenchmarkFinishedEvent;
 }
 
@@ -189,12 +220,15 @@ export interface PluginButton {
   icon?: string;
   disabled?: boolean;
   /**
-   * Kept for hosts written for earlier versions; both values do the same now. The buttons of `races.raceActions` show
-   * only in the race's box (the box that opens on a click on the race's name or start flag); a row of the list has only
-   * start, teleport and route.
-   * @deprecated leave it out
+   * Where a button of a race shows (`races.raceActions`, `TabRace.buttons`). Always in the race's box, which opens on a
+   * click on the race's name or start flag. With `first` also as the first button of the race's row, before Start, and
+   * for a race of the player's own at the right of the race's name in the race editor while nothing is unsaved: there with `icon` and
+   * `label`. For the one action that a player should not miss. `both` and `box` are kept for hosts written for earlier
+   * versions and do the same as leaving it out.
    */
-  place?: 'both' | 'box';
+  place?: 'both' | 'box' | 'first';
+  /** A button with `place: 'first'` has a yellow border that glows softly in the row and in the editor (it does not move with `prefers-reduced-motion`); not while it is disabled. */
+  emphasis?: boolean;
   onClick(): void;
 }
 
@@ -204,6 +238,14 @@ export interface TabRace {
   doc: RaceDoc;
   /** Who made it, shown in its box. */
   owner?: string;
+  /**
+   * It is a published copy of this race of the player's own, by its id in their store. While they have that race, the box
+   * has the buttons of "My races" too: edit, duplicate and delete, and those of `races.raceActions` in place of
+   * `buttons`. They act on the player's race; Start, teleport and route stay those of `doc`.
+   */
+  ownRace?: string;
+  /** Where it is, as far as the host knows: the search then also finds its towns, and the list gets the filter "Canton" (race-places.ts). */
+  places?: RacePlaces;
   /** Its leaderboard, per class: the Best and My best columns and the time column (the median of the class most players drove). */
   board?: readonly BoardClass[];
   /** Start: the race is driven (the engine closes the map first). */
@@ -266,8 +308,12 @@ export interface SlotSpecs {
   'menu.actions': PluginAction;
   /** An extra tab of the map's races list, beside "My races". */
   'races.tabs': PluginPage;
-  /** Extra buttons in each row of the races list and in the box of a picked start flag. */
-  'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
+  /** Extra buttons of the player's own races, in the race's box; with `place: 'first'` also in the race's row and in the editor. */
+  'races.raceActions': {
+    buttons(race: RaceRef): readonly PluginButton[];
+    /** Whether everybody has a copy of the race that stays when the player deletes their own; undefined: not known now. "Delete" says so. `race.race` is undefined until the race is read. */
+    isPublic?(race: RaceRef): boolean | undefined;
+  };
   /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
   'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };
   /**
@@ -285,12 +331,17 @@ export interface SlotSpecs {
   'race.startPanel': { render(race: RaceRef): Node | undefined };
   /** Content shown after a finish, until the next run or leaving the car. */
   'race.finished': { render(result: RaceFinishedEvent): Node | undefined };
+  /**
+   * Content beside "Save" in the box for pictures of the pause, for example a button that shares the picture. `render` is
+   * called each time the box opens; `take` makes the picture. Undefined: none.
+   */
+  'pause.picture': { render(picture: PausePictureTools): Node | undefined };
   /** A short status line in the top-left corner, under the location box (class `panel small`). */
   'hud.corner': { element: HTMLElement };
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'pause.picture', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {
@@ -333,7 +384,7 @@ export class SlotRegistry {
 export interface PluginSettings {
   /** The stored settings. */
   get(): Settings;
-  /** The options in effect (with this visit's overrides). */
+  /** The options in effect (with this visit's overrides; never those of an opened picture). */
   options(): Options;
   /** Applies and saves new settings (as the settings page does); false when they could not be saved. */
   apply(s: Settings): boolean;
@@ -344,8 +395,12 @@ export interface BeforeRunEvent {
   raceId: string;
   /** A copy of the race as it will be driven. */
   race: RaceDoc;
+  /** The vehicle the player has now. Changing it during the run starts the run again without asking: `raceReady` and `raceFinished` name the vehicle too. */
+  vehicle: VehicleKind;
   /** `normal` or `teleport` (a test drive and a restart do not ask). */
   start: RaceStartKind;
+  /** Two people start the race together on the split screen (then `vehicle` is that of the first one). No race event comes for it. */
+  together?: boolean;
 }
 
 /** A hook that may hold a counted run back: resolves `false` to cancel it (and says why itself, with `note`). */
@@ -387,8 +442,9 @@ export interface PluginObjects {
    * Shows these objects, in place of those that this plugin gave before. They are always previews: they stop nobody, the
    * screen says so, and they are gone during a race. Each is checked like an extra object of the host; one that is not
    * good is left out with a note in the console. One with the same id and hash keeps its model. Works from `setup` on.
+   * One with `insteadOf` stands for the extra object of the host with that id, which is gone while this one is drawn.
    */
-  show(objects: readonly ExtraObject[]): void;
+  show(objects: readonly PluginObject[]): void;
   /**
    * The ground under a point of the window (CSS pixels), else in front of the player, for an object that reaches `reach` m
    * around its middle: never so near that the player would stand in it. Its front looks at the player. Undefined while
@@ -401,6 +457,17 @@ export interface PluginObjects {
    * the tool stays open and says why. Resolves when the tool was closed; false when it did not open (a race, for example).
    */
   move(id: string, save: (place: ExtraObject['place']) => Promise<void>): Promise<boolean>;
+}
+
+/** Where `PluginContext.teleport` goes. */
+export interface TeleportTarget {
+  /** LV95 metres, as in `position`. */
+  e: number;
+  n: number;
+  /** Where the player looks, degrees clockwise from north; undefined: as before. A vehicle that is put on a road looks along it. */
+  heading?: number;
+  /** The name of the place, for the notes, the screen of the jump and the event `teleported`. */
+  label?: string;
 }
 
 /** What `setup` gets. */
@@ -440,6 +507,15 @@ export interface PluginContext<Handle = unknown> {
   /** Opens the map on an area (LV95 metres); the settings or a menu page close first. False without a map. Optional for the same reason as `openMenuPage`. */
   showOnMap?(area: { minE: number; minN: number; maxE: number; maxN: number }): boolean;
   /**
+   * Takes the player to a place, as the teleport of the map does: what covers the view closes, a race ends, and the
+   * screen for jumps shows while the place loads. True when the player is there and the screen is gone; false when it
+   * did not happen: no map there, the world still loads (before `worldReady`), a benchmark runs, the house or an object
+   * is being placed, or another teleport came in between. Optional for the same reason as `openMenuPage`.
+   */
+  teleport?(to: TeleportTarget): Promise<boolean>;
+  /** Opens a picture that was saved in the pause, as `GameHandle.openPicture` does. Optional for the same reason as `openMenuPage`. */
+  openPicture?(picture: Blob | PictureRecipe): Promise<OpenPictureResult>;
+  /**
    * Holds the game's input while the plugin's own screen is over the game, as `GameHandle.holdInput` does: works from
    * `setup` on, also before `startGame` has resolved. Returns the release; a hold is also released when the game is
    * disposed or the plugin is left out. Optional for the same reason as `openMenuPage`.
@@ -461,7 +537,7 @@ export interface GamePlugin<Handle = unknown> {
 /** The base of each plugin's context (the host adds the per-plugin `on`, `slot`, `beforeRun` and `objects.show`). */
 export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot' | 'beforeRun' | 'objects'> & {
   /** `show` is told whose objects they are. */
-  readonly objects?: Omit<PluginObjects, 'show'> & { show(objects: readonly ExtraObject[], owner: object): void };
+  readonly objects?: Omit<PluginObjects, 'show'> & { show(objects: readonly PluginObject[], owner: object): void };
 };
 
 const defaultLog = (message: string, err: unknown): void => console.error(`[plugins] ${message}`, err);

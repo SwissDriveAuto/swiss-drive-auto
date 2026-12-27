@@ -6,7 +6,8 @@
  * within `REACH.rails` one more for the rails: about 10 to 20 draw calls on an open line. Tiles are made at most one per
  * frame, and nothing is looked at while the camera stays within `REFRESH` m.
  */
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshPhongMaterial, SRGBColorSpace, type DataTexture, type Material, type Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshPhongMaterial, SRGBColorSpace, type DataTexture, type Material } from 'three';
+import { LastEyes, type Eye } from './eyes.ts';
 import type { Quality } from './graphics.ts';
 import { cellular, hash, tilingTexture } from './procedural.ts';
 import { partsOf, placeOn, RAIL_TOP, sinkAt, spanAt, type Place, type RailNet, type Track } from './rail-paths.ts';
@@ -212,6 +213,12 @@ function bedRow(data: Uint8Array, j: number): void {
 
 /** Distance in plan from a point to a tile. */
 const distanceTo = (t: TrackTile, x: number, z: number): number => Math.hypot(Math.max(t.x * TILE - x, 0, x - (t.x + 1) * TILE), Math.max(t.z * TILE - z, 0, z - (t.z + 1) * TILE));
+/** The same from the nearest eye. */
+const nearestTo = (t: TrackTile, eyes: readonly Eye[]): number => {
+  let d = Infinity;
+  for (let i = 0; i < eyes.length; i++) d = Math.min(d, distanceTo(t, eyes[i]!.x, eyes[i]!.z));
+  return d;
+};
 
 export class RailTracks {
   readonly root = new Group();
@@ -222,7 +229,8 @@ export class RailTracks {
   private readonly bedMat: MeshLambertMaterial;
   private readonly deckMat = new MeshLambertMaterial({ color: 0x9c978d, name: 'rail-decks' });
   private readonly railMat = new MeshPhongMaterial({ color: 0x8a8580, specular: 0x777777, shininess: 60, name: 'rails' });
-  private last = { x: Infinity, z: Infinity, quality: '' };
+  private readonly last = new LastEyes();
+  private lastQuality = '';
   private pending = false;
   /** The rows of the texture drawn so far: a few in each frame, all of it takes over a tenth of a second. */
   private rows = 0;
@@ -238,7 +246,7 @@ export class RailTracks {
   grow(net: RailNet): void {
     trackTiles(net, this.tiles, this.known);
     this.known = net.tracks.length;
-    this.last.x = Infinity;
+    this.last.forget();
   }
 
   get count(): { tiles: number; shown: number; rails: number } {
@@ -250,28 +258,30 @@ export class RailTracks {
     return this.tiles.size > 0 && (this.pending || this.rows < BED_TEXELS);
   }
 
-  /** Makes and drops tiles around the camera, at most one made per call. */
-  update(eye: Vector3, quality: Quality): void {
+  /** Makes and drops tiles around the cameras, at most one made per call. */
+  update(eyes: readonly Eye[], quality: Quality): void {
     if (!this.drawTexture()) return;
-    const l = this.last;
-    if (!this.pending && l.quality === quality && Math.hypot(eye.x - l.x, eye.z - l.z) < REFRESH) return;
-    this.last = { x: eye.x, z: eye.z, quality };
+    if (!this.pending && this.lastQuality === quality && !this.last.moved(eyes, REFRESH)) return;
+    this.last.take(eyes);
+    this.lastQuality = quality;
     const reach = REACH[quality];
     for (const t of [...this.shown]) {
-      const d = distanceTo(t, eye.x, eye.z);
+      const d = nearestTo(t, eyes);
       if (d > reach.bed * 1.15) this.drop(t);
       else if (t.rails && d > reach.rails + 40) this.dropRails(t);
     }
     let next: { t: TrackTile; d: number } | undefined;
     const r = Math.ceil(reach.bed / TILE);
-    const [cx, cz] = [Math.floor(eye.x / TILE), Math.floor(eye.z / TILE)];
-    for (let x = cx - r; x <= cx + r; x++)
-      for (let z = cz - r; z <= cz + r; z++) {
-        const t = this.tiles.get(`${x},${z}`);
-        if (!t) continue;
-        const d = distanceTo(t, eye.x, eye.z);
-        if (d <= reach.bed && (!t.bed || t.stale || (!t.rails && d <= reach.rails)) && (!next || d < next.d)) next = { t, d };
-      }
+    for (const eye of eyes) {
+      const [cx, cz] = [Math.floor(eye.x / TILE), Math.floor(eye.z / TILE)];
+      for (let x = cx - r; x <= cx + r; x++)
+        for (let z = cz - r; z <= cz + r; z++) {
+          const t = this.tiles.get(`${x},${z}`);
+          if (!t) continue;
+          const d = nearestTo(t, eyes);
+          if (d <= reach.bed && (!t.bed || t.stale || (!t.rails && d <= reach.rails)) && (!next || d < next.d)) next = { t, d };
+        }
+    }
     this.pending = !!next;
     if (!next) return;
     const { t, d } = next;

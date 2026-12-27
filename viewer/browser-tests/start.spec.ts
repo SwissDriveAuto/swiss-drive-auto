@@ -1,7 +1,7 @@
 import { expect, test, text } from './game.ts';
 
 test.describe('start', () => {
-  test('the page loads without an error and the start screen goes away', async ({ game }) => {
+  test('the page loads without an error and the start screen goes away', { tag: '@core' }, async ({ game }) => {
     await game.open();
     const manifest = await game.vt((vt) => vt.village.manifest.format);
     expect(manifest).toBe('yourmap-world');

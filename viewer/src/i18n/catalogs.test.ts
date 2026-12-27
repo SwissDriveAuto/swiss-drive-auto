@@ -30,7 +30,28 @@ function countForms(rules: Intl.PluralRules): Set<string> {
   return forms;
 }
 
+/** All texts of a message: one, or the forms of a plural. */
+const textsOf = (m: Message): string[] => (typeof m === 'string' ? [m] : Object.values(m));
+
+/**
+ * The longest a tab and a single word may be, in characters: more is wider than a phone, and a word does not wrap. The
+ * longest of today have 20 and 21. A longer one needs a look at the panel, then a larger number here.
+ */
+const LONGEST = { tab: 24, word: 24 };
+
 describe('engine catalogs', () => {
+  for (const locale of LOCALES)
+    it(`${locale}: no text is a key, and no tab or word is too long for a phone`, async () => {
+      const { messages } = (await import(`./${locale}/index.ts`)) as { messages: Catalog };
+      for (const [key, m] of Object.entries(messages))
+        for (const text of textsOf(m)) {
+          assert.ok(!(text in messages), `${locale} ${key}: shows the key ${text}`);
+          if (key.includes('.tab.')) assert.ok(text.length <= LONGEST.tab, `${locale} ${key}: ${text.length} characters in a tab`);
+          // (markup, placeholders, addresses and names of files are no words)
+          for (const word of text.split(/[\s/–—-]+/)) if (!/[<{.@:]/.test(word)) assert.ok(word.length <= LONGEST.word, `${locale} ${key}: the word "${word}" has ${word.length} characters`);
+        }
+    });
+
   it('keep every key in its namespace, and the namespaces apart', async () => {
     const { messages } = await import('./en/index.ts');
     let total = 0;

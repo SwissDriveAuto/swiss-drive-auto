@@ -5,7 +5,7 @@ const results = (game: Game) => game.page.locator('#map-screen .map-results li')
 const destination = (game: Game) => game.vt((vt) => vt.nav.state.destination && { x: vt.nav.state.destination.x, y: -vt.nav.state.destination.z, label: vt.nav.state.destination.label });
 
 test.describe('map', () => {
-  test('M, Esc and × close it, and the world waits while it is open', async ({ game }) => {
+  test('M, Esc and × close it, and the world waits while it is open', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 0, y: -60, up: 20 });
     const screen = game.page.locator('#map-screen');
     for (const close of ['KeyM', 'Escape', '×']) {
@@ -117,6 +117,9 @@ test.describe('map', () => {
     expect(length, 'metres to drive').toBeLessThan(170);
     await expect(game.page.locator('#map-screen .map-status')).toContainText('m');
     await game.press('KeyM');
+    const box = (await game.page.locator('#nav').boundingBox())!;
+    const window = game.page.viewportSize()!;
+    expect((box.width * box.height) / (window.width * window.height), 'the part of the picture that the box of the route covers').toBeLessThan(0.15);
     await game.driveUntil('the car arrives and the destination goes away', 60, (vt) => !vt.nav.state.destination || vt.driving.x > 640);
     expect(await destination(game), 'arrived').toBeFalsy();
   });
@@ -139,7 +142,7 @@ test.describe('map', () => {
     for (const y of middles) expect(Math.abs(y - 293.5), 'metres beside the middle').toBeLessThan(0.3);
   });
 
-  test('a teleport onto a house arrives in the air above it, on foot and in the car; beside it the car comes to the road', async ({ game }) => {
+  test('a teleport onto a house arrives in the air above it, on foot and in the car; beside it the car comes to the road', { tag: '@core' }, async ({ game }) => {
     await game.open({ x: 0, y: -60 });
     /** 30 m over the highest point of the house at (10, 10) to (22, 20), looking down at it. */
     const above = (vt: Vt) => {
@@ -165,7 +168,8 @@ test.describe('map', () => {
     await game.drive();
     await game.openMap(-600, 200, 1);
     await game.clickMap(-560, 200);
-    await game.press('KeyT');
+    // the teleport key works outside the map too
+    await game.press('KeyM', 'KeyT');
     await game.until('the car stands on the road nearby', (vt) => Math.abs(vt.driving.x + 600) < 6 && Math.abs(vt.driving.z + 200) < 30);
   });
 

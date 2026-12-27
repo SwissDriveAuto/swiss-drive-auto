@@ -265,4 +265,6 @@ export const world: Messages<typeof en> = {
   'world.country.de': 'Vokietija',
   'world.country.at': 'Austrija',
   'world.country.li': 'Lichtenšteinas',
+  'world.country.pl': 'Lenkija',
+  'world.country.lt': 'Lietuva',
 };

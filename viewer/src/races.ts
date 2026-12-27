@@ -19,28 +19,34 @@
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
+import { RaceChoice } from './race-choice.ts';
 import { approachPose, rampApproach, rampLeg, type ApproachDeps } from './race-approach.ts';
 import { courseLength, drawnLength, timesRestart } from './race-course.ts';
-import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
+import { looseShare, MUCH_LOOSE } from './race-ground.ts';
+import { estimateRace, isDetour, type EstimateVehicle, type LegLine, type RaceEstimate } from './race-time.ts';
+import type { RaceAbortReason } from './plugins.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
-import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
+import { GhostPlayer, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
 import { problemText, problemWords, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 
 export { problemText };
-import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, RaceRun, runGateLook, runGates, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, RaceRun, runGateLook, runGates, stampDiffers, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type BestRun, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type PlayerResults, type ResultDoc } from './race-model.ts';
 import { RaceFiles } from './race-files.ts';
-import { digestProblem, raceFacts, type RaceDigest } from './race-summary.ts';
+import type { PlacedCourse } from './race-places-at.ts';
+import { digestCourse, digestProblem, raceFacts, type RaceDigest } from './race-summary.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
-import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
 import { boostLabel } from './race-map.ts';
-import { compareBuilds, mapBuild, readRaceBuilds, RunBuildRecorder, type RaceBuild, type RunBuild } from './race-build.ts';
+import { compareBuilds, mapBuild, readRaceBuilds, type RaceBuild, type RunBuild } from './race-build.ts';
 import type { ObstacleMode } from './obstacles.ts';
-import { RACE_TOP_SPEED_KMH } from './settings.ts';
+import { classLabel, RaceAttempt, runStart, type AttemptHost, type RunNotice, type RunStart, type StartOptions } from './race-attempt.ts';
 import { RACE_CLASSES } from './race-rows.ts';
+import { RampRide } from './ramp-ride.ts';
+import type { SplitTimes } from './split-times.ts';
 import type { UserStore } from './user-store.ts';
-import { raceKind, type DriveKind, type VehicleKind } from './vehicle.ts';
+import { RACE_LIMITS, type VehicleKind } from './car-specs.ts';
+import type { RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import type { CompositeWorld } from './world.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 
@@ -69,9 +75,17 @@ export interface RacesHost {
   driving(): Driving | undefined;
   /** Whether driving is possible here at all (a world with roads). */
   canDrive(): boolean;
+  /** Whether several people drive on a split screen: they start a race together (`startTogether`). */
+  split?(): boolean;
+  /** Where the times of races on a split screen are kept (split-times.ts): not in the store. */
+  splitTimes?: Pick<SplitTimes, 'has' | 'add' | 'drop'>;
+  /** Starts a race for everybody on the split screen (split-race.ts); false when it does not start. */
+  startTogether?(race: RaceDoc): Promise<boolean>;
+  /** Where the other people on the split screen are. */
+  others?(): readonly { x: number; y: number; z: number }[];
   player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
   /** The vehicle in use, or the one chosen to get into. */
-  vehicle(): DriveKind;
+  vehicle(): VehicleKind;
   note(text: string): void;
   /** The town at (x, z) (the address layer's locality), '' when none: a new race is named after it. */
   locality?(x: number, z: number): Promise<string>;
@@ -81,13 +95,18 @@ export interface RacesHost {
   startKeys(): { key: string; pad: string; driver?: string };
   /** The start panel's "Edit on the map": opens the map designer on the race. */
   editOnMap?(id: string): void;
-  rumble(strong: number, weak: number, ms: number): void;
+  /** A knock on the gamepad of who drives `d`. */
+  rumble(strong: number, weak: number, ms: number, d: Driving): void;
   /** The ghost car setting. */
   ghostOn(): boolean;
   /** The current driver (players.ts): their results count; undefined: `FIRST_PLAYER`, and the start panel names no driver. */
   driver?(): { id: string; name: string; colour: string };
   /** Opens the list of players (the driver in the start panel was clicked). */
   openPlayers?(): void;
+  /** Race starts show (the setting); false: only those of the race that the player chose (race-choice.ts), of `raceTo` and of the race in the editor. */
+  startsShown?(): boolean;
+  /** The race whose start is the destination on the map. */
+  raceTo?(): string | undefined;
   /** How near a race start must be to show in the world and on the minimap, m; undefined: everywhere. */
   startsReach?(): number | undefined;
   /** The trees stand now (drawn: the game look with trees on; their trunks stop the vehicle in races). */
@@ -102,7 +121,13 @@ export interface RacesHost {
   placeObstacles?(x: number, z: number): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
-  /** A run began or finished (the game turns these into the plugin events). */
+  /** The graph that `route` finds its way in now; another one when the world grows, undefined until it is loaded, which the first call starts. */
+  roadGraph?(): object | undefined;
+  /** The files of road lines at (x, z), also far from the player (world-package.ts `roadLinesAt`): what the course leads over; undefined outside the map. */
+  roadLinesAt?(x: number, z: number): Promise<readonly RoadLinesFile[] | undefined>;
+  /** What is hard at (x, z) beside the roads, a square or a car park, also far from the player (world-package.ts `hardGroundFileAt`). */
+  hardGroundAt?(x: number, z: number): Promise<RoadSurface | undefined>;
+  /** A run began, finished or ended without a finish (the game turns these into the plugin events). */
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
   promptExtra?(id: string): Node[];
@@ -112,43 +137,13 @@ export interface RacesHost {
    * Asked before a counted run (not a test drive, not a restart) is put on the line, once the player is in the vehicle's
    * reach of the start; false: the run is not made (the host says why). Plugins' `beforeRun`.
    */
-  beforeRun?(race: RaceDoc, how: RunStart): Promise<boolean>;
+  beforeRun?(race: RaceDoc, how: RunStart, vehicle: VehicleKind, together: boolean): Promise<boolean>;
 }
-
-/** How a run was started (plugins.ts `RaceStartKind`). */
-export type RunStart = 'normal' | 'teleport' | 'restart' | 'test';
-
-/** A run that is ready or under way. */
-interface RunBegin {
-  race: RaceDoc;
-  vehicle: VehicleKind;
-  /** The trees stand, and it is a realistic race (the run's class, race-model.ts `RaceClass`). */
-  trees: boolean;
-  realistic: boolean;
-  start: RunStart;
-  fromGate: number | undefined;
-  counts: boolean;
-}
-
-/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, `finish`. */
-export type RunNotice =
-  | ({ type: 'ready' } & RunBegin)
-  | ({ type: 'go' } & RunBegin)
-  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; realistic: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean; build?: RunBuild };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
 export const START_REACH = PROMPT_REACH;
 /** Seconds after the last edit before a draft is saved. */
 const DRAFT_DELAY = 3;
-
-/** `Races.start`'s options: a test drive (from before run gate `from`, or from behind ramp `ramp`), and how the run began (for the plugin events). */
-export interface StartOptions {
-  from?: number;
-  ramp?: number;
-  test?: boolean;
-  /** Default `normal` (`test` for a test drive). */
-  how?: RunStart;
-}
 
 /** A race as a row of the list (`Races.list`); what a store answers is race-summary.ts `RaceDigest`. */
 export interface RaceSummary {
@@ -161,9 +156,10 @@ export interface RaceSummary {
   start?: { x: number; z: number; yaw: number };
   /** The start can be used now (Start in the list): the action the start panel offers in a vehicle, unless it is to edit. */
   startable: boolean;
-  /** Best times with the car and with the motorbike, s, in the class a run would have now (`trees`, `realistic`). */
+  /** Best times with the car, with the motorbike and with the go-kart, s, in the class a run would have now (`trees`, `realistic`). */
   best?: number;
   bikeBest?: number;
+  kartBest?: number;
   trees: boolean;
   realistic: boolean;
   problem: string;
@@ -173,38 +169,6 @@ export interface RaceSummary {
   mismatch: string;
   /** Another player's race a plugin added (`Races.addShared`): it can be driven, never edited, renamed or deleted. */
   shared: boolean;
-}
-
-interface ActiveRun {
-  race: RaceDoc;
-  run: RaceRun;
-  /** The run counts for best times (not a test drive from the designer). */
-  counts: boolean;
-  /** How it was started (for a restart). */
-  opts: StartOptions;
-  /** The run gate a test drive starts before (from a gate or behind a ramp). */
-  fromGate: number | undefined;
-  /** Where the vehicle was put for the start. */
-  pose: { x: number; z: number; yaw: number };
-  recorder: GhostRecorder;
-  /** The build of the map where the vehicle has been since the clock started. */
-  build: RunBuildRecorder;
-  /** The vehicle the run is driven with (its best time and ghost count). */
-  vehicle: VehicleKind;
-  /** The player whose run it is (the driver when it was put on the line). */
-  driver: string;
-  /** The trees stood all through the run so far (before the clock starts: they stand now); with `vehicle` and `realistic` the run's class. */
-  trees: boolean;
-  /** Chosen when the vehicle was put on the line; lost for good when the ground changes to one without obstacles. */
-  realistic: boolean;
-  ghost: GhostPlayer | undefined;
-  /** The vehicle the ghost shows. */
-  ghostVehicle: VehicleKind;
-  clock: number;
-  last: { x: number; z: number; t: number };
-  /** The finish summary, once finished. */
-  summary?: string;
-  message?: { text: string; until: number };
 }
 
 export class Races {
@@ -231,16 +195,26 @@ export class Races {
   /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
   private atPrompt: Prompt | undefined;
+  /** The start that each person is at, in the order of the seats. */
+  private starts: (string | undefined)[] = [];
+  /** The race that the player chose, and which starts the scene has while the setting hides the others (`startsNow`). */
+  private readonly choice = new RaceChoice();
+  private startsTold = '';
   /** Race estimates, by race, version and top speed (`final`: every leg was routed or found a detour, else tried again later; `routed`: no leg is a straight line). */
   private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
   /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
   private legs = new Map<string, { line: LegLine; found: boolean; at: number }>();
+  /** The share of a race's course over gravel or grass, by race and version (race-ground.ts), 0 until it is read; for one road graph. */
+  private loose = new Map<string, number>();
+  private looseGraph: object | undefined;
   /** When the estimates not yet final were last tried again. */
   private estimatesRetried = 0;
-  private active: ActiveRun | undefined;
-  private readonly boosts = new BoostTracker();
-  private readonly launches = new LaunchTracker();
-  private attached: Driving | undefined;
+  /** The runs under way: none, that of one player, or those of everybody on the split screen in the order of their seats. */
+  private running: readonly RaceAttempt[] = [];
+  /** What a run needs of the races. */
+  private readonly attempts: AttemptHost;
+  /** Each person's vehicles, and their way over the ramps. */
+  private readonly rides = new Map<Driving, RampRide>();
   /** The race being edited (both designers). */
   editor: RaceEditor | undefined;
   /** The 3D designer is on. */
@@ -263,6 +237,27 @@ export class Races {
     ({ digests: this.digests, docs: this.docs, results: this.results, drafts: this.drafts, sharedIds: this.sharedIds, resultIds: this.resultIds, ghostIds: this.ghostIds, draftIds: this.draftIds } = this.files);
     this.scene = new RaceScene({ groundAt: host.groundAt, ...(host.levelAt ? { levelAt: host.levelAt } : {}), world: host.world, adopt: host.adopt, keepBright: host.keepBright });
     host.scene.add(this.scene.root);
+    this.attempts = {
+      stamp: host.stamp,
+      now: () => this.now,
+      builds: () => this.raceBuilds()?.list ?? [],
+      ...(host.objectsKnown ? { objectsKnown: (x, z) => host.objectsKnown!(x, z) } : {}),
+      trees: () => host.trees(),
+      obstaclesStand: () => host.obstaclesStand(),
+      rumble: (strong, weak, ms, d) => host.rumble(strong, weak, ms, d),
+      best: (a) => this.bestOf(a),
+      started: (a) => void (a.together || host.onRun?.({ type: 'go', ...a.begin() })),
+      gates: () => {
+        this.sceneDirty = false;
+        this.styleGates();
+      },
+      finished: (a, time) => this.finish(a, time),
+      rules: () => this.syncRules(),
+      classChanged: (a) => {
+        this.emit();
+        if (host.ghostOn()) void this.loadGhost(a);
+      },
+    };
     this.panel = new RacePromptPanel();
     this.panel.onAction = (id) => void this.act(id);
     this.panel.onDriver = () => host.openPlayers?.();
@@ -338,7 +333,8 @@ export class Races {
     const bests = (doc: PlayerResults | undefined) => {
       const car = classResults(doc, this.classNow('car'))?.best;
       const bike = classResults(doc, this.classNow('bike'))?.best;
-      return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}) };
+      const kart = classResults(doc, this.classNow('kart'))?.best;
+      return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}), ...(kart ? { kartBest: kart.time } : {}) };
     };
     return [...this.digests.values()]
       .map((saved) => ({ saved, r: this.facts(saved.id)! }))
@@ -405,7 +401,7 @@ export class Races {
       // also when they are not here yet: the file may be being read as it was before
       if (this.digests.has(id)) this.results.set(id, next);
     }
-    if (this.active?.driver === from) this.active.driver = into;
+    for (const a of this.running) if (!a.together && a.driver === from) a.driver = into;
     this.emit();
   }
 
@@ -419,6 +415,12 @@ export class Races {
   private facts(id: string): RaceDigest | undefined {
     const r = this.editor?.race.id === id ? this.editor.race : this.drafts.get(id);
     return r ? raceFacts(r) : this.digests.get(id);
+  }
+
+  /** Where the race goes as it is now (`current`), also before its document is here; undefined while that is not known. */
+  course(id: string): PlacedCourse | undefined {
+    const digest = this.digests.get(id);
+    return this.current(id) ?? (digest && digestCourse(digest));
   }
 
   /** Whether `id` is another player's race added with `addShared`. */
@@ -449,7 +451,7 @@ export class Races {
     } catch (err) {
       console.warn(`[races] results of ${race.id}:`, err);
     }
-    if (this.active?.race.id === race.id) this.abort('');
+    if (this.active?.race.id === race.id) this.abort('', 'race-changed');
     this.files.keep(race);
     this.sharedIds.add(race.id);
     if (result) this.results.set(race.id, result);
@@ -461,7 +463,7 @@ export class Races {
   /** Takes a shared race away (its best times and ghosts stay in the store). */
   removeShared(id: string): void {
     if (!this.sharedIds.delete(id)) return;
-    if (this.active?.race.id === id) this.abort('');
+    if (this.active?.race.id === id) this.abort('', 'race-changed');
     this.files.forget(id);
     this.results.delete(id);
     this.refreshScene();
@@ -554,10 +556,15 @@ export class Races {
     return next;
   }
 
+  /** The store has no trash: `remove` deletes a race for good. */
+  get deletesForGood(): boolean {
+    return !!this.host.store.deletesForGood;
+  }
+
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */
   async remove(id: string): Promise<void> {
     if (this.refuseShared(id, 'races.note.sharedDelete')) return;
-    if (this.active?.race.id === id) this.abort(t('races.run.deleted'));
+    if (this.active?.race.id === id) this.abort(t('races.run.deleted'), 'race-changed');
     if (this.editor?.race.id === id) this.closeEditor(true);
     const s = this.host.store;
     if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
@@ -576,6 +583,7 @@ export class Races {
     const s = this.host.store;
     // a run still being saved would write its time and ghost after this
     await this.writes;
+    this.host.splitTimes?.drop(id);
     if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id);
     this.results.delete(id);
     this.resultIds.delete(id);
@@ -595,10 +603,11 @@ export class Races {
     const id = after.id;
     // a run of the old course still being saved counts as one of its times
     await this.writes;
-    if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
+    if (!before || (!this.results.has(id) && !this.resultIds.has(id) && !this.host.splitTimes?.has(id))) return false;
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
     // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
-    if (this.active?.race.id === id) this.abort(t('races.run.courseChanged'));
+    // (a test drive records none and goes on)
+    if (this.active?.counts && this.active.race.id === id) this.abort(t('races.run.courseChanged'), 'race-changed');
     await this.dropTimes(id);
     return true;
   }
@@ -611,6 +620,23 @@ export class Races {
     } catch (err) {
       this.host.note(t('races.note.timesNotReset', { name: doc.name, error: err instanceof Error ? err.message : String(err) }));
     }
+  }
+
+  // ---------------------------------------------------------------- which starts show
+
+  /** The player chose race `id` on the map (or it was open in the editor): its start shows also while the setting hides the starts, until the choice ends (race-choice.ts). */
+  choose(id: string | undefined): void {
+    this.choice.choose(id);
+  }
+
+  /** Whether race `id` has its start in the world and on the minimap, and its start panel. */
+  private startShown(id: string): boolean {
+    return this.host.startsShown?.() !== false || id === this.choice.id || id === this.host.raceTo?.() || id === this.editor?.race.id;
+  }
+
+  /** Which starts show, to see when that changes. */
+  private startsNow(): string {
+    return this.host.startsShown?.() === false ? JSON.stringify([this.choice.id, this.host.raceTo?.()]) : '';
   }
 
   // ---------------------------------------------------------------- editing
@@ -662,6 +688,8 @@ export class Races {
     }
     this.editor = undefined;
     this.design3d = false;
+    // (the note says how to start it at its start)
+    if (!discard) this.choice.choose(e.race.id);
     // a test drive of the race ends with its editor (it is not counted, nothing to ask)
     if (this.active?.opts.test && this.active.race.id === e.race.id) this.abort('');
     this.sceneDirty = true;
@@ -721,17 +749,21 @@ export class Races {
   /** The race whose ramps the car drives on: the edited one, the one being raced, and those set to show always. */
   private refreshScene(): void {
     const want = new Map<string, RaceDoc>();
-    for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
+    // a run that counts has only the ramps of its own race: one of another race on the same road would boost it
+    if (!this.active?.counts) {
+      for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
+      if (this.editor) want.set(this.editor.race.id, this.editor.race);
+    }
+    // last: a test drive keeps the ramps that it started with
     if (this.active) want.set(this.active.race.id, this.active.race);
-    if (this.editor) want.set(this.editor.race.id, this.editor.race);
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
     for (const [id, r] of want) this.scene.setRamps(id, r.ramps, r.ramps.map((_, i) => rampGates(r, i)));
-    this.boosts.reset();
-    this.launches.reset();
+    for (const ride of this.rides.values()) ride.reset();
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
+    this.startsTold = this.startsNow();
     this.scene.setStartMarkers(
       [...this.digests.keys()]
-        .filter((id) => this.editor?.race.id !== id)
+        .filter((id) => this.editor?.race.id !== id && this.startShown(id))
         .map((id) => this.facts(id)!)
         .filter((r) => r.start)
         .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !digestProblem(r), leg: startLeg(r) })),
@@ -747,8 +779,7 @@ export class Races {
       const gates: SceneGate[] = run.run.gates.map((g, i) => ({ x: g.x, z: g.z, yaw: g.yaw, width: g.width, look: runGateLook(run.run.gates, i), leg: { before: i ? run.run.gates[i - 1]! : run.race.start! } }));
       if (this.scene.gateCount !== gates.length || this.sceneDirty) this.scene.setGates(gates);
       this.sceneDirty = false;
-      const n = run.run.next;
-      this.scene.styleGates(gates.map((_, i): GateState => (run.run.state === 'finished' ? 'hidden' : i === n ? 'next' : i === n + 1 ? 'after' : 'hidden')));
+      this.showGatesOf(run);
       return;
     }
     const e = this.editor;
@@ -762,16 +793,32 @@ export class Races {
     this.scene.styleGates(items.map((s) => (sameSelection(s, e.selection) ? 'selected' : 'design')));
   }
 
+  /** The gates as the driver of `a` sees them: the next one and the one after it. */
+  private showGatesOf(a: RaceAttempt): void {
+    const { next, gates } = a.run;
+    this.scene.styleGates(gates.map((_, i): GateState => (a.finished || a.out ? 'hidden' : i === next ? 'next' : i === next + 1 ? 'after' : 'hidden')));
+  }
+
   // ---------------------------------------------------------------- playing
 
-  /** Hooks the race into the driving mode (its physics steps and ground) once it exists. */
+  /** Hooks the races into somebody's driving mode (its physics steps and ground) once it exists. */
   attach(d: Driving): void {
-    if (this.attached === d) return;
-    this.attached = d;
+    if (this.rides.has(d)) return;
+    this.rides.set(d, new RampRide());
     d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
     d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
-    d.raceRules = this.raceRules;
+    d.raceRules = this.racesWith(d);
+  }
+
+  /** Somebody has left the screen with their vehicles. */
+  detach(d: Driving): void {
+    this.rides.delete(d);
+  }
+
+  /** The run of one player, or that of the first one on the split screen: they drive the same race. */
+  private get active(): RaceAttempt | undefined {
+    return this.running[0];
   }
 
   /** Draws the start panel again on its next update (plugin content was added or removed). */
@@ -788,9 +835,20 @@ export class Races {
     return !!this.active;
   }
 
+  /** The runs of everybody on the split screen who drive a race together, in the order of their seats; undefined when nobody does. */
+  get together(): readonly RaceAttempt[] | undefined {
+    return this.running.length > 1 ? this.running : undefined;
+  }
+
+  /** The run is a test drive of the race that is open in the editor: the race can be edited meanwhile, the run keeps its own copy. */
+  get testing(): boolean {
+    return !!this.active?.opts.test && this.active.race.id === this.editor?.race.id;
+  }
+
   /**
    * The race rules are in force (fixed top speed, trunks always collide, every building stands, vehicles leave the ground as in every race before): from before the vehicle
-   * is placed on the line until the finish or the end of the run (not while the finish summary shows).
+   * is placed on the line until the finish or the end of the run (not while the finish summary shows); of several people
+   * until all have landed after it (`allLanded`).
    */
   get raceRules(): boolean {
     return this.obstacleMode !== 'free';
@@ -800,7 +858,8 @@ export class Races {
   get obstacleMode(): ObstacleMode {
     const a = this.active;
     if (this.arming) return this.arming;
-    return a && a.run.state !== 'finished' ? (a.realistic ? 'realistic' : 'arcade') : 'free';
+    // (of several people the last landing ends it: nothing appears where somebody comes down)
+    return a && this.running.some((r) => (r.together ? !r.landed : !r.finished)) ? (a.realistic ? 'realistic' : 'arcade') : 'free';
   }
 
   /** The class of a run put on the line now with `vehicle`. */
@@ -808,26 +867,29 @@ export class Races {
     return { vehicle, trees: this.host.trees(), realistic: this.host.realistic() && this.host.obstaclesStand() };
   }
 
+  /** Whether the race rules count for this vehicle: of several people who is at the finish, or has given up, drives freely again. */
+  private racesWith(d: Driving): boolean {
+    return !!this.arming || this.running.some((r) => r.driving === d && !r.finished && !r.out);
+  }
+
   /** Tells the vehicles and the host at once when the race rules begin, change or end. */
   private syncRules(): void {
+    for (const d of this.rides.keys()) d.raceRules = this.racesWith(d);
     const mode = this.obstacleMode;
     if (mode === this.rulesTold) return;
     this.rulesTold = mode;
-    if (this.attached) this.attached.raceRules = this.raceRules;
     this.host.rulesChanged?.();
   }
 
   /** The trees were switched on or off, the ground changed or "Realistic races" was set (the host calls this at once): the run's class and the lists follow. */
   classChanged(): void {
-    const a = this.active;
-    if (a && a.run.state !== 'finished') this.followClass(a, a.run.state === 'running');
+    for (const a of this.running) a.followClass();
     this.emit();
   }
 
   /** The run now (tests and the HUD). */
-  get run(): (ActiveRun & { elapsed: number | undefined }) | undefined {
-    const a = this.active;
-    return a && { ...a, elapsed: a.run.elapsed(a.clock) };
+  get run(): RaceAttempt | undefined {
+    return this.active;
   }
 
   /** What the start panel at the start of race `id` says, for a player moving by `moving` (undefined: no such race). */
@@ -836,8 +898,7 @@ export class Races {
     if (!saved) return undefined;
     const e = this.editor?.race.id === id ? this.editor : undefined;
     const draft = e ? undefined : this.drafts.get(id);
-    const chosen = this.host.vehicle();
-    const vehicle = raceKind(chosen);
+    const vehicle = this.host.vehicle();
     const { trees, realistic } = this.classNow(vehicle);
     const c: RaceClass = { vehicle, trees, realistic };
     const best = classResults(this.mine(id), c)?.best;
@@ -852,8 +913,10 @@ export class Races {
       ...(draft ? { draft: { problem: problemText(draft) } } : {}),
       moving,
       canDrive: this.host.canDrive(),
+      split: !!this.host.split?.(),
       vehicle,
-      ...(chosen === vehicle ? {} : { swapped: true }),
+      // only for the race whose panel shows: the list asks this for every race, and it reads the roads of the course
+      ground: id === this.atStartId ? this.groundText(this.current(id), vehicle) : '',
       trees,
       realistic,
       ...(best ? { best: best.time, otherBuild: compareBuilds(best.build, this.mapBuild, c) === 'other' } : {}),
@@ -873,18 +936,27 @@ export class Races {
     return this.atStartId ? this.atPrompt : undefined;
   }
 
+  /** What a person on a split screen can start where they are. */
+  promptOf(person: number): Prompt | undefined {
+    const id = this.active ? undefined : this.starts[person];
+    return id ? this.promptFor(id, 'drive') : undefined;
+  }
+
   /** The length of race `id` as it is now (all laps), along the roads once its document and the road graph are loaded. */
   private lengthOf(id: string): number {
     const r = this.current(id);
     return (r ? this.estimateOf(r) : this.digests.get(id))?.length ?? 0;
   }
 
-  /** Race `id` as it is now (the edited version included): its length and estimated time with the car (race-time.ts); undefined without a start or a gate. Along straight lines while its document is not here. */
+  /** Race `id` as it is now (the edited version included): its length and estimated time with `estimateVehicle` (race-time.ts); undefined without a start or a gate. Along straight lines while its document is not here. */
   estimate(id: string): (Pick<RaceEstimate, 'length' | 'seconds'> & { routed: boolean }) | undefined {
     const r = this.current(id);
     if (!r) {
       const { length, seconds } = this.digests.get(id) ?? {};
-      return length === undefined || seconds === undefined ? undefined : { length, seconds, routed: false };
+      if (length === undefined || seconds === undefined) return undefined;
+      // a digest has the time of the car: the go-kart is at least not faster than at its top speed all the way
+      const kart = this.estimateVehicle === 'kart' ? length / (RACE_LIMITS.kart.topSpeed / 3.6) : 0;
+      return { length, seconds: Math.max(seconds, kart), routed: false };
     }
     const e = this.estimateOf(r);
     return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
@@ -900,13 +972,13 @@ export class Races {
     return this.estimateOf(r);
   }
 
-  /** The car's top speed the estimates are made for, km/h: the race top speed (settings.ts `RACE_TOP_SPEED_KMH`). */
-  get carTopSpeed(): number {
-    return RACE_TOP_SPEED_KMH;
+  /** The vehicle that the times are estimated for: the go-kart for who has it, else the car (for the motorbike too). */
+  get estimateVehicle(): EstimateVehicle {
+    return this.host.vehicle() === 'kart' ? 'kart' : 'car';
   }
 
   private estimateKey(r: RaceDoc): string {
-    return `${r.id}|${r.updated}|${this.carTopSpeed}`;
+    return `${r.id}|${r.updated}|${this.estimateVehicle}`;
   }
 
   private estimateOf(r: RaceDoc): RaceEstimate | undefined {
@@ -915,15 +987,61 @@ export class Races {
     if (had && (had.final || this.now - had.at < 5)) return had.estimate;
     let final = true;
     let routed = true;
-    const estimate = estimateRace(r, this.carTopSpeed, (a, b) => {
+    const vehicle = this.estimateVehicle;
+    const legs = (a: Pose, b: Pose) => {
       const leg = this.leg(a, b);
       final &&= leg.found;
       routed &&= !!leg.line;
       return leg.line;
-    });
+    };
+    const estimate = estimateRace(r, RACE_LIMITS[vehicle].topSpeed, legs, vehicle);
     if (this.estimates.size > 200) this.estimates.clear();
     this.estimates.set(key, { estimate, final, routed, at: this.now });
     return estimate;
+  }
+
+  /**
+   * What the driver of the go-kart should know of race `r` before the start: that much of it leads over open ground;
+   * '' when it does not, for the other vehicles, and until the roads of the whole course are read (the first call asks).
+   */
+  private groundText(r: RaceDoc | undefined, vehicle: VehicleKind): string {
+    const { roadLinesAt, hardGroundAt } = this.host;
+    if (!r || vehicle !== 'kart' || !roadLinesAt) return '';
+    // before the road graph is loaded every leg is a straight line over the grass
+    const graph = this.host.roadGraph?.();
+    if (!graph) return '';
+    if (graph !== this.looseGraph) {
+      this.looseGraph = graph;
+      this.loose.clear();
+      for (const [key, leg] of this.legs) if (!leg.found) this.legs.delete(key);
+    }
+    const key = `${r.id}|${r.updated}`;
+    if (!this.loose.has(key)) {
+      if (this.loose.size > 200) this.loose.clear();
+      this.loose.set(key, 0);
+      looseShare(r, (a, b) => this.leg(a, b).line, roadLinesAt, hardGroundAt).then(
+        (share) => {
+          if (graph !== this.looseGraph) return;
+          this.loose.set(key, share);
+          // started at once from the list or a link: told on the line
+          const a = this.active;
+          if (share >= MUCH_LOOSE && a && !a.together && a.run.state === 'armed' && a.race.id === r.id) this.host.note(this.readyText(a));
+        },
+        (err) => console.warn('[races] the ground of the course is not known', err),
+      );
+    }
+    const share = this.loose.get(key)!;
+    return share >= MUCH_LOOSE ? t('races.run.kartLoose', { percent: Math.round(share * 20) * 5 }) : '';
+  }
+
+  /** The note on the line: how to go on, and what to know of the way. */
+  /** What the driver of a run is told about its ground before the start (the go-kart is slow on open ground); empty without a reason. */
+  groundNote(a: RaceAttempt): string {
+    return this.groundText(a.race, a.vehicle);
+  }
+
+  private readyText(a: RaceAttempt): string {
+    return [this.groundNote(a), a.ready].filter(Boolean).join(' · ');
   }
 
   /** Every 5 s, the estimates still waiting for road routes (the road graph loads later): the panels redraw when one changes. */
@@ -1003,9 +1121,9 @@ export class Races {
     return r;
   }
 
-  /** The start panel's action at the start one is at (the start key, the pad's Y there, a click). Returns false when there is none. */
-  async act(action = this.atPrompt?.action?.id): Promise<boolean> {
-    const id = this.atStartId;
+  /** The start panel's action at the start one is at (the start key, the pad's Y there, a click). Returns false when there is none. `person`: on a split screen, at whose start. */
+  async act(action = this.atPrompt?.action?.id, person?: number): Promise<boolean> {
+    const id = person === undefined ? this.atStartId : this.starts[person];
     if (!id || !action || this.active) return false;
     const r = await this.prepare(id, action);
     if (!r) return false;
@@ -1024,6 +1142,10 @@ export class Races {
    * car moves.
    */
   async start(race: RaceDoc, opts: StartOptions = {}): Promise<boolean> {
+    // several people at the screen: they start together
+    const together = !opts.test && !!this.host.split?.();
+    // the editor's race can change while the test drive runs
+    if (opts.test) race = structuredClone(race);
     const problem = problemText(race);
     if (problem) {
       this.host.note(t('races.note.notDrivable', { name: race.name, problem }));
@@ -1035,38 +1157,90 @@ export class Races {
       if (this.holding) return false;
       this.holding = true;
       try {
-        if (!(await this.host.beforeRun(structuredClone(race), how))) return false;
+        if (!(await this.host.beforeRun(structuredClone(race), how, this.host.vehicle(), together))) return false;
       } finally {
         this.holding = false;
       }
       // the hold can be long (a course loading, Retry): a race removed meanwhile (a shared one taken away) is not armed
       if (!this.digests.has(race.id)) return false;
+      // the split screen began or ended meanwhile: another race than the one that was asked about
+      if (!opts.test && !!this.host.split?.() !== together) return false;
     }
+    if (together) return (await this.host.startTogether?.(race)) ?? false;
     const d = await this.host.enterCar();
     if (typeof d === 'string') {
       this.host.note(d);
       return false;
     }
     this.attach(d);
-    if (this.active) this.abort();
-    // the go-kart has no race class: its races are driven with the car (the host gives the kart back when the run is over)
-    const kind = raceKind(d.kind);
-    const swapped = d.switchTo(kind);
+    if (this.active) this.abort(undefined, 'other-run');
     // the race rules before the vehicle is placed: the start is cleared of trunks and buildings as every run's is
     // (the choice of the setting is made here: a change during the run counts for the next one)
-    const { realistic } = this.classNow(kind);
+    const { realistic } = this.classNow(d.kind);
     this.arming = realistic ? 'realistic' : 'arcade';
     this.syncRules();
     try {
-      return this.arm(race, opts, d, kind, realistic, swapped);
+      return this.arm(race, opts, d, d.kind, realistic);
     } finally {
       this.arming = undefined;
       this.syncRules();
     }
   }
 
+  /**
+   * Puts everybody on the split screen on their place (`places`) at the start of `race` and makes their runs, which wait
+   * for "go" (split-race.ts). `driver`: whose best times count (split-people.ts), undefined for who has no name. A host is told nothing of the
+   * runs (no `onRun`); `start` has asked its `beforeRun`.
+   */
+  startTogether(race: RaceDoc, racers: readonly { driving: Driving; driver: string | undefined }[], places: () => readonly RaceAttempt['pose'][]): readonly RaceAttempt[] | undefined {
+    const problem = problemText(race);
+    if (problem) {
+      this.host.note(t('races.note.notDrivable', { name: race.name, problem }));
+      return undefined;
+    }
+    if (this.active) this.abort('');
+    this.choice.choose(undefined);
+    const { trees, realistic } = this.classNow(this.host.vehicle());
+    this.arming = realistic ? 'realistic' : 'arcade';
+    this.syncRules();
+    try {
+      racers.forEach(({ driving }) => this.attach(driving));
+      this.host.placeObstacles?.(race.start!.x, race.start!.z);
+      const poses = places();
+      this.running = racers.map(({ driving, driver }, i) => {
+        const pose = poses[i]!;
+        const run = new RaceRun(race);
+        const a = new RaceAttempt(this.attempts, driving, { race, run, counts: true, opts: {}, fromGate: undefined, pose, driver, trees, realistic, together: true });
+        a.place();
+        return a;
+      });
+      this.sceneDirty = true;
+      this.refreshScene();
+      this.emit();
+      return this.running;
+    } finally {
+      this.arming = undefined;
+      this.syncRules();
+    }
+  }
+
+  /** Somebody of several ends the race for themselves; the others go on. */
+  giveUp(a: RaceAttempt): void {
+    if (!this.running.includes(a) || a.finished) return;
+    a.out = true;
+    this.syncRules();
+  }
+
+  /** Several people have finished their race, and nobody is in a jump any more: its obstacles and top speed end. */
+  allLanded(): void {
+    for (const a of this.running) a.landed = true;
+    this.syncRules();
+  }
+
   /** Places the vehicle on the line and makes the run (`start`, under the race rules). */
-  private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean, swapped: boolean): boolean {
+  private arm(race: RaceDoc, opts: StartOptions, d: Driving, vehicle: VehicleKind, realistic: boolean): boolean {
+    // a race under way shows its own gates: the choice ends with it
+    this.choice.choose(undefined);
     const trees = this.host.trees();
     const driver = this.driverId();
     const results = classResults(this.mine(race.id, driver), { vehicle, trees, realistic });
@@ -1088,15 +1262,13 @@ export class Races {
     // the obstacles there, not those around where the player was: the start is cleared of the same ones for every racer
     this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
-    const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
-    this.boosts.reset();
-    this.launches.reset();
+    const a = new RaceAttempt(this.attempts, d, { race, run, counts, opts, fromGate: from?.next, pose, driver, trees, realistic });
+    this.running = [a];
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
-    if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees, realistic });
-    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, realistic, start: runStart(opts), fromGate: from?.next, counts });
+    if (counts && this.host.ghostOn()) void this.loadGhost(a);
+    this.host.onRun?.({ type: 'ready', ...a.begin() });
     const keys = { name: race.name, restart: this.host.hint('drive-run'), abort: this.host.hint('race-abort') };
     const ready =
       from
@@ -1108,36 +1280,41 @@ export class Races {
         : race.kind === 'circuit'
           ? t('races.run.readyLaps', { ...keys, count: race.laps })
           : t('races.run.ready', keys);
-    this.host.note(swapped ? `${t('races.run.kartUsesCar')} · ${ready}` : ready);
+    a.ready = ready;
+    this.host.note(this.readyText(a));
     return true;
+  }
+
+  /** The player pauses the game (game-pause.ts): a run whose clock is running keeps the mark. */
+  markPaused(): void {
+    for (const a of this.running) if (a.run.state === 'running') a.paused = true;
   }
 
   /** The map data that the vehicle waited for is loaded: still on the line, it is cleared again of what stands there, as when all was loaded before. */
   dataReady(): void {
     const a = this.active;
     const d = this.host.driving();
-    if (!a || !d?.active || a.run.state !== 'armed') return;
-    d.placeClear(a.pose.x, a.pose.z, a.pose.yaw);
-    const p = d.vehicle.position;
-    a.last = { x: p.x, z: p.z, t: a.clock };
+    // (split-race.ts places several people again)
+    if (!a || this.together || !d?.active || a.run.state !== 'armed') return;
+    a.place();
   }
 
-  /** The class of the run (its best time and ghost). */
-  private classOf(a: ActiveRun): RaceClass {
-    return { vehicle: a.vehicle, trees: a.trees, realistic: a.realistic };
+  /** The best time of a run's driver in its class. */
+  private bestOf(a: RaceAttempt): BestRun | undefined {
+    return a.together || a.driver === undefined ? undefined : classResults(this.mine(a.race.id, a.driver), a.cls)?.best;
   }
 
-  /** The ghost of the best run in class `c` (each class races its own). */
-  private async loadGhost(id: string, c: RaceClass): Promise<void> {
+  /** The ghost of the best run in the class of `a` (each class races its own). */
+  private async loadGhost(a: RaceAttempt): Promise<void> {
     try {
-      const key = ghostId(id, c);
+      const key = ghostId(a.race.id, a.cls);
       const g = this.ghostIds.has(key) ? await this.host.store.get<GhostDoc>('ghosts', key) : undefined;
-      if (!g || this.active?.race.id !== id || classKey(this.classOf(this.active)) !== classKey(c)) return;
+      if (!g || this.active !== a || ghostId(a.race.id, a.cls) !== key) return;
       checkGhost(g);
       const shift = frameShift(g.package, this.host.stamp);
       const poses = decodeGhost(g.data, g.count);
-      this.active.ghost = new GhostPlayer(shift ? poses.map((p) => ({ ...p, x: p.x + shift.dx, z: p.z + shift.dz })) : poses, g.rate);
-      this.active.ghostVehicle = ghostVehicle(g);
+      a.ghost = new GhostPlayer(shift ? poses.map((p) => ({ ...p, x: p.x + shift.dx, z: p.z + shift.dz })) : poses, g.rate);
+      a.ghostVehicle = ghostVehicle(g);
     } catch (err) {
       console.warn('[races] ghost not loaded', err);
     }
@@ -1147,113 +1324,71 @@ export class Races {
   restart(): void {
     const a = this.active;
     if (!a) return;
-    this.abort('');
+    if (this.together) return void this.host.startTogether?.(a.race);
+    this.abort('', 'restart');
     void this.start(a.race, { ...a.opts, how: a.opts.test ? 'test' : 'restart' });
   }
 
-  /** Ends the run without a result. */
-  abort(message = t('races.run.aborted')): void {
+  /** Ends the run without a result, or takes away the summary of a finished one. */
+  abort(message = t('races.run.aborted'), reason: RaceAbortReason = 'given-up'): void {
     const a = this.active;
     if (!a) return;
-    this.active = undefined;
+    const { together } = this;
+    this.running = [];
     this.syncRules();
     this.scene.ghost.show(undefined);
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
     if (message) this.host.note(message);
+    // (a finished run has its own notice, and a host knows of no run of several people)
+    if (a.run.state !== 'finished' && !together) this.host.onRun?.({ type: 'abort', reason, ...a.begin() });
   }
 
-  /** One physics step of the car: gates, ramps and boosts. */
+  /** One physics step of the car: ramps, boosts and gates. */
   private step(d: Driving, dt: number): void {
     const v = d.vehicle;
-    // boosts on any shown ramp
+    // boosts on any shown ramp (while a race counts only its own are shown: `refreshScene`)
     const ramps = this.scene.shownRamps;
-    if (ramps.length && v.grounded) {
-      const hit = this.boosts.update(
-        ramps.map((r) => r.ramp),
-        v.position.x,
-        v.position.z,
-        v.vx,
-        v.vz,
-        v.speed,
-        (i) => {
-          const r = ramps[i]!;
-          const h = rampSurface(r.ramp, r.base, v.position.x, v.position.z);
-          return h !== undefined && Math.abs(h - v.position.y) < 0.6;
-        },
-      );
-      if (hit) {
-        this.lastBoost = { from: v.speed * 3.6, target: hit.target * 3.6, ramp: hit.ramp };
-        v.startBoost(hit.target, BOOST_TIME);
-        this.host.rumble(0.3, 0.8, 250);
-        this.message(t('races.run.boost', { boost: boostLabel(ramps[hit.ramp]!.ramp.boost), speed: Math.round(hit.target * 3.6) }));
-      }
-    }
-    // off a ramp's top edge: launched at the ramp's angle
-    const p0 = v.position;
-    const launch = this.launches.update(ramps, { x: p0.x, y: p0.y, z: p0.z, vx: v.vx, vz: v.vz, grounded: v.grounded, ...(v.boost ? { boost: v.boost.target } : {}) });
-    if (launch) {
-      v.vx = launch.vx;
-      v.vz = launch.vz;
-      v.vy = launch.vy;
-      v.boost = undefined;
-    }
-    const a = this.active;
-    if (!a) return;
-    // the class before this step's gates: a step driven without trees never counts with them
-    if (a.run.state !== 'finished') this.followClass(a, a.run.state === 'running');
-    const p = v.position;
-    const t0 = a.clock;
-    a.clock += dt;
-    const events = a.run.update(a.last.x, a.last.z, t0, p.x, p.z, a.clock, v.yaw, v.speed);
-    a.last = { x: p.x, z: p.z, t: a.clock };
-    // not after the finish: the step that ends the run can end in the next block
-    if (a.run.state === 'running') a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? [], this.host.objectsKnown?.(p.x, p.z));
-    for (const e of events) this.onEvent(a, e);
+    const a = this.running.find((r) => r.driving === d);
+    this.rides.get(d)?.step(v, ramps, (ramp, target) => {
+      this.lastBoost = { from: v.speed * 3.6, target: target * 3.6, ramp };
+      this.host.rumble(0.3, 0.8, 250, d);
+      const text = t('races.run.boost', { boost: boostLabel(ramps[ramp]!.ramp.boost), speed: Math.round(target * 3.6) });
+      if (a) a.say(text);
+      // (the note would not say whose boost it is)
+      else if (!this.host.split?.()) this.host.note(text);
+    });
+    a?.step(dt);
   }
 
-  private message(text: string, seconds = 2.5): void {
-    if (this.active) this.active.message = { text, until: this.now + seconds };
-    else this.host.note(text);
-  }
-
-  private onEvent(a: ActiveRun, e: RaceEvent): void {
-    const total = a.run.gates.length;
-    if (e.type === 'start') {
-      this.message(t('races.run.go'), 1.5);
-      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), fromGate: a.fromGate, counts: a.counts });
-    }
-    else if (e.type === 'gate') {
-      const at = { n: e.index + 1, total, time: formatRaceTime(e.split) };
-      this.message(e.delta !== undefined ? t('races.run.checkpointDelta', { ...at, delta: formatRaceTime(e.delta, true) }) : t('races.run.checkpoint', at));
-      this.host.rumble(0.15, 0.6, 140);
-    } else if (e.type === 'lap') {
-      this.message(t('races.run.lap', { lap: e.lap + 1, laps: a.run.laps, time: formatRaceTime(e.split) }));
-      this.host.rumble(0.25, 0.7, 200);
-    } else if (e.type === 'missed') this.message(t('races.run.missed', { n: e.index + 1 }), 3);
-    else if (e.type === 'wrong-way') this.message(t('races.run.wrongWay'), 3);
-    else if (e.type === 'finish') this.finish(a, e.time);
-    this.sceneDirty = false;
-    this.styleGates();
-  }
-
-  private finish(a: ActiveRun, time: number): void {
+  private finish(a: RaceAttempt, time: number): void {
     // the finish ends the race rules at once (the summary stays), also while an earlier run is still being saved
     this.syncRules();
-    this.writes = this.writes.then(() => this.record(a, time)).catch((err: unknown) => console.error('[races] finish', err));
+    // (the best time of several people is counted as in a race alone, from when each drove off)
+    this.writes = this.writes.then(() => this.record(a, time - a.run.stood)).catch((err: unknown) => console.error('[races] finish', err));
   }
 
   /** Shows the finish and, for a run that counts, adds it to the race's results. */
-  private async record(a: ActiveRun, time: number): Promise<void> {
-    this.host.rumble(0.6, 1, 450);
+  private async record(a: RaceAttempt, time: number): Promise<void> {
+    this.host.rumble(0.6, 1, 450, a.driving);
     const finished = t('races.finish.time', { time: formatRaceTime(time) });
     const build = a.build.build;
-    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record, ...(build ? { build } : {}) });
+    const splits = a.run.splits.map((s) => s - a.run.stood);
+    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...splits], record, paused: a.paused, ...(build ? { build } : {}) });
     if (!a.counts) {
       a.summary = t('races.finish.test', { time: formatRaceTime(time) });
       this.emit();
       notice(false);
+      return;
+    }
+    const { driver } = a;
+    // somebody without a name on the split screen
+    if (driver === undefined) return;
+    if (a.together) {
+      // (nothing of it goes into the store)
+      const best = this.host.splitTimes?.add({ raceId: a.race.id, who: driver, time, splits, cls: a.cls, stamp: this.host.stamp, build });
+      if (best) a.newBest = { time, ...best };
       return;
     }
     let prevDoc = this.results.get(a.race.id);
@@ -1269,11 +1404,11 @@ export class Races {
         return;
       }
     }
-    const c = this.classOf(a);
-    const prev = classResults(playerResults(prevDoc, a.driver), c);
+    const c = a.cls;
+    const prev = classResults(playerResults(prevDoc, driver), c);
     // the race's ghost is the fastest run of all players of this computer
     const fastest = fastestBest(prevDoc, c);
-    const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, a.run.splits, new Date(), c, a.driver, build);
+    const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, splits, new Date(), c, driver, build);
     const ghostRecord = record && (!fastest || time < fastest.time);
     this.results.set(a.race.id, doc);
     const cls = classLabel(c);
@@ -1302,114 +1437,96 @@ export class Races {
     }
   }
 
-  /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. */
-  update(now: number, camX: number, camZ: number, camY?: number): void {
+  /** Before the picture of `seat` from (camX, camZ) at the height `camY` is drawn: the names and the columns of the starts have the size and the strength for it, and the gates are those of its driver. */
+  aim(camX: number, camZ: number, camY: number, seat = 0): void {
+    const own = this.together?.[seat];
+    if (own) this.showGatesOf(own);
+    this.scene.aim(camX, camZ, camY, seat);
+  }
+
+  /** The start that somebody at `at` is at: the nearest one in reach. */
+  private startAt(at: { x: number; y: number; z: number }): string | undefined {
+    let best = START_REACH;
+    let found: string | undefined;
+    for (const id of this.digests.keys()) {
+      if (!this.startShown(id)) continue;
+      const r = this.facts(id)!;
+      if (!r.start) continue;
+      const { start } = r;
+      const dist = Math.hypot(start.x - at.x, start.z - at.z);
+      if (dist >= best) continue;
+      const ground = this.host.groundAt(start.x, start.z, this.host.levelAt?.({ ...start, width: r.gateWidth }, startLeg(r)));
+      if (ground !== undefined && Math.abs(at.y - ground) > PROMPT_HEIGHT) continue;
+      best = dist;
+      found = r.id;
+    }
+    return found;
+  }
+
+  /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. `second`: where a second person at the screen is. */
+  update(now: number, camX: number, camZ: number, camY?: number, second?: { x: number; z: number }): void {
     this.now = now;
     const p = this.host.player();
     const d = this.host.driving();
     const driving = !!d?.active;
-    if (this.active && !driving) this.abort(t('races.run.leftCar'));
+    if (this.active && !driving) this.abort(t('races.run.leftCar'), 'left-vehicle');
+    this.choice.follow(p, this.choice.id === undefined ? undefined : this.facts(this.choice.id)?.start);
+    if (this.startsNow() !== this.startsTold && !this.active) this.refreshScene();
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
-    this.atStartId = undefined;
-    this.atPrompt = undefined;
-    if (!this.active) {
-      let best = START_REACH;
-      for (const id of this.digests.keys()) {
-        const r = this.facts(id)!;
-        if (!r.start) continue;
-        const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
-        if (dist >= best) continue;
-        const ground = this.host.groundAt(r.start.x, r.start.z, this.host.levelAt?.({ ...r.start, width: r.gateWidth }, startLeg(r)));
-        if (ground !== undefined && Math.abs(p.y - ground) > PROMPT_HEIGHT) continue;
-        best = dist;
-        this.atStartId = r.id;
-      }
-    }
+    const people = [p, ...(this.host.others?.() ?? [])];
+    this.starts = this.active ? [] : people.map((at) => this.startAt(at));
+    this.atStartId = this.starts.find((id) => id);
     this.atPrompt = this.atStartId ? this.promptFor(this.atStartId, driving ? 'drive' : p.flying ? 'fly' : 'walk') : undefined;
     const keys = this.host.startKeys();
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     const at = this.atStartId;
-    if (at) this.want([at]);
+    this.want(this.starts.filter((id) => id !== undefined));
+    // (on a split screen each part says it in a line of its own: split-race.ts)
+    const split = this.host.split?.();
+    /** Whose board and plugin content the panel shows. */
+    const more = split ? undefined : at;
     const openBoard = this.host.openBoard;
     this.panel.show(
-      this.atPrompt,
+      split ? undefined : this.atPrompt,
       { key: keys.key, pad: padActs ? keys.pad : '', ...(keys.driver ? { driver: keys.driver } : {}) },
-      at && this.docs.has(at) && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined,
-      at && openBoard ? { id: at, open: () => openBoard(at) } : undefined,
+      more && this.docs.has(more) && this.host.promptExtra ? { id: more, render: () => this.host.promptExtra!(more) } : undefined,
+      more && openBoard ? { id: more, open: () => openBoard(more) } : undefined,
     );
     // drafts
     this.retryEstimates();
     const e = this.editor;
     if (e && e.dirty && !this.draftSaved && now - this.lastEdit > DRAFT_DELAY) void this.saveDraft();
     if (this.sceneDirty) {
-      if (e) this.scene.setRamps(e.race.id, e.race.ramps);
+      if (e && !this.testing) this.scene.setRamps(e.race.id, e.race.ramps);
       this.styleGates();
     }
     this.scene.markersVisible = this.host.canDrive() && !this.active;
     const reach = this.host.startsReach?.();
-    this.scene.markersNear = reach === undefined ? undefined : { x: p.x, z: p.z, reach };
-    this.scene.animate(now, camX, camZ, camY);
+    this.scene.markersNear = reach === undefined ? undefined : people.map(({ x, z }) => ({ x, z, reach }));
+    this.scene.animate(now, camX, camZ, camY, second);
     // the run: recording and the ghost
     const a = this.active;
     if (a && d) {
-      const t = a.run.elapsed(a.clock);
-      if (a.run.state !== 'finished') this.followClass(a, a.run.state === 'running');
-      if (t !== undefined && a.run.state === 'running') {
-        a.recorder.push(t, d.vehicle.pose());
-      }
-      // at the time of the picture: as far behind the clock's steps as the vehicle is drawn (after the finish both stand)
-      const shown = t === undefined || a.run.state === 'finished' ? t : t - d.vehicle.drawnLag;
+      for (const r of this.running) r.update();
+      // on the line the road graph can come late: this asks again
+      if (a.run.state === 'armed') this.groundNote(a);
+      const shown = a.shownTime;
       this.scene.ghost.show(a.ghost && this.host.ghostOn() && shown !== undefined ? a.ghost.at(shown) : undefined, a.ghostVehicle);
     } else this.scene.ghost.show(undefined);
   }
 
-  /**
-   * The run's class follows the trees: on the line it is whatever they are now; once the clock runs, switching them off
-   * (or the aerial imagery's ground) makes the run one without trees for good. A realistic run on a ground without
-   * obstacles (the aerial imagery's) goes on as an arcade run for good. A change shows that class's ghost.
-   */
-  private followClass(a: ActiveRun, running: boolean): void {
-    const trees = this.host.trees() && (a.trees || !running);
-    const realistic = a.realistic && this.host.obstaclesStand();
-    if (trees === a.trees && realistic === a.realistic) return;
-    const arcadeNow = a.realistic && !realistic;
-    a.trees = trees;
-    a.realistic = realistic;
-    this.syncRules();
-    a.ghost = undefined;
-    a.ghostVehicle = a.vehicle;
-    if (a.counts) {
-      a.run.useBest(classResults(this.mine(a.race.id, a.driver), this.classOf(a))?.best);
-      if (running) this.message(t(arcadeNow ? 'races.run.obstaclesOff' : 'races.run.treesOff'), 4);
-      this.emit();
-      if (this.host.ghostOn()) void this.loadGhost(a.race.id, this.classOf(a));
-    }
-  }
-
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
   hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
+    return this.active ? { ...this.active.hud(), starts: [] } : { text: '', gates: [], starts: this.startsNear() };
+  }
+
+  /** The starts that a map shows to the player, or to somebody else at the screen who is at `at`. */
+  startsNear(at?: { x: number; z: number }): { x: number; z: number }[] {
+    if (this.active) return [];
     const reach = this.host.startsReach?.();
-    const p = reach === undefined ? undefined : this.host.player();
+    const p = reach === undefined ? undefined : (at ?? this.host.player());
     const near = (s: { x: number; z: number }) => !p || Math.hypot(s.x - p.x, s.z - p.z) <= reach!;
-    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
-    const a = this.active;
-    if (!a) return { text: '', gates: [], starts };
-    const r = a.run;
-    const elapsed = r.elapsed(a.clock);
-    const c = this.classOf(a);
-    const best = classResults(this.mine(a.race.id, a.driver), c)?.best;
-    const label = classLabel(c);
-    const head = [a.race.name, ...(r.laps > 1 ? [t('races.hud.lap', { lap: Math.min(r.lap + 1, r.laps), laps: r.laps })] : []), t('races.hud.gate', { gate: Math.min(r.next + 1, r.gates.length), gates: r.gates.length })].join(' · ');
-    const clock = elapsed === undefined ? t('races.hud.driveOff') : formatRaceTime(elapsed);
-    const standing = (): string => {
-      if (!a.counts) return t('races.hud.test');
-      if (best) return label ? t('races.hud.bestClass', { class: label, time: formatRaceTime(best.time) }) : t('races.hud.best', { time: formatRaceTime(best.time) });
-      return label ? t('races.hud.noBestClass', { class: label }) : t('races.hud.noBest');
-    };
-    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : standing());
-    const next = r.gates[r.next];
-    const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : (next.tone ?? 'checkpoint') } : undefined;
-    return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
+    return this.list().filter((r) => r.start && r.startable && this.startShown(r.id) && near(r.start)).map((r) => r.start!);
   }
 
   /** A step of the 3D designer on the edited race (see race-design.ts). */
@@ -1419,9 +1536,6 @@ export class Races {
 }
 
 /** The note when the editor is closed: how to start the race, or why it cannot be driven yet. */
-/** How a run with these options began. */
-const runStart = (o: StartOptions): RunStart => o.how ?? (o.test ? 'test' : 'normal');
-
 export function closedNote(name: string, problem: string, dirty: boolean, keys: string): string {
   if (problem) return t(dirty ? 'races.closed.problemDraft' : 'races.closed.problem', { name, problem });
   const how = t('races.closed.how', { keys: keys || t('races.closed.startKey') });
@@ -1431,16 +1545,6 @@ export function closedNote(name: string, problem: string, dirty: boolean, keys: 
 
 /** What differs about the package a race was made on (`stampDiffers`), in the player's language ('' when nothing). */
 const mismatchText = (d: ReturnType<typeof stampDiffers>): string => (d ? t(d === 'origin' ? 'races.mismatch.origin' : 'races.mismatch.data') : '');
-
-/** How a class is named after a time ("on the motorbike, without trees", "realistic"; nothing for the default class). */
-export function classLabel(c: RaceClass): string {
-  if (c.realistic) {
-    if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bikeRealistic' : 'races.class.bikeNoTreesRealistic');
-    return t(c.trees ? 'races.class.realistic' : 'races.class.noTreesRealistic');
-  }
-  if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bike' : 'races.class.bikeNoTrees');
-  return c.trees ? '' : t('races.class.noTrees');
-}
 
 /** A saved time (ISO) as a date and time in the game's language. */
 function localDate(iso: string): string {

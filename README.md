@@ -8,8 +8,10 @@ Swiss Drive Auto (until December 2026 "Your Map, Your Rules") is an open-source 
 
 - **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form. By day or by night, with snow or falling snow.
 - **Drive** a car, a motorbike or a go-kart on the real road network, tunnels included. There are several models, and you choose the colour. On a map with railway tracks you can also ride the trains.
-- **Race:** design your own races on the map or in the world (checkpoints, ramps) and drive them against the clock and against your ghost, on a clear road or with parked cars in the way. Several players on one computer each keep their own times.
-- **Map:** a full-screen map with place search, routes and teleport to any point. Change the look of roads, add zebra crossings, and place trees, fences, benches, street lamps, sports pitches, pools and playgrounds, one by one, in rows and areas, or as groups.
+- **Race:** design your own races on the map or in the world (checkpoints, ramps) and drive them against the clock and against your ghost, on a clear road or with parked cars in the way. The car, the motorbike and the go-kart each have their own times. Several players on one computer each keep their own times.
+- **Two on one screen:** drive, fly and race together on a split screen, with gamepads or one keyboard.
+- **Pictures:** stop the world at any moment, move the camera freely and save a picture. Open it again later to see the same view.
+- **Map:** a full-screen map with place search, routes and teleport to any point. Change the look of roads, add zebra crossings, and place trees, fences, benches, street lamps, sports pitches, pools, playgrounds and garden furniture, one by one, in rows and areas, or as groups.
 - **More detail, if you build it into your map:** lanes, crossings, street lamps, sports pitches, parks and airports from OpenStreetMap, and measured road widths and walls from the cadastral survey ([map blocks](tools/blocks/README.md)). 3D objects that people made can come from a [workshop](tools/workshop/README.md), when you set its address, or from a file that you drop on the game.
 - **Outside Switzerland (experimental):** build a square anywhere from open data, or let a Swiss map go on beyond the border ([osm-import](tools/osm-import/README.md)).
 - **Your own house:** import a Sweet Home 3D model of your house and walk through it, placed in the world: [build your own house, step by step](docs/build-your-house.md) (details in [house schema and tools](docs/house-schema.md)).
@@ -120,6 +122,7 @@ The on-screen help (H) shows the keys in use; the settings page (comma key, or t
 | F | Fly on / off (Space up, Z down; = and − change the speed) |
 | V | Get into a car on the nearest road, and out again; F3 switches car, motorbike and go-kart |
 | M | Map: search, destination, routes, teleport; the races panel and race designer |
+| J or Pause | Pause with a free camera, for a screenshot |
 | Y | Ground look: game textures, or the aerial imagery |
 | O | Graphics quality |
 

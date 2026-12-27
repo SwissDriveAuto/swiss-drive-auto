@@ -105,6 +105,8 @@ test('land, start a race from the list, drive it to the finish and get out', asy
   await touch.tap(button(game, 'map'));
   await expect(controls(game), 'the map covers the controls').toBeHidden();
   await touch.tap(game.page.locator('.map-races-button'));
+  // (the first list is drawn once more when the places of the races are known)
+  await expect(game.page.locator('.map-races .race-region')).toBeVisible();
   await touch.tap(game.page.locator('.map-races .race-start-button'));
   await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
   await game.note('↻');

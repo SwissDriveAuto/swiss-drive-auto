@@ -5,7 +5,8 @@
  *
  * - Longitudinal: engine force that fades out towards the surface's top
  *   speed, brakes, reverse, rolling resistance, air drag, and the slope's
- *   share of gravity.
+ *   share of gravity. Only races are slow, and only on open ground (`raceRules`);
+ *   outside them the vehicle stays fast there (car-specs.ts `openGround`).
  * - Steering: a bicycle model (yaw rate = v / wheelbase · tan steer) with
  *   less steering lock at speed, and the yaw rate capped by the surface grip
  *   (understeer). The velocity follows the heading through a lateral grip
@@ -34,12 +35,12 @@
  */
 import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { CAR, KART, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip } from './car-specs.ts';
+import { CAR, KART, onSlope, steepness, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip, type VehicleKind } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 
-export { CAR, KART, SURFACES, type Surface, type SurfaceGrip };
+export { CAR, KART, SURFACES, type Surface, type SurfaceGrip, type VehicleKind };
 
 export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
@@ -48,7 +49,8 @@ export interface VehicleEnv {
   levelAt?(x: number, z: number, y: number, last: Level | undefined, airborne: boolean): Level | undefined;
   /** A flat roof over a vehicle at (x, z), y on `level` (in a low tunnel): it stops a jump. */
   roofAt?(x: number, z: number, y: number, level: Level | undefined): number | undefined;
-  surfaceAt(x: number, z: number): Surface;
+  /** `race`: by the rules of races, where squares and car parks count too and a track or a path has a margin (roadnet.ts `surfaceAt`). */
+  surfaceAt(x: number, z: number, race: boolean): Surface;
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
@@ -76,13 +78,6 @@ export interface VehicleInput {
   /** The motorbike's rider: +1 leans back (wheelie; nose up in the air), −1 forward. The car ignores it. */
   lean?: number;
 }
-
-/** The vehicles of races, their results and ghosts, and of model files. */
-export type VehicleKind = 'car' | 'bike';
-/** The vehicles of the driving mode. The go-kart has no race class: it is for free drives. */
-export type DriveKind = VehicleKind | 'kart';
-/** The vehicle that somebody with `kind` drives a race with. */
-export const raceKind = (kind: DriveKind): VehicleKind => (kind === 'kart' ? 'car' : kind);
 
 /** Steepest ground rise (rise over run) a grounded vehicle follows as a slope. */
 export const STEP_GRADE = 1;
@@ -129,7 +124,7 @@ export interface VehiclePose {
 
 /** What the driving mode, the races and the HUD use of a vehicle: the car below or the motorbike (bike.ts). */
 export interface DriveVehicle {
-  readonly kind: DriveKind;
+  readonly kind: VehicleKind;
   readonly position: Vector3;
   yaw: number;
   vx: number;
@@ -149,9 +144,11 @@ export interface DriveVehicle {
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
   /**
-   * In a race (races.ts sets it): the vehicle leaves the ground by the rule that all race times, records and ghosts were
-   * driven with, only where the ground falls below its height. Off: by its flight (take-off.ts). It counts on the ground
-   * only, so a change during a flight does nothing before the landing.
+   * In a race (races.ts sets it, from before the vehicle stands on the line until the finish) the vehicle keeps the rules
+   * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
+   * only where that falls below its height. Off: it stays fast on every ground (car-specs.ts `openGround`) and takes off
+   * by its flight (take-off.ts). It counts on the ground only, so a change during a flight does nothing before the
+   * landing, and it changes how the vehicle speeds up and slows down, never its speed.
    */
   raceRules: boolean;
   readonly speed: number;
@@ -166,12 +163,17 @@ export interface DriveVehicle {
   readonly drawn: DriveVehicle;
   /** How far `drawn` is behind the physics, s. */
   readonly drawnLag: number;
+  /** The frame time that no physics step has used yet, s. */
+  readonly pendingTime: number;
 }
 
 export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
 
 /** The uneven ground that a vehicle with `bumps` feels at (x, z), −1 to 1: always the same at one place. */
 const unevenness = (x: number, z: number): number => Math.sin(x * 4.3 + 1.7 * Math.sin(z * 0.9)) * Math.sin(z * 5.1 + 1.3 * Math.sin(x * 1.1));
+
+/** What the models of the car and the go-kart show (car.ts, kart-model.ts `sync`). */
+export type DrawnVehicle = Pick<Vehicle, 'position' | 'yaw' | 'pitch' | 'roll' | 'steer' | 'wheelSpin' | 'braking'>;
 
 export class Vehicle implements DriveVehicle {
   readonly kind: 'car' | 'kart';
@@ -232,7 +234,7 @@ export class Vehicle implements DriveVehicle {
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
     this.roll = g?.roll ?? 0;
-    this.surface = this.env.surfaceAt(x, z);
+    this.surface = this.env.surfaceAt(x, z, this.raceRules);
     this.motion.reset();
   }
 
@@ -242,6 +244,10 @@ export class Vehicle implements DriveVehicle {
 
   get drawnLag(): number {
     return this.motion.lag;
+  }
+
+  get pendingTime(): number {
+    return this.motion.pending;
   }
 
   /** Speeds the car up along its heading to `target` m/s within `seconds` (a ramp's boost). */
@@ -281,8 +287,8 @@ export class Vehicle implements DriveVehicle {
     const rz = -Math.sin(this.yaw);
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
-    const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
-    const s = S.surfaces[surface];
+    const surface = (this.surface = this.env.surfaceAt(p.x, p.z, this.raceRules));
+    const s = this.raceRules ? S.raceSurfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 
@@ -298,9 +304,10 @@ export class Vehicle implements DriveVehicle {
       let a = 0;
       if (throttle > 0 && vf >= -0.5) a += S.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
       else if (throttle < 0 && vf <= 0.5) a += S.engine * 0.6 * throttle * Math.max(0, 1 - (vf / S.reverseTop) ** 2);
-      // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
+      // over the surface's top speed (e.g. leaving the road fast in a race) the ground slows the car hard
       // (not while a boost lifts it over that speed)
-      let resist = s.rolling + (S.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
+      const hardOver = s.hardOver === undefined ? top : s.hardOver * this.topSpeedScale;
+      let resist = s.rolling + (S.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - hardOver) * 0.5)));
       if (this.braking && !input.handbrake) resist += S.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
       if (input.handbrake) resist += S.handbrake * s.grip;
       // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)

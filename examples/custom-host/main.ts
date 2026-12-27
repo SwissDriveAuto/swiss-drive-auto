@@ -4,9 +4,13 @@
  * menu page (a profile, beside "Settings" in the menu at the top right), an entry below "Settings" that opens the card again, a settings page, a button per race, a line in
  * the start panel, a box after a finish, a corner line, a card over the game that holds its input, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
- * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
+ * a "Popular" tab built with the engine's `raceTable`, and a "Public races" tab with the engine's own list. When the server has a house package, its files come from
  * URLs that a function of this host gives (`houseUrls`). Two extra objects stand near the start: a fountain, and the
- * same one as a preview (`extraObjects`). Players can drop an object of their own on the game (`tryObjectPlugin`).
+ * same one as a preview (`extraObjects`). On the settings page two buttons show a new version in the place of the first
+ * fountain and take it away again, and take the player there (`ctx.objects`, `ctx.teleport`). Pictures saved in the pause
+ * have a made-up logo, and the box for them has a button of this host; its settings page lists the shared ones and opens
+ * them again (`ctx.openPicture`). Players can drop an object of their own on the
+ * game (`tryObjectPlugin`).
  */
 import {
   controlText,
@@ -26,11 +30,17 @@ import {
   type GamePlugin,
   type HouseSource,
   type LoadingScreen,
+  type PackageStamp,
+  type PausePicture,
+  type PluginContext,
+  type RaceAbortedEvent,
   type RaceDoc,
   type RaceFinishedEvent,
   type RaceStats,
+  type TabRace,
   type ResultDoc,
 } from 'your-map-your-rules/engine';
+import { racePlaces } from 'your-map-your-rules/race-places';
 import 'your-map-your-rules/engine/style.css';
 import 'your-map-your-rules/engine/map.css';
 import fountainModel from '../objects/wooden-fountain/model.glb?url&no-inline';
@@ -39,10 +49,17 @@ import fountainHash from './fountain-hash.json';
 
 /** Every finish this visit (the plugin's page lists them; test scripts read them). */
 const finishes: RaceFinishedEvent[] = [];
+/** The pictures that the player shared this visit. */
+const pictures: Omit<PausePicture, 'fileName'>[] = [];
+/** Every run that ended without a finish (test scripts read them). */
+const aborted: RaceAbortedEvent[] = [];
+/** The plugin's context, for the console and test scripts. */
+let context: PluginContext<GameHandle> | undefined;
 
 const examplePlugin: GamePlugin<GameHandle> = {
   name: 'example',
   setup(ctx) {
+    context = ctx;
     // a screen of the host's own over the game: while it is open, no key, mouse or gamepad moves the player behind it.
     // A modal <dialog> also keeps the clicks and the focus to itself; Escape closes it
     const howTo = document.createElement('dialog');
@@ -73,7 +90,25 @@ const examplePlugin: GamePlugin<GameHandle> = {
     const intro = document.createElement('p');
     intro.textContent = 'This page comes from the example host’s plugin. Finishes of this visit:';
     const list = document.createElement('ul');
-    content.append(intro, list);
+    const actions = document.createElement('p');
+    const shared = document.createElement('p');
+    content.append(intro, list, actions, shared);
+
+    // a new version of the fountain in the place of the old one: only this player sees it, and in a race the old one is there
+    const swap = Object.assign(document.createElement('button'), { type: 'button' });
+    let swapped = false;
+    const showSwap = (on: boolean) => {
+      swapped = on;
+      swap.textContent = on ? 'Show the old fountain' : 'Show the new fountain';
+      const old = middle && extraObjects(middle)[0]!;
+      ctx.objects?.show(on && old ? [{ ...old, id: 'fountain-new', name: 'Fountain, version 2', place: { ...old.place, heading: 135 }, insteadOf: old.id }] : []);
+    };
+    swap.addEventListener('click', () => showSwap(!swapped));
+    showSwap(false);
+    // the player goes there, as with the teleport of the map
+    const visit = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Go to the fountain' });
+    visit.addEventListener('click', () => middle && void ctx.teleport?.({ e: middle.e0 - 3, n: middle.n0 + 4, heading: 0, label: 'Fountain' }));
+    if (middle) actions.append(swap, ' ', visit);
     const renderList = () => {
       list.replaceChildren(
         ...finishes.map((f) => {
@@ -83,13 +118,42 @@ const examplePlugin: GamePlugin<GameHandle> = {
         }),
       );
       if (!finishes.length) list.append(Object.assign(document.createElement('li'), { textContent: 'none yet' }));
+      // the shared pictures: a click shows the view again (a real host has the recipes on its server)
+      shared.replaceChildren(
+        ...pictures.flatMap(({ recipe }, i) => {
+          if (!recipe) return [];
+          const open = Object.assign(document.createElement('button'), { type: 'button', textContent: `Open picture ${i + 1}` });
+          open.addEventListener('click', async () => {
+            const result = await ctx.openPicture?.(recipe);
+            if (result && !result.opened) ctx.note(result.text);
+            else console.info('[example] opened a picture; not the same:', result?.differences.map((d) => d.what).join(', ') || 'nothing');
+          });
+          return [open, ' '];
+        }),
+      );
     };
     renderList();
     ctx.slot('settings.sections', { id: 'example', title: 'Example host', content, onShow: renderList });
 
-    // a button in the box of each of the player's races (a click on its name in the races list)
+    // a button in the box of each of the player's races (a click on its name in the races list). Until its first click it
+    // also stands first in the race's row, and at the right of the race's name in the editor, with a border that glows
+    const greeted = new Set<string>();
     ctx.slot('races.raceActions', {
-      buttons: (race) => [{ label: 'Hello', title: 'A button from the example host', onClick: () => ctx.note(`Hello from the example host: ${race.name}`) }],
+      buttons: (race) => [
+        {
+          label: 'Hello',
+          icon: 'done',
+          title: 'A button from the example host',
+          ...(greeted.has(race.id) ? {} : { place: 'first', emphasis: true }),
+          // a race that ends nowhere cannot be greeted: the button is there, grey and without the glow
+          disabled: !race.race?.finish,
+          onClick: () => {
+            greeted.add(race.id);
+            ctx.note(`Hello from the example host: ${race.name}`);
+            ctx.races.refreshList?.();
+          },
+        },
+      ],
     });
 
     // a line in the start panel of every race, and a box after each finish
@@ -98,6 +162,27 @@ const examplePlugin: GamePlugin<GameHandle> = {
     });
     ctx.slot('race.finished', {
       render: (f) => Object.assign(document.createElement('div'), { textContent: `Example host: ${f.race.name} finished in ${f.time.toFixed(2)} s${f.counts ? '' : ' (test drive)'}` }),
+    });
+
+    // a button beside "Save" in the pause: a real host sends the picture to its server, or opens a share dialog
+    ctx.slot('pause.picture', {
+      render: (picture) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Share', title: 'Share the picture (example host)' });
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const { blob, format, width, height, credits, recipe } = await picture.take();
+            // (the sources of the map stand beside a published picture: they are not in it)
+            pictures.push({ blob, format, width, height, credits, recipe });
+            button.textContent = `Shared ${pictures.length}`;
+          } catch (err) {
+            // the player closed the box or went on, or the device cannot make it
+            console.info('[example] no picture to share', err);
+          }
+          button.disabled = false;
+        });
+        return button;
+      },
     });
 
     // a status line in the corner
@@ -160,9 +245,44 @@ const examplePlugin: GamePlugin<GameHandle> = {
     };
     ctx.slot('races.tabs', { id: 'example-popular', title: 'Popular', content: popular, onShow: () => void showPopular() });
 
+    // a tab with races of other players, in the engine's own list: search, filters and "This area" come with it
+    // (a real host computes the places on its server, once for each race)
+    let published: Pick<TabRace, 'doc' | 'places'>[] = [];
+    ctx.on('worldReady', ({ stamp }) => {
+      if (stamp)
+        published = publicRaces(stamp).map((doc) => {
+          const places = racePlaces(doc, []);
+          return { doc, ...(places ? { places } : {}) };
+        });
+      ctx.races.refreshList?.();
+    });
+    const drive = async (doc: RaceDoc, go: (id: string) => Promise<unknown>) => {
+      const problem = await ctx.races.addShared(doc);
+      if (problem) ctx.note(problem);
+      else await go(doc.id);
+    };
+    ctx.slot('races.tabs', {
+      id: 'example-public',
+      title: 'Public races',
+      content: document.createElement('div'),
+      races: () =>
+        published.map(({ doc, places }) => ({
+          doc,
+          owner: PLAYERS[0]!,
+          ...(places ? { places } : {}),
+          start: () => void drive(doc, (id) => ctx.races.start(id)),
+          goToStart: () => void drive(doc, (id) => ctx.races.goToStart(id)),
+        })),
+    });
+
     ctx.on('raceFinished', (e) => {
       finishes.push(e);
       console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, realistic: e.realistic, physicsModified: e.physicsModified }));
+    });
+    // a run that ends without a finish: with a new run, a `raceReady` follows
+    ctx.on('raceAborted', (e) => {
+      aborted.push(e);
+      console.info('[example] raceAborted', JSON.stringify({ raceId: e.raceId, reason: e.reason, start: e.start, counts: e.counts }));
     });
     ctx.on('worldReady', (e) => console.info('[example] worldReady', JSON.stringify(e)));
   },
@@ -170,6 +290,16 @@ const examplePlugin: GamePlugin<GameHandle> = {
 
 /** Made-up players of the example's leaderboards. */
 const PLAYERS = ['Ada', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kai', 'Lu', 'Mo', 'Nia', 'Oz', 'Pia', 'Quin', 'Rae', 'Sol', 'Tam', 'Uma', 'Vic'];
+
+/** Made-up races of other players: one near the middle of the map, two farther away, and one without a start. */
+function publicRaces(stamp: PackageStamp): RaceDoc[] {
+  const made = '2026-12-01T12:00:00Z';
+  const race = (id: string, name: string, x?: number): RaceDoc => ({
+    format: 'yourmap-race', version: 1, id, name, created: made, updated: made, package: stamp, kind: 'sprint', laps: 1, gateWidth: 14, checkpoints: [], ramps: [], showRamps: false,
+    ...(x === undefined ? {} : { start: { x, z: 0, yaw: 0 }, finish: { x, z: -300, yaw: 0 } }),
+  });
+  return [race('s-middle', 'In the middle', 0), race('s-west', 'In the west', -5000), race('s-east', 'In the east', 5000), race('s-draft', 'Not finished')];
+}
 
 /** A number from a text, the same on every visit. */
 function hash(text: string): number {
@@ -239,23 +369,20 @@ function extraObjects(origin: { e0: number; n0: number }): ExtraObject[] {
 }
 
 const store = new MemoryUserStore();
-/** What stands at the top of the page "Credits": a made-up sign, two hills and a road. Your logo goes here. */
-function exampleSign(): Element {
-  const sign = new DOMParser().parseFromString(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
-      <rect width="240" height="120" rx="16" fill="#23465c"/>
-      <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
-      <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
-    </svg>`,
-    'image/svg+xml',
-  );
-  return document.importNode(sign.documentElement, true);
-}
+/** What stands at the top of the page "Credits" and in the pictures of the pause: a made-up sign, two hills and a road. Your logo goes here. */
+const EXAMPLE_SIGN = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120" role="img" aria-label="Example Drive">
+  <rect width="240" height="120" rx="16" fill="#23465c"/>
+  <path d="M0 96 70 34l44 40 38-30 88 60v4a12 12 0 0 1-12 12H16a16 16 0 0 1-16-16Z" fill="#6fa287"/>
+  <path d="m104 120 12-40h8l12 40Z" fill="#f0e6c8"/>
+</svg>`;
+const exampleSign = (): Element => document.importNode(new DOMParser().parseFromString(EXAMPLE_SIGN, 'image/svg+xml').documentElement, true);
 
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
   creditsTop: exampleSign(),
+  // an address of an image; a host has a file for it
+  pictureLogo: `data:image/svg+xml,${encodeURIComponent(EXAMPLE_SIGN)}`,
   source: new PackageSource('./map/'),
   ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,
@@ -271,4 +398,4 @@ const handle = await startGame({
   loading: loadingScreen(),
 });
 // for the console and test scripts
-Object.assign(window, { example: { handle, store, finishes } });
+Object.assign(window, { example: { handle, store, finishes, aborted, pictures, context } });

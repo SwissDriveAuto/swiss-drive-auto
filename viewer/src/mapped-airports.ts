@@ -4,7 +4,7 @@
  * lights (airport-lights.ts), the windsocks and the fence. Only a picture: nothing here collides (the fence does in
  * airport-fences.ts). The asphalt itself is the ground look of the map.
  */
-import { BoxGeometry, CylinderGeometry, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial, type Vector3 } from 'three';
+import { BoxGeometry, CylinderGeometry, type BufferGeometry, type Material, type Mesh, type MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIRCRAFT, DOOR, type AircraftSize, type LightColour, type MapObject } from '../../tools/map/world/objects-format.ts';
@@ -18,6 +18,7 @@ import { toWorld } from './object-plot.ts';
 import { ObjectScene, type ObjectGround, type Place } from './object-scene.ts';
 import { shape, tube } from './object-shapes.ts';
 import { coloured } from './street-furniture.ts';
+import type { Point3Like } from './tiles.ts';
 
 /** The marks of a runway are laid in pieces of about this length, m: only those near the camera are made. */
 const PIECE = 250;
@@ -199,7 +200,7 @@ export class MappedAirports {
   }
 
   /** `night`: the lights shine, as far as the graphics allow. */
-  update(eye: Vector3, world: AirportWorld, night?: Quality): void {
+  update(eyes: readonly Point3Like[], world: AirportWorld, night?: Quality): void {
     const { objects, version } = world.airports;
     const now = `${version} ${!!this.models}`;
     if (now !== this.drawn) {
@@ -209,8 +210,8 @@ export class MappedAirports {
       const places = this.placesOf(objects);
       if (places.length || this.scene.count.objects) this.scene.setPlaces(places);
     }
-    this.scene.update(eye, world);
-    if (night && this.scene.shown) this.lights.update(eye, night, world);
+    this.scene.update(eyes, world);
+    if (night && this.scene.shown) this.lights.update(eyes[0]!, night, world);
     else this.lights.off();
   }
 

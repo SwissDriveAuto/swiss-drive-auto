@@ -504,7 +504,7 @@ export function problemWords(p: RaceProblem | ''): string {
 }
 
 /**
- * Where "Test from here" drives from for a selection (races.ts `StartOptions`):
+ * Where "Test here" drives from for a selection (races.ts `StartOptions`):
  * from the start line with nothing (or the start) selected, from before run
  * gate `from` for a checkpoint or the finish (the gate after the last
  * checkpoint: a circuit's is its line), from behind ramp `ramp`.
@@ -516,7 +516,7 @@ export function testFrom(race: RaceDoc, s: Selection | undefined): { from?: numb
   return s.index < race.ramps.length ? { ramp: s.index } : {};
 }
 
-/** "Test from here": its tooltip naming where it drives from, or why it cannot yet (then `disabled`). */
+/** "Test here": its tooltip naming where it drives from, or why it cannot yet (then `disabled`). */
 export function testTip(race: RaceDoc, s: Selection | undefined, deps: LegDeps = {}): { tip: string; disabled: boolean } {
   const problem = problemText(race);
   if (problem) return { tip: t('races.button.testNotYetTip', { problem }), disabled: true };

@@ -25,8 +25,14 @@ export { controlText, readKeyboardLayout, CONTROL_ACTIONS } from './control-text
 export type { ControlTextOptions } from './control-text.ts';
 export type { ActionId as ControlAction } from './bindings.ts';
 export { problemText as raceProblemText } from './races.ts';
+export { raceNameProblem, tidyRaceName, type NameProblem } from './race-name.ts';
+export { raceNameProblemText } from './race-name-text.ts';
 export { LANGUAGE_KEY } from './storage-keys.ts';
 
+export type { PausePicture, PausePictureTools } from './game-picture.ts';
+export type { OpenPictureProblem, OpenPictureResult, PictureDifference, PictureDifferenceKind } from './game-open-picture.ts';
+export { checkRecipe, readRecipe, RecipeError, writeRecipe, type PictureRecipe, type RecipeProblem } from './picture-recipe.ts';
+export type { PictureFormat } from './pause-picture.ts';
 export { SLOT_NAMES } from './plugins.ts';
 export type {
   GamePlugin,
@@ -39,10 +45,14 @@ export type {
   WorldReadyEvent,
   RaceStartedEvent,
   RaceFinishedEvent,
+  RaceAbortedEvent,
+  RaceAbortReason,
   RaceStartKind,
   PhysicsOptions,
   TeleportedEvent,
+  TeleportTarget,
   SettingsChangedEvent,
+  SplitScreenChangedEvent,
   SlotSpecs,
   SlotName,
   PluginPage,
@@ -91,10 +101,11 @@ export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';
 export { landmarkFolder } from './landmark-layer.ts';
 export type { LandmarkSource, LandmarkEntry } from './landmark-layer.ts';
-export type { ExtraObject, ExtraObjects, ObjectArea } from './extra-objects.ts';
+export type { ExtraObject, ExtraObjects, ObjectArea, PluginObject } from './extra-objects.ts';
 export { vehicleFolder } from './vehicle-list.ts';
 export type { VehicleSource, VehicleEntry } from './vehicle-list.ts';
 export type { RaceBox, RaceDigest, RaceQuery } from './race-summary.ts';
+export type { EndPlace, PlaceName, RacePlaces } from './race-places.ts';
 export type { PlacedObjectsStore } from './object-layer.ts';
 export type { RoadStorage, RoadStore } from './road-design.ts';
 
@@ -113,4 +124,5 @@ export { raceTable } from './race-map.ts';
 export type { RaceTableItem, RaceTableOptions } from './race-map.ts';
 export { memoryLeaderboard, rankBoard, openingClass, BOARD_PAGE_SIZE, BOARD_MANY_PLAYS } from './race-board.ts';
 export type { RaceStats, RaceStatsLoader, LeaderboardSource, BoardCategory, BoardEntry, BoardQuery, BoardPage } from './race-board.ts';
-export type { VehicleKind } from './vehicle.ts';
+export { RACE_LIMITS } from './car-specs.ts';
+export type { VehicleKind } from './car-specs.ts';

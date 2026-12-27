@@ -25,6 +25,8 @@ import {
   hasRoom,
   invertSource,
   keyName,
+  MODES,
+  padModesOf,
   padName,
   parsePad,
   refuseKey,
@@ -40,6 +42,7 @@ import {
 import { colourChoice } from './colour-choice.ts';
 import { decimal } from './route.ts';
 import { closeButton, iconButton } from './ui-buttons.ts';
+import { modelNames, type ModelOption } from './split-choice.ts';
 import { modelPaint, type PaintOption } from './vehicle-paint.ts';
 import { colourCode } from './web-colours.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
@@ -51,7 +54,6 @@ import { BIKE_LOOKS, CAR_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, 
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 /** The options that are the id of a vehicle. */
-export type VehicleOption = 'carModel' | 'bikeModel';
 
 export interface SettingsHost {
   /** The settings as stored (not including URL overrides). */
@@ -75,7 +77,7 @@ export interface SettingsHost {
   /** Choices known only at run time (the recorded engine sounds), by option. */
   choices?(key: keyof Options): readonly string[] | undefined;
   /** The vehicles from model files that can be chosen as the car or the motorbike (vehicle-list.ts). */
-  vehicles?(key: VehicleOption): readonly { id: string; name: string }[];
+  vehicles?(key: ModelOption): readonly { id: string; name: string }[];
   /** The colour that the chosen model has itself, when it comes from a file and is loaded. */
   modelPaint?(key: PaintOption): number | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
@@ -147,6 +149,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   trains: { note: true },
   realisticRaces: { note: true },
   ghostCar: { note: true },
+  showRaceStarts: { note: true },
   raceStarts: { note: true, choices: ['near', 'everywhere'] },
   raceStartsRange: { unit: 'm', note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
   carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
@@ -161,6 +164,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   soundVolume: { percent: true },
   carSound: { choices: [] },
   bikeSound: { choices: [], note: () => ({ path: 'viewer/public/sounds/README.md' }) },
+  kartSound: { choices: [] },
   flySpeed: { unit: 'km/h', note: true },
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
@@ -172,13 +176,13 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   shadows: { note: true },
   antialias: { note: true },
 };
-const optionLabel = (key: keyof Options): string => t(`settings.option.${key}.label` as EngineKey);
+export const optionLabel = (key: keyof Options): string => t(`settings.option.${key}.label` as EngineKey);
 function optionNote(key: keyof Options): string | undefined {
   const note = OPTION_META[key].note;
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
 /** The named choices of an option; a detail level's are the same for every kind, up to the end of its range. */
-function optionChoices(key: keyof Options): string[] | undefined {
+export function optionChoices(key: keyof Options): string[] | undefined {
   const range = OPTION_RANGES[key];
   if (DETAIL_OPTIONS.has(key) && typeof range !== 'string') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
   return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
@@ -197,8 +201,10 @@ export function formatOption(key: keyof Options, v: number): string {
   return unit ? `${text} ${unit}` : text;
 }
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'kartPaint', 'carTopSpeed', 'bikeTopSpeed'];
-const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
-const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
+/** Where race starts show: at rest while they are off. */
+const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
+const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
+const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
@@ -206,6 +212,13 @@ const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardr
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
+/** The ways of moving in which the action's button works; none when the heading of its group says it already. */
+export function padPlaces(a: ActionSpec): ('walk' | 'fly' | 'drive')[] {
+  const works = (['walk', 'fly', 'drive'] as const).filter((m) => padModesOf(a).includes(m));
+  const group = GROUPS[a.group].modes.filter((m) => MODES.includes(m));
+  return a.group !== 'general' && works.length === group.length && works.every((m) => group.includes(m)) ? [] : works;
+}
+
 /** Key groups shown open on the keyboard and gamepad pages (the others fold away). */
 const OPEN_GROUPS: readonly GroupId[] = ['foot', 'drive'];
 
@@ -648,7 +661,8 @@ export class SettingsPage {
     const id = a.id as ActionId;
     const tr = table.insertRow();
     const label = actionLabel(a);
-    tr.insertCell().textContent = label;
+    const places = padPlaces(a);
+    tr.insertCell().append(label, ...(places.length ? [el('div', { className: 'small' }, t('settings.pad.where', { places: formatList(activeLocale(), places.map((m) => t(`settings.pad.where.${m}`))) }))] : []));
     const cell = tr.insertCell();
     cell.className = 'pad-cell';
     const list = b[id].pad;
@@ -782,14 +796,6 @@ export class SettingsPage {
     ];
   }
 
-  private vehicleChoices(key: VehicleOption, chosen: string): Map<string, string> {
-    const own: readonly string[] = key === 'carModel' ? CAR_LOOKS : BIKE_LOOKS;
-    const names = optionChoices(key)!;
-    const all = new Map([...own.map((id, i): [string, string] => [id, names[i]!]), ...(this.host.vehicles?.(key) ?? []).map((v): [string, string] => [v.id, v.name])]);
-    if (!all.has(chosen)) all.set(chosen, t('settings.option.vehicleMissing', { name: chosen }));
-    return all;
-  }
-
   /** The benchmark's buttons (stop while it runs) and the recorded routes, each with its run button. */
   private benchmarkSection(): Node[] {
     const b = this.host.benchmark;
@@ -825,8 +831,9 @@ export class SettingsPage {
       const note = optionNote(key);
       const choices = this.host.choices?.(key) ?? optionChoices(key);
       const range = OPTION_RANGES[key];
-      // the sound's own settings rest while the sound is off
-      const off = key !== 'sound' && SOUND_OPTIONS.includes(key) && !({ ...s.options, ...this.host.url }).sound;
+      // the sound's own settings rest while the sound is off, those of the race starts while no start shows
+      const now = { ...s.options, ...this.host.url };
+      const off = (key !== 'sound' && SOUND_OPTIONS.includes(key) && !now.sound) || (RACE_START_OPTIONS.includes(key) && !now.showRaceStarts);
       const fromUrl = key in this.host.url;
       const value = fromUrl ? this.host.url[key]! : s.options[key];
       const tr = table.insertRow();
@@ -843,7 +850,7 @@ export class SettingsPage {
         this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
       /** The vehicles to choose, by id: the built-in ones, those from files, and the saved one when it is not there now. */
-      const vehicles = range === 'id' ? this.vehicleChoices(key as VehicleOption, value as string) : undefined;
+      const vehicles = range === 'id' ? modelNames(key as ModelOption, value as string, this.host.vehicles?.(key as ModelOption) ?? []) : undefined;
       const format = (v: Options[keyof Options]) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : typeof v === 'string' ? (vehicles?.get(v) ?? v) : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
       if (vehicles) {
         const select = el('select', { id, disabled: fromUrl });
@@ -866,7 +873,7 @@ export class SettingsPage {
         box.dataset.key = id;
         box.addEventListener('change', () => {
           commit(box.checked);
-          // options that depend on this one (the sound's) follow
+          // options that depend on this one (the sound's, the race starts') follow
           this.render();
         });
         cell.append(box);

@@ -60,7 +60,7 @@ it('the small things are drawn near the camera, nearer on a lower quality', () =
   const at = (quality: Quality, away: number): number => {
     const m = new MappedPitches(() => {});
     const eye = new Vector3(20 + away, 10, 20);
-    do m.update(eye, world, undefined, quality);
+    do m.update([eye], world, undefined, quality);
     while (m.scene.count.waiting);
     return m.scene.count.standing;
   };

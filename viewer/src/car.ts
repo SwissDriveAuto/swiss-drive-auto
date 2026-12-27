@@ -24,7 +24,7 @@ import {
 import { TailLight } from './headlights.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
-import { CAR, type Vehicle } from './vehicle.ts';
+import { CAR, type DrawnVehicle } from './vehicle.ts';
 
 const GLASS = 0x10171d;
 const TRIM = 0x17181a;
@@ -359,7 +359,7 @@ export class CarModel {
   }
 
   /** Moves the model to the vehicle's pose. */
-  sync(v: Vehicle): void {
+  sync(v: DrawnVehicle): void {
     this.root.position.copy(v.position);
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const p of this.pivots) p.rotation.y = -v.steer;

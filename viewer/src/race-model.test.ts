@@ -160,6 +160,39 @@ describe('a race run', () => {
   });
 });
 
+describe('a run that starts at "go" with others', () => {
+  it('has the clock of all from "go", and knows how long its vehicle stood', () => {
+    const r = sprint();
+    const alone = new RaceRun(r);
+    drive(alone, 0, 0, -401, 0);
+    const run = new RaceRun(r);
+    run.go(0);
+    assert.equal(run.state, 'running');
+    assert.equal(run.moved, false);
+    // 1.5 s on the line, then the same drive
+    for (let t = 0; t < 1.5; t += 0.1) run.update(0, 0, t, 0, 0, t + 0.1);
+    assert.equal(run.stood, 0);
+    drive(run, 0, 0, -401, 1.5);
+    assert.ok(run.moved);
+    assert.equal(run.state, 'finished');
+    assert.ok(Math.abs(run.finishedIn! - run.stood - alone.finishedIn!) < 1e-9, 'without the time on the line it is the time of a race alone');
+    assert.ok(Math.abs(run.finishedIn! - 1.5 - alone.finishedIn!) < 0.1);
+    assert.equal(alone.stood, 0);
+  });
+
+  it('from the second row of a circuit the start line is no missed gate', () => {
+    const r = { ...sprint(), kind: 'circuit' as const, laps: 2 };
+    const start = r.start!;
+    const events = (go: boolean) => {
+      const run = new RaceRun(r);
+      if (go) run.go(0);
+      return [...run.update(start.x, start.z + 8, 0, start.x, start.z + 7, 0.1), ...run.update(start.x, start.z + 7, 0.1, start.x, start.z - 1, 0.5)].map((e) => e.type);
+    };
+    assert.deepEqual(events(true), []);
+    assert.deepEqual(events(false), ['start', 'missed']);
+  });
+});
+
 describe('race files', () => {
   it('accept a new race and refuse bad ones with every problem', () => {
     const r = sprint();
@@ -308,6 +341,17 @@ describe('race files', () => {
     assert.throws(() => checkResult(withMine({ bike: 3 })), /bike/);
     assert.throws(() => checkResult({ ...bare.doc, players: { 'Not A Slug': { recent: [] } } }), /player id/);
     assert.throws(() => checkResult({ ...bare.doc, version: 3 }), /version/);
+  });
+
+  it('keep the times of the go-kart in classes of its own, in a file that older versions read', () => {
+    const before = addResult(addResult(undefined, 'sample-race', STAMP, 50, []).doc, 'sample-race', STAMP, 48, [], new Date(), { vehicle: 'bike', trees: true }).doc;
+    const { doc, record } = addResult(before, 'sample-race', STAMP, 40, [], new Date(), { vehicle: 'kart', trees: true });
+    assert.equal(record, true, 'its first time, whatever the others drove');
+    const r = playerResults(checkResult(JSON.parse(JSON.stringify(doc))), FIRST_PLAYER)!;
+    assert.deepEqual([r.best?.time, r.bike?.best?.time, classResults(r, { vehicle: 'kart', trees: true })?.best?.time], [50, 48, 40]);
+    // the place of the other classes since version 1: who does not know a key leaves it alone
+    assert.deepEqual(Object.keys(r.classes!), ['kart']);
+    assert.equal(fastestBest(doc, { vehicle: 'car', trees: true })?.time, 50);
   });
 
   it('keep arcade and realistic runs apart, and read old results as arcade runs', () => {

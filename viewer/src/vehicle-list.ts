@@ -3,19 +3,19 @@
  * and the look of the chosen one. A file is read only when its vehicle is chosen, checked before anything else sees it
  * (vehicle-file.ts), and never stops the game: what cannot be shown leaves the built-in vehicle in its place.
  */
-import { KINDS } from '../../tools/object/standard.ts';
+import { KINDS, type VehicleType } from '../../tools/object/standard.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 import type { BikeDesign } from './bike-model.ts';
 import type { CarDesign } from './car.ts';
 import { fetchModel, listModels, messageOf, modelFolder, type ModelSource } from './model-folder.ts';
-import { BIKE_LOOKS, CAR_LOOKS } from './settings.ts';
-import type { VehicleKind } from './vehicle.ts';
+import { BIKE_LOOKS, CAR_LOOKS, type Options } from './settings.ts';
 import type { VehicleLook } from './vehicle-file.ts';
+import type { PaintOption } from './vehicle-paint.ts';
 
 /** A vehicle in the list. Its `id` is what the settings keep. */
 export interface VehicleEntry {
   id: string;
-  kind: VehicleKind;
+  kind: VehicleType;
   name: string;
 }
 
@@ -47,6 +47,9 @@ export class VehicleList {
   private readonly items = new Map<string, Item>();
   private readonly o: VehicleListOptions;
   private listed = false;
+  private lists: Promise<void> | undefined;
+  /** The files that are read, or were: they never reject. */
+  private readonly reads = new Map<string, Promise<unknown>>();
   /** Vehicles that the player has been told about. */
   private readonly told = new Set<string>();
 
@@ -59,7 +62,20 @@ export class VehicleList {
   }
 
   /** Reads the lists of all sources; one that fails has no vehicles. */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    return (this.lists ??= this.readLists());
+  }
+
+  /** Whether a vehicle can be shown, once it is read. */
+  async available(kind: VehicleType, id: string): Promise<boolean> {
+    if (BUILT_IN.has(id)) return true;
+    await this.load();
+    const look = this.look(kind, id);
+    await this.reads.get(id);
+    return !!(look ?? this.look(kind, id));
+  }
+
+  private async readLists(): Promise<void> {
     const { sources, signal } = this.o;
     const list = await listModels(sources, entryOf, signal, (m) => this.log(m), BUILT_IN);
     if (signal.aborted) return;
@@ -69,7 +85,7 @@ export class VehicleList {
   }
 
   /** The vehicles of a kind that can be chosen, by name. */
-  of(kind: VehicleKind): VehicleEntry[] {
+  of(kind: VehicleType): VehicleEntry[] {
     return [...this.items.values()].filter((v) => v.kind === kind && !(v.state instanceof Error)).map(({ id, name }) => ({ id, kind, name })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -83,19 +99,26 @@ export class VehicleList {
     return look?.kind === 'bike' ? look.design : undefined;
   }
 
+  /** The colour that the chosen model has itself, when it comes from a file and is loaded. */
+  paint(key: PaintOption, o: Pick<Options, 'carModel' | 'bikeModel'>): number | undefined {
+    return (key === 'carPaint' ? this.car(o.carModel) : key === 'bikePaint' ? this.bike(o.bikeModel) : undefined)?.paint;
+  }
+
   /** The look of a chosen vehicle; undefined while it loads (`onChange` tells) and for one that cannot be shown. */
-  private look(kind: VehicleKind, id: string): VehicleLook | undefined {
+  private look(kind: VehicleType, id: string): VehicleLook | undefined {
     const item = this.items.get(id);
     if (!item || item.kind !== kind || item.state === 'loading' || item.state instanceof Error) return undefined;
     if (item.state) return item.state;
     item.state = 'loading';
-    void this.read(item).then(
+    const read = this.read(item).then(
       (look) => (item.state = look),
       (err: unknown) => {
         item.state = err instanceof Error ? err : new Error(String(err));
         if (!this.o.signal.aborted) this.log(`"${id}" cannot be shown: ${messageOf(err)}`);
       },
-    ).then(() => !this.o.signal.aborted && this.o.onChange());
+    );
+    this.reads.set(id, read);
+    void read.then(() => !this.o.signal.aborted && this.o.onChange());
     return undefined;
   }
 
@@ -109,7 +132,7 @@ export class VehicleList {
   }
 
   /** The name of the chosen vehicle when it cannot be shown, once for each: the player reads it one time. */
-  problemOf(kind: VehicleKind, id: string): string | undefined {
+  problemOf(kind: VehicleType, id: string): string | undefined {
     if (!this.listed || BUILT_IN.has(id) || this.told.has(id)) return undefined;
     const item = this.items.get(id);
     if (item && item.kind === kind && !(item.state instanceof Error)) return undefined;

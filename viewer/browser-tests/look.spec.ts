@@ -22,7 +22,7 @@ const settings = (game: Game, options: Record<string, unknown>) =>
 
 test.describe('pictures', () => {
   for (const quality of ['lowest', 'low', 'medium', 'high'])
-    test(`${quality}: not black or empty by day, by night, with snow and while it snows`, async ({ game }) => {
+    test(`${quality}: not black or empty by day, by night, with snow and while it snows`, { tag: quality === 'lowest' ? '@core' : [] }, async ({ game }) => {
       await game.open({ x: 300, y: -40, up: 12, heading: 60 }, { quality });
       const page = await game.settings('World');
       const day = await picture(game);

@@ -33,6 +33,7 @@ describe('race names', () => {
     assert.equal(autoRaceName('Testville', 'Sampleton'), 'Testville – Sampleton');
     assert.equal(autoRaceName('Testville', 'testville'), 'Testville');
     assert.equal(autoRaceName('', 'Sampleton'), '');
+    assert.equal(autoRaceName('Testville | Villetest', 'Sampleton | Tonsample'), 'Testville – Sampleton', 'the first of two names');
   });
 
   it('the placeholder, numbered or not', () => {

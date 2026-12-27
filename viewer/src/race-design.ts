@@ -392,7 +392,7 @@ export class Designer3d {
     this.panel.replaceChildren(...parts);
   }
 
-  /** "Test from here": from the selection, else the start; disabled with the reason while the race cannot be driven. */
+  /** "Test here": from the selection, else the start; disabled with the reason while the race cannot be driven. */
   private testButton(race: RaceDoc, s: Selection | undefined, key: string): HTMLButtonElement {
     const test = testTip(race, s);
     return button(t('races.button.testFromHere'), t('races.design.testTip', { tip: test.tip, key }), () => this.action('design-test'), test.disabled);

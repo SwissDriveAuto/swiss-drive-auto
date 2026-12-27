@@ -17,7 +17,7 @@ import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
-import { CAR, KART, Vehicle, type DriveKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
+import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -82,12 +82,14 @@ export class Driving {
   bikeModel = new BikeModel();
   readonly kartModel = new KartModel();
   /** The vehicle in use (`switchTo` changes it). */
-  kind: DriveKind = 'car';
+  kind: VehicleKind = 'car';
   /** Called after every physics step of any vehicle (a race's gates and ramps). */
   onStep: ((dt: number) => void) | undefined;
   /** A vehicle has been got into (it stays parked where it was left). */
   placed = false;
   active = false;
+  /** Not drawn: a picture that is opened shows other vehicles. */
+  private away = false;
   view: CameraView = 'chase';
   /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
   extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
@@ -114,7 +116,7 @@ export class Driving {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
       roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level),
-      surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
+      surfaceAt: (x: number, z: number, race: boolean) => world.roads.surfaceAt(x, z, race),
       obstacles: world.obstacles,
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
@@ -138,7 +140,7 @@ export class Driving {
    * Changes the vehicle: the new one takes the place of the old (position, heading and,
    * driving, the speed along the heading). Returns false when it is the one in use.
    */
-  switchTo(kind: DriveKind): boolean {
+  switchTo(kind: VehicleKind): boolean {
     if (kind === this.kind) return false;
     const from = this.vehicle;
     const p = from.position;
@@ -175,9 +177,17 @@ export class Driving {
     return true;
   }
 
-  /** In a race both of its vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
+  /** Takes the vehicles out of the scene for good. */
+  dispose(): void {
+    for (const m of [this.model, this.bikeModel, this.kartModel]) {
+      m.root.removeFromParent();
+      m.dispose();
+    }
+  }
+
+  /** In a race all vehicles leave the ground by the rule of all races before (vehicle.ts `DriveVehicle.raceRules`). */
   set raceRules(on: boolean) {
-    this.car.raceRules = this.bike.raceRules = on;
+    this.car.raceRules = this.bike.raceRules = this.kart.raceRules = on;
   }
 
   /** Switches the rear lights of all vehicles on for the night. */
@@ -194,10 +204,16 @@ export class Driving {
     return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.drawn.groundPitch : v.pitch, speed: this.active ? v.speed : 0, braking: this.active && v.braking };
   }
 
+  set hidden(on: boolean) {
+    this.away = on;
+    this.showModels();
+  }
+
   private showModels(): void {
-    this.model.root.visible = this.placed && this.kind === 'car';
-    this.bikeModel.root.visible = this.placed && this.kind === 'bike';
-    this.kartModel.root.visible = this.placed && this.kind === 'kart';
+    const drawn = this.placed && !this.away;
+    this.model.root.visible = drawn && this.kind === 'car';
+    this.bikeModel.root.visible = drawn && this.kind === 'bike';
+    this.kartModel.root.visible = drawn && this.kind === 'kart';
     this.syncModel(0);
   }
 
@@ -248,6 +264,15 @@ export class Driving {
   placeClear(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
     this.placeAt(x, z, yaw, nearY, level);
     this.outOfWalls();
+  }
+
+  /** At rest where it is, at once; false in the air: it lands first. */
+  halt(): boolean {
+    const v = this.vehicle;
+    if (!v.grounded) return false;
+    const { x, y, z } = v.position;
+    v.place(x, z, v.yaw, y + 0.3, v.level);
+    return true;
   }
 
   /**
@@ -323,13 +348,36 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
-    // the vehicle stays parked where it was left, with its whole rider (hidden in the rider's own view)
-    this.active = false;
-    if (this.bikeModel.firstPerson || this.kartModel.firstPerson) {
-      this.bikeModel.firstPerson = this.kartModel.firstPerson = false;
-      this.syncModel(0);
-    }
+    this.park();
     return v.yaw;
+  }
+
+  /** Nobody drives any more: the vehicle stays where it was left, with its whole rider (hidden in the rider's own view). */
+  park(): void {
+    this.active = false;
+    this.showWhole();
+  }
+
+  /** A frame of a vehicle that was left while it moved: it stands at once, or lands first (or gets up after a crash). True when it stands. */
+  settle(dt: number): boolean {
+    if (this.vehicle.grounded && !(this.kind === 'bike' && this.bike.crash)) {
+      this.halt();
+      this.syncModel(0);
+      return true;
+    }
+    this.vehicle.update(dt, { throttle: 0, steer: 0, handbrake: true, lean: 0 });
+    this.syncModel(dt);
+    return false;
+  }
+
+  /** Whether the whole rider is drawn, also in the rider's own view (a camera looks from outside); the next `update` decides again. */
+  showWhole(whole = true): void {
+    const inside = !whole && this.view === 'hood';
+    const bike = inside && !this.bike.crash;
+    if (this.bikeModel.firstPerson === bike && this.kartModel.firstPerson === inside) return;
+    this.bikeModel.firstPerson = bike;
+    this.kartModel.firstPerson = inside;
+    this.syncModel(0);
   }
 
   /** Back onto the nearest road (stuck, flipped or lost), facing along it. */

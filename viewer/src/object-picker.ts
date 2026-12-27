@@ -5,7 +5,7 @@
  */
 import { foldName } from '../../tools/map/world/nav-format.ts';
 import { t } from './locale.ts';
-import { searchObjects, type ObjectType } from './object-catalog.ts';
+import { searchObjects, type ObjectType, type ReadyGroup } from './object-catalog.ts';
 import type { SavedGroup } from './object-doc.ts';
 import { iconButton, iconSvg } from './ui-buttons.ts';
 
@@ -14,6 +14,9 @@ export interface SavedGroups {
   place(group: SavedGroup): void;
   remove(group: SavedGroup): void;
 }
+
+/** A group of the catalogue in the form of one that the player saved, with its name in their language. */
+const readyGroup = ({ id, name, of }: ReadyGroup): SavedGroup => ({ id, kind: 'saved-group', name: t(name), of });
 
 export class ObjectPicker {
   readonly root = document.createElement('div');
@@ -72,21 +75,24 @@ export class ObjectPicker {
         group.setAttribute('role', 'group');
         group.setAttribute('aria-label', t(category.name));
         group.append(
-          ...category.types.map((type) => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.dataset.type = type.id;
-            const icon = iconSvg(type.icon);
-            b.append(...(icon ? [icon] : []), Object.assign(document.createElement('span'), { textContent: t(type.name) }));
-            b.addEventListener('click', () => this.choose(type));
-            return b;
-          }),
+          ...(category.groups ?? []).map((g) => this.typeButton(g, g.id, () => this.saved.place(readyGroup(g)))),
+          ...category.types.map((type) => this.typeButton(type, type.id, () => this.choose(type))),
         );
         return [head, group];
       }),
     );
     if (!found.length && !groups.length) this.list.append(Object.assign(document.createElement('small'), { textContent: t('edit.object.noMatch') }));
     this.press();
+  }
+
+  private typeButton({ name, icon: drawing }: Pick<ReadyGroup, 'name' | 'icon'>, id: string, choose: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.type = id;
+    const icon = iconSvg(drawing);
+    b.append(...(icon ? [icon] : []), Object.assign(document.createElement('span'), { textContent: t(name) }));
+    b.addEventListener('click', choose);
+    return b;
   }
 
   private groupList(groups: readonly SavedGroup[]): HTMLElement[] {

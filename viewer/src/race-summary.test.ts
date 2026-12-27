@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { inFrame, newRace, raceProblem, type PackageStamp, type RaceDoc } from './race-model.ts';
-import { boxText, checkDigest, digestInFrame, digestLv95, digestProblem, parseBox, raceDigest } from './race-summary.ts';
+import { boxText, checkDigest, digestCourse, digestInFrame, digestLv95, digestProblem, parseBox, raceDigest } from './race-summary.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 
 // invented races: 1000 m east and 500 m north of an invented origin, and the same place in another frame
@@ -30,6 +30,22 @@ describe('the digest of a race', () => {
     assert.deepEqual(digestInFrame(raceDigest(r), OTHER), raceDigest(inFrame(r, OTHER)));
     assert.deepEqual(digestLv95(raceDigest(r)), { e: 2601000, n: 1200500 });
     assert.deepEqual(digestLv95(digestInFrame(raceDigest(r), OTHER)), { e: 2601000, n: 1200500 });
+  });
+
+  it('knows where the race goes, to the metre, in the frame of its map', () => {
+    const r = race('a', { checkpoints: [{ x: 1000.4, z: -600.6, yaw: 0 }], kind: 'circuit' });
+    const { finish: _finish, ...open } = r;
+    assert.deepEqual([raceDigest(r).way, raceDigest(open).way], [[[1000, -601], [1000, -900]], [[1000, -601]]]);
+    const course = digestCourse(digestInFrame(raceDigest(r), OTHER))!;
+    assert.deepEqual([course.kind, course.package.origin, course.start, course.checkpoints, course.finish], ['circuit', OTHER.origin, { x: 0, z: 500, yaw: 0 }, [{ x: 0, z: 399 }], { x: 0, z: 100 }]);
+  });
+
+  it('of an older server has no way: it is accepted, and only its course is not known', () => {
+    const { way: _way, ...old } = raceDigest(race('a'));
+    assert.deepEqual(checkDigest(old), old);
+    assert.equal(digestCourse(old), undefined);
+    assert.deepEqual(digestInFrame(old, OTHER).start, { x: 0, z: 500, yaw: 0 });
+    for (const way of [[], [[1, 2], [3, 4]], [[1, '2']], [[1, 2, 3]], [[1, 1e9]], 'x']) assert.throws(() => checkDigest({ ...old, way }), /way/);
   });
 
   it('is refused with every problem', () => {

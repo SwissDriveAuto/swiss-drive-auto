@@ -2,7 +2,8 @@
  * Race names (pure): unique per player, compared trimmed and without case; a
  * name already taken gets the next free number ("Bern – Thun 1", "Bern – Thun 2").
  * A new race left unnamed is named after the town of its start, plus the
- * finish's town when a sprint ends in another one ("Bern – Thun").
+ * finish's town when a sprint ends in another one ("Bern – Thun"). A place
+ * with two names ("Winterthur | Winterthour") gives the first.
  */
 import { LIMITS } from './race-model.ts';
 
@@ -25,8 +26,7 @@ export function uniqueName(name: string, taken: Iterable<string>): string {
 
 /** The automatic name: the start's town, with the finish's town after a dash when it differs; '' without a start town. */
 export function autoRaceName(startTown: string, finishTown = ''): string {
-  const a = startTown.trim();
-  const b = finishTown.trim();
+  const [a, b] = [startTown, finishTown].map((town) => town.split('|')[0]!.trim()) as [string, string];
   if (!a) return '';
   return b && key(b) !== key(a) ? `${a} – ${b}` : a;
 }

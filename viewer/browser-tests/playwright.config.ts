@@ -9,6 +9,7 @@ takeRun(path.join(import.meta.dirname, '.running'));
 
 export default defineConfig({
   testDir: import.meta.dirname,
+  testMatch: '*.spec.ts',
   outputDir: path.join(import.meta.dirname, 'results'),
   workers: WORKERS,
   fullyParallel: true,

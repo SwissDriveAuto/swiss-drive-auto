@@ -121,6 +121,13 @@ export function extended(net: RailNet, route: Route): { route: Route; shift: num
   return { route: way, shift };
 }
 
+/** The same way in the other direction. */
+export function turnedRoute(net: RailNet, route: Route): Route {
+  const way = routeOver(net, turned(route.parts));
+  way.start = way.length - route.start;
+  return way;
+}
+
 function routeOver(net: RailNet, parts: readonly Part[], start?: { track: number; at: number }): Route {
   const points: number[] = [];
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };

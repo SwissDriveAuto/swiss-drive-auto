@@ -117,7 +117,7 @@ describe('a crossing on the drawn road', () => {
     for (const mapped of [undefined, spaces]) {
       const life = new StreetLife();
       const bare: StreetSource = { roads: narrow, ground: paved, terrain: () => 500, version: () => 1, ...(mapped ? { mapped } : {}) };
-      const update = (crossings: PlacedCrossing[]) => life.update(new Vector3(100, 502, 0), 'low', { ...bare, crossings }, 0, true);
+      const update = (crossings: PlacedCrossing[]) => life.update([new Vector3(100, 502, 0)], 'low', { ...bare, crossings }, 0, true);
       // what a vehicle meets: two cylinders of 0.9 m for each car
       const cars = () => {
         const out: number[] = [];

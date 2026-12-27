@@ -124,6 +124,10 @@ export const ACTIONS = [
   { id: 'vehicle', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
   { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  // (the map's own button restarts a race in a vehicle)
+  { id: 'drive-map', group: 'drive', kind: 'button', pad: ['b12'], only: 'pad' },
+  { id: 'vehicle-look', group: 'drive', kind: 'button', keys: ['F4'], pad: ['b13'] },
+  { id: 'engine-sound', group: 'drive', kind: 'button' },
   { id: 'race-start', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
   { id: 'race-driver', group: 'drive', kind: 'button', modes: MODES, keys: ['KeyP'], only: 'keys' },
@@ -175,6 +179,8 @@ export const ACTIONS = [
   { id: 'coords', group: 'general', kind: 'button' },
   { id: 'address', group: 'general', kind: 'button' },
   { id: 'tree-collisions', group: 'general', kind: 'button' },
+  // (no button while flying: all of them are taken there)
+  { id: 'pause', group: 'general', kind: 'button', keys: ['Pause', 'KeyJ'], pad: ['b5'], padModes: ['walk', 'drive'] },
   { id: 'mouse-lock', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
   { id: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
   { id: 'settings', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
@@ -183,6 +189,13 @@ export const ACTIONS = [
 export type ActionId = (typeof ACTIONS)[number]['id'];
 /** Everything `onAction` handles: the bindable actions and the VR controller's overlay toggle. */
 export type Action = ActionId | 'hud';
+
+/** What a person does with their own vehicle, and in the air (split-fly.ts: `drive` and `fly` change between the two). */
+const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'vehicle-look', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
+/** What is done to the game that everybody plays. */
+const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'quality', 'buildings', 'ground', 'roads', 'race-start', 'race-abort', 'drive-run']);
+/** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, trains, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */
+export const actionOwner = (a: Action): 'seat' | 'game' | undefined => (SEAT_ACTIONS.has(a) ? 'seat' : GAME_ACTIONS.has(a) ? 'game' : undefined);
 
 /** The table, typed for reading. */
 export const SPECS: readonly ActionSpec[] = ACTIONS;
@@ -259,9 +272,10 @@ export const keyHeld = (b: Bindings, id: ActionId, down: ReadonlySet<string>): b
  * The button actions a key press triggers in `mode`: those bound to the key
  * that act in this mode, or else all bound to it, so that a key of a mode one
  * is not in still says why it does nothing (F while driving: "leave the car first").
+ * An action for the gamepad only has no key in a person's own bindings (settings.ts), but in a half of the keyboard.
  */
 export function keyActions(b: Bindings, code: string, mode: Mode, layer?: Layer): ActionId[] {
-  const bound = SPECS.filter((a) => a.kind === 'button' && a.only !== 'pad' && b[a.id as ActionId].keys.includes(code));
+  const bound = SPECS.filter((a) => a.kind === 'button' && b[a.id as ActionId].keys.includes(code));
   // the tool's keys win while it is on; outside it they do nothing
   const own = layer ? bound.filter((a) => modesOf(a).includes(layer)) : [];
   if (layer === 'place' && placeTakesKey(b, code)) return own.map((a) => a.id as ActionId);

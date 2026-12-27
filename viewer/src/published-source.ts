@@ -394,6 +394,11 @@ export class PublishedSource implements TileSource {
     this.fetcher = fetcher;
   }
 
+  /** This one block (`TileSource.revisions`). */
+  get revisions(): Record<string, { revision: string }> {
+    return { [this.block]: { revision: this.revision } };
+  }
+
   /** The player asks again (`TileSource.retry`). */
   retry(): void {
     this.fetcher.retry();

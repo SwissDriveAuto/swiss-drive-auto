@@ -31,6 +31,10 @@ export class FakeEvent {
   stopPropagation(): void {
     this.stopped = true;
   }
+  /** (the other listeners of the same element still hear it here) */
+  stopImmediatePropagation(): void {
+    this.stopped = true;
+  }
 }
 
 class FakeTarget {
@@ -100,6 +104,8 @@ export class FakeNode extends FakeTarget {
     const has = () => new Set(this.className.split(' ').filter(Boolean));
     return {
       contains: (c: string) => has().has(c),
+      add: (...cs: string[]) => void (this.className = [...new Set([...has(), ...cs])].join(' ')),
+      remove: (...cs: string[]) => void (this.className = [...has()].filter((c) => !cs.includes(c)).join(' ')),
       toggle: (c: string, on: boolean) => {
         const s = has();
         if (on) s.add(c);
@@ -140,6 +146,10 @@ export class FakeNode extends FakeTarget {
       node.parent = this;
       this.children.push(node);
     }
+  }
+  appendChild(node: FakeNode): FakeNode {
+    this.append(node);
+    return node;
   }
   /** Adds an option to a select. */
   add(option: FakeNode): void {

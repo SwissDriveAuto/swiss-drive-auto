@@ -80,5 +80,15 @@ All map-data improvements you contribute are licensed under the **ODbL** (with c
 
 - Conventional Commits with an all-lowercase subject: `type(scope): short subject`.
 - `npm run check` must pass.
-- `npm run test:browser` must pass when you change the viewer (`viewer/`) or the format of a map package. It plays the game in a browser, which you install once with `npx playwright install --only-shell chromium` (see [Browser tests](viewer/README.md#browser-tests)). `npm run check` does not start a browser. When a script can test what you add, add a test there.
+- `npm run test:browser:changed` must pass when you change the viewer (`viewer/`) or the format of a map package. It runs the browser tests of the areas that your branch touches, and a small core; when it is not sure, it runs all of them ([Only the tests of a change](viewer/README.md#only-the-tests-of-a-change)). Say in the pull request which areas ran. It plays the game in a browser, which you install once with `npx playwright install --only-shell chromium` (see [Browser tests](viewer/README.md#browser-tests)). `npm run check` does not start a browser. When a script can test what you add, add a test there.
 - One topic per commit; do not push to `main` directly (GitHub refuses it).
+
+## Small and large releases
+
+A **small release** needs only `npm run check`, the core and the tests of the touched areas (`npm run test:browser:changed`) before it goes online. All browser tests run afterwards, also when it is online already.
+
+- **Small:** texts, translations, colours, pictures, links, the order or look of a panel, a default setting, a small fix in one area.
+- **Never small:** sign-in and accounts, the database, saving and loading, race times and leaderboards, physics and collisions, the map format, a new version of a dependency.
+- The pull request says "small release" and why. When it is not clear, it is a large one, and all browser tests run before it.
+- When a small change is in a file that runs all tests (a colour in a style sheet, a default setting), name the areas yourself with `--areas` and say so in the pull request.
+- The version before stays ready. When the later run finds a real fault, go back to that version or fix it at once, and tell the owner.

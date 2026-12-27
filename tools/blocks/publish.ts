@@ -11,6 +11,7 @@
  * names and `SOURCE_DATA` allows, so that a host can offer them (ODbL 4.6).
  */
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
@@ -442,6 +443,8 @@ export interface PublishOptions {
   /** New files read back byte for byte after the upload (default 16, plus the index and the manifest). */
   verifySample?: number;
   now?: () => Date;
+  /** Waits between two reads of the catalog (tests: at once). */
+  wait?: (ms: number) => Promise<unknown>;
   log?: (line: string) => void;
 }
 
@@ -504,6 +507,30 @@ async function readCatalog(store: ObjectWriter, now: Date): Promise<{ catalog: C
   const bytes = await store.getBytes(CATALOG_KEY);
   if (!bytes) return { catalog: { format: CATALOG_FORMAT, version: CATALOG_VERSION, updated: now.toISOString(), blocks: {} } };
   return { catalog: checkCatalog(JSON.parse(new TextDecoder().decode(bytes))), bytes };
+}
+
+/** The waits before `catalog.json` is read again: a storage may return the version before for a moment. */
+export const CATALOG_WAITS_MS: readonly number[] = [500, 1000, 2000, 4000, 8000];
+
+/**
+ * Reads the catalog back until the storage returns what was written. It is the one object that is written again under
+ * the same name, so only `before` (undefined: there was none) is worth another read. Anything else is the write of
+ * somebody else: an error at once, and nothing is written over it.
+ */
+async function verifyCatalog(store: ObjectWriter, written: Uint8Array, before: Uint8Array | undefined, wait: (ms: number) => Promise<unknown>, log: (line: string) => void): Promise<void> {
+  for (let read = 0; ; read++) {
+    const got = await store.getBytes(CATALOG_KEY);
+    if (sameBytes(got, written)) return;
+    if (got ? !before || !sameBytes(got, before) : before) {
+      throw new Error(`verify failed for catalog.json: the storage returns ${got ? 'another catalog, neither the new one nor the one before; perhaps a second publish ran at the same time' : 'no catalog, but there was one before'}. Look which blocks it names, then publish again`);
+    }
+    const ms = CATALOG_WAITS_MS[read];
+    if (ms === undefined) {
+      throw new Error(`verify failed for catalog.json: after ${read + 1} reads the storage still returns ${before ? 'the version before this publish' : 'no catalog'}. The files are there: run the same command again in a few minutes`);
+    }
+    log(`catalog.json: the storage still returns ${before ? 'the version before' : 'none'}, reading it again in ${ms / 1000} s`);
+    await wait(ms);
+  }
 }
 
 /**
@@ -637,7 +664,7 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
     catalog.updated = now().toISOString();
     const bytes = json(catalog);
     await store.put(CATALOG_KEY, bytes, { contentType: 'application/json', cacheControl: 'no-cache' });
-    if (!sameBytes(await store.getBytes(CATALOG_KEY), bytes)) throw new Error('verify failed for catalog.json');
+    await verifyCatalog(store, bytes, oldCatalogBytes, opts.wait ?? sleep, log);
     catalogWritten = true;
     log(`catalog.json written (${Object.keys(catalog.blocks).length} blocks)`);
   }

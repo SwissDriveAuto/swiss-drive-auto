@@ -36,6 +36,7 @@ import {
 } from 'three';
 import { beaconOpacity, columnGeometry } from './beacon.ts';
 import { BikeModel } from './bike-model.ts';
+import { KartModel } from './kart-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
@@ -134,6 +135,7 @@ export interface StartMarker {
 
 interface MarkerObject {
   id: string;
+  name: string;
   width: number;
   leg: Leg | undefined;
   pose: Pose;
@@ -293,11 +295,12 @@ function makeGhostly(root: Object3D): void {
   });
 }
 
-/** A translucent copy of the car (or the motorbike) that replays the best run. */
+/** A translucent copy of the car, the motorbike or the go-kart that replays the best run. */
 export class GhostCar {
   readonly model = new CarModel();
   /** Replaced by `setBikeLook`. */
   bike = new BikeModel();
+  readonly kart = new KartModel();
   private readonly keepBright: (root: Object3D) => void;
 
   /** `keepBright`: lets a new model stay visible at night. */
@@ -307,7 +310,9 @@ export class GhostCar {
     this.model.root.visible = false;
     this.bike.root.name = 'ghost-bike';
     this.bike.root.visible = false;
-    for (const root of [this.model.root, this.bike.root]) {
+    this.kart.root.name = 'ghost-kart';
+    this.kart.root.visible = false;
+    for (const root of [this.model.root, this.bike.root, this.kart.root]) {
       makeGhostly(root);
       keepBright(root);
     }
@@ -327,14 +332,21 @@ export class GhostCar {
   set night(on: boolean) {
     this.model.tail.set({ night: on });
     this.bike.tail.set({ night: on });
+    this.kart.tail.set({ night: on });
   }
 
+  /** What it shows now; undefined: nothing. */
+  shown: { pose: GhostPose; vehicle: VehicleKind } | undefined;
+
   show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {
+    this.shown = p && { pose: p, vehicle };
     const root = this.model.root;
     root.visible = !!p && vehicle === 'car';
     this.bike.root.visible = !!p && vehicle === 'bike';
+    this.kart.root.visible = !!p && vehicle === 'kart';
     if (!p) return;
     if (vehicle === 'bike') return this.bike.showPose(p);
+    if (vehicle === 'kart') return this.kart.showPose(p);
     root.position.set(p.x, p.y, p.z);
     root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
@@ -362,6 +374,8 @@ export class RaceScene {
   private rebasing: RampSet | undefined;
   private markers: MarkerObject[] = [];
   private lastHeights = 0;
+  /** The time of the frame, s. */
+  private now = 0;
   private lastDrape = 0;
   private decalMap: DataTexture | undefined;
   private decalMats: { live: MeshBasicMaterial; idle: MeshBasicMaterial } | undefined;
@@ -378,7 +392,7 @@ export class RaceScene {
     // taller than a plain beacon column, so the next gate shows from far over roofs and trees
     this.column.scale.set(1.2, 2.6, 1.2);
     this.column.visible = false;
-    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root, this.ghost.bike.root);
+    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root, this.ghost.bike.root, this.ghost.kart.root);
   }
 
   // ---------------------------------------------------------------- gates
@@ -430,6 +444,17 @@ export class RaceScene {
     g.known = true;
   }
 
+  /** The gates and the starts that show now, each with the height it stands at; `name`: of a start whose name can be read. */
+  get drawn(): { gates: { gate: SceneGate; y: number; state: Exclude<GateState, 'hidden'> }[]; starts: { pose: Pose; y: number; width: number; name?: string; drivable: boolean }[] } {
+    return {
+      gates: this.gates.flatMap(({ gate, root }, i) => {
+        const state = this.states[i] ?? 'hidden';
+        return state === 'hidden' ? [] : [{ gate, y: root.position.y, state }];
+      }),
+      starts: this.markerRoot.visible ? this.markers.filter((m) => m.root.visible || m.decal.visible).map(({ pose, root, width, name, label, drivable }) => ({ pose, y: root.position.y, width, ...(label?.visible ? { name } : {}), drivable })) : [],
+    };
+  }
+
   get gateCount(): number {
     return this.gates.length;
   }
@@ -457,22 +482,52 @@ export class RaceScene {
     }
   }
 
-  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). */
-  animate(now: number, camX: number, camZ: number, camY?: number): void {
+  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). `second`: another place that somebody sees; `real`: the clock for what is put on the ground, s, where `now` stands still (an opened picture). */
+  animate(now: number, camX: number, camZ: number, camY?: number, second?: { x: number; z: number }, real = now): void {
+    /** How far the nearest eye is from a place. */
+    const from = (p: { x: number; z: number }): number => Math.min(Math.hypot(p.x - camX, p.z - camZ), second ? Math.hypot(p.x - second.x, p.z - second.z) : Infinity);
+    this.now = now;
+    this.animateMarkers(now, from, real);
+    this.aim(camX, camZ, camY);
+    this.animateRamps(real, from);
+    this.animatePads(now, from, real);
+    if (real - this.lastHeights > 1) {
+      this.lastHeights = real;
+      this.gates.forEach((g, i) => {
+        if (!g.known || i === this.columnGate || from(g.gate) < GROUND_REACH) this.groundGate(g);
+      });
+      const c = this.gates[this.columnGate];
+      if (c) this.column.position.copy(c.root.position);
+    }
+  }
+
+  /** The columns are as strong, and the names as large, as a camera at (camX, camZ) and the height `camY` needs them, and only the starts near `person` show: before each picture. */
+  aim(camX: number, camZ: number, camY?: number, person = 0): void {
+    const { now } = this;
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
-    this.animateMarkers(now, camX, camZ, camY);
-    this.animateRamps(now, camX, camZ);
-    this.animatePads(now, camX, camZ);
-    if (now - this.lastHeights > 1) {
-      this.lastHeights = now;
-      this.gates.forEach((g, i) => {
-        if (!g.known || i === this.columnGate || Math.hypot(g.gate.x - camX, g.gate.z - camZ) < GROUND_REACH) this.groundGate(g);
-      });
-      const c = this.gates[this.columnGate];
-      if (c) this.column.position.copy(c.root.position);
+    if (!this.markerRoot.visible) return;
+    const near = this.markersNear?.[person];
+    for (const m of this.markers) {
+      const shown = !near || Math.hypot(m.pose.x - near.x, m.pose.z - near.z) <= near.reach;
+      m.root.visible = shown && m.id !== this.hiddenMarker;
+      m.decal.visible = shown && m.known;
+      if (!shown) {
+        if (m.label) m.label.visible = false;
+        continue;
+      }
+      const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
+      if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
+      const l = m.label;
+      if (!l) continue;
+      const dy = camY === undefined ? 0 : camY - l.position.y;
+      const dist = Math.hypot(d, dy);
+      l.visible = dist < LABEL_FAR;
+      const h = labelHeight(dist);
+      l.scale.set(h * (l.userData.aspect as number), h, 1);
+      l.material.opacity = 1 - Math.max(0, Math.min(1, (dist - LABEL_FAR * 0.75) / (LABEL_FAR * 0.25)));
     }
   }
 
@@ -510,14 +565,14 @@ export class RaceScene {
   }
 
   /** The boost pads' glow pulses and their chevrons run; every two seconds the pads near the camera are draped on the ground again (it gets finer as tiles load). */
-  private animatePads(now: number, camX: number, camZ: number): void {
+  private animatePads(now: number, from: (p: { x: number; z: number }) => number, real: number): void {
     if (!this.padMats) return;
     this.padMats.glow.offset.y = -((now * PAD_FLOW) % 1);
     this.padMats.boost.color.setScalar(0.85 + 0.15 * Math.sin((2 * Math.PI * now) / 1.2));
-    if (now - this.lastPadDrape < 2) return;
-    this.lastPadDrape = now;
+    if (real - this.lastPadDrape < 2) return;
+    this.lastPadDrape = real;
     for (const set of this.rampSets.values())
-      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < GROUND_REACH) this.drapePad(p);
+      for (const p of set.pads) if (!p.known || from(p.ramp) < GROUND_REACH) this.drapePad(p);
   }
 
   private drapePad(p: PadObject): void {
@@ -543,7 +598,7 @@ export class RaceScene {
   }
 
   /** Every two seconds the ramps near the camera, and those without ground yet, are put on the ground again; not right in front of the camera, where a vehicle can be on them. */
-  private animateRamps(now: number, camX: number, camZ: number): void {
+  private animateRamps(now: number, from: (p: { x: number; z: number }) => number): void {
     if (!this.rampSets.size || now - this.lastRampBase < 2) return;
     this.lastRampBase = now;
     for (const [key, set] of this.rampSets) {
@@ -551,7 +606,7 @@ export class RaceScene {
       this.rebasing = set;
       set.ramps.forEach((r, i) => {
         const old = set.bases[i]!;
-        const d = Math.hypot(r.x - camX, r.z - camZ);
+        const d = from(r);
         if (old.known && (d > GROUND_REACH || d < r.length + RAMP_CLEAR)) return;
         const base = this.baseOf(r, set.legs[i]);
         if (!base.known || (old.known && Math.abs(base.foot - old.foot) < 0.02 && Math.abs(base.top - old.top) < 0.02)) return;
@@ -721,12 +776,12 @@ export class RaceScene {
         label.name = `race-start-name/${id}`;
       }
       this.markerRoot.add(root, decal, ...(label ? [label] : []));
-      this.markers.push({ id, pose: start, width, leg, root, column, decal, label, known, drivable });
+      this.markers.push({ id, name, pose: start, width, leg, root, column, decal, label, known, drivable });
     }
   }
 
-  /** Only the starts within `reach` m of (x, z) show; undefined: all of them. */
-  markersNear: { x: number; z: number; reach: number } | undefined;
+  /** For each person at the screen: only the starts within `reach` m of (x, z) show; undefined: all of them. */
+  markersNear: readonly { x: number; z: number; reach: number }[] | undefined;
   /** The race whose column and arch are hidden (hideMarker). */
   private hiddenMarker: string | undefined;
 
@@ -749,42 +804,24 @@ export class RaceScene {
     return this.markers;
   }
 
-  /** Per frame: the columns fade with distance, the icons pulse, the names keep their size on the screen; every two seconds the icons near the camera are laid on the ground again (it gets finer as tiles load). */
-  private animateMarkers(now: number, camX: number, camZ: number, camY: number | undefined): void {
+  /** Per frame: the icons pulse; every two seconds the icons near the camera are laid on the ground again (it gets finer as tiles load). */
+  private animateMarkers(now: number, from: (p: { x: number; z: number }) => number, real: number): void {
     if (!this.markers.length || !this.markerRoot.visible) return;
     if (this.decalMats) this.decalMats.live.color.setScalar(0.82 + 0.18 * Math.sin((2 * Math.PI * now) / 2.4));
-    const redrape = now - this.lastDrape > 2;
-    if (redrape) this.lastDrape = now;
+    const redrape = real - this.lastDrape > 2;
+    if (redrape) this.lastDrape = real;
     const near = this.markersNear;
     for (const m of this.markers) {
-      const shown = !near || Math.hypot(m.pose.x - near.x, m.pose.z - near.z) <= near.reach;
-      m.root.visible = shown && m.id !== this.hiddenMarker;
-      if (!shown) {
-        m.decal.visible = false;
-        if (m.label) m.label.visible = false;
-        continue;
-      }
-      m.decal.visible = m.known;
-      const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
-      if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
-      if ((redrape && d < GROUND_REACH) || (!m.known && redrape)) {
+      // (`aim` shows and hides them)
+      if (near && !near.some((n) => Math.hypot(m.pose.x - n.x, m.pose.z - n.z) <= n.reach)) continue;
+      if ((redrape && from(m.pose) < GROUND_REACH) || (!m.known && redrape)) {
         const level = this.host.levelAt?.({ ...m.pose, width: m.width }, m.leg);
         m.known = drape(m.decal.geometry, m.pose, (x, z) => this.host.groundAt(x, z, level));
-        m.decal.visible = m.known;
         const y = this.host.groundAt(m.pose.x, m.pose.z, level);
         if (y !== undefined) {
           m.root.position.y = y;
           if (m.label) m.label.position.y = y + LABEL_LIFT;
         }
-      }
-      const l = m.label;
-      if (l) {
-        const dy = camY === undefined ? 0 : camY - l.position.y;
-        const dist = Math.hypot(d, dy);
-        l.visible = dist < LABEL_FAR;
-        const h = labelHeight(dist);
-        l.scale.set(h * (l.userData.aspect as number), h, 1);
-        l.material.opacity = 1 - Math.max(0, Math.min(1, (dist - LABEL_FAR * 0.75) / (LABEL_FAR * 0.25)));
       }
     }
   }
@@ -802,6 +839,9 @@ export class RaceScene {
       this.padMats.glow.dispose();
     }
     this.setStartMarkers([]);
+    for (const m of [this.ghost.model, this.ghost.bike, this.ghost.kart]) m.dispose();
+    this.column.geometry.dispose();
+    this.column.material.dispose();
     this.decalMap?.dispose();
     this.decalMats?.live.dispose();
     this.decalMats?.idle.dispose();

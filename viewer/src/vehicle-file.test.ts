@@ -14,7 +14,8 @@ import { RoadNetwork } from './roadnet.ts';
 import { readVehicle } from './vehicle-file.ts';
 import { VehicleList, type VehicleEntry, type VehicleSource } from './vehicle-list.ts';
 import { paintVehicle, PAINT } from './vehicle-paint.ts';
-import { CAR, Vehicle, type VehicleEnv, type VehicleKind } from './vehicle.ts';
+import type { VehicleType } from '../../tools/object/standard.ts';
+import { CAR, Vehicle, type VehicleEnv } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
 const FOLDER = path.resolve(import.meta.dirname, '../public/models/vehicles');
@@ -115,7 +116,7 @@ describe('a vehicle is a look only', () => {
     return r;
   };
   /** The same inputs over the same race: the time to the last bit, and every pose. */
-  const run = (kind: VehicleKind, dress: (d: Driving) => void) => {
+  const run = (kind: VehicleType, dress: (d: Driving) => void) => {
     const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, 0, 400, 0, 0, -400] }]), terrainHeightAt: () => 0, obstacles: ground });
     dress(d);
     d.switchTo(kind);
@@ -149,7 +150,7 @@ describe('a vehicle is a look only', () => {
 });
 
 describe('the list of vehicles', () => {
-  const entry = (id: string, kind: VehicleKind = 'car', name = id): VehicleEntry => ({ id, kind, name });
+  const entry = (id: string, kind: VehicleType = 'car', name = id): VehicleEntry => ({ id, kind, name });
   const from = (list: unknown, files: (id: string, file: string) => BodyInit | undefined = () => undefined): VehicleSource => ({
     list: async () => list as VehicleEntry[],
     fetch: async (id, name) => {
@@ -169,6 +170,14 @@ describe('the list of vehicles', () => {
     };
     return { list, log, choose };
   };
+
+  it('says whether a vehicle of a picture can be shown, also before the lists are read', async () => {
+    const { list } = make([from([entry('b')], (_, name) => file('marmotta', name))]);
+    assert.equal(await list.available('car', 'coupe'), true, 'a built-in one');
+    assert.equal(await list.available('car', 'b'), true);
+    assert.ok(list.car('b'), 'and it is read then');
+    assert.deepEqual([await list.available('bike', 'b'), await list.available('car', 'nobody')], [false, false]);
+  });
 
   it('takes good entries only, the first of two with an id, and never the id of a built-in one', async () => {
     const { list, log } = make([from([entry('b'), entry('coupe'), entry('../x'), null, { id: 'c', kind: 'boat', name: 'x' }, entry('m', 'bike')]), from([entry('b', 'car', 'other'), entry('a')]), { list: async () => Promise.reject(new Error('no answer')), fetch: async () => new Response() }, from({})]);

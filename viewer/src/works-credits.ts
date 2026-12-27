@@ -29,8 +29,8 @@ export interface WorkCredit {
   object?: string;
 }
 
-/** The way to where a work stands in the map that is played, with the words of its button; undefined: it stands nowhere there. */
-export type GoToWork = (work: WorkCredit) => { title: string; go(): void } | undefined;
+/** The way to where a work stands, with the words of its button; without `go` its area is not in the map yet, and the button is grey. Undefined: no button. */
+export type GoToWork = (work: WorkCredit) => { title: string; go?(): void } | undefined;
 
 /** A row of CREDITS.md: a work and its files or folders in the repository. */
 export interface CreditRow extends WorkCredit {
@@ -95,7 +95,7 @@ export function creditsList(works: readonly WorkCredit[], goTo?: GoToWork): HTML
     const way = goTo?.(w);
     if (way) {
       item.classList.add('credits-go');
-      item.append(iconButton('teleport', way.title, way.go));
+      item.append(iconButton('teleport', way.title, () => way.go?.(), !way.go));
     }
     if (w.changes) add(item, 'div', 'small credits-changes', t('credits.work.changes', { changes: w.changes }));
   }

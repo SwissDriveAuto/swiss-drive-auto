@@ -50,7 +50,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | [I](#i-screens-and-languages) | Screens and languages | 30 min | A phone, a tablet; a second language |
 | [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
 | [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
-| [P](#p-two-players) | Two players | 10 min | A second person, a race |
+| [P](#p-two-players) | Two players | 25 min | A second person, a race; for P4 to P8 a map and one or two gamepads |
 | [H](#h-house) | House | 10 min | No map; for H6 to H8 your own house |
 | [U](#u-installation-and-map-build) | Installation and map build | 15 min and waiting | A second computer or a new folder |
 
@@ -78,7 +78,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D3 | Drive at 60 km/h. Steer and hold Space. | The back of the car slides. You can catch it. |
 | D4 | Drive on a motorway at 300 km/h. | You can still read the road. The world is there before you arrive. |
 | D5 | Drive over hills and a sharp crest. | The car tilts with the road. The wheels touch the road. It lands softly after the crest. |
-| D6 | Leave the road onto grass, a gravel road and a path. | You feel the difference: less grip, less speed. |
+| D6 | Leave the road onto grass, a gravel road and a path. | You feel and hear the difference: a little less grip. The car stays nearly as fast as on the road. |
 | D7 | Drive into a wall, first slowly, then fast. | The car stops or slides along. The camera does not go into the wall. |
 | D8 | Press X. Drive some bends. Press X again. | Both views are good to drive with. |
 | D9 | Hold a mouse button and look around the car while you drive. Release it. | The camera swings back softly behind the car. |
@@ -95,9 +95,16 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D20 | Jump off a ramp as far as you can. Watch the car and the land below. | The flight is even from the ramp to the landing. The car does not tremble in the picture. |
 | D21 | Drive over a bump or a small hill in the road at about 120 km/h: uphill, on the flat and downhill. Then drive some normal roads. | The car jumps each time, about as high, and lands softly. It does not hop on a normal road. |
 | D22 | Press F3 until the note says go-kart. Drive a paved road with many bends at full speed, without the brake. | It goes where you steer, also at top speed. The back slides a little in fast bends, you catch it easily, and it never spins by itself. |
-| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It becomes slow and shakes, but you can still drive it. The shaking is not unpleasant. |
+| D23 | Drive the go-kart from asphalt onto gravel and grass, and back. | It stays fast, shakes and slides a little more, and you can still drive it. The shaking is not unpleasant. |
 | D24 | Look at the go-kart from all sides. Press X and drive some bends, by day and at night. | The kart and its driver look real. From the seat you see the hands turn the wheel. The small lamp is enough to drive slowly at night. |
-| D25 | With the go-kart, start a race. End it after some seconds. | One sentence says that the race uses the car. After the race you sit in the go-kart again. |
+| D25 | Drive a race on roads with the go-kart to the finish. Press N and drive it again. | It is a good race also at 130 km/h, and the estimated time is about right. The ghost is a go-kart and looks real when you drive beside it. |
+| D26 | With the go-kart, go to the start of a race that leads over a meadow. Drive it. | Before the start you read how much of it is open ground, and it is true. You are slow there, but you get to the finish. |
+| D27 | Drive fast over a meadow, also uphill, to a jump: a bank, a hump or a ramp. Do it with the car, the motorbike and the go-kart. | It is fun. No grass, dirt or gravel stops your run-up, you jump far, and you can steer and brake all the time. |
+| D28 | Do a race that leads over grass. Drive on over the grass after the finish. | In the race the ground is slow, as before. After the finish the vehicle becomes fast again, without a jolt. |
+| D29 | Drive a mountain road and jump off a crest or a ramp. In the air press J. Move the camera with the mouse, W, S, Space and Z, then press Escape. | The picture is good enough for a screenshot. The camera moves softly and always stays above the ground. The flight goes on as if nothing had happened, and you are not surprised. |
+| D30 | Pause on a mountain road with the mountains behind the car. Press Enter and save a picture in each of the four formats. Look at them on a phone too. | Each picture looks like the screen and shows what the frame showed. Nothing is written on it, except the logo if the game has one; you see the logo well on light and on dark ground. You would like to send one to a friend. The box says in words that you understand at once what the file holds, and does not cover the view. |
+| D31 | Save a picture in the pause. Drive somewhere else and drop the file on the game. Try each choice under "Graphics" and "Change the view", then close it. | You see the same view as in the picture at once, and it does not jump when you change something. The best quality looks better. You understand each sentence in the box. After closing you are back where you were, as if nothing had happened. |
+| D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
 
 ## B: Motorbike
 
@@ -146,7 +153,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M37 | Place each thing of "Trees and gardens" on a meadow, a row of trees along a road and an area of fruit trees. Look from near and from 1 km, in summer and in winter. | The trees look like those of the map beside them. The row looks like an avenue, the area like an orchard. Nothing pops up or disappears on the way. |
 | M38 | Try to place a tree, and a hedge across, on a road. Then drive with the car through a tree that you placed on a meadow. | The tool says why it does not place them. The car drives through the placed tree. |
 | M39 | Click a church, a tall building and a landmark on the map and teleport: on foot, in the car, and flying low. Go back with the key of the note. | You arrive above it and see it below you. You are never inside it. You understand how to go back to the car or on foot. |
-| M40 | Menu → Credits: use the button at the right of a landmark, once near it and once in another part of the map. | You see the landmark below you, also when it is far away. A landmark that is not in your map has no button. |
+| M40 | Menu → Credits: use the button at the right of a landmark, once near it and once in another part of the map. | You see the landmark below you, also when it is far away. A landmark whose area is not in the game yet has a grey button, and you understand why. |
+| M41 | Place each thing of "Patio" and a privacy fence on a meadow. Walk around them, also by night. | You see at once what each is. The sizes fit a person and a house. Nothing flickers or hangs in the air. |
+| M42 | Place the group "Garden with a pool" beside a house. Move the parasol, turn the whole group and remove the shed. | It looks like a garden that somebody uses. Each thing can be changed alone, and the rest stays together. |
 | M20 | Fly around a landmark (`viewer/public/models/landmarks/index.json` says where they stand). Look at it from near and from 1 km. | You recognise the building. Walls, roofs and windows look right. Nothing floats, flickers or has a gap at the ground. |
 | M21 | Fly to a landmark from 5 km away, at full speed. Then teleport next to it. | The change from plain to detailed is hardly visible. The building is never there twice and never missing. |
 | M22 | Look at a landmark at night, and with the Xmas Edition. Walk along its wall. | It fits the houses around it. The snow lies on its roofs. The wall stops you where you see it. |
@@ -159,6 +168,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M29 | Open the settings, "Try an object". Read the page and the row of the fountain. Then drop a photo, and a 3D model from the internet, on the game. | You understand what the page is for. When a file is refused, you understand why and what to change. |
 | M30 | Drop a large model, for example `viewer/public/models/landmarks/<name>/model.glb`, on the ground right in front of you. Walk around it, by day and at night. | You do not stand inside it. It fits the place, its light and its shadow look right. |
 | M31 | Teleport to a place far away, on foot, in the car and flying. Then teleport 200 m further. | Far away: a screen with the name of the place, then the finished place: the roads, the ground and the grass near you do not change any more. Nothing flickers, and the wait feels short. 200 m: no screen. |
+| M43 | Start the example host as in M25. Open the settings, "Example host", choose "Show the new fountain", then "Go to the fountain". Show the old one again. | One fountain changes into the other in the same moment. There are never two, and never none. |
 
 ## R: Races
 
@@ -179,6 +189,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R13 | In the race list, open a race far down the list with its name. Press Tab to its "All times" and back with Escape. | You find at once that the name opens the box. You see which row is open, and the list does not jump. |
 | R14 | Start a race on a road through a wood. Watch the trees beside the road when the car is put on the line, and after the finish. | The trees grow to their full size before you drive off, and get lower again after the race. It does not disturb you. |
 | R15 | During a race, open the map and click a place. Close the map and drive on. Then open it again and teleport. | The race goes on after the first look. The teleport takes you there, and you understand that the race ended. |
+| R16 | Start the example host as in U7. Open the race list on the map, "Public races". Move the map with "This area" off, then on, and change to "My races" and back. | You see all public races first. You understand what the box does, and why each list has its own choice. The map does not jump when you do not expect it. |
+| R17 | Settings, "Driving and sound": switch off "Show race starts". Drive past some starts. Then choose a race in the list on the map with the route button, drive there and start it. | Nothing on the way looks like a race. You find the start of your race easily, and after the race it is gone. |
+| R18 | Start the example host as in U7. Open the race list on the map, "Public races". Write the name of a town that a race passes, click the choices under the search, then choose a canton. Do it on a phone too. | You find the races at once. You understand why each one is in the list, and what the choices do. The list does not get crowded on the phone. |
 
 ## E: Race editor
 
@@ -189,8 +202,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | E3 | Look at the map while you edit. | The panel does not hide what you need. Numbers and arrows show the order. |
 | E4 | Press "Edit in 3D". Drive the course and press Insert at some places. | The new checkpoints stand where you were and face the right way. |
 | E5 | Add a ramp in 3D. Change its length, steepness and boost. | The ramp changes at once. The numbers fit what you see. |
-| E6 | Select a checkpoint. Press "Test from here". | You start a little before it, on the road, in the right direction. |
+| E6 | Select a checkpoint. Press "Test here". | You start a little before it, on the road, in the right direction. |
 | E7 | In 3D, click a tree near the road. Press Delete two times. | The tree that you clicked gets the red outline, and only this tree goes. |
+| E8 | Make a new race and press "Test here". Press M during the drive and add a checkpoint. Press "End test". | You always know that the test runs and where your race is. The editor is as you left it, with the new checkpoint. |
 
 ## S: Road styles
 
@@ -236,6 +250,9 @@ Use the quality "High", if the test says nothing else.
 | L20 | Drive a road over a pass higher than 1,900 m. Then drive in a wide valley and look at the farthest mountains. | There are clouds all the way up. The sky does not change suddenly. Far mountains are blue and a little darker than the sky. |
 | L21 | Drive roads through woods below high mountains, with both cameras. | You often see the mountains over the trees. The wood still looks like a wood, not like a cut hedge. |
 | L22 | Drive the same roads at 100 km/h. Then fly over them. | No tree changes its size in front of you. From above, the lower trees beside the roads look natural. |
+| L24 | Drive through a commercial area with high halls, by day and at night. | The halls look like halls and differ from each other. No high wall is one empty surface. The colours are quiet, and nothing changes suddenly when you come near. |
+| L25 | Drive through a street of modern blocks. Come back to one of them. | Neighbours differ in colour, windows or loggias, and the colours look natural. The same block looks the same again. |
+| L26 | Walk through a town with houses of different heights. Look at large walls, also behind lower parts of a house. | Most large walls have windows. Only a few side walls are empty, as in reality. No window is cut by a roof. |
 
 ## N: Snow and night
 
@@ -266,7 +283,8 @@ All switches are in the settings, "World".
 | A4 | Ride the motorbike. Do a jump. | It sounds like a motorbike. The engine and the landing fit what you see. |
 | A5 | Slide with the handbrake. Drive over gravel. Drive fast. | Tyres and wind fit what you do. They are not too loud. |
 | A6 | Drive. Open the map, then the settings. Get out of the car. | The sound does not go on in a disturbing way. |
-| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small racing kart: high, rough, without gears. The tyres squeal in bends and are not too loud. |
+| A7 | Drive the go-kart: start, full speed, bends. Then roll without throttle. | It sounds like a small kart with a two-stroke, without gears, and is pleasant to hear. At a steady full speed it gets softer after some seconds. The tyres squeal in bends and are not too loud. |
+| A8 | Settings, Keyboard and mouse, Driving: give "Next engine sound" a key. Drive the go-kart and press it for each of the four sounds. With each one drive as in A7, stay at full speed for 30 seconds, then release the throttle and press it again. | You know at once which sound is on. After some seconds at full speed it is softer and does not annoy you, and with the throttle the full sound is back, without a jolt. Only "Kart two-stroke" stays loud and high all the time. |
 
 ## J: Roads and junctions
 
@@ -464,6 +482,39 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P1 | At a race start, click the name of the driver. Add the second person. | Both of you understand the box without help. |
 | P2 | Drive the race in turns. Press P before each start. | You always see whose turn it is. |
 | P3 | After some runs each, open "All times". | You see at once who is faster. |
+| P4 | With two gamepads: menu ☰, "Split screen". Each presses a button, then start and drive ten minutes together. | Nobody needs help to join. Each drives only their own vehicle, and both pictures stay smooth. |
+| P5 | The same with one gamepad and the keyboard. | Each knows at once which half of the screen is theirs. |
+| P6 | Two people on one keyboard. In the dialog, hold all the keys that you both need, then drive. | You understand which keys are yours. The keys that light up show you if this keyboard is good enough. |
+| P7 | On the split screen, drive side by side, then far apart. One drives into a tunnel, also at night and with snow. | Each picture has its own light, and nothing flickers. You see the headlights of the other one on the road. |
+| P8 | On the split screen, switch one gamepad off. Go on with it, switch it off again and end the split screen there. | You understand the box without help. Afterwards one player goes on as before. |
+| P9 | On the split screen, drive to the start of a race and start it. Drive to the finish, then again. Use only the gamepads. | Nobody needs help. You always know what to press, and the countdown is fair for both. |
+| P10 | Race close together, and pass each other often. | You always know who is first, and by how much. The other vehicle never hides the road from you. |
+| P11 | One of you finishes far behind the other one. | The one behind knows at once that the race is decided, and what they can do now. The result is easy to read from the sofa. |
+| P12 | Away from every start, open the list of races with the gamepad and choose one. After it, take "Another race". | You find the race fast, and both of you know what happens. |
+| P13 | Make the window high and narrow, and drive a race. | Both of you can read everything, and nothing covers the road. |
+| P15 | In the dialog of the split screen, both type a name, correct one of them, and choose a vehicle and a colour. Load the game again and open the dialog. | You find out without help how to type and correct a name. The wrong one is not in the list. Names, vehicles and colours are there again. |
+| P16 | Now change places on the sofa: change sides in the dialog, once with the mouse and once with the gamepads only. | It takes a few seconds, and nobody has to think about it. Each vehicle comes along with its name. |
+| P17 | Finish a race for two. Without the mouse, each of you moves to the other button and back, with the stick and with the D-pad, and one of you presses it. | From the sofa you see at once which button is chosen. One push is one step. |
+| P18 | With gamepads only: start the split screen from the menu, choose names and vehicles, drive a race, end it before the finish, and end the split screen. | Nobody needs the mouse. You always see at once which button is chosen, and nothing ends by accident. |
+| P19 | Drive a race alone, and the same race on the split screen with typed names, one of them your name as the driver. Then open "All times" of the race. | You see at once who is faster. You find out what the small mark at a time means, and nobody is there twice in one category. |
+| P20 | On the split screen, listen while both drive: first the same vehicle, then two different ones. One of you stops and starts again. | You can tell the two vehicles apart. It is never too loud, never crackles, and does not tire the ears. |
+| P21 | Load the game again. As soon as you can, open the menu and start the split screen. Both press the gas all the time. | A loading screen comes at once. When it goes, both pictures are complete, and both of you can drive. |
+| P22 | On the split screen, drive apart, then find each other with the small map. Do it again with the small map off in the settings. | You always know where the other one is and how far. You can read the distance while you drive, and nothing disturbs you. |
+| P23 | On the split screen, look at all boxes of your half while you drive, and open your map. | You read everything without searching. You know at once which arrow on the map is you. |
+| P24 | With one player and a gamepad, drive and press D-pad up. Choose a place on the map and close it with the same button. | The map opens and closes at once, and you drive on. Nothing else happens when you press the button. |
+| P25 | Open Settings, "Gamepad", and look for the button of the map. | You find it fast, and you understand where each button works: walking, flying or driving. |
+| P26 | Drive alone with a gamepad. Then press a button on a second gamepad. | A short note says where two can play. It comes only once, and you find the entry at once. |
+| P27 | On the split screen, one of you opens the map and chooses a destination while the other one drives. Then both open the map. | Each controls only their own map, and finds the buttons without help. The picture of the one who drives stays smooth. |
+| P28 | On the split screen, one of you teleports far away from the map. The other one drives fast all the time. | Only one half shows the loading screen. The other picture does not stop or jerk. When the screen goes, the new place is complete. |
+| P29 | After such a teleport, answer "Teleport too?" once with yes, once with no, and once not at all. | You have time to read and to answer while you drive. After yes you stand beside the other one. |
+| P30 | On the split screen, each of you chooses another vehicle, model and colour while the other one drives: once with gamepads, once with both halves of the keyboard. | You find the button without help. You see the change at once, and nothing disturbs the one who drives. |
+| P31 | On the split screen for the first time, both take the same kind of vehicle. Drive close to each other. | You always know which vehicle is yours. |
+| P34 | On the split screen, drive a race with a ramp at the finish, or a little after it. Do it once close together and once far apart. | You both enjoy your jump to the end, and the result never covers it. Who is first knows at once that they are at the finish. You do not wait longer than you expect. |
+| P40 | On the split screen, one of you flies (R3, or 1 / 0 on the keyboard) and follows the other one, who drives over jumps. | You find the buttons without help. It is easy to follow the vehicle and to look at it. |
+| P41 | One of you flies very fast over new areas. The other one drives fast in another direction all the time. | The driver's picture stays smooth, and the road is always there in time. |
+| P42 | Leave the vehicle to fly in the middle of a jump. Later get in again, once above a road and once far from every road. | The empty vehicle lands and stays there. You are back on a road, or a note says why not. |
+| P43 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
+| P44 | Open the dialog of the split screen with two gamepads. Type a name, choose vehicles, and both press all buttons and push the sticks. Then start. | It never starts before you want it. You find out without help how to start with the gamepad. The typed name is there while you drive. |
 
 ## H: House
 
@@ -516,6 +567,7 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U20 | Set `WORKSHOP_URL` and start the game. Open the settings, "Workshop objects", and take all objects. Load the game again as it says, and go to one of them. | You always know what happens. The object has the right size, and stands on the ground at its real place. |
 | U21 | Drive a race that you know past an object that is an obstacle. | It fits the street, you see it early enough, and the picture stays smooth. |
 | U22 | Do U20 on a phone, in another language of the game. Open "Authors and licences" too. | The texts are clear and natural in that language. You reach every button with a finger. |
+| U23 | Start the example host as in U7 and make a race. Look at the button "Hello" in its row of "My races", and at the right of the race's name in the editor. Do it on a phone too. | You see it at once, and its glow is calm. The row is still easy to read. |
 
 ## Change this guide
 

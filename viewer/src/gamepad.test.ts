@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUTTON, choosePad, PadMapper, PadPicker, shapeStick, shapeTrigger, type PadState } from './gamepad.ts';
+import { BUTTON, choosePad, FixedPad, GamepadInput, PadMapper, PadPicker, shapeStick, shapeTrigger, type PadState } from './gamepad.ts';
 
 /** A synthetic standard pad: 17 buttons, 4 axes. */
 function pad(over: { axes?: number[]; pressed?: number[]; values?: Record<number, number>; connected?: boolean } = {}): PadState {
@@ -192,5 +192,131 @@ describe('gamepad mapping', () => {
     assert.equal(picker.pick([stuck, mine]), mine);
     assert.equal(picker.pick([stuck, mineIdle]), mineIdle);
     assert.equal(picker.pick([stuck, mineIdle]), mineIdle);
+  });
+});
+
+describe('the gamepads of several people', () => {
+  /** As the browser's own: the values are getters of the class, which a copy of the object does not have. */
+  class BrowserPad implements PadState {
+    readonly id: string;
+    readonly mapping = 'standard';
+    readonly state: PadState;
+    constructor(id: string, state: PadState = pad()) {
+      this.id = id;
+      this.state = state;
+    }
+    get connected() { return this.state.connected; }
+    get axes() { return this.state.axes; }
+    get buttons() { return this.state.buttons; }
+  }
+  const press = (...pressed: number[]) => pad({ pressed });
+  let slots: (BrowserPad | null)[] = [];
+  Object.defineProperty(navigator, 'getGamepads', { value: () => slots, configurable: true });
+  const person = (index: number, id: string) => {
+    const actions: string[] = [];
+    const input = new GamepadInput((a) => actions.push(a));
+    input.use({ kind: 'pad', index, id });
+    return { input, actions };
+  };
+  /** One frame of the game: everybody reads in turn, and knows what the others have. */
+  const frame = (...people: ReturnType<typeof person>[]) =>
+    people.map((p) => p.input.poll('drive', false, undefined, people.flatMap((o) => (o === p ? [] : (o.input.slot ?? [])))));
+
+  it('moves each vehicle with its own gamepad: four at once, and a dead one in slot 0', () => {
+    slots = [new BrowserPad('dead'), new BrowserPad('a'), new BrowserPad('b'), new BrowserPad('c')];
+    const [a, b, c] = [person(1, 'a'), person(2, 'b'), person(3, 'c')];
+    frame(a, b, c);
+    slots = [new BrowserPad('dead', pad({ axes: [1, 0] })), new BrowserPad('a', pad({ values: { [BUTTON.rt]: 1 } })), new BrowserPad('b', pad({ axes: [-1, 0], pressed: [BUTTON.east] })), new BrowserPad('c')];
+    frame(a, b, c);
+    assert.deepEqual([a, b, c].map((p) => [p.input.intent.throttle, p.input.intent.steer]), [[1, 0], [0, -1], [0, 0]]);
+    assert.deepEqual([a, b, c].map((p) => p.actions), [[], ['drive-view'], []]);
+    assert.deepEqual([a, b, c].map((p) => p.input.slot), [1, 2, 3]);
+  });
+
+  it('lets what is held at the join wait for a new press, and takes the first press after it', () => {
+    slots = [new BrowserPad('a', pad({ axes: [1, 0], pressed: [BUTTON.south], values: { [BUTTON.rt]: 1 } }))];
+    const a = person(0, 'a');
+    assert.deepEqual(frame(a), [{ activated: true, lost: false }]);
+    frame(a);
+    assert.deepEqual([a.input.intent.throttle, a.input.intent.steer, a.input.intent.handbrake], [0, 0, false]);
+    slots = [new BrowserPad('a')];
+    frame(a);
+    slots = [new BrowserPad('a', press(BUTTON.east))];
+    frame(a);
+    assert.deepEqual(a.actions, ['drive-view']);
+  });
+
+  it('waits for a button when the gamepad is gone, and never takes the one of somebody else', () => {
+    slots = [new BrowserPad('a'), new BrowserPad('b')];
+    const [a, b] = [person(0, 'a'), person(1, 'b')];
+    frame(a, b);
+    slots = [null, new BrowserPad('b', press(BUTTON.south))];
+    assert.deepEqual(frame(a, b), [{ activated: false, lost: true }, { activated: false, lost: false }]);
+    slots = [null, new BrowserPad('b', press(BUTTON.east))];
+    assert.deepEqual(frame(a, b)[0], { activated: false, lost: false }, 'said once');
+    assert.deepEqual([a.input.waiting, a.input.slot, a.actions, b.actions], [true, undefined, [], ['drive-view']]);
+    // back in another slot, with a button and the trigger down
+    slots = [null, new BrowserPad('b'), new BrowserPad('a', pad({ pressed: [BUTTON.east], values: { [BUTTON.rt]: 1 } }))];
+    assert.deepEqual(frame(a, b)[0], { activated: true, lost: false });
+    frame(a, b);
+    assert.deepEqual([a.input.waiting, a.input.slot, a.input.intent.throttle, a.actions], [false, 2, 0, []]);
+  });
+
+  it('sees that the slot went to another gamepad, and takes that one only after a press', () => {
+    slots = [new BrowserPad('a')];
+    const a = person(0, 'a');
+    frame(a);
+    slots = [new BrowserPad('other', press(BUTTON.lb))];
+    assert.equal(frame(a)[0]!.lost, true);
+    frame(a);
+    assert.equal(a.input.waiting, true, 'a button that was down before is not a press');
+    slots = [new BrowserPad('other')];
+    frame(a);
+    assert.equal(a.input.waiting, true);
+    slots = [new BrowserPad('other', press(BUTTON.south))];
+    frame(a);
+    assert.equal(a.input.slot, 0);
+    slots = [new BrowserPad('other')];
+    frame(a);
+    assert.equal(a.input.slot, 0, 'it is the own one now');
+  });
+
+  it('gives one press to one of two people who wait', () => {
+    slots = [new BrowserPad('same'), new BrowserPad('same')];
+    const [a, b] = [person(0, 'same'), person(1, 'same')];
+    frame(a, b);
+    slots = [null, null];
+    frame(a, b);
+    slots = [new BrowserPad('same', press(BUTTON.south)), null];
+    frame(a, b);
+    assert.deepEqual([a.input.slot, b.input.slot], [0, undefined]);
+    slots = [new BrowserPad('same'), new BrowserPad('same', press(BUTTON.south))];
+    frame(a, b);
+    assert.deepEqual([a.input.slot, b.input.slot], [0, 1]);
+  });
+
+  it('says at once when the gamepad is gone before the first frame', () => {
+    slots = [];
+    assert.equal(frame(person(0, 'a'))[0]!.lost, true);
+  });
+
+  it('gives no gamepad to a person with the keyboard, and says no loss', () => {
+    slots = [new BrowserPad('a', press(BUTTON.south))];
+    const input = new GamepadInput(() => undefined);
+    input.poll('drive');
+    assert.equal(input.active, true);
+    input.use({ kind: 'keys', half: 'left' });
+    assert.deepEqual(input.poll('drive'), { activated: false, lost: false });
+    assert.deepEqual([input.active, input.raw], [false, undefined]);
+    // and everything again when they play alone
+    input.use({ kind: 'any' });
+    input.poll('drive');
+    assert.equal(input.raw, slots[0]);
+  });
+
+  it('a fixed gamepad is not one that moves more', () => {
+    const own = { ...pad(), id: 'a' };
+    const fixed = new FixedPad(1, 'a');
+    assert.equal(fixed.pick([{ ...press(BUTTON.south), id: 'b' }, own]), own);
   });
 });

@@ -111,7 +111,7 @@ describe('drawing areas', () => {
     const s = new ObjectScene(() => {});
     const on = (items: ObjectItem[]) => {
       s.set(items, ORIGIN);
-      do s.update(new Vector3(20, 500, 15), { drawnVersion: 1, terrainHeightAt: () => 500, drawnGround: () => [] });
+      do s.update([new Vector3(20, 500, 15)], { drawnVersion: 1, terrainHeightAt: () => 500, drawnGround: () => [] });
       while (s.laying);
       return [s.count.objects, s.count.standing];
     };

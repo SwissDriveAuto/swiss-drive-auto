@@ -105,5 +105,5 @@ For the engine itself, not for a model file. The go-kart is the example:
 
 - **How it drives** is a table of values, not new physics: `KART` in `viewer/src/car-specs.ts`, for the class of the car in `viewer/src/vehicle.ts`. The car and the motorbikes must stay the same to the last bit, or all race times lose their meaning: `viewer/src/recorded-drive.test.ts`.
 - **How it looks:** `viewer/src/kart-model.ts`. The driver is the one of the motorbikes (`viewer/src/rider.ts`).
-- **What it needs besides:** a place in `DriveKind`, a camera (`viewer/src/drive.ts`), a sound (`viewer/src/engine-sound.ts`), lamps (`viewer/src/headlights.ts`), a colour (`viewer/src/vehicle-paint.ts`), and its name in every language.
-- **Races:** `VehicleKind` is what races, results and ghosts know. A vehicle outside it is for free drives only: `raceKind` says which one a race has in its place.
+- **What it needs besides:** a place in `VehicleKind` and `RACE_LIMITS` (`viewer/src/car-specs.ts`), a camera (`viewer/src/drive.ts`), a sound (`viewer/src/engine-sound.ts`), lamps (`viewer/src/headlights.ts`), a colour (`viewer/src/vehicle-paint.ts`), and its name in every language.
+- **Races:** it gets race classes of its own (`RACE_CLASSES` in `viewer/src/race-rows.ts`, `classKey` in `viewer/src/race-model.ts`), a ghost (`viewer/src/race-scene.ts`) and an estimate of the time (`viewer/src/race-time.ts`). Its times are not compared with those of the others.

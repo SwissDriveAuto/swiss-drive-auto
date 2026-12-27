@@ -21,18 +21,24 @@ import { numberInput } from './number-field.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
+import { COUNTRY_LETTERS, nameProblem, raceLetters, tidyRaceName } from './race-name.ts';
+import { raceNameProblemText } from './race-name-text.ts';
 import type { Races, RaceSummary } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
 import { RaceArea, type Area } from './race-area.ts';
+import { OwnRacePlaces } from './own-race-places.ts';
+import { countRegions, findsRace, PLACE_ROLES, regionsOf, rolesIn, sortByRole, townOf, type PlaceRole, type RacePlaces, type Town } from './race-places.ts';
+import { regionName } from './block-names.ts';
 import { courseBox, drawCourse } from './race-course-map.ts';
 import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { SettlementFile } from './race-places-at.ts';
 import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
-import { closeButton, iconButton, iconMark, titleRow } from './ui-buttons.ts';
+import { closeButton, iconButton, iconMark, iconSvg, titleRow } from './ui-buttons.ts';
 
 export { closeButton };
 
@@ -44,11 +50,16 @@ export interface RaceMapHost {
   /** The files of road lines at a point (world-package.ts `roadLinesAt`): where the road is drawn that an item is placed on. */
   linesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
   player(): { x: number; z: number; yaw: number };
-  setDestination(x: number, z: number, label: string): void;
+  /** Whether the map is on screen. */
+  mapOpen(): boolean;
+  /** The map is in LV95, so the player's own races have places (own-race-places.ts), with these settlements once they are here. Omitted: no places. */
+  settlements?(): SettlementFile | undefined;
+  /** The start of race `race` is the destination on the map. */
+  setDestination(x: number, z: number, label: string, race: string): void;
   /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */
   startRace(id: string): void;
-  /** Teleports to a point and closes the map. */
-  teleport?(x: number, z: number, label: string): void;
+  /** Teleports to the start of race `race` and closes the map. */
+  teleport?(x: number, z: number, label: string, race: string): void;
   /** Closes the map and turns the 3D designer on for the edited race. */
   design3d(): void;
   /** Closes the map and test-drives the edited race from the selection (race-editor.ts `testFrom`: the start, a little before a checkpoint or the finish, behind a ramp). */
@@ -69,8 +80,10 @@ export interface RaceMapHost {
   keys(id: ActionId): string;
   /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
   tabs?(): readonly PluginPage[];
-  /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`). */
-  raceButtons?(race: RaceRef): readonly PluginButton[];
+  /** Extra buttons in the box of one of the player's own races (plugins' `races.raceActions`); undefined: no plugin gives any. */
+  raceButtons?(race: RaceRef): readonly PluginButton[] | undefined;
+  /** Whether everybody has a copy of one of the player's own races, which stays when the player deletes theirs (plugins' `races.raceActions`); undefined: not known. */
+  isPublic?(race: RaceRef): boolean | undefined;
   /** A plugin gives the leaderboards of the player's own races (plugins' `races.board`): the list has a Best column. */
   hasBoards?(): boolean;
   /** The leaderboard of one of the player's own races; undefined: none (not published). */
@@ -85,6 +98,23 @@ export interface RaceMapHost {
 
 /** A plugin's button: a small icon, or a text button without one. */
 const toButton = (b: PluginButton): HTMLButtonElement => (b.icon ? iconButton(b.icon, b.title ?? b.label, () => b.onClick(), !!b.disabled) : button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled));
+
+/** One breath of the glow of a button with `emphasis`, ms (map.css `race-glow`). */
+const GLOW_MS = 2800;
+
+/** A plugin's button with `place: 'first'`, as it stands before Start in a race's row and at the right of the race's name in the editor: icon and text. */
+function firstButton(b: PluginButton): HTMLButtonElement {
+  const made = button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled);
+  made.classList.add('race-first-button');
+  const icon = b.icon && iconSvg(b.icon);
+  if (icon) made.prepend(icon);
+  if (b.emphasis && !b.disabled) {
+    made.classList.add('glow');
+    // the list is drawn anew at each change: the glow goes on where it was, the same for all rows
+    made.style.setProperty('--glow-from', `${-Math.round(performance.now() % GLOW_MS)}ms`);
+  }
+  return made;
+}
 
 /** The built-in tab; plugin pages are kept apart by `pageTab`, so a page with any id cannot take its place. */
 const MY_RACES = 'mine';
@@ -148,20 +178,16 @@ export const mapKeys = (removals: boolean): string => t('races.map.keys', { tool
 /** Races per page of the list. */
 export const PAGE_SIZE = 20;
 
-/** The races whose name holds every word of the query (any case, any order); all of them for an empty query. */
-export function filterRaces<T extends { name: string }>(list: readonly T[], query: string): T[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [...list];
-  return list.filter((r) => {
-    const name = r.name.toLocaleLowerCase();
-    return words.every((w) => name.includes(w));
-  });
-}
+/** The races of the search: every word (any case, any order, with or without accents) is in the name or is a town of the race; all of them for an empty query. */
+export const filterRaces = <T extends { name: string; places?: RacePlaces }>(list: readonly T[], query: string): T[] => (query.trim() ? list.filter((r) => findsRace(r, query)) : [...list]);
 
-/** The races that start in the area (its edge counts), and those without a start, which have no place; all of them without an area. */
-export function racesIn<T extends { start?: { x: number; z: number } }>(list: readonly T[], area: Area | undefined): T[] {
+/**
+ * The races that start in the area (its edge counts); all of them without an area. Those without a start have no place:
+ * `unplaced` keeps them.
+ */
+export function racesIn<T extends { start?: { x: number; z: number } }>(list: readonly T[], area: Area | undefined, unplaced: boolean): T[] {
   if (!area) return [...list];
-  return list.filter(({ start: s }) => !s || (s.x >= area.minX && s.x <= area.maxX && s.z >= area.minZ && s.z <= area.maxZ));
+  return list.filter(({ start: s }) => (s ? s.x >= area.minX && s.x <= area.maxX && s.z >= area.minZ && s.z <= area.maxZ : unplaced));
 }
 
 /** Page `page` (from 0, kept within the pages there are) of `total` items: the page, the pages and the first and end index. */
@@ -181,7 +207,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 export function estimateBox(races: Races, r: RaceDoc): HTMLElement | undefined {
   const e = races.estimate(r.id);
   if (!e) return undefined;
-  const text = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.carTopSpeed);
+  const text = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.estimateVehicle);
   return el('div', { className: 'race-estimate', title: t('races.estimate.tip') }, el('strong', { textContent: text.head }), el('small', { textContent: text.detail }));
 }
 
@@ -388,8 +414,7 @@ function nameOf(name: string, open: (() => void) | undefined, expanded?: boolean
   const title = button(name, t(expanded ? 'races.button.closeBox' : 'races.list.showRace'), open);
   title.className = 'race-title race-link';
   if (expanded !== undefined) title.setAttribute('aria-expanded', String(expanded));
-  // on the map Space is a key of its own (map-screen.ts): here it presses the button
-  title.addEventListener('keydown', (ev) => ev.code === 'Space' && ev.stopPropagation());
+  title.addEventListener('keydown', spacePresses);
   return title;
 }
 
@@ -448,6 +473,20 @@ export function raceTable(items: readonly RaceTableItem[], options: RaceTableOpt
   return tableOf(rows, cols);
 }
 
+/** What a list remembers for itself. */
+interface ListState {
+  /** "This area": only the races that start on the map on screen. */
+  byArea: boolean;
+  /** Only the races that touch this canton or country (race-places.ts `regionsOf`); '': all. */
+  region: string;
+  /** The last town of the search (`townOf`), once the player stopped typing. */
+  town?: Town;
+  /** That town switched "This area" off: it comes back with the end of the search. */
+  areaBack?: boolean;
+  /** The search for which the player chose the box: it stays then. */
+  decided?: string;
+}
+
 /** A race of the list's tab, as its row, its start flag and its box show it: one of the player's own (`own`) or of a plugin's tab (`tab`). */
 interface Entry {
   id: string;
@@ -460,6 +499,10 @@ interface Entry {
   board?: readonly BoardClass[];
   own?: RaceSummary;
   tab?: TabRace;
+  /** The player's own race that the buttons for changing it act on: `own`, or the one that a race of a tab is a copy of (`TabRace.ownRace`). */
+  mine?: Pick<RaceSummary, 'id' | 'name'>;
+  /** Where it is: computed for an own race, of a tab's when the host says it. */
+  places?: RacePlaces;
 }
 
 const idsOf = (list: readonly Entry[]): string => list.map((r) => r.id).join('\n');
@@ -467,6 +510,14 @@ const idsOf = (list: readonly Entry[]): string => list.map((r) => r.id).join('\n
 /** The texts of the filters' choices, the first being "no filter" (the filter's name). */
 const TIME_BAND_KEYS: Record<TimeBand, EngineKey> = { '': 'races.filter.time', lt2: 'races.filter.lt2', '2-4': 'races.filter.2to4', '4-6': 'races.filter.4to6', '6-8': 'races.filter.6to8', '8-10': 'races.filter.8to10', gt10: 'races.filter.gt10' };
 const LAP_BAND_KEYS: Record<LapBand, EngineKey> = { '': 'races.filter.kind', one: 'races.filter.one', '2': 'races.filter.laps2', '3': 'races.filter.laps3', gt3: 'races.filter.gt3' };
+
+/** How long after the last letter the search counts as finished, ms. */
+const TYPING_MS = 500;
+/** On the map Space is a key of its own (map-screen.ts): on this button it presses the button. */
+const spacePresses = (ev: KeyboardEvent): void => {
+  if (ev.code === 'Space') ev.stopPropagation();
+};
+const ROLE_KEYS: Record<PlaceRole | '', EngineKey> = { '': 'races.place.all', start: 'races.place.start', finish: 'races.place.finish', through: 'races.place.through' };
 
 type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
 
@@ -479,6 +530,7 @@ export class RaceMap implements MapOverlay {
   private readonly host: RaceMapHost;
   private drag: Drag | undefined;
   private readonly routes = new Map<string, Route | null>();
+  /** The question "Really delete?" that shows (`deleteKey`). */
   private confirmDelete: string | undefined;
   /** The race the editor showed at the last render (a race opened anew starts with the tool it can use). */
   private editedId: string | undefined;
@@ -490,7 +542,19 @@ export class RaceMap implements MapOverlay {
   private readonly search: HTMLInputElement;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
-  /** "This area" on "My races": only the races that start on the map on screen (on again in each session). */
+  /** Where the player's own races are; undefined on a map that is not in LV95. */
+  private readonly ownPlaces: OwnRacePlaces | undefined;
+  /** The cantons and countries of the list's races; hidden while no race says where it is. */
+  private readonly regionFilter: HTMLSelectElement;
+  /** While the search is a town: all of its races, or those that start there, end there or pass through. */
+  private readonly roleChoice: HTMLElement;
+  private readonly roleButtons = new Map<PlaceRole | '', { button: HTMLButtonElement; count: HTMLElement }>();
+  private role: PlaceRole | '' = '';
+  /** Runs while the player types in the search. */
+  private typing: ReturnType<typeof setTimeout> | undefined;
+  /** What the player chose in each list, by tab, while the game is open (`listState`). */
+  private readonly listStates = new Map<string, ListState>();
+  /** The box "This area" of the current list (`ListState.byArea`). */
   private readonly areaBox: HTMLInputElement;
   private readonly area = new RaceArea();
   /** The ids of the races that the last render listed, on all pages. */
@@ -500,6 +564,10 @@ export class RaceMap implements MapOverlay {
   private nameField: HTMLInputElement | undefined;
   /** The race whose name or start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
+  /** The player's own race behind it (`Entry.mine`): a host may give its published copy another id, for example after an update. */
+  private pickedMine: string | undefined;
+  /** The last copy that the list went to (`duplicate`). */
+  private copied: string | undefined;
   /** The picked race, while its document is not here yet: the map shows its course once it is. */
   private fitWhenHere: string | undefined;
   private lastMpp = 6;
@@ -537,7 +605,13 @@ export class RaceMap implements MapOverlay {
       this.fitPage();
       this.redraw?.();
     };
-    this.search.addEventListener('input', refilter);
+    this.search.addEventListener('input', () => {
+      this.role = '';
+      // "Bern" on the way to "Bern by night" is not a town yet
+      clearTimeout(this.typing);
+      this.typing = this.search.value.trim() ? setTimeout(() => this.typed(), TYPING_MS) : undefined;
+      refilter();
+    });
     this.search.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
       if (ev.key === 'Escape') {
@@ -547,21 +621,60 @@ export class RaceMap implements MapOverlay {
         } else this.search.blur();
       }
     });
-    const select = <T extends string>(values: readonly T[], keys: Record<T, EngineKey>, tip: EngineKey) => {
+    const select = <T extends string>(values: readonly T[], keys: Record<T, EngineKey>, tip: EngineKey, chosen?: (value: string) => void) => {
       const s = el('select', { className: 'race-select race-filter', title: t(tip) }, ...values.map((v) => el('option', { value: v, textContent: t(keys[v]) })));
       s.setAttribute('aria-label', t(tip));
-      s.addEventListener('change', refilter);
+      s.addEventListener('change', () => {
+        chosen?.(s.value);
+        refilter();
+      });
       s.addEventListener('keydown', (ev) => ev.stopPropagation());
       return s;
     };
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
-    this.areaBox = el('input', { type: 'checkbox', checked: true });
+    this.regionFilter = select([''], { '': 'races.filter.canton' }, 'races.filter.cantonTip', (region) => {
+      const state = this.listState;
+      state.region = region;
+      if (region) state.byArea = state.areaBack = false;
+    });
+    this.regionFilter.classList.replace('race-filter', 'race-region');
+    this.roleChoice = el('div', { className: 'race-roles' });
+    this.roleChoice.setAttribute('role', 'group');
+    this.roleChoice.setAttribute('aria-label', t('races.place.choice'));
+    for (const role of ['', ...PLACE_ROLES] as const) {
+      const count = el('small');
+      const b = button('', '', () => {
+        this.role = role;
+        refilter();
+      });
+      b.append(t(ROLE_KEYS[role]), ' ', count);
+      b.addEventListener('keydown', spacePresses);
+      this.roleButtons.set(role, { button: b, count });
+      this.roleChoice.append(b);
+    }
+    this.areaBox = el('input', { type: 'checkbox' });
     this.areaBox.addEventListener('change', () => {
+      const state = this.listState;
+      state.byArea = this.areaBox.checked;
+      state.areaBack = false;
+      state.decided = this.search.value.trim();
       this.area.take();
       refilter();
     });
     this.areaBox.addEventListener('keydown', (ev) => ev.stopPropagation());
+    this.ownPlaces = host.settlements && new OwnRacePlaces({
+      course: (id) => host.races.course(id),
+      settlements: () => host.settlements!(),
+      shown: () => host.mapOpen() && this.listShown && !this.currentPage(),
+      changed: () => {
+        if (!this.listShown) return;
+        // a copy just made stays on the page, also when its places give it another place in the list
+        if (this.copied && this.copied === this.picked) this.page = this.pageWith(this.copied);
+        this.render();
+        this.redraw?.();
+      },
+    });
     host.races.subscribe(() => {
       if (host.races.racing || host.races.editor) {
         host.roadEditor?.close();
@@ -615,7 +728,9 @@ export class RaceMap implements MapOverlay {
   private entries(): Entry[] {
     const page = this.currentPage();
     if (!page) return this.own().map((r) => this.ownEntry(r));
-    return (this.tabRaces(page) ?? []).map((r) => this.tabEntry(r));
+    const races = this.tabRaces(page) ?? [];
+    const own = races.some((r) => r.ownRace !== undefined) ? this.own() : [];
+    return races.map((r) => this.tabEntry(r, own.find((o) => o.id === r.ownRace)));
   }
 
   private ownEntry(r: RaceSummary): Entry {
@@ -625,10 +740,11 @@ export class RaceMap implements MapOverlay {
     // asked with the whole race only (`Races.want`)
     const race = races.race(r.id);
     const board = race && this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race }) : undefined;
-    return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), own: r };
+    const places = this.ownPlaces?.of(r.id);
+    return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), ...(places ? { places } : {}), own: r, mine: r };
   }
 
-  private tabEntry(tab: TabRace): Entry {
+  private tabEntry(tab: TabRace, mine: RaceSummary | undefined): Entry {
     const races = this.host.races;
     // flags, routes and estimates in this map's frame (the race may come from another block of the map)
     const d = races.toFrame(tab.doc);
@@ -636,24 +752,110 @@ export class RaceMap implements MapOverlay {
     const results = races.resultsOf(d.id);
     const race = { id: d.id, name: d.name, kind: d.kind, laps: d.laps, gates: d.checkpoints.length, ramps: d.ramps.length };
     const row = boardRow({ race, ...(results ? { results } : {}), ...(est ? { estimate: est } : {}), ...(races.mapBuild ? { build: races.mapBuild } : {}) }, tab.board);
-    return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
+    return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), ...(tab.places ? { places: tab.places } : {}), tab, ...(mine ? { mine } : {}) };
   }
 
-  /** Whether "This area" chooses the races: the map leads, and the list follows. Not in a plugin's tab, which chooses its races itself. */
+  /**
+   * The state of the current tab's list. "This area" starts on for "My races", and off for a plugin's list: the plugin
+   * chose its races, so the player sees all of them first, and the map goes to them.
+   */
+  private get listState(): ListState {
+    let state = this.listStates.get(this.tab);
+    if (!state) this.listStates.set(this.tab, (state = { byArea: this.tab === MY_RACES, region: '' }));
+    return state;
+  }
+
+  /** Whether "This area" chooses the races: the map leads, and the list follows. */
   private get byArea(): boolean {
-    return this.areaBox.checked && !this.currentPage();
+    return this.listState.byArea;
   }
 
   /** The races the area, the search and the filters let through (all of them without any). */
   private shown(): Entry[] {
-    return this.matching(this.byArea ? racesIn(this.entries(), this.area.box) : this.entries());
+    // an unfinished race of the player's own stays in sight; in a plugin's list only a race that starts here counts
+    const all = this.entries();
+    return this.matching(this.byArea ? racesIn(all, this.area.box, this.tab === MY_RACES) : all, all);
   }
 
-  /** The races of `list` the search and the filters let through. */
-  private matching(list: readonly Entry[]): Entry[] {
+  /** The races of `list` the search and the filters let through; for a town those that start there come first. `all`: every race of the tab. `role`: what they do in that town. */
+  private matching(list: readonly Entry[], all: readonly Entry[], role = this.role): Entry[] {
     const time = this.timeFilter.value as TimeBand;
     const laps = this.lapFilter.value as LapBand;
-    return filterRaces(list, this.search.value).filter((e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps));
+    const { region } = this.listState;
+    const town = townOf(all, this.search.value);
+    const found = filterRaces(list, this.search.value).filter(
+      (e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps) && (!region || regionsOf(e.places).includes(region)) && (!town || !role || rolesIn(e.places, town).includes(role)),
+    );
+    return town ? sortByRole(found, town) : found;
+  }
+
+  /** The player stopped typing. (Without a change nothing is drawn: an open choice would close.) */
+  private typed(): void {
+    this.typing = undefined;
+    if (!this.listShown || !this.townChanged(this.entries())) return;
+    this.page = 0;
+    this.render();
+    // the map goes to the races of the town, but not away from an open one
+    if (!this.picked) this.fitPage();
+  }
+
+  /**
+   * A town in the search switches "This area" off: it is somewhere else most of the time, and the map would hide its
+   * races. The end of the search brings it back. Answers whether the box changed.
+   */
+  private townChanged(all: readonly Entry[]): boolean {
+    const state = this.listState;
+    const query = this.search.value.trim();
+    if (!query) {
+      const back = !!state.areaBack;
+      if (back) {
+        state.byArea = true;
+        // the map on screen, not the one from before a click on a race
+        this.area.take();
+      }
+      state.town = state.decided = undefined;
+      state.areaBack = false;
+      return back;
+    }
+    const town = this.typing || query === state.decided ? undefined : townOf(all, query);
+    if (!town || JSON.stringify(town) === JSON.stringify(state.town)) return false;
+    state.town = town;
+    if (!state.byArea) return false;
+    state.byArea = false;
+    state.areaBack = true;
+    return true;
+  }
+
+  /** The cantons, then the countries, with the number of their races; a chosen one that no race touches any more is let go (not while a host's list is empty: it may be loading). */
+  private updateRegions(all: readonly Entry[]): void {
+    const counts = countRegions(all);
+    const state = this.listState;
+    if (state.region && all.length && !counts.has(state.region)) state.region = '';
+    const abroad = (code: string): boolean => code !== code.toUpperCase();
+    const regions = [...counts].map(([code, count]) => ({ code, count, name: regionName(code) })).sort((a, b) => Number(abroad(a.code)) - Number(abroad(b.code)) || a.name.localeCompare(b.name, activeLocale()));
+    const texts = [t('races.filter.canton'), ...regions.map(({ name, count }) => t('races.filter.cantonCount', { name, count }))];
+    const now = [...this.regionFilter.options].map((o) => o.textContent);
+    // (an open list would close when its choices are made anew)
+    if (now.join('\n') !== texts.join('\n')) this.regionFilter.replaceChildren(...texts.map((text, i) => el('option', { value: regions[i - 1]?.code ?? '', textContent: text })));
+    this.regionFilter.value = state.region;
+    this.regionFilter.hidden = !regions.length;
+    this.search.placeholder = t(regions.length ? 'races.list.searchPlaces' : 'races.list.search');
+    this.search.setAttribute('aria-label', this.search.placeholder);
+  }
+
+  /** The line under the search while it is a town. */
+  private updateRoles(list: readonly Entry[], all: readonly Entry[]): HTMLElement[] {
+    const town = townOf(all, this.search.value);
+    if (!town) return [];
+    const there = this.matching(list, all, '');
+    for (const [role, { button: b, count }] of this.roleButtons) {
+      const n = role ? there.filter((e) => rolesIn(e.places, town).includes(role)).length : there.length;
+      count.textContent = String(n);
+      b.hidden = !!role && !n && role !== this.role;
+      b.classList.toggle('active', role === this.role);
+      b.setAttribute('aria-pressed', String(role === this.role));
+    }
+    return [this.roleChoice];
   }
 
   /** The races of the list's current page (their start flags show while the list does). */
@@ -694,9 +896,9 @@ export class RaceMap implements MapOverlay {
     return this.listOpen && !this.editor && !this.driven;
   }
 
-  /** A race or a test drive is on: only its box shows, and a click on the map chooses a point to go to, as without any panel. */
+  /** A race is on: only its box shows, and a click on the map chooses a point to go to, as without any panel. Not during a test drive of the edited race: the editor stays. */
   private get driven(): boolean {
-    return this.host.races.racing;
+    return this.host.races.racing && !this.host.races.testing;
   }
 
   /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
@@ -773,17 +975,28 @@ export class RaceMap implements MapOverlay {
     if (!tabs.some((tab) => tab.id === this.tab)) this.tab = MY_RACES;
     const page = this.currentPage();
     const tabRaces = page && this.tabRaces(page);
+    // before the entries: a race that lost its start has no places any more
+    if (this.listShown && !page) this.ownPlaces?.want(list.map((r) => r.id));
     const all = this.listShown ? this.entries() : [];
+    const otherArea = this.listShown && this.townChanged(all);
+    if (otherArea) this.page = 0;
+    if (this.listShown) this.updateRegions(all);
     const shown = this.listShown ? this.shown() : [];
     this.listed = idsOf(shown);
     const span = pageOf(shown.length, this.page);
     this.page = span.page;
-    const picked = this.listShown && this.picked ? all.find((r) => r.id === this.picked) : undefined;
+    let picked = this.listShown && this.picked ? all.find((r) => r.id === this.picked) : undefined;
+    if (!picked && this.picked && this.pickedMine) picked = all.find((r) => r.mine?.id === this.pickedMine);
+    if (picked) this.picked = picked.id;
+    if (picked || !this.picked) this.pickedMine = picked?.mine?.id;
+    // the question is for one race in one place: never the answer for another one
+    if (this.confirmDelete !== (picked && this.deleteKey(picked))) this.confirmDelete = undefined;
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
     const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
-    const rows = onPage.map((r) => this.tableRow(r, cols));
-    races.want([...onPage, ...(picked ? [picked] : [])].map((r) => r.id));
+    const town = townOf(all, this.search.value);
+    const rows = onPage.map((r) => this.tableRow(r, cols, town));
+    races.want([...onPage, ...(picked ? [picked] : [])].flatMap((r) => (r.mine && r.mine.id !== r.id ? [r.id, r.mine.id] : [r.id])));
     const roads = this.host.roadEditor;
     const parts: HTMLElement[] = close ? [titleRow(t('races.panel.title'), close, 'race-head')] : [];
     if (roads && !this.listOpen && !e && !this.driven) parts.push(roads.panel);
@@ -802,33 +1015,36 @@ export class RaceMap implements MapOverlay {
     if (this.listShown) parts.push(this.tabBar(tabs, table));
     if (table) {
       // the field itself stays mounted between renders, so typing in it is never interrupted
-      if (all.length) parts.push(this.search);
+      if (all.length) parts.push(this.search, ...this.updateRoles(this.byArea ? racesIn(all, this.area.box, !page) : all, all));
       if (rows.length) parts.push(tableOf(rows, cols));
       // the host's stats of this page: one load per page (nothing while it is the same page)
       if (cols.plays) this.stats?.want(onPage.map((r) => r.id));
       if (!page && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
-        const filtered = !!this.timeFilter.value || !!this.lapFilter.value;
+        const filtered = !!this.timeFilter.value || !!this.lapFilter.value || !!this.listState.region || !!this.role;
         // races elsewhere would do: the area is the reason
-        const elsewhere = this.byArea && this.matching(all).length > 0;
-        const none = elsewhere ? t(filtered || query ? 'races.list.noAreaMatch' : 'races.list.noneInArea') : filtered || !query ? t('races.list.noFilterMatch') : t('races.list.noMatch', { query });
+        const elsewhere = this.byArea && this.matching(all, all).length > 0;
+        const none = elsewhere ? t(filtered || query ? 'races.list.noAreaMatch' : 'races.list.noneInArea') : filtered || !query ? t('races.list.noFilterMatch') : t(this.regionFilter.hidden ? 'races.list.noMatch' : 'races.list.noMatchPlaces', { query });
         parts.push(el('p', { className: 'small', textContent: none }));
       }
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
     if (visible) parts.push(visible.content);
+    if (e && races.testing) parts.push(this.testLine(e));
     if (e) parts.push(this.editPanel(e));
     // nothing to show (the list closed, no roads panel): no empty box
     this.panel.hidden = parts.every((p) => p.hidden);
     this.panel.classList.toggle('collapsed', this.driven || (!roads?.open && !this.listOpen && !e));
     this.panel.classList.toggle('with-table', table && rows.length > 0);
-    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.areaBox ? active : undefined;
+    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter || active === this.regionFilter || active === this.areaBox || this.roleChoice.contains(active) ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
     syncChildren(this.panel, parts);
     if (focused?.isConnected) (focused as HTMLElement).focus();
     if (naming && this.nameField?.isConnected) this.nameField.focus();
     if (inRace) this.focusRace(inRace);
+    // (as in `typed`)
+    if (otherArea && !this.picked) this.fitPage();
   }
 
   /** Puts the focus back on a control of a race's row or box (the box itself when it is not there any more). */
@@ -849,8 +1065,8 @@ export class RaceMap implements MapOverlay {
     b.disabled = !!this.editor || this.driven;
   }
 
-  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and start, teleport and route. All other actions are in the box. */
-  private tableRow(r: Entry, cols: Columns): HTMLTableRowElement {
+  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times, and the host's first buttons, start, teleport and route. All other actions are in the box. */
+  private tableRow(r: Entry, cols: Columns, town: Town | undefined): HTMLTableRowElement {
     const own = r.own;
     const editing = !!own && this.editor?.race.id === r.id;
     const picked = this.picked === r.id;
@@ -858,17 +1074,19 @@ export class RaceMap implements MapOverlay {
     // without Start, and nothing else to say why: what a host's disabled button says
     if (!r.startable && !notes.length) notes.push(...this.disabledReasons(r));
     if (editing) notes.push(t('races.button.editing'));
+    // why it is in the list of a town
+    const here = town ? rolesIn(r.places, town).map((role) => t(ROLE_KEYS[role])) : [];
     const stats = cols.plays ? this.stats?.get(r.id) : undefined;
     const open = (): void => (this.picked === r.id ? this.closePicked() : this.showRace(r.id));
     const row = rowOf(
       {
-        name: [nameOf(r.name, open, picked), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
+        name: [nameOf(r.name, open, picked), ...(here.length ? [el('small', { className: 'race-here', textContent: here.join(' · ') })] : []), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
         row: r.row,
         ramps: own ? own.ramps : r.row.ramps,
         time: timeCell(r.row, stats),
         stats,
         board: r.board,
-        actions: el('div', { className: 'race-actions' }, ...this.goButtons(r)),
+        actions: el('div', { className: 'race-actions' }, ...this.firstButtons(r), ...this.goButtons(r)),
         className: [...(editing ? ['editing'] : []), ...(picked ? ['picked'] : [])].join(' '),
       },
       cols,
@@ -885,12 +1103,17 @@ export class RaceMap implements MapOverlay {
     return [iconButton('board', t('races.board.openTip'), () => (r.tab ? open({ id: r.id, name: r.name, race: structuredClone(r.tab.doc) }) : own()))];
   }
 
-  /** The host's buttons of a race: `races.raceActions` of an own one, `TabRace.buttons` of a tab's. */
-  private hostButtons(r: Entry): readonly PluginButton[] {
-    if (r.tab) return (r.tab.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
-    // they come with the whole race (`Races.want`)
-    const race = this.host.races.race(r.id);
-    return race ? (this.host.raceButtons?.({ id: r.id, name: r.name, race }) ?? []) : [];
+  /** The host's buttons of a race: `races.raceActions` of the player's own one (also when there are none now), else `TabRace.buttons`. */
+  private hostButtons({ mine, tab }: Pick<Entry, 'mine' | 'tab'>): readonly PluginButton[] {
+    // they come with the whole race (`Races.want`); until then a tab's race has its own
+    const race = mine && this.host.races.race(mine.id);
+    const actions = race && this.host.raceButtons?.({ id: mine.id, name: mine.name, race });
+    return actions ?? (tab?.buttons ?? []).map((b) => ({ ...b, onClick: () => this.call(() => b.onClick()) }));
+  }
+
+  /** The host's buttons that stand first in a race's row (`place: 'first'`); a race of the player's own has them once it is read whole. */
+  private firstButtons(r: Pick<Entry, 'mine' | 'tab'>): HTMLButtonElement[] {
+    return this.hostButtons(r).flatMap((b) => (b.place === 'first' ? [firstButton(b)] : []));
   }
 
   /**
@@ -898,7 +1121,7 @@ export class RaceMap implements MapOverlay {
    * player's own races: the engine knows their reason, and a disabled button there says why its own action is off.
    */
   private disabledReasons(r: Entry): string[] {
-    return !r.tab ? [] : this.hostButtons(r).flatMap((b) => (b.disabled ? [b.title || b.label] : []));
+    return (r.tab?.buttons ?? []).flatMap((b) => (b.disabled ? [b.title || b.label] : []));
   }
 
   /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
@@ -908,12 +1131,12 @@ export class RaceMap implements MapOverlay {
     const teleport = tab
       ? () => this.call(() => tab.goToStart())
       : this.host.teleport && start
-        ? () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name }))
+        ? () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name }), r.id)
         : undefined;
     return [
       ...(r.startable ? [this.startButton(r)] : []),
       ...(teleport && start ? [iconButton('teleport', t('races.button.teleportTip'), teleport)] : []),
-      iconButton('route', t('races.button.routeTip'), () => start && this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name })), !start),
+      iconButton('route', t('races.button.routeTip'), () => start && this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name }), r.id), !start),
     ];
   }
 
@@ -926,7 +1149,7 @@ export class RaceMap implements MapOverlay {
     }
   }
 
-  /** The tabs, with New directly after "My races", and, with the table, "This area" (on "My races") and the filters by time and by kind, on one line. */
+  /** The tabs, with New directly after "My races", and, with the table, "This area" and the filters by time and by kind, on one line. */
   private tabBar(tabs: readonly { id: string; title: string }[], filters: boolean): HTMLElement {
     const line = el('div', { className: 'race-tab-line' });
     const bar = el('div', { className: 'race-tabs' });
@@ -936,7 +1159,7 @@ export class RaceMap implements MapOverlay {
         if (id !== this.tab) {
           this.page = 0;
           this.picked = undefined;
-          // the plugin's tab moved the map to its races
+          // the other list may have moved the map to its races
           this.area.take();
         }
         this.tab = id;
@@ -954,8 +1177,9 @@ export class RaceMap implements MapOverlay {
     }
     line.append(bar);
     if (filters) {
-      const area = this.currentPage() ? [] : [el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }))];
-      line.append(el('div', { className: 'race-filters' }, ...area, this.timeFilter, this.lapFilter));
+      this.areaBox.checked = this.byArea;
+      const area = el('label', { className: 'race-area', title: t('races.filter.areaTip') }, this.areaBox, el('span', { textContent: t('races.filter.area') }));
+      line.append(el('div', { className: 'race-filters' }, area, this.regionFilter, this.timeFilter, this.lapFilter));
     }
     return line;
   }
@@ -988,6 +1212,16 @@ export class RaceMap implements MapOverlay {
     );
   }
 
+  /** At the top of the editor while its race is test-driven; nothing is lost with a test drive, so "End test" does not ask. */
+  private testLine(e: RaceEditor): HTMLElement {
+    return el(
+      'div',
+      { className: 'race-testing' },
+      el('span', { textContent: t('races.run.testing', { name: e.race.name }) }),
+      button(t('races.run.endTest'), t('races.run.endTestTip'), () => this.host.races.testing && this.host.races.abort('')),
+    );
+  }
+
   /** While a race is on: its name and "End race", which asks first in a dialog. */
   private runBox(): HTMLElement {
     const run = this.host.races.run!;
@@ -1012,34 +1246,51 @@ export class RaceMap implements MapOverlay {
     return b;
   }
 
+  /** The race that a click on "Delete" asks about: the tab, the entry and the saved race that goes. */
+  private deleteKey({ id, mine }: Entry): string | undefined {
+    return mine && [this.tab, id, mine.id].join('\n');
+  }
+
+  /** What "Delete" does to a race of the player's own, and what stays; `plain`: it only goes into the trash folder. */
+  private deleteWords({ id, name }: Pick<RaceSummary, 'id' | 'name'>, tab: TabRace | undefined): { tip: string; plain: boolean } {
+    const { deletesForGood } = this.host.races;
+    const isPublic = tab || !this.host.isPublic ? !!tab : this.host.isPublic({ id, name, race: this.host.races.race(id) });
+    const words = [t(deletesForGood ? 'races.button.deleteForGoodTip' : 'races.button.deleteTip'), ...(isPublic === false ? [] : [t(isPublic ? 'races.button.deletePublicTip' : 'races.button.deleteMaybePublicTip')])];
+    return { tip: words.join(' '), plain: !deletesForGood && words.length === 1 };
+  }
+
   /** The race whose name or start flag was clicked: its facts and times, and all its actions (delete asks once more, in words, with a × to keep the race). */
   private pickedBox(r: Entry): HTMLElement {
     const races = this.host.races;
     const row = r.row;
     const own = r.own;
+    const mine = r.mine;
     const blocked = own && !own.startable && own.start ? races.promptFor(r.id, 'drive')?.reason : undefined;
     const why = r.startable ? [] : [...new Set([...(blocked ? [blocked] : []), ...this.disabledReasons(r)])];
     const facts = [kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : []), ...(r.tab?.owner ? [t('races.info.by', { owner: r.tab.owner })] : [])].join(' · ');
     const labelled = (label: string, value: HTMLElement) => el('div', { className: 'race-picked-time' }, el('small', { textContent: label }), value);
-    const confirming = !!own && this.confirmDelete === r.id;
+    const confirming = !!mine && this.confirmDelete === this.deleteKey(r);
+    const words = mine && this.deleteWords(mine, r.tab);
+    const deleteTip = words?.tip ?? '';
     const remove = () => {
       if (!confirming) {
-        this.confirmDelete = r.id;
+        this.confirmDelete = this.deleteKey(r);
         this.render();
         return;
       }
       this.confirmDelete = undefined;
-      this.picked = undefined;
-      void races.remove(r.id);
+      // (a published copy stays in the tab, and in its box)
+      if (!r.tab) this.picked = undefined;
+      void races.remove(mine!.id);
     };
     const keep = () => {
       this.confirmDelete = undefined;
       this.render();
     };
     const del = confirming
-      ? [el('span', { className: 'race-confirm' }, button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove), closeButton(t('races.button.keepRace'), keep))]
-      : own
-        ? [iconButton('delete', t('races.button.deleteTip'), remove)]
+      ? [el('span', { className: 'race-confirm' }, button(t('races.button.reallyDelete'), deleteTip, remove), closeButton(t('races.button.keepRace'), keep))]
+      : mine
+        ? [iconButton('delete', deleteTip, remove)]
         : [];
     const boardColumn = r.tab ? true : !!this.host.hasBoards?.();
     const box = el(
@@ -1061,22 +1312,50 @@ export class RaceMap implements MapOverlay {
         ...this.goButtons(r),
         ...this.boardButton(r),
         ...this.hostButtons(r).map(toButton),
-        ...(own
+        ...(mine
           ? [
-              iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
+              iconButton('duplicate', t('races.button.duplicateTip'), () => void this.duplicate(mine.id)),
               iconButton('edit', t('races.button.editTip'), () => {
                 this.picked = undefined;
-                void races.edit(r.id);
+                void races.edit(mine.id);
               }),
               ...del,
             ]
           : []),
       ),
+      ...(confirming && !words?.plain ? [el('small', { className: 'race-why', textContent: deleteTip })] : []),
     );
     box.dataset.race = r.id;
     box.setAttribute('role', 'region');
     box.setAttribute('aria-label', r.name);
     return box;
+  }
+
+  /** Copies a race of the player's own; from a host's tab the player goes to the copy, which stands in "My races". */
+  private async duplicate(id: string): Promise<void> {
+    const from = this.tab;
+    const copy = await this.host.races.duplicate(id);
+    if (!copy || from === MY_RACES || this.tab !== from || !this.listShown) return;
+    this.tab = MY_RACES;
+    // the copy stands in the list: neither the part of the map that was on screen, nor what was searched for in the other list, nor an earlier filter hides it
+    this.listState.byArea = this.listState.areaBack = false;
+    if (!this.shown().some((r) => r.id === copy.id)) this.clearFilters();
+    this.copied = copy.id;
+    this.page = this.pageWith(copy.id);
+    this.showRace(copy.id);
+  }
+
+  /** The page of the list that has race `id`; the current one when none has it. */
+  private pageWith(id: string): number {
+    const at = this.shown().findIndex((r) => r.id === id);
+    return at < 0 ? this.page : Math.floor(at / PAGE_SIZE);
+  }
+
+  /** The current list without a search and filters. */
+  private clearFilters(): void {
+    clearTimeout(this.typing);
+    this.typing = undefined;
+    this.search.value = this.timeFilter.value = this.lapFilter.value = this.listState.region = this.role = '';
   }
 
   /** Closes the picked race's box. */
@@ -1135,7 +1414,9 @@ export class RaceMap implements MapOverlay {
     if (this.editedId !== r.id) this.nameField = undefined;
     const box = el('div', { className: 'race-edit' });
     // the editor's × is in the panel's title row ("Races"); here the race's name, changed by a click
-    box.append(el('div', { className: 'race-name-row' }, this.nameHead(e)));
+    // the host's first buttons at the right of it: they are about the saved race, so not while it has unsaved changes
+    const first = e.dirty || this.nameField ? [] : this.firstButtons({ mine: r });
+    box.append(el('div', { className: 'race-name-row' }, this.nameHead(e), ...first));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings
@@ -1254,7 +1535,7 @@ export class RaceMap implements MapOverlay {
     const r = e.race;
     const field = this.nameField;
     if (!field) {
-      const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: t('races.edit.renameTip') });
+      const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: `${r.name}\n${t('races.edit.renameTip')}` });
       const rename = (): void => {
         this.nameField = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name, placeholder: r.name });
         this.nameField.setAttribute('aria-label', t('races.edit.renameTip'));
@@ -1271,7 +1552,7 @@ export class RaceMap implements MapOverlay {
       return el('div', { className: 'race-name-view' }, head, pencil);
     }
     const done = (keep: boolean) => {
-      const value = field.value.trim();
+      const value = tidyRaceName(field.value);
       this.nameField = undefined;
       if (keep && value && value !== r.name) void this.host.races.rename(r.id, value);
       else this.render();
@@ -1286,10 +1567,21 @@ export class RaceMap implements MapOverlay {
     ok.setAttribute('aria-label', t('races.edit.renameSave'));
     cancel.setAttribute('aria-label', t('races.edit.renameCancel'));
     ok.classList.add('race-name-ok');
-    return el('div', { className: 'race-name-edit' }, field, ok, cancel);
+    // any name can be kept: this says what a public race cannot have (nobody knows the country yet: the letters of all)
+    const letters = raceLetters(r, Object.values(COUNTRY_LETTERS).join(''));
+    const hint = el('small', { className: 'race-name-hint' });
+    hint.setAttribute('role', 'status');
+    const check = (): void => {
+      const name = tidyRaceName(field.value);
+      const problem = name ? nameProblem(name, letters) : undefined;
+      hint.textContent = problem ? raceNameProblemText(problem) : '';
+    };
+    field.oninput = check;
+    check();
+    return el('div', { className: 'race-name-edit' }, field, ok, cancel, hint);
   }
 
-  /** "Test from here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
+  /** "Test here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
   private testButton(e: RaceEditor): HTMLButtonElement {
     // the same road routes as the drive itself (a ramp's leg)
     const test = testTip(e.race, e.selection, { route: (a, b) => this.route(a, b) });
@@ -1583,6 +1875,8 @@ export class RaceMap implements MapOverlay {
     const [width, height] = [c.canvas.width / k, c.canvas.height / k];
     // the map is drawn several times a second while it is open, so the area needs no timer
     if (this.area.seen({ x: (width / 2 - sx(0) / k) * mpp, z: (height / 2 - sy(0) / k) * mpp, mpp, width, height }, performance.now())) this.followArea();
+    // the list came back before its places were done, or the map has other settlements
+    if (this.ownPlaces?.outdated && this.listShown && !this.currentPage()) this.render();
     const races = this.host.races;
     const e = this.editor;
     const shown = this.pickedRace();

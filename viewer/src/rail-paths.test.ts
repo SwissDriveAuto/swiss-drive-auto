@@ -60,10 +60,21 @@ describe('rail paths in the viewer', () => {
     const tracks = new RailTracks(() => undefined);
     tracks.grow(new RailNet([file([path([[0, 0], [100, 0]])])]));
     const eye = new Vector3(50, 2, 0);
-    tracks.update(eye, 'high');
+    tracks.update([eye], 'high');
     assert.equal(tracks.count.shown, 0);
-    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update(eye, 'high');
+    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update([eye], 'high');
     assert.equal(tracks.count.shown, 1);
+    tracks.dispose();
+  });
+
+  it('draws the tracks around two cameras, and drops those of one that leaves', () => {
+    const tracks = new RailTracks(() => undefined);
+    tracks.grow(new RailNet([file([path([[0, 0], [100, 0]]), path([[20000, 0], [20100, 0]])])]));
+    const shown = (...xs: number[]): number => {
+      for (let i = 0; i < 600; i++) tracks.update(xs.map((x) => new Vector3(x, 2, 0)), 'high');
+      return tracks.count.shown;
+    };
+    assert.deepEqual([shown(50), shown(50, 20050), shown(50, 50), shown(20050)], [1, 2, 1, 1]);
     tracks.dispose();
   });
 

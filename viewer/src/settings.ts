@@ -76,6 +76,8 @@ export interface Options {
   realisticRaces: boolean;
   /** Races: a translucent ghost car replays the best run. */
   ghostCar: boolean;
+  /** Race starts show (`raceStarts` says where); off: only that of the race that the player chose on the map (race-choice.ts). */
+  showRaceStarts: boolean;
   /** Where race starts show in the world and on the minimap: 0 only near them (within `raceStartsRange`), 1 everywhere (RACE_STARTS_CHOICES). */
   raceStarts: number;
   /** How near a race start must be to show, m (with `raceStarts` 0). */
@@ -100,9 +102,10 @@ export interface Options {
   sound: boolean;
   /** Their volume, 0–1. */
   soundVolume: number;
-  /** The car's and the motorbike's engine: an index into the recorded packs of that vehicle (engine-sound.ts `engineChoices`); past the end, the first. */
+  /** The engine of the car, of the motorbike and of the go-kart: an index into engine-sound.ts `engineChoices`; past the end, the first. */
   carSound: number;
   bikeSound: number;
+  kartSound: number;
   /** Flying speed over the map, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
   /** Graphics quality: an index into graphics.ts QUALITIES (0 lowest … 3 high); the quality key cycles it. */
@@ -138,8 +141,8 @@ export function nextHelpLevel(shown: number, driving: boolean): number {
 /** The `raceStarts` choices. */
 export const RACE_STARTS_CHOICES = ['nearby', 'everywhere'] as const;
 
-/** How far race starts show, m: the range with "only nearby", undefined (no limit) with "everywhere". */
-export const raceStartsReach = (o: Pick<Options, 'raceStarts' | 'raceStartsRange'>): number | undefined => (RACE_STARTS_CHOICES[o.raceStarts] === 'everywhere' ? undefined : o.raceStartsRange);
+/** How far race starts show, m: the range with "only nearby", undefined (no limit) with "everywhere", and with the starts off: the start of the chosen race shows from everywhere. */
+export const raceStartsReach = (o: Pick<Options, 'showRaceStarts' | 'raceStarts' | 'raceStartsRange'>): number | undefined => (!o.showRaceStarts || RACE_STARTS_CHOICES[o.raceStarts] === 'everywhere' ? undefined : o.raceStartsRange);
 
 /** The `treeSeason` choices (stored by index: add new ones at the end). */
 export const TREE_SEASONS = ['auto', 'summer', 'winter'] as const;
@@ -153,6 +156,8 @@ export function treeSeason(o: Pick<Options, 'treeSeason' | 'xmasEdition'>): Tree
 
 /** The vehicles in the order of the `vehicle` option. */
 export const VEHICLE_CHOICES = ['car', 'bike', 'kart'] as const;
+/** The vehicle chosen in the settings. */
+export const chosenVehicle = (o: Pick<Options, 'vehicle'>): (typeof VEHICLE_CHOICES)[number] => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 /** The ids of the car's own looks. */
 export const CAR_LOOKS = ['coupe'] as const;
 /** The ids of the motorbike's own looks, in the order of `bikeLook`, the number that earlier versions saved. */
@@ -175,7 +180,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -217,6 +222,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   trains: 'boolean',
   realisticRaces: 'boolean',
   ghostCar: 'boolean',
+  showRaceStarts: 'boolean',
   raceStarts: { min: 0, max: 1, step: 1 },
   raceStartsRange: { min: 10, max: 2000, step: 10 },
   carTopSpeed: { min: 50, max: 400, step: 10 },
@@ -231,6 +237,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   soundVolume: { min: 0.05, max: 1, step: 0.05 },
   carSound: { min: 0, max: 15, step: 1 },
   bikeSound: { min: 0, max: 15, step: 1 },
+  kartSound: { min: 0, max: 15, step: 1 },
   flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
   quality: { min: 0, max: 3, step: 1 },
   resolution: { min: 0.25, max: 1, step: 0.05 },
@@ -415,6 +422,13 @@ function setOption(o: Options, name: string, v: unknown): boolean {
   if (typeof v !== 'number' || !Number.isFinite(v)) return false;
   (o as unknown as Record<string, number>)[key] = Math.min(range.max, Math.max(range.min, v));
   return true;
+}
+
+/** Some options from stored data, each checked as in `fromStored`; what is missing or cannot be read is as in `defaults`. */
+export function readOptions<K extends keyof Options>(raw: unknown, keys: readonly K[], defaults: Partial<Options> = {}): Pick<Options, K> {
+  const all: Options = { ...DEFAULT_OPTIONS, ...defaults };
+  if (isRecord(raw)) for (const k of keys) if (Object.hasOwn(raw, k)) setOption(all, k, raw[k]);
+  return Object.fromEntries(keys.map((k) => [k, all[k]])) as Pick<Options, K>;
 }
 
 /** The storage the settings live in; undefined where the browser blocks it (some private modes). */

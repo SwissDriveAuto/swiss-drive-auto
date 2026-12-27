@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import { gridBlocks } from '../../tools/blocks/grid-blocks.ts';
 import type { Overview } from '../../tools/blocks/overview-format.ts';
 import { BLOCK_NAMES } from './block-names-data.ts';
-import { blockCantons, blockFullName, blockName, blockPlaces } from './block-names.ts';
+import { blockCantons, blockFullName, blockName, blockPlaces, regionName } from './block-names.ts';
 import { LOCALES } from './i18n.ts';
 import { useLocale } from './locale.ts';
+import { COUNTRY_LETTERS } from './race-name.ts';
 import { byDistance, matchesBlock } from './saved-maps-page.ts';
 
 const ids = BLOCK_NAMES.split('\n').map((row) => row.split('|')[0]!);
@@ -77,4 +78,8 @@ test('the search finds a place, a canton and the number, also without accents', 
   assert.ok(matchesBlock('2672-1248', 'zurich'));
   assert.ok(matchesBlock('2720-1088', ''));
   assert.ok(!matchesBlock('2720-1088', 'geneva'));
+});
+
+test('every country that a race can be in has a name', () => {
+  for (const code of Object.keys(COUNTRY_LETTERS)) if (code !== 'CH') assert.notEqual(regionName(code.toLowerCase()), code.toLowerCase(), code);
 });

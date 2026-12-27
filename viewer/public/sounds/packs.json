@@ -42,6 +42,34 @@
     "loops": [
       {"file": "fs-bike/cruise.wav", "rpm": 4500}
     ]
-  
+  },
+  {
+    "name": "Two-stroke with gears",
+    "vehicle": "kart",
+    "idle": 2900,
+    "redline": 10500,
+    "gears": [0.3, 0.46, 0.63, 0.82, 1.03, 1.4],
+    "shiftTime": 0.07,
+    "calm": true,
+    "loops": [
+      {"file": "fs-kart-2stroke/3200.wav", "rpm": 3200},
+      {"file": "fs-kart-2stroke/6300.wav", "rpm": 6300},
+      {"file": "fs-kart-2stroke/7300.wav", "rpm": 7300},
+      {"file": "fs-kart-2stroke/9600.wav", "rpm": 9600}
+    ]
+  },
+  {
+    "name": "Rental kart, four-stroke",
+    "vehicle": "kart",
+    "idle": 1430,
+    "redline": 4700,
+    "gears": [1.1],
+    "calm": true,
+    "loops": [
+      {"file": "fs-kart-4stroke/1430.wav", "rpm": 1430},
+      {"file": "fs-kart-4stroke/2300.wav", "rpm": 2300},
+      {"file": "fs-kart-4stroke/3300.wav", "rpm": 3300},
+      {"file": "fs-kart-4stroke/4500.wav", "rpm": 4500}
+    ]
   }
 ]

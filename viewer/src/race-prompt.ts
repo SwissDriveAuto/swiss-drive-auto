@@ -38,9 +38,11 @@ export interface PromptInput {
   moving: 'drive' | 'walk' | 'fly';
   /** Driving is possible in this package (it has roads). */
   canDrive: boolean;
+  /** Several people on a split screen start the race together: no best time and no driver, which are those of one of them. */
+  split?: boolean;
   vehicle: VehicleKind;
-  /** The player has a go-kart, which has no races: this race is driven with `vehicle` instead. */
-  swapped?: boolean;
+  /** What the player should know of the way before the start (race-ground.ts), '' for nothing. */
+  ground?: string;
   /** The trees stand now (false: the best time is the one without trees). */
   trees?: boolean;
   /** The race would be a realistic one (else arcade, which the panel does not name). */
@@ -74,22 +76,21 @@ export interface Prompt {
   driver?: PromptDriver;
 }
 
+/** The vehicles in the keys of the texts. */
+const NAMES = { car: 'Car', bike: 'Bike', kart: 'Kart' } as const satisfies Record<VehicleKind, string>;
+
 /** The best time with the vehicle, with or without trees, or that there is none yet. */
 function bestText(vehicle: VehicleKind, trees: boolean, best: number | undefined): string {
-  const bike = vehicle === 'bike';
-  if (best !== undefined) {
-    const time = formatRaceTime(best);
-    return trees ? t(bike ? 'races.prompt.bestBike' : 'races.prompt.bestCar', { time }) : t(bike ? 'races.prompt.bestBikeNoTrees' : 'races.prompt.bestCarNoTrees', { time });
-  }
-  return trees ? t(bike ? 'races.prompt.noBestBike' : 'races.prompt.noBestCar') : t(bike ? 'races.prompt.noBestBikeNoTrees' : 'races.prompt.noBestCarNoTrees');
+  const c = `${NAMES[vehicle]}${trees ? '' : 'NoTrees'}` as const;
+  return best === undefined ? t(`races.prompt.noBest${c}`) : t(`races.prompt.best${c}`, { time: formatRaceTime(best) });
 }
 
 /** What the start panel says and offers (see the module comment). */
 export function startPrompt(i: PromptInput): Prompt {
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
-  const best = bestText(i.vehicle, i.trees !== false, i.best);
+  const best = i.split ? '' : bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', i.realistic ? t('races.prompt.realistic') : '', best].filter(Boolean).join(' · ');
-  const base = { title: i.name, facts, ...(i.otherBuild ? { otherBuild: true } : {}), ...(i.driver ? { driver: { ...i.driver } } : {}) };
+  const base = { title: i.name, facts, ...(i.otherBuild && !i.split ? { otherBuild: true } : {}), ...(i.driver && !i.split ? { driver: { ...i.driver } } : {}) };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {
     if (i.editing.problem) return { ...base, state: 'editor', reason: t('races.prompt.editorProblem', { problem: i.editing.problem }) };
@@ -101,9 +102,9 @@ export function startPrompt(i: PromptInput): Prompt {
     return { ...base, state: 'unsaved', reason: t('races.prompt.unsaved'), action: { id: 'save-start', label: t('races.prompt.saveStart') } };
   }
   if (i.problem) return { ...base, state: 'not-drivable', reason: t('races.prompt.notDrivable', { problem: i.problem }), action: { id: 'edit', label: t('races.prompt.editOnMap') } };
-  const remark = [i.draft ? t('races.prompt.draftRemark') : '', i.swapped ? t('races.run.kartUsesCar') : ''].filter(Boolean).join(' · ');
-  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t('races.prompt.start') } };
-  return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: t(i.vehicle === 'bike' ? 'races.prompt.getInBike' : 'races.prompt.getInCar') } };
+  const remark = [i.draft ? t('races.prompt.draftRemark') : '', i.ground ?? ''].filter(Boolean).join(' · ');
+  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t(i.split ? 'races.prompt.startTogether' : 'races.prompt.start') } };
+  return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: t(`races.prompt.getIn${NAMES[i.vehicle]}`) } };
 }
 
 // ---------------------------------------------------------------- the panel

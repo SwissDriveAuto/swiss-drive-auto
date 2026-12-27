@@ -13,12 +13,16 @@
  *   like the ground (an upright normal), swaying a little. Towards the edge
  *   of the reach the tufts shrink into the ground, so nothing pops. With snow
  *   (`vtSnow`) they stand lower in it where it lies, with white tips.
+ * - **Several cameras** (two people at one screen): the patches around all of
+ *   them, each once; the shader shrinks the tufts by the camera that draws.
  * - **Cost:** one draw call; no shadows cast.
  */
-import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, Vector3, type Material, type Texture } from 'three';
+import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, type Material, type Texture } from 'three';
+import { nearestEye } from './eyes.ts';
 import type { Detail, Quality } from './graphics.ts';
 import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL, LAWN_TINT_GLSL, SNOW_GLSL, SNOW_LIE_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
+import type { Point3Like } from './tiles.ts';
 
 /** How far the grass stands, m, and tufts per square metre, by detail level (`detailLevel`). */
 export const GRASS: Record<Quality, { reach: number; density: number }> = {
@@ -150,6 +154,13 @@ export interface GrassSource {
   detail: () => Texture | undefined;
 }
 
+/** The patches that the cameras are over. */
+function squaresOf(eyes: readonly Point3Like[]): string {
+  let out = '';
+  for (let i = 0; i < eyes.length; i++) out += `${i ? ' ' : ''}${Math.floor(eyes[i]!.x / PATCH)},${Math.floor(eyes[i]!.z / PATCH)}`;
+  return out;
+}
+
 interface Patch {
   tufts: Float32Array;
   complete: boolean;
@@ -167,6 +178,8 @@ export class Grass {
   /** Patches in reach were still to be planted, or planted again, at the last update. */
   planting = false;
   private dirty = true;
+  /** The cameras near enough to the ground to see the grass. */
+  private readonly low: Point3Like[] = [];
 
   /** `fade`: patches the material like the rest of the world (lighting.ts; it also brings the time). */
   constructor(fade?: (m: Material) => void) {
@@ -200,12 +213,18 @@ export class Grass {
   }
 
   /** `coveredMs`: a screen covers the game: patches are planted for this long, instead of a few. */
-  update(eye: Vector3, level: Detail, src: GrassSource, coveredMs?: number): void {
-    this.forget(eye);
+  update(eyes: readonly Point3Like[], level: Detail, src: GrassSource, coveredMs?: number): void {
+    this.forget(eyes);
     const { reach, density } = level === 'off' ? { reach: 0, density: 0 } : GRASS[level];
     const detail = src.detail();
-    const here = reach && detail ? src.ground(eye.x, eye.z) : undefined;
-    if (!reach || !detail || !here || eye.y - here.y > CEILING) {
+    const { low } = this;
+    low.length = 0;
+    if (reach && detail)
+      for (let i = 0; i < eyes.length; i++) {
+        const here = src.ground(eyes[i]!.x, eyes[i]!.z);
+        if (here && !(eyes[i]!.y - here.y > CEILING)) low.push(eyes[i]!);
+      }
+    if (!detail || !low.length) {
       this.mesh.visible = false;
       this.planting = false;
       return;
@@ -216,17 +235,8 @@ export class Grass {
     this.uniforms.vtGrassReach.value.x = reach;
     const version = src.version();
     // the patches in reach, the nearest first
-    const ci = Math.floor(eye.x / PATCH);
-    const cj = Math.floor(eye.z / PATCH);
-    const r = Math.ceil(reach / PATCH);
     const wanted: { key: string; i: number; j: number; d: number }[] = [];
-    for (let j = cj - r; j <= cj + r; j++)
-      for (let i = ci - r; i <= ci + r; i++) {
-        const dx = Math.max(i * PATCH - eye.x, 0, eye.x - (i + 1) * PATCH);
-        const dz = Math.max(j * PATCH - eye.z, 0, eye.z - (j + 1) * PATCH);
-        const d = Math.hypot(dx, dz);
-        if (d < reach) wanted.push({ key: `${i},${j}`, i, j, d });
-      }
+    for (let k = 0; k < low.length; k++) this.near(low[k]!, reach, wanted);
     let budget = PATCHES_PER_FRAME;
     const missing = wanted.filter((w) => {
       const p = this.patches.get(w.key);
@@ -247,7 +257,7 @@ export class Grass {
       }
     }
     this.planting = left > 0;
-    const shown = `${ci},${cj}`;
+    const shown = squaresOf(low);
     if (this.dirty || shown !== this.shown) {
       this.shown = shown;
       this.dirty = false;
@@ -256,14 +266,33 @@ export class Grass {
     this.mesh.visible = this.mesh.geometry.instanceCount > 0;
   }
 
-  /** Forgets the patches far from the camera, also while the grass is not drawn: their ground may load again without a new version. */
-  private forget(eye: Vector3): void {
-    const at = `${Math.floor(eye.x / PATCH)},${Math.floor(eye.z / PATCH)}`;
+  /** Adds the patches in reach of a camera to those of the cameras before it, each once with its smallest distance. */
+  private near(eye: Point3Like, reach: number, wanted: { key: string; i: number; j: number; d: number }[]): void {
+    const others = wanted.length ? new Map(wanted.map((w) => [w.key, w])) : undefined;
+    const ci = Math.floor(eye.x / PATCH);
+    const cj = Math.floor(eye.z / PATCH);
+    const r = Math.ceil(reach / PATCH);
+    for (let j = cj - r; j <= cj + r; j++)
+      for (let i = ci - r; i <= ci + r; i++) {
+        const dx = Math.max(i * PATCH - eye.x, 0, eye.x - (i + 1) * PATCH);
+        const dz = Math.max(j * PATCH - eye.z, 0, eye.z - (j + 1) * PATCH);
+        const d = Math.hypot(dx, dz);
+        if (d >= reach) continue;
+        const key = `${i},${j}`;
+        const had = others?.get(key);
+        if (had) had.d = Math.min(had.d, d);
+        else wanted.push({ key, i, j, d });
+      }
+  }
+
+  /** Forgets the patches far from all cameras, also while the grass is not drawn: their ground may load again without a new version. */
+  private forget(eyes: readonly Point3Like[]): void {
+    const at = squaresOf(eyes);
     if (at === this.lastAt) return;
     this.lastAt = at;
     for (const k of this.patches.keys()) {
       const [i, j] = k.split(',').map(Number) as [number, number];
-      if (Math.hypot((i + 0.5) * PATCH - eye.x, (j + 0.5) * PATCH - eye.z) > PATCHES_KEPT) this.patches.delete(k);
+      if (nearestEye(eyes, (i + 0.5) * PATCH, (j + 0.5) * PATCH) > PATCHES_KEPT) this.patches.delete(k);
     }
   }
 

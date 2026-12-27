@@ -9,6 +9,7 @@
  */
 import { KINDS, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { openContentCache, type ContentCache } from './content-cache.ts';
+import type { Eye } from './eyes.ts';
 import { messageOf, patiently } from './model-folder.ts';
 import { readLimited } from './read-limited.ts';
 import type { RaceBox } from './race-summary.ts';
@@ -27,6 +28,12 @@ export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' |
   sha256: string;
   /** `preview`: nobody has reviewed it. It stops nobody, says so on the screen, and is gone during a race. Default `normal`. */
   state?: 'normal' | 'preview';
+}
+
+/** An object that a plugin shows (`PluginObjects.show`). */
+export interface PluginObject extends ExtraObject {
+  /** The id of an extra object of the host that this one stands for, for example its older version: that one is gone while this one is drawn. */
+  insteadOf?: string;
 }
 
 /** A part of the map in LV95, m. */
@@ -71,7 +78,7 @@ export interface ObjectAreasOptions {
   log(message: string): void;
 }
 
-/** Which areas around the player are known. */
+/** Which areas around the players are known. */
 export class ObjectAreas {
   private readonly areas = new Map<string, Area>();
   private readonly told = new Set<string>();
@@ -81,16 +88,26 @@ export class ObjectAreas {
     this.o = o;
   }
 
-  /** Asks for the areas that models within `reach` of (x, z) can be in, and forgets those far away. */
-  update(x: number, z: number, reach: number): void {
-    const { e, n } = this.lv95(x, z);
+  /** Asks for the areas that models within `reach` of one of the eyes can be in, and forgets those far away from all. */
+  update(eyes: readonly Eye[], reach: number): void {
     for (const a of this.areas.values()) {
-      if (distance(a.box, e, n) <= reach + AHEAD + KEEP) continue;
+      if (this.away(a.box, eyes) <= reach + AHEAD + KEEP) continue;
       a.abort.abort();
       this.areas.delete(a.key);
       if (a.known) this.o.remove(a.key);
     }
-    for (const box of areasNear(e, n, reach + AHEAD)) if (!this.areas.has(keyOf(box))) this.ask(box);
+    for (let i = 0; i < eyes.length; i++) {
+      const { e, n } = this.lv95(eyes[i]!.x, eyes[i]!.z);
+      for (const box of areasNear(e, n, reach + AHEAD)) if (!this.areas.has(keyOf(box))) this.ask(box);
+    }
+  }
+
+  /** How far an area is from the nearest eye, m. */
+  private away(box: ObjectArea, eyes: readonly Eye[]): number {
+    const { e0, n0 } = this.o.origin;
+    let d = Infinity;
+    for (let i = 0; i < eyes.length; i++) d = Math.min(d, distance(box, e0 + eyes[i]!.x, n0 - eyes[i]!.z));
+    return d;
   }
 
   /** Whether everything that can be solid at (x, z) is known, or will not come. */

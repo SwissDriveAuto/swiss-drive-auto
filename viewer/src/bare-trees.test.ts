@@ -75,7 +75,7 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
   const ground: GroundTile = { size: n, a: new Uint8Array(n * n * 4).map((_, i) => (i % 4 ? 0 : 255)), b: new Uint8Array(n * n * 4), trees: new Uint16Array() };
   const box = { minX: 0, maxX: 200, minZ: 0, maxZ: 200 };
   const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
-  const view = (now: number): TreeView => ({ eye: new Vector3(50, 500, 100), ahead: { x: 50, z: 100 }, now });
+  const view = (now: number): TreeView => ({ eyes: [{ x: 50, z: 100, ahead: { x: 50, z: 100 } }], now });
   // winter chosen before anything is planted (or while no trees show) makes nothing yet
   const layer = new TreeLayer();
   const inside = layer as unknown as { cells: { cells: Map<string, { planted: unknown; fade: Float32Array }> }; winter: unknown };

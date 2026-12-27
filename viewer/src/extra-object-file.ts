@@ -3,11 +3,12 @@
  * only when a host gives extra objects.
  */
 import type { Group } from 'three';
+import { isSlug } from '../../tools/lib/slug.ts';
 import { checkModel } from '../../tools/object/model.ts';
 import { checkObjectJson } from '../../tools/object/object-json.ts';
 import { cleanText, Findings, isObj, textOf } from '../../tools/object/report.ts';
 import { KINDS, OBJECT_FORMAT, OBJECT_VERSION, type CollisionShape } from '../../tools/object/standard.ts';
-import type { CheckedObject, ExtraObject } from './extra-objects.ts';
+import type { CheckedObject, ExtraObject, PluginObject } from './extra-objects.ts';
 import type { ModelCost } from './landmark-layer.ts';
 import { readModel } from './landmark-file.ts';
 
@@ -31,6 +32,16 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
   const entry = { id: object.id, kind: object.kind, name: object.name, size: object.size, author: object.author, licence: object.licence, sources: object.sources, collision: object.collision, place: object.place, model, sha256, state: state ?? 'normal' } satisfies ExtraObject;
   const solid = state === 'preview' ? undefined : solidOf(entry);
   return { entry, ...(solid ? { solid } : {}) };
+}
+
+/** The same for an object that a plugin shows. */
+export function checkPluginObject(raw: PluginObject): PluginObject | string {
+  const checked = checkExtraObject(raw);
+  if (typeof checked === 'string') return checked;
+  const { insteadOf } = raw as { insteadOf?: unknown };
+  if (insteadOf === undefined) return checked.entry;
+  if (typeof insteadOf !== 'string' || !isSlug(insteadOf)) return `"${checked.entry.id}" is left out: "insteadOf" is not an id`;
+  return { ...checked.entry, insteadOf };
 }
 
 function solidOf({ collision, size }: ExtraObject): readonly CollisionShape[] | undefined {

@@ -6,17 +6,18 @@ import { expect, test, text } from './game.ts';
 const TABS = ['settings.tab.graphics', 'settings.tab.driving', 'settings.tab.world', 'settings.tab.keys', 'settings.tab.pad'] as const;
 
 test.describe('settings', () => {
-  test('each option is kept for the next visit, and "Reset all" sets it back', async ({ game }) => {
+  test('each option is kept for the next visit, and "Reset all" sets it back', { tag: '@core' }, async ({ game }) => {
     // the longest test: each option of every page, one after the other
     test.slow();
     await game.open(undefined, { quality: '' });
     // the options that only other options, keys or packs can change have no control of their own
     const changed: Partial<Record<keyof Options, unknown>> = {};
-    // the lightest picture first, so the rest is quick; the sound last: off, it blocks its own options
+    // the lightest picture first, so the rest is quick; the sound and the race starts last: off, they block their own options
+    const last = ['opt-showRaceStarts', 'opt-sound'];
     for (const tab of TABS) {
       const page = await game.settings(text(tab));
       const ids = await page.locator('.settings-body [id^="opt-"]:not(#opt-language)').evaluateAll((l) => l.map((e) => e.id));
-      for (const id of [...ids.filter((i) => i !== 'opt-sound'), ...ids.filter((i) => i === 'opt-sound')]) {
+      for (const id of [...ids.filter((i) => !last.includes(i)), ...ids.filter((i) => last.includes(i))]) {
         const key = id.slice(4) as keyof Options;
         const control = page.locator(`#${id}`);
         const range = OPTION_RANGES[key];
@@ -53,6 +54,22 @@ test.describe('settings', () => {
     await page.getByRole('button', { name: text('settings.foot.resetAll') }).click();
     await page.locator('.settings-dialog').getByRole('button', { name: text('settings.reset.confirm') }).click();
     expect(await game.savedOptions(), 'Reset all').toEqual({});
+  });
+
+  test('the engine of the go-kart changes at once, also while it drives with the settings open', async ({ game }) => {
+    await game.open({ x: 420, y: 20, heading: 90 });
+    for (const _ of ['bike', 'kart']) await game.press('F3');
+    await game.drive();
+    await game.driveUntil('it is fast', 60, (vt) => vt.driving.speedKmh > 40);
+    const page = await game.settings(text('settings.tab.driving'));
+    const engine = page.locator('#opt-kartSound');
+    await expect(engine.locator('option')).toHaveText([text('game.sound.builtin.kartCalm'), text('game.sound.builtin.kart'), /Two-stroke with gears/, /Rental kart/]);
+    await expect(engine, 'the calm one is the default').toHaveValue('0');
+    // its recordings load only when the engine is built: the go-kart is heard with the settings open
+    const loop = game.page.waitForRequest(/fs-kart-4stroke/);
+    await engine.selectOption('3');
+    await loop;
+    expect(await game.savedOptions()).toMatchObject({ kartSound: 3 });
   });
 
   test('"default" sets one option back', async ({ game }) => {
@@ -105,13 +122,13 @@ test.describe('settings', () => {
     await change.click();
     await game.press('Tab');
     await expect(page.locator('.settings-status'), 'why Tab is refused').toContainText('Tab');
-    await game.press('KeyJ');
-    await expect.poll(keys).toEqual({ map: ['KeyJ'], help: ['KeyH'] });
+    await game.press('F7');
+    await expect.poll(keys).toEqual({ map: ['F7'], help: ['KeyH'] });
     // H belongs to the help: swap them
     await change.click();
     await game.press('KeyH');
-    await page.getByRole('button', { name: text('settings.conflict.swap', { key: 'J' }) }).click();
-    await expect.poll(keys).toEqual({ map: ['KeyH'], help: ['KeyJ'] });
+    await page.getByRole('button', { name: text('settings.conflict.swap', { key: 'F7' }) }).click();
+    await expect.poll(keys).toEqual({ map: ['KeyH'], help: ['F7'] });
     await game.press('Escape');
     await game.reload();
     await expect(game.page.locator('#help-keys tr', { hasText: 'Map: places' }).locator('kbd').first()).toHaveText('H');
@@ -184,9 +201,9 @@ test.describe('settings: keys, closing, pages', () => {
     await expect.poll(bound, { message: 'the keyboard alone' }).toEqual({ map: before.map, help: before.help, pad: changedPad });
     await unfold();
     await change.click();
-    await game.press('KeyJ');
+    await game.press('F7');
     await reset('pad');
-    await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['KeyJ'], help: before.help, pad: before.pad });
+    await expect.poll(bound, { message: 'the gamepad alone' }).toEqual({ map: ['F7'], help: before.help, pad: before.pad });
   });
 
   test('× and a click beside the page close it, and numbers follow the language', async ({ game }) => {

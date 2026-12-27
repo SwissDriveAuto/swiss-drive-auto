@@ -6,7 +6,7 @@
  * Far tiles are boxes of 20 vertices each, in no particular order: a box is
  * found by its top's centre. Pure (three.js maths only).
  */
-import { Ray, Vector3, type BufferGeometry } from 'three';
+import { Ray, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { FAR_BOX_TRIANGLES, type BuildingTileExtras } from '../../tools/map/world/types.ts';
 import { convexHull } from './footprint.ts';
@@ -116,16 +116,91 @@ export function rayBuilding(o: Vector3, dir: Vector3, walls: BufferGeometry | un
     if (!g || !index) continue;
     const pos = g.getAttribute('position').array;
     for (let t = first; t < first + count; t++) {
-      for (let c = 0; c < 3; c++) {
-        const v = index[t * 3 + c]!;
-        tri[c]!.set(pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!);
-      }
+      readTriangle(pos, index, t);
       if (!ray.intersectTriangle(tri[0], tri[1], tri[2], false, hitPoint)) continue;
       const d = hitPoint.distanceTo(o);
       if (d < best && d <= far) best = d;
     }
   }
   return best;
+}
+
+/** The three corners of `tri`: triangle `t` of an index. */
+function readTriangle(pos: ArrayLike<number>, index: ArrayLike<number>, t: number): void {
+  for (let c = 0; c < 3; c++) {
+    const v = index[t * 3 + c]!;
+    tri[c]!.set(pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!);
+  }
+}
+
+const AROUND = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].map((d) => new Vector3(...d));
+/** Faces this near to each other are at the same place, m. */
+const SAME = 0.001;
+const [edge, normal] = [new Vector3(), new Vector3()];
+
+/**
+ * Whether a point is inside: above it and on all four sides the nearest face shows its back. So not in a yard, beside a
+ * roof, under eaves or in a gate, whose faces look at it; and not where the faces do not tell. A front and a back at the
+ * same place do not count: two parts that touch, or a sheet with two sides. `each` puts one triangle after the other into
+ * `tri`, in the world; `mirrored`: its front is the other side.
+ */
+function enclosed(p: Vector3, each: (visit: (mirrored?: boolean) => void) => void): boolean {
+  const hits = AROUND.map((): { d: number; back: number }[] => []);
+  ray.origin.copy(p);
+  each((mirrored = false) => {
+    normal.subVectors(tri[1], tri[0]).cross(edge.subVectors(tri[2], tri[0]));
+    AROUND.forEach((dir, i) => {
+      ray.direction.copy(dir);
+      if (!ray.intersectTriangle(tri[0], tri[1], tri[2], false, hitPoint)) return;
+      hits[i]!.push({ d: hitPoint.distanceTo(p), back: normal.dot(dir) > 0 !== mirrored ? 1 : -1 });
+    });
+  });
+  return hits.every((list) => {
+    list.sort((a, b) => a.d - b.d);
+    for (let k = 0; k < list.length; ) {
+      const { d } = list[k]!;
+      let backs = 0;
+      for (; k < list.length && list[k]!.d < d + SAME; k++) backs += list[k]!.back;
+      if (backs) return backs > 0;
+    }
+    return false;
+  });
+}
+
+/** Whether a point is inside the building. */
+export function insideBuilding(p: Vector3, walls: BufferGeometry | undefined, roofs: BufferGeometry | undefined, b: TileBuilding): boolean {
+  return enclosed(p, (visit) => {
+    for (const [g, [first, count]] of [
+      [walls, b.walls],
+      [roofs, b.roofs],
+    ] as const) {
+      const index = g?.index?.array;
+      if (!g || !index) continue;
+      const pos = g.getAttribute('position').array;
+      for (let t = first; t < first + count; t++) {
+        readTriangle(pos, index, t);
+        visit();
+      }
+    }
+  });
+}
+
+/** Whether a point is inside a model that is drawn. It reads every triangle: not for each frame. */
+export function insideModel(p: Vector3, root: Object3D): boolean {
+  root.updateWorldMatrix(true, true);
+  return enclosed(p, (visit) =>
+    root.traverseVisible((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const { index, attributes } = mesh.geometry;
+      const pos = attributes.position!;
+      const mirrored = mesh.matrixWorld.determinant() < 0;
+      for (let k = 0; k + 2 < (index ?? pos).count; k += 3) {
+        tri.forEach((v, c) => v.fromBufferAttribute(pos, index ? index.getX(k + c) : k + c).applyMatrix4(mesh.matrixWorld));
+        visit(mirrored);
+      }
+    }),
+  );
 }
 
 /** Vertices per far box (jobs.ts `addBox`: four walls of 4 vertices, then the top's 4; `FAR_BOX_TRIANGLES` triangles). */

@@ -33,6 +33,8 @@ How the loops were made is in [viewer/public/sounds/README.md](viewer/public/sou
 |---|---|---|---|---|
 | [Car Engine Loop 96kHz, 4s](https://opengameart.org/content/car-engine-loop-96khz-4s) | qubodup | `viewer/public/sounds/oga-car-2/` | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Mixed down to mono |
 | [Motorcycle Engine_50Km/h.wav](https://freesound.org/s/518178/) | Cmart94 | `viewer/public/sounds/fs-bike/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Looped, mono, level changed |
+| [Gilera Runner 2007 revs backfire cold idle](https://freesound.org/s/140384/)<br>A small two-stroke scooter, for the go-kart | lovretta | `viewer/public/sounds/fs-kart-2stroke/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, held at one engine speed, looped, mono, level changed |
+| [Go kart start.wav](https://freesound.org/s/178666/) | Hanbaal | `viewer/public/sounds/fs-kart-4stroke/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, looped, faster loops built from its single strokes, mono, level changed |
 | [racing car engine sound loops](https://opengameart.org/content/racing-car-engine-sound-loops) | domasx2 | `viewer/public/sounds/oga-car/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Files renamed |
 | [Mercedes-Benz 190E-16V](https://freesound.org/people/Chippy569/packs/9658/) | Chippy569 | `viewer/public/sounds/fs-car-4cyl/` | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Cut, looped, mono, level changed |
 
@@ -43,6 +45,8 @@ Not in this repository: the tools download it, and each built map names its sour
 - **Swiss maps:** © swisstopo, under the [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
 - **Maps made with OpenStreetMap:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The other sources of these maps (heights, aerial look, tree cover) are in [tools/osm-import/README.md](tools/osm-import/README.md); the map carries the exact notices and the game shows them on its page "Credits".
 - **Names of the map blocks** (in this repository): municipalities, peaks and passes © swisstopo, `viewer/src/block-names-data.ts`; the towns across the border and how well known a peak is, from [Wikidata](https://www.wikidata.org), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), `tools/blocks/known-places.json`.
+- **Municipalities and their borders** (in this repository, for the town and the canton of a place): swissBOUNDARIES3D, © swisstopo, `viewer/src/municipalities-data.ts`; simplified to 20 m by `tools/blocks/municipalities.ts`.
+- **Coarse borders of the neighbour countries** (in this repository, for the letters of race names): [Natural Earth](https://www.naturalearthdata.com), [public domain](https://www.naturalearthdata.com/about/terms-of-use/), `viewer/src/country-borders.ts`; six countries, simplified to about 1 km by `tools/blocks/country-borders.ts`.
 - **Community map data:** see [LICENSE-DATA.md](LICENSE-DATA.md).
 
 ## Software

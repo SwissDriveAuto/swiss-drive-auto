@@ -11,8 +11,9 @@
  *   of the portals near the camera (the nearest MAX_BOXES, within
  *   OPEN_RADIUS, and only where the tube is loaded, so a hole never shows the
  *   sky), and the tubes behind a node where such an opening ends: one set of
- *   shared uniforms, updated each frame. The terrain's
- *   collision ignores the same boxes, and no trees grow in them or in front
+ *   shared uniforms, updated each frame. With several cameras (two people at
+ *   one screen) each has its own boxes, and `aim` sets those of the view that
+ *   is drawn. The terrain's collision ignores the boxes of all of them, and no trees grow in them or in front
  *   of a head wall.
  * - **Collision** (a part named `tunnels`): the deck in the tubes and the
  *   collars is the ground; the walls, the arch and the head walls stop the
@@ -23,6 +24,7 @@ import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type 
 import { collarDeck, collarOf, collarSlab, insideOpening, MAX_OPEN, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
+import { nearestEye, type Eye } from './eyes.ts';
 import type { Extent, Level, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
 import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, pointAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
@@ -163,8 +165,10 @@ export class Tunnels {
   private readonly grid = new Map<string, number[]>();
   private readonly tiles = new Map<string, Tile>();
   private readonly mouths = new Map<string, Mouths>();
-  /** The opening boxes in use (the shader's and the collision's). */
-  private active: OpeningBox[] = [];
+  /** The opening boxes of each camera (the shader's). */
+  private open: OpeningBox[][] = [];
+  /** Those of all cameras (the collision's). */
+  private active: readonly OpeningBox[] = [];
   readonly uniforms = openingUniforms();
 
   private readonly terrainAt: (x: number, z: number) => number | undefined;
@@ -309,49 +313,59 @@ export class Tunnels {
   /** A tube or a mouth near the camera is still being built. */
   buildingNear = false;
 
-  /** Chooses the openings and builds the tubes and the mouths near the camera at (x, z), for about `budgetMs` at a time. */
-  update(x: number, z: number, budgetMs = Infinity): void {
+  /** Chooses the openings and builds the tubes and the mouths near the cameras, for about `budgetMs` at a time; `aim` gives the shaders the openings of one of them. */
+  update(eyes: readonly Eye[], budgetMs = Infinity): void {
     const until = performance.now() + budgetMs;
-    // the boxes of the open portals whose tube is loaded, the nearest to the camera: a portal with many keeps its mouth, and the others theirs
-    const open: { b: OpeningBox; d: number }[] = [];
-    this.near(x, z, OPEN_RADIUS, (p) => {
-      if (p.closed || !p.openings.length || Math.hypot(p.x - x, p.z - z) > OPEN_RADIUS) return;
-      // the tube a little way in (a hole without it would show the sky)
-      if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
-      for (const b of p.openings) open.push({ b, d: boxDistance(b, x, z) });
+    // for each camera the boxes of the open portals whose tube is loaded, the nearest to it: a portal with many keeps its mouth, and the others theirs
+    const open = eyes.map(({ x, z }) => {
+      const boxes: { b: OpeningBox; d: number }[] = [];
+      this.near(x, z, OPEN_RADIUS, (p) => {
+        if (p.closed || !p.openings.length || Math.hypot(p.x - x, p.z - z) > OPEN_RADIUS) return;
+        // the tube a little way in (a hole without it would show the sky)
+        if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
+        for (const b of p.openings) boxes.push({ b, d: boxDistance(b, x, z) });
+      });
+      return boxes;
     });
     // ... and wherever else the ground runs through a tube: behind a node, or in a valley that crosses the tunnel
     let looks = LOOKS;
     for (const { stretches, open: mouths, box } of this.tiles.values()) {
-      if (!stretches.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, GROUND_RADIUS)) continue;
+      if (!stretches.length || !eyes.some(({ x, z }) => meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, GROUND_RADIUS))) continue;
       for (const o of stretches) {
-        if (Math.hypot(o.x - x, o.z - z) > GROUND_RADIUS) continue;
+        if (nearestEye(eyes, o.x, o.z) > GROUND_RADIUS) continue;
         // (finer terrain may have come)
         if (o.age-- <= 0 && looks > 0) {
           looks--;
           o.boxes = openingsAlong(o.t, o.from, o.to, this.terrainAt, mouths);
           o.age = GROUND_AGE;
         }
-        for (const b of o.boxes) open.push({ b, d: boxDistance(b, x, z) });
+        if (o.boxes.length)
+          eyes.forEach(({ x, z }, i) => {
+            if (Math.hypot(o.x - x, o.z - z) <= GROUND_RADIUS) for (const b of o.boxes) open[i]!.push({ b, d: boxDistance(b, x, z) });
+          });
       }
     }
-    const boxes = open.sort((a, b) => a.d - b.d).slice(0, MAX_BOXES).map((o) => o.b);
-    this.active = boxes;
-    setOpenings(this.uniforms, boxes);
-    // the tubes around the camera first, then the mouths, then the tubes farther away
-    const todo = [...this.tiles].flatMap(([id, tile]) => (tile.build ? { id, tile, far: Math.max(tile.box.minX - x, x - tile.box.maxX, tile.box.minZ - z, z - tile.box.maxZ, 0) } : [])).sort((a, b) => a.far - b.far);
+    this.open = open.map((boxes) => boxes.sort((a, b) => a.d - b.d).slice(0, MAX_BOXES).map((o) => o.b));
+    this.active = this.open.length === 1 ? this.open[0]! : this.open.flat();
+    // the tubes around the cameras first, then the mouths, then the tubes farther away
+    const todo = [...this.tiles].flatMap(([id, tile]) => (tile.build ? { id, tile, far: Math.min(...eyes.map(({ x, z }) => Math.max(tile.box.minX - x, x - tile.box.maxX, tile.box.minZ - z, z - tile.box.maxZ, 0))) } : [])).sort((a, b) => a.far - b.far);
     for (const { id, tile, far } of todo) if (far < NEAR_TUBES) this.work(tile, `tunnels/${id}`, until);
-    this.updateMouths(x, z, until);
+    this.updateMouths(eyes, until);
     for (const { id, tile } of todo) this.work(tile, `tunnels/${id}`, until);
-    this.buildingNear = todo.some(({ tile, far }) => tile.build && far < NEAR_TUBES) || [...this.mouths].some(([k, m]) => (m.stale || m.build) && this.grid.get(k)?.some((i) => Math.hypot(this.portals[i]!.x - x, this.portals[i]!.z - z) < NEAR_TUBES));
+    this.buildingNear = todo.some(({ tile, far }) => tile.build && far < NEAR_TUBES) || [...this.mouths].some(([k, m]) => (m.stale || m.build) && this.grid.get(k)?.some((i) => nearestEye(eyes, this.portals[i]!.x, this.portals[i]!.z) < NEAR_TUBES));
   }
 
-  private updateMouths(x: number, z: number, until: number): void {
+  /** The view of the camera at this place in the list of the last `update` is drawn next: the shaders open the ground for it. */
+  aim(view: number): void {
+    setOpenings(this.uniforms, this.open[view] ?? []);
+  }
+
+  private updateMouths(eyes: readonly Eye[], until: number): void {
     const want = new Set<string>();
-    for (let cx = Math.floor((x - MOUTH_RADIUS) / CELL); cx <= Math.floor((x + MOUTH_RADIUS) / CELL); cx++)
+    for (const { x, z } of eyes) for (let cx = Math.floor((x - MOUTH_RADIUS) / CELL); cx <= Math.floor((x + MOUTH_RADIUS) / CELL); cx++)
       for (let cz = Math.floor((z - MOUTH_RADIUS) / CELL); cz <= Math.floor((z + MOUTH_RADIUS) / CELL); cz++) {
         const k = this.key(cx, cz);
-        if (!this.grid.has(k)) continue;
+        if (!this.grid.has(k) || want.has(k)) continue;
         want.add(k);
         let m = this.mouths.get(k);
         if (!m) this.mouths.set(k, (m = { stale: true }));
@@ -368,7 +382,7 @@ export class Tunnels {
       }
     for (const [k, m] of this.mouths) {
       const [cx, cz] = k.split(',').map(Number) as [number, number];
-      const far = Math.max(Math.abs((cx + 0.5) * CELL - x), Math.abs((cz + 0.5) * CELL - z)) > MOUTH_RADIUS * 1.5;
+      const far = eyes.every(({ x, z }) => Math.max(Math.abs((cx + 0.5) * CELL - x), Math.abs((cz + 0.5) * CELL - z)) > MOUTH_RADIUS * 1.5);
       if (want.has(k) || !far) continue;
       this.dropMesh(m);
       this.mouths.delete(k);

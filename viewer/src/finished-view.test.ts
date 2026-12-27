@@ -4,7 +4,7 @@ import { FINISHED_VIEW, neededForView, type ViewItem } from './finished-view.ts'
 import type { Box3Like, TileNode } from './tiles.ts';
 
 /** Tiles of 4 km, 2 km, 1 km and 500 m over a square of 4 km; the player is near its middle. */
-function world(o: { x?: number; z?: number; y?: number; inView?: (b: Box3Like) => boolean; refine?: (t: TileNode) => boolean } = {}) {
+function world(o: { x?: number; z?: number; y?: number; other?: { x: number; y: number; z: number }; inView?: (b: Box3Like) => boolean; refine?: (t: TileNode) => boolean } = {}) {
   const [x, y, z] = [o.x ?? 2100, o.y ?? 2, o.z ?? 2100];
   const byId = new Map<string, TileNode>();
   const make = (level: number, i: number, j: number, parent?: TileNode): TileNode => {
@@ -26,7 +26,7 @@ function world(o: { x?: number; z?: number; y?: number; inView?: (b: Box3Like) =
     t.children.forEach(visit);
   };
   visit(root);
-  const needed = () => neededForView({ wanted, tile: (id) => byId.get(id), refined, view: { x, y, z, focal: 500, ...(o.inView ? { inView: o.inView } : {}) }, fittedLevel: 2, looks: (t) => [`ground:${t.id}`] });
+  const needed = () => neededForView({ wanted, tile: (id) => byId.get(id), refined, views: [{ x, y, z, focal: 500, ...(o.inView ? { inView: o.inView } : {}) }, ...(o.other ? [{ ...o.other, focal: 500, ...(o.inView ? { inView: o.inView } : {}) }] : [])], fittedLevel: 2, looks: (t) => [`ground:${t.id}`] });
   return { add, needed, wanted };
 }
 const box = (minX: number, minZ: number, size: number): Box3Like => ({ minX, minZ, maxX: minX + size, maxZ: minZ + size, minY: 0, maxY: 0 });
@@ -83,4 +83,13 @@ test('only files that the view wants are waited for', () => {
   const needed = w.needed();
   for (const key of needed) assert.ok(w.wanted.has(key), key);
   assert.ok(needed.has('terrain:1/1_1') && needed.has('ground:1/1_1'));
+});
+
+test('with two views the picture of both is waited for, and nothing else', () => {
+  const [a, b] = [{ x: 600, y: 2, z: 600 }, { x: 3400, y: 2, z: 3400 }];
+  const both = world({ ...a, other: b, inView: nothing }).needed();
+  const alone = [a, b].map((p) => world({ ...p, inView: nothing }).needed());
+  assert.deepEqual([...both].sort(), [...new Set(alone.flatMap((s) => [...s]))].filter((key) => both.has(key)).sort());
+  for (const id of ['3/1_1', '3/6_6']) assert.ok(both.has(`terrain:${id}`) && both.has(`ground:${id}`), id);
+  assert.ok(!both.has('terrain:3/4_4'));
 });

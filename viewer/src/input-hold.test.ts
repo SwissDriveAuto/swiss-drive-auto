@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { BUTTON, PadMapper, type PadState } from './gamepad.ts';
 import { InputHold } from './input-hold.ts';
 import { DesktopInput, XrInput, type Action } from './input.ts';
+import { Keyboard } from './keyboard.ts';
 
 describe('input hold', () => {
   it('is held from the first hold to the last release', () => {
@@ -36,23 +37,25 @@ describe('keyboard and mouse while held', () => {
   let canvas: EventTarget;
   let actions: Action[];
   let input: DesktopInput;
+  let keyboard: Keyboard;
   beforeEach(() => {
     before = names.map((n) => g[n]);
     win = new EventTarget();
     canvas = new EventTarget();
     Object.assign(g, { window: win, document: { pointerLockElement: null }, HTMLInputElement: class {}, HTMLSelectElement: class {}, HTMLTextAreaElement: class {} });
     actions = [];
-    input = new DesktopInput(canvas as HTMLCanvasElement, (a) => actions.push(a));
+    keyboard = new Keyboard();
+    input = new DesktopInput(keyboard, (a) => actions.push(a), canvas as HTMLCanvasElement);
   });
   afterEach(() => {
-    input.dispose();
+    keyboard.dispose();
     names.forEach((n, i) => (g[n] = before[i]));
   });
   const send = (target: EventTarget, type: string, more: object) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), more));
   const down = (code: string, repeat = false) => send(win, 'keydown', { code, repeat });
 
   it('does nothing while held, and a key still down waits for a new press', () => {
-    const hold = new InputHold((held) => input.setPaused(held));
+    const hold = new InputHold((held) => keyboard.setPaused(held));
     down('KeyW');
     assert.equal(input.value('forward'), 1);
     const release = hold.hold();

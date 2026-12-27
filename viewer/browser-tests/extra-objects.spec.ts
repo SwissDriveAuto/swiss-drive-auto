@@ -1,5 +1,5 @@
 /** The extra objects of the example host (examples/custom-host), a fountain and a preview, and its entries of the menu. It has a server of its own. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { viewerPackages } from '../package-server.ts';
@@ -9,17 +9,15 @@ import { newRace } from '../src/race-model.ts';
 
 const root = path.resolve(import.meta.dirname, '../../examples/custom-host');
 
-test('a host shows a fountain and a preview; the preview says so, and is gone during a race', async ({ page }, info) => {
-  const outDir = path.join(TEST_DIR, 'example');
-  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
+/** Builds the example host and serves it with the test map; `open` waits for the game and both fountains. */
+async function exampleHost(page: Page) {
   const port = await freePorts(1);
+  // (the tests run at the same time)
+  const outDir = path.join(TEST_DIR, `example-${port}`);
+  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages({ map: path.join(TEST_DIR, 'map') })], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
   // no real gamepad of this computer (game.ts)
   await page.addInitScript(() => void (navigator.getGamepads = () => [null, null, null, null]));
-  const errors: string[] = [];
-  page.on('pageerror', (err) => errors.push(err.message));
-  const models: string[] = [];
-  page.on('request', (r) => r.url().endsWith('.glb') && r.url().includes('/assets/') && models.push(r.url()));
   const vt = <R,>(fn: (vt: Vt) => R | Promise<R>): Promise<R> => page.evaluate(`(${fn.toString()})(window.example.handle.debug)`) as Promise<R>;
   const shown = (): Promise<string[]> => page.evaluate(() => (window as unknown as { example: Vt }).example.handle.shownExtraObjects().map((o: { id: string }) => o.id).sort());
   const timeout = SOFTWARE ? 80_000 : 20_000;
@@ -29,15 +27,36 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await page.getByRole('button', { name: 'Start playing' }).click();
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
   };
+  return { server, url: `http://127.0.0.1:${port}/`, vt, shown, open, timeout };
+}
+
+test('a host shows a fountain and a preview; the preview says so, and is gone during a race', async ({ page }, info) => {
+  const { server, url, vt, shown, open, timeout } = await exampleHost(page);
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const models: string[] = [];
+  page.on('request', (r) => r.url().endsWith('.glb') && r.url().includes('/assets/') && models.push(r.url()));
   try {
-    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.goto(url);
     await open();
     const mark = page.locator('#preview-mark');
     await expect(mark).toHaveText(text('game.preview', { name: 'New wooden fountain' }));
     await page.screenshot({ path: info.outputPath('extra-objects.png') });
 
-    // its author and its licence are on the page of the credits
     const menuButton = page.locator('#settings-button');
+    // a picture of the pause goes to the host with its button
+    await page.keyboard.press('KeyJ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Digit3');
+    await page.locator('#pause-picture').getByRole('button', { name: 'Share' }).click();
+    await expect(page.locator('#pause-picture').getByRole('button', { name: 'Shared 1' })).toBeEnabled({ timeout });
+    expect(await page.evaluate(() => (window as unknown as { example: Vt }).example.pictures.map((p: Vt) => [p.blob.type, p.format, p.width, p.height, p.recipe.version]))).toEqual([['image/png', '1:1', 1080, 1080, 1]]);
+    await page.screenshot({ path: info.outputPath('pause-picture.png') });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(menuButton).toBeVisible();
+
+    // its author and its licence are on the page of the credits
     const entries = page.locator('#game-menu').getByRole('menuitem');
     await menuButton.click();
     await entries.filter({ hasText: text('credits.title') }).click();
@@ -53,7 +72,7 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     // the host's action is the last entry of the menu: it opens the card, with the mouse and the keyboard (`menu.actions`)
     const card = page.locator('dialog', { hasText: 'example host' });
     await menuButton.click();
-    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), 'How to play']);
+    await expect(entries).toHaveText(['Profile', text('game.settingsButton.label'), text('credits.title'), text('game.split.title'), text('game.pause.title'), 'How to play']);
     await page.screenshot({ path: info.outputPath('menu.png') });
     await entries.last().click();
     await expect(card).toBeVisible();
@@ -92,12 +111,195 @@ test('a host shows a fountain and a preview; the preview says so, and is gone du
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
     await expect(mark).toBeVisible();
 
+    // the host's button of a race: first in the race's row and at the right of the race's name in the editor, until it is used (`place: 'first'`)
+    await vt(async (v) => {
+      for (const [name, finish] of [['Whole race', true], ['Race without an end', false], ['Third race', true]] as const) {
+        await v.races.create(name);
+        v.races.editor.setStart({ x: 420, z: 0, yaw: 0 });
+        if (finish) v.races.editor.setFinish({ x: 460, z: 0, yaw: 0 });
+        await v.races.save();
+        v.races.closeEditor();
+      }
+    });
+    await page.keyboard.press('KeyM');
+    await page.locator('.map-races-button').click();
+    const races = page.locator('.map-races');
+    // the host's list of public races: all of them, and with "This area" those that start on the map on screen
+    const areaBox = races.getByRole('checkbox', { name: text('races.filter.area') });
+    await races.getByRole('tab', { name: 'Public races' }).click();
+    await expect(areaBox).not.toBeChecked();
+    await expect(races.locator('.race-table tbody tr')).toHaveText([/In the middle/, /In the west/, /In the east/, /Not finished/]);
+    await vt((v) => {
+      v.nav.map.show(0, 0);
+      v.nav.map.zoom(1 / v.nav.map.state.mpp);
+    });
+    await areaBox.check();
+    await expect(races.locator('.race-table tbody tr')).toHaveText([/In the middle/]);
+    await races.getByRole('tab', { name: text('races.tab.mine') }).click();
+    await areaBox.uncheck();
+    const row = (name: string) => races.locator('.race-table tbody tr', { hasText: name });
+    const hello = (name: string) => row(name).getByRole('button', { name: 'Hello' });
+    await expect(row('Whole race').locator('.race-actions button').first()).toHaveText('Hello');
+    await expect(row('Whole race').locator('.race-actions button').nth(1)).toHaveClass(/race-start-button/);
+    await expect(hello('Whole race').locator('svg')).toBeVisible();
+    const glow = (name: string) => hello(name).evaluate((b) => getComputedStyle(b, '::after').animationName);
+    expect(await glow('Whole race')).toBe('race-glow');
+    await expect(hello('Race without an end')).toBeDisabled();
+    expect(await glow('Race without an end')).toBe('none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await glow('Whole race'), 'less motion: the border stays, nothing moves').toBe('none');
+    expect(await hello('Whole race').evaluate((b) => getComputedStyle(b).borderTopColor)).toBe('rgb(255, 210, 26)');
+    await page.emulateMedia({ reducedMotion: null });
+    await page.screenshot({ path: info.outputPath('row-button.png') });
+    await page.setViewportSize({ width: 360, height: 740 });
+    const fits = await races.evaluate((panel) => [...panel.querySelectorAll('.race-table button')].every((b) => b.getBoundingClientRect().right <= panel.getBoundingClientRect().right));
+    expect(fits, 'the buttons stay inside the panel of a phone').toBe(true);
+    await page.screenshot({ path: info.outputPath('row-button-phone.png') });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await hello('Whole race').click();
+    await expect(hello('Whole race')).toHaveCount(0);
+    await row('Whole race').locator('.race-title').click();
+    await expect(races.locator('.race-picked').getByRole('button', { name: 'A button from the example host' }), 'in the box as before').toBeVisible();
+    // in the editor: only while the race is saved as it is
+    await row('Third race').locator('.race-title').click();
+    await races.locator('.race-picked').getByRole('button', { name: text('races.button.editTip') }).click();
+    const inEditor = races.locator('.race-edit').getByRole('button', { name: 'Hello' });
+    await expect(inEditor).toBeVisible();
+    await vt((v) => v.races.editor.setDefaultWidth(20));
+    await expect(inEditor).toHaveCount(0);
+    await races.getByRole('button', { name: text('races.button.save'), exact: true }).click();
+    await expect(inEditor).toBeVisible();
+    // a long name is cut, the button keeps its size at the right of the line; also on a phone
+    const size = async () => (await inEditor.boundingBox())!;
+    const before = await size();
+    await vt((v) => v.races.rename(v.races.editor.race.id, 'A race with a very long name that no panel of the map can show'));
+    await races.getByRole('button', { name: text('races.button.save'), exact: true }).click(); // a new name is a change like the others
+    await expect(inEditor).toBeVisible();
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expect(races.locator('.race-name-head')).toBeVisible();
+      const now = await size();
+      expect([Math.round(now.width), Math.round(now.height)], `the button at ${width} px`).toEqual([Math.round(before.width), Math.round(before.height)]);
+      const line = (await races.locator('.race-name-row').boundingBox())!;
+      expect(Math.abs(line.x + line.width - now.x - now.width), 'at the right end of the line').toBeLessThan(2);
+      expect(await races.locator('.race-name-head').evaluate((h) => h.scrollWidth > h.clientWidth), 'the name is cut').toBe(true);
+      await page.screenshot({ path: info.outputPath(`editor-button-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await inEditor.click();
+    await expect(inEditor).toHaveCount(0);
+    await vt((v) => v.races.closeEditor());
+    await page.keyboard.press('KeyM');
+
     // the model of the fountain stays in the browser: only the preview is asked for again
     models.length = 0;
     await page.reload();
     await open();
     expect(models.length).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a plugin shows a new version in the place of the old one, hears how each race ends, and moves the player', async ({ page }) => {
+  const { server, url, vt, shown, open, timeout } = await exampleHost(page);
+  const example = <R,>(fn: (e: any) => R | Promise<R>): Promise<R> => page.evaluate(`(${fn.toString()})(window.example)`) as Promise<R>;
+  /** The new fountain is drawn, and the old one is solid. */
+  const now = (): Promise<[boolean, boolean]> =>
+    vt((v) => {
+      const s = v.worldStreamer;
+      const drawn = s.landmarks.extrasShown(0, 0, true).map((o: { id: string }) => o.id);
+      return [drawn.includes('fountain-new'), v.teleportQueries.blocked(-3, -12)] as [boolean, boolean];
+    });
+  try {
+    // the buildings of a place 750 m away, behind the player, do not come before the test asks for them
+    let release = (): void => undefined;
+    const asked = new Promise<void>((r) => (release = r));
+    await page.route('**/map/buildings/3_2.glb', async (route) => {
+      await asked;
+      await route.continue().catch(() => undefined);
+    });
+    await page.goto(url);
+    await open();
+    const section = async () => {
+      await page.keyboard.press('Comma');
+      await page.locator('#settings').getByRole('tab', { name: 'Example host' }).click();
+      return page.locator('#settings');
+    };
+    expect(await now()).toEqual([false, true]);
+    await (await section()).getByRole('button', { name: 'Show the new fountain' }).click();
+    await page.keyboard.press('Escape');
+    await expect.poll(now, { timeout }).toEqual([true, false]);
+    expect(await shown(), 'the old one is gone').toEqual(['fountain-preview']);
+
+    // every way to end a race, each heard once
+    const reasons = () => example((e) => e.aborted.map((a: { reason: string }) => a.reason));
+    const doc = (id: string) => ({ ...newRace(id, STAMP, new Date('2020-01-02T00:00:00Z')), id, start: gate(420), checkpoints: [gate(500)], finish: gate(640) });
+    await page.evaluate(async (docs) => {
+      for (const d of docs) await (window as unknown as { example: Vt }).example.handle.debug.races.addShared(d);
+    }, [doc('street'), doc('second')]);
+    const start = async (id = 'street') => {
+      await page.evaluate((i) => (window as unknown as { example: Vt }).example.handle.debug.startRace(i), id);
+      await expect.poll(() => page.evaluate((i) => (window as unknown as { example: Vt }).example.handle.debug.races.run?.race.id === i, id), { timeout }).toBe(true);
+    };
+    await start();
+    await expect.poll(now, { timeout }).toEqual([false, true]);
+    expect(await reasons()).toEqual([]);
+    await vt((v) => v.races.restart());
+    await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
+    expect(await reasons()).toEqual(['restart']);
+    await start('second');
+    expect(await reasons()).toEqual(['restart', 'other-run']);
+    await vt((v) => v.races.abort());
+    await start();
+    await page.keyboard.press('KeyV');
+    await expect.poll(reasons, { timeout }).toEqual(['restart', 'other-run', 'given-up', 'left-vehicle']);
+    await start();
+    await example((e) => e.context.races.removeShared('street'));
+    expect((await reasons()).slice(4)).toEqual(['race-changed']);
+
+    // a finish is no such end, also when the player leaves its summary
+    await start('second');
+    await vt((v) => {
+      const a = v.races.active;
+      a.run.state = 'finished';
+      v.races.finish(a, 12);
+      v.races.abort('');
+    });
+    await expect.poll(() => example((e) => e.finishes.length), { timeout }).toBe(1);
+    expect((await reasons()).length).toBe(5);
+
+    // a refused teleport leaves the race alone; one that goes ends it. Its place is not loaded yet
+    await start('second');
+    const go = (east: number, north: number) => page.evaluate(([x, y]) => {
+      const { context, handle } = (window as unknown as { example: Vt }).example;
+      const { e0, n0 } = handle.debug.worldStreamer.manifest.origin;
+      return context.teleport({ e: e0 + x!, n: n0 + y!, label: 'The old mill', heading: 90 });
+    }, [east, north]);
+    expect(await go(50_000, 0)).toBe(false);
+    await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'The old mill' }));
+    expect(await vt((v) => v.races.racing)).toBe(true);
+    const loaded = () => vt((v) => v.worldStreamer.readyAt(700, 250));
+    expect(await loaded(), 'its buildings are missing').toBe(false);
+    setTimeout(release, 1500);
+    await page.keyboard.press('Comma');
+    expect(await go(700, -250)).toBe(true);
+    await expect(page.locator('#settings')).toBeHidden();
+    expect((await reasons()).slice(5)).toEqual(['teleport']);
+    const at = await example((e) => {
+      const { e0, n0 } = e.handle.debug.worldStreamer.manifest.origin;
+      const p = e.context.position();
+      return [p.e - e0, p.n - n0];
+    });
+    expect(Math.abs(at[0]! - 700), 'at that place, a street away at most').toBeLessThan(30);
+    expect(await loaded()).toBe(true);
+
+    // back to the fountain; the old one again
+    await (await section()).getByRole('button', { name: 'Go to the fountain' }).click();
+    await expect.poll(now, { timeout }).toEqual([true, false]);
+    await (await section()).getByRole('button', { name: 'Show the old fountain' }).click();
+    await expect.poll(now, { timeout }).toEqual([false, true]);
   } finally {
     await server.close();
   }

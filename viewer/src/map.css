@@ -151,7 +151,9 @@
   gap: 6px;
   margin-top: 8px;
 }
-#map-screen button {
+/* (the page "Credits" has the same teleport button as the list of the races) */
+#map-screen button,
+.credits-list .icon-button {
   font: inherit;
   font-size: 13px;
   color: inherit;
@@ -161,10 +163,12 @@
   padding: 5px 9px;
   cursor: pointer;
 }
-#map-screen button:hover:not(:disabled) {
+#map-screen button:hover:not(:disabled),
+.credits-list .icon-button:hover:not(:disabled) {
   background: #344753;
 }
-#map-screen button:disabled {
+#map-screen button:disabled,
+.credits-list .icon-button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -212,7 +216,7 @@
 }
 
 /* The navigation panel over the 3D view (navigation.ts). */
-#nav {
+:is(#nav, .split-nav) {
   position: fixed;
   top: 12px;
   left: 50%;
@@ -230,23 +234,23 @@
   pointer-events: none;
   max-width: min(560px, calc(100vw - 40px));
 }
-.yourmap-game.driving #nav {
+.yourmap-game.driving :is(#nav, .split-nav) {
   top: 104px;
 }
-#nav[hidden] {
+:is(#nav, .split-nav)[hidden] {
   display: none;
 }
-#nav .nav-arrow {
+:is(#nav, .split-nav) .nav-arrow {
   font-size: 30px;
   line-height: 1;
   color: #d9a8ff;
   min-width: 1.1em;
   text-align: center;
 }
-#nav .nav-next {
+:is(#nav, .split-nav) .nav-next {
   font-weight: 600;
 }
-#nav .nav-rest {
+:is(#nav, .split-nav) .nav-rest {
   font-size: 13px;
   color: #b7c4cc;
 }
@@ -280,6 +284,8 @@
 /* the edited race's name: a click on it changes it in place (race-map.ts `nameHead`) */
 #map-screen .race-name-view {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 6px;
 }
@@ -287,6 +293,10 @@
   flex: none;
 }
 #map-screen .race-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: text;
 }
 #map-screen .race-name-head:hover {
@@ -294,6 +304,7 @@
 }
 #map-screen .race-name-edit {
   display: flex;
+  flex-wrap: wrap;
   flex: 1;
   gap: 4px;
   min-width: 0;
@@ -301,6 +312,13 @@
 #map-screen .race-name-edit .race-name {
   flex: 1;
   min-width: 0;
+}
+#map-screen .race-name-edit .race-name-hint {
+  flex: 0 0 100%;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-name-edit .race-name-hint:empty {
+  display: none;
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
@@ -442,6 +460,9 @@
     width: auto;
     margin-left: auto;
   }
+  #map-screen .race-table .race-actions {
+    flex-wrap: wrap;
+  }
   #map-screen .race-table td.rc-kind,
   #map-screen .race-table td.rc-gates,
   #map-screen .race-table td.rc-best {
@@ -546,6 +567,50 @@
   border-color: #ff4fd8;
   font-weight: 600;
 }
+/* a host's button that stands first in a race's row and at the right of the race's name in the editor (race-map.ts `firstButton`): short labels on one line, long ones on two */
+#map-screen .race-first-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: max-content;
+  max-width: 17em;
+  white-space: normal;
+  text-align: left;
+}
+#map-screen .race-first-button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+#map-screen .race-first-button.glow {
+  border-color: #ffd21a;
+}
+/* only the opacity moves: no new layout or shadow for each picture */
+#map-screen .race-first-button.glow::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 7px 1px rgba(255, 210, 26, 0.75);
+  pointer-events: none;
+  animation: race-glow 2.8s ease-in-out var(--glow-from, 0s) infinite;
+}
+@keyframes race-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #map-screen .race-first-button.glow::after {
+    content: none;
+    animation: none;
+  }
+}
 #map-screen .race-picked {
   margin: 6px 0;
   padding: 8px;
@@ -581,8 +646,38 @@
 #map-screen .race-picked .race-actions {
   margin-top: 6px;
 }
+/* the editor while its race is test-driven: in sight also when the panel is scrolled down to "Test here" */
+#map-screen .race-testing {
+  position: sticky;
+  /* over the padding of the panel */
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border: 1px solid #ff4fd8;
+  border-radius: 6px;
+  background: #33203a;
+}
+#map-screen .race-testing span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-testing button {
+  flex: none;
+}
+/* the race's name, cut with "…" when it is long, and at the right a host's button in its full size */
 #map-screen .race-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 2px 0 6px;
+}
+#map-screen .race-name-row .race-first-button {
+  flex: none;
 }
 #map-screen .map-races .race-head {
   display: flex;
@@ -681,6 +776,23 @@
   white-space: nowrap;
   cursor: pointer;
 }
+#map-screen .map-races .race-region {
+  max-width: 12em;
+}
+/* while the search is a town: all, starts here, ends here, passes through */
+#map-screen .map-races .race-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+#map-screen .map-races .race-roles button.active {
+  background: #4b3a52;
+  border-color: #ff4fd8;
+}
+#map-screen .race-table .race-here {
+  color: #ffd23f;
+}
 /* "Really delete?" and the × that keeps the race */
 #map-screen .race-confirm {
   display: inline-flex;
@@ -757,11 +869,13 @@
 #map-screen .road-changes li.marked { background: rgba(0, 230, 255, 0.12); }
 #map-screen .road-changes small { display: block; color: #93a3ad; }
 /* icon buttons keep their size inside the map's panels (ui-buttons.ts) */
-#map-screen .icon-button {
+#map-screen .icon-button,
+.credits-list .icon-button {
   flex: none;
   padding: 0;
 }
-#map-screen .icon-button svg {
+#map-screen .icon-button svg,
+.credits-list .icon-button svg {
   flex: none;
 }
 #map-screen .panel-close {

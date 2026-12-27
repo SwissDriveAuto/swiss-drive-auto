@@ -345,7 +345,7 @@ describe('PluginHost', () => {
     const { out, log } = logs();
     const host = new PluginHost<string>(log);
     const order: string[] = [];
-    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), start: 'normal' as const };
+    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), vehicle: 'kart' as const, start: 'normal' as const };
     await host.setup(
       [
         { name: 'a', setup: (ctx) => void ctx.beforeRun(async (e) => void order.push(`a:${e.raceId}`)) },
@@ -373,7 +373,7 @@ describe('PluginHost', () => {
 
   it('a hook gets its own copy of the race, and is removed with the plugin', async () => {
     const host = new PluginHost<string>(logs().log);
-    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), start: 'teleport' as const };
+    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), vehicle: 'kart' as const, start: 'teleport' as const };
     let off: (() => void) | undefined;
     await host.setup(
       [

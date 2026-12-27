@@ -33,6 +33,9 @@ The game's terms in every language. Use these words in every namespace so the sa
 | settings | impostazioni | réglages | Einstellungen | ajustes | definições | setări | parameters | настройки | cilësimet | podešavanja | nustatymai | ayarlar |
 | menu (of the game) | menu | menu | Menü | menú | menu | meniu | menu | меню | menyja | meni | meniu | menü |
 | help | aiuto | aide | Hilfe | ayuda | ajuda | ajutor | agid | справка | ndihmë | pomoć | pagalba | yardım |
+| pause | pausa | pause | Pause | pausa | pausa | pauză | pausa | пауза | pauzë | pauza | pauzė | duraklat |
+| camera (the view) | telecamera | caméra | Kamera | cámara | câmara | cameră | camera | камера | kamerë | kamera | kamera | kamera |
+| picture (saved in the pause) | immagine | image | Bild | imagen | imagem | imagine | maletg | снимок | pamje | slika | vaizdas | resim |
 | note (message at the top) | nota | note | Hinweis | nota | nota | notă | nota | подсказка | shënim | napomena | pastaba | not |
 | key (keyboard) | tasto | touche | Taste | tecla | tecla | tastă | tasta | клавиша | tast | taster | klavišas | tuş |
 | gamepad | gamepad | manette | Gamepad | mando | comando | gamepad | gamepad | геймпад | levë loje | gejmped | žaidimų pultas | oyun kumandası |
@@ -50,6 +53,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | save | salva | enregistrer | speichern | guardar | guardar | salvează | memorisar | сохранить | ruaj | sačuvaj | išsaugoti | kaydet |
 | delete | elimina | supprimer | löschen | eliminar | eliminar | șterge | stizzar | удалить | fshi | obriši | ištrinti | sil |
 | share / publish | pubblica | publier | veröffentlichen | publicar | publicar | publică | publitgar | опубликовать | publiko | objavi | paskelbti | yayınla |
+| unpublish | ritira | retirer | zurückziehen | retirar | retirar | retrage | retrair | снять с публикации | tërhiq | povuci | atšaukti paskelbimą | yayından kaldır |
 | sign in | accedi | se connecter | anmelden | iniciar sesión | iniciar sessão | conectare | s'annunziar | войти | hyr | prijavi se | prisijungti | giriş yap |
 | map coordinates | coordinate della mappa | coordonnées de la carte | Kartenkoordinaten | coordenadas del mapa | coordenadas do mapa | coordonatele hărții | coordinatas da la charta | координаты карты | koordinatat e hartës | koordinate mape | žemėlapio koordinatės | harita koordinatları |
 | credits | crediti | crédits | Nachweise | créditos | créditos | credite | funtaunas | авторы | meritat | zasluge | autoriai | emeği geçenler |
@@ -91,6 +95,16 @@ The game's terms in every language. Use these words in every namespace so the sa
 | shrub | arbusto | arbuste | Strauch | arbusto | arbusto | arbust | chagliom | куст | shkurre | žbun | krūmas | çalı |
 | flower bed | aiuola | massif de fleurs | Blumenbeet | parterre de flores | canteiro de flores | strat de flori | era da flurs | клумба | lulishte | cvetna leja | gėlynas | çiçek tarhı |
 | fruit tree | albero da frutto | arbre fruitier | Obstbaum | árbol frutal | árvore de fruto | pom fructifer | pumer | плодовое дерево | pemë frutore | voćka | vaismedis | meyve ağacı |
+| terrace (of a garden) | terrazza | terrasse | Terrasse | terraza | terraço | terasă | terrassa | терраса | tarracë | terasa | terasa | teras |
+| garden shed | casetta da giardino | abri de jardin | Gartenhaus | caseta de jardín | abrigo de jardim | căsuță de grădină | chasetta da curtin | садовый сарай | kasolle kopshti | baštenska kućica | sodo namelis | bahçe kulübesi |
+| pergola | pergola | pergola | Pergola | pérgola | pérgola | pergolă | pergola | пергола | pergolë | pergola | pergolė | pergola |
+| gazebo | gazebo | kiosque de jardin | Gartenpavillon | cenador | gazebo | foișor | pavigliun da curtin | беседка | kioskë kopshti | senica | pavėsinė | kameriye |
+| sun lounger | lettino da sole | chaise longue | Sonnenliege | tumbona | espreguiçadeira | șezlong | sutga da sulegl | шезлонг | shezlong | ležaljka | gultas | şezlong |
+| parasol | ombrellone | parasol | Sonnenschirm | sombrilla | guarda-sol | umbrelă de soare | parasol | зонт от солнца | çadër dielli | suncobran | skėtis nuo saulės | güneş şemsiyesi |
+| barbecue | barbecue | barbecue | Grill | barbacoa | churrasqueira | grătar | gril | гриль | skarë | roštilj | kepsninė | barbekü |
+| planter | fioriera | bac à plantes | Pflanzkübel | jardinera | floreira | jardinieră | vasch da plantas | кашпо | vazo e madhe | žardinjera | vazonas | saksı |
+| fire bowl | braciere | brasero | Feuerschale | brasero | braseiro | vatră de foc | cuppa da fieu | чаша для костра | vatër zjarri | posuda za vatru | laužavietės dubuo | ateş çanağı |
+| privacy fence | recinzione frangivista | clôture brise-vue | Sichtschutzzaun | valla de ocultación | vedação de privacidade | gard de intimitate | saiv da protecziun | глухой забор | gardh për privatësi | ograda za privatnost | aklina tvora | mahremiyet çiti |
 | line (of points on the map) | linea | ligne | Linie | línea | linha | linie | lingia | линия | vijë | linija | linija | çizgi |
 | spacing (between objects of a row) | distanza | espacement | Abstand | separación | espaçamento | distanță | distanza | расстояние | largësi | razmak | atstumas | aralık |
 | area (filled with objects) | area | surface | Fläche | superficie | área | suprafață | surfatscha | участок | sipërfaqe | površina | plotas | alan |
@@ -101,3 +115,4 @@ The game's terms in every language. Use these words in every namespace so the sa
 | bollard | dissuasore | borne | Poller | bolardo | pilarete | bornă | pal da stradun | парковочный столбик | shtyllë pengese | zaštitni stubić | užtvarinis stulpelis | baba |
 | bus shelter | pensilina dell’autobus | abri de bus | Wartehäuschen | marquesina de autobús | abrigo de autocarro | refugiu de autobuz | chamona da spetga | остановочный павильон | strehë autobusi | autobusko stajalište sa nadstrešnicom | autobusų stotelės paviljonas | otobüs durağı kabini |
 | group (of placed things) | gruppo | groupe | Gruppe | grupo | grupo | grup | gruppa | группа | grup | grupa | grupė | grup |
+| split screen | schermo diviso | écran partagé | geteilter Bildschirm | pantalla dividida | ecrã dividido | ecran împărțit | visur dividì | разделённый экран | ekran i ndarë | podeljeni ekran | padalytas ekranas | bölünmüş ekran |

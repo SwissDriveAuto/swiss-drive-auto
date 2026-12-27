@@ -60,8 +60,8 @@ export function parseApiPath(rel: string): { collection: Collection; id?: string
 const INDEX_FILE = 'race-index.json';
 const INDEX_FORMAT = formatId('race-index');
 /** To raise when `raceDigest` gives something else for the same race: every digest is then made again. */
-const INDEX_VERSION = 1;
-/** An index of more bytes is not read or written (about 30,000 races). */
+const INDEX_VERSION = 2;
+/** An index of more bytes is not read or written (about 25,000 races). */
 const INDEX_MAX_BYTES = 16 * 1024 * 1024;
 
 /** A race in the index: its digest, and the size and the time of the file it was made from. */

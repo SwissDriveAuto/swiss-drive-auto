@@ -10,7 +10,7 @@ import { legacyFormatId } from '../lib/format-id.ts';
 import { PLACES_FORMAT } from '../map/world/nav-format.ts';
 import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
-import { DEFAULT_LAYERS, MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
+import { CATALOG_WAITS_MS, DEFAULT_LAYERS, MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
 import { testFolder } from '../lib/test-folder.ts';
 
 /** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
@@ -241,6 +241,64 @@ test('an interrupted upload keeps the old catalog; running again completes it', 
   const r = await publishBlocks({ mapDir, blocks: [BLOCK], store: resumed.store });
   assert.equal(resumed.keys.filter((k) => k.startsWith('files/')).length, 1, 'the two files already uploaded are skipped');
   assert.equal((await catalogOf(store))!.blocks[BLOCK]!.active, r.blocks[0]!.revision);
+});
+
+/**
+ * A storage that answers the first `reads` reads of a written catalog with `instead` (default: the version before the
+ * write), and what a publish to it did.
+ */
+async function publishTo(o: { mapDir: string; store: ObjectWriter; reads: number; instead?: Uint8Array }) {
+  let before: Uint8Array | undefined;
+  let left = 0;
+  const catalogWrites: Uint8Array[] = [];
+  const waits: number[] = [];
+  const late: ObjectWriter = {
+    head: (k) => o.store.head(k),
+    async put(k, b, opts) {
+      if (k === CATALOG_KEY) {
+        before = await o.store.getBytes(k);
+        left = o.reads;
+        catalogWrites.push(b);
+      }
+      await o.store.put(k, b, opts);
+    },
+    getBytes: async (k) => (k === CATALOG_KEY && left-- > 0 ? (o.instead ?? before) : o.store.getBytes(k)),
+  };
+  const error = await publishBlocks({ mapDir: o.mapDir, blocks: [BLOCK], store: late, wait: async (ms) => waits.push(ms) }).then(
+    () => undefined,
+    (e: Error) => e.message,
+  );
+  return { error, waits, catalogWrites: catalogWrites.length };
+}
+
+for (const first of [true, false]) {
+  test(`a storage that returns the ${first ? 'missing' : 'old'} catalog for a moment is read again`, async () => {
+    const { mapDir, store } = setup();
+    if (!first) {
+      await publishBlocks({ mapDir, blocks: [BLOCK], store });
+      writeFileSync(path.join(mapDir, BLOCK, 'roads/0_0.glb'), 'changed');
+    }
+    assert.deepEqual(await publishTo({ mapDir, store, reads: 2 }), { error: undefined, waits: CATALOG_WAITS_MS.slice(0, 2), catalogWrites: 1 });
+  });
+
+  test(`a storage that always returns the ${first ? 'missing' : 'old'} catalog stops the publish with a clear message`, async () => {
+    const { mapDir, store } = setup();
+    if (!first) {
+      await publishBlocks({ mapDir, blocks: [BLOCK], store });
+      writeFileSync(path.join(mapDir, BLOCK, 'roads/0_0.glb'), 'changed');
+    }
+    const r = await publishTo({ mapDir, store, reads: Infinity });
+    assert.match(r.error!, first ? /after 6 reads the storage still returns no catalog/ : /after 6 reads the storage still returns the version before this publish/);
+    assert.deepEqual([r.waits, r.catalogWrites], [[...CATALOG_WAITS_MS], 1]);
+  });
+}
+
+test('the catalog of a second publish at the same time is found at once and not written over', async () => {
+  const { mapDir, store } = setup();
+  const other = new TextEncoder().encode('{"by":"somebody else"}');
+  const r = await publishTo({ mapDir, store, reads: Infinity, instead: other });
+  assert.match(r.error!, /another catalog, neither the new one nor the one before; perhaps a second publish/);
+  assert.deepEqual([r.waits, r.catalogWrites], [[], 1]);
 });
 
 test('--no-activate keeps the active revision; dry run uploads nothing', async () => {
