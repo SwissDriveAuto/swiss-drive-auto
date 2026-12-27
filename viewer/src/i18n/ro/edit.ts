@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Arată încă {count}', few: 'Arată încă {count}', other: 'Arată încă {count}' },
   'edit.removal.empty': 'Nimic eliminat încă.',
 
-  'edit.object.open': 'Obiecte',
-  'edit.object.close': 'Închide unealta pentru obiecte',
+  'edit.object.open': 'Plasează obiecte',
+  'edit.object.close': 'Închide unealta „Plasează obiecte”',
   'edit.object.unreadable': 'Obiectele plasate nu au putut fi citite. Acum nu le poți modifica și nimic nu a fost schimbat.',
   'edit.object.conflict': 'Obiectele au fost modificate în altă filă. Ultima ta modificare nu a fost salvată. Reîncarcă pentru a le modifica aici.',
   'edit.object.saveFailed': 'Obiectele nu au putut fi salvate. Jocul încearcă din nou singur.',

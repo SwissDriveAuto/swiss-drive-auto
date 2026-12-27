@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Rodyti dar {count}', few: 'Rodyti dar {count}', many: 'Rodyti dar {count}', other: 'Rodyti dar {count}' },
   'edit.removal.empty': 'Kol kas nieko nepašalinta.',
 
-  'edit.object.open': 'Objektai',
-  'edit.object.close': 'Užverti objektų įrankį',
+  'edit.object.open': 'Padėti objektus',
+  'edit.object.close': 'Užverti įrankį „Padėti objektus“',
   'edit.object.unreadable': 'Nepavyko perskaityti padėtų objektų. Dabar jų keisti negali, ir niekas nebuvo pakeista.',
   'edit.object.conflict': 'Objektai pakeisti kitoje kortelėje. Paskutinis tavo pakeitimas neišsaugotas. Įkelk iš naujo, kad galėtum juos keisti čia.',
   'edit.object.saveFailed': 'Nepavyko išsaugoti objektų. Žaidimas pats bandys dar kartą.',

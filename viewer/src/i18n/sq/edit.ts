@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Shfaq edhe {count}', other: 'Shfaq edhe {count}' },
   'edit.removal.empty': 'Ende asgjë e hequr.',
 
-  'edit.object.open': 'Objektet',
-  'edit.object.close': 'Mbyll mjetin e objekteve',
+  'edit.object.open': 'Vendos objekte',
+  'edit.object.close': 'Mbyll mjetin “Vendos objekte”',
   'edit.object.unreadable': 'Objektet e vendosura nuk u lexuan dot. Tani nuk mund t\'i ndryshosh dhe asgjë nuk u ndryshua.',
   'edit.object.conflict': 'Objektet u ndryshuan në një skedë tjetër. Ndryshimi yt i fundit nuk u ruajt. Ringarko për t\'i ndryshuar këtu.',
   'edit.object.saveFailed': 'Objektet nuk u ruajtën dot. Loja provon vetë përsëri.',

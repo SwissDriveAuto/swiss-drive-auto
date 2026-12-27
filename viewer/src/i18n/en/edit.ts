@@ -55,8 +55,8 @@ export const edit = {
   'edit.removal.empty': 'Nothing removed yet.',
 
   // the tool for placed objects (object-editor.ts, object-catalog.ts)
-  'edit.object.open': 'Objects',
-  'edit.object.close': 'Close the objects tool',
+  'edit.object.open': 'Place objects',
+  'edit.object.close': 'Close the “Place objects” tool',
   'edit.object.unreadable': 'The placed objects could not be read. You cannot edit them now, and nothing was changed.',
   'edit.object.conflict': 'The objects were changed in another tab. Your last change was not saved. Reload to edit them here.',
   'edit.object.saveFailed': 'The objects could not be saved. The game tries again by itself.',

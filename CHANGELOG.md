@@ -7,6 +7,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 **What a host must do:** nothing. The format of the placed objects (`checkObjects`) did not change, so a server with an older engine accepts what this one saves.
 
 - **Placed objects turn by the street or the building beside them.** A new object within 4 m of a street, a path or the wall of a building stands parallel to it. The yellow handle stops every 45° from there (from north when nothing is near), and three buttons turn an object or a selection by 45° to the left or right, or around. Shift does the opposite of before: it turns freely, where it switched on steps of 15° from north. The handle that turns is now there for small objects too. Saved objects stay as they are.
+- The entry "Objects" of the menu "Edit map" is now "Place objects", in every language. The title of its panel and the name of its close button ("Close the “Place objects” tool") changed with it. A host has nothing to do; only tests that look for one of these texts need the new one.
 
 ## 0.3.0 — 2026-12-27
 

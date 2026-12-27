@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Prikaži još {count}', few: 'Prikaži još {count}', other: 'Prikaži još {count}' },
   'edit.removal.empty': 'Još ništa nije uklonjeno.',
 
-  'edit.object.open': 'Objekti',
-  'edit.object.close': 'Zatvori alat za objekte',
+  'edit.object.open': 'Postavi objekte',
+  'edit.object.close': 'Zatvori alat „Postavi objekte“',
   'edit.object.unreadable': 'Postavljeni objekti nisu mogli da se pročitaju. Sada ne možeš da ih menjaš i ništa nije promenjeno.',
   'edit.object.conflict': 'Objekti su promenjeni u drugoj kartici. Tvoja poslednja izmena nije sačuvana. Učitaj ponovo da ih menjaš ovde.',
   'edit.object.saveFailed': 'Objekti nisu mogli da se sačuvaju. Igra sama pokušava ponovo.',

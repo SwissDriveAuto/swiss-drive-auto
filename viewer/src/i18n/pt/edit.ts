@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Mostrar mais {count}', other: 'Mostrar mais {count}' },
   'edit.removal.empty': 'Ainda nada removido.',
 
-  'edit.object.open': 'Objetos',
-  'edit.object.close': 'Fechar a ferramenta de objetos',
+  'edit.object.open': 'Colocar objetos',
+  'edit.object.close': 'Fechar a ferramenta «Colocar objetos»',
   'edit.object.unreadable': 'Não foi possível ler os objetos colocados. Agora não os podes editar e nada foi alterado.',
   'edit.object.conflict': 'Os objetos foram alterados noutro separador. A tua última alteração não foi guardada. Recarrega para os editar aqui.',
   'edit.object.saveFailed': 'Não foi possível guardar os objetos. O jogo tenta de novo sozinho.',

@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'En afficher {count} de plus', other: 'En afficher {count} de plus' },
   'edit.removal.empty': 'Rien de retiré pour l\'instant.',
 
-  'edit.object.open': 'Objets',
-  'edit.object.close': 'Fermer l\'outil des objets',
+  'edit.object.open': 'Placer des objets',
+  'edit.object.close': 'Fermer l\'outil « Placer des objets »',
   'edit.object.unreadable': 'Impossible de lire les objets placés. Tu ne peux pas les modifier maintenant, et rien n\'a été changé.',
   'edit.object.conflict': 'Les objets ont été modifiés dans un autre onglet. Ta dernière modification n\'a pas été enregistrée. Recharge la page pour les modifier ici.',
   'edit.object.saveFailed': 'Impossible d\'enregistrer les objets. Le jeu réessaie tout seul.',

@@ -204,7 +204,7 @@ On 2026-12-22, in the pull request of this design:
 | Wayside crosses and shrines | 4,500 | **Never** for now | swissTLM3D has 5,080 (`Bildstock`). | #54 |
 | 3D models (`3dmr`) | 2 | **Never** | Only two in the country. | #85, #131 |
 | Private pools, garden objects | 53,100 pools | **Never** | Private gardens. | #140 |
-| Pitches, playgrounds, power lines, bins, artwork | - | Later | For the object designer, when its models exist. | #24, #49, #55 |
+| Pitches, playgrounds, power lines, bins, artwork | - | Later | For the tool "Place objects", when its models exist. | #24, #49, #55 |
 
 **Road attributes.** The share is the length of the swissTLM3D roads whose OSM road has the tag.
 

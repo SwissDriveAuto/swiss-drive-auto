@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Показать ещё {count}', few: 'Показать ещё {count}', many: 'Показать ещё {count}', other: 'Показать ещё {count}' },
   'edit.removal.empty': 'Пока ничего не убрано.',
 
-  'edit.object.open': 'Объекты',
-  'edit.object.close': 'Закрыть инструмент объектов',
+  'edit.object.open': 'Разместить объекты',
+  'edit.object.close': 'Закрыть инструмент «Разместить объекты»',
   'edit.object.unreadable': 'Не удалось прочитать размещённые объекты. Сейчас их нельзя изменить, и ничего не изменено.',
   'edit.object.conflict': 'Объекты изменены в другой вкладке. Твоё последнее изменение не сохранено. Перезагрузи страницу, чтобы изменять их здесь.',
   'edit.object.saveFailed': 'Не удалось сохранить объекты. Игра сама попробует ещё раз.',
