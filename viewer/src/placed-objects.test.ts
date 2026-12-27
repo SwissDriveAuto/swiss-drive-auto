@@ -63,7 +63,7 @@ describe('the plot of an object', () => {
     near(lz, -5);
     assert.ok(onPlot(p, 14.9, 21.9) && !onPlot(p, 14.9, 22.1) && onPlot(p, 14.9, 22.1, 0.5));
     assert.equal(headingTo(p, 20, 20), 90);
-    assert.equal(headingTo(p, 10, 30.4, true), 180);
+    assert.equal(headingTo(p, 10, 30.4, 0), 180);
     assert.equal(cleanHeading(-30), 330);
     assert.equal(cleanHeading(359.99), 0);
   });

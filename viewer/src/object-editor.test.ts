@@ -53,12 +53,12 @@ describe('the object designer', () => {
   const line = () => layer.lines.at(-1)!;
   /** East and south of the origin of the map. */
   const points = (l: PlacedLine = line()) => l.points.map(([e, n]) => [e - 1000, 1000 - n]);
-  const start = async (from: PlacedObjectsStore['store'] = store, roadsAt?: ObjectEditorHost['roadsAt']) => {
+  const start = async (from: PlacedObjectsStore['store'] = store, roadsAt?: ObjectEditorHost['roadsAt'], wallsNear?: ObjectEditorHost['wallsNear']) => {
     layer?.close();
     layer = await ObjectLayer.open({ store: from });
     layer.changed = () => editor.layerChanged();
     asked = undefined;
-    editor = new ObjectEditor({ layer, origin: { e0: 1000, n0: 1000 }, busy: () => false, opening: () => {}, confirm: (question, yes) => (asked = { question, yes }), ...(roadsAt ? { roadsAt } : {}) });
+    editor = new ObjectEditor({ layer, origin: { e0: 1000, n0: 1000 }, busy: () => false, opening: () => {}, confirm: (question, yes) => (asked = { question, yes }), ...(roadsAt ? { roadsAt } : {}), ...(wallsNear ? { wallsNear } : {}) });
     page.body.replaceChildren(panel());
     editor.mapTools()[0]?.open();
   };
@@ -132,6 +132,7 @@ describe('the object designer', () => {
       key('Escape');
       press('Rock');
       click([50, 30]);
+      await settled();
       assert.equal(layer.objects.length, 1);
     });
 
@@ -149,6 +150,146 @@ describe('the object designer', () => {
       click([50, 0]);
       await settled();
       assert.equal(layer.objects.length, 1);
+    });
+  });
+
+  describe('turned by what is beside it', () => {
+    const settled = () => new Promise((done) => setImmediate(done));
+    /** A street 6 m wide through the origin, 30° from north; and the wall of a house 20 m east, 70° from north. */
+    const [s30, c30, s70, c70] = [Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), Math.sin((70 * Math.PI) / 180), Math.cos((70 * Math.PI) / 180)];
+    const street: RoadLinesFile = { format: ROAD_LINES_FORMAT, version: 1, lines: [{ kind: '6m Strasse', surface: 'paved', width: 6, carried: false, points: [-60 * s30, 500, 60 * c30, 60 * s30, 500, -60 * c30] }] };
+    const wall = [60 - 6 * s70, 6 * c70, 60 + 6 * s70, -6 * c70] as const;
+    /** 4 m to the right of the middle of the street, and 1 m in front of the wall. */
+    const [BY_STREET, BY_WALL]: [[number, number], [number, number]] = [[4 * c30, 4 * s30], [60 + c70, s70]];
+    const shift = { shiftKey: true } as PointerEvent;
+    const object = () => layer.objects.at(-1)!;
+    /** Drags the yellow handle of the picked object to a heading. */
+    const turn = (to: number, e = none) => {
+      const { at, heading, size } = object();
+      const [x, z] = [at[0] - 1000, 1000 - at[1]];
+      const to2 = (deg: number, far: number): [number, number] => [x + far * Math.sin((deg * Math.PI) / 180), z - far * Math.cos((deg * Math.PI) / 180)];
+      assert.ok(editor.down(...to2(heading, size[1] / 2 + 26 * 0.01), e, 0.01), 'the handle is taken');
+      editor.move(...to2(to, 5), e);
+      editor.up(...to2(to, 5), e, true);
+    };
+    const place = async (name: string, at: [number, number]) => {
+      press(name);
+      click(at);
+      await settled();
+    };
+    beforeEach(() => start(store, async () => [street], async () => [wall]));
+
+    it('stands parallel to a street and looks at it, or to a wall and looks away; elsewhere as the last one that somebody turned', async () => {
+      await place('Bench', BY_STREET);
+      assert.equal(object().heading, 300);
+      assert.match(panel().textContent, /Align with the street/);
+      key('Escape');
+      await place('Bench', BY_WALL);
+      assert.equal(object().heading, 160);
+      assert.match(panel().textContent, /Align with the building/);
+      key('Escape');
+      await place('Bench', [200, 200]);
+      assert.equal(object().heading, 0);
+      assert.match(panel().textContent, /count from north/);
+    });
+
+    it('stops the handle at 45° from the street, and with Shift nowhere; a move later turns nothing', async () => {
+      await place('Bench', BY_STREET);
+      for (const [to, stop] of [[340, 345], [36, 30], [80, 75], [310, 300]] as const) {
+        turn(to);
+        assert.equal(object().heading, stop);
+      }
+      turn(52, shift);
+      assert.equal(object().heading, 52);
+      assert.ok(drag(BY_STREET, BY_WALL));
+      await settled();
+      assert.deepEqual([object().at.map((v) => Math.round(v)), object().heading], [[1060, 999], 52]);
+      assert.match(panel().textContent, /Align with the building/);
+      write('Direction (°)', '12,3');
+      assert.equal(object().heading, 12.3);
+    });
+
+    it('counts from north for one object when the box is off, and changes nothing by that', async () => {
+      await place('Bench', BY_STREET);
+      const box = field('Align with the street');
+      Object.assign(box, { checked: false });
+      box.dispatch(new FakeEvent('change'));
+      assert.equal(object().heading, 300);
+      assert.match(panel().textContent, /count from north/);
+      turn(310);
+      assert.equal(object().heading, 315);
+      assert.equal('north' in object(), false);
+      key('Escape');
+      await place('Bench', [BY_STREET[0] + 10 * s30, BY_STREET[1] - 10 * c30]);
+      assert.equal(object().heading, 300);
+    });
+
+    it('turns with the three buttons, also from a direction with a rest, and eight times lead back', async () => {
+      await place('Bench', BY_STREET);
+      layer.update(object().id, { heading: 82.875 });
+      press('Turn 45° to the right');
+      assert.equal(object().heading, 127.875);
+      for (let i = 0; i < 7; i++) press('Turn 45° to the right');
+      assert.equal(object().heading, 82.875);
+      for (let i = 0; i < 8; i++) press('Turn 45° to the left');
+      assert.equal(object().heading, 82.875);
+      press('Turn around');
+      assert.equal(object().heading, 262.875);
+    });
+
+    it('turns selected things together, and eight times lead each back to its place', async () => {
+      await place('Bench', [200, 200]);
+      key('Escape');
+      await place('Bench', [207.13, 203.37]);
+      key('Escape');
+      await place('Bench', [203.3, 209.01]);
+      write('Direction (°)', '12,3');
+      const before = structuredClone(layer.objects);
+      editor.click(200, 200, shift, MPP);
+      editor.click(207.13, 203.37, shift, MPP);
+      press('Turn 45° to the left');
+      assert.deepEqual(layer.objects.map((o) => o.heading), [315, 315, 327.3]);
+      press('Undo');
+      for (let i = 0; i < 8; i++) press('Turn 45° to the left');
+      assert.deepEqual(layer.objects, before);
+      // the handle: 45° from how they stand, and any angle with Shift
+      const [top, middle]: [[number, number], [number, number]] = [[203.6, 199.7 - 26 * MPP], [203.6, 204.5]];
+      const pull = (e: PointerEvent, x: number, z: number) => {
+        assert.ok(editor.down(...top, e, MPP));
+        editor.move(middle[0] + x, middle[1] + z, e);
+        editor.up(middle[0] + x, middle[1] + z, e, true);
+      };
+      pull(none, 20, -17);
+      assert.deepEqual(layer.objects.map((o) => o.heading), [45, 45, 57.3]);
+      press('Undo');
+      pull(shift, 20, -17);
+      assert.ok(layer.objects[0]!.heading > 47 && layer.objects[0]!.heading < 52);
+    });
+
+    it('does not wait long for the map, and an answer that comes later turns nothing', async () => {
+      let answer = (_: RoadLinesFile[]): void => {};
+      await start(store, () => new Promise((done) => (answer = done)), async () => []);
+      press('Bench');
+      click(BY_STREET);
+      await new Promise((done) => setTimeout(done, 400));
+      assert.equal(object().heading, 0);
+      press('Turn 45° to the right');
+      answer([street]);
+      await settled();
+      await settled();
+      assert.equal(object().heading, 45);
+    });
+
+    it('turns no saved object when it is loaded or picked', async () => {
+      await place('Bench', BY_STREET);
+      write('Direction (°)', '17');
+      await layer.settled();
+      await start(store, async () => [street], async () => [wall]);
+      const before = structuredClone(layer.items);
+      tap(...BY_STREET);
+      await settled();
+      assert.match(panel().textContent, /Align with the street/);
+      assert.deepEqual([layer.items, layer.canUndo], [before, false]);
     });
   });
 

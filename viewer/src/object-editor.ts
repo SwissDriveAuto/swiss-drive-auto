@@ -31,6 +31,7 @@ import { numberInput, showNumber, writer } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { clamp, cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, inRing, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, savedPoints, tidy, toWorld, worldPoints, type Corner, type Plot, type SizeLimits } from './object-plot.ts';
 import { onRoad, roadsNear, spotsOf } from './object-roads.ts';
+import { edgeBeside, edgesAround, headingOf, parallelTo, Surroundings, turnedBy, type Edge } from './object-turn.ts';
 import { shortcutLetter } from './race-editor.ts';
 import { closeButton, iconButton, iconSvg, titleRow } from './ui-buttons.ts';
 
@@ -44,6 +45,8 @@ export interface ObjectEditorHost {
   confirm(question: string, onYes: () => void): void;
   /** The files with the drawn roads at a place; without it something that grows can stand on a road. */
   roadsAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
+  /** The walls `[ax, az, bx, bz]` of the buildings within `reach` m of a place; without it objects are not turned by buildings. */
+  wallsNear?(x: number, z: number, reach: number): Promise<readonly (readonly [number, number, number, number])[]>;
 }
 
 type Line = PlacedLine | PlacedArea;
@@ -71,7 +74,7 @@ interface Placing {
   area?: boolean;
 }
 
-type Drag = { id: string; from: Plot; plot: Plot; x: number; z: number } & ({ kind: 'move' } | { kind: 'turn' } | { kind: 'corner'; corner: Corner });
+type Drag = { id: string; from: Plot; plot: Plot; x: number; z: number } & ({ kind: 'move' } | { kind: 'turn'; steps: number } | { kind: 'corner'; corner: Corner });
 interface LineDrag {
   id: string;
   grab: LineGrab;
@@ -89,6 +92,16 @@ interface GroupDrag {
   z: number;
 }
 
+/** Turns of the selected things with the buttons: all are made from the first state, so nothing is rounded twice. */
+interface Spin {
+  from: readonly Thing[];
+  about: Motion['about'];
+  /** The things after each turn, as text: when they are different now, something else was done. */
+  states: Map<number, string>;
+}
+
+/** A click waits at most this long for the streets and buildings around it, ms; the object stands as the last one then. */
+const PATIENCE = 300;
 /** Something smaller than this on the screen is hit this far from its middle, pixels. */
 const REACH = 8;
 const TWO_CORNERS = 'two';
@@ -116,6 +129,10 @@ export class ObjectEditor implements MapOverlay {
   /** A click adds to the selection, as with Shift. */
   private several = false;
   private groupDrag: GroupDrag | undefined;
+  private spin: Spin | undefined;
+  private readonly around: Surroundings;
+  /** The objects that turn in steps from north although a street or a building is beside them. For the visit: only the direction itself is saved. */
+  private readonly byNorth = new Set<string>();
   /** The saved group that the next click places. */
   private stamp: SavedGroup | undefined;
   /** The player saved it; the others are of the catalogue. */
@@ -133,7 +150,7 @@ export class ObjectEditor implements MapOverlay {
   private mpp = 1;
   /** Where the mouse is on the map, for the outline of what a click would place. */
   private pointer: { x: number; z: number } | undefined;
-  /** New objects look as the last one did. */
+  /** New objects with nothing beside them look as the last one did that was not turned by itself. */
   private heading = 0;
   /** Of the next area. */
   private seed = newSeed();
@@ -149,6 +166,11 @@ export class ObjectEditor implements MapOverlay {
       list: () => host.layer.savedGroups,
       place: (group) => this.placeGroup(group),
       remove: (group) => host.layer.writable && host.confirm(t('edit.object.askForget', { name: group.name }), () => host.layer.remove(group.id)),
+    });
+    this.around = new Surroundings((x, z, reach) => this.readEdges(x, z, reach), () => {
+      if (!this.isOpen) return;
+      this.render();
+      this.redraw?.();
     });
     this.panel.addEventListener('keydown', (e) => this.panelKey(e));
   }
@@ -174,6 +196,8 @@ export class ObjectEditor implements MapOverlay {
     if (this.isOpen) return;
     this.host.opening();
     this.host.layer.retry();
+    // (the map may have grown)
+    this.around.clear();
     this.isOpen = true;
     this.render();
     this.redraw?.();
@@ -325,16 +349,47 @@ export class ObjectEditor implements MapOverlay {
       });
   }
 
+  // ---------------------------------------------------------------- what is beside an object
+
+  private async readEdges(x: number, z: number, reach: number): Promise<Edge[]> {
+    const { roadsAt, wallsNear } = this.host;
+    const square: Point[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + i! * reach, z + j! * reach]);
+    const spots = [{ path: [[x, z] as const], half: 0 }, { path: pathOf(square, true), half: 0 }];
+    const [files, walls] = await Promise.all([roadsAt ? roadsNear(spots, roadsAt).catch(() => []) : [], wallsNear ? wallsNear(x, z, reach).catch(() => []) : []]);
+    return edgesAround(files, walls, x, z, reach);
+  }
+
+  /** The street or the wall beside a plot; null: nothing is near, undefined: not known yet. */
+  private beside({ x, z, size }: Omit<Plot, 'heading'>): Edge | null | undefined {
+    if (!this.host.roadsAt && !this.host.wallsNear) return null;
+    const edges = this.around.at(x, z, size);
+    return edges instanceof Promise ? undefined : (edgeBeside(edges, x, z, size) ?? null);
+  }
+
+  /** The heading from which the steps of an object count. */
+  private stepsOf(o: PlacedObject): number {
+    const edge = this.byNorth.has(o.id) ? null : this.beside(plotOf(o, this.host.origin));
+    return edge ? headingOf(edge) : 0;
+  }
+
+  /** Where something new will stand, for `beside`: between two corners the first one counts. */
+  private placeOf({ size, first }: Placing, at: { x: number; z: number }): Omit<Plot, 'heading'> {
+    return { ...(first ?? at), size: size ?? [0, 0] };
+  }
+
   // ---------------------------------------------------------------- the map
 
   /** What a click at the pointer would place now. */
   private outline(at = this.pointer): Plot | undefined {
     const p = this.placing;
     if (!p || !at || p.line || isStrip(p.type)) return undefined;
-    const { limits } = p.type;
-    if (p.size) return { ...at, heading: this.heading, size: p.size };
-    const [w, l] = p.type.presets[0];
-    return p.first && limits ? plotBetween(p.first, at, this.heading, limits, l >= w) : undefined;
+    const { limits, row } = p.type;
+    const [w, l] = p.size ?? p.type.presets[0];
+    const place = this.placeOf(p, at);
+    const edge = this.beside(place);
+    const heading = edge ? parallelTo(edge, place.x, place.z, row?.turn ?? (l > w ? undefined : 90), this.heading) : this.heading;
+    if (p.size) return { ...at, heading, size: p.size };
+    return p.first && limits ? plotBetween(p.first, at, heading, limits, l >= w) : undefined;
   }
 
   /** A line of the type through these points of the world, as it is saved. */
@@ -401,11 +456,24 @@ export class ObjectEditor implements MapOverlay {
       this.render();
       return true;
     }
-    const plot = this.outline({ x, z });
-    if (!plot) return true;
-    this.heading = plot.heading;
-    this.add({ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) });
+    this.placeAt(placing, { x, z });
     return true;
+  }
+
+  /** Places one object, when it is known what is beside it: normally at once. Afterwards nothing turns it by itself. */
+  private placeAt(placing: Placing, at: { x: number; z: number }): void {
+    const place = this.placeOf(placing, at);
+    const go = (): void => {
+      const plot = this.outline(at);
+      if (!plot) return;
+      if (!this.beside(place)) this.heading = plot.heading;
+      this.add({ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) });
+    };
+    if (this.beside(place) !== undefined) return go();
+    const step = ++this.step;
+    void Promise.race([this.around.at(place.x, place.z, place.size), new Promise((done) => setTimeout(done, PATIENCE))]).then(() => {
+      if (step === this.step && this.isOpen) go();
+    });
   }
 
   /** Picks what is at (x, z), the smallest first (a bench on a square); a click on the picked one takes the next under it. `more`: adds it to the selection, or takes it out. */
@@ -478,10 +546,11 @@ export class ObjectEditor implements MapOverlay {
     this.mpp = mpp;
     if (this.isOpen) this.applyTyped();
     if (!this.isOpen || this.placing || this.stamp || !this.host.layer.writable) return false;
-    // (a press that adds to the selection drags nothing)
-    if (e.shiftKey || this.several) return false;
-    if (this.chosen.length) return this.pressGroup(x, z);
+    // (a press that adds to the selection drags nothing; with Shift a handle still turns, freely)
+    if (this.several) return false;
+    if (this.chosen.length) return this.pressGroup(x, z, e.shiftKey);
     const { line, object: o } = this;
+    if (e.shiftKey && !o) return false;
     if (line) {
       const from = worldPoints(line.points, this.host.origin);
       const grab = lineGrab(from, isClosed(line), this.widthOf(line), x, z, mpp) ?? (isArea(line) && inRing(from, x, z) ? { kind: 'move' as const } : undefined);
@@ -493,7 +562,7 @@ export class ObjectEditor implements MapOverlay {
     const near = ([hx, hz]: readonly [number, number]): boolean => Math.hypot(hx - x, hz - z) < HANDLE.reach * mpp;
     const handles = ObjectEditor.hasHandles(plot, mpp);
     const corner = handles && plotType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
-    const kind = handles && near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const } : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, handles ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
+    const kind = handles && near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const, steps: this.stepsOf(o) } : e.shiftKey ? undefined : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, handles ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
     if (!kind) return false;
     this.drag = { ...kind, id: o.id, from: plot, plot, x, z };
     return true;
@@ -507,10 +576,10 @@ export class ObjectEditor implements MapOverlay {
     return { middle: [x, z], top: [x, top], handle: [x, top - HANDLE.away * mpp] };
   }
 
-  private pressGroup(x: number, z: number): boolean {
+  private pressGroup(x: number, z: number, onlyTurn: boolean): boolean {
     const { members } = this;
     const turn = this.isNear(this.groupHandles(members, this.mpp).handle, x, z);
-    if (!turn && !this.hitsAt(x, z).some((id) => this.chosen.includes(id))) return false;
+    if (!turn && (onlyTurn || !this.hitsAt(x, z).some((id) => this.chosen.includes(id)))) return false;
     this.groupDrag = { kind: turn ? 'turn' : 'move', motion: { about: boxOf(members).middle, turn: 0, by: [0, 0] }, x, z };
     return true;
   }
@@ -520,7 +589,8 @@ export class ObjectEditor implements MapOverlay {
     if (g?.kind === 'move') g.motion = { ...g.motion, by: [x - g.x, g.z - z] };
     else if (g) {
       const [mx, mz] = worldPoints([g.motion.about], this.host.origin)[0]!;
-      g.motion = { ...g.motion, turn: headingTo({ x: mx, z: mz, heading: 0, size: [0, 0] }, x, z, e.shiftKey) };
+      // (things together have no direction of their own: the steps count from how they stand)
+      g.motion = { ...g.motion, turn: headingTo({ x: mx, z: mz }, x, z, e.shiftKey ? undefined : 0) };
     }
     const l = this.lineDrag;
     if (l) l.points = pulledLine(l.from, l.grab, x - l.x, z - l.z);
@@ -528,20 +598,20 @@ export class ObjectEditor implements MapOverlay {
     if (!d) return;
     const limits = plotType(this.object?.type ?? '')?.limits;
     if (d.kind === 'move') d.plot = { ...d.from, x: d.from.x + x - d.x, z: d.from.z + z - d.z };
-    else if (d.kind === 'turn') d.plot = { ...d.from, heading: headingTo(d.from, x, z, e.shiftKey) };
+    else if (d.kind === 'turn') d.plot = { ...d.from, heading: headingTo(d.from, x, z, e.shiftKey ? undefined : d.steps) };
     else if (limits) d.plot = pullCorner(d.from, d.corner, x, z, limits);
   }
 
-  up(x: number, z: number, _e: PointerEvent, dragged: boolean): void {
+  up(x: number, z: number, e: PointerEvent, dragged: boolean): void {
     const [d, l, g] = [this.drag, this.lineDrag, this.groupDrag];
     this.drag = this.lineDrag = this.groupDrag = undefined;
     if (g && dragged) return this.replace(this.members.map((m) => moved(m, g.motion)));
-    if (g) return void this.pick(x, z);
+    if (g) return void this.pick(x, z, this.mpp, e.shiftKey);
     if (l) return this.lineUp(l, x, z, dragged);
     // a click, perhaps on something that lies on the picked object
-    if (d && !dragged) return void this.pick(x, z);
+    if (d && !dragged) return void this.pick(x, z, this.mpp, e.shiftKey);
     if (!d || d.id !== this.object?.id) return;
-    this.heading = d.plot.heading;
+    if (d.kind === 'turn') this.heading = d.plot.heading;
     this.change(placeOfPlot(d.plot, this.host.origin));
   }
 
@@ -680,9 +750,10 @@ export class ObjectEditor implements MapOverlay {
   private render(): void {
     this.panel.hidden = !this.isOpen;
     const { layer } = this.host;
-    const { item, placing, stamp, chosen, group } = this;
+    const { item, object, placing, stamp, chosen, group } = this;
+    const beside = object && this.beside(plotOf(object, this.host.origin));
     this.picker.mark(stamp?.id ?? placing?.type.id);
-    const built = !this.isOpen ? '' : JSON.stringify([layer.state, item?.id, item?.type, stamp?.id, chosen, group?.id, this.kept, layer.savedGroups.length, this.limit, placing && [placing.type.id, placing.size, !!placing.first, placing.area, placing.line && Math.min(placing.line.length, 3)]]);
+    const built = !this.isOpen ? '' : JSON.stringify([layer.state, item?.id, item?.type, stamp?.id, chosen, group?.id, this.kept, layer.savedGroups.length, this.limit, object && [beside === undefined, beside?.kind, this.byNorth.has(object.id)], placing && [placing.type.id, placing.size, !!placing.first, placing.area, placing.line && Math.min(placing.line.length, 3)]]);
     if (built === this.built) return this.fresh.forEach((write) => write());
     this.built = built;
     this.fresh = [];
@@ -699,7 +770,7 @@ export class ObjectEditor implements MapOverlay {
         alert.setAttribute('role', 'alert');
         parts.push(alert);
       }
-      if (chosen.length) parts.push(...this.groupParts(group));
+      if (chosen.length) parts.push(...this.groupParts(group), this.turnRow(el('span', { textContent: t('edit.object.turn') }), (by) => this.turnAll(by)));
       else if (item) parts.push(...this.itemParts(item));
       else parts.push(this.picker.root, ...(placing ? this.choices(placing) : []));
       if (item || chosen.length || this.several) parts.push(this.severalBox());
@@ -924,14 +995,63 @@ export class ObjectEditor implements MapOverlay {
     ];
   }
 
+  /** The buttons that turn by 45° and by 180°, on the right of `what`. */
+  private turnRow(what: HTMLElement, turn: (by: number) => void): HTMLElement {
+    return el(
+      'div',
+      { className: 'object-row object-turn' },
+      what,
+      iconButton('turnLeft', t('edit.object.turnLeft'), () => turn(-45)),
+      iconButton('turnRight', t('edit.object.turnRight'), () => turn(45)),
+      iconButton('turnAround', t('edit.object.turnAround'), () => turn(180)),
+    );
+  }
+
+  /** Turns the selected things together around their middle. */
+  private turnAll(by: number): void {
+    const { members } = this;
+    const now = JSON.stringify(members);
+    let start = [...(this.spin?.states ?? [])].find(([, state]) => state === now)?.[0];
+    if (!this.spin || start === undefined) {
+      this.spin = { from: members, about: boxOf(members).middle, states: new Map([[0, now]]) };
+      start = 0;
+    }
+    const { from, about, states } = this.spin;
+    const turn = turnedBy(start, by);
+    const things = turn ? from.map((thing) => moved(thing, { about, turn, by: [0, 0] })) : from;
+    states.set(turn, JSON.stringify(things));
+    this.replace(things);
+  }
+
   private objectFields(type: PlotType): HTMLElement[] {
+    const look = (heading: number): void => {
+      this.heading = heading;
+      this.change({ heading });
+    };
+    const heading = this.number(t('edit.object.heading'), 1, [-360, 360], () => this.object!.heading, (v) => look(cleanHeading(v)));
     return [
       ...this.sizeFields(type.limits, () => this.object!.size),
-      this.number(t('edit.object.heading'), 1, [-360, 360], () => this.object!.heading, (v) => {
-        this.heading = cleanHeading(v);
-        this.change({ heading: this.heading });
-      }),
+      this.turnRow(heading, (by) => this.object && look(turnedBy(this.object.heading, by))),
+      ...this.besideParts(this.object!),
     ];
+  }
+
+  /** What the direction of the object counts from. With a street or a building beside it, a box to count from north instead. */
+  private besideParts(o: PlacedObject): HTMLElement[] {
+    const edge = this.beside(plotOf(o, this.host.origin));
+    if (edge === undefined) return [];
+    const parts: HTMLElement[] = [];
+    if (edge) {
+      const box = el('input', { type: 'checkbox', checked: !this.byNorth.has(o.id) });
+      box.addEventListener('change', () => {
+        if (box.checked) this.byNorth.delete(o.id);
+        else this.byNorth.add(o.id);
+        this.render();
+      });
+      parts.push(this.row(t(edge.kind === 'street' ? 'edit.object.align.street' : 'edit.object.align.building'), box));
+    }
+    if (!edge || this.byNorth.has(o.id)) parts.push(el('small', { textContent: t('edit.object.align.north') }));
+    return parts;
   }
 
   private amount(label: string, { range }: Pick<Amount, 'range'>, read: () => number, apply: (v: number) => void): HTMLElement {

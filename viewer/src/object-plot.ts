@@ -92,8 +92,11 @@ export function plotBetween(a: { x: number; z: number }, b: { x: number; z: numb
   return { x, z, heading: turned, size };
 }
 
-/** The heading from the plot's middle to (x, z), in whole degrees, or in steps of 15 (`coarse`). */
-export const headingTo = (p: Plot, x: number, z: number, coarse = false): number => cleanHeading(round((Math.atan2(x - p.x, p.z - z) * 180) / Math.PI, coarse ? 15 : 1));
+/** The heading from the plot's middle to (x, z), in whole degrees, or the nearest step of 45° counted from the heading `steps`. */
+export const headingTo = (p: Pick<Plot, 'x' | 'z'>, x: number, z: number, steps?: number): number => {
+  const to = (Math.atan2(x - p.x, p.z - z) * 180) / Math.PI;
+  return cleanHeading(steps === undefined ? Math.round(to) : steps + round(to - steps, 45));
+};
 
 /** Whether (x, z) lies inside a ring of points; the last one leads back to the first. */
 export function inRing(ring: readonly (readonly [number, number])[], x: number, z: number): boolean {

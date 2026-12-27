@@ -130,6 +130,7 @@ export function makeGameObjects(host: GameObjectsHost) {
       },
       confirm: askConfirm,
       roadsAt: (x, z) => w.roadLinesAt(x, z),
+      wallsNear: async (x, z, reach) => (await game.nav?.mapScreen?.data.wallsNear(x, z, reach)) ?? [],
     });
     let shown: typeof layer.items | undefined;
     const show = () => {
