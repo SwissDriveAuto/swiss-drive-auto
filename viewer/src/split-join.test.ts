@@ -6,7 +6,7 @@ import { PLAYER_KEY, SplitJoin } from './split-join.ts';
 import { SplitPeople } from './split-people.ts';
 
 const pad = (id: string, ...down: number[]): PadState & { id: string } => ({ id, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) }) as unknown as PadState & { id: string };
-const [A, B, LB, DOWN, LEFT, RIGHT] = [0, 1, 4, 13, 14, 15];
+const [A, B, LB, MENU, UP, DOWN, LEFT, RIGHT] = [0, 1, 4, 9, 12, 13, 14, 15];
 const BUTTONS = { vehicle: [LB], look: [DOWN] };
 const KINDS = ['car', 'bike', 'kart'] as const;
 /** Everybody has a car at first; `steps`: what was changed. */
@@ -59,7 +59,7 @@ describe('joining the split screen', () => {
     assert.deepEqual(sources(j), [{ kind: 'pad', index: 0, id: 'real' }, undefined]);
   });
 
-  it('starts with A once both are there, changes the vehicle, and B leaves', () => {
+  it('starts with A on the button "Start" only, changes the vehicle, and B leaves', () => {
     const j = new SplitJoin(choices(), [pad('one'), null], BUTTONS);
     assert.equal(hold(j, 0, 200, pad('one', A), null), false);
     j.keyDown('KeyW');
@@ -67,13 +67,26 @@ describe('joining the split screen', () => {
     hold(j, 500, 100, pad('one', LB), null);
     assert.equal(j.people[0]!.vehicle, 'bike');
     hold(j, 700, 100, pad('one'), null);
-    assert.equal(hold(j, 900, 100, pad('one', A), null), true);
-    hold(j, 1100, 100, pad('one'), null);
-    hold(j, 1300, 100, pad('one', B), null);
+    let t = 900;
+    const press = (...buttons: number[]) => {
+      const start = hold(j, t, 100, pad('one', ...buttons), null);
+      hold(j, t + 200, 100, pad('one'), null);
+      t += 400;
+      return start;
+    };
+    assert.deepEqual([press(A), press(MENU), press(A)], [false, false, false], 'from anywhere else');
+    assert.equal(press(UP), false);
+    assert.ok(j.atStart.has(0));
+    assert.equal(press(B), false);
+    assert.ok(j.people[0] && !j.atStart.has(0), 'B goes back');
+    press(UP);
+    assert.equal(press(A), true);
+    press(DOWN);
+    press(B);
     assert.equal(j.people[0], undefined);
   });
 
-  it('takes the next name for each person with a gamepad and with a key, and no name after the last', () => {
+  it('takes the next name for each person with a gamepad and with a key, and never loses the one they came with', () => {
     const c = choices();
     const j = new SplitJoin(c, [pad('one'), null], BUTTONS);
     const names = () => [0, 1].map((i) => c.who(i)?.name);
@@ -87,26 +100,31 @@ describe('joining the split screen', () => {
     };
     press(RIGHT);
     assert.deepEqual(names(), [undefined, undefined], 'nobody has typed a name');
+    // (names of an earlier time)
     for (const name of ['Ann', 'Cat']) {
       j.take(0, undefined);
-      j.type(0, name);
+      c.type(0, name);
     }
-    j.type(1, 'Ben');
+    c.type(1, 'Ben');
     assert.deepEqual(names(), ['Cat', 'Ben']);
-    // Ann, Cat, Ben, none: over the name of the other one, who gets it back
+    // Ann, Cat, Ben: over the name of the other one, who gets it back
     press(RIGHT);
     assert.deepEqual(names(), ['Ben', 'Cat'], 'the two change places');
     press(RIGHT);
-    assert.deepEqual(names(), [undefined, 'Ben']);
-    press(RIGHT);
     assert.deepEqual(names(), ['Ann', 'Ben']);
     press(LEFT);
-    assert.deepEqual(names(), [undefined, 'Ben']);
+    assert.deepEqual(names(), ['Ben', 'Ann']);
     press(RIGHT);
     j.keyDown(PLAYER_KEY.left);
-    assert.deepEqual(names(), ['Ann', undefined]);
+    assert.deepEqual(names(), ['Ben', 'Ann']);
     j.type(1, ' - ');
-    assert.deepEqual(names(), ['Ann', undefined], 'no letter, no name');
+    assert.deepEqual(names(), ['Ben', 'Ann'], 'no letter, no name');
+    // who comes without a name can go on to it again
+    j.take(0, undefined);
+    press(RIGHT);
+    assert.notEqual(names()[0], undefined);
+    press(LEFT);
+    assert.equal(names()[0], undefined);
   });
 
   it('the left stick takes the next name too: one for each push, and slowly on while it stays', () => {
@@ -116,7 +134,7 @@ describe('joining the split screen', () => {
     hold(j, 0, 200, pad('one', A), null);
     for (const name of ['Ann', 'Ben', 'Cat']) {
       j.take(0, undefined);
-      j.type(0, name);
+      c.type(0, name);
     }
     j.take(0, undefined);
     hold(j, 300, 40, stick(0), null);
@@ -140,8 +158,8 @@ describe('joining the split screen', () => {
     const j = new SplitJoin(c, [], BUTTONS);
     j.keyDown('KeyW');
     j.keyDown('ArrowUp');
-    j.type(0, 'Ann');
-    j.type(1, 'Ben');
+    c.type(0, 'Ann');
+    c.type(1, 'Ben');
     j.next(0);
     assert.deepEqual([c.who(0)?.name, c.who(1)?.name], ['Ben', 'Ann']);
     // the other one has done something meanwhile: that stays
@@ -197,7 +215,67 @@ describe('joining the split screen', () => {
     assert.equal(hold(j, 1300, 100, pad('one', A)), false);
     assert.equal(j.choosing[0], undefined);
     hold(j, 1500, 100, pad('one'));
-    assert.equal(hold(j, 1700, 100, pad('one', A)), true);
+    assert.equal(hold(j, 1700, 100, pad('one', A)), false, 'also the next A');
+    // below the last row is "Start"
+    let t = 1900;
+    const press = (button: number) => {
+      hold(j, t, 100, pad('one'));
+      const start = hold(j, t + 200, 100, pad('one', button));
+      t += 400;
+      return start;
+    };
+    const rows = ['vehicle', 'model', 'colour'].map(() => (press(DOWN), j.choosing.at(0)?.row));
+    assert.deepEqual(rows, ['vehicle', 'model', 'colour']);
+    press(DOWN);
+    assert.ok(!j.choosing[0] && j.atStart.has(0));
+    // the other one chooses again: nobody starts
+    j.keyDown('KeyU');
+    assert.equal(press(A), false);
+    j.keyUp('KeyU');
+    j.keyDown('KeyU');
+    assert.equal(press(A), true);
+  });
+
+  it('two gamepads: the one starts only from the button, and never while the other one chooses', () => {
+    const j = new SplitJoin(choices(), [pad('one'), pad('two')], BUTTONS);
+    let t = 0;
+    const press = (one: number[], two: number[]) => {
+      const start = hold(j, t, 200, pad('one', ...one), pad('two', ...two));
+      hold(j, t + 300, 200, pad('one'), pad('two'));
+      t += 600;
+      return start;
+    };
+    press([A], []);
+    press([], [A]);
+    assert.ok(j.ready);
+    assert.equal(press([], [DOWN]), false);
+    assert.equal(j.chooser, 1);
+    press([UP], []);
+    assert.equal(press([A], []), false, 'the other one still chooses');
+    assert.equal(press([], [A]), false, 'A closes their choice');
+    assert.equal(press([], [A]), false, 'and starts nothing, though the first one is at the button');
+    assert.equal(press([A], []), true);
+  });
+
+  it('a name that was typed stays, whatever anybody presses or pushes', () => {
+    const c = choices();
+    const j = new SplitJoin(c, [pad('one'), null], BUTTONS);
+    const names = () => [0, 1].map((i) => c.who(i)?.name);
+    hold(j, 0, 200, pad('one', A), null);
+    j.keyDown('ArrowUp');
+    j.type(0, 'UNKNOWN');
+    for (const [i, button] of [RIGHT, LEFT, RIGHT].entries()) {
+      hold(j, 300 + i * 200, 40, pad('one'), null);
+      hold(j, 400 + i * 200, 40, pad('one', button), null);
+    }
+    hold(j, 1000, 40, pad('one'), null);
+    hold(j, 1100, 1200, { ...pad('one'), axes: [1, 0, 0, 0] }, null);
+    assert.deepEqual(names(), ['UNKNOWN', undefined]);
+    j.keyDown(PLAYER_KEY.right);
+    assert.deepEqual(names(), ['UNKNOWN', undefined], 'the other one does not take it either');
+    // on purpose, from the list
+    j.take(0, undefined);
+    assert.deepEqual(names(), [undefined, undefined]);
   });
 
   it('B while choosing is done, and does not take the player out; who leaves chooses no more', () => {

@@ -139,6 +139,9 @@ export class SplitChoices {
   }
 }
 
+/** What the player in this place is called everywhere: their name, or without one "Player 1". */
+export const playerLabel = (choices: Pick<SplitChoices, 'who'>, place: number): string => choices.who(place)?.name ?? t('game.split.player', { number: place + 1 });
+
 /** The entry of `list` after or before `now`; for one that is not in it, the first or the last. */
 function next<T>(list: readonly T[], now: T, by: 1 | -1): T {
   const at = list.indexOf(now);

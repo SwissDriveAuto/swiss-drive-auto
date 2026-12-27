@@ -36,7 +36,8 @@ function setup() {
     field.value = text;
     key(end);
   };
-  return { dialog, choices, started, all, key, type, field: (side: number) => all('split-name-field')[side]!, names: () => [0, 1].map((i) => choices.who(i)?.name), shown: () => all('split-name-field').map((f) => f.value) };
+  const start = () => all('split-start')[0]!;
+  return { start, dialog, choices, started, all, key, type, field: (side: number) => all('split-name-field')[side]!, names: () => [0, 1].map((i) => choices.who(i)?.name), shown: () => all('split-name-field').map((f) => f.value) };
 }
 
 test('a name is typed: no key joins, drives, changes the vehicle or starts meanwhile', () => {
@@ -58,6 +59,9 @@ test('a name is typed: no key joins, drives, changes the vehicle or starts meanw
   g.key('KeyF');
   assert.equal(g.choices.kind(0), 'bike', 'the keys are the players’ again');
   g.key('Enter');
+  g.key('Enter');
+  assert.equal(g.started.length, 0, 'Enter that is not on the button starts nothing');
+  g.start().click();
   assert.equal(g.started.length, 1);
   g.dialog.dispose();
 });
@@ -90,9 +94,33 @@ test('the list has the other names, and the one of the other side swaps the two 
   assert.deepEqual([g.names(), g.shown(), list().hidden], [['Ben', 'Ann'], ['Ben', 'Ann'], true]);
   assert.deepEqual([g.choices.kind(0), g.choices.kind(1)], ['bike', 'car']);
   assert.equal(g.field(0), field, 'the field stays the same one');
-  // the key of a half takes the next name: here back again
+  // the key of a half takes the next name, but none that was typed here
   g.key('KeyX');
+  assert.deepEqual(g.names(), ['Ben', 'Ann']);
   g.key('Escape');
   assert.equal(g.dialog.isOpen, false);
+  g.dialog.dispose();
+});
+
+test('nobody starts while somebody still chooses, and the dialog says who', () => {
+  const g = setup();
+  const hint = () => g.all('split-start-hint')[0]!.textContent;
+  g.type(0, 'UNKNOWN');
+  assert.deepEqual([g.names()[0], g.start().disabled, hint()], ['UNKNOWN', false, '']);
+  // V: the left half chooses its vehicle
+  g.key('KeyV');
+  assert.deepEqual([g.start().disabled, hint()], [true, 'UNKNOWN is still choosing.']);
+  g.start().dispatch(new FakeEvent('click'));
+  g.key('Enter');
+  assert.equal(g.started.length, 0);
+  // Space: done
+  g.key('Space');
+  assert.equal(g.start().disabled, false);
+  // the list of names of the other one
+  g.all('split-more')[1]!.click();
+  assert.deepEqual([g.start().disabled, hint()], [true, 'Player 2 is still choosing.']);
+  g.key('Escape');
+  g.start().click();
+  assert.equal(g.started.length, 1);
   g.dialog.dispose();
 });

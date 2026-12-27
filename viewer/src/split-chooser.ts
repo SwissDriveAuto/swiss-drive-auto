@@ -90,6 +90,11 @@ export class Choosing {
     return this.choices.rows(this.place).some(({ id }) => id === this.selected) ? this.selected : 'vehicle';
   }
 
+  /** Whether the last row is selected. */
+  get atEnd(): boolean {
+    return this.choices.rows(this.place).at(-1)?.id === this.row;
+  }
+
   /** True when the player is done. */
   press(p: ChoosePress): boolean {
     if (p === 'close') return true;

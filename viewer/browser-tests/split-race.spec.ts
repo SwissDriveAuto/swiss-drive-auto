@@ -3,7 +3,7 @@ import type { PlayerResults, RaceDoc } from '../src/race-model.ts';
 import { SplitTimes } from '../src/split-times.ts';
 import { SPLIT_PEOPLE_KEY, SPLIT_TIMES_KEY } from '../src/storage-keys.ts';
 import { DEFAULT_RAMP } from '../src/ramp.ts';
-import { BUTTON, pads, plug, tap, unplug } from './fake-pads.ts';
+import { BUTTON, pads, plug, pressStart, tap, unplug } from './fake-pads.ts';
 import { expect, gate, test, text, type Game, type Vt } from './game.ts';
 
 const part = (game: Game, person: number) => game.page.locator('.split-part').nth(person - 1);
@@ -267,7 +267,7 @@ test('a pause and a lost gamepad stop the race of both', async ({ game }) => {
   };
   await unplug(game, 1);
   const hint = game.page.locator('#pause-hint');
-  await expect(hint).toContainText(text('game.split.padLost', { number: 2 }));
+  await expect(hint).toContainText(text('game.split.padLost', { name: text('game.split.player', { number: 2 }) }));
   await stopped();
   // ending the split screen there asks first, too
   await hint.getByRole('button', { name: text('game.split.end') }).click();
@@ -336,7 +336,7 @@ test('two people type their names, change sides, and are there after a reload', 
   await game.press('KeyW');
   await game.press('ArrowUp');
   await expectNames(game, 'Ben', 'Fox');
-  await game.press('Enter');
+  await game.page.locator('.split-start').click();
   await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active));
   expect(await game.vt((vt) => vt.seats.map((s: Vt) => s.driving.kind))).toEqual(['bike', 'car']);
   // one player again: the vehicle of the settings
@@ -363,10 +363,10 @@ test('with gamepads only: two people change sides, never the same person', async
   await tap(game, 1, BUTTON.right);
   await expectNames(game, 'Ben', 'Ann');
   await tap(game, 1, BUTTON.right);
-  await expectNames(game, '', 'Ben');
-  await tap(game, 0, BUTTON.start);
+  await expectNames(game, 'Ann', 'Ben');
+  await pressStart(game, 0);
   await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: Vt) => s.driving.active));
-  expect(await game.vt((vt) => vt.split.racers.map((r: Vt) => r.driver ?? null))).toEqual([null, 'n2']);
+  expect(await game.vt((vt) => vt.split.racers.map((r: Vt) => r.driver ?? null))).toEqual(['n1', 'n2']);
   // the menu has a race for both, also far from every start
   await game.page.locator('#settings-button').click();
   await game.page.getByRole('menuitem', { name: text('races.together.menu') }).click();
