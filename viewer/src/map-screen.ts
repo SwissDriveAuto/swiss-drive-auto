@@ -457,6 +457,8 @@ export class MapScreen {
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastFrame || now)) / 1000));
     this.lastFrame = now;
     this.pollPad(dt, now);
+    // (a button of the pad may have closed it)
+    if (!this.open) return;
     const r = this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (this.canvas.width !== Math.round(r.width * dpr) || this.canvas.height !== Math.round(r.height * dpr)) {

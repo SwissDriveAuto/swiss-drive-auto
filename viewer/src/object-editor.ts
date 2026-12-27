@@ -346,18 +346,19 @@ export class ObjectEditor implements MapOverlay {
     else this.act(action);
   }
 
-  private refuse(limit: Limit): void {
-    this.landing = undefined;
+  /** `step`: of the click that is refused; a newer one may still wait. */
+  private refuse(limit: Limit, step?: number): void {
+    if (this.landing?.step === step) this.landing = undefined;
     this.limit = limit;
     this.render();
     this.redraw?.();
   }
 
   /** Part of an action: `go` puts these things on the map, unless one goes over a limit, or grows and would come to stand on a road. Then nothing changes and the panel says so. The roads may have to be read first; when they cannot be, nothing is refused. */
-  private settle(items: readonly ObjectItem[], go: () => void): void | Promise<Action> {
+  private settle(items: readonly ObjectItem[], go: () => void, step?: number): void | Promise<Action> {
     for (const item of items) {
       const problem = isLine(item) && problemOf(item);
-      if (problem) return this.refuse(problem);
+      if (problem) return this.refuse(problem, step);
     }
     const { roadsAt, origin } = this.host;
     // (one that stands on a road already, from an older version, can still change its colour)
@@ -367,7 +368,7 @@ export class ObjectEditor implements MapOverlay {
       return was && JSON.stringify(spotsOf(was, origin)) === JSON.stringify(now) ? [] : now;
     }) : [];
     if (!spots.length) return go();
-    return within(ROAD_PATIENCE, roadUnder(spots, (x, z, look) => roadsAt!(x, z, undefined, look))).then((road) => () => (road ? this.refuse('road') : go()));
+    return within(ROAD_PATIENCE, roadUnder(spots, (x, z, look) => roadsAt!(x, z, undefined, look))).then((road) => () => (road ? this.refuse('road', step) : go()));
   }
 
   /** Changes the picked thing. */
@@ -387,7 +388,7 @@ export class ObjectEditor implements MapOverlay {
   /** Part of an action: puts new things on the map and selects them, when the player has not gone on to something else since `step`. */
   private land(items: readonly (Thing | ObjectGroup)[], step: number): void | Promise<Action> {
     const { layer } = this.host;
-    if (layer.items.length + items.length > MAX_ITEMS) return this.refuse('items');
+    if (layer.items.length + items.length > MAX_ITEMS) return this.refuse('items', step);
     if (this.landing?.step === step) this.landing.items = items;
     return this.settle(items, () => {
       if (this.landing?.step === step) this.landing = undefined;
@@ -401,7 +402,7 @@ export class ObjectEditor implements MapOverlay {
         else this.chosen = ids;
       }
       layer.add(...items);
-    });
+    }, step);
   }
 
   /** The same for what a click on the map places. */
@@ -757,8 +758,9 @@ export class ObjectEditor implements MapOverlay {
     return true;
   }
 
+  /** What waits goes first, also when a line is being drawn. */
   private undo(): void {
-    if (!this.undoPoint() && !this.drop()) this.host.layer.undo();
+    if (!this.drop() && !this.undoPoint()) this.host.layer.undo();
   }
 
   private redo(): void {
@@ -858,7 +860,7 @@ export class ObjectEditor implements MapOverlay {
     return o.name || t((plotType(o.type) ?? lineType(o.type)!).name);
   }
 
-  /** Keys in the panel: text fields keep theirs, all others are the tool's; none of them pans or centres the map. */
+  /** Keys in the panel: text fields keep theirs while one can write in them, all others are the tool's; none of them pans or centres the map. */
   private panelKey(e: KeyboardEvent): void {
     const { target } = e;
     const typing = target instanceof HTMLInputElement && target.type !== 'checkbox';
@@ -866,7 +868,7 @@ export class ObjectEditor implements MapOverlay {
       // out of the field first
       target.blur();
       e.preventDefault();
-    } else if (!typing && this.key(e)) e.preventDefault();
+    } else if ((!typing || target.readOnly) && this.key(e)) e.preventDefault();
     // (other keys, such as M, still do what they do on the map)
     else if (!typing && target instanceof HTMLButtonElement && e.code !== 'Space' && e.code !== 'Enter') return;
     e.stopPropagation();
@@ -922,12 +924,11 @@ export class ObjectEditor implements MapOverlay {
 
   /** The fields and buttons in these parts are off while something waits for the map. They keep the focus, which `disabled` would take away; what they do then, `alter` leaves out. */
   private held(parts: HTMLElement[]): HTMLElement[] {
-    const controls = parts.flatMap((part) => [...part.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')]);
-    let off = false;
     this.fresh.push(() => {
-      if (off === this.actions.waiting) return;
-      off = !off;
-      for (const c of controls) {
+      const off = this.actions.waiting;
+      // (asked for each time: what is beside an object comes later)
+      for (const c of parts.flatMap((part) => [...part.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')])) {
+        if (c.hasAttribute('aria-disabled') === off) continue;
         if (c instanceof HTMLInputElement) c.readOnly = off;
         if (off) c.setAttribute('aria-disabled', 'true');
         else c.removeAttribute('aria-disabled');
@@ -1199,6 +1200,7 @@ export class ObjectEditor implements MapOverlay {
     if (edge) {
       const box = el('input', { type: 'checkbox', checked: !this.byNorth.has(id) });
       box.addEventListener('change', () => {
+        if (this.actions.waiting) return void (box.checked = !this.byNorth.has(id));
         if (box.checked) this.byNorth.delete(id);
         else this.byNorth.add(id);
         this.render();

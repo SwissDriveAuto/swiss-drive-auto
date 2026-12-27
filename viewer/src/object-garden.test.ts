@@ -5,6 +5,7 @@ import { partsOf, type PlotType } from './object-catalog.ts';
 import type { ObjectItem } from './object-doc.ts';
 import { GARDEN } from './object-garden-types.ts';
 import { ObjectScene } from './object-scene.ts';
+import { WorldStreamer } from './world-package.ts';
 import { onRoad, roadUnder, spotsOf } from './object-roads.ts';
 
 const types = GARDEN.types.filter((t): t is PlotType => 'presets' in t && !t.tree);
@@ -95,7 +96,16 @@ describe('what grows and the roads', () => {
     const never = new Promise<RoadLinesFile[]>(() => {});
     assert.equal(await roadUnder(way, (x) => (x < 0 ? Promise.resolve([road]) : never)), true);
     assert.equal(await roadUnder(way, async (x) => { if (x < 0) throw new Error('made up'); return x > 90 ? [road] : []; }), true);
-    // of two files around one place
+    // of two files around one place, also when the first cannot be read: `roadLinesAt` rejects only after the other
+    let late = (): void => {};
+    const source = { fetch: async (name: string) => (name === 'gone.json' ? undefined : new Promise((done) => (late = () => done(new TextEncoder().encode(JSON.stringify(road)).buffer)))) };
+    const box = { minX: -50, maxX: 50, minZ: -50, maxZ: 50 };
+    const world = { lineTiles: ['gone.json', 'late.json'].map((name) => ({ file: name, box })), lineFiles: new Map(), source } as unknown as InstanceType<typeof WorldStreamer>;
+    const looking = roadUnder(hedge([-10, 0], [10, 0]), (x, z, look) => WorldStreamer.prototype.roadLinesAt.call(world, x, z, undefined, look));
+    await new Promise((done) => setTimeout(done, 5));
+    late();
+    assert.equal(await looking, true);
+    await assert.rejects(WorldStreamer.prototype.roadLinesAt.call(world, 0, 0));
     assert.equal(await roadUnder(way, (_x, _z, look) => (look(road), never)), true);
     assert.equal(await roadUnder(way, () => Promise.reject(new Error('made up'))), false);
   });

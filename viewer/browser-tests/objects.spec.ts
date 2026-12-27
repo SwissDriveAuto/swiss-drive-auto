@@ -429,6 +429,14 @@ test('objects: while a row of trees waits for the roads its fields are off and k
   await game.clickMap(x + 5, y);
   const every = field(game, 'every');
   await every.focus();
+  await field(game, 'name').fill('Invented row');
+  await every.focus();
+  // Ctrl+Z in the field that is off takes back what waits, and no text
+  await game.press('ArrowUp');
+  await expect(every).toHaveAttribute('readonly', '');
+  await game.press('Control+KeyZ');
+  await expect(every).not.toHaveAttribute('readonly', '');
+  await expect(field(game, 'name')).toHaveValue('Invented row');
   await game.press('ArrowUp', 'ArrowUp');
   await expect(panel(game).getByRole('alert')).toHaveText(text('races.together.loading'));
   await expect(every).toBeFocused();

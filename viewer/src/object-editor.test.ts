@@ -508,6 +508,110 @@ describe('the object designer', () => {
         });
       });
 
+      it('keeps what waits for a newer click when an older one is refused: Undo and Backspace take it back, and a second click places nothing', async () => {
+        const road: RoadLinesFile = { format: ROAD_LINES_FORMAT, version: 1, lines: [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [50, 500, -100, 50, 500, 100] }] };
+        const failed: string[] = [];
+        for (const [how, then, count] of [['Undo', () => press('Undo'), 0], ['Backspace', () => key('Backspace'), 0], ['Enter again', () => key('Enter'), 1]] as const) {
+          store = new MemoryUserStore();
+          await slow();
+          press('Shrub');
+          click([50, 0]);
+          press('Hedge');
+          click([200, 0], [220, 0]);
+          key('Enter');
+          // only what the shrub waits for: first what is beside it, then the roads
+          for (let i = 0; i < 2; i++) {
+            answers.splice(0).forEach((done) => done([road]));
+            await settled();
+          }
+          assert.ok(panel().textContent.includes(en['edit.object.limit.road'] as string), 'the shrub is refused');
+          assert.ok(answers.length, 'the hedge waits');
+          then();
+          await answer();
+          if (layer.lines.length !== count) failed.push(`${how}: ${layer.lines.length}`);
+        }
+        assert.deepEqual(failed, []);
+      });
+
+      it('takes back what waits with Undo before a point of the line that is being drawn', async () => {
+        await slow();
+        press('Shrub');
+        click([300, 300]);
+        press('Hedge');
+        click([200, 0], [220, 0]);
+        press('Undo');
+        await answer();
+        assert.equal(layer.objects.length, 0);
+        key('Enter');
+        await answer();
+        assert.equal(layer.lines.length, 1, 'both points are there');
+      });
+
+      it('takes back what waits with Ctrl+Z also in a field that is off, and the browser does nothing', async () => {
+        await place('Deciduous tree', [200, 200]);
+        await slow();
+        tap(200, 200);
+        await answer();
+        const before = structuredClone(layer.objects);
+        const name = field('Name');
+        name.focus();
+        const undo = () => name.dispatch(new FakeEvent('keydown', { code: 'KeyZ', key: 'z', ctrlKey: true }));
+        assert.equal(undo().defaultPrevented, false, 'the text is taken back by the browser');
+        // (another cell: its roads are not read yet)
+        drag([200, 200], [300, 300]);
+        name.focus();
+        assert.equal(undo().defaultPrevented, true);
+        await answer();
+        assert.deepEqual([layer.objects, page.focused === name], [before, true]);
+      });
+
+      it('turns the box "Align with" off too, also when it comes while something waits', async () => {
+        await place('Deciduous tree', BY_STREET);
+        await slow();
+        tap(...BY_STREET);
+        assert.equal(answers.length, 1);
+        drag(BY_STREET, [BY_STREET[0] - 5 * s30, BY_STREET[1] + 5 * c30]);
+        const box = () => field('Align with the street');
+        const off = () => box().getAttribute('aria-disabled') === 'true';
+        // what was asked for first: what is beside the tree
+        answers.shift()!([street]);
+        await settled();
+        assert.equal(off(), true);
+        box().checked = false;
+        box().dispatch(new FakeEvent('change'));
+        assert.deepEqual([box().checked, panel().textContent.includes('count from north')], [true, false]);
+        // read again: another box
+        const first = box();
+        editor.mapChanged();
+        answers.pop()!([street]);
+        await settled();
+        assert.deepEqual([box() === first, off()], [false, true]);
+        await answer(street);
+        assert.equal(off(), false);
+        box().checked = false;
+        box().dispatch(new FakeEvent('change'));
+        assert.match(panel().textContent, /count from north/);
+      });
+
+      it('reads nothing for the mouse in the frame in which the gamepad closes the map', async () => {
+        const { MapScreen } = await import('./map-screen.ts');
+        await slow();
+        press('Bench');
+        editor.hover(200, 200);
+        const canvas = new Proxy({}, { get: () => () => {}, set: () => true }) as CanvasRenderingContext2D;
+        const { close, update } = MapScreen.prototype;
+        const map = {
+          open: true, dirty: true, lastFrame: 0, lastDraw: 0, view: {}, root: {}, editMenu: { close() {} }, search: { blur() {} }, host: { onClose() {}, overlay: editor },
+          canvas: { getBoundingClientRect: () => ({ width: 100, height: 100 }) },
+          pollPad() { close.call(this as unknown as InstanceType<typeof MapScreen>); },
+          draw: () => editor.draw(canvas, (v) => v, (v) => v, 1, MPP),
+        };
+        Object.assign(globalThis.window, { devicePixelRatio: 1 });
+        update.call(map as unknown as InstanceType<typeof MapScreen>, 1000);
+        await later(100);
+        assert.deepEqual([map.open, answers.length], [false, 0]);
+      });
+
       it('lets a click that waits land without the choice of a size after it being lost', async () => {
         await slow();
         press('Swimming pool');
