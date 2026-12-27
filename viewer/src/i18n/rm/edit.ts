@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: 'Mussar anc {count}', other: 'Mussar anc {count}' },
   'edit.removal.empty': 'Anc nagut allontanà.',
 
-  'edit.object.open': 'Objects',
-  'edit.object.close': 'Serrar l\'utensil dals objects',
+  'edit.object.open': 'Plazzar objects',
+  'edit.object.close': 'Serrar l\'utensil «Plazzar objects»',
   'edit.object.unreadable': 'Ils objects plazzads n\'han betg pudì vegnir legids. Ti na pos betg als modifitgar ussa, e nagut n\'è vegnì midà.',
   'edit.object.conflict': 'Ils objects èn vegnids midads en in auter tab. Tia ultima midada n\'è betg vegnida memorisada. Rechargia per als modifitgar qua.',
   'edit.object.saveFailed': 'Ils objects n\'han betg pudì vegnir memorisads. Il gieu emprova sez anc ina giada.',

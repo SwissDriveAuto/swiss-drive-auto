@@ -2,6 +2,10 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+- The entry "Objects" of the menu "Edit map" is now "Place objects", in every language. The title of its panel and the name of its close button ("Close the “Place objects” tool") changed with it. A host has nothing to do; only tests that look for one of these texts need the new one.
+
 ## 0.3.0 — 2026-12-27
 
 Maps outside Switzerland and across the border, street objects from OpenStreetMap, a livelier picture, touch controls, a split screen for two, a pause with pictures, race leaderboards and several players on one computer. This version breaks some hosts. Everything here is compared with 0.2.10.

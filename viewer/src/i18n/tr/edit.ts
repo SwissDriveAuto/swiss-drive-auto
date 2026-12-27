@@ -55,8 +55,8 @@ export const edit: Messages<typeof en> = {
   'edit.removal.showMore': { one: '{count} tane daha göster', other: '{count} tane daha göster' },
   'edit.removal.empty': 'Henüz hiçbir şey kaldırılmadı.',
 
-  'edit.object.open': 'Nesneler',
-  'edit.object.close': 'Nesne aracını kapat',
+  'edit.object.open': 'Nesne yerleştir',
+  'edit.object.close': '“Nesne yerleştir” aracını kapat',
   'edit.object.unreadable': 'Yerleştirilen nesneler okunamadı. Şimdi onları düzenleyemezsin ve hiçbir şey değiştirilmedi.',
   'edit.object.conflict': 'Nesneler başka bir sekmede değiştirildi. Son değişikliğin kaydedilmedi. Burada düzenlemek için sayfayı yeniden yükle.',
   'edit.object.saveFailed': 'Nesneler kaydedilemedi. Oyun kendiliğinden yeniden dener.',

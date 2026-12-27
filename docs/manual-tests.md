@@ -135,9 +135,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport to a street in a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
-| M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
+| M10 | Press M, "Edit map", "Place objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
 | M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
-| M12 | Press M, "Edit map", "Objects". Draw a fence around a meadow. Move a point, add one, remove one. | The tool is easy to use. You always know what the next click does. |
+| M12 | Press M, "Edit map", "Place objects". Draw a fence around a meadow. Move a point, add one, remove one. | The tool is easy to use. You always know what the next click does. |
 | M13 | Draw a fence and a hedge over a steep slope, with a sharp corner. Look at them from the ground and from the air. | They follow the ground. Nothing floats and there are no gaps. They look like a fence and a hedge. |
 | M14 | Place a row of benches along a curved path. Change the spacing, the direction and "Turn with the line". | The benches stand well on the ground and look where you want. |
 | M15 | Choose each colour of a bench, a fence, a hedge and a post. Look at them from near, by day and at night. | Each colour looks real and is easy to tell from the others. |
@@ -325,10 +325,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J43 | With a map built with `--osm`: walk over a multi-use court that you know, then over a basketball court. | Size and direction are right. The multi-use court has goals and baskets, and you can tell the lines of the sports apart. |
 | J44 | Fly over a tennis ground and a beach volleyball court that you know. Then stand beside a net. | The number of courts, their places and the floor are right. The net has the right height. Fences stand only where there are some. |
 | J45 | With a map built with `--osm`: walk over a hockey rink and a skatepark that you know. | The rink has boards with round corners and two goals. The ramps of the skatepark are made up: they stand inside it and look possible. |
-| J46 | Fly over a running track that you know. Then open "Edit map", "Objects" and place a running track, a rink and a tennis court. | The lanes follow the real ring, and the pitch inside is whole. The placed ones look like those of the map, and nothing flickers. |
+| J46 | Fly over a running track that you know. Then open "Edit map", "Place objects" and place a running track, a rink and a tennis court. | The lanes follow the real ring, and the pitch inside is whole. The placed ones look like those of the map, and nothing flickers. |
 | J47 | With a map built with `--osm`: walk through a park that you know, then fly over it. | The lawn is an even green and different from a meadow. The paths are where you know them, and trees and benches stand only once. |
 | J48 | Walk over two playgrounds that you know, one small and one large. Look at them from all sides. | The ground is soft, and nothing stands on a path or a road. The equipment looks like real one and has believable sizes. Some of it can be made up. |
-| J49 | Open "Edit map", "Objects" and place a swing, a slide and a play tower on flat ground and on a slope. Then start a race near them. | They are easy to find. No foot hangs in the air, and nothing flickers. They do not stop the car. |
+| J49 | Open "Edit map", "Place objects" and place a swing, a slide and a play tower on flat ground and on a slope. Then start a race near them. | They are easy to find. No foot hangs in the air, and nothing flickers. They do not stop the car. |
 | J50 | Drive towards the entrance of a long motorway tunnel, by day and at night. | You see early where your lane goes. Nothing stands in it, and each mouth looks like a real one. |
 | J51 | Drive through a tunnel longer than 5 km in both directions, at 80 to 100 km/h. | You feel no step and no jerk, also where the map loads the next part. The picture stays smooth. |
 | J52 | Look at the walls while you drive in the tunnel, then get out and walk along them. | Light walls, lamps, emergency exits, phones and green signs look real. You can read the distances, and nothing flickers. |

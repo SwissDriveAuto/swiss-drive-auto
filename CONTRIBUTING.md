@@ -28,7 +28,7 @@ No `Signed-off-by` line is needed.
 You can improve the map directly inside the viewer using its built-in tools and designers:
 
 - **Road styles** (see [Road styles](viewer/README.md#road-styles)): change the surface and the markings of a stretch of road, from the map.
-- **Objects** (see [Objects](viewer/README.md#objects)): place a football pitch on the map, from the map.
+- **[Place objects](viewer/README.md#place-objects)**: place a football pitch on the map, from the map.
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
