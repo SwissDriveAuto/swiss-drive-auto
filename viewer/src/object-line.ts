@@ -185,7 +185,7 @@ export function nearestOn(path: readonly Point[], x: number, z: number): { dista
 
 /** Handles are this big and this far from the object, in pixels. */
 export const HANDLE = { reach: 11, away: 26 } as const;
-/** What is smaller than this on the screen has no handles, which would cover it: a drag moves it, pixels. */
+/** What is smaller than this on the screen has no handles on it, which would cover it: a drag moves it, pixels. */
 export const SMALL = 4 * HANDLE.reach;
 
 /** What a drag of a picked line changes: the whole, a point, or a new point that goes in at `index`. */

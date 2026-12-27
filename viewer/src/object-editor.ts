@@ -529,7 +529,8 @@ export class ObjectEditor implements MapOverlay {
     return true;
   }
 
-  private static hasHandles(p: Plot, mpp: number): boolean {
+  /** Whether its corners can be pulled: on a small one their handles would cover it. The handle that turns it stands beside it and is always there. */
+  private static hasCorners(p: Plot, mpp: number): boolean {
     return Math.min(...p.size) >= SMALL * mpp;
   }
 
@@ -560,9 +561,9 @@ export class ObjectEditor implements MapOverlay {
     if (!o) return false;
     const plot = plotOf(o, this.host.origin);
     const near = ([hx, hz]: readonly [number, number]): boolean => Math.hypot(hx - x, hz - z) < HANDLE.reach * mpp;
-    const handles = ObjectEditor.hasHandles(plot, mpp);
-    const corner = handles && plotType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
-    const kind = handles && near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const, steps: this.stepsOf(o) } : e.shiftKey ? undefined : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, handles ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
+    const corners = ObjectEditor.hasCorners(plot, mpp);
+    const corner = corners && plotType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
+    const kind = near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const, steps: this.stepsOf(o) } : e.shiftKey ? undefined : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, corners ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
     if (!kind) return false;
     this.drag = { ...kind, id: o.id, from: plot, plot, x, z };
     return true;
@@ -1162,6 +1163,11 @@ export class ObjectEditor implements MapOverlay {
       c.fillStyle = '#ffffff';
       c.fillText(text, x, y);
     };
+    /** Its size on an object, or beside a small one, which it would cover: above or below, where the handle is not. */
+    const sizeLabel = (p: Plot): void => {
+      const beside = Math.max(...p.size) / 2 + 18 * mpp;
+      label(sizeText(p.size), p.x, p.z + (ObjectEditor.hasCorners(p, mpp) ? 0 : Math.cos((p.heading * Math.PI) / 180) < -0.01 ? -beside : beside));
+    };
     const dot = (x: number, z: number, colour: string, radius = 6): void => {
       c.beginPath();
       c.arc(sx(x), sy(z), radius * k, 0, 2 * Math.PI);
@@ -1226,17 +1232,11 @@ export class ObjectEditor implements MapOverlay {
     if (picked) {
       const plot = this.drag?.plot ?? plotOf(picked, origin);
       box(plot, '#00e6ff', 2.5);
-      if (ObjectEditor.hasHandles(plot, mpp)) {
-        const [hx, hz] = this.turnHandle(plot, mpp);
-        const [fx, fz] = toWorld(plot, 0, -plot.size[1] / 2);
-        c.beginPath();
-        c.moveTo(sx(fx), sy(fz));
-        c.lineTo(sx(hx), sy(hz));
-        c.stroke();
-        dot(hx, hz, '#ffd23f');
-        if (plotType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
-      }
-      label(sizeText(plot.size), plot.x, plot.z);
+      const handle = this.turnHandle(plot, mpp);
+      stroke([toWorld(plot, 0, -plot.size[1] / 2), handle], '#00e6ff', 2.5);
+      dot(...handle, '#ffd23f');
+      if (ObjectEditor.hasCorners(plot, mpp) && plotType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
+      sizeLabel(plot);
     }
     if (line) {
       const points = this.lineDrag?.points ?? worldPoints(line.points, origin);
@@ -1249,7 +1249,7 @@ export class ObjectEditor implements MapOverlay {
     const next = this.outline();
     if (next) {
       box(next, '#00e6ff', 2);
-      label(sizeText(next.size), next.x, next.z);
+      sizeLabel(next);
     }
     if (this.placing?.first) dot(this.placing.first.x, this.placing.first.z, '#00e6ff');
     if (this.placing?.line) {

@@ -1,3 +1,4 @@
+import { MAP_TILE_FORMAT, type MapTileFile } from '../../tools/map/world/nav-format.ts';
 import type { ObjectsDoc, PlacedArea, PlacedLine, PlacedObject } from '../src/object-doc.ts';
 import { expect, test, text, type Game } from './game.ts';
 
@@ -7,7 +8,7 @@ const problem = (game: Game) => game.page.locator('.save-problem');
 const objects = (game: Game) => (game.saved<ObjectsDoc>('objects')[0]?.items ?? []) as PlacedObject[];
 const lines = (game: Game) => objects(game).filter((o) => (o.kind as string) === 'line') as unknown as PlacedLine[];
 const field = (game: Game, name: 'name' | 'width' | 'length' | 'heading' | 'size' | 'option.goals' | 'placement' | 'height' | 'every' | 'scatter' | 'seed' | 'visible') => panel(game).getByLabel(text(`edit.object.${name}`));
-const act = (game: Game, name: 'undo' | 'redo' | 'delete' | 'deletePoint' | 'duplicate' | 'colour.white' | 'makeGroup' | 'saveGroup') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
+const act = (game: Game, name: 'undo' | 'redo' | 'delete' | 'deletePoint' | 'duplicate' | 'colour.white' | 'makeGroup' | 'saveGroup' | 'turnLeft' | 'turnRight' | 'turnAround') => panel(game).getByRole('button', { name: text(`edit.object.${name}`), exact: true });
 /** A place of the test map on the map's middle. */
 const HERE = { x: 420, y: -200 };
 const drawn = (n: number) => `(vt) => vt.objects.count.objects === ${n} && vt.objects.count.waiting === 0`;
@@ -82,7 +83,7 @@ test('objects: a drag moves, a corner resizes, the round handle turns, and on a 
   const [x, y] = placeOf(objects(game)[0]!);
   await drag(game, [x, y + 45 + 26 * 0.4], [x + 60, y]);
   await expect.poll(() => objects(game)[0]?.heading).toBe(90);
-  // 54 m are 7 pixels: less than a handle
+  // 54 m are 7 pixels: no corners to pull
   await game.openMap(HERE.x, HERE.y, 8);
   const [size, from] = [objects(game)[0]!.size, placeOf(objects(game)[0]!)];
   await drag(game, from, [from[0] + 160, from[1]]);
@@ -404,4 +405,91 @@ test('objects: a planted tree grows without a trunk to drive into, and a shrub i
   expect(objects(game)).toHaveLength(0);
   await game.clickMap(500, 40);
   await expect.poll(() => objects(game).map((o) => o.type)).toEqual(['shrub']);
+});
+
+/** The place `far` m from (x, y) in a direction, degrees from north. */
+const away = (x: number, y: number, deg: number, far: number): [number, number] => [x + far * Math.sin((deg * Math.PI) / 180), y + far * Math.cos((deg * Math.PI) / 180)];
+
+/** Draws a house on the map, 24 × 12 m with its long walls 35° from north: the houses of the test map are not in its map tiles. */
+async function slantedHouse(game: Game, x: number, y: number): Promise<void> {
+  const corners = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([u, v]) => away(...away(x, y, 35, u! * 12), 125, v! * 6));
+  await game.page.route(/\/map\/\d+\/-?\d+_-?\d+\.json/, async (route) => {
+    const response = await route.fetch();
+    const tile = (await response.json()) as MapTileFile;
+    const inside = x > tile.x0 && x < tile.x0 + 1000 && -y > tile.z0 && -y < tile.z0 + 1000;
+    // (only the finest tiles have buildings)
+    if (tile.format !== MAP_TILE_FORMAT || tile.q > 0.1 || !inside) return route.fulfill({ response });
+    const at = corners.map(([cx, cy]) => [Math.round((cx - tile.x0) / tile.q), Math.round((-cy - tile.z0) / tile.q)] as const);
+    const ring = at.flatMap(([px, pz], i) => [px - (at[i - 1]?.[0] ?? 0), pz - (at[i - 1]?.[1] ?? 0)]);
+    return route.fulfill({ response, json: { ...tile, areas: { ...tile.areas, building: [...(tile.areas.building ?? []), [ring]] } } });
+  });
+}
+
+test('objects: a bench stands parallel to a slanted street, turns by 45° and back, and keeps its direction when it is moved', async ({ game }) => {
+  await game.open(HERE);
+  // the street from (-100, -5) to (100, 20) is 4 m wide and runs 82.9° from north
+  const [x, y] = away(40, 12.5, 172.9, 3.2);
+  await openTool(game, 0.15);
+  await game.openMap(x, y, 0.15);
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
+  await game.clickMap(x, y);
+  // it looks at the street
+  await expect.poll(() => objects(game).map((o) => o.heading)).toEqual([352.9]);
+  await expect(panel(game).getByLabel(text('edit.object.align.street'))).toBeChecked();
+  await act(game, 'turnRight').click();
+  await expect.poll(() => objects(game)[0]?.heading).toBe(37.9);
+  await act(game, 'turnAround').click();
+  await expect.poll(() => objects(game)[0]?.heading).toBe(217.9);
+  for (let i = 0; i < 8; i++) await act(game, 'turnLeft').click();
+  await expect(field(game, 'heading')).toHaveValue('217.9');
+  // the handle stands beside it, although it is small on the screen
+  await drag(game, away(x, y, 217.9, 0.3 + 26 * 0.15), away(x, y, 275, 6));
+  await expect.poll(() => objects(game)[0]?.heading).toBe(262.9);
+  await field(game, 'heading').fill('20');
+  await drag(game, [x, y], [x + 6, y - 20]);
+  await expect.poll(() => placeOf(objects(game)[0]!)).toEqual([Math.round(x + 6), Math.round(y - 20)]);
+  expect(objects(game)[0]!.heading).toBe(20);
+  await expect(panel(game)).toContainText(text('edit.object.align.north'));
+});
+
+test('objects: beside a slanted wall a bench stands parallel, the handle stops at 45° from the wall, and Shift turns freely', async ({ game }) => {
+  const house = { x: 460, y: -200 };
+  await slantedHouse(game, house.x, house.y);
+  await game.open(HERE);
+  await openTool(game, 0.15);
+  await game.openMap(house.x, house.y, 0.15);
+  await panel(game).getByRole('button', { name: text('edit.object.type.bench'), exact: true }).click();
+  await game.clickMap(...away(house.x, house.y, 125, 7));
+  await expect.poll(() => objects(game).length).toBe(1);
+  // the walls of the map are drawn to 0.1 m
+  const wall = objects(game)[0]!.heading;
+  expect(Math.abs(wall - 125), 'it looks away from the wall').toBeLessThan(0.6);
+  await expect(panel(game).getByLabel(text('edit.object.align.building'))).toBeChecked();
+  await game.press('Delete', 'Enter');
+  await expect.poll(() => objects(game)).toEqual([]);
+
+  // something longer than wide stands along the wall
+  const [x, y] = away(house.x, house.y, 125, 13);
+  await panel(game).getByRole('button', { name: text('edit.object.type.publicPool'), exact: true }).click();
+  await field(game, 'size').selectOption({ index: 2 });
+  await game.clickMap(x, y);
+  await expect.poll(() => objects(game)[0]?.heading).toBe(Math.round((wall - 90) * 10) / 10);
+  /** Drags the handle to a direction, and says where it stops. */
+  const turn = async (to: number): Promise<number> => {
+    const { heading } = objects(game)[0]!;
+    await drag(game, away(x, y, heading, 8 + 26 * 0.15), away(x, y, to, 14));
+    await expect.poll(() => objects(game)[0]!.heading).not.toBe(heading);
+    return objects(game)[0]!.heading;
+  };
+  const from = (deg: number) => Math.round((wall - 90 + deg) * 10) / 10;
+  expect(await turn(70)).toBe(from(45));
+  expect(await turn(140)).toBe(from(90));
+  expect(await turn(40)).toBe(from(0));
+  await game.page.keyboard.down('Shift');
+  const free = await turn(58);
+  await game.page.keyboard.up('Shift');
+  expect(Math.abs(free - 58)).toBeLessThanOrEqual(1);
+  await drag(game, [x, y], [x + 5, y - 3]);
+  await expect.poll(() => placeOf(objects(game)[0]!)[0]).toBe(Math.round(x + 5));
+  expect(objects(game)[0]!.heading).toBe(free);
 });
