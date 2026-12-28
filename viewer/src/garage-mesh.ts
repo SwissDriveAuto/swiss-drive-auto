@@ -351,12 +351,13 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
-  // (also cut where the lanes meet the floors; such a corner lies on the straight side of the circle, as the floor's outline does)
+  // (also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
   const onSide = (radius: number, degrees: number): Vec2 => {
     const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
     return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
   };
-  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...r.landing.map((d) => ((d % 360) + 360) % 360)])].sort((p, q) => p - q);
+  const ends = g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => degreesOf(p, around));
+  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...[...r.landing, ...ends].map((d) => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6)])].sort((p, q) => p - q);
   for (let i = 0; i + 1 < wallSteps.length; i++) {
     const [s, t] = [wallSteps[i]!, wallSteps[i + 1]!];
     const middle = (s + t) / 2;

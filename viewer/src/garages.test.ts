@@ -206,8 +206,11 @@ const deeper = (g: Garage): Garage => ({
   ramps: g.ramps.map((r) => (r.kind === 'round' ? { ...r, landing: [91, 171] as const } : r)) as Garage['ramps'],
 });
 
-for (const [name, change] of [['straight'], ['lugano-piazza-castello'], ['lugano-piazza-castello', deeper]] as const)
-  test(`from every place in ${name}${change ? ' with a third floor' : ''} one sees out only through an opening`, () => {
+/** The lower floor goes only around a part of the ramp. */
+const ringFloor = (g: Garage): Garage => ({ ...g, stairs: [], floors: [g.floors[0]!, { depth: 6.5, clear: 2.5, outline: [{ around: [0, 0], radius: 13.6, from: 212, to: 77 }, { around: [0, 0], radius: 20, from: 77, to: 212 }] }] });
+
+for (const [name, change, how] of [['straight'], ['lugano-piazza-castello'], ['lugano-piazza-castello', deeper, ' with a third floor'], ['lugano-piazza-castello', ringFloor, ' with a floor around a part of the ramp']] as const)
+  test(`from every place in ${name}${how ?? ''} one sees out only through an opening`, () => {
     const s = scene(name, change);
     const openings = openingsOf(s.g);
     s.garages.hidesTerrain(...s.toWorld(-2, -8));

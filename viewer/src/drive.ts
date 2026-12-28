@@ -527,10 +527,15 @@ export class Driving {
       const roof = below.ceilingAt(tx, tz, ty);
       if (roof !== undefined) this.cam.y = Math.min(this.cam.y, roof - 0.35);
       // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
-      const free = Math.min(below.sight(from, this.cam), below.sight(new Vector3(tx, p.y + 0.4, tz), this.cam));
-      const eye = from.lerp(this.cam, free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1);
+      const low = new Vector3(tx, p.y + 0.4, tz);
+      const seen = (to: Vector3): number => Math.min(below.sight(from, to), below.sight(low, to));
+      const free = seen(this.cam);
+      const eye = from.clone().lerp(this.cam, free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1);
       // (beside a wall: far enough from it, or the picture begins behind it)
-      below.keepOff(eye, CAMERA_WALL);
+      const off = eye.clone();
+      below.keepOff(off, CAMERA_WALL);
+      // (but not behind a pillar)
+      if (seen(off) === 1) eye.copy(off);
       return lookFrom(eye, tx, ty, tz, 0);
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
