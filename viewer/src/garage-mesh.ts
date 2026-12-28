@@ -283,12 +283,15 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   });
   /** The ground at the edge of the hole. */
   const edgeAt = (x: number, y: number): number => {
-    let best: { d: number; p: Vec2 } | undefined;
-    for (const [a, c] of rim) {
-      const d = Math.hypot(a[0] - x, a[1] - y);
-      if (d < 3 && (!best || d < best.d)) best = { d, p: c };
-    }
-    return best ? ground(...best.p) : ground(x, y);
+    let best: { d: number; h: number } | undefined;
+    rim.forEach(([a, c], i) => {
+      const [b1, c1] = rim[i + 1] ?? [a, c];
+      const [ex, ey] = [b1[0] - a[0], b1[1] - a[1]];
+      const t = Math.min(1, Math.max(0, ((x - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1)));
+      const d = Math.hypot(a[0] + ex * t - x, a[1] + ey * t - y);
+      if (d < 3 && (!best || d < best.d)) best = { d, h: ground(...c) * (1 - t) + ground(...c1) * t };
+    });
+    return best?.h ?? ground(x, y);
   };
   const point = (radius: number, degrees: number): Vec2 => onCircle(around, radius, degrees);
   const cover = at(STREET);
@@ -351,13 +354,16 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
+  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
+  /** Corners of the floors on the circle. */
+  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
   // (also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
   const onSide = (radius: number, degrees: number): Vec2 => {
+    if (corners.has(degrees)) return point(radius, degrees);
     const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
     return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
   };
-  const ends = g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => degreesOf(p, around));
-  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...[...r.landing, ...ends].map((d) => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6)])].sort((p, q) => p - q);
+  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...r.landing.map(turned), ...corners])].sort((p, q) => p - q);
   for (let i = 0; i + 1 < wallSteps.length; i++) {
     const [s, t] = [wallSteps[i]!, wallSteps[i + 1]!];
     const middle = (s + t) / 2;
