@@ -121,7 +121,7 @@ export class Driving {
       roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level) ?? world.underground?.ceilingAt(x, z, y + 0.5),
       surfaceAt: (x: number, z: number, race: boolean) => (world.underground?.holds(x, this.vehicle.position.y, z) ? 'paved' : world.roads.surfaceAt(x, z, race)),
       obstacles: world.obstacles,
-      railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
+      railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? world.underground?.push(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
     this.bike = new Bike(env);
@@ -327,9 +327,7 @@ export class Driving {
     const v = this.vehicle;
     if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
     v.place(x, z, yaw, y + 0.3);
-    this.probeLow.set(x, y + 0.6, z);
-    this.probeHigh.set(x, y + 1.4, z);
-    return !this.world.obstacles.pushOut(this.probeLow, this.probeHigh, CAR.width / 2 + 0.3);
+    return !below.push(x, y, z, CAR.width / 2 + 0.3);
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */
@@ -357,7 +355,7 @@ export class Driving {
       const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
-      if (!this.world.obstacles.pushOut(bottom, top, o.radius)) {
+      if (!this.world.obstacles.pushOut(bottom, top, o.radius) && !this.world.underground?.push(x, g, z, o.radius)) {
         spot = s;
         break;
       }

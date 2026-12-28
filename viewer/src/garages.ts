@@ -30,6 +30,8 @@ const LOOK_AGAIN = 60;
 const MOVED = 0.015;
 /** Wheels climb onto what is at most this much higher, m. */
 const REACH = 1;
+/** The middle of a vehicle's body over its wheels, m: it meets the low walls, and passes under what a car passes under. */
+const BODY = 1.2;
 /** Something this far under the ground is below it, m. */
 const BELOW = 1.2;
 /** Nothing grows this near to an opening, m. */
@@ -66,6 +68,8 @@ export interface Underground {
   ceilingAt(x: number, z: number, y: number): number | undefined;
   /** Whether something at height y is in a garage, below the ground. */
   holds(x: number, y: number, z: number): boolean;
+  /** The push out of a wall for a body circle with its wheels at height `y`. */
+  push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined;
   /** How far one sees from a point in a garage towards another, 0 … 1. */
   sight(from: Vector3, to: Vector3): number;
 }
@@ -81,8 +85,10 @@ export class Garages implements Underground {
   private readonly origin: { e0: number; n0: number };
   private readonly terrainAt: (x: number, z: number) => number | undefined;
   private open: (Slot | undefined)[] = [];
-  readonly uniforms = { vtHole: { value: Array.from({ length: MAX_EDGES }, () => new Vector4()) }, vtHoleN: { value: 0 }, vtHoleBox: { value: new Vector4(1, 1, -1, -1) } };
+  readonly uniforms = { vtHole: { value: Array.from({ length: MAX_EDGES }, () => new Vector4()) }, vtHoleN: { value: 0 }, vtHoleBox: { value: new Vector4(1, 1, -1, -1) }, vtHoleRoom: { value: new Vector4(0, 0, 1, 0) }, vtHoleSize: { value: new Vector4(-1, -1, 0, 0) } };
   private readonly ray = new Ray();
+  private readonly low = new Vector3();
+  private readonly high = new Vector3();
 
   constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, night?: NightUniforms) {
     this.origin = origin;
@@ -169,6 +175,11 @@ export class Garages implements Underground {
     u.vtHoleN.value = n;
     if (s) u.vtHoleBox.value.set(s.hole.minX, s.hole.minZ, s.hole.maxX, s.hole.maxZ);
     else u.vtHoleBox.value.set(1, 1, -1, -1);
+    // the sides of the terrain's tiles hang down deep: not in the rooms
+    const room = s && this.roomOf(s);
+    if (!room) return void u.vtHoleSize.value.set(-1, -1, 0, 0);
+    u.vtHoleRoom.value.set(room[0], room[1], room[2], room[3]);
+    u.vtHoleSize.value.set(room[4], room[5], room[6] + room[9] + 0.2, 0);
   }
 
   // ---------------------------------------------------------------- the ground of the map
@@ -181,8 +192,8 @@ export class Garages implements Underground {
       previous.call(material, shader, renderer);
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vtHoleP;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvtHoleP = (modelMatrix * vec4(transformed, 1.0)).xz;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vtHoleP;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvtHoleP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${HOLE_GLSL}`).replace('void main() {', 'void main() {\n  if (vtInHole(vtHoleP)) discard;');
     };
     material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-garage-hole`;
@@ -249,8 +260,17 @@ export class Garages implements Underground {
   holds(x: number, y: number, z: number): boolean {
     const s = this.at(x, z);
     if (!s || y < s.box.minY) return false;
-    const top = this.terrainAt(x, z);
+    // (the ground of the map sinks into a ramp that is really there)
+    const top = within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height : this.terrainAt(x, z);
     return top !== undefined && y < top - BELOW && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
+  }
+
+  push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
+    const s = this.at(x, z);
+    if (!s || y > s.garage.height + 5) return undefined;
+    this.high.set(x, y + BODY, z);
+    this.low.set(x, y + BODY - 0.01, z);
+    return s.built!.walls.pushOut(this.low, this.high, radius);
   }
 
   sight(from: Vector3, to: Vector3): number {
@@ -266,14 +286,17 @@ export class Garages implements Underground {
 
   /** The rooms within r of (x, z) as boxes: no snow falls there. */
   insides(x: number, z: number, r: number): OpeningBox[] {
-    return this.slots.filter((s) => s.built && within(s.box, x, z, r)).map(({ garage: g }): OpeningBox => {
+    return this.slots.filter((s) => s.built && within(s.box, x, z, r)).map((s) => this.roomOf(s));
+  }
+
+  /** One box around all floors, up to the highest ceiling. */
+  private roomOf({ garage: g }: Slot): OpeningBox {
       const { toWorld } = frameOf(g, this.origin);
       const [first, last] = [g.floors[0]!, g.floors.at(-1)!];
       const b = boundsOf(g.floors.flatMap((f) => ringOf(f.outline)));
       const [cx, cz] = toWorld((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
       const [ux, uz] = toWorld((b.minX + b.maxX) / 2 + 1, (b.minZ + b.maxZ) / 2);
       return [cx, cz, ux - cx, uz - cz, (b.maxX - b.minX) / 2, (b.maxZ - b.minZ) / 2, g.height - last.depth, 0, 0.5, last.depth - first.depth + first.clear];
-    });
   }
 
   dispose(): void {
@@ -286,11 +309,18 @@ export class Garages implements Underground {
 }
 
 const HOLE_GLSL = /* glsl */ `
-varying vec2 vtHoleP;
+varying vec3 vtHoleP;
 uniform vec4 vtHole[${MAX_EDGES}];
 uniform int vtHoleN;
 uniform vec4 vtHoleBox;
-bool vtInHole(vec2 p) {
+uniform vec4 vtHoleRoom;
+uniform vec4 vtHoleSize;
+bool vtInHole(vec3 at) {
+  vec2 p = at.xz;
+  if (at.y < vtHoleSize.z) {
+    vec2 q = p - vtHoleRoom.xy;
+    if (abs(dot(q, vtHoleRoom.zw)) < vtHoleSize.x && abs(q.y * vtHoleRoom.z - q.x * vtHoleRoom.w) < vtHoleSize.y) return true;
+  }
   if (p.x < vtHoleBox.x || p.y < vtHoleBox.y || p.x > vtHoleBox.z || p.y > vtHoleBox.w) return false;
   bool inside = false;
   for (int i = 0; i < ${MAX_EDGES}; i++) {

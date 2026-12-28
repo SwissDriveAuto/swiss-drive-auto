@@ -58,6 +58,11 @@ export interface RoundRamp {
   landing: Vec2;
   /** The ground stays closed over the part of the disc to the left of this line. */
   street?: { from: Vec2; to: Vec2 };
+  /**
+   * A flat rim around the hole, so many metres wide, but not at the way in: the ground of a map sinks into a real ramp
+   * already some metres before its wall. Its height is that of the ground at its outer edge.
+   */
+  rim?: number;
 }
 
 /** Flights of steps between walls, one beside the other: the first from the ground to floor 0, the next from there to floor 1. */
@@ -220,8 +225,7 @@ export function openingsOf(g: Garage): Vec2[][] {
   const rings: Vec2[][] = [];
   for (const r of g.ramps) {
     if (r.kind === 'round') {
-      const disc = arc(r.around, r.outside, 0, 360).slice(1);
-      rings.push(r.street ? clip(disc, r.street.from, r.street.to) : disc);
+      rings.push(roundOpening(r).hole);
     } else {
       const { open, length } = openLength(r, g.floors[r.floor]!);
       const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
@@ -236,6 +240,39 @@ export function openingsOf(g: Garage): Vec2[][] {
   }
   return rings;
 }
+
+/** The hole of a round ramp with its rim, and the parts of the rim: each from the inner to the outer edge, against the clock. */
+export function roundOpening(r: RoundRamp): { hole: Vec2[]; rim: [inner: Vec2, outer: Vec2][] } {
+  const disc = arc(r.around, r.outside, 0, 360).slice(1);
+  const hole = r.street ? clip(disc, r.street.from, r.street.to) : disc;
+  if (!r.rim) return { hole, rim: [] };
+  // from a little after the way in around to the street, and along the street to where the lanes come up
+  const first = Math.ceil(r.top[1] / ARC_STEP + 2) * ARC_STEP;
+  if (!r.street) return { hole: [...arc(r.around, r.outside, r.top[0], first), ...arc(r.around, r.outside + r.rim, first, r.top[0] + 360)], rim: pairs(r, first, r.top[0] + 360) };
+  const { from, to } = r.street;
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const [ux, uy] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+  const onLine = ([x, y]: Vec2): number => (x - r.around[0]) * ux + (y - r.around[1]) * uy;
+  // the street's line seen from the middle of the disc: how far it is, and its direction
+  const away = (from[0] - r.around[0]) * -uy + (from[1] - r.around[1]) * ux;
+  const turn = Math.atan2(uy, ux) / rad;
+  const last = Math.floor((Math.asin((away + r.rim) / (r.outside + r.rim)) / rad + turn) / ARC_STEP) * ARC_STEP + 360;
+  const at = (along: number, left: number): Vec2 => [r.around[0] + ux * along - uy * left, r.around[1] + uy * along + ux * left];
+  const east = Math.sqrt(r.outside ** 2 - away ** 2);
+  const lane = away / Math.tan((r.top[0] - turn) * rad);
+  const outer = onLine(onCircle(r.around, r.outside + r.rim, last));
+  const n = 8;
+  const street = Array.from({ length: n + 1 }, (_, i): [Vec2, Vec2] => [at(east + ((lane - east) * i) / n, away), at(outer + ((lane - outer) * i) / n, away + r.rim!)]);
+  const round = pairs(r, first, last);
+  const west: Vec2 = at(-east, away);
+  const start = Math.ceil((Math.atan2(west[1] - r.around[1], west[0] - r.around[0]) / rad) / ARC_STEP + 1e-6) * ARC_STEP;
+  return { hole: [west, ...arc(r.around, r.outside, start, first), ...round.map((p) => p[1]), ...street.map((p) => p[1]), at(lane, away)], rim: [...round, ...street] };
+}
+
+const pairs = (r: RoundRamp, from: number, to: number): [Vec2, Vec2][] => {
+  const outer = arc(r.around, r.outside + r.rim!, from, to);
+  return arc(r.around, r.outside, from, to).map((p, i) => [p, outer[i]!]);
+};
 
 /** From the garage's frame to the world of a map with this origin, and back. */
 export function frameOf(g: Pick<Garage, 'at' | 'heading'>, origin: { e0: number; n0: number }): { toWorld(x: number, y: number): Vec2; toLocal(x: number, z: number): Vec2 } {

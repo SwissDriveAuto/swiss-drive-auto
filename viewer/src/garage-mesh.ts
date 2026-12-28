@@ -7,7 +7,7 @@ import earcut from 'earcut';
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, SLAB, spiralOf, STREET,
+  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, STREET,
   type Garage, type GarageFloor, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
@@ -30,7 +30,7 @@ const JOIN_STRAIGHT = 4;
 type Colour = readonly [number, number, number];
 const COLOURS = {
   floor: [0.1, 0.105, 0.11], concrete: [0.42, 0.41, 0.39], ceiling: [0.36, 0.35, 0.33], ramp: [0.3, 0.3, 0.29],
-  paint: [0.85, 0.85, 0.82], steel: [0.5, 0.52, 0.53], yellow: [0.85, 0.62, 0.04], lamp: [1, 0.97, 0.88], step: [0.38, 0.37, 0.35],
+  paving: [0.36, 0.35, 0.33], paint: [0.85, 0.85, 0.82], steel: [0.5, 0.52, 0.53], yellow: [0.85, 0.62, 0.04], lamp: [1, 0.97, 0.88], step: [0.38, 0.37, 0.35],
 } as const satisfies Record<string, Colour>;
 /** What the shader does with a face. */
 const KIND = { plain: 0, boards: 1, shiny: 2, lamp: 3 } as const;
@@ -263,6 +263,23 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
 function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => number, ground: (x: number, y: number) => number): void {
   const spiral = spiralOf(r, g.floors);
   const { street, around } = r;
+  // the rim around the hole is as high as the ground at its outer edge, and so are the walls on it
+  const { rim } = roundOpening(r);
+  rim.forEach(([a, c], i) => {
+    const next = rim[i + 1];
+    if (!next) return;
+    const [h0, h1] = [ground(...c), ground(...next[1])];
+    b.face('floors', [[...a, h0], [...c, h0], [...next[1], h1], [...next[0], h1]], COLOURS.paving, KIND.plain, { sky: 0.95, lamp: 0 });
+  });
+  /** The ground at the edge of the hole. */
+  const edgeAt = (x: number, y: number): number => {
+    let best: { d: number; p: Vec2 } | undefined;
+    for (const [a, c] of rim) {
+      const d = Math.hypot(a[0] - x, a[1] - y);
+      if (d < 3 && (!best || d < best.d)) best = { d, p: c };
+    }
+    return best ? ground(...best.p) : ground(x, y);
+  };
   const point = (radius: number, degrees: number): Vec2 => onCircle(around, radius, degrees);
   const h = (degrees: number, [x, y]: Vec2): number => {
     const depth = spiral.depthAt(degrees);
@@ -329,7 +346,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const [p, q] = pair(radius);
       const covered = isStreet(mix(p, q, 0.5));
       const bottom: Vec2 = [h(s + turn, p) - 0.05, h(t + turn, q) - 0.05];
-      const top: Vec2 = covered ? [cover, cover] : [ground(...p), ground(...q)];
+      const top: Vec2 = covered ? [cover, cover] : radius === r.core ? [at(0), at(0)] : [edgeAt(...p), edgeAt(...q)];
       // the drum is seen from outside, the outer wall from inside
       const draw = (low: Vec2, high: Vec2, light: Light) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
       // holes where a floor joins
@@ -348,17 +365,17 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       }
       draw(low, top, day);
       if (radius === r.outside && !covered) {
-        if (!street || !crosses(p, q, isStreet)) parapet(b, p, q, g.parapet, ground);
+        if (!street || !crosses(p, q, isStreet)) parapet(b, p, q, g.parapet, edgeAt);
       }
     }
   }
   // the lid of the drum
-  b.sheet(arc(around, r.core, 0, 360).slice(1), [], (x, y) => ground(x, y), true, COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
+  b.sheet(arc(around, r.core, 0, 360).slice(1), [], () => at(0), true, COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
   if (g.parapet) {
     const drum = arc(around, r.core, 0, 360);
     for (let i = 0; i + 1 < drum.length; i++) {
       const [p, q] = [drum[i + 1]!, drum[i]!];
-      parapet(b, p, q, g.parapet, ground);
+      parapet(b, p, q, g.parapet, () => at(0));
     }
   }
   // the first and the last edge of the spiral
@@ -384,8 +401,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const n = 24;
       for (let i = 0; i < n; i++) {
         const [p, q] = [mix(west, east, i / n), mix(west, east, (i + 1) / n)];
-        b.wall(q, p, cover, [ground(...q), ground(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 });
-        if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, ground);
+        b.wall(q, p, cover, [edgeAt(...q), edgeAt(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 });
+        if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, edgeAt);
       }
     }
   }
@@ -457,10 +474,18 @@ function stairs(b: Builder, g: Garage, s: Stair, at: (depth: number) => number, 
     across(x0, x1, f.down === 1 ? y0 : y1, low, top);
     for (const x of [x0, x1]) b.wall([x, y0], [x, y1], low, top, COLOURS.concrete, lit);
   });
-  // the walls between the flights, open at the landings
+  // the walls between the flights, open at the landings; the room at the foot of a flight ends under the one beside it
   for (let i = 1; i < flights.length; i++) {
     const x = flights[i]!.box[0];
-    b.wall([x, y0 + (i > 1 ? LANDING : 0)], [x, y1 - LANDING], at(flights[i]!.to), at(STREET), COLOURS.concrete, lit);
+    const { down, from, to } = flights[i]!;
+    const lower = at(to);
+    const upper = at(from);
+    b.wall([x, y0 + LANDING], [x, y1 - LANDING], lower, at(STREET), COLOURS.concrete, lit);
+    const [end, inner] = down === -1 ? [y0, y0 + LANDING] : [y1, y1 - LANDING];
+    b.wall([x, Math.min(end, inner)], [x, Math.max(end, inner)], upper, at(STREET), COLOURS.concrete, lit);
+    const roof = Math.min(upper, lower + g.floors[i]!.clear);
+    b.wall([x0, inner], [x, inner], lower, roof, COLOURS.concrete, lit);
+    b.sheet([[x0, Math.min(end, inner)], [x, Math.min(end, inner)], [x, Math.max(end, inner)], [x0, Math.max(end, inner)]], [], () => roof, false, COLOURS.ceiling, KIND.boards, lit);
   }
   // under the ground: a lid over all but the opening, and the edges of the opening
   const [ox0, oy0, ox1, oy1] = flights[0]!.box;

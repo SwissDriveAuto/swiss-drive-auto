@@ -81,8 +81,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
         ...(dr.underground ? { underground: dr.underground } : {}),
         // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
         // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh
-        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'street' || name === 'tunnels' || name === 'garages' || name === 'trains'),
-        cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels' || name === 'garages'),
+        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'street' || name === 'tunnels' || name === 'trains'),
+        cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
     graphics.adopt(d.model.root, { lamps: 'vehicle' });
