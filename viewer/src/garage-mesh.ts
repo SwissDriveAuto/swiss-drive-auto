@@ -3,8 +3,7 @@
  * nobody meets an invisible wall. The light of its lamps is computed in the shader from the rows of lamps, so the
  * whole garage is one draw call.
  */
-import earcut from 'earcut';
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
   ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
@@ -83,11 +82,9 @@ class Builder {
   /** A horizontal surface with holes, seen from above (`up`) or from below. */
   sheet(ring: readonly Vec2[], holes: readonly (readonly Vec2[])[], heightAt: (x: number, y: number) => number, up: boolean, colour: Colour, kind: number, light: Lighting): void {
     const flat = [ring, ...holes].flat();
-    let n = ring.length;
-    const starts = holes.map((h) => (n += h.length) - h.length);
-    const tris = earcut(flat.flat(), starts);
-    for (let i = 0; i < tris.length; i += 3) {
-      const t = [flat[tris[i]!]!, flat[tris[i + 1]!]!, flat[tris[i + 2]!]!];
+    const points = (r: readonly Vec2[]) => r.map(([x, y]) => new Vector2(x, y));
+    for (const corners of ShapeUtils.triangulateShape(points(ring), holes.map(points))) {
+      const t = corners.map((c) => flat[c]!);
       if (areaOf(t) > 0 !== up) t.reverse();
       this.face('floors', t.map(([x, y]): P => [x, y, heightAt(x, y)]), colour, kind, light);
     }
