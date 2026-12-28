@@ -29,13 +29,15 @@ const JOIN_STRAIGHT = 4;
 
 type Colour = readonly [number, number, number];
 const COLOURS = {
-  floor: [0.1, 0.105, 0.11], concrete: [0.42, 0.41, 0.39], ceiling: [0.36, 0.35, 0.33], ramp: [0.3, 0.3, 0.29],
+  floor: [0.16, 0.165, 0.17], concrete: [0.42, 0.41, 0.39], ceiling: [0.36, 0.35, 0.33], ramp: [0.3, 0.3, 0.29],
   paving: [0.36, 0.35, 0.33], paint: [0.85, 0.85, 0.82], steel: [0.5, 0.52, 0.53], yellow: [0.85, 0.62, 0.04], lamp: [1, 0.97, 0.88], step: [0.38, 0.37, 0.35],
 } as const satisfies Record<string, Colour>;
 /** What the shader does with a face. */
 const KIND = { plain: 0, boards: 1, shiny: 2, lamp: 3 } as const;
 /** The light on a face: how much of the day comes in, and of the lamps where no row of them hangs (undefined: the rows). */
 interface Light { sky: number; lamp?: number }
+/** The same for a whole face, or for each of its corners. */
+type Lighting = Light | ((x: number, y: number, h: number) => Light);
 const HALL: Light = { sky: 0 };
 
 /** A point: x, y in the garage's frame, and its height in the world. */
@@ -61,21 +63,22 @@ class Builder {
   }
 
   /** A flat convex ring of points; seen from the front they go against the clock. */
-  face(part: 'floors' | 'walls' | 'paint', points: readonly P[], colour: Colour, kind: number, light: Light): void {
+  face(part: 'floors' | 'walls' | 'paint', points: readonly P[], colour: Colour, kind: number, light: Lighting): void {
     if (points.length < 3) return;
     const first = this.pos.length / 3;
     for (const [x, y, h] of points) {
       const [wx, wz] = this.toWorld(x, y);
       this.pos.push(wx, h, wz);
       this.colour.push(...colour);
-      this.at.push(x, y, light.lamp ?? -1, light.sky);
+      const { lamp, sky } = typeof light === 'function' ? light(x, y, h) : light;
+      this.at.push(x, y, lamp ?? -1, sky);
       this.kind.push(kind);
     }
     for (let i = 1; i + 1 < points.length; i++) this.index[part].push(first, first + i, first + i + 1);
   }
 
   /** A horizontal surface with holes, seen from above (`up`) or from below. */
-  sheet(ring: readonly Vec2[], holes: readonly (readonly Vec2[])[], heightAt: (x: number, y: number) => number, up: boolean, colour: Colour, kind: number, light: Light): void {
+  sheet(ring: readonly Vec2[], holes: readonly (readonly Vec2[])[], heightAt: (x: number, y: number) => number, up: boolean, colour: Colour, kind: number, light: Lighting): void {
     const flat = [ring, ...holes].flat();
     let n = ring.length;
     const starts = holes.map((h) => (n += h.length) - h.length);
@@ -88,7 +91,7 @@ class Builder {
   }
 
   /** A wall over the line from `a` to `b`: seen from its left (it stops from both sides). */
-  wall(a: Vec2, b: Vec2, low: number | Vec2, high: number | Vec2, colour: Colour, light: Light): void {
+  wall(a: Vec2, b: Vec2, low: number | Vec2, high: number | Vec2, colour: Colour, light: Lighting): void {
     const [l0, l1] = typeof low === 'number' ? [low, low] : low;
     const [h0, h1] = typeof high === 'number' ? [high, high] : high;
     if (h0 - l0 < 1e-3 && h1 - l1 < 1e-3) return;
@@ -210,17 +213,20 @@ function pillar(b: Builder, [x, y]: P, low: number, high: number): void {
   for (let i = 0; i + 1 < ring.length; i++) for (const [h0, h1, colour] of bands) b.wall(ring[i + 1]!, ring[i]!, h0, h1, colour, HALL);
 }
 
-/** A low wall around an opening, outside the line from `a` to `b` (the opening is on its left), standing on the ground. */
-function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number): void {
+/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends. */
+function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2]): void {
   if (!height) return;
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const [nx, ny] = [((c[1] - a[1]) / length) * 0.25, (-(c[0] - a[0]) / length) * 0.25];
-  const [a2, c2]: Vec2[] = [[a[0] + nx, a[1] + ny], [c[0] + nx, c[1] + ny]] as Vec2[];
+  const [a2, c2]: readonly [Vec2, Vec2] = outer ?? [[a[0] + nx, a[1] + ny], [c[0] + nx, c[1] + ny]];
   const [ga, gc] = [ground(...a), ground(...c)];
   const day: Light = { sky: 0.9, lamp: 0 };
   b.wall(a, c, [ga, gc], [ga + height, gc + height], COLOURS.concrete, day);
-  b.wall(c2!, a2!, [gc - 0.4, ga - 0.4], [gc + height, ga + height], COLOURS.concrete, day);
-  b.face('walls', [[a[0], a[1], ga + height], [a2![0], a2![1], ga + height], [c2![0], c2![1], gc + height], [c[0], c[1], gc + height]], COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
+  b.wall(c2, a2, [gc - 0.4, ga - 0.4], [gc + height, ga + height], COLOURS.concrete, day);
+  b.face('walls', [[a[0], a[1], ga + height], [a2[0], a2[1], ga + height], [c2[0], c2[1], gc + height], [c[0], c[1], gc + height]], COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
+  // its ends, where no other piece goes on
+  b.wall(a2, a, ga, ga + height, COLOURS.concrete, day);
+  b.wall(c, c2, gc, gc + height, COLOURS.concrete, day);
 }
 
 // ---------------------------------------------------------------- ramps
@@ -281,42 +287,47 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     return best ? ground(...best.p) : ground(x, y);
   };
   const point = (radius: number, degrees: number): Vec2 => onCircle(around, radius, degrees);
+  const cover = at(STREET);
   const h = (degrees: number, [x, y]: Vec2): number => {
     const depth = spiral.depthAt(degrees);
     const w = Math.min(1, Math.max(0, (degrees - r.top[1]) / JOIN));
     return (1 - w) * (ground(x, y) - depth) + w * at(depth);
   };
   const isStreet = ([x, y]: Vec2): boolean => !!street && (street.to[0] - street.from[0]) * (y - street.from[1]) - (street.to[1] - street.from[1]) * (x - street.from[0]) > 0;
-  /** Under the street, or a turn below another one: the lamps; else the day, less of it the deeper. */
-  const lightAt = (degrees: number, p: Vec2): Light => {
-    if (degrees - 360 > r.top[0] || isStreet(p)) return { sky: degrees - 360 > r.top[1] + 60 ? 0 : 0.15, lamp: 0.5 };
-    return { sky: Math.max(0.35, 1 - spiral.depthAt(degrees) / 5), lamp: 0.1 };
+  /** The day, less of it the deeper, and the lamps from where the street or another turn is above. */
+  const shade = (street ? degreesOf(street.to, around) : r.top[0]) + 350;
+  const lightAt = (degrees: number): Light => {
+    const under = Math.min(1, Math.max(0, (degrees - shade) / 50));
+    return { sky: (1 - spiral.depthAt(degrees) / 5.5) * (1 - under), lamp: 0.08 + 0.42 * under };
   };
   // whole steps, so the corners lie on those of the outer wall and of the opening
   const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), spiral.end])].sort((p, q) => p - q);
   const rings = [r.core, (r.core + r.divider) / 2, r.divider, (r.divider + r.outside) / 2, r.outside];
   for (let i = 0; i + 1 < steps.length; i++) {
     const [s, t] = [steps[i]!, steps[i + 1]!];
-    const heightOf = (x: number, y: number): number => {
-      const p: Vec2 = [x, y];
-      // (radii are level: only the angle counts; the corners of a cell keep theirs)
-      let d = (Math.atan2(p[1] - around[1], p[0] - around[0]) * 180) / Math.PI;
+    const angleOf = (p: Vec2): number => {
+      let d = degreesOf(p, around);
       while (d < s - 180) d += 360;
       while (d > s + 180) d -= 360;
-      return h(Math.min(t, Math.max(s, d)), p);
+      return Math.min(t, Math.max(s, d));
+    };
+    // (level from the middle outwards: only the angle counts)
+    const heightOf = (x: number, y: number): number => {
+      return h(angleOf([x, y]), [x, y]);
     };
     for (let k = 0; k + 1 < rings.length; k++) {
       let cell: Vec2[] = [point(rings[k]!, s), point(rings[k + 1]!, s), point(rings[k + 1]!, t), point(rings[k]!, t)];
       if (s < r.top[1] + 10 && street) cell = clip(cell, street.from, street.to);
       if (cell.length < 3) continue;
-      b.sheet(cell, [], heightOf, true, COLOURS.ramp, KIND.plain, lightAt((s + t) / 2, cell[0]!));
-      if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => heightOf(x, y) - SLAB, false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
+      b.sheet(cell, [], heightOf, true, COLOURS.ramp, KIND.plain, (x, y) => lightAt(angleOf([x, y])));
+      // (the flat part at the ground has one ceiling with the street)
+      if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => (t <= r.top[1] + 1 ? cover : Math.min(heightOf(x, y) - SLAB, s < r.top[1] + 30 ? cover : Infinity)), false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
     }
     // the low wall between the lanes, not where they cross
     const middle = (s + t) / 2;
     const free = [r.top[1] + 27 >= middle, ...spiral.landings.map(([l0, l1]) => middle > l0 - 8 && middle < l1 + 5)].some(Boolean);
     if (!free) {
-      const light = lightAt(middle, point(r.divider, middle));
+      const light = (x: number, y: number) => lightAt(angleOf([x, y]));
       const [low, high] = [r.divider - DIVIDER.half, r.divider + DIVIDER.half];
       const [hs, ht] = [h(s, point(r.divider, s)), h(t, point(r.divider, t))];
       b.wall(point(low, t), point(low, s), [ht, hs], [ht + DIVIDER.height, hs + DIVIDER.height], COLOURS.concrete, light);
@@ -324,7 +335,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       b.face('walls', [[...point(low, s), hs + DIVIDER.height], [...point(high, s), hs + DIVIDER.height], [...point(high, t), ht + DIVIDER.height], [...point(low, t), ht + DIVIDER.height]], COLOURS.yellow, KIND.plain, light);
     }
     // lamps on the outer wall where the sky is not seen
-    if (lightAt(middle, point(r.outside, middle)).lamp! > 0.3 && i % 4 === 0) {
+    if (middle > r.top[1] + 60 && lightAt(middle).lamp! > 0.2 && i % 4 === 0) {
       const [p, q] = [point(r.outside - 0.08, s), point(r.outside - 0.08, t)];
       const [hs, ht] = [h(s, p) + 2.2, h(t, q) + 2.2];
       b.face('paint', [[...p, hs], [...q, ht], [...q, ht + 0.12], [...p, hs + 0.12]].reverse() as P[], COLOURS.lamp, KIND.lamp, HALL);
@@ -336,7 +347,6 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
-  const cover = at(STREET);
   for (let s = 0; s < 360; s += ARC_STEP) {
     const t = s + ARC_STEP;
     const middle = s + ARC_STEP / 2;
@@ -348,7 +358,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const bottom: Vec2 = [h(s + turn, p) - 0.05, h(t + turn, q) - 0.05];
       const top: Vec2 = covered ? [cover, cover] : radius === r.core ? [at(0), at(0)] : [edgeAt(...p), edgeAt(...q)];
       // the drum is seen from outside, the outer wall from inside
-      const draw = (low: Vec2, high: Vec2, light: Light) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
+      const draw = (low: Vec2, high: Vec2, light: Lighting) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
       // holes where a floor joins
       const holes = radius === r.outside && [middle, middle - 360].some((d) => d > r.landing[0] && d < r.landing[1]) && joins(g, middle, r) ? [...g.floors].reverse().map((f): Vec2 => [at(f.depth), at(f.depth - f.clear)]) : [];
       let low = bottom;
@@ -356,16 +366,21 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
         if (h0 > low[0]) draw(low, [h0, h0], { sky: 0, lamp: 0.45 });
         low = [h1, h1];
       }
-      // the light of the day reaches the upper turn only
-      const mid = at(g.floors[0]!.depth);
-      const day: Light = covered ? { sky: 0.15, lamp: 0.45 } : { sky: 0.6, lamp: 0.1 };
-      if (low[0] < mid && top[0] > mid) {
-        draw(low, [mid, mid], { sky: 0, lamp: 0.45 });
-        low = [mid, mid];
+      // the light of the day gets weaker with the depth
+      const day = (_x: number, _y: number, y: number): Light => {
+        const down = Math.min(1, Math.max(0, (at(0) - y) / (g.floors[0]!.depth + 0.5)));
+        return covered ? { sky: 0.12 * (1 - down), lamp: 0.45 } : { sky: 0.7 * (1 - down), lamp: 0.08 + 0.37 * down };
+      };
+      for (const depth of [g.floors[0]!.depth + 0.5, g.floors[0]!.depth / 2]) {
+        const cut = at(depth);
+        if (low[0] < cut && low[1] < cut && top[0] > cut && top[1] > cut) {
+          draw(low, [cut, cut], day);
+          low = [cut, cut];
+        }
       }
       draw(low, top, day);
       if (radius === r.outside && !covered) {
-        if (!street || !crosses(p, q, isStreet)) parapet(b, p, q, g.parapet, edgeAt);
+        if (!street || !crosses(p, q, isStreet)) parapet(b, p, q, g.parapet, edgeAt, [point(r.outside + 0.25, s), point(r.outside + 0.25, t)]);
       }
     }
   }
@@ -375,7 +390,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     const drum = arc(around, r.core, 0, 360);
     for (let i = 0; i + 1 < drum.length; i++) {
       const [p, q] = [drum[i + 1]!, drum[i]!];
-      parapet(b, p, q, g.parapet, () => at(0));
+      parapet(b, p, q, g.parapet, () => at(0), [onCircle(around, r.core - 0.25, (i + 1) * ARC_STEP), onCircle(around, r.core - 0.25, i * ARC_STEP)]);
     }
   }
   // the first and the last edge of the spiral
@@ -385,7 +400,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     return degrees;
   };
   const first = street ? clipLine(point(r.core, spiral.start), point(r.outside, spiral.start), street) : ([point(r.core, spiral.start), point(r.outside, spiral.start)] as [Vec2, Vec2]);
-  edge(spiral.start, (p) => ground(...p) - SLAB, (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
+  edge(spiral.start, () => cover, (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
   parapet(b, first[1], first[0], g.parapet, ground);
   const above = (p: Vec2): number => (spiral.end - 360 > spiral.start ? h(spiral.end - 360, p) - SLAB : ground(...p));
   edge(spiral.end, (p) => h(spiral.end, p), above, { sky: 0, lamp: 0.45 }, false, [point(r.core, spiral.end), point(r.outside, spiral.end)]);
@@ -566,7 +581,7 @@ const BODY = /* glsl */ `
         // the shiny floor: the lamps in it, stronger towards a flat view
         vec3 e = normalize(toEye);
         float flatness = pow(1.0 - clamp(e.y, 0.0, 1.0), 3.0);
-        col += warm * flatness * 0.16 * vtLamps(vtG.xy, vtAt.y);
+        col += warm * flatness * 0.26 * vtLamps(vtG.xy, vtAt.y);
       }
       if (VT_HEADS_ON) col += diffuseColor.rgb * vtHeadlights(vtAt, n) * 0.6;
       diffuseColor.rgb = col;

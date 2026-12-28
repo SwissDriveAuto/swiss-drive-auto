@@ -171,3 +171,21 @@ test('two cameras have their own hole, and far away there is none', () => {
   assert.equal(s.garages.uniforms.vtHoleN.value, 0);
   assert.equal(insideRings(openingsOf(s.g), 0, -8), true);
 });
+
+test('one gets out of a car in a garage, and into it again where it stands', () => {
+  const s = scene('lugano-piazza-castello');
+  const [x, z] = s.toWorld(-40, 8);
+  const floor = s.g.height - 3.5;
+  s.garages.hidesTerrain(...s.toWorld(0, -8));
+  const walker = new Walker(s.world);
+  walker.teleport(x, floor + 0.05, z);
+  assert.equal(s.d.enter(walker, 0), undefined);
+  assert.ok(Math.abs(s.d.car.position.y - floor) < 0.02, 'the car comes to the person, not to the street');
+  s.d.exit(walker);
+  assert.ok(Math.abs(walker.position.y - floor) < 0.3);
+  assert.ok(Math.hypot(walker.position.x - x, walker.position.z - z) > 1);
+  const parked = s.d.car.position.clone();
+  walker.teleport(...([s.toWorld(-60, 8)].map(([a, b]) => [a, floor + 0.05, b] as const)[0]!));
+  s.d.enter(walker, 1);
+  assert.ok(s.d.car.position.distanceTo(parked) < 0.05);
+});
