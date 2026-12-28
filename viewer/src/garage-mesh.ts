@@ -7,7 +7,7 @@ import earcut from 'earcut';
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, STREET,
+  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
   type Garage, type GarageFloor, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
@@ -57,6 +57,8 @@ class Builder {
   private readonly kind: number[] = [];
   private readonly index = { floors: [] as number[], walls: [] as number[], paint: [] as number[] };
   private readonly toWorld: (x: number, y: number) => Vec2;
+  /** Turns the next faces to where they are in the garage. */
+  turn: (p: Vec2) => Vec2 = (p) => p;
 
   constructor(toWorld: (x: number, y: number) => Vec2) {
     this.toWorld = toWorld;
@@ -66,7 +68,8 @@ class Builder {
   face(part: 'floors' | 'walls' | 'paint', points: readonly P[], colour: Colour, kind: number, light: Lighting): void {
     if (points.length < 3) return;
     const first = this.pos.length / 3;
-    for (const [x, y, h] of points) {
+    for (const [px, py, h] of points) {
+      const [x, y] = this.turn([px, py]);
       const [wx, wz] = this.toWorld(x, y);
       this.pos.push(wx, h, wz);
       this.colour.push(...colour);
@@ -130,7 +133,10 @@ export function garageGeometry(g: Garage, origin: { e0: number; n0: number }, gr
     if (r.kind === 'round') roundRamp(b, g, r, at, ground);
     else straightRamp(b, g, r, at, ground);
   }
-  for (const s of g.stairs ?? []) stairs(b, g, s, at, ground);
+  for (const s of g.stairs ?? []) {
+    b.turn = stairFrame(s);
+    stairs(b, g, s, at, (x, y) => ground(...b.turn([x, y])));
+  }
   return b.build();
 }
 
@@ -181,9 +187,8 @@ function closedParts(g: Garage, floor: number, p: Vec2, q: Vec2): Vec2[] {
   const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
   for (const r of g.ramps) {
     if (r.kind === 'round') {
-      const [dx, dy] = [middle[0] - r.around[0], middle[1] - r.around[1]];
-      const degrees = (Math.atan2(dy, dx) * 180) / Math.PI;
-      if (Math.abs(Math.hypot(dx, dy) - r.outside) < 0.1 && [degrees, degrees + 360].some((d) => d > r.landing[0] && d < r.landing[1])) return [];
+      // (the ramp builds its own wall, with a hole where it comes in)
+      if (Math.abs(Math.hypot(middle[0] - r.around[0], middle[1] - r.around[1]) - r.outside) < 0.1) return [];
     } else if (r.floor === floor) {
       const [ux, uy] = [(q[0] - p[0]) / length, (q[1] - p[1]) / length];
       const along = (r.to[0] - p[0]) * ux + (r.to[1] - p[1]) * uy;
@@ -380,7 +385,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       }
       draw(low, top, day);
       if (radius === r.outside && !covered) {
-        if (!street || !crosses(p, q, isStreet)) parapet(b, p, q, g.parapet, edgeAt, [point(r.outside + 0.25, s), point(r.outside + 0.25, t)]);
+        // (the flat part is open to the square)
+        if (!(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [point(r.outside + 0.25, s), point(r.outside + 0.25, t)]);
       }
     }
   }
@@ -428,7 +434,6 @@ const nearLine = (p: Vec2, l: { from: Vec2; to: Vec2 }): boolean => {
   const [dx, dy] = [l.to[0] - l.from[0], l.to[1] - l.from[1]];
   return Math.abs(dx * (p[1] - l.from[1]) - dy * (p[0] - l.from[0])) / Math.hypot(dx, dy) < 1e-6;
 };
-const crosses = (p: Vec2, q: Vec2, side: (p: Vec2) => boolean): boolean => side(p) !== side(q);
 
 function clipLine(a: Vec2, b: Vec2, l: { from: Vec2; to: Vec2 }): [Vec2, Vec2] {
   const side = (p: Vec2) => (l.to[0] - l.from[0]) * (p[1] - l.from[1]) - (l.to[1] - l.from[1]) * (p[0] - l.from[0]);

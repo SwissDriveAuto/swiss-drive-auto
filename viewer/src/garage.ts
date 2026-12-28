@@ -70,7 +70,12 @@ export interface Stair {
   /** The corner, and the size along x and y. */
   at: Vec2;
   size: Vec2;
+  /** Turned half around its middle: the way in is at the end of y, not at its beginning. */
+  turned?: boolean;
 }
+
+/** From the frame of a stair (as if it were not turned) to that of the garage. */
+export const stairFrame = (s: Stair) => ([x, y]: Vec2): Vec2 => (s.turned ? [2 * s.at[0] + s.size[0] - x, 2 * s.at[1] + s.size[1] - y] : [x, y]);
 
 export interface Garage {
   id: string;
@@ -236,7 +241,7 @@ export function openingsOf(g: Garage): Vec2[][] {
   }
   for (const s of g.stairs ?? []) {
     const [x0, y0, x1, y1] = flightsOf(s, g.floors)[0]!.box;
-    rings.push([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+    rings.push(([[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as Vec2[]).map(stairFrame(s)));
   }
   return rings;
 }

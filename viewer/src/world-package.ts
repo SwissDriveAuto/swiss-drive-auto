@@ -901,7 +901,17 @@ export class WorldStreamer implements Scenery {
     this.hasGround = false;
     this.looks = [];
     this.setLooks(m);
-    this.trees = new TreeLayer((mat) => opts.graphics.fadeAtEdge(mat));
+    if (opts.garages?.length && !projectionOf(m)) {
+      this.garages = new Garages(opts.garages, m.origin, this.terrainHeightAt, opts.graphics.night);
+      this.root.add(this.garages.root);
+      for (const part of this.garages.parts()) opts.world.add(part);
+    }
+    // what grows has its foot in the ground, and that may be the ceiling of a garage
+    const plant = (mat: Material): void => {
+      opts.graphics.fadeAtEdge(mat);
+      this.garages?.keepOut(mat);
+    };
+    this.trees = new TreeLayer(plant);
     this.root.add(this.trees.root);
     this.cards = new ImpostorLayer(this.trees.uniforms, (mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.cards.root);
@@ -927,7 +937,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.speedTableLayer.root);
     this.addLights();
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
-    this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
+    this.grass = new Grass(plant);
     this.root.add(this.grass.mesh);
     this.vineSource = {
       tiles: (box) => this.vineTiles(box),
@@ -998,11 +1008,6 @@ export class WorldStreamer implements Scenery {
       this.root.add(tunnels.root);
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
       this.readTunnels(m.tunnels?.files ?? []);
-    }
-    if (opts.garages?.length && !projectionOf(m)) {
-      this.garages = new Garages(opts.garages, m.origin, this.terrainHeightAt, opts.graphics.night);
-      this.root.add(this.garages.root);
-      for (const part of this.garages.parts()) opts.world.add(part);
     }
     this.readRails(m.rails?.files ?? []);
   }

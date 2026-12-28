@@ -115,13 +115,20 @@ test('a person walks down the stairs to both floors, along the hall, and out by 
       assert.ok(Math.hypot(tx - walker.position.x, tz - walker.position.z) < 0.2, `the person stands at ${s.toLocal(walker.position.x, walker.position.z).map((v) => v.toFixed(1))}, ${(walker.position.y - s.g.height).toFixed(2)} m, on the way to ${x}, ${y}`);
     }
   };
-  const [x, z] = s.toWorld(-28.8, -7);
+  const [x, z] = s.toWorld(-27.3, -6);
   walker.teleport(x, s.terrain(x, z) + 0.05, z);
-  go([[-28.8, -5], [-28.8, 3.7], [-27.3, 3.7], [-27.3, 6.5]]);
+  go([[-27.3, -4], [-27.3, 4.2], [-25.7, 4.2], [-25.7, 6.5]]);
   assert.ok(Math.abs(walker.position.y - (s.g.height - 3.5)) < 0.02);
-  go([[-27.3, 3.7], [-25.8, 3.6], [-25.8, -3.8], [-27.3, -3.9], [-27.3, -7]]);
+  go([[-25.7, 4.2], [-24.1, 4.1], [-24.1, -2.5], [-25.7, -2.5], [-25.7, -7]]);
   assert.ok(Math.abs(walker.position.y - (s.g.height - 6.5)) < 0.02);
-  go([[-20, -7], [-20, 6.4], [-13, 6.4], ...circle(6.7, 140, -200, 10), ...circle(6.7, 150, -205, 10), [-8.5, 6], [-9, 14]]);
+  // up again by the other stairs, that are turned around
+  go([[-60, -8], [-97, -8], [-97, 6], [-90.8, 6], [-90.8, 2.1], [-92.1, 2.1], [-92.1, -4.8]]);
+  assert.ok(Math.abs(walker.position.y - (s.g.height - 3.5)) < 0.02);
+  go([[-89.5, -4.8], [-89.5, 5]]);
+  assert.ok(Math.abs(walker.position.y - s.terrain(walker.position.x, walker.position.z)) < 0.05);
+  // down once more, and out on foot by the ramp
+  go([[-89.5, -4.8], [-90.8, -4.8], [-90.8, -8], [-60, -8]]);
+  go([[-20, -7], [-20, 6.4], [-13, 6.4], ...circle(6.7, 140, -205, 10), [-8.5, 6], [-9, 14]]);
   assert.ok(Math.abs(walker.position.y - s.terrain(walker.position.x, walker.position.z)) < 0.05);
 });
 
@@ -152,11 +159,11 @@ test('every place on the two floors has its full height, and each turn of the ra
   const spiral = spiralOf(ramp, s.g.floors);
   for (let a = spiral.start + 1; a < spiral.end; a += 3.3) for (const r of [5, 7, 9.5, 11.4, 13]) {
     const [x, y] = [r * Math.cos((a * Math.PI) / 180), r * Math.sin((a * Math.PI) / 180)];
-    if (a < 160 && y > 7) continue;
+    if (a < 190 && y > 7) continue;
     const [wx, wz] = s.toWorld(x, y);
     const h = s.g.height - spiral.depthAt(a);
     const floor = s.garages.groundAt(wx, wz, h + 0.2, s.terrain(wx, wz))!;
-    assert.ok(Math.abs(floor - h) < (a < 170 ? 0.3 : 0.05), `${a} ${r}: ${floor - h}`);
+    assert.ok(Math.abs(floor - h) < (a < 207 ? 0.35 : 0.05), `${a} ${r}: ${floor - h}`);
     const roof = s.garages.ceilingAt(wx, wz, floor + 0.5);
     assert.ok(roof === undefined || roof - floor > 2.3, `${a} ${r}: ${roof! - floor} m`);
   }

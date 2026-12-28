@@ -200,6 +200,19 @@ export class Garages implements Underground {
     material.needsUpdate = true;
   }
 
+  /** Makes a material of the world (lighting.ts `fadeAtEdge` comes first: it knows the place) discard what reaches into the rooms. */
+  keepOut(material: Material): void {
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${ROOM_GLSL}\nvoid main() {\n  if (vtInRoom(vtWorldPos)) discard;`);
+    };
+    material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-garage-room`;
+    material.needsUpdate = true;
+  }
+
   /** Whether the terrain is open at (x, z): it is not drawn and does not carry there. */
   hidesTerrain(x: number, z: number): boolean {
     for (const s of this.slots) if (within(s.hole, x, z) && insideRings(s.openings, x, z) && this.built(s)) return true;
@@ -308,19 +321,25 @@ export class Garages implements Underground {
   }
 }
 
+/** `vtInRoom(p)`: whether a world point lies in the box around the rooms. */
+const ROOM_GLSL = /* glsl */ `
+uniform vec4 vtHoleRoom;
+uniform vec4 vtHoleSize;
+bool vtInRoom(vec3 at) {
+  if (at.y > vtHoleSize.z) return false;
+  vec2 q = at.xz - vtHoleRoom.xy;
+  return abs(dot(q, vtHoleRoom.zw)) < vtHoleSize.x && abs(q.y * vtHoleRoom.z - q.x * vtHoleRoom.w) < vtHoleSize.y;
+}`;
+
 const HOLE_GLSL = /* glsl */ `
+${ROOM_GLSL}
 varying vec3 vtHoleP;
 uniform vec4 vtHole[${MAX_EDGES}];
 uniform int vtHoleN;
 uniform vec4 vtHoleBox;
-uniform vec4 vtHoleRoom;
-uniform vec4 vtHoleSize;
 bool vtInHole(vec3 at) {
   vec2 p = at.xz;
-  if (at.y < vtHoleSize.z) {
-    vec2 q = p - vtHoleRoom.xy;
-    if (abs(dot(q, vtHoleRoom.zw)) < vtHoleSize.x && abs(q.y * vtHoleRoom.z - q.x * vtHoleRoom.w) < vtHoleSize.y) return true;
-  }
+  if (vtInRoom(at)) return true;
   if (p.x < vtHoleBox.x || p.y < vtHoleBox.y || p.x > vtHoleBox.z || p.y > vtHoleBox.w) return false;
   bool inside = false;
   for (int i = 0; i < ${MAX_EDGES}; i++) {
