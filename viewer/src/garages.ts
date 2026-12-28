@@ -34,6 +34,8 @@ const REACH = 1;
 const BODY = 1.2;
 /** Something this far under the ground is below it, m. */
 const BELOW = 1.2;
+/** In an opening, something is in the garage from this depth, m. */
+const IN_HOLE = 0.3;
 /** Nothing grows this near to an opening, m. */
 const ROOTS = 1.5;
 
@@ -274,8 +276,8 @@ export class Garages implements Underground {
     const s = this.at(x, z);
     if (!s || y < s.box.minY) return false;
     // (the ground of the map sinks into a ramp that is really there)
-    const top = within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height : this.terrainAt(x, z);
-    return top !== undefined && y < top - BELOW && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
+    const top = within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height - IN_HOLE : (this.terrainAt(x, z) ?? -Infinity) - BELOW;
+    return y < top && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {

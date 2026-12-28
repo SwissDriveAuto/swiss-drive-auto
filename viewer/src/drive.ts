@@ -520,7 +520,8 @@ export class Driving {
       const from = new Vector3(tx, ty, tz);
       const roof = below.ceilingAt(tx, tz, ty);
       if (roof !== undefined) this.cam.y = Math.min(this.cam.y, roof - 0.35);
-      const free = below.sight(from, this.cam);
+      // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
+      const free = Math.min(below.sight(from, this.cam), below.sight(new Vector3(tx, p.y + 0.4, tz), this.cam));
       const eye = from.lerp(this.cam, Math.max(0.15, free < 1 ? free - 0.4 / Math.max(1, distance) : 1));
       return lookFrom(eye, tx, ty, tz, 0);
     }
