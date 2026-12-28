@@ -159,7 +159,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['airport-fences.ts', 'vehicles.spec.ts', 'last-place.spec.ts', 'races.spec.ts'],
   ['rail-*.ts train*.ts', 'vines.spec.ts', 'look.spec.ts', 'drive.spec.ts', 'map.spec.ts', 'start.spec.ts'],
   // (the looks of the buildings and of the ground, and which one is next)
-  ['scenery.ts', 'look', 'buildings', 'settings', 'keys.spec.ts', 'touch.spec.ts', 'start.spec.ts'],
+  ['scenery.ts', 'look', 'ground', 'buildings', 'settings', 'keys.spec.ts', 'touch.spec.ts', 'start.spec.ts'],
   // buildings
   ['facade-*.ts town-lights.ts', 'buildings', 'look'],
   // (also the houses that a removed tree or a placed house stands beside)
@@ -250,8 +250,8 @@ export interface Needed {
   tests: ReadonlySet<string>;
   /** Why all tests must run, if they must. */
   all?: string;
-  /** The file that needs a row in the table, when that is why. */
-  missing?: string;
+  /** The files that need a row in the table, when that is why. */
+  missing?: readonly string[];
   /** Why no test must run, if none must. */
   none?: string;
 }
@@ -274,6 +274,8 @@ export function neededBy(file: string, importers: Importers): Needed {
     return rows.length ? { areas: new Set(rows.flatMap((row) => row.areas)), tests: new Set(rows.flatMap((row) => row.tests)) } : { ...result, all: 'it joins everything' };
   }
   const seen = new Set([file]);
+  const missing: string[] = [];
+  let all: string | undefined;
   const tool = file.startsWith('tools/');
   // (the set grows while it is read)
   for (const f of seen) {
@@ -284,7 +286,11 @@ export function neededBy(file: string, importers: Importers): Needed {
     else if (!f.startsWith('tools/')) {
       const rows = rowsOf(f);
       if (tool) return { ...result, all: 'the game or its test map is made with it' };
-      if (!rows.length) return { ...result, all: `${by}${by ? 'that' : 'it'} is not in the table`, missing: f };
+      if (!rows.length) {
+        // (goes on: another importer can have no row, too)
+        all ??= `${by}${by ? 'that' : 'it'} is not in the table`;
+        missing.push(f);
+      }
       for (const row of rows) {
         for (const a of row.areas) areas.add(a);
         for (const t of row.tests) tests.add(t);
@@ -298,8 +304,8 @@ export function neededBy(file: string, importers: Importers): Needed {
       seen.add(i);
     }
   }
-  if (tool && !tests.size) return file.endsWith('.ts') ? { ...result, none: 'neither the game nor its tests use it' } : { ...result, all: 'it is not in the table', missing: file };
-  return result;
+  if (tool && !tests.size) return file.endsWith('.ts') ? { ...result, none: 'neither the game nor its tests use it' } : { ...result, all: 'it is not in the table' };
+  return all ? { ...result, all, missing } : result;
 }
 
 export const AREAS: ReadonlySet<string> = new Set(Object.values(TESTS).flat());
@@ -328,7 +334,7 @@ export function planOf(changed: readonly string[], importers: Importers): Plan {
     const need = neededBy(file, importers);
     why.push(`${file}: ${need.all ? `ALL TESTS, ${need.all}` : (need.none ?? `${[...need.areas, ...need.tests].join(', ')}`)}`);
     if (need.all) all = true;
-    if (need.missing) missing.add(need.missing);
+    for (const f of need.missing ?? []) missing.add(f);
     if (need.none) continue;
     some = true;
     for (const t of [...testsOf(need.areas), ...need.tests]) tests.add(t);

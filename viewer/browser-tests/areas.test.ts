@@ -63,6 +63,11 @@ describe('the tests of a change', () => {
     assert.equal(planOf(['viewer/src/vines.ts', 'viewer/src/something-new.ts'], importers).run, 'all');
     // (only a file without a row needs one)
     assert.deepEqual(planOf(['viewer/src/vines.ts', 'viewer/src/something-new.ts', 'viewer/src/game.ts'], importers).missing, ['viewer/src/something-new.ts']);
+    // (each of them, also those that import the file)
+    const via = planOf(['viewer/src/ui-buttons.ts'], importers).missing;
+    for (const f of ['viewer/src/half-map.ts', 'viewer/src/map-drawing.ts']) assert.ok(via.includes(f), f);
+    // (a row does not help a file of the tools)
+    assert.deepEqual(planOf(['tools/object/landmarks/shapes/castelgrande.json'], importers).missing, []);
   });
 
   it('are those of its areas, and of the areas of what imports it', () => {
