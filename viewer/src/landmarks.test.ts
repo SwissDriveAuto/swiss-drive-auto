@@ -871,6 +871,52 @@ test('an own object that is shown again with the same model follows a changed "h
   assert.ok(w.landmarks!.ownRoot('own-new') === root && asked.length === 1, 'the model was kept');
 });
 
+test('an own object in the place of buildings has its last height again when it was far away, also after it was moved', async (t) => {
+  web(t);
+  const { w, at, frames, until } = world(t, { ownObjects: true, ground: 0 });
+  const own = (height: number) => hiding(470, 450, { place: { ...placed(470, 450), height, replaces: [TOWER, HALL].map(replaced) } as never });
+  const y = () => w.landmarks!.ownRoot('own-new')?.position.y;
+  const again = async () => {
+    at.set(9000, 10, 500);
+    await frames();
+    assert.equal(y(), undefined);
+    at.set(500, 10, 500);
+    await until(() => ownDrawn(w));
+  };
+  w.landmarks!.setOwn([own(5)]);
+  await until(() => ownDrawn(w));
+  w.landmarks!.setOwn([own(7)]);
+  await frames(1);
+  await again();
+  assert.equal(y(), 7);
+  w.landmarks!.moveOwn('own-new', placed(472, 450));
+  await again();
+  assert.deepEqual([y(), w.landmarks!.ownRoot('own-new')!.position.x], [7, 472]);
+});
+
+test('the buildings under an own object are not known as soon as a race begins, nor when their tile cannot be read', async (t) => {
+  web(t);
+  const { w, until } = world(t, { ownObjects: true, ground: 0 });
+  w.landmarks!.setOwn([hiding(470, 450)]);
+  await until(() => !!under(w)?.length);
+  w.landmarks!.previews = false;
+  assert.equal(under(w), undefined, 'before the next frame');
+  const lost = world(t, { tiles: [undefined], ownObjects: true, ground: 0 });
+  lost.w.landmarks!.setOwn([hiding(470, 450)]);
+  await lost.until(() => ownDrawn(lost.w) && lost.w['isLost']('buildings:0_0'));
+  assert.equal(under(lost.w), undefined);
+});
+
+test('an own object on a building that goes far beyond its tile', async (t) => {
+  web(t);
+  // (its middle is in the first tile, its end 290 m beyond it)
+  const { w, at, until } = world(t, { tiles: [[{ ...HALL, x: 990, z: 500, w: 600 }], [NEIGHBOUR]], ownObjects: true, ground: 0 });
+  at.set(1100, 10, 500);
+  w.landmarks!.setOwn([hiding(1250, 500)]);
+  await until(() => under(w) !== undefined);
+  assert.deepEqual([under(w), drawn(w, 'hall')], [['hall'], 0]);
+});
+
 test('an own object that hides buildings, but whose model cannot be shown: they stay', async (t) => {
   web(t, () => new Response(null, { status: 404 }));
   const { w, frames, until, plain, warnings } = world(t, { ownObjects: true, ground: 0 });

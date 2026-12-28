@@ -289,6 +289,8 @@ export class LandmarkLayer {
 
   /** The place that an own object covers; undefined: it is not drawn now. */
   ownGround(id: string): ObjectGround | undefined {
+    // (a race that has just begun: the picture follows with the next frame)
+    if (!this.previews) return undefined;
     const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
     return item && isModel(item.state) && item.state.root.visible ? item.extra!.ground : undefined;
   }
@@ -300,8 +302,11 @@ export class LandmarkLayer {
   /** Puts an own object somewhere else, at once; false: there is none with this id. */
   moveOwn(id: string, place: ExtraObject['place']): boolean {
     const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
-    if (item) this.putOwn(item, { ...item.extra!.entry, place });
-    return !!item;
+    if (!item) return false;
+    const { entry, replaces } = item.extra!;
+    // (one in the place of buildings keeps its height, one on free ground takes that of the ground)
+    this.putOwn(item, { ...entry, place: { ...(replaces.length && entry.place.height !== undefined ? { height: entry.place.height } : {}), ...place } });
+    return true;
   }
 
   /** The model of an own object, once it is drawn. */
@@ -542,8 +547,11 @@ export class LandmarkLayer {
       this.turnTo(root, place);
       await this.o.adopt(root);
       if (!current()) return this.free(root);
-      // (an own object can have been moved meanwhile)
-      if (item.extra) this.turnTo(root, item.extra.entry.place);
+      // (an own object can stand somewhere else since it was first given, also higher)
+      if (item.extra) {
+        root.position.y = item.extra.entry.place.height ?? root.position.y;
+        this.turnTo(root, item.extra.entry.place);
+      }
       this.root.add(root);
       const state = item.extra?.entry.state;
       const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };

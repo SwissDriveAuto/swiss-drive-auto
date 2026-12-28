@@ -36,6 +36,11 @@ test('the object is turned, and its width and length are not mixed up', () => {
   assert.equal(share([[8, 8, 4, 4]], { ...long, heading: 45 }), undefined);
 });
 
+test('a long and narrow object counts, however it is turned', () => {
+  for (const heading of [0, 30, 45, 90]) about(share([[0, 0, 200, 200]], { width: 2, length: 150, heading }), 300 / 40_000);
+  about(share([[0, 0, 2, 2]], { width: 300, length: 300, heading: 30 }), 1);
+});
+
 test('the outline counts, not the box or the hull around it: in a yard or in the corner of an L it stands on nothing', () => {
   const yard = [[0, -15, 40, 10], [0, 15, 40, 10], [-15, 0, 10, 20], [15, 0, 10, 20]] as const;
   assert.equal(share(yard, { width: 18, length: 18 }), undefined);

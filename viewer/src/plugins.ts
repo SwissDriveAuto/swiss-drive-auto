@@ -461,7 +461,7 @@ export interface PluginObjects {
   /**
    * The plain buildings of the map that an object stands on where it is now: those that `hidesBuildings` hides, whether it
    * has that or not. Undefined: not known now, because the object is not drawn (its model loads or cannot be shown, a
-   * race) or the buildings there are not loaded; ask again later. The engine always sets it; it is optional so that a
+   * race) or the buildings there are not loaded or cannot be read; ask again later. The engine always sets it; it is optional so that a
    * host's own test doubles stay valid.
    */
   buildingsUnder?(id: string): BuildingUnder[] | undefined;

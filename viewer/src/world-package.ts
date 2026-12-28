@@ -499,8 +499,8 @@ export interface PickedBuilding {
 
 /** Removed buildings this far outside a tile are still matched against it, m. */
 const REMOVAL_MARGIN = 60;
-/** A building belongs to the tile of its middle, and goes at most this far beyond it, m. */
-const BUILDING_REACH = 200;
+/** A building belongs to the tile of its middle, and can go this far beyond it, m: a tile this near that is not loaded can have one that counts. */
+const BUILDING_REACH = 300;
 /** The 3D trees' cells: this many along each side of a finest terrain tile. */
 const LEAF_CELLS = 2;
 
@@ -1861,16 +1861,18 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready') this.leaveOut(it, out.get(it) ?? []);
   }
 
-  /** The building tiles near an object of the player's own, with those of their buildings that it stands on (measured once for each place; not those that are gone). */
+  /** The loaded building tiles, with those of their buildings that an object of the player's own stands on (measured once for each place; not those that are gone). */
   private *tilesUnder(g: ObjectGround): Generator<[Item, readonly { j: number; share: number }[]]> {
     for (const it of this.items.values()) {
-      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras || !nearBox(it.box, g.x, g.z, groundReach(g) + BUILDING_REACH)) continue;
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras) continue;
       it.under ??= new WeakMap();
       let list = it.under.get(g);
       if (!list) {
-        const boxes = this.boxesOf(it);
         const { walls, roofs } = solidOf(it);
-        list = it.extras.buildings.flatMap((b, j) => {
+        // (the boxes of the groups are those of the buildings themselves, which can go beyond the tile)
+        const near = it.extras.groups.some(({ min, max }) => nearBox({ minX: min[0], minY: min[1], minZ: min[2], maxX: max[0], maxY: max[1], maxZ: max[2] }, g.x, g.z, groundReach(g)));
+        const boxes = near ? this.boxesOf(it) : undefined;
+        list = !boxes ? [] : it.extras.buildings.flatMap((b, j) => {
           const share = it.gone?.has(j) ? undefined : shareUnder(() => buildingPlan(walls, roofs, b), boxes, j, g);
           return share === undefined ? [] : [{ j, share }];
         });
@@ -1880,13 +1882,15 @@ export class WorldStreamer implements Scenery {
     }
   }
 
-  /** The plain buildings that an object of the player's own stands on (plugins.ts `PluginObjects.buildingsUnder`); undefined: it is not drawn, or the buildings there are not loaded. */
+  /** The plain buildings that an object of the player's own stands on (plugins.ts `PluginObjects.buildingsUnder`); undefined: it is not drawn, or the buildings there are not loaded, or cannot be read. */
   buildingsUnder(id: string): BuildingUnder[] | undefined {
     const g = this.landmarks?.ownGround(id);
     if (!g) return undefined;
-    const reach = groundReach(g);
-    const waits = (t: LayerTile): boolean => nearBox(t.box, g.x, g.z, reach + BUILDING_REACH) && this.items.get(`buildings:${t.id}`)?.state !== 'ready' && !this.isLost(`buildings:${t.id}`);
-    if (this.buildingTiles.some(waits)) return undefined;
+    const there = (t: LayerTile): boolean => {
+      const it = this.items.get(`buildings:${t.id}`);
+      return it?.state === 'ready' && !!it.extras;
+    };
+    if (this.buildingTiles.some((t) => nearBox(t.box, g.x, g.z, groundReach(g) + BUILDING_REACH) && !there(t))) return undefined;
     const cm = (v: number): number => Math.round(v * 100) / 100;
     const { e0, n0 } = this.origin;
     return [...this.tilesUnder(g)].flatMap(([it, list]) =>

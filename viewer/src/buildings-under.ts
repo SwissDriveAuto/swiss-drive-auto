@@ -2,9 +2,8 @@
  * Which plain buildings an object of the player's own stands on (pure; viewer/ENGINE.md, "Objects of a plugin"): by the
  * turned rectangle of its size and what the building's own triangles cover in plan, so a yard is no building.
  */
-import type { CollisionShape } from '../../tools/object/standard.ts';
 import { BOX_STRIDE } from './building-plans.ts';
-import { onShapes } from './landmark-solid.ts';
+import { turnOf } from './landmark-solid.ts';
 
 /** The place that an object covers, in the frame of the world, m; `heading` in degrees. */
 export interface ObjectGround {
@@ -45,18 +44,31 @@ export function shareUnder(plan: () => readonly number[], boxes: Float32Array, i
   const o = i * BOX_STRIDE;
   const [minX, minZ, maxX, maxZ] = [boxes[o]!, boxes[o + 2]!, boxes[o + 3]!, boxes[o + 5]!];
   const r = groundReach(g);
-  const both = [Math.max(minX, g.x - r), Math.max(minZ, g.z - r), Math.min(maxX, g.x + r), Math.min(maxZ, g.z + r)] as const;
-  if (!(both[0] < both[2] && both[1] < both[3])) return undefined;
-  const shape: CollisionShape[] = [{ shape: 'box', at: [0, 0], width: g.width, length: g.length, height: 1 }];
+  if (minX >= g.x + r || maxX <= g.x - r || minZ >= g.z + r || maxZ <= g.z - r || !(minX < maxX && minZ < maxZ)) return undefined;
   const triangles = plan();
-  const shared = coveredArea(triangles, both, (x, z) => onShapes(shape, x - g.x, z - g.z, g.heading));
+  // as the object sees it, so that also a narrow one gets all the cells
+  const a = turnOf(g.heading);
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  const turned: number[] = [];
+  const both: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < triangles.length; k += 2) {
+    const [dx, dz] = [triangles[k]! - g.x, triangles[k + 1]! - g.z];
+    const [x, z] = [dx * cos - dz * sin, dx * sin + dz * cos];
+    turned.push(x, z);
+    both[0] = Math.min(both[0], x);
+    both[1] = Math.min(both[1], z);
+    both[2] = Math.max(both[2], x);
+    both[3] = Math.max(both[3], z);
+  }
+  const shared = coveredArea(turned, [Math.max(both[0], -g.width / 2), Math.max(both[1], -g.length / 2), Math.min(both[2], g.width / 2), Math.min(both[3], g.length / 2)]);
   if (!shared) return undefined;
   const whole = coveredArea(triangles, [minX, minZ, maxX, maxZ]);
   return shared >= UNDER_SHARE * Math.min(whole, g.width * g.length) ? Math.min(1, shared / whole) : undefined;
 }
 
 /** What the triangles (x, z of three corners each) cover of a rectangle, m²: each place once, however many lie over each other. */
-function coveredArea(triangles: readonly number[], [x0, z0, x1, z1]: readonly [number, number, number, number], counts: (x: number, z: number) => boolean = () => true): number {
+function coveredArea(triangles: readonly number[], [x0, z0, x1, z1]: readonly [number, number, number, number]): number {
+  if (!(x0 < x1 && z0 < z1)) return 0;
   const [w, d] = [(x1 - x0) / CELLS, (z1 - z0) / CELLS];
   const seen = new Uint8Array(CELLS * CELLS);
   let n = 0;
@@ -73,7 +85,7 @@ function coveredArea(triangles: readonly number[], [x0, z0, x1, z1]: readonly [n
         const [x, z] = [x0 + (i + 0.5) * w, z0 + (k + 0.5) * d];
         if (seen[k * CELLS + i] || ((bx - ax) * (z - az) - (bz - az) * (x - ax)) * turn < 0 || ((cx - bx) * (z - bz) - (cz - bz) * (x - bx)) * turn < 0 || ((ax - cx) * (z - cz) - (az - cz) * (x - cx)) * turn < 0) continue;
         seen[k * CELLS + i] = 1;
-        if (counts(x, z)) n++;
+        n++;
       }
   }
   return n * w * d;

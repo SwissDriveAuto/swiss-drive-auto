@@ -346,7 +346,7 @@ const under = ctx.objects.buildingsUnder?.(myHouse.id);
 - They stay solid, as under every preview. They are back during a race, and when the object goes, moves away (also while the player moves it with `move`) or its model cannot be shown.
 - Beyond the detailed buildings the simple boxes are drawn, as for a [landmark](#landmarks).
 - It changes nothing for an object with `place.replaces`, which names its buildings, and takes no building from a landmark or from another object. A building that is removed stays removed.
-- **`buildingsUnder(id)`** gives these buildings with or without the option, for where the object stands now: `id`, `at` and `size` as in `place.replaces`, `height` in metres from the lowest to the highest point (which can include a little under the ground), and `share`, how much of the building is under the object (0 to 1). An empty list means that it stands on none. `undefined` means that it is not known now: the object is not drawn (its model loads or cannot be shown, or a race runs), or the buildings around it are not loaded. Ask again later.
+- **`buildingsUnder(id)`** gives these buildings with or without the option, for where the object stands now: `id`, `at` and `size` as in `place.replaces`, `height` in metres from the lowest to the highest point (which can include a little under the ground), and `share`, how much of the building is under the object (0 to 1). An empty list means that it stands on none. `undefined` means that it is not known now: the object is not drawn (its model loads or cannot be shown, or a race runs), or the buildings around it are not loaded or cannot be read. Ask again later. A building that a landmark or an extra object already stands for is in the list, too.
 
 ### Teleport
 

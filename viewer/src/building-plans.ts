@@ -63,7 +63,7 @@ export function buildingHull(walls: BufferGeometry | undefined, roofs: BufferGeo
   return convexHull(pts);
 }
 
-/** The building's triangles in plan: x, z of three corners each. Without a roof or a floor its outline stands for them. */
+/** The building's triangles in plan: x, z of three corners each. Without a roof and a floor the hull around its walls stands for them, which fills a yard and the corner of an L. */
 export function buildingPlan(walls: BufferGeometry | undefined, roofs: BufferGeometry | undefined, b: TileBuilding): number[] {
   const out: number[] = [];
   eachVertex(walls, roofs, b, (pos, v) => out.push(pos[v * 3]!, pos[v * 3 + 2]!));
