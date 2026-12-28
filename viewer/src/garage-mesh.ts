@@ -351,20 +351,29 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
-  for (let s = 0; s < 360; s += ARC_STEP) {
-    const t = s + ARC_STEP;
-    const middle = s + ARC_STEP / 2;
+  // (also cut where the lanes meet the floors; such a corner lies on the straight side of the circle, as the floor's outline does)
+  const onSide = (radius: number, degrees: number): Vec2 => {
+    const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
+    return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
+  };
+  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...r.landing.map((d) => ((d % 360) + 360) % 360)])].sort((p, q) => p - q);
+  for (let i = 0; i + 1 < wallSteps.length; i++) {
+    const [s, t] = [wallSteps[i]!, wallSteps[i + 1]!];
+    const middle = (s + t) / 2;
     const turn = lowest(middle) - middle;
-    const pair = (radius: number): [Vec2, Vec2] => [point(radius, s), point(radius, t)];
+    const pair = (radius: number): [Vec2, Vec2] => [onSide(radius, s), onSide(radius, t)];
     for (const radius of [r.core, r.outside]) {
       const [p, q] = pair(radius);
       const covered = isStreet(mix(p, q, 0.5));
-      const bottom: Vec2 = [h(s + turn, p) - 0.05, h(t + turn, q) - 0.05];
+      // (a floor can lie deeper than the last lane beside it: the wall goes down to it, or one sees and drives below the lanes)
+      const beside = radius === r.outside ? g.floors.filter((f) => joins(f, middle, r)) : [];
+      const deepest = Math.min(...beside.map((f) => at(f.depth)));
+      const bottom: Vec2 = [Math.min(deepest, h(s + turn, p) - 0.05), Math.min(deepest, h(t + turn, q) - 0.05)];
       const top: Vec2 = covered ? [cover, cover] : radius === r.core ? [at(0), at(0)] : [edgeAt(...p), edgeAt(...q)];
       // the drum is seen from outside, the outer wall from inside
       const draw = (low: Vec2, high: Vec2, light: Lighting) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
       // holes where a floor joins
-      const holes = radius === r.outside && [middle, middle - 360].some((d) => d > r.landing[0] && d < r.landing[1]) && joins(g, middle, r) ? [...g.floors].reverse().map((f): Vec2 => [at(f.depth), at(f.depth - f.clear)]) : [];
+      const holes = [middle, middle - 360].some((d) => d > r.landing[0] && d < r.landing[1]) ? [...beside].reverse().map((f): Vec2 => [at(f.depth), at(f.depth - f.clear)]) : [];
       let low = bottom;
       for (const [h0, h1] of holes) {
         if (h0 > low[0]) draw(low, [h0, h0], { sky: 0, lamp: 0.45 });
@@ -385,7 +394,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       draw(low, top, day);
       if (radius === r.outside && !covered) {
         // (the flat part is open to the square)
-        if (!(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [point(r.outside + 0.25, s), point(r.outside + 0.25, t)]);
+        if (!(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [onSide(r.outside + 0.25, s), onSide(r.outside + 0.25, t)]);
       }
     }
   }
@@ -447,9 +456,9 @@ function arcSteps(from: number, to: number): number[] {
 }
 
 /** Whether the outline of the floors follows the outer wall of the ramp there (elsewhere the ground is behind the wall). */
-function joins(g: Garage, degrees: number, r: RoundRamp): boolean {
+function joins(f: GarageFloor, degrees: number, r: RoundRamp): boolean {
   const p = onCircle(r.around, r.outside + 0.3, degrees);
-  return inHall(ringOf(g.floors[0]!.outline), ...p);
+  return inHall(ringOf(f.outline), ...p);
 }
 
 // ---------------------------------------------------------------- stairs

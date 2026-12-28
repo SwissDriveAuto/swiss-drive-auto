@@ -64,6 +64,8 @@ const KART_CHASE = { distance: 3.9, height: 1.5, lookHeight: 0.75, follow: 12 };
 const CATCH_UP = { far: 1.6, pull: 100 } as const;
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
+/** The camera in a garage keeps this far from the walls, m. */
+const CAMERA_WALL = 0.3;
 /**
  * The chase camera in a jump (after `after` s in the air, so crests at speed do not move it): it may look
  * down to `elevMax` rad over the vehicle (`CHASE_ELEV_MAX` on the ground), rises by `follow` × how steeply
@@ -527,6 +529,8 @@ export class Driving {
       // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
       const free = Math.min(below.sight(from, this.cam), below.sight(new Vector3(tx, p.y + 0.4, tz), this.cam));
       const eye = from.lerp(this.cam, free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1);
+      // (beside a wall: far enough from it, or the picture begins behind it)
+      below.keepOff(eye, CAMERA_WALL);
       return lookFrom(eye, tx, ty, tz, 0);
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way

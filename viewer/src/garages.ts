@@ -73,6 +73,8 @@ export interface Underground {
   holds(x: number, y: number, z: number): boolean;
   /** The push out of a wall for a body circle with its wheels at height `y`. */
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined;
+  /** Moves a point in a garage along the ground until it is this far from the walls. */
+  keepOff(p: Vector3, distance: number): void;
   /** How far one sees from a point in a garage towards another, 0 … 1. */
   sight(from: Vector3, to: Vector3): number;
 }
@@ -297,6 +299,17 @@ export class Garages implements Underground {
     this.high.set(x, y + BODY, z);
     this.low.set(x, y + BODY - 0.01, z);
     return s.built!.walls.pushOut(this.low, this.high, radius);
+  }
+
+  keepOff(p: Vector3, distance: number): void {
+    // (twice: in a corner there are two walls)
+    for (let i = 0; i < 2; i++) {
+      const s = this.at(p.x, p.z);
+      const away = s?.built!.walls.pushOut(this.low.copy(p), this.high.copy(p), distance);
+      if (!away) return;
+      p.x += away.x;
+      p.z += away.z;
+    }
   }
 
   sight(from: Vector3, to: Vector3): number {

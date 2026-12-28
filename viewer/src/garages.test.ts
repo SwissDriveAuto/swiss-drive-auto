@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import { Driving } from './drive.ts';
-import { frameOf, openingsOf, spiralOf, insideRings, type Garage, type RoundRamp } from './garage.ts';
+import { flightsOf, frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, stairFrame, type Garage, type RoundRamp } from './garage.ts';
 import { Garages } from './garages.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { Walker } from './walker.ts';
@@ -12,8 +12,8 @@ import { CompositeWorld } from './world.ts';
 const load = (name: string): Garage => JSON.parse(readFileSync(new URL(`../public/models/garages/${name}.json`, import.meta.url), 'utf8')) as Garage;
 
 /** A garage under ground that falls a little to the south, with a car and a walker. */
-function scene(name: string) {
-  const g = load(name);
+function scene(name: string, change?: (g: Garage) => Garage) {
+  const g = change ? change(load(name)) : load(name);
   const origin = { e0: g.at[0], n0: g.at[1] };
   const frame = frameOf(g, origin);
   const round = g.ramps.find((r) => r.kind === 'round');
@@ -197,4 +197,88 @@ test('one gets out of a car in a garage, and into it again where it stands', () 
   walker.teleport(...([s.toWorld(-60, 8)].map(([a, b]) => [a, floor + 0.05, b] as const)[0]!));
   s.d.enter(walker, 1);
   assert.ok(s.d.car.position.distanceTo(parked) < 0.05);
+});
+
+/** A third floor, and the lanes meet the floors somewhere else. */
+const deeper = (g: Garage): Garage => ({
+  ...g,
+  floors: [...g.floors, { ...g.floors[1]!, depth: 9.7 }],
+  ramps: g.ramps.map((r) => (r.kind === 'round' ? { ...r, landing: [91, 171] as const } : r)) as Garage['ramps'],
+});
+
+for (const [name, change] of [['straight'], ['lugano-piazza-castello'], ['lugano-piazza-castello', deeper]] as const)
+  test(`from every place in ${name}${change ? ' with a third floor' : ''} one sees out only through an opening`, () => {
+    const s = scene(name, change);
+    const openings = openingsOf(s.g);
+    s.garages.hidesTerrain(...s.toWorld(-2, -8));
+    const from: [number, number, number][] = [];
+    // (the steps are solid: on them one stands higher)
+    const inStairs = (x: number, y: number) => (s.g.stairs ?? []).some((t) => x > t.at[0] && x < t.at[0] + t.size[0] && y > t.at[1] && y < t.at[1] + t.size[1]);
+    for (const t of s.g.stairs ?? []) {
+      const turn = stairFrame(t);
+      for (const { box: [x0, y0, x1, y1], down, from: top, to } of flightsOf(t, s.g.floors)) for (const w of [0.1, 0.5, 0.9]) {
+        const [x, y] = turn([(x0 + x1) / 2, down === 1 ? y0 + (y1 - y0) * w : y1 - (y1 - y0) * w]);
+        from.push([x, y, top + (to - top) * w]);
+      }
+    }
+    for (const f of s.g.floors) {
+      const ring = ringOf(f.outline);
+      const xs = ring.map((p) => p[0]);
+      const ys = ring.map((p) => p[1]);
+      for (let x = Math.min(...xs) + 1.3; x < Math.max(...xs); x += 4.1) for (let y = Math.min(...ys) + 1.1; y < Math.max(...ys); y += 3.7) if (insideRings([ring], x, y) && !inStairs(x, y)) from.push([x, y, f.depth]);
+    }
+    for (const r of s.g.ramps)
+      if (r.kind === 'round') {
+        const spiral = spiralOf(r, s.g.floors);
+        for (let a = r.top[1] + 90; a < spiral.end; a += 17) for (const radius of [6.7, 11.4]) from.push([...onCircle(r.around, radius, a), spiral.depthAt(a)]);
+      }
+    assert.ok(from.length > 50);
+    const out: string[] = [];
+    for (const [x, y, depth] of from) for (const eye of [0.4, 1.7]) {
+      const [wx, wz] = s.toWorld(x, y);
+      const h = s.g.height - depth + eye;
+      if (h > s.g.height - 0.3 && insideRings(openings, x, y)) continue; // the head is out
+      for (let turn = 0; turn < 360; turn += 7) for (const tilt of [-0.4, -0.12, 0, 0.12, 0.5]) {
+        const [dx, dy] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+        const [tx, tz] = s.toWorld(x + dx * 300, y + dy * 300);
+        if (s.garages.sight(new Vector3(wx, h, wz), new Vector3(tx, h + tilt * 300, tz)) < 1) continue;
+        // where it comes to the height of the ground
+        const far = tilt > 0 ? (s.g.height - h) / tilt : 0;
+        if (tilt > 0 && insideRings(openings, x + dx * far, y + dy * far)) continue;
+        out.push(`${[x, y, depth].map((v) => v.toFixed(1))} +${eye}, ${turn}° ${tilt}`);
+      }
+    }
+    assert.equal(out.length, 0, `${out.length} lines of sight, such as ${out.slice(0, 6).join(' | ')}`);
+  });
+
+for (const change of [undefined, deeper]) test(`nobody drives or walks from a floor below the lanes of a round ramp${change ? ', also with a third floor' : ''}`, () => {
+  const s = scene('lugano-piazza-castello', change);
+  const r = s.g.ramps[0] as RoundRamp;
+  s.garages.hidesTerrain(...s.toWorld(-2, -8));
+  for (const f of s.g.floors)
+    for (let a = r.landing[1] + 4; a < 268; a += 5) {
+      const [x, z] = s.toWorld(...onCircle(r.around, r.outside + 0.3, a));
+      for (const radius of [0.35, 0.8]) assert.ok(s.garages.push(x, s.g.height - f.depth, z, radius), `${f.depth} m deep, ${a}°`);
+      const [low, high] = [0.35, 1.45].map((h) => new Vector3(x, s.g.height - f.depth + h, z));
+      assert.ok(s.world.pushOut(low!, high!, 0.35), `on foot, ${f.depth} m deep, ${a}°`);
+    }
+});
+
+test('the camera of a car close to a wall never stands in it', () => {
+  const s = scene('lugano-piazza-castello');
+  s.garages.hidesTerrain(...s.toWorld(-2, -8));
+  for (const f of s.g.floors)
+    for (const [x, y] of [[-8, -14.6], [-60, -14.6], [-60, 14.6], [-107, 0], [-7, 14.6]] as const)
+      for (let a = 0; a < 360; a += 15) {
+        const [px, pz] = s.toWorld(x, y);
+        const [qx, qz] = s.toWorld(x + Math.cos((a * Math.PI) / 180), y + Math.sin((a * Math.PI) / 180));
+        s.d.car.place(px, pz, Math.atan2(-(qx - px), -(qz - pz)), s.g.height - f.depth + 0.05);
+        const c = s.d.camera(1);
+        const eye = new Vector3(c.x, c.y, c.z);
+        assert.equal(s.garages.sight(new Vector3(px, s.g.height - f.depth + 1.1, pz), eye), 1, `behind a wall: ${x} ${y}, ${a}°`);
+        for (let turn = 0; turn < 360; turn += 30) {
+          const near = eye.clone().add(new Vector3(Math.cos(turn), 0, Math.sin(turn)).multiplyScalar(0.2));
+          assert.equal(s.garages.sight(eye, near), 1, `in a wall: ${x} ${y}, ${a}°`);
+        }
+      }
 });
