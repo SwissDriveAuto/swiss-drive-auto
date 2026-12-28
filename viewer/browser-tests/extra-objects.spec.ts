@@ -379,7 +379,7 @@ test('an own object hides the plain house that it stands on, also while it is mo
     expect(await under()).toEqual([]);
     await page.keyboard.press('Escape');
     await page.locator('.confirm-dialog').getByRole('button', { name: text('game.confirm.yes') }).click();
-    await until('it was not saved', [true, true, false, true]);
+    await until('back at its first place', [true, true, false, true]);
 
     // two houses in two tiles
     await show([object('long', 496, 37)]);
