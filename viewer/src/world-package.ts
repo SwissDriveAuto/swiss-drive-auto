@@ -100,6 +100,7 @@ import type { TreeSeason } from './settings.ts';
 import { PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
+import { cutWalls, type GoneWalls } from './gone-walls.ts';
 import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
 import { createBarrierMaterial, type BarrierMaterial } from './barrier-material.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
@@ -708,6 +709,8 @@ export class WorldStreamer implements Scenery {
   /** The walls beside the roads: where they stop somebody, and their material (made with the first tile). */
   private readonly barriers = new WallBarriers();
   private wallMaterial: WallMaterial | undefined;
+  /** Walls that are not there in reality. */
+  private goneWalls: GoneWalls[] = [];
   private barrierMaterial: BarrierMaterial | undefined;
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
@@ -904,6 +907,7 @@ export class WorldStreamer implements Scenery {
     if (opts.garages?.length && !projectionOf(m)) {
       this.garages = new Garages(opts.garages, m.origin, this.terrainHeightAt, opts.graphics.night);
       this.root.add(this.garages.root);
+      this.goneWalls = this.garages.goneWalls();
       for (const part of this.garages.parts()) opts.world.add(part);
     }
     // what grows has its foot in the ground, and that may be the ceiling of a garage
@@ -2713,8 +2717,10 @@ export class WorldStreamer implements Scenery {
           m.material = mats.material;
           m.customDepthMaterial = mats.depth;
         } else m.material = (this.wallMaterial ??= this.makeWallMaterial()).material;
+        const cut = extras && !isBarrier(extras.walls) && this.goneWalls.length ? cutWalls(m.geometry, extras.sides, this.goneWalls) : undefined;
+        if (cut) m.geometry = cut.geometry;
         // (a kind of a later version is neither drawn nor solid)
-        if (extras) known.push({ extras, mesh: m });
+        if (extras) known.push({ extras: cut ? { ...extras, sides: cut.sides } : extras, mesh: m });
         else m.visible = false;
         it.bytes += m.geometry.getAttribute('position').count * 36 + (m.geometry.index?.array.byteLength ?? 0);
       });

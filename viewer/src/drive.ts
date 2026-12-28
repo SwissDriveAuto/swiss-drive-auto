@@ -257,7 +257,8 @@ export class Driving {
     // on a bridge or in a tunnel the deck (as when getting in), elsewhere the road on the ground
     const hit = nearY === undefined ? this.world.roads.nearest(x, z, 10, yaw) : this.roadOf(x, z, nearY, 10, yaw, level);
     const on = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? hit : undefined;
-    const near = on ? this.world.roads.heightOn(on.segment, on.t) : level === 'tunnel' && nearY !== undefined ? nearY : (t ?? 0);
+    const below = nearY !== undefined && !!this.world.underground?.holds(x, nearY, z);
+    const near = on ? this.world.roads.heightOn(on.segment, on.t) : (level === 'tunnel' || below) && nearY !== undefined ? nearY : (t ?? 0);
     const to = on?.segment.tunnel ? 'tunnel' : level;
     const y = this.groundAt(x, z, near, to, to === 'tunnel') ?? near;
     this.vehicle.place(x, z, yaw, y + 0.3, to);
@@ -355,7 +356,9 @@ export class Driving {
       const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
-      if (!this.world.obstacles.pushOut(bottom, top, o.radius) && !this.world.underground?.push(x, g, z, o.radius)) {
+      // (in a garage a wall can stand between the vehicle and the spot)
+      const clear = !this.world.underground || this.world.underground.sight(v.position.clone().setY(v.position.y + 1), new Vector3(x, g + 1, z)) === 1;
+      if (clear && !this.world.obstacles.pushOut(bottom, top, o.radius) && !this.world.underground?.push(x, g, z, o.radius)) {
         spot = s;
         break;
       }
@@ -522,7 +525,7 @@ export class Driving {
       if (roof !== undefined) this.cam.y = Math.min(this.cam.y, roof - 0.35);
       // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
       const free = Math.min(below.sight(from, this.cam), below.sight(new Vector3(tx, p.y + 0.4, tz), this.cam));
-      const eye = from.lerp(this.cam, Math.max(0.15, free < 1 ? free - 0.4 / Math.max(1, distance) : 1));
+      const eye = from.lerp(this.cam, free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1);
       return lookFrom(eye, tx, ty, tz, 0);
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way

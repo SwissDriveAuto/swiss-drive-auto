@@ -182,6 +182,7 @@ function inHall(ring: readonly Vec2[], x: number, y: number): boolean {
 function closedParts(g: Garage, floor: number, p: Vec2, q: Vec2): Vec2[] {
   const middle = mix(p, q, 0.5);
   const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  let parts: Vec2[] = [[0, 1]];
   for (const r of g.ramps) {
     if (r.kind === 'round') {
       // (the ramp builds its own wall, with a hole where it comes in)
@@ -191,10 +192,11 @@ function closedParts(g: Garage, floor: number, p: Vec2, q: Vec2): Vec2[] {
       const along = (r.to[0] - p[0]) * ux + (r.to[1] - p[1]) * uy;
       const across = (r.to[1] - p[1]) * ux - (r.to[0] - p[0]) * uy;
       if (Math.abs(across) > 0.1 || along < 0 || along > length) continue;
-      return ([[0, (along - r.width / 2) / length], [(along + r.width / 2) / length, 1]] as Vec2[]).filter(([s, t]) => t - s > 1e-6);
+      const [from, to] = [(along - r.width / 2) / length, (along + r.width / 2) / length];
+      parts = parts.flatMap(([s, t]): Vec2[] => [[s, Math.min(t, from)], [Math.max(s, to), t]]).filter(([s, t]) => t - s > 1e-6);
     }
   }
-  return [[0, 1]];
+  return parts;
 }
 
 function places(b: Builder, r: PlaceRow, low: number, high: number): void {

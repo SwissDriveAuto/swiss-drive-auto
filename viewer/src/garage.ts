@@ -90,6 +90,11 @@ export interface Garage {
   floors: readonly GarageFloor[];
   ramps: readonly (StraightRamp | RoundRamp)[];
   stairs?: readonly Stair[];
+  /**
+   * Areas where walls of the map are gone: each a ring of corners. A survey can have the wall of the garage itself, deep in the ground,
+   * and the map then shows it on the street. (In the openings there are never walls of the map.)
+   */
+  noWalls?: readonly (readonly Vec2[])[];
   /** Low walls around the openings, m high (0: the place has its own). */
   parapet: number;
 }

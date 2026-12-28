@@ -18,6 +18,7 @@ import { Collider, type CollisionWorld } from './collider.ts';
 import { nearestEye, type Eye } from './eyes.ts';
 import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
+import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
 import type { WorldPart } from './world.ts';
 
@@ -249,6 +250,14 @@ export class Garages implements Underground {
     }));
   }
 
+  /** Where the walls of the map are gone: over the openings, and where a garage says so. */
+  goneWalls(): GoneWalls[] {
+    return this.slots.flatMap(({ garage, openings }) => {
+      const { toWorld } = frameOf(garage, this.origin);
+      return [...openings, ...(garage.noWalls ?? []).map((ring) => ring.map(([x, y]) => toWorld(x, y)))].map(goneWalls);
+    });
+  }
+
   private at(x: number, z: number): Slot | undefined {
     for (const s of this.slots) if (within(s.box, x, z, 1) && this.built(s)) return s;
     return undefined;
@@ -257,7 +266,9 @@ export class Garages implements Underground {
   groundAt(x: number, z: number, y: number, top: number | undefined): number | undefined {
     const s = this.at(x, z);
     if (!s) return top;
-    const surface = within(s.hole, x, z) && insideRings(s.openings, x, z) ? undefined : top;
+    // (a bridge over the opening stays)
+    const open = within(s.hole, x, z) && insideRings(s.openings, x, z) && (top === undefined || top < (this.terrainAt(x, z) ?? top) + 1);
+    const surface = open ? undefined : top;
     const floor = s.built!.floors.groundAt(x, z, y + REACH, y + REACH - s.box.minY + 1);
     if (surface !== undefined && surface <= y + REACH) return floor === undefined ? surface : Math.max(surface, floor);
     // (a wheel behind a wall, in the rock: as high as the others)

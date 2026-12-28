@@ -103,13 +103,17 @@ function openPublished(base: string, params: URLSearchParams): Promise<Published
 /** `?garages=<name>,…`: the garages with these names that come with the viewer. */
 function garagesParam(params: URLSearchParams): Promise<Garage[]> {
   const names = (params.get('garages') ?? '').split(',').filter((n) => /^[a-z0-9-]+$/.test(n));
-  return Promise.all(
-    names.map(async (n) => {
+  const load = async (n: string): Promise<Garage[]> => {
+    try {
       const res = await fetch(`./models/garages/${n}.json`);
-      if (!res.ok) throw new Error(`models/garages/${n}.json: HTTP ${res.status}`);
-      return (await res.json()) as Garage;
-    }),
-  );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return [(await res.json()) as Garage];
+    } catch (e) {
+      console.error(`[garages] models/garages/${n}.json:`, e);
+      return [];
+    }
+  };
+  return Promise.all(names.map(load)).then((list) => list.flat());
 }
 
 /** Starts the local game; the handle's debug object becomes `window.vt` (console and test scripts). */
