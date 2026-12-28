@@ -313,9 +313,10 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 | Member | |
 |---|---|
 | `available` | Whether this map can show them: a map in Swiss coordinates. Known from `worldReady` on. |
-| `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. With `insteadOf` one of them stands for an extra object of yours, see below. |
+| `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. With `insteadOf` one of them stands for an extra object of yours, with `hidesBuildings` it hides the plain buildings under it, see below. |
 | `ground(at?, reach?)` | A `place` on the ground under a point of the window (`clientX`, `clientY`), else in front of the player. With `reach` (m around the middle of the object) it is never so near that the player would stand in it. Undefined while there is no ground. |
 | `move(id, save)` | Lets the player move and turn a shown object with the mouse, the keys or the gamepad. The map and the settings close, and the player goes there when it is far away. `save(place)` is called when the player saves; when it rejects, the tool stays open and says so. Resolves with `true` when the tool was closed and with `false` when it did not open, for example during a race. |
+| `buildingsUnder?(id)` | The plain buildings that a shown object stands on, see below. Always set by the engine; optional in the type like `openMenuPage`. |
 
 They are always previews, whatever `state` says: they stop nobody, the screen says "Preview", and they are gone during a race. They are checked like the objects of a host and share the same limits for what is drawn. They are not in `shownExtraObjects()` and not in the credits. They go when the plugin goes.
 
@@ -331,6 +332,21 @@ ctx.objects.show([{ ...newVersion, id: 'fountain-new', insteadOf: 'fountain' }])
 - During a race the new one is gone and the old one is there, drawn and solid from before the vehicle is put on the line. So the race is the same for everybody.
 - The old one comes back when the list no longer names it and when the plugin goes. It can also come later than the new one, with its area.
 - An id that no extra object has changes nothing. A [landmark](#landmarks) cannot be named.
+
+**On a building of the map.** An object on free ground is drawn together with the plain building that the map has there, and a smaller one is hidden inside it. With `hidesBuildings: true` these buildings are not drawn while the object is. You do not need their numbers:
+
+```ts
+ctx.objects.show([{ ...myHouse, hidesBuildings: true }]);
+
+const under = ctx.objects.buildingsUnder?.(myHouse.id);
+// [{ id: '…', at: [2600010.5, 1200020], size: [40, 50], height: 20, share: 0.3 }], or undefined: not known now
+```
+
+- **Which buildings.** Those that share at least a quarter of the smaller of the two, the building or the object, with it. The object counts as the turned rectangle of its `size` around `place.at`, the building as what its walls and roofs cover from above: a yard is not covered. So a small model in a large building hides it, and a neighbour that only touches the object, or that it reaches into a little, stays.
+- They stay solid, as under every preview. They are back during a race, and when the object goes, moves away (also while the player moves it with `move`) or its model cannot be shown.
+- Beyond the detailed buildings the simple boxes are drawn, as for a [landmark](#landmarks).
+- It changes nothing for an object with `place.replaces`, which names its buildings, and takes no building from a landmark or from another object. A building that is removed stays removed.
+- **`buildingsUnder(id)`** gives these buildings with or without the option, for where the object stands now: `id`, `at` and `size` as in `place.replaces`, `height` in metres from the lowest to the highest point (which can include a little under the ground), and `share`, how much of the building is under the object (0 to 1). An empty list means that it stands on none. `undefined` means that it is not known now: the object is not drawn (its model loads or cannot be shown, or a race runs), or the buildings around it are not loaded or cannot be read. Ask again later. A building that a landmark or an extra object already stands for is in the list, too.
 
 ### Teleport
 

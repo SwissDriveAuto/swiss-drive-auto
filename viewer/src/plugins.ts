@@ -9,6 +9,7 @@
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
 import type { BenchmarkReport } from './benchmark-format.ts';
+import type { BuildingUnder } from './buildings-under.ts';
 import type { ExtraObject, PluginObject } from './extra-objects.ts';
 import type { OpenPictureResult } from './game-open-picture.ts';
 import type { PausePictureTools } from './game-picture.ts';
@@ -457,6 +458,13 @@ export interface PluginObjects {
    * the tool stays open and says why. Resolves when the tool was closed; false when it did not open (a race, for example).
    */
   move(id: string, save: (place: ExtraObject['place']) => Promise<void>): Promise<boolean>;
+  /**
+   * The plain buildings of the map that an object stands on where it is now: those that `hidesBuildings` hides, whether it
+   * has that or not. Undefined: not known now, because the object is not drawn (its model loads or cannot be shown, a
+   * race) or the buildings there are not loaded or cannot be read; ask again later. The engine always sets it; it is optional so that a
+   * host's own test doubles stay valid.
+   */
+  buildingsUnder?(id: string): BuildingUnder[] | undefined;
 }
 
 /** Where `PluginContext.teleport` goes. */
@@ -582,6 +590,7 @@ export class PluginHost<Handle = unknown> {
                 },
                 ground: (at, reach) => objects.ground(at, reach),
                 move: async (id, save) => live && objects.move(id, save),
+                buildingsUnder: (id) => objects.buildingsUnder?.(id),
                 show: (list) => {
                   if (!live) return void refused('objects');
                   if (!shows) undo.push(() => objects.show([], plugin));

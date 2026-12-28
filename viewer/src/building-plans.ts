@@ -63,6 +63,15 @@ export function buildingHull(walls: BufferGeometry | undefined, roofs: BufferGeo
   return convexHull(pts);
 }
 
+/** The building's triangles in plan: x, z of three corners each. Without a roof and a floor the hull around its walls stands for them, which fills a yard and the corner of an L. */
+export function buildingPlan(walls: BufferGeometry | undefined, roofs: BufferGeometry | undefined, b: TileBuilding): number[] {
+  const out: number[] = [];
+  eachVertex(walls, roofs, b, (pos, v) => out.push(pos[v * 3]!, pos[v * 3 + 2]!));
+  for (let t = 0; t < out.length; t += 6) if (Math.abs((out[t + 2]! - out[t]!) * (out[t + 5]! - out[t + 1]!) - (out[t + 3]! - out[t + 1]!) * (out[t + 4]! - out[t]!)) > 0.01) return out;
+  const hull = buildingHull(walls, roofs, b);
+  return hull.slice(2).flatMap((p, k) => [...hull[0]!, ...hull[k + 1]!, ...p]);
+}
+
 /** Whether (x, z) is inside a convex ring of positive signed area. */
 export function insideConvex(ring: readonly Vec2[], x: number, z: number): boolean {
   if (ring.length < 3) return false;

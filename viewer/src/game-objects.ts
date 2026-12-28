@@ -287,6 +287,7 @@ export function makeGameObjects(host: GameObjectsHost) {
     },
     ground: groundPlace,
     move: moveOwnObject,
+    buildingsUnder: (id: string) => game.worldPkg?.buildingsUnder(id),
   };
 
   return {

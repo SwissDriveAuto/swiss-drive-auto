@@ -81,7 +81,7 @@ import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
-import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
+import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -106,6 +106,7 @@ import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import type { ExtraObjects } from './extra-objects.ts';
 import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
 import { highest } from './teleport.ts';
+import { groundReach, shareUnder, type BuildingUnder, type ObjectGround } from './buildings-under.ts';
 import { matchReplaced, type BuildingBox } from './landmarks.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
@@ -458,6 +459,8 @@ interface Item {
   leftOut?: string;
   /** Buildings: which of them each landmark near the tile stands for (`matchReplaced`), by its list. */
   landmarks?: WeakMap<readonly BuildingBox[], number[]>;
+  /** Buildings: those that an object of the player's own stands on, by the place that it covers. */
+  under?: WeakMap<ObjectGround, readonly { j: number; share: number }[]>;
   /** Buildings: those that are not there at all, removed ones and those under the player's house (indices into `extras.buildings`). */
   gone?: ReadonlySet<number>;
   /** Buildings: the buildings hidden as removed (indices into `extras.buildings`). */
@@ -496,6 +499,8 @@ export interface PickedBuilding {
 
 /** Removed buildings this far outside a tile are still matched against it, m. */
 const REMOVAL_MARGIN = 60;
+/** A building belongs to the tile of its middle, and can go this far beyond it, m: a tile this near that is not loaded can have one that counts. */
+const BUILDING_REACH = 300;
 /** The 3D trees' cells: this many along each side of a finest terrain tile. */
 const LEAF_CELLS = 2;
 
@@ -1759,6 +1764,7 @@ export class WorldStreamer implements Scenery {
     const roofs = it.roofs?.geometry;
     const geometries = [walls, roofs].filter((g): g is BufferGeometry => !!g?.index);
     this.leaveOut(it, []);
+    delete it.under;
     const wanted = near(it.box, this.buildingRemovals);
     const cleared = near(it.box, this.landmarks?.cleared ?? []);
     this.resetIndices(it, geometries, wanted.length + cleared.length > 0);
@@ -1818,6 +1824,7 @@ export class WorldStreamer implements Scenery {
    * model is there or not.
    *
    * An extra object that one of the player's own stands for (`insteadOf`) is not shown, and its buildings do not come back.
+   * Last, an object of the player's own can hide the plain buildings that it stands on (`hidesBuildings`): it takes none from a landmark.
    */
   private showLandmarks(): void {
     if (!this.landmarks) return;
@@ -1846,7 +1853,52 @@ export class WorldStreamer implements Scenery {
         const before = out.get(it) ?? [];
         out.set(it, [...before, ...list.filter((j) => j >= 0 && !it.gone?.has(j) && !before.includes(j))]);
       }
+    for (const ground of this.landmarks.hidingGrounds())
+      for (const [it, list] of this.tilesUnder(ground)) {
+        const before = out.get(it) ?? [];
+        out.set(it, [...before, ...list.flatMap(({ j }) => (before.includes(j) ? [] : [j]))]);
+      }
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready') this.leaveOut(it, out.get(it) ?? []);
+  }
+
+  /** The loaded building tiles, with those of their buildings that an object of the player's own stands on (measured once for each place; not those that are gone). */
+  private *tilesUnder(g: ObjectGround): Generator<[Item, readonly { j: number; share: number }[]]> {
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.extras) continue;
+      it.under ??= new WeakMap();
+      let list = it.under.get(g);
+      if (!list) {
+        const { walls, roofs } = solidOf(it);
+        // (the boxes of the groups are those of the buildings themselves, which can go beyond the tile)
+        const near = it.extras.groups.some(({ min, max }) => nearBox({ minX: min[0], minY: min[1], minZ: min[2], maxX: max[0], maxY: max[1], maxZ: max[2] }, g.x, g.z, groundReach(g)));
+        const boxes = near ? this.boxesOf(it) : undefined;
+        list = !boxes ? [] : it.extras.buildings.flatMap((b, j) => {
+          const share = it.gone?.has(j) ? undefined : shareUnder(() => buildingPlan(walls, roofs, b), boxes, j, g);
+          return share === undefined ? [] : [{ j, share }];
+        });
+        it.under.set(g, list);
+      }
+      yield [it, list];
+    }
+  }
+
+  /** The plain buildings that an object of the player's own stands on (plugins.ts `PluginObjects.buildingsUnder`); undefined: it is not drawn, or the buildings there are not loaded, or cannot be read. */
+  buildingsUnder(id: string): BuildingUnder[] | undefined {
+    const g = this.landmarks?.ownGround(id);
+    if (!g) return undefined;
+    const there = (t: LayerTile): boolean => {
+      const it = this.items.get(`buildings:${t.id}`);
+      return it?.state === 'ready' && !!it.extras;
+    };
+    if (this.buildingTiles.some((t) => nearBox(t.box, g.x, g.z, groundReach(g) + BUILDING_REACH) && !there(t))) return undefined;
+    const cm = (v: number): number => Math.round(v * 100) / 100;
+    const { e0, n0 } = this.origin;
+    return [...this.tilesUnder(g)].flatMap(([it, list]) =>
+      list.map(({ j, share }) => {
+        const { min, max, ref } = this.describeBuilding(it, j, 0);
+        return { id: ref, at: [cm(e0 + (min.x + max.x) / 2), cm(n0 - (min.z + max.z) / 2)] as const, size: [cm(max.x - min.x), cm(max.z - min.z)] as const, height: cm(max.y - min.y), share };
+      }),
+    );
   }
 
   /** The buildings of a tile with their places and sizes. */

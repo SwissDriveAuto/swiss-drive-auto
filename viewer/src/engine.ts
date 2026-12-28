@@ -102,6 +102,7 @@ export type { UserStore, Collection, StoredEntry } from './user-store.ts';
 export { landmarkFolder } from './landmark-layer.ts';
 export type { LandmarkSource, LandmarkEntry } from './landmark-layer.ts';
 export type { ExtraObject, ExtraObjects, ObjectArea, PluginObject } from './extra-objects.ts';
+export type { BuildingUnder } from './buildings-under.ts';
 export { vehicleFolder } from './vehicle-list.ts';
 export type { VehicleSource, VehicleEntry } from './vehicle-list.ts';
 export type { RaceBox, RaceDigest, RaceQuery } from './race-summary.ts';
