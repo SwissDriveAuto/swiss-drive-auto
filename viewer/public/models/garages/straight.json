@@ -1,0 +1,20 @@
+{
+  "id": "straight",
+  "at": [2717570, 1096004],
+  "heading": 4.9,
+  "height": 274.5,
+  "parapet": 0.9,
+  "floors": [
+    {
+      "depth": 3.2,
+      "clear": 2.4,
+      "outline": [[-50, -9], [0, -9], [0, 9], [-50, 9]],
+      "lamps": [0],
+      "rows": [
+        { "from": [-48, 4], "to": [-6, 4], "count": 15, "depth": 5, "pillarEvery": 3 },
+        { "from": [-6, -4], "to": [-48, -4], "count": 15, "depth": 5, "pillarEvery": 3 }
+      ]
+    }
+  ],
+  "ramps": [{ "kind": "straight", "from": [24, 0], "to": [0, 0], "width": 6, "floor": 0 }]
+}

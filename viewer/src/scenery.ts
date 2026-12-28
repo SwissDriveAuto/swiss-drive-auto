@@ -54,6 +54,7 @@ export interface DriveRoads {
   around?(x: number, z: number): Promise<void>;
   collarRoofAt?: DriveWorld['collarRoofAt'];
   barriers?: DriveWorld['barriers'];
+  underground?: DriveWorld['underground'];
 }
 
 export interface Scenery {

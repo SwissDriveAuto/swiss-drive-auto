@@ -157,6 +157,7 @@ export function makeGameFrame(host: GameFrameHost) {
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
   function shelters(x: number, z: number, r: number): OpeningBox[] {
     const found = game.worldPkg?.tunnels?.insides(x, z, r) ?? [];
+    found.push(...(game.worldPkg?.garages?.insides(x, z, r) ?? []));
     const houseInside = houseArea.inside();
     if (houseInside && Math.hypot(houseInside[0] - x, houseInside[1] - z) <= r + Math.hypot(houseInside[4], houseInside[5])) found.unshift(houseInside);
     return found;

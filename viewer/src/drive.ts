@@ -18,6 +18,7 @@ import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
+import type { Underground } from './garages.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -33,6 +34,8 @@ export interface DriveWorld {
   barriers?: { push(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined };
   /** The flat roof over a vehicle in the collar of a low tunnel's mouth (`Tunnels.collarRoofAt`): there the road's tunnel has not started yet. */
   collarRoofAt?(x: number, z: number, y: number, level: Level | undefined): number | undefined;
+  /** The garages under the ground (garages.ts), on a map that has any. */
+  underground?: Underground;
 }
 
 export type CameraView = 'chase' | 'hood';
@@ -115,8 +118,8 @@ export class Driving {
     const env = {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
-      roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level),
-      surfaceAt: (x: number, z: number, race: boolean) => world.roads.surfaceAt(x, z, race),
+      roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level) ?? world.underground?.ceilingAt(x, z, y + 0.5),
+      surfaceAt: (x: number, z: number, race: boolean) => (world.underground?.holds(x, this.vehicle.position.y, z) ? 'paved' : world.roads.surfaceAt(x, z, race)),
       obstacles: world.obstacles,
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
@@ -226,8 +229,9 @@ export class Driving {
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
   groundAt(x: number, z: number, nearY: number, level?: Level, airborne?: boolean): number | undefined {
-    const g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
+    let g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
     const extra = this.extraGround?.(x, z, nearY);
+    if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
   }
 
@@ -302,7 +306,7 @@ export class Driving {
   enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
     const p = walker.position;
     if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
-    else if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    else if (!this.enterBelow(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
@@ -311,6 +315,21 @@ export class Driving {
     this.showModels();
     this.sync(walker);
     return undefined;
+  }
+
+  /**
+   * In a garage nobody is brought up to the street: one gets into the vehicle where it stands when it is in the garage
+   * too, or has it here when there is room.
+   */
+  private enterBelow({ x, y, z }: Vector3, yaw: number): boolean {
+    const below = this.world.underground;
+    if (!below?.holds(x, y, z)) return false;
+    const v = this.vehicle;
+    if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
+    v.place(x, z, yaw, y + 0.3);
+    this.probeLow.set(x, y + 0.6, z);
+    this.probeHigh.set(x, y + 1.4, z);
+    return !this.world.obstacles.pushOut(this.probeLow, this.probeHigh, CAR.width / 2 + 0.3);
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */
@@ -497,23 +516,36 @@ export class Driving {
       const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel, this.camLevel === 'tunnel');
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
+    const below = this.world.underground?.holds(p.x, p.y, p.z) ? this.world.underground : undefined;
+    if (below) {
+      // in a garage: straight back to the first wall or ceiling, and never close under a ceiling
+      const from = new Vector3(tx, ty, tz);
+      const roof = below.ceilingAt(tx, tz, ty);
+      if (roof !== undefined) this.cam.y = Math.min(this.cam.y, roof - 0.35);
+      const free = below.sight(from, this.cam);
+      const eye = from.lerp(this.cam, Math.max(0.15, free < 1 ? free - 0.4 / Math.max(1, distance) : 1));
+      return lookFrom(eye, tx, ty, tz, 0);
+    }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
     const eye = this.cam.clone();
     const probe = new Vector3();
-    const below = new Vector3();
+    const probeFoot = new Vector3();
     for (let i = 1; i <= CAMERA_PROBES; i++) {
       probe.set(tx, ty, tz).lerp(this.cam, i / CAMERA_PROBES);
-      below.copy(probe).setY(probe.y - 0.01);
-      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(below, probe, 0.35)) {
+      probeFoot.copy(probe).setY(probe.y - 0.01);
+      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(probeFoot, probe, 0.35)) {
         eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, (i - 1) / CAMERA_PROBES));
         break;
       }
     }
-    const dx = tx - eye.x;
-    const dy = ty - eye.y;
-    const dz = tz - eye.z;
     // the bike's chase camera follows a little of its lean (not while it lies on its side)
     const roll = bike && !this.bike.crash ? v.roll * 0.25 : 0;
-    return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), roll };
+    return lookFrom(eye, tx, ty, tz, roll);
   }
+}
+
+/** A camera at `eye` that looks at a point. */
+function lookFrom(eye: Vector3, x: number, y: number, z: number, roll: number): CameraPose {
+  const [dx, dy, dz] = [x - eye.x, y - eye.y, z - eye.z];
+  return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), roll };
 }

@@ -1,0 +1,302 @@
+/**
+ * The underground garages of a map (garage.ts), while the game runs: the map itself is not changed.
+ *
+ * - **The hole:** the terrain's materials discard what lies in the openings of the garage nearest to the camera (a free
+ *   outline, tested as edges). Each camera has its own, so two people on a split screen each see their hole (`aim`).
+ *   The terrain does not collide there either, for all garages.
+ * - **The rooms:** one mesh for each garage near a camera, built from the ground as it is there now, and again when finer
+ *   terrain has come. Its floors carry and its walls stop people and vehicles.
+ * - **Which ground:** a garage lies under the terrain, so a place has several floors. The highest one that the wheels or the
+ *   feet can reach from where they are counts.
+ *
+ * A map without garages has none of this: no patch of a material, no collision part, no test per wheel.
+ */
+import { DoubleSide, Group, Ray, Vector3, Vector4, type Material, type MeshBasicMaterial, type Mesh } from 'three';
+import type { OpeningBox } from '../../tools/map/tunnels.ts';
+import type { Vec2 } from '../../tools/house/types.ts';
+import { Collider, type CollisionWorld } from './collider.ts';
+import { nearestEye, type Eye } from './eyes.ts';
+import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
+import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
+import type { NightUniforms } from './headlights.ts';
+import type { WorldPart } from './world.ts';
+
+/** Edges of openings that the terrain's shader tests, for one garage. */
+export const MAX_EDGES = 96;
+/** The ground is open and the rooms are drawn this near to a camera, m. */
+export const GARAGE_RADIUS = 700;
+/** The ground around the openings is looked at again after so many updates; a change of more than this builds the garage again, m. */
+const LOOK_AGAIN = 60;
+const MOVED = 0.015;
+/** Wheels climb onto what is at most this much higher, m. */
+const REACH = 1;
+/** Something this far under the ground is below it, m. */
+const BELOW = 1.2;
+/** Nothing grows this near to an opening, m. */
+const ROOTS = 1.5;
+
+interface Built {
+  geometry: GarageGeometry;
+  mesh: Mesh;
+  floors: Collider;
+  walls: Collider;
+  /** The ground at the corners of the openings when it was built. */
+  ground: number[];
+}
+
+interface Slot {
+  garage: Garage;
+  /** Its middle and how far it reaches, world x/z. */
+  x: number;
+  z: number;
+  box: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number };
+  /** The openings in world x/z, and the box around them. */
+  openings: Vec2[][];
+  hole: { minX: number; maxX: number; minZ: number; maxZ: number };
+  material: MeshBasicMaterial;
+  built?: Built;
+  age: number;
+}
+
+/** What a vehicle and its camera need to know of what is below the ground. */
+export interface Underground {
+  /** The ground for wheels near height `y`, where `top` is the ground without garages. */
+  groundAt(x: number, z: number, y: number, top: number | undefined): number | undefined;
+  /** The ceiling over something at height y in a garage. */
+  ceilingAt(x: number, z: number, y: number): number | undefined;
+  /** Whether something at height y is in a garage, below the ground. */
+  holds(x: number, y: number, z: number): boolean;
+  /** How far one sees from a point in a garage towards another, 0 … 1. */
+  sight(from: Vector3, to: Vector3): number;
+}
+
+const boundsOf = (points: readonly Vec2[]) => ({
+  minX: Math.min(...points.map((p) => p[0])), maxX: Math.max(...points.map((p) => p[0])), minZ: Math.min(...points.map((p) => p[1])), maxZ: Math.max(...points.map((p) => p[1])),
+});
+const within = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, by = 0): boolean => x >= b.minX - by && x <= b.maxX + by && z >= b.minZ - by && z <= b.maxZ + by;
+
+export class Garages implements Underground {
+  readonly root = new Group();
+  private readonly slots: Slot[];
+  private readonly origin: { e0: number; n0: number };
+  private readonly terrainAt: (x: number, z: number) => number | undefined;
+  private open: (Slot | undefined)[] = [];
+  readonly uniforms = { vtHole: { value: Array.from({ length: MAX_EDGES }, () => new Vector4()) }, vtHoleN: { value: 0 }, vtHoleBox: { value: new Vector4(1, 1, -1, -1) } };
+  private readonly ray = new Ray();
+
+  constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, night?: NightUniforms) {
+    this.origin = origin;
+    this.terrainAt = terrainAt;
+    this.root.name = 'garages';
+    this.slots = garages.map((garage): Slot => {
+      const { toWorld } = frameOf(garage, origin);
+      const world = (ring: readonly Vec2[]) => ring.map(([x, y]) => toWorld(x, y));
+      const openings = openingsOf(garage).map(world);
+      const edges = openings.flat().length;
+      if (edges > MAX_EDGES) throw new Error(`garage ${garage.id}: its openings have ${edges} edges, at most ${MAX_EDGES} are possible`);
+      const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
+      const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
+      return {
+        garage, openings, material: garageMaterial(lamps, night), age: 0, hole: boundsOf(openings.flat()),
+        x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
+        box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- building
+
+  /** The rooms, as soon as the ground around the openings is known. */
+  private built(s: Slot): Built | undefined {
+    if (s.built) return s.built;
+    const ground = this.groundOf(s);
+    return ground && this.build(s, ground);
+  }
+
+  private groundOf(s: Slot): number[] | undefined {
+    const out: number[] = [];
+    for (const [x, z] of s.openings.flat()) {
+      const h = this.terrainAt(x, z);
+      if (h === undefined) return undefined;
+      out.push(h);
+    }
+    return out;
+  }
+
+  private build(s: Slot, ground: number[]): Built {
+    this.drop(s);
+    const geometry = garageGeometry(s.garage, this.origin, this.terrainAt);
+    const mesh = garageMesh(geometry.drawn, s.material, `garage/${s.garage.id}`);
+    this.root.add(mesh);
+    return (s.built = { geometry, mesh, ground, floors: new Collider([geometry.floors]), walls: new Collider([geometry.walls]) });
+  }
+
+  private drop(s: Slot): void {
+    s.built?.mesh.removeFromParent();
+    s.built?.geometry.drawn.dispose();
+    delete s.built;
+  }
+
+  /** Per frame: builds what is near a camera, and chooses the hole of each. */
+  update(eyes: readonly Eye[]): void {
+    for (const s of this.slots) {
+      const near = nearestEye(eyes, s.x, s.z) < GARAGE_RADIUS;
+      if (s.built) s.built.mesh.visible = near;
+      if (!near || s.age-- > 0) continue;
+      s.age = LOOK_AGAIN;
+      const ground = this.groundOf(s);
+      if (ground && (!s.built || ground.some((h, i) => Math.abs(h - s.built!.ground[i]!) > MOVED))) this.build(s, ground);
+    }
+    this.open = eyes.map(({ x, z }) => {
+      let best: { s: Slot; d: number } | undefined;
+      for (const s of this.slots) {
+        const d = Math.hypot(s.x - x, s.z - z);
+        if (s.built && d < GARAGE_RADIUS && (!best || d < best.d)) best = { s, d };
+      }
+      return best?.s;
+    });
+  }
+
+  /** The view of the camera at this place in the list of the last `update` is drawn next. */
+  aim(view: number): void {
+    const s = this.open[view];
+    const u = this.uniforms;
+    let n = 0;
+    for (const ring of s?.openings ?? []) ring.forEach(([x, z], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length]!;
+      u.vtHole.value[n++]!.set(x, z, bx, bz);
+    });
+    u.vtHoleN.value = n;
+    if (s) u.vtHoleBox.value.set(s.hole.minX, s.hole.minZ, s.hole.maxX, s.hole.maxZ);
+    else u.vtHoleBox.value.set(1, 1, -1, -1);
+  }
+
+  // ---------------------------------------------------------------- the ground of the map
+
+  /** Makes a material of the ground discard what lies in the openings. */
+  patch(material: Material): void {
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vtHoleP;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvtHoleP = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${HOLE_GLSL}`).replace('void main() {', 'void main() {\n  if (vtInHole(vtHoleP)) discard;');
+    };
+    material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-garage-hole`;
+    material.needsUpdate = true;
+  }
+
+  /** Whether the terrain is open at (x, z): it is not drawn and does not carry there. */
+  hidesTerrain(x: number, z: number): boolean {
+    for (const s of this.slots) if (within(s.hole, x, z) && insideRings(s.openings, x, z) && this.built(s)) return true;
+    return false;
+  }
+
+  /** Whether nothing may grow or stand at (x, z): in an opening or close to it. */
+  blocked(x: number, z: number): boolean {
+    for (const s of this.slots) {
+      if (!within(s.hole, x, z, ROOTS)) continue;
+      for (const [dx, dz] of [[0, 0], [ROOTS, 0], [-ROOTS, 0], [0, ROOTS], [0, -ROOTS]] as const) if (insideRings(s.openings, x + dx, z + dz)) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- people and vehicles
+
+  /** The collision parts, one for each garage. */
+  parts(): WorldPart[] {
+    return this.slots.map((s) => ({
+      name: 'garages',
+      box: { min: { x: s.box.minX - 1, y: s.box.minY, z: s.box.minZ - 1 }, max: { x: s.box.maxX + 1, y: s.garage.height + 5, z: s.box.maxZ + 1 } },
+      make: (): CollisionWorld => ({
+        groundAt: (x, z, fromY, depth) => this.built(s)?.floors.groundAt(x, z, fromY, depth),
+        pushOut: (bottom, top, radius, includeVertical) => {
+          const b = this.built(s);
+          const push = b?.walls.pushOut(bottom, top, radius);
+          // a head that comes up to a ceiling
+          return push ?? (includeVertical && b?.floors.pushOut(bottom, top, radius, true) ? { x: 0, z: 0 } : undefined);
+        },
+      }),
+    }));
+  }
+
+  private at(x: number, z: number): Slot | undefined {
+    for (const s of this.slots) if (within(s.box, x, z, 1) && this.built(s)) return s;
+    return undefined;
+  }
+
+  groundAt(x: number, z: number, y: number, top: number | undefined): number | undefined {
+    const s = this.at(x, z);
+    if (!s) return top;
+    const surface = within(s.hole, x, z) && insideRings(s.openings, x, z) ? undefined : top;
+    const floor = s.built!.floors.groundAt(x, z, y + REACH, y + REACH - s.box.minY + 1);
+    if (surface !== undefined && surface <= y + REACH) return floor === undefined ? surface : Math.max(surface, floor);
+    // (a wheel behind a wall, in the rock: as high as the others)
+    return floor ?? (surface !== undefined && y < surface - BELOW ? y : top);
+  }
+
+  ceilingAt(x: number, z: number, y: number): number | undefined {
+    const s = this.at(x, z);
+    if (!s || y > s.garage.height) return undefined;
+    this.ray.origin.set(x, y, z);
+    this.ray.direction.set(0, 1, 0);
+    return s.built!.floors.bvh.raycastFirst(this.ray, DoubleSide)?.point.y;
+  }
+
+  holds(x: number, y: number, z: number): boolean {
+    const s = this.at(x, z);
+    if (!s || y < s.box.minY) return false;
+    const top = this.terrainAt(x, z);
+    return top !== undefined && y < top - BELOW && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
+  }
+
+  sight(from: Vector3, to: Vector3): number {
+    const s = this.at(from.x, from.z);
+    const length = from.distanceTo(to);
+    if (!s || length < 1e-6) return 1;
+    this.ray.origin.copy(from);
+    this.ray.direction.subVectors(to, from).divideScalar(length);
+    let first = length;
+    for (const c of [s.built!.walls, s.built!.floors]) first = Math.min(first, c.bvh.raycastFirst(this.ray, DoubleSide, 0, first)?.distance ?? first);
+    return first / length;
+  }
+
+  /** The rooms within r of (x, z) as boxes: no snow falls there. */
+  insides(x: number, z: number, r: number): OpeningBox[] {
+    return this.slots.filter((s) => s.built && within(s.box, x, z, r)).map(({ garage: g }): OpeningBox => {
+      const { toWorld } = frameOf(g, this.origin);
+      const [first, last] = [g.floors[0]!, g.floors.at(-1)!];
+      const b = boundsOf(g.floors.flatMap((f) => ringOf(f.outline)));
+      const [cx, cz] = toWorld((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
+      const [ux, uz] = toWorld((b.minX + b.maxX) / 2 + 1, (b.minZ + b.maxZ) / 2);
+      return [cx, cz, ux - cx, uz - cz, (b.maxX - b.minX) / 2, (b.maxZ - b.minZ) / 2, g.height - last.depth, 0, 0.5, last.depth - first.depth + first.clear];
+    });
+  }
+
+  dispose(): void {
+    for (const s of this.slots) {
+      this.drop(s);
+      s.material.dispose();
+    }
+    this.root.removeFromParent();
+  }
+}
+
+const HOLE_GLSL = /* glsl */ `
+varying vec2 vtHoleP;
+uniform vec4 vtHole[${MAX_EDGES}];
+uniform int vtHoleN;
+uniform vec4 vtHoleBox;
+bool vtInHole(vec2 p) {
+  if (p.x < vtHoleBox.x || p.y < vtHoleBox.y || p.x > vtHoleBox.z || p.y > vtHoleBox.w) return false;
+  bool inside = false;
+  for (int i = 0; i < ${MAX_EDGES}; i++) {
+    if (i >= vtHoleN) break;
+    vec4 e = vtHole[i];
+    if ((e.y > p.y) != (e.w > p.y) && p.x < (e.z - e.x) * (p.y - e.y) / (e.w - e.y) + e.x) inside = !inside;
+  }
+  return inside;
+}`;

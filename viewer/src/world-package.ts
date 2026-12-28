@@ -127,6 +127,8 @@ import { Trains } from './trains.ts';
 import type { TerrainCut } from './terrain-cut.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
+import type { Garage } from './garage.ts';
+import { Garages } from './garages.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, nearestDistance, nearestDistanceXz, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Point3Like, type Resident, type TileNode } from './tiles.ts';
@@ -656,6 +658,8 @@ export interface WorldOptions {
   extraObjects?: ExtraObjects;
   /** Objects of the player's own can come later (`landmarks.setOwn`). */
   ownObjects?: boolean;
+  /** Garages under the ground (garages.ts), only for a map in Swiss coordinates; undefined: none. */
+  garages?: readonly Garage[];
 }
 
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
@@ -681,6 +685,8 @@ export class WorldStreamer implements Scenery {
   private readonly streetObjects = new StreetObjects();
   /** The road tunnels, in packages that have them (or a world that may grow). */
   readonly tunnels: Tunnels | undefined;
+  /** The garages under the ground, when the host has any. */
+  readonly garages: Garages | undefined;
   /** The railway tracks, in packages that have them, once their files are read. */
   rails: RailNet | undefined;
   private tracks: RailTracks | undefined;
@@ -980,7 +986,7 @@ export class WorldStreamer implements Scenery {
           if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideOutline(this.cut, x, z)) return undefined;
           const h = this.terrainHeightAt(x, z) ?? this.edgeHeight(x, z);
           // not where a tunnel portal opens the hill
-          if (h !== undefined && this.tunnels?.hidesTerrain(x, h, z)) return undefined;
+          if (h !== undefined && (this.tunnels?.hidesTerrain(x, h, z) || this.garages?.hidesTerrain(x, z))) return undefined;
           return h !== undefined && h <= fromY && h >= fromY - depth ? h : undefined;
         },
         pushOut: () => undefined,
@@ -992,6 +998,11 @@ export class WorldStreamer implements Scenery {
       this.root.add(tunnels.root);
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
       this.readTunnels(m.tunnels?.files ?? []);
+    }
+    if (opts.garages?.length && !projectionOf(m)) {
+      this.garages = new Garages(opts.garages, m.origin, this.terrainHeightAt, opts.graphics.night);
+      this.root.add(this.garages.root);
+      for (const part of this.garages.parts()) opts.world.add(part);
     }
     this.readRails(m.rails?.files ?? []);
   }
@@ -1074,7 +1085,7 @@ export class WorldStreamer implements Scenery {
 
   /** Nothing grows or stands at (x, z): the house, or a tunnel's mouth. */
   private closedAt(x: number, z: number): boolean {
-    return (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z);
+    return (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z) || !!this.garages?.blocked(x, z);
   }
 
   /** A tree at (x, z) is left out: it stands in a roundabout, and those are clear. */
@@ -2393,6 +2404,7 @@ export class WorldStreamer implements Scenery {
     this.groundOpenings(needed ? COVERED_BUDGET_MS : OPENINGS_MS);
     this.applyVisibility(wanted);
     this.tunnels?.update(this.views, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
+    this.garages?.update(this.views);
     this.tracks?.update(this.views, this.opts.quality());
     this.takePlacedTrees();
     if (this.plantsTrees) {
@@ -2440,6 +2452,7 @@ export class WorldStreamer implements Scenery {
     if (!v) return;
     this.trees.aim(v.eye);
     this.tunnels?.aim(view);
+    this.garages?.aim(view);
     // (the glows of the others are hidden)
     for (let i = 0; i < this.lights.length; i++) this.lights[i]!.aim(i === view);
   }
@@ -2625,6 +2638,7 @@ export class WorldStreamer implements Scenery {
         else it.bytes += (m.geometry.index ? m.geometry.index.array.byteLength : 0) + pos.array.byteLength * 2;
         it.heights = HeightField.fromPositions(pos.array, this.manifest.posts);
         this.tunnels?.patch(mat);
+        this.garages?.patch(mat);
         this.opts.terrainCut?.patch(mat);
       });
       this.opts.graphics.adoptTerrain(obj);
@@ -2792,6 +2806,7 @@ export class WorldStreamer implements Scenery {
       const mat = this.groundLook!.material(ground.look!, ground.ground!.size, it.box.maxX - it.box.minX);
       this.opts.terrainCut?.patch(mat);
       this.tunnels?.patch(mat);
+      this.garages?.patch(mat);
       it.game = mat;
     } else if (!ground && it.game) {
       it.game.dispose();
@@ -3055,6 +3070,7 @@ export class WorldStreamer implements Scenery {
     this.grass.dispose();
     this.vines?.dispose();
     this.tunnels?.dispose();
+    this.garages?.dispose();
     this.tracks?.dispose();
     this.trains.dispose();
     this.groundLook?.detailA.dispose();
@@ -3077,6 +3093,7 @@ export class WorldStreamer implements Scenery {
       barriers: { push: (x, y, z, radius, dx, dz) => this.barriers.push(x, y, z, radius, dx, dz) ?? this.fences.push(x, y, z, radius, dx, dz) },
       around: (x, z) => this.linesAround(x, z),
       collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
+      ...(this.garages ? { underground: this.garages } : {}),
     };
   }
 

@@ -1,4 +1,5 @@
 /** What a host gives to `startGame` and gets from it (viewer/ENGINE.md): the options, the features and the handle. Hosts import them from `engine.ts`. */
+import type { Garage } from './garage.ts';
 import type { BenchmarkReport } from './benchmark-report.ts';
 import type { BenchmarkOptions } from './benchmark-run.ts';
 import type { CreditsSection } from './credits-page.ts';
@@ -165,6 +166,11 @@ export interface GameOptions {
    * (viewer/ENGINE.md, "Extra objects"). Drawn like the landmarks, also only on a map in Swiss coordinates. Undefined: none.
    */
   extraObjects?: ExtraObjects;
+  /**
+   * Garages under the ground that one can drive and walk into (viewer/ENGINE.md, "Underground garages"), only on a map in
+   * Swiss coordinates. An experiment: the format can change. Undefined: none, and nothing of them runs.
+   */
+  garages?: readonly Garage[];
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
