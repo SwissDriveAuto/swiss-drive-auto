@@ -1,0 +1,42 @@
+{
+  "id": "lugano-piazza-castello",
+  "credit": "Numbers from published descriptions of the garage, © swisstopo and © OpenStreetMap contributors",
+  "at": [2717613.2, 1096022.2],
+  "heading": 4.9,
+  "height": 274.5,
+  "parapet": 1.15,
+  "noWalls": [[[-112, -12], [16.5, -12], [16.5, 15], [-112, 15]]],
+  "floors": [
+    {
+      "depth": 3.5,
+      "clear": 2.5,
+      "outline": [[-109, -11], [-104, -16], [0, -16], { "around": [0, 0], "radius": 13.6, "from": 270, "to": 90 }, [0, 16], [-104, 16], [-109, 11]],
+      "lamps": [-8.2, 8.2],
+      "rows": [
+        { "from": [-103, 11], "to": [-19, 11], "count": 30, "depth": 5, "pillarEvery": 3 },
+        { "from": [-19, -11], "to": [-103, -11], "count": 30, "depth": 5, "pillarEvery": 3 },
+        { "from": [-31, 5], "to": [-84, 5], "count": 19, "depth": 5, "pillarEvery": 3 },
+        { "from": [-84, -5], "to": [-31, -5], "count": 19, "depth": 5, "pillarEvery": 3 },
+        { "from": [-104, -9.8], "to": [-104, 9.8], "count": 7, "depth": 5 }
+      ]
+    },
+    {
+      "depth": 6.5,
+      "clear": 2.5,
+      "outline": [[-109, -11], [-104, -16], [0, -16], { "around": [0, 0], "radius": 13.6, "from": 270, "to": 90 }, [0, 16], [-104, 16], [-109, 11]],
+      "lamps": [-8.2, 8.2],
+      "rows": [
+        { "from": [-103, 11], "to": [-19, 11], "count": 30, "depth": 5, "pillarEvery": 3 },
+        { "from": [-19, -11], "to": [-103, -11], "count": 30, "depth": 5, "pillarEvery": 3 },
+        { "from": [-31, 5], "to": [-84, 5], "count": 19, "depth": 5, "pillarEvery": 3 },
+        { "from": [-84, -5], "to": [-31, -5], "count": 19, "depth": 5, "pillarEvery": 3 },
+        { "from": [-104, -9.8], "to": [-104, 9.8], "count": 7, "depth": 5 }
+      ]
+    }
+  ],
+  "ramps": [{ "kind": "round", "around": [0, 0], "core": 4.2, "divider": 9.2, "outside": 13.6, "top": [100, 185], "landing": [80, 158], "street": { "from": [-13.2, 7.2], "to": [10.97, 7.39] }, "rim": 2.5 }],
+  "stairs": [
+    { "at": [-93.4, -5.6], "size": [5.2, 8.5], "turned": true },
+    { "at": [-28.9, -3.3], "size": [6.4, 8.3] }
+  ]
+}

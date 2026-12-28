@@ -11,6 +11,8 @@
  *
  * `?lastplace=1` starts where the last visit with it ended (`GameOptions.lastPlace`), unless `?at=` names a place.
  *
+ * `?garages=<name>,…` opens underground garages of `models/garages/` (an experiment, garages.ts); without it there are none.
+ *
  * `?benchmark=run` (or `1`), `?benchmark=sweep` or `?benchmark=route:<id>` runs the benchmark once the game is ready
  * (game.ts `GameHandle.benchmark`, viewer/README.md "Measuring the frame rate").
  */
@@ -31,6 +33,7 @@ import { PackageSource, type TileSource } from './world-package.ts';
 import { parsePosition } from './location.ts';
 import { WorkshopObjects } from './workshop-objects.ts';
 import { workshopPlugin } from './workshop-page.ts';
+import type { Garage } from './garage.ts';
 import { gameLocale, t, useLocale } from './locale.ts';
 import { readLastPlace } from './last-place.ts';
 import { LAST_PLACE_KEY } from './storage-keys.ts';
@@ -97,6 +100,22 @@ function openPublished(base: string, params: URLSearchParams): Promise<Published
   });
 }
 
+/** `?garages=<name>,…`: the garages with these names that come with the viewer. */
+function garagesParam(params: URLSearchParams): Promise<Garage[]> {
+  const names = (params.get('garages') ?? '').split(',').filter((n) => /^[a-z0-9-]+$/.test(n));
+  const load = async (n: string): Promise<Garage[]> => {
+    try {
+      const res = await fetch(`./models/garages/${n}.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return [(await res.json()) as Garage];
+    } catch (e) {
+      console.error(`[garages] models/garages/${n}.json:`, e);
+      return [];
+    }
+  };
+  return Promise.all(names.map(load)).then((list) => list.flat());
+}
+
 /** Starts the local game; the handle's debug object becomes `window.vt` (console and test scripts). */
 export async function boot(): Promise<GameHandle> {
   const params = new URLSearchParams(location.search);
@@ -127,6 +146,7 @@ export async function boot(): Promise<GameHandle> {
   // the races, the road styles and the placed objects
   const userStore = localServer ? new HttpUserStore() : new MemoryUserStore();
   const lastPlace = storage && params.get('lastplace') === '1' ? { storage, key: LAST_PLACE_KEY } : undefined;
+  const garages = await garagesParam(params);
   const handle = await startGame({
     container: document.getElementById('game')!,
     ...(source ? { source } : {}),
@@ -141,6 +161,7 @@ export async function boot(): Promise<GameHandle> {
     vehicles: [vehicleFolder('./models/vehicles/'), ...(localServer ? [vehicleFolder('./vehicles/')] : [])],
     // the landmarks that come with the game (`?landmarks=0`: every building plain, to compare)
     ...(params.get('landmarks') === '0' ? {} : { landmarks: [landmarkFolder('./models/landmarks/')] }),
+    ...(garages.length ? { garages } : {}),
     ...(workshop ? { extraObjects: workshop.inArea } : {}),
     // earlier versions kept the road styles in the browser: those are copied into the user folder once
     ...(published ? {} : { roadStyles: { store: userStore, ...(storage ? { copyFrom: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}) }, placedObjects: { store: userStore } }),

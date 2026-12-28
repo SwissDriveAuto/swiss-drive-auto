@@ -43,7 +43,7 @@ import type { CompositeWorld } from './world.ts';
 const START_WAIT_MS = 30_000;
 
 export interface GameLoadHost {
-  options: Pick<GameOptions, 'start' | 'house' | 'source' | 'userStore' | 'roadStyles' | 'placedObjects' | 'landmarks' | 'extraObjects' | 'plugins'>;
+  options: Pick<GameOptions, 'start' | 'house' | 'source' | 'userStore' | 'roadStyles' | 'placedObjects' | 'landmarks' | 'garages' | 'extraObjects' | 'plugins'>;
   features: Required<GameFeatures>;
   /** Where the house package is served (its files are relative to it). */
   houseUrl: string;
@@ -150,7 +150,7 @@ export function makeGameLoad(host: GameLoadHost) {
       const egid = houseManifest?.building?.egid;
       const t0 = performance.now();
       const m = checkWorld(mapJson);
-      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ownObjects: !!options.plugins?.length, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
+      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, ...(options.landmarks ? { landmarks: options.landmarks } : {}), ...(options.garages ? { garages: options.garages } : {}), ...(options.extraObjects ? { extraObjects: options.extraObjects } : {}), ownObjects: !!options.plugins?.length, ...(houseManifest ? { terrainCut: new TerrainCut() } : {}) });
       // (where the package puts the house: the building it replaces stands there also when the player moved the house)
       if (typeof egid === 'number') w.hideEgids([egid], houseArea.ownOutline(m.origin));
       useWorld(w);
@@ -249,6 +249,9 @@ export function makeGameLoad(host: GameLoadHost) {
         const g = v.terrainHeightAt(x, z);
         const tube = y === undefined ? undefined : game.worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
         if (tube) return tube.deck + FLY_CLEARANCE;
+        // in a garage its floor
+        const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.groundAt(x, z, y, g) : undefined;
+        if (below !== undefined && below < g!) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
