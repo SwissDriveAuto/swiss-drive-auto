@@ -246,6 +246,7 @@ export class LandmarkLayer {
       const entry = next.get(item.id);
       if (entry && entry.sha256 === item.extra.entry.sha256) {
         next.delete(item.id);
+        this.renewReplaces(item, entry);
         this.putOwn(item, entry);
         return true;
       }
@@ -309,13 +310,25 @@ export class LandmarkLayer {
     return item && isModel(item.state) ? item.state.root : undefined;
   }
 
+  /** An own object whose model stays, but that names other plain buildings than before, or none any more. */
+  private renewReplaces({ extra, state }: Item, { place }: PluginObject): void {
+    const replaces = (place.replaces ?? []).map((r) => inWorld(r, this.o.origin));
+    // (the same list stays the same array: what was found for it is kept by it)
+    if (JSON.stringify(replaces) === JSON.stringify(extra!.replaces)) return;
+    extra!.replaces = replaces;
+    if (isModel(state)) state.replaces = replaces;
+  }
+
   private putOwn(item: Item, entry: PluginObject): void {
     const { at, heading, height } = entry.place;
     item.extra!.entry = entry;
     item.extra!.ground = this.groundOf(entry);
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
     this.chosen = undefined;
-    if (isModel(item.state)) this.turnTo(item.state.root, entry.place);
+    if (!isModel(item.state)) return;
+    // (on free ground the height comes in `stand`)
+    if (item.state.replaces.length && height !== undefined) item.state.root.position.y = height;
+    this.turnTo(item.state.root, entry.place);
   }
 
   /** Puts the root of a model over its place; its height comes in `stand`. */

@@ -809,6 +809,143 @@ test('an own object in the place of an extra object that replaces buildings: the
   }
 });
 
+/** An own object that hides what it stands on; its model is 4 by 2 m. */
+const hiding = (x: number, z: number, more: Partial<PluginObject> = {}): PluginObject => ({ ...extra({ id: 'own-new', collision: 'none', place: placed(x, z) }), hidesBuildings: true, ...more });
+const ownDrawn = (w: WorldStreamer): boolean => w.landmarks!.extrasShown(500, 500, true).some((o) => o.id === 'own-new');
+const under = (w: WorldStreamer) => w.buildingsUnder('own-new')?.map((b) => b.id).sort();
+
+test('an own object hides the plain buildings that it stands on, wherever it goes, and they stay solid', async (t) => {
+  web(t);
+  const { w, frames, until, plain, push } = world(t, { ownObjects: true, ground: 0 });
+  await until(() => plain()[0] === WHOLE);
+  assert.equal(under(w), undefined, 'there is no such object');
+  w.landmarks!.setOwn([hiding(470, 450)]);
+  // never none of the two in between
+  await until(() => (assert.ok(ownDrawn(w) !== (plain()[1] === WHOLE)), ownDrawn(w)));
+  const hidden = [WHOLE, 0, WHOLE];
+  assert.deepEqual([plain(), under(w)], [hidden, ['hall']]);
+  assert.ok(push(484.8, 446), 'solid');
+  assert.equal(w.pickBuilding(new Vector3(470, 5, 400), new Vector3(0, 0, 1), 100)?.ref, 'hall');
+  const [hall] = w.buildingsUnder('own-new')!;
+  assert.deepEqual({ ...hall, share: 0 }, { ...replaced(HALL), height: 12, share: 0 });
+  assert.ok(Math.abs(hall!.share - 8 / 300) < 0.003, `${hall!.share}`);
+  // moved: at once, and what it left is back
+  for (const [x, z, there, ids] of [[450, 452, [0, WHOLE, WHOLE], ['tower']], [485, 450, [WHOLE, 0, 0], ['hall', 'neighbour']], [600, 600, PLAIN, []]] as const) {
+    w.landmarks!.moveOwn('own-new', placed(x, z));
+    await frames(1);
+    assert.deepEqual([plain(), under(w)], [there, ids], `at ${x}`);
+  }
+  w.landmarks!.moveOwn('own-new', placed(470, 450));
+  await frames(1);
+  // a race
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual([ownDrawn(w), plain(), under(w)], [false, PLAIN, undefined]);
+  w.landmarks!.previews = true;
+  await frames(1);
+  assert.deepEqual([ownDrawn(w), plain()], [true, hidden]);
+  w.landmarks!.setOwn([]);
+  await frames(1);
+  assert.deepEqual([ownDrawn(w), plain(), under(w)], [false, PLAIN, undefined]);
+});
+
+test('an own object that is shown again with the same model follows a changed "hidesBuildings" and "replaces"', async (t) => {
+  const asked = web(t);
+  const { w, frames, until, plain } = world(t, { ownObjects: true, ground: 0 });
+  const naming = (list: House[], height = 5) => hiding(470, 450, { place: { ...placed(470, 450), height, ...(list.length ? { replaces: list.map(replaced) } : {}) } as never });
+  w.landmarks!.setOwn([hiding(470, 450, { hidesBuildings: false })]);
+  await until(() => ownDrawn(w) && plain()[0] === WHOLE);
+  assert.deepEqual([plain(), under(w)], [PLAIN, ['hall']], 'the question is answered without the option, too');
+  const root = w.landmarks!.ownRoot('own-new')!;
+  for (const [own, there, y] of [
+    [hiding(470, 450), [WHOLE, 0, WHOLE], 0],
+    [hiding(470, 450, { hidesBuildings: false }), PLAIN, 0],
+    [naming([TOWER, HALL]), SWAPPED, 5],
+    [naming([TOWER, HALL, NEIGHBOUR], 7), [0, 0, 0], 7],
+    [hiding(470, 450), [WHOLE, 0, WHOLE], 0],
+  ] as const) {
+    w.landmarks!.setOwn([own]);
+    await frames(2);
+    assert.deepEqual([ownDrawn(w), plain(), root.position.y], [true, there, y]);
+  }
+  assert.ok(w.landmarks!.ownRoot('own-new') === root && asked.length === 1, 'the model was kept');
+});
+
+test('an own object that hides buildings, but whose model cannot be shown: they stay', async (t) => {
+  web(t, () => new Response(null, { status: 404 }));
+  const { w, frames, until, plain, warnings } = world(t, { ownObjects: true, ground: 0 });
+  w.landmarks!.setOwn([hiding(470, 450)]);
+  await until(() => warnings().length === 1 && plain()[0] === WHOLE);
+  await frames(3);
+  assert.deepEqual([plain(), under(w)], [PLAIN, undefined]);
+});
+
+test('an own object on a removed building: that one stays gone, and is hidden when it is restored', async (t) => {
+  web(t);
+  const { w, frames, until, plain, push } = world(t, { ownObjects: true, ground: 0 });
+  const hidden = [0, WHOLE, WHOLE];
+  w.landmarks!.setOwn([hiding(450, 450)]);
+  await until(() => plain().join() === hidden.join());
+  w.setBuildingRemovals([{ key: 'r1', x: TOWER.x, z: TOWER.z, w: 10, d: 10, ref: 'tower' }]);
+  await frames(1);
+  assert.deepEqual([plain(), push(444.8, 450), under(w)], [hidden, undefined, []]);
+  w.landmarks!.setOwn([]);
+  await frames(1);
+  assert.deepEqual(plain(), hidden);
+  w.landmarks!.setOwn([hiding(450, 450)]);
+  await until(() => ownDrawn(w));
+  w.setBuildingRemovals([]);
+  assert.deepEqual([plain(), !!push(444.8, 450), under(w)], [hidden, true, ['tower']]);
+});
+
+test('an own object that hides buildings takes none from a landmark', async (t) => {
+  web(t);
+  const { w, frames, until, plain, shown } = world(t, { landmarks: [source()], ownObjects: true, ground: 0 });
+  w.landmarks!.setOwn([hiding(485, 450)]);
+  await until(() => shown().length === 2);
+  await frames(1);
+  assert.deepEqual([shown().sort(), plain()], [[ID, 'own-new'].sort(), [0, 0, 0]]);
+  w.landmarks!.setOwn([]);
+  await frames(1);
+  assert.deepEqual([shown(), plain()], [[ID], SWAPPED]);
+});
+
+test('an own object at the edge of two tiles: both buildings go, also when the second tile comes later, or goes and comes again', async (t) => {
+  web(t);
+  // (each belongs to the tile of its middle; the first goes beyond its own)
+  const WEST: House = { ...TOWER, x: 995, z: 500, w: 14 };
+  const EAST: House = { ...HALL, x: 1012, z: 500, w: 18 };
+  const { w, at, frames, until } = world(t, { tiles: [[WEST], [EAST]], ownObjects: true, ground: 0 });
+  const plain = () => ['tower', 'hall'].map((id) => drawn(w, id));
+  const files = w['opts'].source!;
+  const fetch = files.fetch.bind(files);
+  let give: () => void = () => undefined;
+  const second = new Promise<void>((r) => (give = r));
+  t.mock.method(files, 'fetch', async (...a: Parameters<typeof fetch>) => {
+    if (a[0].startsWith('b/1_')) await second;
+    return fetch(...a);
+  });
+  at.set(900, 10, 500);
+  w.landmarks!.setOwn([hiding(1002.5, 500, { place: { ...placed(1002.5, 500), heading: 0 } })]);
+  await until(() => ownDrawn(w) && w['items'].get('buildings:0_0')?.state === 'ready');
+  assert.deepEqual([plain()[0], under(w)], [0, undefined], 'not known: the second tile is not there');
+  give();
+  await until(() => under(w) !== undefined);
+  assert.deepEqual([plain(), under(w)], [[0, 0], ['hall', 'tower']]);
+  at.set(9000, 10, 500);
+  await frames();
+  assert.equal(under(w), undefined);
+  at.set(900, 10, 500);
+  await until(() => under(w) !== undefined);
+  assert.deepEqual([plain(), under(w)], [[0, 0], ['hall', 'tower']]);
+});
+
+test('the check of what a plugin shows: "hidesBuildings" is true or false', () => {
+  assert.equal((checkPluginObject(hiding(0, 0)) as PluginObject).hidesBuildings, true);
+  assert.ok(!('hidesBuildings' in (checkPluginObject(extra()) as PluginObject)));
+  assert.match(checkPluginObject(hiding(0, 0, { hidesBuildings: 1 as never })) as string, /hidesBuildings/);
+});
+
 test('the check of what a plugin shows: "insteadOf" is an id', () => {
   assert.equal((checkPluginObject(instead('well')) as PluginObject).insteadOf, 'well');
   assert.ok(!('insteadOf' in (checkPluginObject(extra()) as PluginObject)));
