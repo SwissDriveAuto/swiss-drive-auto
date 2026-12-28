@@ -218,8 +218,8 @@ function pillar(b: Builder, [x, y]: P, low: number, high: number): void {
   for (let i = 0; i + 1 < ring.length; i++) for (const [h0, h1, colour] of bands) b.wall(ring[i + 1]!, ring[i]!, h0, h1, colour, HALL);
 }
 
-/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends. */
-function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2]): void {
+/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends; `foot`: how deep it goes into the ground (not through the ceiling of a lane). */
+function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2], foot = 0.4): void {
   if (!height) return;
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const [nx, ny] = [((c[1] - a[1]) / length) * 0.25, (-(c[0] - a[0]) / length) * 0.25];
@@ -227,7 +227,7 @@ function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: numbe
   const [ga, gc] = [ground(...a), ground(...c)];
   const day: Light = { sky: 0.9, lamp: 0 };
   b.wall(a, c, [ga, gc], [ga + height, gc + height], COLOURS.concrete, day);
-  b.wall(c2, a2, [gc - 0.4, ga - 0.4], [gc + height, ga + height], COLOURS.concrete, day);
+  b.wall(c2, a2, [gc - foot, ga - foot], [gc + height, ga + height], COLOURS.concrete, day);
   b.face('walls', [[a[0], a[1], ga + height], [a2[0], a2[1], ga + height], [c2[0], c2[1], gc + height], [c[0], c[1], gc + height]], COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
   // its ends, where no other piece goes on
   b.wall(a2, a, ga, ga + height, COLOURS.concrete, day);
@@ -267,7 +267,7 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
   if (open < length) {
     const [p, q] = [point(open, -half), point(open, half)];
     b.wall(p, q, ceiling, [ground(...p), ground(...q)], COLOURS.concrete, { sky: 0.6, lamp: 0 });
-    parapet(b, p, q, g.parapet, ground);
+    parapet(b, p, q, g.parapet, ground, undefined, 0.05);
   }
 }
 
@@ -423,7 +423,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       for (let i = 0; i < n; i++) {
         const [p, q] = [mix(west, east, i / n), mix(west, east, (i + 1) / n)];
         b.wall(q, p, cover, [edgeAt(...q), edgeAt(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 });
-        if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, edgeAt);
+        if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, edgeAt, undefined, 0.05);
       }
     }
   }

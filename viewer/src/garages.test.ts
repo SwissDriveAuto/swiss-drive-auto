@@ -166,6 +166,8 @@ test('every place on the two floors has its full height, and each turn of the ra
     assert.ok(Math.abs(floor - h) < (a < 207 ? 0.35 : 0.05), `${a} ${r}: ${floor - h}`);
     const roof = s.garages.ceilingAt(wx, wz, floor + 0.5);
     assert.ok(roof === undefined || roof - floor > 2.3, `${a} ${r}: ${roof! - floor} m`);
+    // (the nose of a car at the walls: nothing hangs into the lane)
+    if (r === 11.4 && a < spiral.end - 6) assert.equal(s.garages.push(wx, floor, wz, 0.95), undefined, `${a}`);
   }
 });
 

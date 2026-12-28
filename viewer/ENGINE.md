@@ -52,6 +52,7 @@ Only what `src/engine.ts`, `src/user-data.ts`, `src/settings-data.ts` and `src/c
 | `placedObjects` | Optional `{ store }`: where the objects are kept that the player places on the map (see [Placed objects](#placed-objects)). Omit it for none. |
 | `vehicles` | Optional list of `VehicleSource`: where the cars and motorbikes from model files come from (see [Vehicles from files](#vehicles-from-files)). Omit it for the built-in ones only. |
 | `landmarks` | Optional list of `LandmarkSource`: where the models come from that take the place of plain buildings on a Swiss map (see [Landmarks](#landmarks)). Omit it and every building is plain. |
+| `garages` | Optional list of `Garage`: garages under the ground that one can drive and walk into, only on a map in Swiss coordinates (see [Underground garages](#underground-garages)). An experiment: omit it and nothing changes. |
 | `extraObjects` | Optional: 3D objects of the host that are not in the map, for example from a release of the workshop: a list, or a function that gives those in an area (see [Extra objects](#extra-objects)). Omit it for none. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts, removals and the place of the house: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. A store can also give summaries of the races, so that the game does not read them all ([below](#summaries-of-races)). One without a trash sets `deletesForGood: true`: the list of races then says that a deleted race is gone, instead of promising a trash folder. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`; a device whose primary pointer is a finger starts without the key help and the frame-rate box. |
@@ -725,6 +726,16 @@ await startGame({
 - **What stays** for a landmark that replaces buildings. Collisions, the map, routes, addresses and the race build are those of the plain buildings, so a race is the same for everybody, with and without landmarks. When the player removed one of the buildings, or the player's house stands in its place, the landmark is not shown; it comes back when the building does.
 - **The files are not trusted**, as those of the vehicles: at most 500 landmarks in a list, the limits of the standard (64 kB and 5 MB), and the check of the object kit before a model is loaded. A landmark whose files are missing or not good is named once in the console and not asked for again; the plain buildings, or the simple shapes, stay.
 - On a map with a projection of its own (outside Switzerland) nothing is loaded.
+
+## Underground garages
+
+An experiment. `garages` is a list of `Garage` (`viewer/src/garage.ts`): numbers in metres, from which the engine builds the floors, the ramps and the stairs when somebody comes near. The map stays as it is. Its ground is not drawn where a ramp or a stair begins, and it does not carry anybody there.
+
+- **What there is:** floors with places, pillars and lamps, straight ramps, one kind of round ramp with two lanes, and stairs with one flight for each floor. A garage has at most 96 edges in all its openings.
+- **Its frame:** `at` is a point in Swiss coordinates (LV95), `heading` the direction of the x axis in degrees from east to north, and `height` the ground there in metres above the sea. Depths go down from `height`. The top of a ramp or a stair meets the real ground of the map.
+- **Examples:** `viewer/public/models/garages/`. `lugano-piazza-castello.json` is at a real place. Its outline, the middle and the direction of its ramp, its two floors, the places of its stairs and the order of its parking places and pillars are real, but measured roughly, and it has about 40 parking places less than the real one. The way from the ramp to the second floor, the depth of the floors, the lamps, the inside of the stairs and which way they go are invented. `straight.json` is invented.
+- **What it does not do yet:** the traffic, the parked cars and the ghosts do not know garages, and the small map shows the streets above. Two garages above each other do not work. The object standard and the file check do not know garages, so the format can still change in every version.
+- **A model over a garage:** an object with solid parts, or a building of the map, that stands on a ramp still stops the car. Leave the lanes free up to 2.3 m. A model may bring its own low walls around the ramp: they should be at most as high as `parapet`, else they hide the car from the camera.
 
 ## Extra objects
 
