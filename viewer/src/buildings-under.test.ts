@@ -15,7 +15,7 @@ function share(blocks: readonly (readonly [number, number, number, number])[], g
 const about = (is: number | undefined, wanted: number): void => assert.ok(is !== undefined && Math.abs(is - wanted) < 0.02, `${is} is not about ${wanted}`);
 
 test('a small model in a large building, a large one over a shed, and one half beside it stand on it', () => {
-  about(share([[0, 0, 53, 59]], { width: 29, length: 32 }), (29 * 32) / (53 * 59));
+  about(share([[0, 0, 40, 50]], { width: 20, length: 30 }), (20 * 30) / (40 * 50));
   about(share([[2, 2, 3, 3]]), 1);
   about(share([[5, 0, 10, 10]]), 0.5);
 });

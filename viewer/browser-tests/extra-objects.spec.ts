@@ -1,7 +1,11 @@
 /** The extra objects of the example host (examples/custom-host), a fountain and a preview, and its entries of the menu. It has a server of its own. */
 import { expect, test, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { BoxGeometry, Vector3 } from 'three';
 import { build, preview } from 'vite';
+import { FIXTURE_CENTRE } from '../../tools/map/test-helpers.ts';
+import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
 import { viewerPackages } from '../package-server.ts';
 import { gate, STAMP, text, type Vt } from './game.ts';
 import { freePorts, SOFTWARE, TEST_DIR } from './places.ts';
@@ -300,6 +304,102 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     await expect.poll(now, { timeout }).toEqual([true, false]);
     await (await section()).getByRole('button', { name: 'Show the old fountain' }).click();
     await expect.poll(now, { timeout }).toEqual([false, true]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('an own object hides the plain house that it stands on, also while it is moved and at the edge of two tiles, and not in a race', async ({ page }, info) => {
+  const { server, url, vt, open, timeout } = await exampleHost(page);
+  /** A red block, with its hash. */
+  const block = (width: number, length: number, height: number) => {
+    const node = new MakeNode('block', new Vector3());
+    const g = new BoxGeometry(width, height, length).translate(0, height / 2, 0);
+    g.deleteAttribute('uv');
+    node.surface('stone', g);
+    const glb = Buffer.from(writeGlb([node], { stone: { colour: 0xcc2222 } }, 'test'));
+    return { glb, size: { width, length, height }, sha256: createHash('sha256').update(glb).digest('hex') };
+  };
+  // the houses of the street (make-map.ts) are 12 m wide and 10 m long, every 40 m; two tiles meet at x = 500
+  const models = { small: block(5, 4, 4), long: block(52, 8, 3) };
+  type Name = keyof typeof models;
+  await page.route('**/own-*.glb', (route) => route.fulfill({ body: models[/own-(\w+)\.glb/.exec(route.request().url())![1] as Name].glb, contentType: 'model/gltf-binary' }));
+  const object = (name: Name, x: number, y: number, more: object = {}) => {
+    const { size, sha256 } = models[name];
+    return { id: 'own-house', kind: 'landmark', name: 'My house', author: 'A test', licence: 'CC0-1.0', sources: [], collision: 'none', size, sha256, model: `own-${name}.glb`, place: { map: 'lv95', at: [FIXTURE_CENTRE.e + x, FIXTURE_CENTRE.n + y], heading: 0 }, hidesBuildings: true, ...more };
+  };
+  const show = (list: object[]) => page.evaluate((l) => (window as unknown as { example: Vt }).example.context.objects.show(l), list);
+  const under = (): Promise<{ id: string; at: number[]; size: number[]; height: number; share: number }[] | undefined> => page.evaluate(() => (window as unknown as { example: Vt }).example.context.objects.buildingsUnder('own-house'));
+  /** Whether the own object is drawn, and which of the houses on the north side at x = 430, 470 and 510 are. */
+  const drawn = () =>
+    vt((v) => {
+      const s = v.worldStreamer;
+      const houses = [436, 476, 516].map((x) => {
+        const b = s.buildingAt(x, -37);
+        const it = b && s.items.get(`buildings:${b.tile}`);
+        if (!it) return undefined;
+        const [first, count] = it.extras.buildings[b.index].walls;
+        const index = it.walls.geometry.index;
+        return Array.from({ length: count }, (_, k) => first + k).some((k) => index.getX(k * 3) !== index.getX(k * 3 + 1));
+      });
+      return [s.landmarks.ownRoot('own-house')?.visible ?? false, ...houses];
+    });
+  const until = (what: string, state: (boolean | undefined)[]) => expect.poll(drawn, { message: what, timeout }).toEqual(state);
+  try {
+    await page.goto(url);
+    await open();
+    await vt((v) => {
+      v.walker.fly = true;
+      v.walker.position.set(476, v.worldStreamer.terrainHeightAt(476, -5) + 12, -5);
+      v.setView(0, -0.3);
+    });
+    await until('the plain houses', [false, true, true, true]);
+    await show([object('small', 476, 37, { hidesBuildings: false })]);
+    await until('inside the plain house', [true, true, true, true]);
+    await page.screenshot({ path: info.outputPath('hidden-inside.png') });
+    await show([object('small', 476, 37)]);
+    await until('only its own house goes', [true, true, false, true]);
+    await page.screenshot({ path: info.outputPath('own-house.png') });
+    const list = (await under())!;
+    expect(list).toHaveLength(1);
+    const [house] = list;
+    expect([house!.at[0]! - FIXTURE_CENTRE.e, house!.at[1]! - FIXTURE_CENTRE.n, ...house!.size, house!.height].map(Math.round)).toEqual([476, 37, 12, 10, 8]);
+    expect(Math.abs(house!.share - 20 / 120)).toBeLessThan(0.02);
+
+    // with the tool that moves it: the house is back while it is still open
+    await page.evaluate(() => {
+      const w = window as unknown as { example: Vt };
+      w.example.moved = w.example.context.objects.move('own-house', async () => undefined);
+    });
+    await expect(page.locator('#object-place')).toBeVisible();
+    await page.keyboard.down('ArrowRight');
+    await until('it was moved away', [true, true, true, true]);
+    await page.keyboard.up('ArrowRight');
+    await expect(page.locator('#object-place')).toBeVisible();
+    expect(await under()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.locator('.confirm-dialog').getByRole('button', { name: text('game.confirm.yes') }).click();
+    await until('it was not saved', [true, true, false, true]);
+
+    // two houses in two tiles
+    await show([object('long', 496, 37)]);
+    await until('both houses', [true, true, false, false]);
+    expect((await under())!.map((b) => Math.round(b.at[0]! - FIXTURE_CENTRE.e)).sort()).toEqual([476, 516]);
+    await page.screenshot({ path: info.outputPath('two-tiles.png') });
+
+    const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
+    await page.evaluate(async (doc) => {
+      const { races, startRace } = (window as unknown as { example: Vt }).example.handle.debug;
+      await races.addShared(doc);
+      await startRace(doc.id);
+    }, race);
+    await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
+    await until('all plain in a race', [false, true, true, true]);
+    expect(await under()).toBeUndefined();
+    await vt((v) => v.races.abort());
+    await until('after the race', [true, true, false, false]);
+    await show([]);
+    await until('it is gone', [false, true, true, true]);
   } finally {
     await server.close();
   }
