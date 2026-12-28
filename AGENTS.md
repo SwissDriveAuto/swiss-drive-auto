@@ -13,16 +13,18 @@ This is an open-source project that anyone can clone to build their own house an
 Never commit:
 
 - Names, e-mail addresses, phone numbers or postal addresses of the owner or any private person.
-- The owner's municipality, village, street, or any place name narrower than the canton.
+- Where the owner or any private person lives, as a fact about that person.
 - Coordinates, EGID, parcel number or footprint of a specific private house.
 - Floor plans, measurements, photos, Sweet Home 3D files, house packages or models of a real house.
 
-This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. Canton-level scope and the names of public datasets are fine. The one exception is a contributor's own commit author (see `CONTRIBUTING.md`): the identity they choose to publish, ideally with a no-reply e-mail address.
+This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. The names of public datasets are fine. The one exception is a contributor's own commit author (see `CONTRIBUTING.md`): the identity they choose to publish, ideally with a no-reply e-mail address.
+
+**Public places are welcome, with their exact name and coordinates: a church, a square, a street, a station, a lido, also in the town where a contributor lives.** This is for issues, code, documentation, tests and commit messages. Nobody has to say that they live there, and a coding agent never writes where a person lives.
 
 How to work with personal data instead:
 
 - Personal inputs live in `data/personal/`, which is git-ignored (as is all of `data/`). Read them in place; never copy them into a tracked path.
-- Tools take the site (area of interest, house anchor, EGID) from `data/personal/site.json` or from command-line arguments. Never hard-code a location.
+- Tools take the site (area of interest, house anchor, EGID) from `data/personal/site.json` or from command-line arguments. Never hard-code the site of a private house.
 - Tests, examples and documentation use a fictional sample house, never the real one.
 - Before every commit, read `git diff --cached` and check it for personal information.
 - Send external services only what the task needs (a bounding box to download tiles is fine; a name or address is not).

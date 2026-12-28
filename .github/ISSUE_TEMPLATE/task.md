@@ -6,7 +6,7 @@ labels: ''
 assignees: ''
 ---
 
-<!-- Write in Simplified Technical English: short sentences, active voice, one instruction per sentence, simple words. No place names narrower than a canton or country, no private data. -->
+<!-- Write in Simplified Technical English: short sentences, active voice, one instruction per sentence, simple words. Public places are welcome, with exact name and coordinates. No private data: no names of private people, nothing about a private home. -->
 
 One or two sentences: what the player or the build gets.
 
