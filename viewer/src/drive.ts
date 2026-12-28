@@ -349,7 +349,8 @@ export class Driving {
     const bottom = new Vector3();
     const top = new Vector3();
     const o = walker.options;
-    let spot: readonly [number, number] = spots[0];
+    // (blocked on all sides: beside the vehicle, but in a garage where it stands, for behind its wall is nothing)
+    let spot: readonly [number, number] = this.world.underground?.holds(v.position.x, v.position.y, v.position.z) ? [0, 0] : spots[0];
     for (const s of spots) {
       const x = v.position.x + s[0];
       const z = v.position.z + s[1];

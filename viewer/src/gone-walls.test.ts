@@ -32,8 +32,8 @@ test('a part of a wall is gone, for the eye and as an obstacle, and the rest sta
   for (let i = 0; i < index.count; i += 3) {
     const t = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(at, index.getX(i + k)));
     const x = (t[0]!.x + t[1]!.x + t[2]!.x) / 3;
-    assert.ok(x < 8 || x > 12, `something at ${x}`);
-    if (i < cut.sides * 6) length += t[0]!.distanceTo(t[1]!) * (i % 6 ? 0 : 1);
+    assert.ok(x < 8.001 || x > 11.999, `something at ${x}`);
+    if (i < cut.sides * 6 && Math.abs(t[0]!.x - t[1]!.x) > 1e-3) length += t[0]!.distanceTo(t[1]!) * (i % 6 ? 0 : 1);
   }
   assert.ok(Math.abs(length - 2 * 16 * Math.hypot(1, 0.05)) < 1e-3, `${length}`);
   assert.deepEqual([cut.geometry.getAttribute('_wall').getX(0), cut.geometry.getAttribute('_wall').normalized], [51 / 255, true]);
@@ -46,6 +46,18 @@ test('a part of a wall is gone, for the eye and as an obstacle, and the rest sta
     for (const x of [1, 4, 6.9, 13.1, 16, 19]) assert.ok(walls.push(x, 100 + x * 0.05, side * 0.5, 0.9), `${x} ${side}: nothing stops`);
     for (const x of [9, 10, 11]) assert.equal(walls.push(x, 100 + x * 0.05, side * 0.5, 0.9), undefined, `${x} ${side}: something stops`);
   }
+});
+
+test('the open end of a cut wall stops a car, and a wall along a line inside the area is gone', () => {
+  const cut = cutWalls(wall(), 2, [goneWalls([[8, -3], [12, -3], [12, 3], [8, 3]])])!;
+  const walls = new WallBarriers();
+  walls.addTile('t', [node(cut.geometry, cut.sides)]);
+  assert.ok(walls.push(11.5, 100.6, 0, 0.9)!.x < 0);
+  assert.ok(walls.push(8.5, 100.4, 0, 0.9)!.x > 0);
+  assert.equal(walls.push(10, 100.5, 0, 0.9), undefined);
+  // (its two halves share the line z = 0.2, where one side of the wall is)
+  const all = cutWalls(wall(), 2, [goneWalls([[-5, 0.2], [10, -15], [25, 0.2], [10, 15]])])!;
+  assert.deepEqual([all.sides, all.geometry.index!.count], [0, 0]);
 });
 
 test('a wall beside the area is not touched, and one inside is gone', () => {

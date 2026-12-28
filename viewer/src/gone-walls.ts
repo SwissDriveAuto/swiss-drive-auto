@@ -71,6 +71,7 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
           const [d, e] = [left[i]! * sign, left[j]! * sign];
           return [...(d >= 0 ? [c] : []), ...((d > 1e-6 && e < -1e-6) || (d < -1e-6 && e > 1e-6) ? [between(c, inner[j]!, d / (d - e))] : [])];
         });
+      if (left.every((d) => Math.abs(d) <= 1e-6)) continue; // a wall along the edge is gone, too: two pieces can share it
       if (left.every((d) => d <= 1e-6)) return [face]; // beside this piece
       if (left.some((d) => d < -1e-6)) {
         const gone = half(-1);
@@ -91,6 +92,41 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
   }
   for (let k = sides * 6; k + 2 < index.count; k += 3) others.push(...rest([corner(k), corner(k + 1), corner(k + 2)]));
   if (!cut) return undefined;
+
+  // the open ends: under each edge of the top that now looks into an area
+  const heightOf = (c: Corner): number => c.reduce((y, [i, w]) => y + position.getY(i) * w, 0);
+  const place = (c: Corner): string => at(c).map((v) => v.toFixed(3)).join();
+  const feet = new Map<string, Corner>();
+  for (const f of upright) for (const c of f) {
+    const have = feet.get(place(c));
+    if (!have || heightOf(c) < heightOf(have)) feet.set(place(c), c);
+  }
+  const cutFeet = [...feet.values()].filter((c) => c.length > 1);
+  /** The foot under a corner of the top: that of a side, or between those of both sides. */
+  const footOf = (c: Corner): Corner | undefined => {
+    const have = feet.get(place(c));
+    if (have) return have;
+    const p = at(c);
+    for (const a of cutFeet) for (const b of cutFeet) {
+      const [q, r] = [at(a), at(b)];
+      const [toA, toB, thick] = [Math.hypot(p[0] - q[0], p[1] - q[1]), Math.hypot(p[0] - r[0], p[1] - r[1]), Math.hypot(r[0] - q[0], r[1] - q[1])];
+      if (thick < 4 && toA + toB - thick < 1e-3) return between(a, b, toA / thick);
+    }
+    return undefined;
+  };
+  for (const f of others)
+    f.forEach((c, i) => {
+      const d = f[(i + 1) % f.length]!;
+      const [p, q] = [at(c), at(d)];
+      const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (long < 1e-3) return;
+      const beside = (by: number): Vec2 => [(p[0] + q[0]) / 2 - ((q[1] - p[1]) / long) * by, (p[1] + q[1]) / 2 + ((q[0] - p[0]) / long) * by];
+      const [right, left] = [inAreas(beside(0.01), areas), inAreas(beside(-0.01), areas)];
+      // (a face looks to the right of its foot)
+      if (right === left) return;
+      const [low, end] = [footOf(c), footOf(d)];
+      if (low && end) upright.push(right ? [low, end, d, c] : [end, low, c, d]);
+    });
 
   const corners: Corner[] = [];
   const known = new Map<string, number>();
@@ -119,6 +155,12 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
   made.computeBoundingSphere();
   return { geometry: made, sides: upright.length };
 }
+
+const inAreas = ([x, z]: Vec2, areas: readonly GoneWalls[]): boolean =>
+  areas.some(({ pieces }) => pieces.some((piece) => piece.every((p, k) => {
+    const q = piece[(k + 1) % piece.length]!;
+    return (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]) >= 0;
+  })));
 
 /** A cut upright side begins with the foot on the left again (a b c d). */
 function fromFoot(f: Corner[], at: (c: Corner) => Vec2, first: Corner): Corner[] {
