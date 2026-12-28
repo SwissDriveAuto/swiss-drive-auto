@@ -84,6 +84,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
   ['ramp-ride.ts', 'races'],
+  // (no browser test has a garage under the ground: these say that all is as before without one; the rest is in their unit tests)
+  ['garage.ts garages.ts garage-mesh.ts gone-walls.ts', 'drive', 'walk'],
   // on foot
   // (also the levels of the house, and what stops a walk)
   ['game-walk.ts', 'walk', 'start.spec.ts', 'house-place.spec.ts', 'phone.spec.ts', 'race-3d.spec.ts', 'last-place.spec.ts'],
@@ -156,6 +158,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (a vehicle asks them for walls)
   ['airport-fences.ts', 'vehicles.spec.ts', 'last-place.spec.ts', 'races.spec.ts'],
   ['rail-*.ts train*.ts', 'vines.spec.ts', 'look.spec.ts', 'drive.spec.ts', 'map.spec.ts', 'start.spec.ts'],
+  // (the looks of the buildings and of the ground, and which one is next)
+  ['scenery.ts', 'look', 'buildings', 'settings', 'keys.spec.ts', 'touch.spec.ts', 'start.spec.ts'],
   // buildings
   ['facade-*.ts town-lights.ts', 'buildings', 'look'],
   // (also the houses that a removed tree or a placed house stands beside)
@@ -211,7 +215,7 @@ export const HELPERS: readonly (readonly [importer: string, imported: string, na
 ];
 
 /** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) The municipalities and `knownFields` are for servers: the game does not import them. */
-export const NO_BROWSER = ['**/*.md', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/known-fields.ts', 'viewer/src/municipality-at.ts', 'viewer/src/municipalities-data.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
+export const NO_BROWSER = ['**/*.md', 'viewer/public/models/garages/**', 'viewer/browser-tests/areas.ts', 'viewer/browser-tests/changed.ts', '**/*.test.ts', 'docs/**', 'viewer/src/test-dom.ts', 'viewer/src/test-helpers.ts', 'viewer/src/test-source.ts', 'viewer/src/known-fields.ts', 'viewer/src/municipality-at.ts', 'viewer/src/municipalities-data.ts', 'viewer/src/testdata/**', '.github/**', '.gitignore'];
 
 const TEST_FOLDER = 'viewer/browser-tests/';
 /** The tests that always run carry this tag. */
@@ -246,6 +250,8 @@ export interface Needed {
   tests: ReadonlySet<string>;
   /** Why all tests must run, if they must. */
   all?: string;
+  /** The file that needs a row in the table, when that is why. */
+  missing?: string;
   /** Why no test must run, if none must. */
   none?: string;
 }
@@ -278,7 +284,7 @@ export function neededBy(file: string, importers: Importers): Needed {
     else if (!f.startsWith('tools/')) {
       const rows = rowsOf(f);
       if (tool) return { ...result, all: 'the game or its test map is made with it' };
-      if (!rows.length) return { ...result, all: `${by}${by ? 'that' : 'it'} is not in the table` };
+      if (!rows.length) return { ...result, all: `${by}${by ? 'that' : 'it'} is not in the table`, missing: f };
       for (const row of rows) {
         for (const a of row.areas) areas.add(a);
         for (const t of row.tests) tests.add(t);
@@ -292,7 +298,7 @@ export function neededBy(file: string, importers: Importers): Needed {
       seen.add(i);
     }
   }
-  if (tool && !tests.size) return file.endsWith('.ts') ? { ...result, none: 'neither the game nor its tests use it' } : { ...result, all: 'it is not in the table' };
+  if (tool && !tests.size) return file.endsWith('.ts') ? { ...result, none: 'neither the game nor its tests use it' } : { ...result, all: 'it is not in the table', missing: file };
   return result;
 }
 
@@ -309,21 +315,25 @@ export interface Plan {
   run: 'all' | 'none' | readonly string[];
   /** One line for each changed file: what it needs, and why. */
   why: string[];
+  /** The files without a row in the table, for which all tests must run. */
+  missing: string[];
 }
 
 export function planOf(changed: readonly string[], importers: Importers): Plan {
   const tests = new Set<string>();
   const why: string[] = [];
+  const missing = new Set<string>();
   let [all, some] = [false, false];
   for (const file of changed) {
     const need = neededBy(file, importers);
     why.push(`${file}: ${need.all ? `ALL TESTS, ${need.all}` : (need.none ?? `${[...need.areas, ...need.tests].join(', ')}`)}`);
     if (need.all) all = true;
+    if (need.missing) missing.add(need.missing);
     if (need.none) continue;
     some = true;
     for (const t of [...testsOf(need.areas), ...need.tests]) tests.add(t);
   }
-  return { run: all ? 'all' : some ? [...tests].sort() : 'none', why };
+  return { run: all ? 'all' : some ? [...tests].sort() : 'none', why, missing: [...missing] };
 }
 
 /** For Playwright's `--grep`, which compares with the file, the title and the tags of a test: these files and the core. */

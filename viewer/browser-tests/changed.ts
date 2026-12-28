@@ -41,11 +41,12 @@ function planOfAreas(names: string): Plan {
   const areas = names.split(',').map((a) => a.trim());
   const unknown = areas.filter((a) => !AREAS.has(a));
   if (unknown.length) throw new Error(`no such area: ${unknown.join(', ')}. The areas are ${[...AREAS].sort().join(', ')}`);
-  return { run: testsOf(areas as Area[]).sort(), why: [] };
+  return { run: testsOf(areas as Area[]).sort(), why: [], missing: [] };
 }
 
 const plan = values.areas === undefined ? planOfBranch() : planOfAreas(values.areas);
 console.log(plan.run === 'all' ? 'All browser tests.' : plan.run === 'none' ? 'No browser test is needed.' : `The core and ${plan.run.length} test files: ${plan.run.join(' ')}`);
+if (plan.missing.length) console.log(`These files are not in the table (viewer/browser-tests/areas.ts), so all tests run for them. Add a row when you know which tests see the file:\n  ${plan.missing.join('\n  ')}`);
 
 if (!values.list && plan.run !== 'none') {
   const cli = path.join(root, 'node_modules/@playwright/test/cli.js');
