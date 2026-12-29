@@ -22,6 +22,8 @@ export interface TouchView {
   /** A race is on the line or running; after its finish only `finished`. */
   racing: boolean;
   finished: boolean;
+  /** On a train that stands. */
+  stands?: boolean;
 }
 
 interface Button {
@@ -42,6 +44,7 @@ export const TOUCH_BUTTONS: readonly Button[] = [
   { action: 'drive-reset', icon: () => 'road', label: () => actionLabel(actionSpec('drive-reset')), shown: (v) => v.mode === 'drive' },
   { action: 'map', icon: () => 'map', label: () => t('map.title'), shown: (v) => v.map },
   { action: 'fly', icon: () => 'walk', label: () => t('game.touch.land'), shown: (v) => v.mode === 'fly' },
+  { action: 'jump', icon: (v) => (v.stands ? 'gas' : 'handbrake'), label: (v) => capital(t(v.stands ? 'game.train.do.goOn' : 'game.train.do.stop')), shown: (v) => v.mode === 'ride' },
   // it asks first; getting out would end the race at once
   { action: 'race-abort', icon: () => 'clear', label: () => t('races.run.end'), sign: '✕', shown: (v) => v.racing },
   {

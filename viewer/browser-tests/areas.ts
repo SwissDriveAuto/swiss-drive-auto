@@ -55,6 +55,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'split-screen.spec.ts': ['drive', 'look', 'panels'],
   'start.spec.ts': ['start', 'house'],
   'touch.spec.ts': ['phone', 'drive'],
+  'trains.spec.ts': ['drive', 'walk'],
   'try-object.spec.ts': ['objects'],
   'vehicles.spec.ts': ['drive', 'settings'],
   'vines.spec.ts': ['ground'],
@@ -71,7 +72,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
   // (the top speeds stand in the settings, too)
   ['car-specs.ts', 'settings.spec.ts'],
-  // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains have no browser test)
+  // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains)
   ['game-vehicles.ts', 'drive', 'races.spec.ts', 'race-edit.spec.ts', 'map.spec.ts', 'boxes.spec.ts', 'start.spec.ts', 'jump.spec.ts'],
   ['drive-hud.ts guide.ts', 'drive', 'races', 'hud'],
   ['engine-sound.ts', 'drive', 'races', 'settings.spec.ts'],
@@ -157,7 +158,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['mapped-*.ts airport-*.ts', 'airports.spec.ts', 'parks.spec.ts', 'pitches.spec.ts', 'car-parks.spec.ts', 'speed-tables.spec.ts', 'look.spec.ts', 'objects.spec.ts'],
   // (a vehicle asks them for walls)
   ['airport-fences.ts', 'vehicles.spec.ts', 'last-place.spec.ts', 'races.spec.ts'],
-  ['rail-*.ts train*.ts', 'vines.spec.ts', 'look.spec.ts', 'drive.spec.ts', 'map.spec.ts', 'start.spec.ts'],
+  ['rail-*.ts train*.ts', 'trains.spec.ts', 'vines.spec.ts', 'look.spec.ts', 'drive.spec.ts', 'map.spec.ts', 'start.spec.ts'],
   // (the looks of the buildings and of the ground, and which one is next)
   ['scenery.ts', 'look', 'ground', 'buildings', 'settings', 'keys.spec.ts', 'touch.spec.ts', 'start.spec.ts'],
   // buildings
@@ -198,7 +199,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // the pictures of a test
   ['/viewer/browser-tests/facade-walls.ts', 'buildings'],
   // invented gamepads
-  ['/viewer/browser-tests/fake-pads.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
+  ['/viewer/browser-tests/fake-pads.ts', 'trains.spec.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
 ].map(([files, ...needs]) => [files!, ...(needs as (Area | TestFile)[])] as const);
 
 /** They join everything, or read what others save: what they import does not count for every area because of them. A change of one runs all tests, unless it is in the table. */

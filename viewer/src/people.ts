@@ -1,5 +1,5 @@
 /** Everybody at the screen as a map shows them: where they are, where they look, and their colour. A map gets the list; it knows no seats. */
-import { seatPosition, type Seat } from './game-seat.ts';
+import { seatPosition, seatYaw, type Seat } from './game-seat.ts';
 import { PERSON_COLOURS } from './split-dialog.ts';
 
 export interface Person {
@@ -17,7 +17,7 @@ export const personColour = (seat: number): string => PERSON_COLOURS[seat % PERS
 export function peopleOf(seats: readonly Seat[]): Person[] {
   return seats.map((s, i) => {
     const { x, z } = seatPosition(s);
-    return { x, z, yaw: s.driving?.active ? s.driving.vehicle.yaw : s.desktop.yaw, colour: seats.length > 1 ? personColour(i) : '#ffffff' };
+    return { x, z, yaw: s.driving?.active ? s.driving.vehicle.yaw : seatYaw(s), colour: seats.length > 1 ? personColour(i) : '#ffffff' };
   });
 }
 

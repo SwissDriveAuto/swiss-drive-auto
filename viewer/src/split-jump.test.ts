@@ -118,6 +118,12 @@ test('who flies stays in the air: over the place at once, behind the screen unti
   g.world.ground = g.world.picture.ready = true;
   g.run(1000);
   assert.deepEqual([g.jump.busy, g.jump.covered, g.part.children.length], [false, false, 0]);
+  // from a train: it does not take them back
+  const ride = { train: {} } as unknown as NonNullable<typeof g.seat.ride>;
+  Object.assign(g.seat, { ride, rig: { rotation: { y: 1 } } });
+  await g.jump.go(5100, 100, '');
+  assert.equal(g.seat.ride, undefined);
+  g.run(1000);
   void g.jump.go(-5000, 0, '', () => (g.seat.walker!.position.set(1, 2, 3), true));
   assert.deepEqual(g.seat.walker!.position.toArray(), [1, 2, 3], 'beside the other one');
   g.run(1000);

@@ -32,6 +32,9 @@ export const LANGUAGE_KEY = `${KEY_PREFIX}language`;
 /** Set once the player was told which key shows all keys (the note at the first start, game.ts). */
 export const HELP_TOLD_KEY = `${KEY_PREFIX}help-told`;
 
+/** How many trains the player has started: the first ones say how to go the other way (game-vehicles.ts). */
+export const TRAIN_STARTS_KEY = `${KEY_PREFIX}train-starts`;
+
 /** The local app's last place (last-place.ts), saved with `?lastplace=1`. */
 export const LAST_PLACE_KEY = `${KEY_PREFIX}last-place`;
 

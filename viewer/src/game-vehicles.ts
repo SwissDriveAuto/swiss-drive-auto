@@ -4,9 +4,11 @@
  */
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import { rampLean } from './bike.ts';
-import { padText, type ActionId } from './bindings.ts';
+import { padText, type ActionId, type Bindings } from './bindings.ts';
 import { Driving } from './drive.ts';
-import { seatPosition, type Seat } from './game-seat.ts';
+import { compassPoint } from './compass.ts';
+import { appendText, chipsNode, deviceChips, deviceKeys, flyAwayAction, renderTrainKeys, type TrainLine } from './controls-help.ts';
+import { seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -14,9 +16,14 @@ import type { Hud } from './hud.ts';
 import type { Action } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
+import { TRAIN_STARTS_KEY } from './storage-keys.ts';
+import type { Part } from './split-layout.ts';
 import type { TouchControls } from './touch-controls.ts';
+import { TrainAim, type AimHost } from './train-aim.ts';
+import { TrainLabels } from './train-labels.ts';
 import { TrainRide } from './train-ride.ts';
 import type { VehicleInput } from './vehicle.ts';
+import type { Train } from './trains.ts';
 import type { CompositeWorld } from './world.ts';
 
 /** Keyboard turn rate, radians per second. */
@@ -25,7 +32,33 @@ export const TURN_SPEED = 1.8;
 export const PAD_TURN = 2.6;
 export const PAD_PITCH = 1.8;
 
+/** The texts that name where a train goes: `{place}`, or `{direction}`. */
+type WayKey = 'game.train.to' | 'game.train.towards' | 'game.train.label.to' | 'game.train.label.towards' | 'game.train.other.to' | 'game.train.other.towards';
+/** The next station of a train that somebody is on is asked this often, s. */
+const ASK_AGAIN = 0.5;
+/** The label says how to go the other way until so many trains were started. */
+const STARTS_TOLD = 3;
+
+/** What stands on the screen about trains for one person: it is written again only when this changes. */
+interface TrainShown {
+  train: Train | undefined;
+  dir: 1 | -1;
+  moving: boolean;
+  s: number;
+  line: TrainLine['at'] | undefined;
+  /** Where the train goes that they are on, and when that was asked, s. */
+  to: string;
+  askedAt: number;
+  stands: boolean;
+  pad: boolean;
+  touch: boolean;
+  bindings: Bindings | undefined;
+  layout: ReadonlyMap<string, string> | undefined;
+}
+
 export interface GameVehiclesHost {
+  container: HTMLElement;
+  storage: Storage | undefined;
   game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
   scene: Scene;
@@ -36,7 +69,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
@@ -44,6 +77,8 @@ export interface GameVehiclesHost {
   boundKeys(id: ActionId): string;
   /** A key hint that shows up on its own: only with all notes on. */
   showHint(text: string): void;
+  /** Says something in the part of a person on the split screen. */
+  say(seat: Seat, text: string): void;
   /** While the house or an object is placed: says that this must end first. */
   placingHouse(): boolean;
   /** Ends a walk that the game does for the player. */
@@ -52,13 +87,11 @@ export interface GameVehiclesHost {
 
 export function makeGameVehicles(host: GameVehiclesHost) {
   const { game, renderer, scene, eyeHeight, world, graphics, touch, hud, prefs, applied, jumps } = host;
-  const { keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
+  const { storage, keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
   const { usePhysics, useVehicleLooks, useVehicleOptions, tellVehicleProblem } = applied;
 
   /** The time of the trains, s: it stands still while the map is open. */
   let trainTime = 0;
-  /** The player on foot is at the end of a waiting train (the note comes once). */
-  let atTrain = false;
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
@@ -226,61 +259,252 @@ export function makeGameVehicles(host: GameVehiclesHost) {
 
   // ---------------------------------------------------------------- trains
 
-  /** What a key does at the end of a waiting train, and with a train; true when it was for the train. */
+  const labels = new TrainLabels((person) => {
+    const seat = game.seats[person];
+    if (seat) trainAction(seat, 'drive');
+  });
+  host.container.append(labels.root);
+
+  /** The roofs of the platforms are lower than this over the middle of a train, m: from above they do not hide it. */
+  const PLATFORM_ROOFS = 6;
+  const seen = new Vector3();
+  /** What hides a train: only buildings and the ground. */
+  const walls = world.subset((name) => name === 'house' || name === 'interior' || name.startsWith('buildings/'));
+  const aimHost: AimHost = {
+    clear(from, to) {
+      // under the ground nobody sees a train through the ceiling, and the key is for the vehicle that is parked there
+      if (game.worldPkg?.garages?.holds(from.x, from.y - eyeHeight, from.z)) return false;
+      const ground = game.worldPkg?.terrainHeightAt;
+      const under = ground?.(from.x, from.z);
+      // (in a tunnel the hill is over the eye)
+      if (ground && !(under !== undefined && under > from.y))
+        for (let k = 0.25; k < 1; k += 0.25) {
+          const h = ground(from.x + (to.x - from.x) * k, from.z + (to.z - from.z) * k);
+          if (h !== undefined && h > from.y + (to.y - from.y) * k + 0.3) return false;
+        }
+      const over = from.y - to.y;
+      return !walls.blocks(from, over > PLATFORM_ROOFS ? seen.lerpVectors(to, from, PLATFORM_ROOFS / over) : to);
+    },
+    canGo: (train, dir) => !!game.worldPkg?.trains.canGo(train, dir),
+  };
+  const aims = new WeakMap<Seat, TrainAim>();
+  function aimOf(seat: Seat): TrainAim {
+    let aim = aims.get(seat);
+    if (!aim) aims.set(seat, (aim = new TrainAim(aimHost)));
+    return aim;
+  }
+  const shown = new WeakMap<Seat, TrainShown>();
+  /** When a key of a person was last for a train, in the time of the trains: it stands still within a frame. */
+  const pressedAt = new WeakMap<Seat, number>();
+  let starts = 0;
+  try {
+    starts = Number(storage?.getItem(TRAIN_STARTS_KEY)) || 0;
+  } catch {
+    // (blocked: it counts for this visit)
+  }
+  const eye = new Vector3();
+  const look = new Vector3();
+
+  /** The keys and buttons of a person: a half of the keyboard has its own. */
+  const bindingsOf = ({ desktop }: Seat): Bindings => (desktop.half ? desktop.keyBindings : prefs.settings.bindings);
+  /** The key of an action for a note about a train: the sign on a touch screen, else the button or the key of the device in use. */
+  const trainKeys = (seat: Seat, id: ActionId): string => (shared() ? undefined : touch.sign(id)) ?? deviceKeys(bindingsOf(seat), id, usesPad(seat), applied.keyLayout);
+  /** The line of keys is on the screen: the notes that say the same stay away. */
+  const shared = (): boolean => game.seats.length > 1;
+  /** One player uses a finger: the label is the button. (The split screen has no controls on a touch screen.) */
+  const finger = (): boolean => touch.inUse && !shared();
+  const lineShows = (): boolean => prefs.options().helpLevel > 0 && !finger();
+  const tell = (seat: Seat, text: string): void => (shared() ? host.say(seat, text) : hud.setNote(text));
+
+  /** What a key does with the train that the person looks at, and on a train; true when it was for the train. */
   function trainAction(seat: Seat, a: Action): boolean {
     const trains = game.worldPkg?.trains;
-    const { walker, ride, desktop } = seat;
+    const { walker, ride } = seat;
     if (!trains || !walker || seat.driving?.active || renderer.xr.isPresenting) return false;
     if (!ride) {
-      const cab = a === 'drive' && !walker.fly && !game.races?.racing ? trains.cabAt(walker.position) : undefined;
-      if (!cab) return false;
-      if (!trains.start(cab.train, cab.dir)) hud.setNote(t('game.train.lineEnds'));
+      const { train, dir } = aimOf(seat);
+      if (a !== 'drive' || !train || !trains.enabled || game.races?.racing) return false;
+      pressedAt.set(seat, trainTime);
+      // (the other person's train sent it away in this very frame)
+      if (!trains.list.includes(train)) {
+        aimOf(seat).clear();
+        return true;
+      }
+      const wasMoving = train.moving;
+      if (!wasMoving && !trains.start(train, dir)) tell(seat, t('game.train.lineEnds'));
       else {
-        stopAutopilot();
-        seat.ride = new TrainRide(cab.train, (x, z) => game.worldPkg?.terrainHeightAt(x, z));
-        desktop.yaw = desktop.pitch = 0;
-        // no button on the screen stops the train; the one that gets off shows
-        if (touch.inUse) hud.setNote('');
-        else hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
+        if (!wasMoving) countStart();
+        getOn(seat, train);
       }
       return true;
     }
     if (a === 'jump') {
+      pressedAt.set(seat, trainTime);
       const { train } = ride;
       if (train.moving) {
         trains.stop(train);
-        hud.setNote(t('game.train.stops'));
-      } else hud.setNote(trains.goOn(train) ? t('game.train.goesOn') : t('game.train.lineEnds'));
+        tell(seat, t('game.train.stops'));
+      } else tell(seat, trains.goOn(train) ? t('game.train.goesOn') : t('game.train.lineEnds'));
+      return true;
+    }
+    // (on the split screen nobody walks: who gets off flies)
+    if (a === 'fly' || (a === 'drive' && shared())) {
+      pressedAt.set(seat, trainTime);
+      flyAway(seat);
       return true;
     }
     if (a === 'drive') {
       const door = ride.door();
       if (!door) hud.setNote(t('game.train.noExit'));
       else {
+        walker.fly = false;
+        hud.setNote('');
         jumps.put(door.x, door.y + 0.1, door.z, door.yaw);
-        atTrain = true;
       }
       return true;
     }
     // the feet and the levels of the house wait until one is off the train
-    return a === 'fly' || a === 'crouch' || a === 'stairs' || a.startsWith('level-') || a.startsWith('design');
+    return a === 'crouch' || a === 'stairs' || a.startsWith('level-') || a.startsWith('design');
   }
+
+  /** The person goes with a train, seen from outside. */
+  function getOn(seat: Seat, train: Train): void {
+    if (seat === game.seats[0]) stopAutopilot();
+    seat.ride = new TrainRide(train, (x, z) => game.worldPkg?.terrainHeightAt(x, z));
+    // (on the split screen who drives no vehicle is in the air for all that asks)
+    seat.walker!.fly = shared();
+    seat.desktop.yaw = seat.desktop.pitch = 0;
+    // the line says it, or the buttons on the screen show it
+    if (finger() || lineShows()) tell(seat, '');
+    else tell(seat, t('game.train.riding', { stop: trainKeys(seat, 'jump'), leave: trainKeys(seat, 'drive'), fly: trainKeys(seat, shared() ? flyAwayAction(bindingsOf(seat), usesPad(seat)) : 'fly') }));
+  }
+
+  /** From the train into the air, where the camera is; the train goes on. */
+  function flyAway(seat: Seat): void {
+    const { walker, desktop, rig, camera } = seat;
+    if (!seat.ride || !walker) return;
+    seat.ride = undefined;
+    walker.fly = true;
+    walker.velocityY = 0;
+    desktop.yaw = rig.rotation.y;
+    desktop.pitch = camera.rotation.x;
+    tell(seat, t('game.train.left'));
+  }
+
+  /** Whether a press of this frame was for a train already: another reader of the same button leaves it alone. */
+  const usedKey = (seat: Seat): boolean => pressedAt.get(seat) === trainTime;
+  /** Whether the key of the vehicle is for a train now. */
+  const aimsAtTrain = (seat: Seat): boolean => !!aims.get(seat)?.train;
 
   /** The trains of a frame, before the camera that may follow one. */
   function updateTrains(dt: number): void {
     const trains = game.worldPkg?.trains;
     const seat = game.seats[0];
-    const { walker } = seat;
-    if (!trains || !walker) return;
+    if (!trains || !seat.walker) return;
     trainTime += dt;
     cameras.length = game.seats.length;
-    for (let i = 0; i < cameras.length; i++) game.seats[i]!.camera.getWorldPosition((cameras[i] ??= new Vector3()));
-    // (they are drawn for everybody, and wait near the first seat only: two at one screen drive, they ride no train)
+    for (let i = 0; i < cameras.length; i++) {
+      const { camera, ride } = game.seats[i]!;
+      camera.getWorldPosition((cameras[i] ??= new Vector3()));
+      if (ride) ride.train.riddenAt = trainTime;
+    }
+    // (they are drawn for everybody, and wait near the first seat only)
     trains.update(trainTime, cameras, seatPosition(seat));
-    if (seat.ride || seat.driving?.active || walker.fly || game.races?.racing) return;
-    const at = !!trains.cabAt(walker.position);
-    if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
-    atTrain = at;
+  }
+
+  /**
+   * Per frame, once the cameras are at their new places: which train each person looks at, its label, and the line of
+   * keys. `covered`: a box, an editor or the map is open; `hides`: something is over the part of one person.
+   */
+  function updateTrainHelp(parts: readonly Part[], covered: boolean, hides: (seat: Seat) => boolean): void {
+    const fresh = labels.place(parts);
+    const trains = game.worldPkg?.trains;
+    const off = covered || !trains?.enabled || !!game.races?.racing || renderer.xr.isPresenting;
+    for (let i = 0; i < game.seats.length; i++) {
+      const seat = game.seats[i]!;
+      const { walker, ride, driving, camera } = seat;
+      if (seat.driveHud && !driving?.active) seat.driveHud.rideSpeed = ride && !shared() && !covered && prefs.options().trainSpeed ? ride.train.v : undefined;
+      const aim = aimOf(seat);
+      const none = off || !walker || !!driving?.active || (shared() && hides(seat));
+      if (none || ride) aim.clear();
+      else {
+        camera.getWorldPosition(eye);
+        camera.getWorldDirection(look);
+        aim.update(trains!.list, eye, look, walker.fly, trainTime, driving?.placed ? driving.vehicle.position : undefined);
+      }
+      showHelp(i, seat, aim, none ? undefined : ride ? 'ride' : aim.near ? 'near' : undefined, fresh);
+      if (aim.train) labels.move(i, aim.at, camera);
+    }
+  }
+
+  /** Writes the label and the line of a person, when something of them changed. */
+  function showHelp(person: number, seat: Seat, aim: TrainAim, at: TrainLine['at'] | undefined, fresh: boolean): void {
+    let was = shown.get(seat);
+    if (!was) shown.set(seat, (was = { train: undefined, dir: 1, moving: false, s: 0, line: undefined, to: '', askedAt: -Infinity, stands: false, pad: false, touch: false, bindings: undefined, layout: undefined }));
+    const { train } = aim;
+    const moving = !!train?.moving;
+    const s = train && !moving ? train.s : 0;
+    const line = lineShows() ? at : undefined;
+    const stands = !!seat.ride && !seat.ride.train.moving;
+    const pad = usesPad(seat);
+    const bindings = bindingsOf(seat);
+    const layout = applied.keyLayout;
+    const names = fresh || was.pad !== pad || was.touch !== finger() || was.bindings !== bindings || was.layout !== layout;
+    const labelNew = names || was.train !== train || was.dir !== aim.dir || was.moving !== moving || was.s !== s;
+    // (the next station changes seldom)
+    if (!seat.ride) was.askedAt = -Infinity;
+    else if (line && (Math.abs(trainTime - was.askedAt) > ASK_AGAIN || was.stands !== stands)) {
+      was.askedAt = trainTime;
+      const { train: t } = seat.ride;
+      const to = wayText(t, t.dir, game.worldPkg?.trains.destination(t), 'game.train.to', 'game.train.towards');
+      if (to !== was.to) {
+        was.to = to;
+        was.line = undefined;
+      }
+    }
+    const lineNew = names || was.line !== line || was.stands !== stands;
+    if (!labelNew && !lineNew) return;
+    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, pad, touch: finger(), bindings, layout } satisfies TrainShown);
+    if (labelNew) {
+      const el = labels.label(person, !!train, finger());
+      if (el && train) appendText(el, labelText(train, aim.dir), { keys: chipsNode(finger() ? [] : deviceChips(bindings, 'drive', pad, layout)) });
+      const other = train && otherWay(train, aim.dir);
+      if (el && other) el.append(Object.assign(document.createElement('small'), { textContent: other }));
+    }
+    if (!lineNew) return;
+    const what: TrainLine | undefined = line === 'ride' ? { at: line, to: was.to, stands, shared: shared() } : line && { at: line };
+    // (a player alone has it in the place of the keys of the car)
+    if (person === 0) applied.showTrainLine(shared() ? undefined : what, pad);
+    const el = labels.line(person, shared() && !!what);
+    if (el && what && shared()) renderTrainKeys(el, bindings, what, pad, layout);
+  }
+
+  /** Where a train goes, in a text for a station and one for a direction of the compass (no station that way). */
+  function wayText(train: Train, dir: 1 | -1, place: string | undefined, to: WayKey, towards: WayKey): string {
+    if (place) return t(to, { place });
+    const at = train.end(dir);
+    return t(towards, { direction: compassPoint((Math.atan2(at.dx * dir, -at.dz * dir) * 180) / Math.PI) });
+  }
+
+  /** What the button does with a train: it gets on one that goes, and rides one that stands in the direction that it names. */
+  const labelText = (train: Train, dir: 1 | -1): string =>
+    train.moving ? t('game.train.label.getOn') : wayText(train, dir, game.worldPkg?.trains.nextStop(train, dir), 'game.train.label.to', 'game.train.label.towards');
+
+  /** How to go the other way: under the label of the first trains only, and where there is a way back. */
+  function otherWay(train: Train, dir: 1 | -1): string {
+    const trains = game.worldPkg?.trains;
+    const back = -dir as 1 | -1;
+    if (starts >= STARTS_TOLD || train.moving || !trains?.canGo(train, back) || prefs.options().notes > 0) return '';
+    return wayText(train, back, trains.nextStop(train, back), 'game.train.other.to', 'game.train.other.towards');
+  }
+
+  function countStart(): void {
+    starts++;
+    try {
+      storage?.setItem(TRAIN_STARTS_KEY, String(starts));
+    } catch {
+      // (blocked or full: it counts for this visit)
+    }
   }
 
   /** A frame with a train: the camera follows it, and the world loads around it. */
@@ -296,5 +520,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
+  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
 }

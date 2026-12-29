@@ -191,10 +191,10 @@ export type ActionId = (typeof ACTIONS)[number]['id'];
 export type Action = ActionId | 'hud';
 
 /** What a person does with their own vehicle, and in the air (split-fly.ts: `drive` and `fly` change between the two). */
-const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'vehicle-look', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
+const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['jump', 'throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'vehicle-look', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
 /** What is done to the game that everybody plays. */
 const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'quality', 'buildings', 'ground', 'roads', 'race-start', 'race-abort', 'drive-run']);
-/** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, trains, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */
+/** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */
 export const actionOwner = (a: Action): 'seat' | 'game' | undefined => (SEAT_ACTIONS.has(a) ? 'seat' : GAME_ACTIONS.has(a) ? 'game' : undefined);
 
 /** The table, typed for reading. */

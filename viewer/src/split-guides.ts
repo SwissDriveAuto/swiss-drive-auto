@@ -5,7 +5,7 @@
  * race do not know it.
  */
 import { FLY_MAP_RANGE } from './game-displays.ts';
-import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, seatYaw, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import { DRIVE_MAP_RANGE } from './drive-hud.ts';
 import { LocationTracker, type AddressTiles } from './location.ts';
@@ -121,7 +121,7 @@ export function makeSplitGuides({ container, game, navOf, options, minimap, loca
     const route = navOf(i)?.minimapRoute;
     guide.minimap.border = minimap.border;
     guide.minimap.draw(
-      { x, z, yaw: flies ? seat.desktop.yaw : driving.vehicle.drawn.yaw, range: flies ? FLY_MAP_RANGE : DRIVE_MAP_RANGE, colour: personColour(i) },
+      { x, z, yaw: flies ? seatYaw(seat) : driving.vehicle.drawn.yaw, range: flies ? FLY_MAP_RANGE : DRIVE_MAP_RANGE, colour: personColour(i) },
       {
         roads: driving.world.roads,
         ...(route ? { route } : {}),

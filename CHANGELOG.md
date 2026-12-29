@@ -4,11 +4,15 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## Unreleased
 
-**What a host must do:** nothing. Objects and maps stay as they are.
+**What a host must do:** only who builds a whole `Options` object adds the new field `trainSpeed` (last point). Objects and maps stay as they are.
 
 - **Objects from the whole world.** `place` of an object has one way to be written for each point: `"map": "lv95"` inside the rectangle of the Swiss coordinates, also just outside the border, and `"map": "wgs84"` with `at` as `[longitude, latitude]` everywhere else. The check refuses `wgs84` inside the rectangle and any other `map`, and says what to write; before, it let them through without a rule, and no game showed them. New in `./tools/object-check`: `placeAt`, `mapFor`, `metresBetween`, `PLACE_MAPS`, `WGS84` and the type `PlaceMap`. The game shows only what stands on its map and leaves the others out, as before.
 - **A landmark or an extra object can take the place of plain buildings without a height.** `place.height` is optional with `place.replaces`: the object then stands on the finest ground of the map at its middle, taken once, so it does not move when the ground gets coarser with the distance. Until that ground is loaded, the plain buildings stay. What is solid does not change. Objects with a height stand exactly where they stood. An engine from before leaves out such an object with a note, and shows the others.
 - **OpenStreetMap as a source.** A source with `"use": "measure"` can have the licence `ODbL-1.0`. A release keeps its author and licence, and the credits name it. `LICENCES['ODbL-1.0']` has `data` and the new `measured`: leave out those with `measured` where you list licences for a part of a model. `isNamedMeasure` says whether the credits must name a measured source.
+- **Trains start from anywhere beside them, also from the air.** One looks at any part of a train and presses the key of the vehicle (V, or Y on a gamepad): a label at the train says it, with the next station or the direction. During the ride the next station and the speed are on the screen. The same key gets on a train that goes, F (X) flies away from it while it goes on, and two people on the split screen can do it too. Before, one had to stand at an end of the train.
+- Near a waiting train and on a train, a line on the screen says what each key does, as in the car. It names the buttons of a gamepad when that was used last. With the help on "none" there are only the label and the short notes, and they name the buttons too.
+- The new setting "Speed while you ride a train" (page "World", on by default) hides the speed of the train, also on the split screen. A vehicle always shows its speed.
+- `Options` has the new field `trainSpeed`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true`.
 
 ## 0.4.0 — 2026-12-29
 

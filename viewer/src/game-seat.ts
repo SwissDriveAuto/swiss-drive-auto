@@ -70,8 +70,14 @@ export function useSource({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'
   gamepad.use(source);
 }
 
+/** Whether the person used the gamepad last, not a key: the help on the screen then names its buttons. */
+export const usesPad = ({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'>): boolean => gamepad.active && (!desktop.hasKeys || gamepad.usedAt >= desktop.usedAt);
+
 /** Whether the person is in the air, out of their vehicle. */
 export const seatFlies = (s: Pick<Seat, 'driving' | 'walker'>): boolean => !s.driving?.active && !!s.walker?.fly;
+
+/** Where somebody out of a vehicle looks (on a train the view turns round it). */
+export const seatYaw = (s: Pick<Seat, 'desktop' | 'ride' | 'rig'>): number => (s.ride ? s.rig.rotation.y : s.desktop.yaw);
 
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there); or where the picture was taken that is opened. */
 export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));

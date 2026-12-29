@@ -135,15 +135,14 @@ describe('the trains', () => {
     assert.ok(w.list.some((t) => t.kind === 'long-distance'), w.list.map((t) => t.kind).join());
   });
 
-  it('start at one of their ends in its direction, and stop', () => {
+  it('start in a direction that has a way, name the next station there, and stop', () => {
     const w = world();
     const long = w.list.find((t) => t.kind === 'long-distance')!;
-    const tip = long.end(1);
-    const cab = w.cabAt({ x: tip.x + 5, y: tip.y, z: tip.z + 3 })!;
-    assert.equal(cab.train, long);
-    assert.equal(w.cabAt({ x: 2000, y: tip.y, z: 3 }), undefined);
+    const dir = ([1, -1] as const).find((d) => w.canGo(long, d) && placeOn(long.route, long.s + d).x > placeOn(long.route, long.s).x)!;
     const x = placeOn(long.route, long.s).x;
-    assert.ok(w.start(long, cab.dir));
+    assert.equal(w.nextStop(long, dir), 'East End');
+    assert.notEqual(w.nextStop(long, -dir as 1 | -1), 'East End');
+    assert.ok(w.start(long, dir));
     w.update(60, [eye], player);
     const x1 = placeOn(long.route, long.s).x;
     assert.ok(x1 > x + 300);
@@ -164,6 +163,20 @@ describe('the trains', () => {
     assert.ok(Math.abs(placeOn(long.route, long.s).x - x) < 0.01);
     w.update(2000, [eye], player);
     assert.ok(placeOn(long.route, long.s).x > 6800);
+  });
+
+  it('stay beside somebody else at the screen, far from the one whom they wait for', () => {
+    const w = world();
+    const [t] = w.list;
+    t!.used = true;
+    const at = placeOn(t!.route, t!.s);
+    const beside = new Vector3(at.x, 20, at.z + 15);
+    w.update(5, [eye, beside], { x: at.x + 20000, z: 0 });
+    assert.ok(w.list.includes(t!));
+    w.update(10, [eye, eye.clone().setX(at.x + 20500)], { x: at.x + 20500, z: 0 });
+    const other = new Vector3(at.x + 20900, 20, 0);
+    w.update(15, [other, other], { x: at.x + 20900, z: 0 });
+    assert.ok(!w.list.includes(t!), 'and go when nobody is there');
   });
 
   it('do not run into each other', () => {

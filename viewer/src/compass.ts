@@ -17,6 +17,9 @@ export function headingDeg(yaw: number): number {
   return ((h % 360) + 360) % 360;
 }
 
+/** The compass point of a heading, degrees from north: "NE". */
+export const compassPoint = (heading: number): string => t(POINTS[((Math.round(heading / 45) % 8) + 8) % 8]!);
+
 /** The marks on the tape for a heading: each at its offset from the centre in degrees (−SPAN/2 … SPAN/2), with a label every 45°. */
 export function tapeMarks(heading: number, span = SPAN): { offset: number; deg: number; label?: string }[] {
   const marks: { offset: number; deg: number; label?: string }[] = [];
