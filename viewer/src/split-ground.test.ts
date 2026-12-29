@@ -148,3 +148,21 @@ test('a host is asked before a race for two, once for both; its no cancels it, a
   say(true);
   assert.deepEqual([await left, started], [false, 1]);
 });
+
+test('a host that ends the run when it hears of the start is told of no gate after the end', async () => {
+  for (const end of [false, true]) {
+    const { all, first, notices, host, race } = await start();
+    all.abort('');
+    host.split = () => false;
+    host.enterCar = async () => first;
+    host.onRun = (e) => {
+      notices.push(e.type);
+      if (end && e.type === 'go') all.abort('');
+    };
+    // the first step passes the checkpoint too
+    assert.ok(await all.start({ ...race, checkpoints: [{ x: 0, z: -1, yaw: 0 }] }));
+    first.vehicle.position.set(0, 0, -2);
+    first.onStep!(1 / 60);
+    assert.deepEqual(notices, end ? ['ready', 'go', 'abort'] : ['ready', 'go', 'gate']);
+  }
+});

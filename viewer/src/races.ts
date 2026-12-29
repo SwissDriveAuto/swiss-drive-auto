@@ -247,7 +247,8 @@ export class Races {
       rumble: (strong, weak, ms, d) => host.rumble(strong, weak, ms, d),
       best: (a) => this.bestOf(a),
       started: (a) => void (a.together || host.onRun?.({ type: 'go', ...a.begin() })),
-      passed: (a, gate, time) => void (a.together || host.onRun?.({ type: 'gate', gate, gates: a.run.gates.length, time, ...a.begin() })),
+      // (a host can end the run when it hears of the start or of a gate: then no gate comes after its end)
+      passed: (a, gate, time) => void (a.together || !this.running.includes(a) || host.onRun?.({ type: 'gate', gate, gates: a.run.gates.length, time, ...a.begin() })),
       gates: () => {
         this.sceneDirty = false;
         this.styleGates();
