@@ -7,7 +7,7 @@
  * An entry has the fields of `object.json` (docs/make-an-object.md) and is checked by the same rules. What is solid is
  * in the entry, never in the model, so it is there before the model is, and the same for everybody.
  */
-import { KINDS, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { isNamedMeasure, KINDS, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { openContentCache, type ContentCache } from './content-cache.ts';
 import type { Eye } from './eyes.ts';
 import { messageOf, patiently } from './model-folder.ts';
@@ -20,7 +20,7 @@ import type { WorkCredit } from './works-credits.ts';
 export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'collision'> {
   /** Of this object at this place: the same model at two places needs two. a to z, 0 to 9 and single dashes. */
   id: string;
-  /** Where it stands; only `map: 'lv95'` is shown. */
+  /** Where it stands; only `map: 'lv95'` is shown, others are left out without a note. */
   place: Omit<ObjectPlace, 'clears'>;
   /** The address of `model.glb` (http, https or blob), relative to the page. */
   model: string;
@@ -195,7 +195,7 @@ function isIn(b: ObjectArea, raw: unknown): boolean {
   return e >= b.minE && e < b.maxE && n >= b.minN && n < b.maxN;
 }
 
-/** The credits of these objects, each work once: the object, and the works of others that are in it. */
+/** The credits of these objects, each work once: the object, and the works of others that are in it or, for OpenStreetMap, that it was measured with. */
 export function objectCredits(objects: readonly ExtraObject[]): WorkCredit[] {
   const out = new Map<string, WorkCredit>();
   const add = (title: string, author: string, id: string, url?: string, object?: string): void => {
@@ -209,7 +209,7 @@ export function objectCredits(objects: readonly ExtraObject[]): WorkCredit[] {
   };
   for (const { id, name, author, licence, sources } of objects) {
     add(name, author, licence, undefined, id);
-    for (const s of sources) if (s.use !== 'measure') add(s.title, s.author!, s.licence!, s.url);
+    for (const s of sources) if (s.use !== 'measure' || isNamedMeasure(s)) add(s.title, s.author ?? s.title, s.licence!, s.url);
   }
   return [...out.values()];
 }

@@ -100,7 +100,7 @@ Each point has one way to be written:
 Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence": … }`:
 
 - `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `CC-BY-NC-4.0`, `CC-BY-NC-3.0`, `CC-BY-NC-SA-4.0`, `CC-BY-NC-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence. When the source is non-commercial (`NC`), your model must be too: a game that earns money leaves it out. A share-alike source without `NC` and one with `NC` cannot be in one model. A shape from swissBUILDINGS3D or other open data of swisstopo has the licence `LicenseRef-swisstopo` (use it, change it, name the source): only for a source, your model needs one of the others. Write the name of the dataset and its year in `title`.
-- `"use": "measure"`: you only measured there or looked at it. `title` is enough.
+- `"use": "measure"`: you only measured there or looked at it. `title` is enough. **OpenStreetMap** should also have its licence: `{ "use": "measure", "title": "OpenStreetMap", "author": "OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright", "licence": "ODbL-1.0" }`. Then the credits of the game name it. `ODbL-1.0` is only for `"measure"`: take the width, the length and the outline as measures, and make the shape yourself.
 
 ## A landmark in the place of plain buildings
 

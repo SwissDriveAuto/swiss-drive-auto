@@ -5,7 +5,7 @@ import { mapPool } from '../lib/http.ts';
 import { checkFiles } from '../object/check.ts';
 import { checkObjectJson } from '../object/object-json.ts';
 import { bytesText, Findings } from '../object/report.ts';
-import { KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace } from '../object/standard.ts';
+import { isNamedMeasure, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace } from '../object/standard.ts';
 import { throwIfStopped, WorkshopError } from './errors.ts';
 import { filesOf, fileNames, locked, notWithdrawn, objectsOf, readFileOf, readState, removeOwn, removeUnfinished, writeOwn, writeState, type Note, type State, type StoredObject, type WorkshopObjects } from './folder.ts';
 import { ALL, chooser, type Choice } from './list.ts';
@@ -92,8 +92,8 @@ function clean(object: ObjectFile): ObjectFile {
       use,
       title: foreign(title),
       ...(url === undefined ? {} : { url }),
-      // (of what only gave the measures, the standard does not look at these two)
-      ...(use === 'measure' ? {} : { author: foreign(author!), licence: licence! }),
+      // (of what only gave the measures, the standard looks at these two only for OpenStreetMap)
+      ...(use === 'measure' && !isNamedMeasure({ use, licence }) ? {} : { ...(author === undefined ? {} : { author: foreign(author) }), licence: licence! }),
     })),
   };
 }

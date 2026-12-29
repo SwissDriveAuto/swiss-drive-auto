@@ -2,7 +2,7 @@
 import { isSlug } from '../lib/slug.ts';
 import { isAt, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
-import { HEIGHTS, isCollisionShape, isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
+import { HEIGHTS, isCollisionShape, isKind, isNamedMeasure, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v);
@@ -74,11 +74,15 @@ function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: 
     const url = webAddress(s.url);
     if (s.url !== undefined && !url) wrong('the url is not a web address', 'Copy the address from your browser. It starts with https://.');
     if (url && isGoogleMap(url)) wrong('Google Maps, Street View and Google Earth are not allowed as a source', 'Measure again from open data or your own photos (docs/make-an-object.md).');
-    if (s.use === 'measure') return;
+    if (s.use === 'measure') {
+      if (isNamedMeasure(s as { use: 'measure'; licence?: string }) && s.author !== undefined && !isText(s.author, MAX_TEXT.author)) wrong('the author is not a name', 'Write for example "author": "OpenStreetMap contributors".');
+      return;
+    }
     // its shape or picture is in the model
     if (!isText(s.author, MAX_TEXT.author) || !url) wrong('a model or a texture needs its author and its url', 'Add both from the page of that work.');
     const licence = licenceOf(s.licence);
-    if (!licence) return wrong(`"${textOf(s.licence)}" is not a licence that fits`, `Allowed: ${list(Object.keys(LICENCES))}. With another licence, make your own version.`);
+    if (licence?.measured) return wrong(`data under ${s.licence as string} cannot be a part of a model`, 'Write "use": "measure" when you only took measures from it, and make the shape yourself.');
+    if (!licence) return wrong(`"${textOf(s.licence)}" is not a licence that fits`, `Allowed: ${list(Object.keys(LICENCES).filter((id) => !LICENCES[id]!.measured))}. With another licence, make your own version.`);
     taken.push(s.licence as string);
   });
   // what the sources ask of the model's licence; a wrong one is named above

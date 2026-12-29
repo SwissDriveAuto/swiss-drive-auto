@@ -689,6 +689,14 @@ test('the credits of extra objects: each work once, with the works that are in i
   ]);
 });
 
+test('the credits name OpenStreetMap when a model was measured with it', () => {
+  const osm = { use: 'measure', title: 'OpenStreetMap', author: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL-1.0' } as const;
+  const credit = { title: 'OpenStreetMap', author: 'OpenStreetMap contributors', licence: 'ODbL 1.0', licenceUrl: 'https://spdx.org/licenses/ODbL-1.0.html', url: osm.url };
+  const others = [{ use: 'measure', title: 'My photos', author: 'Me', licence: 'CC-BY-4.0' }, { use: 'measure', title: 'A plan', licence: 'my words' }] as const;
+  assert.deepEqual(objectCredits([extra({ sources: [osm, ...others] })]).slice(1), [credit]);
+  assert.equal(objectCredits([extra({ sources: [{ use: 'measure', title: 'OSM', licence: 'ODbL-1.0' }] })])[1]!.author, 'OSM');
+});
+
 test('the object of the example host is good, and its hash is that of its file', () => {
   const examples = new URL('../../examples/', import.meta.url);
   const object = JSON.parse(readFileSync(new URL('objects/wooden-fountain/object.json', examples), 'utf8')) as ExtraObject;

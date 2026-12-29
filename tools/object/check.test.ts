@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { zipSync, type Zippable } from 'fflate';
 import { testFolder } from '../lib/test-folder.ts';
 import { isCalming, OBJECT_KINDS } from '../map/world/objects-format.ts';
-import { checkFiles, checkZip, KINDS, LICENCES, mapFor, OBJECT_JSON, PACKAGE_LIMITS, placeAt, type ObjectReport, type Rule } from './check.ts';
+import { checkFiles, checkZip, KINDS, LICENCES, mapFor, metresBetween, OBJECT_JSON, PACKAGE_LIMITS, placeAt, type ObjectReport, type Rule } from './check.ts';
 import { checkPath } from './files.ts';
 import { imageHeader } from './image-size.ts';
 import { run } from './main.ts';
@@ -243,6 +243,9 @@ test('a place: Swiss coordinates in their rectangle, degrees everywhere else', (
     passes(checkFiles(folder({ ...fields, real: true, place: { ...placeAt(lat, lon), heading: 0 } })));
   }
   assert.deepEqual(placeAt(48.0779, 7.3586), { map: 'wgs84', at: [7.3586, 48.0779] });
+  assert.ok(Math.abs(metresBetween('wgs84', [7.3586, 48.0779], [7.3686, 48.0779]) - 744) < 3);
+  assert.ok(metresBetween('wgs84', [179.9999, 0], [-179.9999, 0]) < 23);
+  assert.equal(metresBetween('lv95', [2_600_000, 1_200_000], [2_600_003, 1_200_004]), 5);
   for (const [lat, lon] of [[91, 0], [0, 181], [NaN, 0], [0, Infinity]] as const) assert.equal(placeAt(lat, lon), undefined);
   // no point of the world but those in the rectangle gets Swiss coordinates
   for (let lat = -90; lat <= 90; lat += 0.5) for (let lon = -180; lon <= 180; lon += 0.5) if (mapFor(lat, lon) === 'lv95') assert.ok(lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.7, `${lat}, ${lon}`);
@@ -267,6 +270,21 @@ test('object.json: a place in degrees', () => {
     const { problems } = checkFiles(folder(o));
     assert.ok(problems.length === 1 && problems[0]!.rule === 'place' && where.test(problems[0]!.where) && words.test(problems[0]!.fix), `${name}: ${JSON.stringify(problems)}`);
   }
+});
+
+test('object.json: OpenStreetMap as a source', () => {
+  const osm = { use: 'measure', title: 'OpenStreetMap, way 1', author: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL-1.0' };
+  // measured only: the model keeps a licence of its own, also CC0
+  for (const licence of ['CC-BY-4.0', 'CC0-1.0']) passes(checkFiles(folder({ ...fields, licence, sources: [osm] })));
+  // as before: without a licence, with any words in its place, and without an author
+  for (const more of [{ licence: undefined, author: undefined }, { licence: 'my own words', author: 7 }, { author: undefined }]) passes(checkFiles(folder({ ...fields, sources: [{ ...osm, ...more }] })));
+  for (const [rule, o] of [
+    ['sources', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...osm, use: 'model' }] }],
+    ['sources', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...osm, use: 'texture' }] }],
+    ['sources', { ...fields, sources: [{ ...osm, author: 7 }] }],
+    ['licence', { ...fields, licence: 'ODbL-1.0', sources: [osm] }],
+  ] as const) breaks(checkFiles(folder(o)), rule);
+  assert.ok(!checkFiles(folder({ ...fields, sources: [{ ...osm, use: 'model', licence: 'x' }] })).problems[0]!.fix.includes('ODbL'));
 });
 
 /** An invented landmark that stands for one plain building. */

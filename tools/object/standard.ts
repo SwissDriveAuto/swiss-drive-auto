@@ -130,6 +130,8 @@ export interface Licence {
   text?: true;
   /** The terms of open data: a source can have it, a model cannot. */
   data?: true;
+  /** Of these only for data that was measured (`"use": "measure"`): nothing under it is in a model. The credits name such a source. */
+  measured?: true;
 }
 /** The licences that fit an object, by SPDX id. What this repository ships itself has fewer (AGENTS.md, "3D models and textures"). */
 export const LICENCES: Readonly<Record<string, Licence>> = {
@@ -149,6 +151,8 @@ export const LICENCES: Readonly<Record<string, Licence>> = {
   'Apache-2.0': { name: 'Apache 2.0', credit: true, text: true },
   // https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices: use, change and pass on, and name the source
   'LicenseRef-swisstopo': { name: 'swisstopo open data', credit: true, data: true },
+  // OpenStreetMap: a model whose measures come from it names it, so that all of them can be found
+  'ODbL-1.0': { name: 'ODbL 1.0', credit: true, data: true, measured: true },
 };
 /** For a model that is all the author's own work. */
 export const OWN_WORK: readonly string[] = ['CC0-1.0', 'CC-BY-4.0'];
@@ -164,6 +168,9 @@ export interface ObjectSource {
   url?: string;
   licence?: string;
 }
+
+/** Whether a source that only gave the measures has a licence that asks for its name (OpenStreetMap). Of other such sources the licence means nothing, and may be any text. */
+export const isNamedMeasure = ({ use, licence }: Pick<ObjectSource, 'use' | 'licence'>): boolean => use === 'measure' && typeof licence === 'string' && Object.hasOwn(LICENCES, licence) && !!LICENCES[licence]!.measured;
 
 /** Metres: x across, z from back to front, y up, from the ground. The whole model with everything that hangs over. */
 export interface ObjectSize {
