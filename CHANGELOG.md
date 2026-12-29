@@ -2,19 +2,40 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
-## Unreleased
+## 0.4.0 — 2026-12-29
 
-**What a host must do:** nothing, unless it earns money and takes objects from people: then it leaves out the non-commercial ones (see the first point). The format of the placed objects (`checkObjects`) did not change, so a server with an older engine accepts what this one saves.
+Turning placed objects exactly, own buildings in the place of plain ones, more for plugins to know about races and the player, objects with non-commercial licences, and underground garages as an experiment. Everything here is compared with 0.3.0. One change is breaking, and only for hosts that earn money and take objects from people.
 
-- **Objects may have a non-commercial licence:** the check accepts `CC-BY-NC-4.0`, `CC-BY-NC-3.0`, `CC-BY-NC-SA-4.0` and `CC-BY-NC-SA-3.0`. `LICENCES` marks them with `nonCommercial`, so a host can leave them out with one line ([viewer/ENGINE.md](viewer/ENGINE.md#objects-made-by-others)). An engine from before leaves out such an extra object, with a note.
-- **Underground garages, an experiment.** The new option `garages` is a list of garages as numbers (types `Garage` and its parts): one drives or walks down a ramp or stairs, parks and comes out again, alone or on a split screen. Walls of the map that stand in the way in are gone, for the eye and as obstacles. It is off by default, and without it nothing changes, also not the speed. The format can still change. See [viewer/ENGINE.md](viewer/ENGINE.md#underground-garages).
-- **Placed objects turn by the street or the building beside them.** A new object within 4 m of a street, a path or the wall of a building stands parallel to it. The yellow handle stops every 45° from there (from north when nothing is near), and three buttons turn an object or a selection by 45° to the left or right, or around. Shift does the opposite of before: it turns freely, where it switched on steps of 15° from north. The handle that turns is now there for small objects too. Saved objects stay as they are.
-- **An object of a plugin can hide the plain buildings that it stands on.** `PluginObject` has the optional `hidesBuildings` (off by default): while the object is drawn, the buildings of the map under it are not. They stay solid and are back during a race. The new `ctx.objects.buildingsUnder(id)` says which buildings these are, how large they are and how much of each is under the object ([viewer/ENGINE.md](viewer/ENGINE.md#objects-of-a-plugin)).
-- An object that a plugin shows again with the same `id` and model follows a changed `place.replaces` and `place.height`; before, the first ones stayed.
-- Changes to placed objects happen in the order in which the player made them, also while the roads are still being read: a tree or a hedge that waits for them is placed even when Escape follows at once, and Undo takes back the last change, also one that waits. Until then nothing else that is there can be changed, and the panel says that the map is loading; new things can still be placed. Several things that are turned together keep their place when a line among them would become longer than its limit; before, that line disappeared.
-- `ctx.playing()` tells a plugin what the player does now: race, design a race, place objects, drive, ride a train, fly or walk (type `PlayingMode`).
+### What a host must do
+
+- **Breaking for hosts that earn money and take 3D objects from people:** the check of an object now also accepts non-commercial licences (`CC-BY-NC-4.0`, `CC-BY-NC-3.0`, `CC-BY-NC-SA-4.0`, `CC-BY-NC-SA-3.0`); before, it refused them. To migrate, leave these objects out wherever you take or show objects: an upload that you check, the list `extraObjects`, and what `updateObjects` downloads from a workshop. `LICENCES[licence]?.nonCommercial` (`LICENCES` from `./tools/object-check`) is true for them; the lines to copy are in [viewer/ENGINE.md](viewer/ENGINE.md#objects-made-by-others). A host that earns no money has nothing to do.
+- **A page and a server with different versions:** an engine from before leaves out an extra object with one of these licences, with a note, and its check refuses it. Update both when you want such objects.
+- **Tests that click through the game:** the entry "Objects" of the menu "Edit map" is now "Place objects", in every language. The title of its panel and the name of its close button ("Close the “Place objects” tool") changed with it.
+
+Nothing else: maps need no new build, and saved objects, races, times and settings stay as they are. The format of the placed objects (`checkObjects`) did not change, so a server with an older engine accepts what this one saves.
+
+### New for players
+
+- **Placed objects turn by the street or the building beside them.** A new object within 4 m of a street, a path or the wall of a building stands parallel to it. The yellow handle stops every 45° from there (from north when nothing is near), and three buttons turn an object or a selection by 45° to the left or right, or around. Without the tick at "Align with the street" or "Align with the building" the steps count from north for that object. The handle is now there for small objects too, for example a bench.
+- **Shift does the opposite of before** while you turn an object: it turns freely. Before, it switched on steps of 15° from north.
+- **Underground garages, an experiment.** You drive or walk down a ramp or stairs, park and come out again, alone or on a split screen. In the viewer on your computer, add `?garages=lugano-piazza-castello` (a real place, measured roughly) or `?garages=straight` (invented) to the address. Traffic, parked cars, ghosts and the small map do not know garages yet.
+
+### New for hosts and plugins
+
+Without the option or the call, nothing changes.
+
+- `garages`: the option for the underground garages, a list of garages as numbers (types `Garage`, `GarageFloor`, `OutlinePart`, `PlaceRow`, `RoundRamp`, `Stair` and `StraightRamp`). Walls of the map that stand in the way in are gone, for the eye and as obstacles. The format can still change in every version. A garage can open a shorter way in a race, so leave the option out where times are compared ([viewer/ENGINE.md](viewer/ENGINE.md#underground-garages)).
+- `hidesBuildings` of a `PluginObject`: while the object is drawn, the plain buildings of the map under it are not. They stay solid and are back during a race. `ctx.objects.buildingsUnder?.(id)` says which buildings these are, how large they are and how much of each is under the object (type `BuildingUnder`; [viewer/ENGINE.md](viewer/ENGINE.md#objects-of-a-plugin)).
 - The event `raceGatePassed` (type `RaceGatePassedEvent`), each time the vehicle passes a gate of a race before the finish: with `raceAborted`, a host knows how far a run came. As with the other race events, none comes from a race of two people on the split screen.
-- The entry "Objects" of the menu "Edit map" is now "Place objects", in every language. The title of its panel and the name of its close button ("Close the “Place objects” tool") changed with it. A host has nothing to do; only tests that look for one of these texts need the new one.
+- `ctx.playing?.()` tells a plugin what the player does now: race, design a race, place objects, drive, ride a train, fly or walk (type `PlayingMode`).
+- **Non-commercial models:** you may now make an object from a model with one of the four licences above. Your object must then be non-commercial too. "No derivatives" and no licence are still refused ([docs/make-an-object.md](docs/make-an-object.md)).
+
+### Better and corrected
+
+- Changes to placed objects happen in the order in which the player made them, also while the roads are still being read: a tree or a hedge that waits for them is placed even when Escape follows at once, and Undo takes back the last change, also one that waits. Until then nothing else that is there can be changed, and the panel says that the map is loading; new things can still be placed.
+- A player who flies keeps the right height when they are moved several times before the map there is loaded, for example with "See in the game" twice. Before, they stayed about 80 m too high.
+- Several things that are turned together keep their place when a line among them would become longer than its limit; before, that line disappeared.
+- An object that a plugin shows again with the same `id` and model follows a changed `place.replaces` and `place.height`; before, the first ones stayed.
 
 ## 0.3.0 — 2026-12-27
 
