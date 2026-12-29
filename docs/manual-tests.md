@@ -406,12 +406,16 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T2 | Drive over a level crossing. | The rails lie in the road. You feel no step. |
 | T3 | Look at a railway bridge from the side. | The track lies on the bridge. It does not float. |
 | T4 | Walk around a waiting train. | The train looks good from near. It stands on the rails, at the platform. |
-| T5 | Stand at one end of the train. Press V. Ride to the next station. | The train starts and brakes softly. The cars follow the bends. |
+| T5 | Stand anywhere beside a waiting train and look at it. Look to one end, then to the other. Press V. Ride to the next station. | A label at the train says the key and where it goes. It changes with your look. The train goes that way. It starts and brakes softly, and the cars follow the bends. |
 | T6 | While you ride, look around with the mouse. Ride through a tunnel. | The view is pleasant. In the tunnel you do not get lost. |
-| T7 | Press Space, press it again, then get off with V. | You understand each message. You stand at a sensible place. |
-| T8 | Ride to the end of the line. Go back with Space. | The way back is clear without help. |
-| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on and gets off with the line of keys on the screen. |
+| T7 | Press Space, press it again. Press F to fly away. Fly after the train, look at it and press V. Then get off with V. | You understand each message. It is easy to get back to the train while it goes. In the end you stand at a sensible place. |
+| T8 | Ride to the end of the line. Get off, look along the train the other way and start it. | The way back is clear without help. |
+| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on, flies away, comes back and gets off. The label and the line at the bottom left are enough. |
 | T10 | On a train, use the keyboard and the gamepad in turn. | The line names the keys or the buttons of the one in your hands. It covers nothing. |
+| T11 | Fly to a waiting train. Look at any part of it and press V. | You go with the train at once, seen from outside. You do not land first. |
+| T12 | Park your vehicle beside a waiting train. Look at the vehicle, then past it at the train. Press V each time. | You get into what you look at. The label is there only for the train. |
+| T13 | On the split screen, one person starts a train and the other one flies beside it. The second one gets on too. Both fly away again. | Each one has an own label and an own line. The train goes on. |
+| T14 | Look at a train through a house, and at one far away. | There is no label. |
 
 ## X: Across the Swiss border
 
