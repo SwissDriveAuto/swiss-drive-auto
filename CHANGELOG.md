@@ -33,6 +33,7 @@ Without the option or the call, nothing changes.
 ### Better and corrected
 
 - Changes to placed objects happen in the order in which the player made them, also while the roads are still being read: a tree or a hedge that waits for them is placed even when Escape follows at once, and Undo takes back the last change, also one that waits. Until then nothing else that is there can be changed, and the panel says that the map is loading; new things can still be placed.
+- A player who flies keeps the right height when they are moved several times before the map there is loaded, for example with "See in the game" twice. Before, they stayed about 80 m too high.
 - Several things that are turned together keep their place when a line among them would become longer than its limit; before, that line disappeared.
 - An object that a plugin shows again with the same `id` and model follows a changed `place.replaces` and `place.height`; before, the first ones stayed.
 
