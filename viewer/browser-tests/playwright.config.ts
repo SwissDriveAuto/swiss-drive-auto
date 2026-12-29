@@ -4,13 +4,14 @@ import path from 'node:path';
 import { takeRun } from './one-run.ts';
 import { SOFTWARE, TEST_DIR, WORKERS, workerPort } from './places.ts';
 
-// before Playwright empties `results`
+// before Playwright empties `test-results`
 takeRun(path.join(import.meta.dirname, '.running'));
 
 export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: '*.spec.ts',
-  outputDir: path.join(import.meta.dirname, 'results'),
+  // Vite does not watch a folder of this name: else the server of object-page.spec.ts, whose root is viewer/, handles each write of a trace
+  outputDir: path.join(import.meta.dirname, 'test-results'),
   workers: WORKERS,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
