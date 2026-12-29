@@ -288,6 +288,7 @@ export class Driving {
    */
   placeBack(x: number, y: number, z: number, yaw: number): void {
     this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
+    this.camReady = false;
     if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
     // (the walls of a tunnel may come later than its road: until then all beside the mouths is rock)
     if (this.vehicle.level !== 'tunnel') this.outOfWalls();

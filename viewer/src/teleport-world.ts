@@ -53,7 +53,11 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
       deck(x, z, above, yaw) {
         const roads = d.roads();
         const hit = roads?.highestAt(x, z, above, yaw);
-        return hit && { ...inLane(hit), y: roads!.heightOn(hit.segment, hit.t) };
+        if (!hit) return undefined;
+        const y = roads!.heightOn(hit.segment, hit.t);
+        // under a roof all the same: where two buildings overlap, `object` knows only one of them
+        if (buildings.groundAt(x, z, y + 2000, 2000) !== undefined) return undefined;
+        return { ...inLane(hit), y };
       },
       blocked(x, z) {
         const t = d.terrainAt(x, z);

@@ -1,7 +1,8 @@
 /** What a teleport asks of the roads, and where the vehicle stands then. Made-up geometry. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { RoadCentreline } from '../../tools/map/types.ts';
+import { Box3, Vector3 } from 'three';
+import type { RoadCentreline, RoadJunction } from '../../tools/map/types.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { placeFor } from './teleport.ts';
@@ -17,10 +18,16 @@ const line = (y: number, [ax, az, bx, bz]: [number, number, number, number], ove
 const EAST: [number, number, number, number] = [-100, 0, 100, 0];
 const NORTH: [number, number, number, number] = [0, 100, 0, -100];
 
-/** The roads `lines` on flat ground, with one building whose top is at `top` everywhere. */
-function setup(lines: RoadCentreline[], top: number | undefined) {
-  const roads = new RoadNetwork(lines);
+/** The roads `lines` on flat ground, with one building whose top is at `top` everywhere, and `roof`: the flat roof of another one over x > 0. */
+function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [], roof }: { junctions?: RoadJunction[]; roof?: number } = {}) {
+  const roads = new RoadNetwork(lines, 32, junctions);
   const world = new CompositeWorld();
+  if (roof !== undefined)
+    world.add({
+      name: 'buildings/other',
+      box: new Box3(new Vector3(0, GROUND, -50), new Vector3(50, roof, 50)),
+      make: () => ({ groundAt: (_x, _z, fromY, depth) => (roof <= fromY && roof >= fromY - depth ? roof : undefined), pushOut: () => undefined }),
+    });
   const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top } });
   const car = new Driving({ roads, terrainHeightAt: () => GROUND, obstacles: world, cameraObstacles: world });
   /** Where a teleport with the car to (x, z) ends: the height of its wheels, or 'fly'. */
@@ -69,6 +76,39 @@ describe('a teleport with the car to a road at a building', () => {
     const { queries } = setup([line(110, EAST), line(110.2, [-100, 6, 100, 6])], 108);
     assert.equal(queries.deck!(20, 2.8, 108, -1)!.y, 110);
     assert.equal(queries.deck!(20, 3.2, 108, -1)!.y, 110.2);
+  });
+
+  it('arrives above two buildings that overlap when the road goes through the taller one', () => {
+    const { arrive } = setup([line(110, EAST)], 108, { roof: 115 });
+    assert.equal(arrive(20, 0), 'fly');
+    assert.equal(arrive(-20, 0), 110, 'where only the lower one is');
+    assert.equal(setup([line(110, EAST)], 108, { roof: 109 }).arrive(20, 0), 110, 'both are under the bridge');
+  });
+
+  it('in the middle of a junction on a bridge takes the nearest road that ends there', () => {
+    const junctions = [{ points: [0, 110, 0, 6, 110, 6, 6, 110, -6, -6, 110, -6, -6, 110, 6] }];
+    // (the road beside it at the same height does not meet it, and a path does not count)
+    const lines = [line(110, [-60, 0, -6, 0]), line(110, [6, 0, 60, 0]), line(110, [-60, 11, 60, 11], { width: 5 }), line(110, [0, -6, 0, -60], { surface: 'path', width: 2 }), line(GROUND, NORTH)];
+    const { queries, arrive } = setup(lines, 108, { junctions });
+    for (const [x, z, end] of [[-1, 0, -6], [1, 0, 6], [0.5, 5.5, 6], [0.5, -5.5, 6]] as const) {
+      assert.equal(queries.deck!(x, z, 108, 0)?.x, end, `at ${x}, ${z}`);
+      assert.equal(arrive(x, z), 110);
+    }
+    assert.equal(setup(lines, 112, { junctions }).arrive(1, 0), 'fly', 'a building higher than the junction');
+    assert.equal(setup(lines.slice(3), 108, { junctions }).arrive(1, 0), 'fly', 'only paths meet there');
+  });
+
+  it('shows the place at once: the first camera is as after any other placement', () => {
+    const roads = new RoadNetwork([line(110, EAST)]);
+    const world = new CompositeWorld();
+    const first = (put: (d: Driving) => void) => {
+      const d = new Driving({ roads, terrainHeightAt: () => GROUND, obstacles: world, cameraObstacles: world });
+      d.placeClear(-80, 0, 0);
+      d.camera(1 / 60);
+      put(d);
+      return d.camera(1 / 60);
+    };
+    assert.deepEqual(first((d) => d.placeBack(60, 110, 1.75, -Math.PI / 2)), first((d) => d.placeClear(60, 1.75, -Math.PI / 2)));
   });
 
   it('without a building all is as before', () => {
