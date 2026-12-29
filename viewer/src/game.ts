@@ -1065,10 +1065,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const p = scenery && playerPosition();
         return p ? lv95Of(scenery!.origin, p.x, p.z) : undefined;
       },
-      playing: () =>
-        scenery && playerPosition()
-          ? playingMode({ racing: !!game.races?.racing, designing: !!game.designer?.on, placing: placing(), driving: !!game.driving?.active, onTrain: !!game.ride, flying: !!game.walker?.fly })
-          : undefined,
+      playing() {
+        if (!loaded || !playerPosition()) return undefined;
+        const { races, designer, nav, objectEditor, driving, ride, walker } = game;
+        const run = races?.run;
+        return playingMode({
+          racing: !!run && !run.finished && !run.out,
+          designing: !!designer?.on || (!!nav?.mapOpen && !!races?.editor),
+          placing: placing() || (!!nav?.mapOpen && !!objectEditor?.isOpen),
+          driving: !!driving?.active,
+          onTrain: !!ride,
+          flying: !!walker?.fly,
+        });
+      },
       showOnMap: mapArea.showOnMap,
       teleport,
       openPicture: openPicture.open,

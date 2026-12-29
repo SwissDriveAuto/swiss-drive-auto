@@ -116,8 +116,9 @@ export interface RaceFinishedEvent {
 }
 
 /**
- * What a player does (`PluginContext.playing`): `race` from the start line on, also a test drive and a race for two; `design` in the race
- * designer; `place` while objects are placed; else how they move. The map, the menu and the pause change nothing of it.
+ * What a player does (`PluginContext.playing`): `race` from the start line to the finish or the giving up, also a test drive and a race for
+ * two; `design` while a race is edited, in 3D or on the open map; `place` while objects are placed, there too; else how they move. Else the
+ * map, the menu and the pause change nothing of it.
  */
 export type PlayingMode = 'race' | 'design' | 'place' | 'drive' | 'train' | 'fly' | 'walk';
 
@@ -534,7 +535,7 @@ export interface PluginContext<Handle = unknown> {
   openMenuPage?(id: string): boolean;
   /** Where the player is, LV95 metres; undefined while there is no map. Optional for the same reason as `openMenuPage`. */
   position?(): { e: number; n: number } | undefined;
-  /** What the player does now; undefined while there is no map. Of two people at the screen: the first one. Optional for the same reason as `openMenuPage`. */
+  /** What the player does now; undefined before `worldReady`. Of two people at the screen: the first one. Optional for the same reason as `openMenuPage`. */
   playing?(): PlayingMode | undefined;
   /** Opens the map on an area (LV95 metres); the settings or a menu page close first. False without a map. Optional for the same reason as `openMenuPage`. */
   showOnMap?(area: { minE: number; minN: number; maxE: number; maxN: number }): boolean;

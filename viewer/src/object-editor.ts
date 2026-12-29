@@ -128,7 +128,8 @@ export class ObjectEditor implements MapOverlay {
   redraw?: () => void;
   private readonly host: ObjectEditorHost;
   private readonly picker: ObjectPicker;
-  private isOpen = false;
+  /** Objects are placed or changed on the map. Changed only here. */
+  isOpen = false;
   private placing: Placing | undefined;
   private picked: string | undefined;
   /** The things that are selected together: more than one, or those of a group. Then nothing is `picked`. */
