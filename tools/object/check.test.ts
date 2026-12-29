@@ -295,6 +295,8 @@ const placed = (place: Json, more: Json = {}): Json => ({ ...LANDMARK, ...more, 
 test('object.json: a landmark in the place of buildings', () => {
   passes(checkFiles(folder(LANDMARK)));
   passes(checkFiles(folder({ ...LANDMARK, licence: 'CC-BY-4.0', sources: [SWISSTOPO] })));
+  // without a height it stands on the ground
+  passes(checkFiles(folder(placed({ height: undefined }))));
   // on free ground: the shapes are in the list of the game, so they must be known without the model
   passes(checkFiles(folder({ ...LANDMARK, place: PLACE, collision: [{ shape: 'cylinder', at: [0, 0], radius: 0.5, height: 1 }, { shape: 'ramp', at: [0, 0], width: 1, length: 1, low: 0, height: 1, up: '-z' }] })));
   passes(checkFiles(folder({ ...LANDMARK, place: { ...LANDMARK.place, clears: { buildings: LANDMARK.place.replaces, pitches: [{ at: PLACE.at, size: [5, 5] }] } } })));
@@ -302,7 +304,6 @@ test('object.json: a landmark in the place of buildings', () => {
   const one = LANDMARK.place.replaces[0]!;
   const [e, n] = PLACE.at as [number, number];
   for (const [name, rule, o, problem] of [
-    ['no height', 'place', placed({ height: undefined }), /height/],
     ['a height in the sky', 'place', placed({ height: 9000 }), /height/],
     ['an empty list', 'place', placed({ replaces: [] }), /list/],
     ['too many', 'place', placed({ replaces: Array.from({ length: 33 }, () => one) }), /list/],

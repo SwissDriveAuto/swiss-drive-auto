@@ -120,8 +120,6 @@ function checkPlace(o: Record<string, unknown>, bad: Bad): void {
   if (p.clears !== undefined) checkClears(o, p.clears, p.at, p.map, bad);
   if (p.replaces === undefined) return;
   if (o.kind !== 'landmark') return bad('place', 'place.replaces', 'only a landmark replaces buildings', 'Remove it, or write "kind": "landmark".');
-  // (the ground of the map is not the same at every distance, but the plain buildings stay where they are)
-  if (p.height === undefined) bad('place', 'place.height', 'a landmark that replaces buildings needs its height', 'Write the metres above the sea (LN02) of the height 0 of the model.');
   if (!Array.isArray(p.replaces) || !p.replaces.length || p.replaces.length > MAX_REPLACED) return bad('place', 'place.replaces', `not a list of 1 to ${MAX_REPLACED}`, 'Name each building of the map that the model stands for, and no other.');
   p.replaces.forEach((r: unknown, i) => checkBox(r, `place.replaces[${i}]`, true, p.at as [number, number], p.map as PlaceMap, bad));
 }

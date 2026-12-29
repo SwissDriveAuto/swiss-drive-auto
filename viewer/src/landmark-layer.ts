@@ -90,6 +90,10 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
+  /** Of one in the place of buildings: its `place.height`; undefined: it stands on the ground. */
+  height?: number;
+  /** One in the place of buildings that has no height yet, as the finest ground there is not loaded: the plain buildings stay. */
+  waits: boolean;
   /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
   rank: number;
 }
@@ -107,6 +111,8 @@ interface Item extends LandmarkEntry {
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
   base(): number | undefined;
+  /** It replaces buildings and has no height of its own: the finest ground at its middle, taken once (`settle`). */
+  foot?: number;
   /** Its shapes, for as long as it is near. */
   shapes?: Group;
 }
@@ -120,6 +126,8 @@ export interface LandmarkLayerOptions {
   world: CompositeWorld;
   /** The height of the ground, when it is there. */
   ground(x: number, z: number): number | undefined;
+  /** The height of the finest ground that the map has there, when it is loaded (`awaitedGround` says where it is needed). */
+  finestGround(x: number, z: number): number | undefined;
   /** Gives the model the light, the snow and the haze of the buildings, once, and makes it ready to be drawn without a pause. */
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
@@ -321,19 +329,25 @@ export class LandmarkLayer {
     // (the same list stays the same array: what was found for it is kept by it)
     if (JSON.stringify(replaces) === JSON.stringify(extra!.replaces)) return;
     extra!.replaces = replaces;
-    if (isModel(state)) state.replaces = replaces;
+    if (!isModel(state)) return;
+    state.replaces = replaces;
+    // (with buildings, `settle` says it)
+    state.waits = false;
   }
 
   private putOwn(item: Item, entry: PluginObject): void {
     const { at, heading, height } = entry.place;
     item.extra!.entry = entry;
     item.extra!.ground = this.groundOf(entry);
+    if (at[0] !== item.at[0] || at[1] !== item.at[1]) delete item.foot;
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
     this.chosen = undefined;
     if (!isModel(item.state)) return;
-    // (on free ground the height comes in `stand`)
-    if (item.state.replaces.length && height !== undefined) item.state.root.position.y = height;
     this.turnTo(item.state.root, entry.place);
+    if (height === undefined) delete item.state.height;
+    else item.state.height = height;
+    // (on free ground the height comes in `stand`)
+    if (item.state.replaces.length) this.settle(item, item.state);
   }
 
   /** Puts the root of a model over its place; its height comes in `stand`. */
@@ -378,8 +392,8 @@ export class LandmarkLayer {
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
-    for (const { id, root, replaces } of this.ready)
-      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    for (const { id, root, replaces, waits } of this.ready)
+      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(...(waits ? [] : [new Box3().setFromObject(root).max.y]), ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
     return tops.length ? Math.max(...tops) : undefined;
   }
 
@@ -442,9 +456,18 @@ export class LandmarkLayer {
     if (next && !this.loading(false)) this.load(next.item);
   }
 
-  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn. */
+  /** Where the finest ground is needed, for the models in the place of buildings that stand on it: it is loaded for them, whatever level is drawn. */
+  awaitedGround(): { x: number; z: number }[] {
+    return this.items.flatMap(({ state, extra, foot, height, x, z }) => {
+      if (foot !== undefined) return [];
+      if (isModel(state)) return state.replaces.length && state.height === undefined ? [{ x: state.root.position.x, z: state.root.position.z }] : [];
+      return state instanceof AbortController && extra?.replaces.length && height === undefined ? [{ x, z }] : [];
+    });
+  }
+
+  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn or for its ground. */
   comingNear(x: number, z: number, within: number): boolean {
-    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra)) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
+    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra) || (isModel(i.state) && i.state.waits)) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
   }
 
   private loading(extra: boolean): number {
@@ -498,6 +521,7 @@ export class LandmarkLayer {
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */
   private stand(item: Item, near: boolean): void {
+    if (isModel(item.state) && item.state.replaces.length) this.settle(item, item.state);
     const model = isModel(item.state) && !item.state.replaces.length ? item.state.root : undefined;
     if (!model && !item.shapes && !(near && item.collision)) return;
     const y = this.hidden(item) ? undefined : item.base();
@@ -507,6 +531,20 @@ export class LandmarkLayer {
       item.shapes ??= this.drawShapes(item);
       this.place(item.shapes, y);
     }
+  }
+
+  /**
+   * The height of a model in the place of buildings: its own, else that of the finest ground at its middle. The ground is
+   * asked once: it gets coarser with the distance, and the plain buildings beside the model do not move with it. The foot of
+   * the buildings that it stands for would be there at once, but says less: walls go into the ground, as deep as each map has them.
+   */
+  private settle(item: Item, model: Landmark): void {
+    const { position } = model.root;
+    const y = model.height ?? (item.foot ??= this.o.finestGround(position.x, position.z));
+    model.waits = y === undefined;
+    if (y === undefined || position.y === y) return;
+    position.y = y;
+    model.root.updateMatrixWorld(true);
   }
 
   private place(root: Group, y: number | undefined): void {
@@ -542,20 +580,19 @@ export class LandmarkLayer {
       if (cost) item.extra!.cost = cost;
       this.chosen = undefined;
       root.name = `landmark ${item.id}`;
-      root.position.y = place.height ?? 0;
       root.visible = false;
       this.turnTo(root, place);
       await this.o.adopt(root);
       if (!current()) return this.free(root);
       // (an own object can stand somewhere else since it was first given, also higher)
-      if (item.extra) {
-        root.position.y = item.extra.entry.place.height ?? root.position.y;
-        this.turnTo(root, item.extra.entry.place);
-      }
+      const { height } = item.extra?.entry.place ?? place;
+      if (item.extra) this.turnTo(root, item.extra.entry.place);
       this.root.add(root);
       const state = item.extra?.entry.state;
-      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
+      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), waits: true, ...(height === undefined ? {} : { height }) };
       item.state = landmark;
+      if (landmark.replaces.length) this.settle(item, landmark);
+      else landmark.waits = false;
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
     })().catch((err: unknown) => {
       if (!current()) return;

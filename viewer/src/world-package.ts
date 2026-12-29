@@ -963,6 +963,7 @@ export class WorldStreamer implements Scenery {
         origin: m.origin,
         world: opts.world,
         ground: (x, z) => this.terrainHeightAt(x, z),
+        finestGround: this.lastingHeight,
         adopt: async (root) => {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
@@ -1404,6 +1405,14 @@ export class WorldStreamer implements Scenery {
     return it?.state === 'ready' ? it.heights?.at(x, z) : undefined;
   };
 
+  /** The same for what takes it only once: where that terrain cannot be read, for good, what is there counts. */
+  private readonly lastingHeight = (x: number, z: number): number | undefined => {
+    // (a joined block has only its coarsest ground at first)
+    if (this.loadingAt(x, z)) return undefined;
+    const n = this.tree.finestAt(x, z);
+    return n && this.isLost(`terrain:${n.id}`) ? this.terrainHeightAt(x, z) : this.finestHeight(x, z);
+  };
+
   /** How near to a view the doors and windows are put on the real ground, m (0: they are not shown). */
   private openingsReach(view: StreamView): number {
     return this.buildingStyle === 'facades' && this.separateImagery ? Math.min(OPENINGS_REACH, view.focal * OPENINGS_PIXEL) : 0;
@@ -1838,7 +1847,7 @@ export class WorldStreamer implements Scenery {
    * Shows each landmark whose model is there when every plain building that it stands for is drawn now, and leaves
    * exactly those out of the picture; else the plain ones are drawn, all of them. So it is one or the other in every
    * frame: never both, never none. When the player removed one of them, or put a house there, the landmark is gone and
-   * what is left is plain. Beyond the detailed buildings the far boxes stand for it, as for every building.
+   * what is left is plain. One that stands on the ground waits for the finest ground there. Beyond the detailed buildings the far boxes stand for it, as for every building.
    *
    * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
    * model is there or not.
@@ -1864,7 +1873,7 @@ export class WorldStreamer implements Scenery {
         });
         there.push([it, list.filter((j) => j >= 0)]);
       }
-      const show = !gone && found.size === l.replaces.length;
+      const show = !gone && !l.waits && found.size === l.replaces.length;
       l.root.visible = show;
       if (show) for (const [it, list] of there) out.set(it, [...(out.get(it) ?? []), ...list]);
     }
@@ -2314,6 +2323,11 @@ export class WorldStreamer implements Scenery {
           wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority, bytes: t.bytes });
         }
       }
+    }
+    // and under the models in the place of buildings that stand on it, until each has its height
+    for (const p of this.landmarks?.awaitedGround() ?? []) {
+      const t = this.tree.finestAt(p.x, p.z);
+      if (t && !wanted.has(`terrain:${t.id}`)) wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: this.urgency(t.box, 1000, 0, 3000), bytes: t.bytes });
     }
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the cameras
     const ground = this.manifest.ground;

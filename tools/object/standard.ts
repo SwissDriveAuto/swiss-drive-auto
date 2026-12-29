@@ -211,7 +211,7 @@ export interface ObjectPlace {
   at: readonly [east: number, north: number];
   /** Where its front looks: degrees clockwise from grid north. */
   heading: number;
-  /** The height above the sea (LN02) of the model's height 0, m. Without it the model stands on the ground at `at`. */
+  /** The height above the sea (LN02) of the model's height 0, m. Without it the model stands on the ground at `at`; one that replaces buildings takes the finest ground there once, and does not move when the ground gets coarser with the distance. */
   height?: number;
   /** The plain buildings of the map that this one stands for: they are not drawn where it is. Only for a landmark. */
   replaces?: readonly ReplacedBuilding[];

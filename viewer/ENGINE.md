@@ -767,7 +767,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 | Field | Meaning |
 |---|---|
 | `kind`, `name`, `size`, `author`, `licence`, `sources`, `collision` | As in `object.json`. Every kind but `vehicle`. Other fields of the file may be there too and are ignored. |
-| `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`, without `clears`. Here an invented object (`real: false`) has one too: the host says where it stands. |
+| `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`, without `clears`. An object with another `map` (`wgs84`) is left out without a note. One with `replaces` and without `height` stands on the finest ground of the map at its middle; until that is loaded, the plain buildings stay. Here an invented object (`real: false`) has one too: the host says where it stands. |
 | `id` | Of this object at this place. The same model at two places is two entries with two ids. |
 | `model` | The address of `model.glb`, relative to the page: http, https or blob, on another origin with CORS. |
 | `sha256` | Of `model.glb`, in lowercase hex. |
@@ -807,6 +807,8 @@ A host that takes 3D objects from people (an upload, a page that tests a zip) us
 - Everything in it is a stranger's: show names as text, never as HTML. Never run or show what is in `source/`.
 - The check reads bytes, sizes and counts. It does not decode images, and it cannot see brands, faces or private homes (`LOOK_YOURSELF`): a person looks at each object.
 - `KINDS`, `LICENCES` and `PACKAGE_LIMITS` are the values of the standard, for your own texts.
+- **Places.** `placeAt(latitude, longitude)` gives `{ map, at }` as the standard writes it: `lv95` inside the rectangle `LV95`, else `wgs84` with `[longitude, latitude]`. `mapFor(latitude, longitude)` gives only the system. Both give `undefined` for numbers that are no degrees (`WGS84`). `metresBetween(map, a, b)` is the distance of two places near each other.
+- **OpenStreetMap.** A source with `"use": "measure"` can have the licence `ODbL-1.0`; it is for no part of a model. The credits then name it (`isNamedMeasure(source)`). All objects that were measured with it: `objects.filter(({ sources }) => sources.some(({ licence }) => licence === 'ODbL-1.0'))`.
 - **Non-commercial models.** The check also accepts models that may not earn money (CC BY-NC, CC BY-NC-SA). `LICENCES[object.licence].nonCommercial` marks them, and a model from such a source always has such a licence. A host that earns money leaves them out with one line. For extra objects: `objects.filter(({ licence }) => !LICENCES[licence]?.nonCommercial)`. For what `updateObjects` gives, the licence is in the object: `objects.filter(({ object }) => !LICENCES[object.licence]?.nonCommercial)`.
 - To show such objects in the map: [Extra objects](#extra-objects).
 - To get objects that people made and the workshop approved, `your-map-your-rules/tools/workshop` downloads them into a folder on your server ([tools/workshop/README.md](../tools/workshop/README.md)). `updateObjects` also takes out what the workshop has withdrawn. A host that reads releases with `openRelease` and `verified` itself must call `listWithdrawn` before every release, and leave out each object whose model is on that list ([Withdrawn objects](../tools/workshop/README.md#withdrawn-objects)).
