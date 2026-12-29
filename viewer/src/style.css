@@ -3161,6 +3161,9 @@ kbd {
 .train-part > [hidden] {
   display: none;
 }
+.train-part > .panel {
+  position: absolute;
+}
 .train-label {
   top: 0;
   left: 0;

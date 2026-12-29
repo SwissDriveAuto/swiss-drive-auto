@@ -36,6 +36,13 @@ const standBy = (game: Game, { off = 6, up = 0, east = 0.3, away = false, person
     desktop.yaw = away ? Math.PI : -(east as number);
     desktop.pitch = -Math.atan2(up as number, off as number);
   }, [off, up, east, away, person] as const);
+/** The middle of an element is on the half of the picture of this person (they are side by side). */
+const onHalf = async (game: Game, el: ReturnType<typeof label>, person: number): Promise<void> => {
+  const box = (await el.boundingBox())!;
+  const half = game.page.viewportSize()!.width / 2;
+  expect(box.x, 'inside their part').toBeGreaterThanOrEqual(half * (person - 1));
+  expect(box.x + box.width).toBeLessThanOrEqual(half * person);
+};
 const speed = (game: Game) => game.vt((vt) => Math.abs(vt.trains.list[0].v) as number);
 
 test('a player with a gamepad starts a train, stops it, goes on and gets off, by the help on the screen', async ({ game }) => {
@@ -131,6 +138,7 @@ test('two at one screen: each has their own label and line, one goes with the tr
   await standBy(game, { off: 25, up: 15, person: 1 });
   await standBy(game, { off: 25, up: 15, person: 2, away: true });
   await expect(label(game, 1)).toHaveText(/^1 /);
+  await onHalf(game, label(game, 1), 1);
   await expect(label(game, 2)).toBeHidden();
   await game.press('Digit1');
   await expect(game.page.locator('.train-line').first()).toHaveText(new RegExp(`^Space ${text('game.train.do.stop')} · 1 ${text('game.train.do.fly')}`));
@@ -138,6 +146,8 @@ test('two at one screen: each has their own label and line, one goes with the tr
   await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 3);
   await standBy(game, { off: 40, up: 20, east: 0, person: 2 });
   await expect(label(game, 2)).toHaveText(text('game.train.label.getOn', { keys: '0' }));
+  await onHalf(game, label(game, 2), 2);
+  await onHalf(game, game.page.locator('.train-line').first(), 1);
   await game.press('Space');
   await expect(game.page.locator('.train-line').first()).toContainText(text('game.train.do.goOn'));
   await game.press('Digit1');
