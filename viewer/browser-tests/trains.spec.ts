@@ -43,6 +43,8 @@ const onHalf = async (game: Game, el: ReturnType<typeof label>, person: number):
   expect(box.x, 'inside their part').toBeGreaterThanOrEqual(half * (person - 1));
   expect(box.x + box.width).toBeLessThanOrEqual(half * person);
 };
+/** The train waits at one of the two stations: how to look along it to the other one, and the name of that. */
+const otherStation = (game: Game) => game.vt((vt) => (vt.trains.list[0].cars[0].x < 0 ? { east: 0.3, place: 'East Halt' } : { east: -0.3, place: 'West Halt' }));
 const speed = (game: Game) => game.vt((vt) => Math.abs(vt.trains.list[0].v) as number);
 
 test('a player with a gamepad starts a train, stops it, goes on and gets off, by the help on the screen', async ({ game }) => {
@@ -50,22 +52,23 @@ test('a player with a gamepad starts a train, stops it, goes on and gets off, by
   await layTrack(game);
   await game.open({ x: 480, y: 140 });
   await waits(game);
+  const { east, place } = await otherStation(game);
   await standBy(game, { away: true });
   await expect(line(game)).toHaveText(text('game.train.near'));
   await expect(label(game)).toBeHidden();
-  await standBy(game);
-  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'V', place: 'East Halt' }));
+  await standBy(game, { east });
+  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'V', place }));
   await expect(line(game), 'the label says it').toBeHidden();
-  await standBy(game, { east: -0.3 });
-  await expect(label(game), 'the other way').toHaveText(/^V (?!.*East Halt)/);
-  await standBy(game);
+  await standBy(game, { east: -east });
+  await expect(label(game), 'the other way').toHaveText(new RegExp(`^V (?!.*${place})`));
+  await standBy(game, { east });
   await plug(game, 0);
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
-  await expect(label(game), 'the button, once the gamepad is in use').toHaveText(text('game.train.label.to', { keys: 'Y', place: 'East Halt' }));
+  await expect(label(game), 'the button, once the gamepad is in use').toHaveText(text('game.train.label.to', { keys: 'Y', place }));
   await game.press('KeyI');
   await expect(label(game), 'and the key again').toHaveText(/^V /);
-  await standBy(game);
+  await standBy(game, { east });
   await tap(game, 0, BUTTON.y);
   await expect(line(game)).toHaveText(`A ${text('game.train.do.stop')} · Y ${text('game.train.do.leave')} · X ${text('game.train.do.fly')} · ${text('bindings.pad.rightStick')} ${text('game.train.do.look')}`);
   await expect(label(game)).toBeHidden();
@@ -93,8 +96,9 @@ test('in the air: start a train, fly away while it goes, get back to it and stop
   await plug(game, 0);
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
-  await standBy(game, { off: 20, up: 15 });
-  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'Y', place: 'East Halt' }));
+  const { east, place } = await otherStation(game);
+  await standBy(game, { off: 20, up: 15, east });
+  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'Y', place }));
   await tap(game, 0, BUTTON.y);
   await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 3);
   await tap(game, 0, BUTTON.x);
