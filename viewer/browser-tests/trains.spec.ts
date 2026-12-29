@@ -187,6 +187,8 @@ async function ride(game: Game): Promise<void> {
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
   await standBy(game, await otherStation(game));
+  // (the game aims once a frame: without the label the button is for the car)
+  await expect(label(game)).toHaveText(/^Y /);
   await tap(game, 0, BUTTON.y);
   await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 1);
 }

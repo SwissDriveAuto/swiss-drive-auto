@@ -288,3 +288,27 @@ test('the speed of the train can be switched off, and is back at once', () => {
   g.run();
   assert.ok(one.driveHud!.rideSpeed! > 1);
 });
+
+test('the key is for the train exactly while the label is there, also in the frame of a jump or a turn', () => {
+  const g = play();
+  const one = g.seats[0]!;
+  const same = (what: string) => assert.equal(g.area.aimsAtTrain(one), g.label() !== '', what);
+  let seen = 0;
+  for (let i = 0; i < 60; i++) {
+    // round and round beside the train, and every fifth time from far away
+    g.stand(0, i % 5 ? [1000, 1.6, 6] : [1000, 1.6, 300], [1000 + 12 * Math.sin(i), 2, 6 - 12 * Math.cos(i)]);
+    same(`${i}, before the next picture`);
+    g.run();
+    same(`${i}, after it`);
+    if (g.label()) seen++;
+  }
+  assert.ok(seen > 5 && seen < 55, `${seen}`);
+  // just turned to the train: no label yet, so the key is for the car
+  g.stand(0, [1000, 1.6, 6], [1000, 2, 50]);
+  g.run();
+  g.stand(0, [1000, 1.6, 6], [1000, 2, 0]);
+  assert.deepEqual([g.label(), g.area.trainAction(one, 'drive')], ['', false]);
+  g.run();
+  assert.notEqual(g.label(), '');
+  assert.equal(g.area.trainAction(one, 'drive'), true, 'one picture later');
+});
