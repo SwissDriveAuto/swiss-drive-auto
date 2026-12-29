@@ -6,7 +6,7 @@ You need this project on your computer ([README](../README.md#run-it-locally), s
 
 ## In five steps
 
-1. **Look for a free model first.** Often somebody made it already ([AGENTS.md](../AGENTS.md), "3D models and textures: reuse first"). You may change a model with an open licence.
+1. **Look for a free model first.** Often somebody made it already ([AGENTS.md](../AGENTS.md), "3D models and textures: reuse first"). You may change a model with one of the licences below, also a non-commercial one.
 2. **Copy the example:** the folder [`examples/objects/wooden-fountain/`](../examples/objects/wooden-fountain/). Give the copy the name of your object.
 3. **Make the model** and write `object.json`.
 4. **Check it:** `npm run object -- check <your folder>`. Correct what it says, and check again.
@@ -90,7 +90,7 @@ A model and its place are two things: the same bench can stand at many places. W
 
 Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence": … }`:
 
-- `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence. A shape from swissBUILDINGS3D or other open data of swisstopo has the licence `LicenseRef-swisstopo` (use it, change it, name the source): only for a source, your model needs one of the others. Write the name of the dataset and its year in `title`.
+- `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `CC-BY-NC-4.0`, `CC-BY-NC-3.0`, `CC-BY-NC-SA-4.0`, `CC-BY-NC-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence. When the source is non-commercial (`NC`), your model must be too: a game that earns money leaves it out. A share-alike source without `NC` and one with `NC` cannot be in one model. A shape from swissBUILDINGS3D or other open data of swisstopo has the licence `LicenseRef-swisstopo` (use it, change it, name the source): only for a source, your model needs one of the others. Write the name of the dataset and its year in `title`.
 - `"use": "measure"`: you only measured there or looked at it. `title` is enough.
 
 ## A landmark in the place of plain buildings
@@ -180,7 +180,7 @@ A material of a landmark with an emissive colour (`shines` in `building.mjs`, wi
 
 - Google Maps, Google Street View and Google Earth: do not measure there, do not trace, do not copy a picture.
 - Models, pictures or maps from commercial games.
-- Models without a licence, or with "non-commercial" (NC) or "no derivatives" (ND). You may look at them and make your own version, but do not start from their files.
+- Models without a licence, or with "no derivatives" (ND). You may look at them and make your own version, but do not start from their files.
 - Photos of other people without their permission.
 
 ## For programmers

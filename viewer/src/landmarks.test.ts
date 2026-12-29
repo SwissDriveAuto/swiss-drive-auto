@@ -572,7 +572,7 @@ for (const [name, bytes, sha, problem] of [
 
 test('extra objects: entries that are not good are left out, each with a note', async (t) => {
   web(t);
-  const bad: unknown[] = [null, {}, extra({ id: '../x' }), extra({ id: 'a', model: 'javascript:alert(1)' }), extra({ id: 'b', sha256: 'x' }), extra({ id: 'c', kind: 'vehicle' }), extra({ id: 'd', licence: 'CC-BY-NC-4.0' }), extra({ id: 'e', state: 'live' as never }), extra({ id: 'g', kind: 'landmark', collision: 'none', place: { ...placed(460, 450), clears: { buildings: [replaced(TOWER)] } } as never }), { ...extra({ id: 'f' }), place: undefined }, extra()];
+  const bad: unknown[] = [null, {}, extra({ id: '../x' }), extra({ id: 'a', model: 'javascript:alert(1)' }), extra({ id: 'b', sha256: 'x' }), extra({ id: 'c', kind: 'vehicle' }), extra({ id: 'd', licence: 'CC-BY-ND-4.0' }), extra({ id: 'e', state: 'live' as never }), extra({ id: 'g', kind: 'landmark', collision: 'none', place: { ...placed(460, 450), clears: { buildings: [replaced(TOWER)] } } as never }), { ...extra({ id: 'f' }), place: undefined }, extra()];
   const { w, until, warnings, plain, push } = world(t, { extraObjects: [extra(), ...bad] as ExtraObject[], ground: 20 });
   await until(() => names(w).length > 0 && plain()[0] === WHOLE);
   assert.deepEqual([names(w), warnings().length], [['well'], bad.length]);

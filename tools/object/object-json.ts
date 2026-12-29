@@ -58,7 +58,7 @@ function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: 
   const licenceOf = (v: unknown) => (typeof v === 'string' && Object.hasOwn(LICENCES, v) ? LICENCES[v] : undefined);
   const forModels = (id: string): boolean => !LICENCES[id]!.data;
   const mine = licenceOf(o.licence);
-  if (!mine || mine.data) bad('licence', 'licence', `"${textOf(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES).filter(forModels))}. Others (non-commercial, no changes, no licence) do not fit.`);
+  if (!mine || mine.data) bad('licence', 'licence', `"${textOf(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES).filter(forModels))}. Others (no derivatives, no licence) do not fit.`);
   if (!Array.isArray(o.sources) || o.sources.length > 50) return bad('sources', 'sources', 'not a list of at most 50', 'Write [] when you used no source.');
   const taken: string[] = [];
   let whole = true;
@@ -77,15 +77,18 @@ function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: 
     // its shape or picture is in the model
     if (!isText(s.author, MAX_TEXT.author) || !url) wrong('a model or a texture needs its author and its url', 'Add both from the page of that work.');
     const licence = licenceOf(s.licence);
-    if (!licence) return wrong(`"${textOf(s.licence)}" is not an open licence that fits`, `Allowed: ${list(Object.keys(LICENCES))}. With another licence, make your own version.`);
+    if (!licence) return wrong(`"${textOf(s.licence)}" is not a licence that fits`, `Allowed: ${list(Object.keys(LICENCES))}. With another licence, make your own version.`);
     taken.push(s.licence as string);
   });
   // what the sources ask of the model's licence; a wrong one is named above
   if (!mine || !whole) return;
   const licence = o.licence as string;
   const shareAlike = taken.filter((id) => LICENCES[id]!.shareAlike);
+  const nonCommercial = taken.filter((id) => LICENCES[id]!.nonCommercial);
   if (new Set(shareAlike).size > 1) bad('licence', 'licence', `sources with ${[...new Set(shareAlike)].join(' and ')} cannot be in one model`, 'Take parts of one of them only.');
+  else if (shareAlike.length && nonCommercial.length && !LICENCES[shareAlike[0]!]!.nonCommercial) bad('licence', 'licence', `sources with ${shareAlike[0]} and ${nonCommercial[0]} cannot be in one model`, 'Take parts of one of them only.');
   else if (shareAlike.length && shareAlike[0] !== licence) bad('licence', 'licence', `a source has ${shareAlike[0]}, so the model must have it too`, `Write "licence": "${shareAlike[0]}".`);
+  else if (nonCommercial.length && !mine.nonCommercial) bad('licence', 'licence', `a source has ${nonCommercial[0]}, so the model must be non-commercial too`, `Write "licence": "${nonCommercial[0]}".`);
   else if (!mine.credit && taken.some((id) => LICENCES[id]!.credit)) bad('licence', 'licence', `a source asks for a credit, and ${licence} gives it up`, 'Use CC-BY-4.0, or the licence of the source.');
   else if (!OWN_WORK.includes(licence) && !taken.includes(licence)) bad('licence', 'licence', `${licence} is only for a model made from a source with this licence`, `Add that source, or use ${OWN_WORK.join(' or ')} for your own work.`);
   if (!hasLicenceText && [licence, ...taken].some((id) => LICENCES[id]!.text)) bad('licence', 'licence', 'this licence asks for its text and its copyright line', `Copy them into ${LICENCE_TXT} beside object.json.`);
