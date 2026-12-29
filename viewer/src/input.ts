@@ -80,7 +80,9 @@ export class DesktopInput implements KeyTaker {
       }
     });
     const endDrag = (e: PointerEvent): void => {
-      if (this.drag?.id === e.pointerId) this.drag = null;
+      if (this.drag?.id !== e.pointerId) return;
+      this.drag = null;
+      this.mouseAt = performance.now();
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);

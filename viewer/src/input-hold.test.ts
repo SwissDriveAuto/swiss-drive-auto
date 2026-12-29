@@ -71,6 +71,11 @@ describe('keyboard and mouse while held', () => {
     send(win, 'keyup', { code: 'KeyW' });
     assert.equal(input.activeAt, 200);
     assert.equal(input.usedAt, 200, 'the mouse names no keys');
+    send(canvas, 'pointerdown', { pointerId: 1, clientX: 5, clientY: 5 });
+    now = 9000;
+    send(canvas, 'pointerup', { pointerId: 1 });
+    now = 9500;
+    assert.equal(input.activeAt, 9000, 'the time counts from the release');
   });
 
   it('does nothing while held, and a key still down waits for a new press', () => {

@@ -3178,6 +3178,7 @@ kbd {
 #drive-keys.quiet,
 .train-line.quiet {
   opacity: 0;
+  pointer-events: none !important;
   transition: opacity 0.8s;
 }
 /* the trains (train-labels.ts): a label at the train that a person looks at, and on the split screen their line of keys */

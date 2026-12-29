@@ -207,17 +207,21 @@ for (const width of [1280, 400]) {
       const picture = (name: string) => game.page.screenshot({ path: info.outputPath(`train-${name}-${width}.png`) });
       const speedBox = game.page.locator('#drive-dash');
       await ride(game);
-      await expect(line(game)).toHaveCSS('opacity', '1');
+      await expect(line(game)).toBeVisible();
+      // (the panel lets a little of the picture through)
+      const full = await line(game).evaluate((e) => getComputedStyle(e).opacity);
+      expect(Number(full)).toBeGreaterThan(0.5);
       await expect(speedBox).toBeVisible();
       await picture('line-speed');
       await expect(line(game), 'nobody touches anything').toHaveCSS('opacity', '0', { timeout: 12000 });
       await expect(line(game), 'a screen reader still has it').toContainText(text('game.train.do.stop'));
+      await expect(line(game), 'a click goes to the picture').toHaveCSS('pointer-events', 'none');
       await picture('faded-speed');
       await push(game);
-      await expect(line(game), 'the gamepad').toHaveCSS('opacity', '1', { timeout: 1000 });
+      await expect(line(game), 'the gamepad').toHaveCSS('opacity', full, { timeout: 1000 });
       await expect(line(game)).toHaveCSS('opacity', '0', { timeout: 12000 });
       await game.page.mouse.move(width / 2, 500);
-      await expect(line(game), 'the mouse').toHaveCSS('opacity', '1', { timeout: 1000 });
+      await expect(line(game), 'the mouse').toHaveCSS('opacity', full, { timeout: 1000 });
 
       const page = await game.settings('World');
       const box = page.locator('#opt-trainSpeed');
@@ -227,7 +231,7 @@ for (const width of [1280, 400]) {
       await picture('setting');
       await game.press('Escape');
       await expect(page).toBeHidden();
-      await expect(line(game)).toHaveCSS('opacity', '1');
+      await expect(line(game)).toHaveCSS('opacity', full);
       await expect(speedBox).toBeHidden();
       await picture('line-no-speed');
       await expect(line(game)).toHaveCSS('opacity', '0', { timeout: 12000 });

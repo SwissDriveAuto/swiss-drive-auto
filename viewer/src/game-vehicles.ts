@@ -74,7 +74,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'quietTrainLine' | 'keyLayout'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'quietTrainLine' | 'keyLayout' | 'helpOpen'>;
   jumps: Pick<GameTeleport, 'put'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
@@ -468,7 +468,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     }
     const lineNew = names || toNew || was.line !== line || was.stands !== stands;
     const now = performance.now();
-    if (fresh || (line && was.line !== line)) was.since = now;
+    // (who reads the full help is not one who only watches; the split screen has none)
+    if (fresh || (line && was.line !== line) || (applied.helpOpen && !shared())) was.since = now;
     const quiet = line === 'ride' && now - Math.max(was.since, activeAt(seat)) > QUIET_AFTER;
     if (fresh || was.quiet !== quiet) {
       was.quiet = quiet;

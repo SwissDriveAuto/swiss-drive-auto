@@ -314,6 +314,29 @@ describe('the gamepads of several people', () => {
     assert.equal(input.raw, slots[0]);
   });
 
+  it('knows when it was last touched: by the dead zone of the player, and not by a stick that drifts', (t) => {
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const input = new GamepadInput(() => undefined);
+    /** A second later, with the sticks there: was it touched? */
+    const at = (...axes: number[]) => {
+      now += 1000;
+      slots = [new BrowserPad('a', { ...pad(), axes })];
+      input.poll('walk');
+      return input.activeAt === now;
+    };
+    assert.equal(at(0, 0, 0, 0), false);
+    assert.equal(at(0, 0, 0.35, 0.35), true, 'less than half on each axis');
+    assert.equal(at(0, 0, 0, 0), true, 'let go');
+    assert.equal(at(0, 0.12, 0, 0), false, 'inside the dead zone');
+    assert.equal(at(0.4, 0, 0, 0), true);
+    assert.deepEqual([at(0.42, 0, 0, 0), at(0.39, 0.01, 0, 0), at(0.41, 0, 0, 0)], [false, false, false], 'it drifts');
+    assert.deepEqual([at(0.9, 0, 0, 0), at(0.9, 0, 0, 0)], [true, true], 'held');
+    input.mapper.options.deadZone = 0.5;
+    at(0, 0, 0, 0);
+    assert.equal(at(0, 0, 0.35, 0), false, 'a larger dead zone');
+  });
+
   it('a fixed gamepad is not one that moves more', () => {
     const own = { ...pad(), id: 'a' };
     const fixed = new FixedPad(1, 'a');

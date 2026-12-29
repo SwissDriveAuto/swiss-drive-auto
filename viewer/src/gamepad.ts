@@ -400,11 +400,19 @@ const USED_STICK = 0.4;
 /** Whether a button is down or a stick pushed. */
 export const inUse = (pad: PadState): boolean => pad.buttons.some((b) => b.pressed) || pad.axes.slice(0, 4).some((a) => Math.abs(a) > USED_STICK);
 
+/** A stick that moved this far is touched: a pad that lies still trembles less. One pushed as far as `HELD` is held by a hand. */
+const MOVED = 0.1;
+const HELD = 0.7;
+
 export class GamepadInput {
   readonly mapper: PadMapper;
   intent: PadIntent = NO_PAD_INTENT;
   /** When a button was last down or a stick pushed (`usesPad` in game-seat.ts). */
   usedAt = 0;
+  /** When it was last touched at all: a button, or a stick that moves the person or the view. One that only drifts does not count. */
+  activeAt = 0;
+  /** Where the sticks were then. */
+  private readonly sticks = [0, 0, 0, 0];
   /** The pad's name, while one is active. */
   name = '';
   private readonly onAction: (a: Action) => void;
@@ -463,11 +471,28 @@ export class GamepadInput {
     const joined = fresh && !!fixed && !!this.pad;
     if (joined) this.mapper.active = true;
     if (this.pad && (joined || inUse(this.pad))) this.usedAt = performance.now();
+    if (this.pad && (joined || this.touched(this.pad))) this.activeAt = performance.now();
     const frame = this.mapper.update(this.pad, mode, performance.now(), silent || fresh, layer);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? t('bindings.pad.gamepad')) : '';
     for (const a of frame.actions) this.onAction(a);
     return { activated: frame.activated || joined, lost: fixed ? this.waiting && !waited : frame.lost && !fresh };
+  }
+
+  private touched({ axes, buttons }: PadState): boolean {
+    let touched = buttons.some((b) => b.pressed);
+    for (const i of [0, 2]) {
+      const [x = 0, y = 0] = [axes[i], axes[i + 1]];
+      const [wasX, wasY] = [this.sticks[i]!, this.sticks[i + 1]!];
+      const far = Math.hypot(x, y);
+      if (far > HELD) touched = true;
+      if (Math.hypot(x - wasX, y - wasY) <= MOVED) continue;
+      this.sticks[i] = x;
+      this.sticks[i + 1] = y;
+      // (also when it is let go)
+      if (Math.max(far, Math.hypot(wasX, wasY)) > this.mapper.options.deadZone) touched = true;
+    }
+    return touched;
   }
 
   /** A short rumble (strengths 0…1), where the pad and browser support it; fails silently otherwise. */
