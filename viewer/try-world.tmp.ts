@@ -83,7 +83,7 @@ await open(-45, -45, 25, 45);
 X = await vt(`return { e0: w.origin.e0, n0: w.origin.n0 }`);
 [x, z] = [P.at[0] - X.e0, X.n0 - P.at[1]];
 const state = (): string => `const m = w.landmarks.ready.find((l) => l.replaces.length); const b = w.buildingAt(${x}, ${z}); const cam = w.views[0];
-  return { building: b && b.ref, shown: w.landmarks.shown, y: m && m.root.position.y, waits: m && m.waits, ground: w.terrainHeightAt(${x}, ${z}), levels: w.levelAt ? w.levelAt(${x}, ${z}) : undefined, far: cam && Math.round(Math.hypot(cam.x - ${x}, cam.z - ${z})), camY: cam && Math.round(cam.y), previewsawaited: w.landmarks.awaitedGround().length };`;
+  return { building: b && b.ref, shown: w.landmarks.shown, y: m && m.root.position.y, ground: w.terrainHeightAt(${x}, ${z}), levels: w.levelAt ? w.levelAt(${x}, ${z}) : undefined, far: cam && Math.round(Math.hypot(cam.x - ${x}, cam.z - ${z})), camY: cam && Math.round(cam.y) };`;
 parts = await vt(`const out = []; for (const it of w.items.values()) if (it.kind === 'buildings' && it.state === 'ready' && it.extras) it.extras.buildings.forEach((b, i) => { if (/osm-w(285868928|286307070)$/.test(b.id)) { const d = w.describeBuilding(it, i, 0); out.push({ id: d.ref, min: d.min.toArray(), max: d.max.toArray(), hull: d.hull }); } }); return out;`);
 console.log('parts', JSON.stringify(parts).slice(0, 900));
 console.log('plain', JSON.stringify(await vt(state())));
