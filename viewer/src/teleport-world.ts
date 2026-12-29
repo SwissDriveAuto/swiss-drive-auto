@@ -6,8 +6,8 @@
  * world package (`readyAt`, `heightBound` in world-package.ts).
  */
 import { Vector3 } from 'three';
-import type { RoadNetwork } from './roadnet.ts';
-import { highest, samplePoints, TELEPORT, type TeleportHost } from './teleport.ts';
+import type { RoadHit, RoadNetwork } from './roadnet.ts';
+import { highest, samplePoints, TELEPORT, type Pose2, type TeleportHost } from './teleport.ts';
 import { SPECIES, TREE_HEIGHT, TRUNK_HEIGHT } from './trees.ts';
 import type { CompositeWorld } from './world.ts';
 
@@ -30,6 +30,12 @@ const INSIDE = 1;
 /** The walker's (and a little more) radius against walls, m. */
 const CLEAR_RADIUS = 0.6;
 
+/** Where a vehicle stands on the road of `hit`: it keeps right on a two-lane road (as getting in, drive.ts). */
+function inLane(hit: RoadHit): Pose2 {
+  const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
+  return { x: hit.x + Math.cos(hit.yaw) * lane, z: hit.z - Math.sin(hit.yaw) * lane, yaw: hit.yaw };
+}
+
 export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> {
   const buildings = d.world.subset((n) => n === 'house' || n.startsWith('buildings/'));
   const house = d.world.subset((n) => n === 'house');
@@ -42,10 +48,12 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
     queries: {
       road(x, z, reach, yaw) {
         const hit = d.roads()?.nearest(x, z, reach, yaw);
-        if (!hit) return undefined;
-        // keep right on a two-lane road (as getting in, drive.ts)
-        const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
-        return { x: hit.x + Math.cos(hit.yaw) * lane, z: hit.z - Math.sin(hit.yaw) * lane, yaw: hit.yaw };
+        return hit && inLane(hit);
+      },
+      deck(x, z, above, yaw) {
+        const roads = d.roads();
+        const hit = roads?.highestAt(x, z, above, yaw);
+        return hit && { ...inLane(hit), y: roads!.heightOn(hit.segment, hit.t) };
       },
       blocked(x, z) {
         const t = d.terrainAt(x, z);

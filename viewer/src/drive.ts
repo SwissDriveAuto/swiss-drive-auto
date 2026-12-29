@@ -283,10 +283,10 @@ export class Driving {
   }
 
   /**
-   * Puts the vehicle at rest where it stood on an earlier visit, its wheels then at height `y`: on the ground, the
+   * Puts the vehicle at rest at height `y` (where it stood on an earlier visit, or the road of a teleport): on the ground, the
    * bridge or the tunnel's deck that is there now. Where none is near that height any more (a newer map), as `placeClear`.
    */
-  private placeBack(x: number, y: number, z: number, yaw: number): void {
+  placeBack(x: number, y: number, z: number, yaw: number): void {
     this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
     if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
     // (the walls of a tunnel may come later than its road: until then all beside the mouths is rock)

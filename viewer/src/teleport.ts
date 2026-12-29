@@ -8,7 +8,8 @@
  *   the altitude. Not for a race start, nor for a name from the search
  *   (`Arrival.aim` 'ground'): there the rules below hold. A landmark that was
  *   chosen by its name ('object') is always looked at from there, also by who
- *   flies higher.
+ *   flies higher. Who drives to a point on a road higher than the whole object
+ *   (a bridge over a building) arrives on that road instead (`PlaceQueries.deck`).
  * - **Driving** (car or motorbike): the vehicle comes along. It is put on the
  *   nearest drivable road within `TELEPORT.roadReach` of the point, facing
  *   along it; without one, on the ground at the point (or at the nearest free
@@ -140,6 +141,8 @@ export interface PlaceQueries {
   top(x: number, z: number): number | undefined;
   /** The highest point of the whole building or landmark that stands at (x, z), undefined where none does. Trees and bridges are none. */
   object?(x: number, z: number): number | undefined;
+  /** The highest drivable road that (x, z) itself lies on and that is higher than `above`: where the vehicle stands on it and the road's height `y` there, facing along it the way nearest `yaw`, or undefined. */
+  deck?(x: number, z: number, above: number, yaw: number): (Pose2 & { y: number }) | undefined;
 }
 
 /** Flying over a point: the altitude `current` when nothing is near it, else over the highest thing, and well over the whole object that stands there. */
@@ -156,7 +159,7 @@ const LOOK_DOWN = -Math.PI / 3;
 
 export interface Placement extends Pose2 {
   mode: MoveMode;
-  /** Flying: the altitude. */
+  /** Flying: the altitude. Driving: the height of the road, when it was chosen by its height (over a building). */
   y?: number;
   /** The view up or down, when it changes, radians. */
   pitch?: number;
@@ -171,8 +174,13 @@ export function placeFor(mode: MoveMode, target: { x: number; z: number }, playe
   const { x, z } = target;
   const yaw = player.yaw;
   const over = (y: number, how: 'point' | 'over'): Placement => ({ mode: 'fly', x, z, yaw, y, pitch: LOOK_DOWN, how });
+  const object = aim === 'ground' ? undefined : q.object?.(x, z);
+  if (mode === 'drive' && aim !== 'object' && object !== undefined) {
+    const deck = q.deck?.(x, z, object, yaw);
+    if (deck) return { mode, ...deck, how: 'road' };
+  }
   // (a height that nobody knows is none: then as for any point)
-  const height = aim === 'object' || (aim !== 'ground' && q.object?.(x, z) !== undefined) ? flyOver(x, z, -Infinity, q, aim) : -Infinity;
+  const height = aim === 'object' || object !== undefined ? flyOver(x, z, -Infinity, q, aim) : -Infinity;
   const known = height > -Infinity;
   if (mode === 'fly') return aim === 'object' && known ? over(height, 'point') : { mode, x, z, yaw, y: flyOver(x, z, player.y, q, aim === 'object' ? undefined : aim), how: 'point' };
   if (known) return over(height, 'over');

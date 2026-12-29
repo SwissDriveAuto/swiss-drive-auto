@@ -8,6 +8,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - Near a waiting train and on a train, a line on the screen says what each key does, as in the car. It names the buttons of a gamepad when that was used last. With the help on "none" there are only the label and the short notes, and they name the buttons too.
 - The new setting "Speed while you ride a train" (page "World", on by default) hides the speed of the train, also on the split screen. A vehicle always shows its speed.
 - `Options` has the new field `trainSpeed`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true`.
+- **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 
 ## 0.4.0 — 2026-12-29
 
