@@ -129,8 +129,8 @@ export function drivePadHints(b: Bindings): { id: ActionId; text: string; label:
   return DRIVE_IDS.map((id) => ({ id, text: padText(b, id), label: driveLabel(id) })).filter((h) => h.text);
 }
 
-/** What a player on foot, in the air or on a train can do with a train: at an end of one that waits, beside it, above it, or going with it (`stands`: Space lets it go on). */
-export type TrainLine = { at: 'end' } | { at: 'middle' } | { at: 'air' } | { at: 'ride'; stands: boolean };
+/** What the line of keys is about: a train that waits near and is not looked at, or the one that the player goes with (`stands`: the same key lets it go on; `shared`: on the split screen nobody walks, who gets off flies). */
+export type TrainLine = { at: 'near' } | { at: 'ride'; stands: boolean; shared?: boolean };
 
 /** The names of an action on the device in use; what has none there is named on the other one. */
 export function deviceChips(b: Bindings, id: ActionId, pad: boolean, layout?: ReadonlyMap<string, string>): string[][] {
@@ -151,14 +151,13 @@ function lookChips(b: Bindings, pad: boolean, layout?: ReadonlyMap<string, strin
 
 /** The line near a train and on it: each key with what it does; one without keys is a sentence. */
 export function trainHints(b: Bindings, line: TrainLine, pad: boolean, layout?: ReadonlyMap<string, string>): { chips: string[][]; label: string }[] {
-  if (line.at === 'middle') return [{ chips: [], label: t('game.train.middle') }];
+  if (line.at === 'near') return [{ chips: [], label: t('game.train.near') }];
   const hint = (id: ActionId, label: EngineKey) => ({ chips: deviceChips(b, id, pad, layout), label: t(label) });
-  const hints =
-    line.at === 'end'
-      ? [hint('drive', 'game.train.do.start')]
-      : line.at === 'air'
-        ? [hint('fly', 'game.train.do.land')]
-        : [hint('jump', line.stands ? 'game.train.do.goOn' : 'game.train.do.stop'), hint('drive', 'game.train.do.leave'), { chips: lookChips(b, pad, layout), label: t('game.train.do.look') }];
+  const hints = [
+    hint('jump', line.stands ? 'game.train.do.goOn' : 'game.train.do.stop'),
+    ...(line.shared ? [hint('drive', 'game.train.do.fly')] : [hint('drive', 'game.train.do.leave'), hint('fly', 'game.train.do.fly')]),
+    { chips: lookChips(b, pad, layout), label: t('game.train.do.look') },
+  ];
   return hints.filter((h) => h.chips.length);
 }
 

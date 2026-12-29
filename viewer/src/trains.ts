@@ -24,13 +24,13 @@ const LOOK_AGAIN = 150;
 /** The simple shape stands beyond this, and nothing beyond the second, m. */
 const FAR = 220;
 const GONE = 4500;
-/** A place on foot this near an end of a train starts it, m. */
-const CAB = 14;
 /** Half the width of a car and its height, m. */
 const HALF_WIDTH = 1.45;
-const HEIGHT = 4.3;
+export const TRAIN_HEIGHT = 4.3;
 /** A train this near to the middle of a way stands in it, m. */
 const WAY = 2 * HALF_WIDTH + 0.3;
+/** A train goes on only to a place that is further away than this, m. */
+const NEXT = 60;
 /** The instances are placed relative to a corner of a grid this wide (single floats are too coarse far from the origin), m. */
 const CELL = 2048;
 
@@ -65,6 +65,8 @@ export class Train {
   used = false;
   /** It stops as soon as it can: the run ends there, whatever comes. */
   braking = false;
+  /** When somebody last went with it: it stays, also far from the one whom the trains wait for. */
+  riddenAt = -Infinity;
   /** From front to back: the front is towards growing `s`. */
   readonly cars: Car[];
   placed = NaN;
@@ -222,15 +224,20 @@ export class Trains implements CollisionWorld {
     t.placed = NaN;
   }
 
-  private runFrom(t: Train, s: number, dir: 1 | -1, route = t.route): Run {
-    const { length } = t.model;
-    const stops: number[] = [];
-    if (!t.shuttle) for (const stop of dir > 0 ? route.stops : [...route.stops].reverse()) {
-      const at = standAt(route, stop, length);
-      if (at !== undefined && (at - (stops.at(-1) ?? s)) * dir > 60) stops.push(at);
+  /** The stations with room for a train on its way from a place, in their order, and where it stands there. */
+  private stopsFrom(t: Train, from: number, dir: 1 | -1, route: Route): { name: string; at: number }[] {
+    const stops: { name: string; at: number }[] = [];
+    for (const stop of dir > 0 ? route.stops : [...route.stops].reverse()) {
+      const at = standAt(route, stop, t.model.length);
+      if (at !== undefined && (at - (stops.at(-1)?.at ?? from)) * dir > NEXT) stops.push({ name: stop.name, at });
     }
-    const end = dir > 0 ? route.length - length / 2 - 5 : length / 2 + 5;
-    if ((end - (stops.at(-1) ?? s)) * dir > 60) stops.push(end);
+    return stops;
+  }
+
+  private runFrom(t: Train, s: number, dir: 1 | -1, route = t.route): Run {
+    const stops = t.shuttle ? [] : this.stopsFrom(t, s, dir, route).map(({ at }) => at);
+    const end = lastPlace(route, dir, t.model.length);
+    if ((end - (stops.at(-1) ?? s)) * dir > NEXT) stops.push(end);
     const rules = RULES[t.kind];
     return runOver(s, stops, { ...rules, limit: (from, to) => speedLimit(route, from, to, rules.top) });
   }
@@ -261,24 +268,14 @@ export class Trains implements CollisionWorld {
     t.since = this.now;
   }
 
-  /** The end of a standing train that someone on foot at a place is at. */
-  cabAt(p: { x: number; y: number; z: number }): { train: Train; dir: 1 | -1 } | undefined {
-    if (!this.enabled) return undefined;
-    let best: { train: Train; dir: 1 | -1; d: number } | undefined;
-    for (const train of this.list) {
-      if (train.moving) continue;
-      for (const dir of [1, -1] as const) {
-        train.end(dir, probe);
-        const d = Math.hypot(probe.x - p.x, probe.z - p.z);
-        if (d < (best?.d ?? CAB) && Math.abs(probe.y - p.y) < 5) best = { train, dir, d };
-      }
-    }
-    return best;
+  /** Whether a train has a way to go in a direction. */
+  canGo(t: Train, dir: 1 | -1): boolean {
+    return (lastPlace(t.route, dir, t.model.length) - t.s) * dir > NEXT;
   }
 
-  /** Whether a train that stands is within `reach` m of a place, any part of it. */
-  waitsNear(p: { x: number; y: number; z: number }, reach: number): boolean {
-    return this.enabled && this.list.some((t) => !t.moving && t.cars.some((c) => !c.hidden && outOf(c, p) < reach));
+  /** The station where a train that stands would stop next in a direction; undefined: none on its way. */
+  nextStop(t: Train, dir: 1 | -1): string | undefined {
+    return this.stopsFrom(t, t.s, dir, t.route)[0]?.name;
   }
 
   /** `now` in s; `eyes`: the cameras; `player`: whom the waiting trains are for. */
@@ -348,7 +345,7 @@ export class Trains implements CollisionWorld {
     };
     for (let i = this.list.length - 1; i >= 0; i--) {
       const t = this.list[i]!;
-      if (!t.moving && !t.shuttle && far(t, PARK_WITHIN * (t.used ? 2 : 1.3))) this.list.splice(i, 1);
+      if (!t.moving && !t.shuttle && this.now - t.riddenAt > 2 && far(t, PARK_WITHIN * (t.used ? 2 : 1.3))) this.list.splice(i, 1);
     }
     this.clearWay();
     const near = net.stations
@@ -499,7 +496,7 @@ export class Trains implements CollisionWorld {
     for (const t of this.list) {
       for (const [i, c] of t.cars.entries()) {
         if (c.hidden || Math.abs(c.x - cx) > 30 || Math.abs(c.z - cz) > 30) continue;
-        if (Math.max(bottom.y, top.y) + radius < c.y || Math.min(bottom.y, top.y) - radius > c.y + HEIGHT) continue;
+        if (Math.max(bottom.y, top.y) + radius < c.y || Math.min(bottom.y, top.y) - radius > c.y + TRAIN_HEIGHT) continue;
         const h = Math.hypot(c.dx, c.dz) || 1;
         const [ux, uz] = [c.dx / h, c.dz / h];
         const along = (cx - c.x) * ux + (cz - c.z) * uz;
@@ -527,12 +524,8 @@ export class Trains implements CollisionWorld {
   }
 }
 
-/** From a place to the nearest point of the middle line of a car, half its height up, m. */
-function outOf(c: Car, p: { x: number; y: number; z: number }): number {
-  const [x, y, z] = [p.x - c.x, p.y - c.y - HEIGHT / 2, p.z - c.z];
-  const along = Math.max(-c.half, Math.min(c.half, x * c.dx + y * c.dy + z * c.dz));
-  return Math.hypot(x - c.dx * along, y - c.dy * along, z - c.dz * along);
-}
+/** The last place where the middle of a train can stand in a direction. */
+const lastPlace = (route: Route, dir: 1 | -1, length: number): number => (dir > 0 ? route.length - length / 2 - 5 : length / 2 + 5);
 
 /** Whether (x, z) lies within `ends` m of a car's ends and `side` m of its middle line. */
 function beside(c: Car, x: number, z: number, ends: number, side: number): boolean {

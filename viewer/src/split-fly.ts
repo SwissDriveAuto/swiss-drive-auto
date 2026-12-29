@@ -17,6 +17,8 @@ export interface SplitFlyHost {
   eyeHeight: number;
   /** The speed of the settings, m/s. */
   flySpeed(): number;
+  /** From the train that somebody goes with into the air. */
+  leaveTrain(seat: Seat): void;
   /** Says something in the part of the person. */
   say(seat: Seat, text: string): void;
 }
@@ -28,7 +30,9 @@ export interface Flight {
 }
 
 /** Puts `seat` into the air behind and above somebody at (x, y, z), looking where they look. */
-export function hoverBehind({ walker, desktop }: Seat, { x, y, z }: { x: number; y: number; z: number }, yaw: number): void {
+export function hoverBehind(seat: Seat, { x, y, z }: { x: number; y: number; z: number }, yaw: number): void {
+  const { walker, desktop } = seat;
+  seat.ride = undefined;
   walker!.fly = true;
   walker!.velocityY = 0;
   walker!.position.set(x + Math.sin(yaw) * START.behind, y + START.above, z + Math.cos(yaw) * START.behind);
@@ -38,7 +42,7 @@ export function hoverBehind({ walker, desktop }: Seat, { x, y, z }: { x: number;
 
 export type SplitFly = ReturnType<typeof makeSplitFly>;
 
-export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
+export function makeSplitFly({ game, eyeHeight, flySpeed, leaveTrain, say }: SplitFlyHost) {
   /** Whose empty vehicle does not stand yet. */
   const settling = new Set<Seat>();
   const speeds = new WeakMap<Seat, number>();
@@ -60,6 +64,7 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
     const { desktop, walker, driving, driveHud } = seat;
     const why = driving!.enter(walker!, desktop.yaw);
     if (why) return why;
+    seat.ride = undefined;
     settling.delete(seat);
     desktop.yaw = desktop.pitch = 0;
     seat.keyLean = 0;
@@ -70,6 +75,7 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
   /** From the vehicle into the air, or back. */
   function change(seat: Seat): void {
     if (!mayFly() || !seat.driving || !seat.walker) return;
+    if (seat.ride) return leaveTrain(seat);
     if (seat.driving.active) takeOff(seat);
     else {
       const why = comeBack(seat);
@@ -133,7 +139,7 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, say }: SplitFlyHost) {
       if (!seatFlies(seat)) return undefined;
       const { x, y, z } = seat.walker!.position;
       const ground = game.scenery?.terrainHeightAt(x, z);
-      return { speed: speeds.get(seat) ?? 0, height: ground === undefined ? 0 : Math.max(0, y - ground) };
+      return { speed: seat.ride ? Math.abs(seat.ride.train.v) : (speeds.get(seat) ?? 0), height: ground === undefined ? 0 : Math.max(0, y - ground) };
     },
   };
 }

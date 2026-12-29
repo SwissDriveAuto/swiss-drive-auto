@@ -48,6 +48,8 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     climb: { keys: ['Space'], neg: ['KeyZ'] },
     look: { keys: ['KeyR'], neg: ['KeyF'] },
     run: { keys: ['KeyX'] },
+    // on a train: stop and go on
+    jump: { keys: ['Space'] },
   }),
   right: onlyKeys({
     throttle: { keys: ['ArrowUp'], neg: ['ArrowDown'] },
@@ -68,6 +70,7 @@ export const HALF_BINDINGS: Readonly<Record<KeyHalf, Bindings>> = {
     climb: { keys: ['Semicolon', 'Numpad1'], neg: ['Slash', 'Numpad0'] },
     look: { keys: ['KeyO'], neg: ['KeyL'] },
     run: { keys: ['KeyP'] },
+    jump: { keys: ['Slash', 'Numpad0'] },
   }),
 };
 

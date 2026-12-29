@@ -297,7 +297,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     visitBuildings: visit.buildings ?? null,
     hiddenActions: () => hiddenActions,
     houseReady: () => houseArea.ready,
-    leaveTrain: () => void (seat.ride = undefined),
+    leaveTrain: () => seats.forEach((s) => (s.ride = undefined)),
     keys,
   });
   const { applySettings, usePhysics, useVehicleLooks } = applied;
@@ -755,7 +755,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     house: () => (houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : undefined),
     signal,
   });
-  const splitFly = makeSplitFly({ game, eyeHeight: EYE_HEIGHT, flySpeed: () => applied.flySpeed, say: (s, text) => void splitMaps.say(s, text, true) });
+  const splitFly = makeSplitFly({ game, eyeHeight: EYE_HEIGHT, flySpeed: () => applied.flySpeed, leaveTrain: (s) => vehicleArea.flyAway(s), say: (s, text) => void splitMaps.say(s, text, true) });
   const splitVehicles = makeSplitVehicles({ container, game, choices: applied.choices, keyLayout: () => applied.keyLayout, signal });
   /** What somebody at the split screen presses for a race. */
   const splitRaceKey = (s: Seat): string => (s.gamepad.active ? padHintText(prefs.settings.bindings, 'drive') : boundKeys('race-start').split(' / ')[0]!);
@@ -839,6 +839,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // ---------------------------------------------------------------- driving, trains
 
   const vehicleArea = makeGameVehicles({
+    container,
     game,
     renderer,
     scene,
@@ -853,6 +854,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     keys,
     boundKeys,
     showHint: (text) => controlArea.showHint(text),
+    say: (s, text) => void splitMaps.say(s, text),
     placingHouse,
     stopAutopilot: () => walkArea.stopAutopilot(),
   });

@@ -101,7 +101,10 @@ export function makeGameControls(host: GameControlsHost) {
     // (one of the box of their vehicle, their map and the question has their keys; Y starts a race, but not in the air)
     if (splitVehicles.busy(seat)) {
       if (splitVehicles.action(seat, a)) return;
-    } else if (splitMaps.action(seat, a) || (seatFlies(seat) && splitFly.action(seat, a, source)) || splitRace.action(a, seat, source) || splitFly.action(seat, a, source) || splitVehicles.action(seat, a)) return;
+    } else if (split.on && !splitMaps.busy(seat) && trainAction(seat, a)) return;
+    else if (splitMaps.action(seat, a) || (seatFlies(seat) && splitFly.action(seat, a, source)) || splitRace.action(a, seat, source) || splitFly.action(seat, a, source) || splitVehicles.action(seat, a)) return;
+    // (it only stops a train: else the same key is the handbrake, or climbs)
+    if (split.on && a === 'jump') return;
     if (split.on && !actionOwner(a)) return split.refuseAction(a);
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
@@ -114,7 +117,7 @@ export function makeGameControls(host: GameControlsHost) {
       if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
       return;
     }
-    if (trainAction(seat, a)) return;
+    if (!split.on && trainAction(seat, a)) return;
     if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
     if (a.startsWith('design-')) {
       game.designer?.action(a as ActionId);
@@ -293,7 +296,7 @@ export function makeGameControls(host: GameControlsHost) {
 
   function pollGamepad(seat: Seat, held: boolean): void {
     const { desktop, gamepad, driving } = seat;
-    const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly ? 'fly' : 'walk';
+    const mode: PadMode = pause.on ? 'fly' : driving?.active ? 'drive' : seat.walker?.fly && !seat.ride ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = game.designer?.on ? 'design' : placing() ? 'place' : undefined;
     const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen;

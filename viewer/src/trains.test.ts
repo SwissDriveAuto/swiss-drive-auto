@@ -135,15 +135,14 @@ describe('the trains', () => {
     assert.ok(w.list.some((t) => t.kind === 'long-distance'), w.list.map((t) => t.kind).join());
   });
 
-  it('start at one of their ends in its direction, and stop', () => {
+  it('start in a direction that has a way, name the next station there, and stop', () => {
     const w = world();
     const long = w.list.find((t) => t.kind === 'long-distance')!;
-    const tip = long.end(1);
-    const cab = w.cabAt({ x: tip.x + 5, y: tip.y, z: tip.z + 3 })!;
-    assert.equal(cab.train, long);
-    assert.equal(w.cabAt({ x: 2000, y: tip.y, z: 3 }), undefined);
+    const dir = ([1, -1] as const).find((d) => w.canGo(long, d) && placeOn(long.route, long.s + d).x > placeOn(long.route, long.s).x)!;
     const x = placeOn(long.route, long.s).x;
-    assert.ok(w.start(long, cab.dir));
+    assert.equal(w.nextStop(long, dir), 'East End');
+    assert.notEqual(w.nextStop(long, -dir as 1 | -1), 'East End');
+    assert.ok(w.start(long, dir));
     w.update(60, [eye], player);
     const x1 = placeOn(long.route, long.s).x;
     assert.ok(x1 > x + 300);

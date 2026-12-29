@@ -1,10 +1,10 @@
-/** The trains, with a gamepad and with the keys: start one, stop it, go on and get off, with the help on the screen only (game-vehicles.ts, controls-help.ts). */
+/** The trains, with a gamepad and with the keys, on foot and in the air: aim at one, start it, stop it, fly away, come back and get off, with the help on the screen only (game-vehicles.ts, train-aim.ts, train-labels.ts). */
+import { SETTINGS_KEY } from '../src/storage-keys.ts';
 import { BUTTON, pads, plug, tap } from './fake-pads.ts';
 import { expect, test, text, type Game } from './game.ts';
-import { SETTINGS_KEY } from '../src/storage-keys.ts';
 
 /** The test map with a straight track 150 m north of its centre, from west to east, and a station at each side. */
-export async function layTrack(game: Game): Promise<void> {
+async function layTrack(game: Game): Promise<void> {
   await game.page.route('**/manifest.json*', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), rails: { files: ['rails/rails.json'], paths: 1, length: 1800, tunnel: 0, stations: 2 } } });
@@ -22,37 +22,46 @@ export async function layTrack(game: Game): Promise<void> {
 }
 
 const line = (game: Game) => game.page.locator('#drive-keys');
+const label = (game: Game, person = 1) => game.page.locator('.train-part').nth(person - 1).locator('.train-label');
 const waits = (game: Game) => game.until('a train waits', (vt) => vt.trains?.list.length > 0 && vt.trains.list[0].cars[0].x !== 0);
-/** Stands `off` m beside the train, `along` m from its middle to the front. */
-const standBy = (game: Game, along: number | 'end', off = 5, up = 0) =>
-  game.vt((vt, [along, off, up]) => {
-    const t = vt.trains.list[0];
-    const at = t.end(1);
-    const half = t.model.length / 2;
-    const s = along === 'end' ? 0 : half - (along as number);
-    const [x, z] = [at.x - at.dx * s - at.dz * (off as number), at.z - at.dz * s + at.dx * (off as number)];
-    vt.walker.fly = (up as number) > 0;
-    vt.walker.position.set(x, vt.world.heightAt?.(x, z) ?? at.y + (up as number), z);
-    vt.walker.position.y = at.y + (up as number) + 0.2;
-  }, [along, off, up] as const);
+/** South of the middle of the train, `off` m from it and `up` m over the ground (0: on foot); looks at it (`east`: rad to that side), or with `away` to the south. */
+const standBy = (game: Game, { off = 6, up = 0, east = 0.3, away = false, person = 1 } = {}) =>
+  game.vt((vt, [off, up, east, away, person]) => {
+    const { walker, desktop } = vt.seats[(person as number) - 1];
+    const cars = vt.trains.list[0].cars;
+    const c = cars[Math.floor(cars.length / 2)];
+    walker.fly = (up as number) > 0;
+    walker.position.set(c.x, c.y + (up as number) + 0.2, c.z + (off as number));
+    walker.velocityY = 0;
+    desktop.yaw = away ? Math.PI : -(east as number);
+    desktop.pitch = -Math.atan2(up as number, off as number);
+  }, [off, up, east, away, person] as const);
+const speed = (game: Game) => game.vt((vt) => Math.abs(vt.trains.list[0].v) as number);
 
-test('a player with a gamepad starts a train, stops it, goes on and gets off, by the line on the screen', async ({ game }) => {
+test('a player with a gamepad starts a train, stops it, goes on and gets off, by the help on the screen', async ({ game }) => {
   await pads(game);
   await layTrack(game);
   await game.open({ x: 480, y: 140 });
   await waits(game);
-  await standBy(game, 0);
-  await expect(line(game)).toHaveText(text('game.train.middle'));
-  await standBy(game, 'end');
-  await expect(line(game)).toHaveText(`V ${text('game.train.do.start')}`);
+  await standBy(game, { away: true });
+  await expect(line(game)).toHaveText(text('game.train.near'));
+  await expect(label(game)).toBeHidden();
+  await standBy(game);
+  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'V', place: 'East Halt' }));
+  await expect(line(game), 'the label says it').toBeHidden();
+  await standBy(game, { east: -0.3 });
+  await expect(label(game), 'the other way').toHaveText(/^V (?!.*East Halt)/);
+  await standBy(game);
   await plug(game, 0);
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
-  await expect(line(game), 'the button, once the gamepad is in use').toHaveText(`Y ${text('game.train.do.start')}`);
+  await expect(label(game), 'the button, once the gamepad is in use').toHaveText(text('game.train.label.to', { keys: 'Y', place: 'East Halt' }));
   await game.press('KeyI');
-  await expect(line(game), 'and the key again').toHaveText(`V ${text('game.train.do.start')}`);
+  await expect(label(game), 'and the key again').toHaveText(/^V /);
+  await standBy(game);
   await tap(game, 0, BUTTON.y);
-  await expect(line(game)).toHaveText(`A ${text('game.train.do.stop')} · Y ${text('game.train.do.leave')} · ${text('bindings.pad.rightStick')} ${text('game.train.do.look')}`);
+  await expect(line(game)).toHaveText(`A ${text('game.train.do.stop')} · Y ${text('game.train.do.leave')} · X ${text('game.train.do.fly')} · ${text('bindings.pad.rightStick')} ${text('game.train.do.look')}`);
+  await expect(label(game)).toBeHidden();
   await expect(game.page.locator('#message'), 'the note says nothing twice').toBeHidden();
   await game.until('the train goes', (vt) => vt.trains.list[0].v !== 0);
   await tap(game, 0, BUTTON.a);
@@ -62,17 +71,38 @@ test('a player with a gamepad starts a train, stops it, goes on and gets off, by
   await expect(line(game)).toBeHidden();
   await game.press('Escape');
   await expect(line(game)).toBeVisible();
-  await tap(game, 0, BUTTON.a);
-  await expect(line(game)).toContainText(`A ${text('game.train.do.stop')}`);
-  await tap(game, 0, BUTTON.a);
-  await expect(line(game)).toContainText(`A ${text('game.train.do.goOn')}`);
   await tap(game, 0, BUTTON.y);
-  await expect(line(game)).toHaveText(`Y ${text('game.train.do.start')}`);
+  expect(await game.vt((vt) => [!!vt.seats[0].ride, vt.walker.fly])).toEqual([false, false]);
   await game.vt((vt) => (vt.walker.position.z += 200));
   await expect(line(game), 'away from the train').toBeHidden();
+  await expect(label(game)).toBeHidden();
 });
 
-test('without the help on the screen, short notes name the button', async ({ game }) => {
+test('in the air: start a train, fly away while it goes, get back to it and stop it', async ({ game }) => {
+  await pads(game);
+  await layTrack(game);
+  await game.open({ x: 480, y: 140 });
+  await waits(game);
+  await plug(game, 0);
+  await tap(game, 0, BUTTON.b);
+  await tap(game, 0, BUTTON.b);
+  await standBy(game, { off: 20, up: 15 });
+  await expect(label(game)).toHaveText(text('game.train.label.to', { keys: 'Y', place: 'East Halt' }));
+  await tap(game, 0, BUTTON.y);
+  await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 3);
+  await tap(game, 0, BUTTON.x);
+  expect(await game.vt((vt) => [!!vt.seats[0].ride, vt.walker.fly])).toEqual([false, true]);
+  expect(await speed(game), 'it goes on').toBeGreaterThan(3);
+  await standBy(game, { off: 60, up: 25, east: 0 });
+  await expect(label(game)).toHaveText(text('game.train.label.getOn', { keys: 'Y' }));
+  await tap(game, 0, BUTTON.y);
+  expect(await game.vt((vt) => !!vt.seats[0].ride)).toBe(true);
+  expect(await speed(game)).toBeGreaterThan(3);
+  await tap(game, 0, BUTTON.a);
+  await expect(line(game)).toContainText(`A ${text('game.train.do.goOn')}`);
+});
+
+test('without the help on the screen the label is there, and short notes name the buttons', async ({ game }) => {
   await pads(game);
   await layTrack(game);
   await game.page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ version: 1, options: { helpLevel: 0 } })), SETTINGS_KEY);
@@ -81,9 +111,35 @@ test('without the help on the screen, short notes name the button', async ({ gam
   await plug(game, 0);
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
-  await standBy(game, 'end');
-  await expect(game.page.locator('#message')).toHaveText(text('game.train.start', { keys: 'Y' }));
-  await expect(line(game)).toBeHidden();
+  await standBy(game);
+  await expect(label(game)).toHaveText(/^Y /);
   await tap(game, 0, BUTTON.y);
-  await expect(game.page.locator('#message')).toHaveText(text('game.train.riding', { stop: 'A', leave: 'Y' }));
+  await expect(game.page.locator('#message')).toHaveText(text('game.train.riding', { stop: 'A', leave: 'Y', fly: 'X' }));
+  await expect(line(game)).toBeHidden();
+});
+
+test('two at one screen: each has their own label and line, one goes with the train and the other one flies', async ({ game }) => {
+  await layTrack(game);
+  await game.open({ x: 480, y: 140 });
+  await waits(game);
+  await game.vt((vt) => vt.split.start([{ source: { kind: 'keys', half: 'left' }, vehicle: 'car' }, { source: { kind: 'keys', half: 'right' }, vehicle: 'car' }]));
+  await game.until('both sit in their vehicle', (vt) => vt.seats.length === 2 && vt.seats.every((s: { driving: { active: boolean }; dataHold: unknown }) => s.driving.active && !s.dataHold) && !document.querySelector('.input-held'));
+  await game.press('Digit1');
+  await game.press('Digit0');
+  await game.until('both fly', (vt) => vt.seats.every((s: { driving: { active: boolean }; walker: { fly: boolean } }) => !s.driving.active && s.walker.fly));
+  await waits(game);
+  await standBy(game, { off: 25, up: 15, person: 1 });
+  await standBy(game, { off: 25, up: 15, person: 2, away: true });
+  await expect(label(game, 1)).toHaveText(/^1 /);
+  await expect(label(game, 2)).toBeHidden();
+  await game.press('Digit1');
+  await expect(game.page.locator('.train-line').first()).toHaveText(new RegExp(`^Space ${text('game.train.do.stop')} · 1 ${text('game.train.do.fly')}`));
+  expect(await game.vt((vt) => vt.seats.map((s: { ride: unknown }) => !!s.ride))).toEqual([true, false]);
+  await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 3);
+  await standBy(game, { off: 40, up: 20, east: 0, person: 2 });
+  await expect(label(game, 2)).toHaveText(text('game.train.label.getOn', { keys: '0' }));
+  await game.press('Space');
+  await expect(game.page.locator('.train-line').first()).toContainText(text('game.train.do.goOn'));
+  await game.press('Digit1');
+  expect(await game.vt((vt) => [!!vt.seats[0].ride, vt.seats[0].walker.fly])).toEqual([false, true]);
 });

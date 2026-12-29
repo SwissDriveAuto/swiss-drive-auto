@@ -76,7 +76,7 @@ export interface GameFrameHost {
   jumps: GameTeleport;
   houseArea: ReturnType<typeof makeGameHouse>;
   objectArea: ReturnType<typeof makeGameObjects>;
-  vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateTrainLine' | 'updateRide'>;
+  vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateTrainHelp' | 'updateRide'>;
   walkArea: Pick<ReturnType<typeof makeGameWalk>, 'updateDesktop' | 'updateXr' | 'levelLabel'>;
   controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad'>;
   displayArea: ReturnType<typeof makeGameDisplays>;
@@ -98,7 +98,7 @@ export interface GameFrameHost {
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
   const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, waitForData } = host;
-  const { updateDriving, updateTrains, updateTrainLine, updateRide } = host.vehicleArea;
+  const { updateDriving, updateTrains, updateTrainHelp, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
   const { playerPosition, heightAboveGround, updateFlyingHud } = host.displayArea;
@@ -292,6 +292,9 @@ export function makeGameFrame(host: GameFrameHost) {
     info.autoReset = true;
   }
 
+  /** Their map, a loading screen or the box of their vehicle is over the part of `s`. */
+  const hidesTrains = (s: Seat): boolean => splitMaps.covers(s) || splitVehicles.busy(s);
+
   const marks = { frame: false, drivable: false };
 
   /**
@@ -377,10 +380,12 @@ export function makeGameFrame(host: GameFrameHost) {
           const at = splitMaps.heldAt(s);
           if (at) {
             // (the world there loads)
+            s.ride = undefined;
             s.rig.position.set(at.x, at.y, at.z);
             s.rig.rotation.y = at.yaw;
             s.camera.rotation.set(-0.12, 0, 0);
-          } else if (seatFlies(s)) splitFly.fly(s, dt, holds || splitMaps.holds(s));
+          } else if (s.ride) updateRide(s, s.ride, dt);
+          else if (seatFlies(s)) splitFly.fly(s, dt, holds || splitMaps.holds(s));
           else if (s.driving?.active) updateDriving(s, dt, worldTime / 1000, holds || s.dataHold || splitMaps.holds(s) || splitVehicles.holds(s));
         }
         splitRace.look(dt);
@@ -413,13 +418,13 @@ export function makeGameFrame(host: GameFrameHost) {
     game.removals?.update();
     engineSound.update(dt, everyVehicleHeard());
     aimEl.hidden = !game.designer?.on || paused;
-    updateTrainLine(taken || bench.running || !!game.designer?.on || !!(objectArea.placer ?? houseArea.placer));
     const worldDt = still ? 0 : dt;
     const pictured = openPicture.light();
     // the headlights of a vehicle are on also where it was left
     graphics.step(pictured ? [pictured.headlights] : seats.map(({ driving }) => (driving?.placed ? driving.headlights() : undefined)), dt, worldDt);
     if (parts.length < 2) lightFor(seat, dt, worldDt);
     host.splitGuides.update(parts, time);
+    updateTrainHelp(parts, taken || bench.running || !!game.designer?.on || !!(objectArea.placer ?? houseArea.placer), hidesTrains);
     splitMaps.draw(performance.now(), parts);
     const timed = bench.measuring && !renderer.xr.isPresenting;
     if (timed) bench.gpuTimer.begin();
