@@ -54,30 +54,6 @@ describe('keyboard and mouse while held', () => {
   const send = (target: EventTarget, type: string, more: object) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), more));
   const down = (code: string, repeat = false) => send(win, 'keydown', { code, repeat });
 
-  it('knows when the player last did something: a key, a move of the mouse and its wheel count, a mouse that stands still does not, and what is held lasts', (t) => {
-    let now = 100;
-    t.mock.method(performance, 'now', () => now);
-    assert.equal(input.activeAt, 0);
-    send(canvas, 'pointermove', { pointerId: 1, clientX: 5, clientY: 5 });
-    assert.equal(input.activeAt, 100);
-    now = 200;
-    send(canvas, 'pointermove', { pointerId: 1, clientX: 5, clientY: 5, movementX: 0, movementY: 0 });
-    assert.equal(input.activeAt, 100);
-    send(canvas, 'wheel', {});
-    assert.equal(input.activeAt, 200);
-    send(win, 'keydown', { code: 'KeyW' });
-    now = 900;
-    assert.equal(input.activeAt, 900);
-    send(win, 'keyup', { code: 'KeyW' });
-    assert.equal(input.activeAt, 200);
-    assert.equal(input.usedAt, 200, 'the mouse names no keys');
-    send(canvas, 'pointerdown', { pointerId: 1, clientX: 5, clientY: 5 });
-    now = 9000;
-    send(canvas, 'pointerup', { pointerId: 1 });
-    now = 9500;
-    assert.equal(input.activeAt, 9000, 'the time counts from the release');
-  });
-
   it('does nothing while held, and a key still down waits for a new press', () => {
     const hold = new InputHold((held) => keyboard.setPaused(held));
     down('KeyW');

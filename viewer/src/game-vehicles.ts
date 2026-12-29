@@ -8,7 +8,7 @@ import { padText, type ActionId, type Bindings } from './bindings.ts';
 import { Driving } from './drive.ts';
 import { compassPoint } from './compass.ts';
 import { appendText, chipsNode, deviceChips, deviceKeys, flyAwayAction, renderTrainKeys, type TrainLine } from './controls-help.ts';
-import { activeAt, seatPosition, usesPad, type Seat } from './game-seat.ts';
+import { seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -38,8 +38,6 @@ type WayKey = 'game.train.to' | 'game.train.towards' | 'game.train.label.to' | '
 const ASK_AGAIN = 0.5;
 /** The label says how to go the other way until so many trains were started. */
 const STARTS_TOLD = 3;
-/** The line of keys in a ride fades out when the person does nothing for so long, ms: who only watches has a quiet picture. */
-const QUIET_AFTER = 6000;
 
 /** What stands on the screen about trains for one person: it is written again only when this changes. */
 interface TrainShown {
@@ -52,9 +50,6 @@ interface TrainShown {
   to: string;
   askedAt: number;
   stands: boolean;
-  /** Since when the line is there, ms, and whether it is faded out: nobody uses it. */
-  since: number;
-  quiet: boolean;
   pad: boolean;
   touch: boolean;
   bindings: Bindings | undefined;
@@ -74,7 +69,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'quietTrainLine' | 'keyLayout' | 'helpOpen'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
@@ -445,7 +440,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Writes the label and the line of a person, when something of them changed. */
   function showHelp(person: number, seat: Seat, aim: TrainAim, at: TrainLine['at'] | undefined, fresh: boolean): void {
     let was = shown.get(seat);
-    if (!was) shown.set(seat, (was = { train: undefined, dir: 1, moving: false, s: 0, line: undefined, to: '', askedAt: -Infinity, stands: false, since: 0, quiet: false, pad: false, touch: false, bindings: undefined, layout: undefined }));
+    if (!was) shown.set(seat, (was = { train: undefined, dir: 1, moving: false, s: 0, line: undefined, to: '', askedAt: -Infinity, stands: false, pad: false, touch: false, bindings: undefined, layout: undefined }));
     const { train } = aim;
     const moving = !!train?.moving;
     const s = train && !moving ? train.s : 0;
@@ -456,28 +451,20 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     const layout = applied.keyLayout;
     const names = fresh || was.pad !== pad || was.touch !== finger() || was.bindings !== bindings || was.layout !== layout;
     const labelNew = names || was.train !== train || was.dir !== aim.dir || was.moving !== moving || was.s !== s;
-    let toNew = false;
     // (the next station changes seldom)
     if (!seat.ride) was.askedAt = -Infinity;
     else if (line && (Math.abs(trainTime - was.askedAt) > ASK_AGAIN || was.stands !== stands)) {
       was.askedAt = trainTime;
       const { train: t } = seat.ride;
       const to = wayText(t, t.dir, game.worldPkg?.trains.destination(t), 'game.train.to', 'game.train.towards');
-      toNew = to !== was.to;
-      was.to = to;
+      if (to !== was.to) {
+        was.to = to;
+        was.line = undefined;
+      }
     }
-    const lineNew = names || toNew || was.line !== line || was.stands !== stands;
-    const now = performance.now();
-    // (who reads the full help is not one who only watches; the split screen has none)
-    if (fresh || (line && was.line !== line) || (applied.helpOpen && !shared())) was.since = now;
-    const quiet = line === 'ride' && now - Math.max(was.since, activeAt(seat)) > QUIET_AFTER;
-    if (fresh || was.quiet !== quiet) {
-      was.quiet = quiet;
-      if (person === 0) applied.quietTrainLine(quiet && !shared());
-      labels.quiet(person, quiet);
-    }
+    const lineNew = names || was.line !== line || was.stands !== stands;
     if (!labelNew && !lineNew) return;
-    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, since: was.since, quiet, pad, touch: finger(), bindings, layout } satisfies TrainShown);
+    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, pad, touch: finger(), bindings, layout } satisfies TrainShown);
     if (labelNew) {
       const el = labels.label(person, !!train, finger());
       if (el && train) appendText(el, labelText(train, aim.dir), { keys: chipsNode(finger() ? [] : deviceChips(bindings, 'drive', pad, layout)) });

@@ -237,9 +237,6 @@ export function makeGameSettings(host: GameSettingsHost) {
     renderKeyLine();
   }
 
-  /** Fades that line out, or shows it again. */
-  const quietTrainLine = (on: boolean): void => void driveKeysEl.classList.toggle('quiet', on);
-
   function useDetails(w: NonNullable<GameState['worldPkg']>, o: Options): void {
     w.farBuildings = o.farBuildings;
     w.treeDetail = o.treeDetail;
@@ -506,8 +503,6 @@ export function makeGameSettings(host: GameSettingsHost) {
 
   return {
     get keyLayout() { return keyLayout; },
-    /** The full help is open. */
-    get helpOpen() { return !helpEl.hidden; },
     /** The look of the buildings now; the load of a world package sets what that has. */
     get buildingStyle() { return buildingStyle; },
     set buildingStyle(style: BuildingStyle) { buildingStyle = style; },
@@ -519,7 +514,6 @@ export function makeGameSettings(host: GameSettingsHost) {
     showPicture,
     renderHelpPanels,
     showTrainLine,
-    quietTrainLine,
     usePhysics,
     useVehicleLooks,
     useControls,

@@ -67,11 +67,6 @@ export class TrainLabels {
     return el;
   }
 
-  /** Fades the line of a person out, or shows it again. */
-  quiet(person: number, on: boolean): void {
-    this.views[person]?.line.classList.toggle('quiet', on);
-  }
-
   /** Per frame: the label of a person goes to a place on the train. */
   move(person: number, at: Vector3, camera: PerspectiveCamera): void {
     const part = this.parts?.[person];

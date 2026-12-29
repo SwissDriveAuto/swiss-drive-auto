@@ -31,14 +31,14 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
     const camera = new PerspectiveCamera(50, 1.8, 0.1, 1000);
     rig.add(camera);
     const half = people > 1 ? (i ? 'right' : 'left') : undefined;
-    return { rig, camera, walker: { position: new Vector3(), fly: people > 1, velocityY: 0 }, desktop: { yaw: 0, pitch: 0, value: () => 0, half, hasKeys: true, usedAt: 1, activeAt: 0, keyBindings: half && HALF_BINDINGS[half] }, gamepad: { active: pad, usedAt: 2, activeAt: 0 }, padIntent: { look: { x: 0, y: 0 } }, ride: undefined, driving: undefined, driveHud: { rideSpeed: undefined } } as unknown as Seat;
+    return { rig, camera, walker: { position: new Vector3(), fly: people > 1, velocityY: 0 }, desktop: { yaw: 0, pitch: 0, value: () => 0, half, hasKeys: true, usedAt: 1, keyBindings: half && HALF_BINDINGS[half] }, gamepad: { active: pad, usedAt: 2 }, padIntent: { look: { x: 0, y: 0 } }, ride: undefined, driving: undefined, driveHud: { rideSpeed: undefined } } as unknown as Seat;
   });
   const container = new FakeNode('div');
   const notes: string[] = [];
   const said: string[] = [];
   const lines: (TrainLine | undefined)[] = [];
   const races = { racing: false };
-  const shows = { speed: true, quiet: false, help: false };
+  const shows = { speed: true };
   /** Everybody is in a garage under the ground. */
   let under = false;
   const settings = { bindings: defaultBindings() };
@@ -53,7 +53,7 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
     touch: { inUse: false, sign: () => undefined },
     hud: { setNote: (text: string) => notes.push(text) },
     prefs: { settings, options: () => ({ helpLevel, trainSpeed: shows.speed }) },
-    applied: { showTrainLine: (line: TrainLine | undefined) => lines.push(line), quietTrainLine: (on: boolean) => void (shows.quiet = on), get helpOpen() { return shows.help; } },
+    applied: { showTrainLine: (line: TrainLine | undefined) => lines.push(line) },
     jumps: { put: (x: number, y: number, z: number) => void Object.assign(seats[0]!, { ride: undefined }).walker!.position.set(x, y, z) },
     say: (s: Seat, text: string) => said.push(`${seats.indexOf(s)}: ${text}`),
     stopAutopilot: () => undefined,
@@ -90,7 +90,7 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   };
   seats[0]!.walker!.position.set(1000, 0, 6);
   run();
-  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, shows, container, label, under: otherWay, goUnder: () => (under = true) };
+  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, shows, label, under: otherWay, goUnder: () => (under = true) };
 }
 
 test('the label names the key, the button or the changed key, and the next station in the direction of the look', () => {
@@ -287,51 +287,4 @@ test('the speed of the train can be switched off, and is back at once', () => {
   g.shows.speed = true;
   g.run();
   assert.ok(one.driveHud!.rideSpeed! > 1);
-});
-
-test('the line of keys fades out in a ride when nobody touches anything, not beside a train', (t) => {
-  let now = 1000;
-  t.mock.method(performance, 'now', () => now);
-  const g = play();
-  const one = g.seats[0]!;
-  const after = (ms: number) => ((now += ms), g.run(), g.shows.quiet);
-  assert.equal(after(60000), false, 'near a train it helps to begin');
-  g.stand(0, [1000, 1.6, 6], [1012, 2, 0]);
-  g.run();
-  g.area.trainAction(one, 'drive');
-  assert.deepEqual([after(0), after(5900), after(200)], [false, false, true]);
-  const said = g.lines.length;
-  Object.assign(one.gamepad, { activeAt: now });
-  assert.equal(after(16), false, 'the gamepad');
-  assert.equal(after(6100), true);
-  Object.assign(one.desktop, { activeAt: now });
-  assert.equal(after(16), false, 'a key or the mouse');
-  assert.equal(g.lines.length, said, 'the line itself is not written again');
-  assert.equal(after(6100), true);
-  g.shows.help = true;
-  assert.deepEqual([after(16), after(20000)], [false, false], 'the full help is open');
-  g.shows.help = false;
-  assert.deepEqual([after(5900), after(200)], [false, true]);
-  g.run(0.1, true);
-  assert.equal(g.shows.quiet, false, 'a box is open');
-  assert.deepEqual([after(16), after(6100)], [false, true], 'after it the line is there again for a while');
-  g.area.trainAction(one, 'drive');
-  assert.equal(after(16), false);
-});
-
-test('on the split screen each line fades on its own', (t) => {
-  let now = 1000;
-  t.mock.method(performance, 'now', () => now);
-  const g = play(2);
-  for (const [i, s] of g.seats.entries()) {
-    g.stand(i, [1000, 20, 25], [1000, 2, 0]);
-    g.run();
-    g.area.trainAction(s, 'drive');
-  }
-  g.run();
-  const quiet = () => g.seats.map((_, i) => g.container.children[0]!.children[i]!.children[1]!.classList.contains('quiet'));
-  now += 6100;
-  Object.assign(g.seats[1]!.desktop, { activeAt: now });
-  g.run();
-  assert.deepEqual([quiet(), g.shows.quiet], [[true, false], false]);
 });

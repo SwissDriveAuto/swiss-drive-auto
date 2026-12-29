@@ -416,8 +416,7 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T12 | Park your vehicle beside a waiting train. Look at the vehicle, then past it at the train. Press V each time. | You get into what you look at. The label is there only for the train. |
 | T13 | On the split screen, one person starts a train and the other one flies beside it. The second one gets on too. Both fly away again. | Each one has an own label and an own line. X (F with the whole keyboard) flies away, as for one player. The train goes on. |
 | T14 | Look at a train through a house, and at one far away. | There is no label. |
-| T15 | Start a train, then touch nothing for 10 seconds. Then move the mouse, press a key or push a stick. | The line of keys fades out after about 6 seconds. It is back at once. On the split screen each line fades on its own. |
-| T16 | Open the settings (hold Menu on a gamepad), page "World", and switch off "Speed while you ride a train". Ride a train, then drive a car. Reload the page. | There is no speed on the train, also on the split screen. The car still shows it. The game remembers it. |
+| T15 | Open the settings (hold Menu on a gamepad), page "World", and switch off "Speed while you ride a train". Ride a train, then drive a car. Reload the page. | There is no speed on the train, also on the split screen. The car still shows it. The game remembers it. |
 
 ## X: Across the Swiss border
 
