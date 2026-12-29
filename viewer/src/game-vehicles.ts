@@ -6,7 +6,8 @@ import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import { rampLean } from './bike.ts';
 import { padText, type ActionId } from './bindings.ts';
 import { Driving } from './drive.ts';
-import { seatPosition, type Seat } from './game-seat.ts';
+import { deviceKeys, type TrainLine } from './controls-help.ts';
+import { seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -25,6 +26,9 @@ export const TURN_SPEED = 1.8;
 export const PAD_TURN = 2.6;
 export const PAD_PITCH = 1.8;
 
+/** The line of keys shows beside a waiting train this near, on foot and in the air, m. */
+const TRAIN_NEAR = { foot: 14, air: 40 } as const;
+
 export interface GameVehiclesHost {
   game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
@@ -36,7 +40,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
@@ -226,6 +230,11 @@ export function makeGameVehicles(host: GameVehiclesHost) {
 
   // ---------------------------------------------------------------- trains
 
+  /** The key of an action for a note about a train: the sign on a touch screen, else the button or the key of the device in use. */
+  const trainKeys = (seat: Seat, id: ActionId): string => touch.sign(id) ?? deviceKeys(prefs.settings.bindings, id, usesPad(seat), applied.keyLayout);
+  /** The line of keys is on the screen: the notes that say the same stay away. */
+  const lineShows = (): boolean => prefs.options().helpLevel > 0 && !touch.inUse;
+
   /** What a key does at the end of a waiting train, and with a train; true when it was for the train. */
   function trainAction(seat: Seat, a: Action): boolean {
     const trains = game.worldPkg?.trains;
@@ -240,8 +249,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
         seat.ride = new TrainRide(cab.train, (x, z) => game.worldPkg?.terrainHeightAt(x, z));
         desktop.yaw = desktop.pitch = 0;
         // no button on the screen stops the train; the one that gets off shows
-        if (touch.inUse) hud.setNote('');
-        else hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
+        if (touch.inUse || lineShows()) hud.setNote('');
+        else hud.setNote(t('game.train.riding', { stop: trainKeys(seat, 'jump'), leave: trainKeys(seat, 'drive') }));
       }
       return true;
     }
@@ -279,8 +288,25 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     trains.update(trainTime, cameras, seatPosition(seat));
     if (seat.ride || seat.driving?.active || walker.fly || game.races?.racing) return;
     const at = !!trains.cabAt(walker.position);
-    if (at && !atTrain) hud.setNote(t('game.train.start', { keys: keys('drive') }));
+    if (at && !atTrain && !lineShows()) hud.setNote(t('game.train.start', { keys: trainKeys(seat, 'drive') }));
     atTrain = at;
+  }
+
+  /** What the line of keys is about now; undefined: no train. */
+  function trainLine(seat: Seat): TrainLine | undefined {
+    const trains = game.worldPkg?.trains;
+    const { walker, ride } = seat;
+    if (!trains || !walker || game.seats.length > 1 || touch.inUse || renderer.xr.isPresenting || seat.driving?.active || game.races?.racing) return undefined;
+    if (ride) return { at: 'ride', stands: !ride.train.moving };
+    if (walker.fly) return trains.waitsNear(walker.position, TRAIN_NEAR.air) ? { at: 'air' } : undefined;
+    if (trains.cabAt(walker.position)) return { at: 'end' };
+    return trains.waitsNear(walker.position, TRAIN_NEAR.foot) ? { at: 'middle' } : undefined;
+  }
+
+  /** Per frame: the line of keys near a train and on it. `covered`: a box, an editor or the map is open. */
+  function updateTrainLine(covered: boolean): void {
+    const seat = game.seats[0];
+    applied.showTrainLine(covered ? undefined : trainLine(seat), usesPad(seat));
   }
 
   /** A frame with a train: the camera follows it, and the world loads around it. */
@@ -296,5 +322,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, updateTrains, updateRide };
+  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, updateTrains, updateTrainLine, updateRide };
 }

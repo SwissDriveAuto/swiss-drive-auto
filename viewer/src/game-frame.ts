@@ -76,7 +76,7 @@ export interface GameFrameHost {
   jumps: GameTeleport;
   houseArea: ReturnType<typeof makeGameHouse>;
   objectArea: ReturnType<typeof makeGameObjects>;
-  vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateRide'>;
+  vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateTrainLine' | 'updateRide'>;
   walkArea: Pick<ReturnType<typeof makeGameWalk>, 'updateDesktop' | 'updateXr' | 'levelLabel'>;
   controlArea: Pick<ReturnType<typeof makeGameControls>, 'pollGamepad'>;
   displayArea: ReturnType<typeof makeGameDisplays>;
@@ -98,7 +98,7 @@ export interface GameFrameHost {
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
   const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, waitForData } = host;
-  const { updateDriving, updateTrains, updateRide } = host.vehicleArea;
+  const { updateDriving, updateTrains, updateTrainLine, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
   const { playerPosition, heightAboveGround, updateFlyingHud } = host.displayArea;
@@ -413,6 +413,7 @@ export function makeGameFrame(host: GameFrameHost) {
     game.removals?.update();
     engineSound.update(dt, everyVehicleHeard());
     aimEl.hidden = !game.designer?.on || paused;
+    updateTrainLine(taken || bench.running || !!game.designer?.on || !!(objectArea.placer ?? houseArea.placer));
     const worldDt = still ? 0 : dt;
     const pictured = openPicture.light();
     // the headlights of a vehicle are on also where it was left

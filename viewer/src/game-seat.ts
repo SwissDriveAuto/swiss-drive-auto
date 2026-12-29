@@ -70,6 +70,9 @@ export function useSource({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'
   gamepad.use(source);
 }
 
+/** Whether the person used the gamepad last, not a key: the help on the screen then names its buttons. */
+export const usesPad = ({ desktop, gamepad }: Pick<Seat, 'desktop' | 'gamepad'>): boolean => gamepad.active && (!desktop.hasKeys || gamepad.usedAt >= desktop.usedAt);
+
 /** Whether the person is in the air, out of their vehicle. */
 export const seatFlies = (s: Pick<Seat, 'driving' | 'walker'>): boolean => !s.driving?.active && !!s.walker?.fly;
 

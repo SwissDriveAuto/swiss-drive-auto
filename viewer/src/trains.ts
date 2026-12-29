@@ -276,6 +276,11 @@ export class Trains implements CollisionWorld {
     return best;
   }
 
+  /** Whether a train that stands is within `reach` m of a place, any part of it. */
+  waitsNear(p: { x: number; y: number; z: number }, reach: number): boolean {
+    return this.enabled && this.list.some((t) => !t.moving && t.cars.some((c) => !c.hidden && outOf(c, p) < reach));
+  }
+
   /** `now` in s; `eyes`: the cameras; `player`: whom the waiting trains are for. */
   update(now: number, eyes: readonly Vector3[], player: { x: number; z: number }): void {
     this.now = now;
@@ -520,6 +525,13 @@ export class Trains implements CollisionWorld {
     this.list.length = 0;
     this.picture = undefined;
   }
+}
+
+/** From a place to the nearest point of the middle line of a car, half its height up, m. */
+function outOf(c: Car, p: { x: number; y: number; z: number }): number {
+  const [x, y, z] = [p.x - c.x, p.y - c.y - HEIGHT / 2, p.z - c.z];
+  const along = Math.max(-c.half, Math.min(c.half, x * c.dx + y * c.dy + z * c.dz));
+  return Math.hypot(x - c.dx * along, y - c.dy * along, z - c.dz * along);
 }
 
 /** Whether (x, z) lies within `ends` m of a car's ends and `side` m of its middle line. */

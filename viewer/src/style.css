@@ -297,7 +297,7 @@ body {
 #attribution[hidden] {
   display: none;
 }
-.yourmap-game:not(.driving) #drive-keys {
+.yourmap-game:not(.driving) #drive-keys:not(.for-train) {
   display: none;
 }
 #help p,

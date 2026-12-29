@@ -129,6 +129,39 @@ export function drivePadHints(b: Bindings): { id: ActionId; text: string; label:
   return DRIVE_IDS.map((id) => ({ id, text: padText(b, id), label: driveLabel(id) })).filter((h) => h.text);
 }
 
+/** What a player on foot, in the air or on a train can do with a train: at an end of one that waits, beside it, above it, or going with it (`stands`: Space lets it go on). */
+export type TrainLine = { at: 'end' } | { at: 'middle' } | { at: 'air' } | { at: 'ride'; stands: boolean };
+
+/** The names of an action on the device in use; what has none there is named on the other one. */
+export function deviceChips(b: Bindings, id: ActionId, pad: boolean, layout?: ReadonlyMap<string, string>): string[][] {
+  const button = padHintText(b, id);
+  const chips = keyChips(b, id, layout);
+  return button && (pad || !chips.length) ? [[button]] : chips;
+}
+
+/** The same as text for a note, or "(not bound)". */
+export const deviceKeys = (b: Bindings, id: ActionId, pad: boolean, layout?: ReadonlyMap<string, string>): string => (pad && padHintText(b, id)) || keyText(b, id, layout) || padHintText(b, id) || t('bindings.notBound');
+
+/** Looking around: the stick by its name when both of its axes do it. */
+function lookChips(b: Bindings, pad: boolean, layout?: ReadonlyMap<string, string>): string[][] {
+  const sources = [...b.turn.pad, ...b.look.pad].map((s) => parsePad('axis', s));
+  if (pad && sources.length === 2 && sources.every((r) => r?.type === 'axis' && !r.dir && (r.index === 2 || r.index === 3))) return [[t('bindings.pad.rightStick')]];
+  return [...deviceChips(b, 'turn', pad, layout), ...deviceChips(b, 'look', pad, layout)];
+}
+
+/** The line near a train and on it: each key with what it does; one without keys is a sentence. */
+export function trainHints(b: Bindings, line: TrainLine, pad: boolean, layout?: ReadonlyMap<string, string>): { chips: string[][]; label: string }[] {
+  if (line.at === 'middle') return [{ chips: [], label: t('game.train.middle') }];
+  const hint = (id: ActionId, label: EngineKey) => ({ chips: deviceChips(b, id, pad, layout), label: t(label) });
+  const hints =
+    line.at === 'end'
+      ? [hint('drive', 'game.train.do.start')]
+      : line.at === 'air'
+        ? [hint('fly', 'game.train.do.land')]
+        : [hint('jump', line.stands ? 'game.train.do.goOn' : 'game.train.do.stop'), hint('drive', 'game.train.do.leave'), { chips: lookChips(b, pad, layout), label: t('game.train.do.look') }];
+  return hints.filter((h) => h.chips.length);
+}
+
 // ---------------------------------------------------------------- DOM
 
 function kbd(text: string): HTMLElement {
@@ -235,6 +268,16 @@ export function renderDriveKeys(el: HTMLElement, b: Bindings, layout?: ReadonlyM
     appendText(pad, t('bindings.help.hint', { action: h.label }), { keys: kbd(h.text) });
   });
   el.append(pad);
+}
+
+/** Fills the same line near a train and on it, for the device in use. */
+export function renderTrainKeys(el: HTMLElement, b: Bindings, line: TrainLine, pad: boolean, layout?: ReadonlyMap<string, string>): void {
+  el.replaceChildren();
+  trainHints(b, line, pad, layout).forEach(({ chips, label }, i) => {
+    if (i) el.append(' · ');
+    if (chips.length) appendText(el, t('bindings.help.hint', { action: label }), { keys: chipsNode(chips) });
+    else el.append(label);
+  });
 }
 
 /** The pad binding of an action for a hint: "RT", "Menu (hold)" for a long press; "" when unbound. */

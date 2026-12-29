@@ -7,7 +7,7 @@ import type { WebGLRenderer } from 'three';
 import type { SweepItem } from './benchmark-report.ts';
 import type { ActionId, Bindings } from './bindings.ts';
 import { readKeyboardLayout } from './control-text.ts';
-import { helpHidden, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { helpHidden, renderDriveKeys, renderHelp, renderPadLayout, renderTrainKeys, type TrainLine } from './controls-help.ts';
 import type { Driving } from './drive.ts';
 import { ENGINE_OPTION, engineChoices, nextEngine, type EngineSound } from './engine-sound.ts';
 import type { GameFeatures, GameHandle, VisitOptions } from './game.ts';
@@ -218,7 +218,25 @@ export function makeGameSettings(host: GameSettingsHost) {
       }
     }
     renderHelpPanels(s.bindings);
-    renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+    renderKeyLine();
+  }
+
+  /** The line of keys near a train or on it, in place of the one for driving. */
+  let trainLine: { line: TrainLine; pad: boolean } | undefined;
+
+  function renderKeyLine(): void {
+    const { bindings } = prefs.settings;
+    if (trainLine) renderTrainKeys(driveKeysEl, bindings, trainLine.line, trainLine.pad, keyLayout);
+    else renderDriveKeys(driveKeysEl, bindings, keyLayout);
+    driveKeysEl.classList.toggle('for-train', !!trainLine);
+  }
+
+  /** Per frame: the line of keys for a train (undefined: none), with the names of the device in use. The page is written to only when it changes. */
+  function showTrainLine(line: TrainLine | undefined, pad: boolean): void {
+    const was = trainLine;
+    if (was?.line.at === line?.at && (!line || (was!.pad === pad && (line.at !== 'ride' || (was!.line as typeof line).stands === line.stands)))) return;
+    trainLine = line && { line, pad };
+    renderKeyLine();
   }
 
   function useDetails(w: NonNullable<GameState['worldPkg']>, o: Options): void {
@@ -497,6 +515,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     applySettings,
     showPicture,
     renderHelpPanels,
+    showTrainLine,
     usePhysics,
     useVehicleLooks,
     useControls,

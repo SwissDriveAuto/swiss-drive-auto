@@ -26,6 +26,8 @@ export class DesktopInput implements KeyTaker {
   mode: Mode = 'walk';
   /** The tool that is on: its keys win (see `keyActions`). */
   layer: Layer | undefined;
+  /** When a key of theirs last went down or repeated (`usesPad` in game-seat.ts). */
+  usedAt = 0;
   private paused = false;
   /** The pointer that looks around, the last one put on the picture (several fingers may be on it). */
   private drag: { x: number; y: number; id: number; touch: boolean } | null = null;
@@ -100,6 +102,7 @@ export class DesktopInput implements KeyTaker {
   }
 
   keyDown(e: KeyboardEvent): void {
+    this.usedAt = performance.now();
     // a key still down since a pause (or since the window lost the focus) waits for a new press
     if (e.repeat && !this.keys.has(e.code)) return;
     this.keys.add(e.code);
