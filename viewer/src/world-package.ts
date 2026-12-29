@@ -105,7 +105,7 @@ import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
 import { createBarrierMaterial, type BarrierMaterial } from './barrier-material.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import type { ExtraObjects } from './extra-objects.ts';
-import { LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
+import { type FoundGround, LandmarkLayer, type Landmark, type LandmarkSource } from './landmark-layer.ts';
 import { highest } from './teleport.ts';
 import { groundReach, shareUnder, type BuildingUnder, type ObjectGround } from './buildings-under.ts';
 import { matchReplaced, type BuildingBox } from './landmarks.ts';
@@ -278,6 +278,8 @@ const LINES_RADIUS = 1500;
 /** Files of road lines kept for the road tool (`roadLinesAt`), and of land cover for the course of a race (`hardGroundFileAt`). */
 const LINE_FILES_KEPT = 12;
 const GROUND_FILES_KEPT = 4;
+/** Terrain tiles whose heights are kept for `readGround`. */
+const GROUND_READS_KEPT = 12;
 /** The land cover says where hard ground is only in tiles with pixels up to this, m: a coarser one makes a road wider than it is. */
 const HARD_GROUND_PIXEL = 4;
 const HYSTERESIS = 1.2;
@@ -530,6 +532,40 @@ function kept<T>(files: Map<string, Promise<T>>, file: string, most: number, rea
   for (const old of [...files.keys()].slice(0, -most)) files.delete(old);
   return reading;
 }
+
+/** The ground of one file, read for places (`readGround`): its heights, or until when it counts as lost. */
+interface GroundRead {
+  heights?: HeightField;
+  lostUntil?: number;
+  /** Lost only because the server refused it. */
+  refused?: boolean;
+  /** How many wait for it. */
+  users: number;
+  reading: Promise<HeightField | 'refused' | undefined>;
+  abort: AbortController;
+}
+
+/** The heights of a terrain tile as its file has them, also while the islands of roundabouts in it are level. */
+function ownHeights({ heights: g, islands }: Item): HeightField | undefined {
+  if (!g || !islands) return g;
+  const own = g.heights.slice();
+  for (const p of islands.values()) p.posts.forEach((k, i) => (own[k] = p.own[i]!));
+  return new HeightField(g.x0, g.z0, g.dx, g.dz, g.n, own);
+}
+
+/** Waits, or rejects as soon as `signal` ends it. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const stop = (): void => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
 
 const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
@@ -963,6 +999,8 @@ export class WorldStreamer implements Scenery {
         origin: m.origin,
         world: opts.world,
         ground: (x, z) => this.terrainHeightAt(x, z),
+        hasGround: (x, z) => this.tree.loadableAt(x, z) !== undefined,
+        finestGround: (x, z, signal) => this.readGround(x, z, signal),
         adopt: async (root) => {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
@@ -1403,6 +1441,92 @@ export class WorldStreamer implements Scenery {
     const it = n && this.items.get(`terrain:${n.id}`);
     return it?.state === 'ready' ? it.heights?.at(x, z) : undefined;
   };
+
+  /** The ground that was read for places, by file. */
+  private readonly groundReads = new Map<string, GroundRead>();
+
+  /**
+   * The height of the finest ground that can be drawn at a point, for what takes it once; at once when its tile is known.
+   * What it reads is kept apart from the tiles of the world: it changes neither what is drawn nor what one stands on. A tile
+   * that cannot be read leaves it to the next coarser one; `again`: when the first one that the server refused is asked for again.
+   */
+  private readGround(x: number, z: number, signal: AbortSignal, maxLevel = Infinity, again?: number): FoundGround | Promise<FoundGround> {
+    const n = this.tree.loadableAt(x, z, maxLevel);
+    if (!n) return { height: undefined, again };
+    const it = this.items.get(`terrain:${n.id}`);
+    const known = this.groundReads.get(n.file);
+    const heights = it?.state === 'ready' ? ownHeights(it) : undefined;
+    const from = (read: GroundRead): FoundGround | Promise<FoundGround> =>
+      read.heights ? { height: read.heights.at(x, z), again } : this.readGround(x, z, signal, n.level - 1, read.refused ? Math.min(again ?? Infinity, read.lostUntil!) : again);
+    if (heights) return { height: heights.at(x, z), again };
+    if (known && (known.heights || (known.lostUntil ?? 0) > performance.now())) return from(known);
+    return this.sharedHeights(n, signal).then(from);
+  }
+
+  /** The heights of a tile, read once for all who want them at the same time, and stopped when none of them does any more. */
+  private async sharedHeights(n: TileNode, signal: AbortSignal): Promise<GroundRead> {
+    signal.throwIfAborted();
+    const reads = this.groundReads;
+    let read = reads.get(n.file);
+    if (!read || read.lostUntil !== undefined) {
+      const abort = new AbortController();
+      read = { users: 0, abort, reading: this.readHeights(n, abort.signal) };
+      reads.set(n.file, read);
+      for (const [file, { users }] of [...reads].slice(0, -GROUND_READS_KEPT)) if (!users) reads.delete(file);
+    }
+    const mine = read;
+    mine.users++;
+    try {
+      const heights = await Promise.race([mine.reading, new Promise<never>((_, stop) => signal.addEventListener('abort', () => stop(signal.reason as Error), { once: true }))]);
+      if (heights instanceof HeightField) mine.heights = heights;
+      else {
+        mine.refused = heights === 'refused';
+        mine.lostUntil ??= performance.now() + LOST_RETRY_MS;
+      }
+      return mine;
+    } finally {
+      if (!--mine.users && !mine.heights && mine.lostUntil === undefined) {
+        mine.abort.abort();
+        // (after a "Retry" there can be a new one)
+        if (reads.get(n.file) === mine) reads.delete(n.file);
+      }
+    }
+  }
+
+  /** The heights of a terrain tile from its file; undefined: it is missing or broken; `refused`: the server said no several times, which can change. Without an answer, or when the server is busy, it asks again, until `signal`. */
+  private async readHeights(n: TileNode, signal: AbortSignal): Promise<HeightField | 'refused' | undefined> {
+    for (let tries = 1, lost = 0, refusals = 0; ; tries++) {
+      let buf: ArrayBuffer | undefined;
+      try {
+        buf = await this.source.fetch(n.file, signal);
+      } catch (err) {
+        signal.throwIfAborted();
+        const { reason, retryAfterMs = 0 } = failureOf(err);
+        if (reason === 'missing' || reason === 'broken') lost++;
+        else if (reason !== 'network' && reason !== 'busy') refusals++;
+        if (lost + refusals >= LOST_TRIES) return refusals ? 'refused' : undefined;
+        await pause(Math.max(retryAfterMs, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (tries - 1))), signal);
+        continue;
+      }
+      try {
+        return buf && (await this.heightsIn(buf, n.box));
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
+  private async heightsIn(buf: ArrayBuffer, box: Box3Like): Promise<HeightField | undefined> {
+    const { posts } = this.manifest;
+    if (this.separateImagery) return HeightField.fromPositions(terrainPositions(decodeTerrain(await gunzip(buf)), box), posts);
+    // version 1: a model
+    const { scene } = await this.opts.loader.parseAsync(stripGlbImages(buf), '');
+    const meshes: Mesh[] = [];
+    scene.traverse((o) => void ((o as Mesh).isMesh && meshes.push(o as Mesh)));
+    const heights = meshes[0] && HeightField.fromPositions(meshes[0].geometry.getAttribute('position').array, posts);
+    disposeObject(scene);
+    return heights;
+  }
 
   /** How near to a view the doors and windows are put on the real ground, m (0: they are not shown). */
   private openingsReach(view: StreamView): number {
@@ -1854,7 +1978,7 @@ export class WorldStreamer implements Scenery {
       if (!l.replaces.length || this.landmarks.isCovered(l)) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
-      let gone = l.rank <= 0 && !this.landmarks.previews;
+      let gone = !!l.ground || (l.rank <= 0 && !this.landmarks.previews);
       for (const [it, list] of this.tilesWith(l.replaces)) {
         list.forEach((j, k) => {
           if (j < 0) return;
@@ -3298,6 +3422,8 @@ export class WorldStreamer implements Scenery {
       clearTimeout(timer);
       run();
     }
+    for (const [file, { heights }] of [...this.groundReads]) if (!heights) this.groundReads.delete(file);
+    this.landmarks?.retryGround();
   }
 
   /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there, the tallest building of the buildings tile, and the landmarks on free ground. */

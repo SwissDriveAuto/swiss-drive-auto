@@ -79,19 +79,28 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `licence` | Your own work: `CC0-1.0` (everybody may do everything) or `CC-BY-4.0` (they must name you). A changed model: its own licence |
 | `sources` | What you used; `[]` for nothing. See below |
 | `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it |
-| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
+| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. For a place in another country see [below](#a-place-anywhere-in-the-world). A landmark that stands for buildings of the map also has `replaces`, and `height` when it is known: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
 | `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 24 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
 
 The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }`, `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }` and `{ "shape": "ramp", "at": [x, z], "width": 2, "length": 4, "low": 0, "height": 1, "up": "-z" }`. A ramp is a box with a sloping top, on which people walk up stairs, stands and slopes, and which stops vehicles as a box does: `height` is its high side, which `up` names (`-x`, `+x`, `-z` or `+z`), and `low` the height of the side across from it (down to -5).
 
 A model and its place are two things: the same bench can stand at many places. Without `place`, each player decides where it stands.
 
+### A place anywhere in the world
+
+Each point has one way to be written:
+
+- **In Switzerland and just outside of its border** (east 2480000 to 2840000, north 1070000 to 1300000): `"map": "lv95"`, `"at": [east, north]` in metres.
+- **Everywhere else:** `"map": "wgs84"`, `"at": [longitude, latitude]` in degrees, for example `[7.3586, 48.0779]`. East comes first, as on every map of this standard. Maps on the web show the latitude first: turn the two around. West and south are negative.
+
+`heading` is from true north there. In `replaces` and `clears`, each `at` is in the same system as that of the place; each `size` stays in metres. The check refuses degrees where Swiss coordinates are possible, and says what to write. A game without a map of the place leaves the object out.
+
 ### Sources
 
 Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence": … }`:
 
 - `"use": "model"` or `"texture"`: a part of that work is in your model. All fields are necessary. Allowed licences: `CC0-1.0`, `CC-BY-4.0`, `CC-BY-3.0`, `CC-BY-SA-4.0`, `CC-BY-SA-3.0`, `CC-BY-NC-4.0`, `CC-BY-NC-3.0`, `CC-BY-NC-SA-4.0`, `CC-BY-NC-SA-3.0`, `LAL-1.3` (Free Art License), `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`. When the source has a share-alike licence (`SA`, `LAL`), your model must have the same licence. When the source is non-commercial (`NC`), your model must be too: a game that earns money leaves it out. A share-alike source without `NC` and one with `NC` cannot be in one model. A shape from swissBUILDINGS3D or other open data of swisstopo has the licence `LicenseRef-swisstopo` (use it, change it, name the source): only for a source, your model needs one of the others. Write the name of the dataset and its year in `title`.
-- `"use": "measure"`: you only measured there or looked at it. `title` is enough.
+- `"use": "measure"`: you only measured there or looked at it. `title` is enough. **OpenStreetMap** should also have its licence: `{ "use": "measure", "title": "OpenStreetMap", "author": "OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright", "licence": "ODbL-1.0" }`. Then the credits of the game name it. `ODbL-1.0` is only for `"measure"`: take the width, the length and the outline as measures, and make the shape yourself.
 
 ## A landmark in the place of plain buildings
 
@@ -112,8 +121,9 @@ A famous building is already in the map, as a plain shape with invented windows.
 "collision": "replaced"
 ```
 
-- `height` is the height above the sea (LN02) of the ground of the model, its y = 0.
-- `replaces` names 1 to 32 buildings of swissBUILDINGS3D: the number (`gml:id`), the middle of the box around it, and the size of this box from west to east and from south to north. The game looks for the number. When a new map has other numbers, it takes the building at the same place (3 m) with the same size (3 m). When it does not find all of them, it shows the plain buildings.
+- `height` is the height above the sea (LN02) of the ground of the model, its y = 0. Leave it out when you do not know it well, for example for a building that you know only from OpenStreetMap: then y = 0 stands on the finest ground of the map at `at`, and stays there when the ground gets coarser with the distance. On a new map with another ground it stands right again.
+- **On a slope,** y = 0 is the ground at one point, `at`. On the high side the ground covers a part of the walls, on the low side it lies below y = 0. So let the walls go down into the ground (see below), and put a door at the height of the ground where the door is.
+- `replaces` names 1 to 32 buildings of the map: the number (the `gml:id` of swissBUILDINGS3D; just outside of the border `osm-w` or `osm-r` and the number of the way or the relation in OpenStreetMap), the middle of the box around it, and the size of this box from west to east and from south to north. The game looks for the number. When a new map has other numbers, it takes the building at the same place (3 m) with the same size (3 m). When it does not find all of them, it shows the plain buildings.
 - Name each part that your model shows, and nothing else. The house next door stays.
 - `"collision": "replaced"` is necessary: people and cars stop at the plain buildings as before, for everybody, also while the model loads. So keep the outer walls where they are in the data, and do not make a new passage or a new wall on the ground.
 - The walls must go at least as deep into the ground as those in the data, or there is a gap on a slope. A model may go 5 m below its y = 0.
@@ -186,5 +196,5 @@ A material of a landmark with an emissive colour (`shines` in `building.mjs`, wi
 ## For programmers
 
 - The rules are in [`tools/object/standard.ts`](../tools/object/standard.ts), the check in [`tools/object/check.ts`](../tools/object/check.ts). `checkZip(bytes)` and `checkFiles(files)` run in a browser and on a server: package export `./tools/object-check` ([viewer/ENGINE.md](../viewer/ENGINE.md), "Objects made by others").
-- The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object.
+- The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object. `placeAt(latitude, longitude)` of the same export writes a point as the standard wants it (`map` and `at`), `mapFor(latitude, longitude)` says only the system; both give `undefined` for numbers that are no degrees. The limits are `LV95` and `WGS84`.
 - The game loads [vehicles](make-a-vehicle.md), landmarks ([viewer/ENGINE.md](../viewer/ENGINE.md#landmarks)) and the objects that a host gives ([Extra objects](../viewer/ENGINE.md#extra-objects)). The object catalogue loads the other objects later ([#24](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/24)). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.

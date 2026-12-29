@@ -87,6 +87,18 @@ test('a broken list is refused with the reason', () => {
 
 // ---- downloading ----
 
+test('OpenStreetMap as a source stays in the data and in the credits; a place abroad is taken', async () => {
+  const { site, update } = await setup();
+  const osm = { use: 'measure', title: 'OpenStreetMap, way 1', author: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL-1.0' };
+  const photos = { use: 'measure', title: 'My photos', author: 'Me', licence: 'none' };
+  const abroad = { map: 'wgs84', at: [7.3586, 48.0779], heading: 90 };
+  site.release({ ...OBJECTS, 'd-tower': { fields: { kind: 'landmark', real: true, collision: 'none', licence: 'CC-BY-4.0', sources: [osm, photos] }, place: abroad } });
+  const now = await update();
+  assert.deepEqual([ids(now), now.notes], [['a-fountain', 'b-tower', 'c-bench', 'd-tower'], []]);
+  assert.deepEqual(now.objects.filter(({ object }) => object.sources.some((s) => s.licence === 'ODbL-1.0')).map(({ object }) => [object.id, object.sources, object.place]), [['d-tower', [osm, { use: 'measure', title: 'My photos' }], abroad]]);
+  assert.match(now.credits, /Measured with: OpenStreetMap, way 1, OpenStreetMap contributors, ODbL 1\.0 \(.*\), https:\/\/www\.openstreetmap\.org\/copyright\n {2}Measured with: My photos\n/);
+});
+
 test('all objects are downloaded, and are there without a connection', async () => {
   const { site, first, dir, update } = await setup();
   const seen: Progress[] = [];

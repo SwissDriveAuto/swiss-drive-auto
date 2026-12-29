@@ -148,7 +148,7 @@ test('objects that the game cannot show are counted with the reason', async () =
     {
       castle: { ...landmark, place: PLACE },
       stadium: { ...landmark, place: { ...PLACE, clears: { pitches: [{ at: PLACE.at, size: [10, 10] }] } } },
-      elsewhere: { fields: { real: true }, place: { ...PLACE, map: 'another' } },
+      elsewhere: { fields: { real: true }, place: { ...PLACE, map: 'wgs84', at: [7.3586, 48.0779] } },
       nowhere: {},
       ...Object.fromEntries(Array.from({ length: 502 }, (_, i) => [`x-${i}`, { ...standing(), glb: model('x') }])),
     },
