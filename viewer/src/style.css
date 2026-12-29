@@ -3169,8 +3169,10 @@ kbd {
   width: 1.2em;
   text-align: center;
 }
+/* (in one line where the window has the room, also past the column) */
 #drive-keys.for-train {
-  max-width: 100%;
+  width: max-content;
+  max-width: calc(100vw - 20px);
 }
 /* the trains (train-labels.ts): a label at the train that a person looks at, and on the split screen their line of keys */
 .train-part {
@@ -3215,6 +3217,7 @@ kbd {
 .train-line {
   top: 10px;
   left: 50%;
+  width: max-content;
   max-width: calc(100% - 130px);
   box-sizing: border-box;
   transform: translateX(-50%);
