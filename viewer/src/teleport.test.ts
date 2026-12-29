@@ -255,6 +255,52 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: several teleports before the tiles are there keep the altitude from before the first one', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    // (a page behind another tab draws nothing: no update in between)
+    for (let i = 0; i < 3; i++) void t.go(40, 0);
+    assert.equal(me.y, 185);
+    void t.go(300, 0);
+    t.update(0);
+    loaded = true;
+    t.update(300);
+    t.update(600 + TELEPORT.settleMs);
+    assert.equal(me.y, 110, 'nothing stands there: the altitude from the beginning');
+
+    // an altitude that the player chose, or that is the rule's, is theirs
+    loaded = false;
+    void t.go(40, 0);
+    h.setFlyY(h.player().y + 20);
+    void t.go(300, 0);
+    assert.equal(me.y, 205);
+    loaded = true;
+    t.update(5000);
+    t.update(5300 + TELEPORT.settleMs);
+    assert.equal(me.y, 205);
+  });
+
+  it('flying: a height that a loaded place already asked for stays with the next teleport', () => {
+    const { h, me } = host('fly', { y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    assert.equal(me.y, 135);
+    void t.go(300, 0);
+    assert.equal(me.y, 135);
+  });
+
+  it('flying: a teleport after a pasted position that did not load in time keeps the height of the link', () => {
+    const { h, me } = host('fly', { loaded: () => false, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 300 });
+    t.update(0);
+    t.update(TELEPORT.holdMs + 1);
+    assert.equal(me.y, 400);
+    void t.go(300, 0);
+    assert.equal(me.y, 400);
+  });
+
   it('flying behind a loading screen: the altitude settles as soon as all is finished', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
@@ -432,6 +478,24 @@ describe('teleporter', () => {
     assert.equal(await done, false);
     assert.deepEqual([me.x, me.z], [1000, 1000]);
     assert.match(log.notes.at(-1)!, /could not be loaded/);
+  });
+
+  it('a far point that never loads, chosen before the place of the flight was loaded: back there, and down to the right height', async () => {
+    const { h, me, state } = farHost('fly');
+    h.bound = (x) => (x <= 5000 && !state.loaded ? 180 : undefined);
+    me.y = 110;
+    const t = new Teleporter(h);
+    void t.go(300, 0);
+    assert.equal(me.y, 185);
+    const done = t.go(20000, 0);
+    t.update(0);
+    t.update(TELEPORT.farHoldMs + 1);
+    assert.equal(await done, false);
+    assert.deepEqual([me.x, me.y], [300, 185]);
+    state.loaded = true;
+    t.update(TELEPORT.farHoldMs + 300);
+    t.update(TELEPORT.farHoldMs + 600 + TELEPORT.settleMs);
+    assert.equal(me.y, 110);
   });
 
   it('a far point whose block could not be opened: back at once', async () => {
