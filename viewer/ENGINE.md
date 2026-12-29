@@ -356,7 +356,7 @@ const under = ctx.objects.buildingsUnder?.(myHouse.id);
 const there = await ctx.teleport?.({ e: 2600000, n: 1200000, heading: 90, label: 'The fountain' });
 ```
 
-It is the teleport of the map: the player keeps walking, driving or flying, a vehicle goes onto a road near the place, and nobody ends inside a building (on one, the player arrives in the air above it). What covers the view closes first: the map, the menu, the settings and the lists of times. The [screen for jumps](#jumps) shows while the place loads, also when its block is not open yet, and `teleported` follows. It resolves with `true` when the player is there and the screen is gone.
+It is the teleport of the map: the player keeps walking, driving or flying, a vehicle goes onto a road near the place, and nobody ends inside a building. On a building the player arrives in the air above it. With a vehicle, on a bridge over the building, the player arrives on the bridge. What covers the view closes first: the map, the menu, the settings and the lists of times. The [screen for jumps](#jumps) shows while the place loads, also when its block is not open yet, and `teleported` follows. It resolves with `true` when the player is there and the screen is gone.
 
 - **A race** ends, as with the map (`raceAborted` with the reason `teleport`). It does not ask the player: do that first when you want it.
 - **No map there:** resolves with `false`, and a note says so. The player stays, and a race goes on. The map's own teleport goes to the edge when the place is a little outside; this one never does. When a block that should be there cannot be loaded, the player comes back to where they were, but the race has ended.

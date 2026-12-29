@@ -160,7 +160,64 @@ describe('a point on a building or a landmark', () => {
   });
 });
 
+/**
+ * Two levels of a road along z = 0 over the building with the tower (160) and past it: the lower one at `low`, the upper
+ * one at `high`, both 8 m wide. The nearest road of all is still the one along x = 0.
+ */
+const withDecks = (low: number, high = low): PlaceQueries => ({
+  ...withTower,
+  deck: (x, z, above, yaw) => {
+    const y = highest(...[low, high].filter((h) => h > above));
+    return Math.abs(z) <= 4 && y !== undefined ? { x, z: 0, y, yaw: Math.sin(yaw) >= 0 ? Math.PI / 2 : -Math.PI / 2 } : undefined;
+  },
+});
+describe('a road over or through a building', () => {
+  const on = { x: 35, z: 3 };
+  const me = { y: 100, yaw: 1 };
+  it('driving: on the bridge over it, on the higher one of two levels', () => {
+    assert.deepEqual(placeFor('drive', on, me, withDecks(165)), { mode: 'drive', x: 35, z: 0, y: 165, yaw: Math.PI / 2, how: 'road' });
+    assert.equal(placeFor('drive', on, me, withDecks(165, 172)).y, 172);
+    assert.equal(placeFor('drive', on, me, withDecks(105, 165)).y, 165, 'the lower one goes through the building');
+  });
+
+  it('driving: above the building when the road goes through it, or beside it', () => {
+    for (const q of [withDecks(105), withDecks(160)]) assert.deepEqual(placeFor('drive', on, me, q), placeFor('drive', on, me, withTower));
+    const beside = placeFor('drive', { x: 35, z: 8 }, me, withDecks(165));
+    assert.deepEqual([beside.mode, beside.how, beside.y], ['fly', 'over', 190]);
+  });
+
+  it('flying, walking, a landmark chosen by its name and a name from the search: as without the bridge', () => {
+    for (const mode of ['fly', 'walk'] as const) for (const y of [100, 400]) assert.deepEqual(placeFor(mode, on, { y, yaw: 1 }, withDecks(165)), placeFor(mode, on, { y, yaw: 1 }, withTower), mode);
+    for (const mode of ['drive', 'fly', 'walk'] as const) for (const aim of ['object', 'ground'] as const) assert.deepEqual(placeFor(mode, on, me, withDecks(165), aim), placeFor(mode, on, me, withTower, aim), `${mode} ${aim}`);
+  });
+});
+
 describe('teleporter', () => {
+  for (const first of ['road', 'building'] as const)
+    it(`driving to a bridge over a building whose ${first} is loaded first: waits for both, then on the bridge`, async () => {
+      const there = { road: false, building: false };
+      const { h, log } = host('drive', { loaded: () => there.road && there.building });
+      const q = withDecks(165);
+      h.queries.object = (x, z) => (there.building ? q.object!(x, z) : undefined);
+      h.queries.deck = (...a) => (there.road ? q.deck!(...a) : undefined);
+      h.queries.road = (...a) => (there.road ? world.road(...a) : undefined);
+      const asked: boolean[] = [];
+      const ready = h.ready;
+      h.ready = (x, z, roads) => (asked.push(roads), ready(x, z, roads));
+      const t = new Teleporter(h);
+      const done = t.go(35, 3);
+      assert.equal(t.update(0), true);
+      there[first] = true;
+      assert.equal(t.update(100), true, 'held with only one of them');
+      assert.equal(log.placed.length, 0);
+      there.road = there.building = true;
+      assert.equal(t.update(200), false);
+      assert.equal(await done, true);
+      assert.deepEqual([log.placed.length, log.placed[0]!.mode, log.placed[0]!.y], [1, 'drive', 165]);
+      assert.ok(asked.length && asked.every(Boolean), 'it waits for the roads too');
+      assert.equal(t.watching, false, 'no altitude to correct');
+    });
+
   it('leaves a race before the player is moved, and only when it goes', async () => {
     const at: number[] = [];
     const { h, log, me } = host('fly', { left: () => at.push(me.x) });
