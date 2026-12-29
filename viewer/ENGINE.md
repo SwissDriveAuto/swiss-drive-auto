@@ -767,7 +767,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 | Field | Meaning |
 |---|---|
 | `kind`, `name`, `size`, `author`, `licence`, `sources`, `collision` | As in `object.json`. Every kind but `vehicle`. Other fields of the file may be there too and are ignored. |
-| `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`, without `clears`. An object with another `map` (`wgs84`) is left out without a note. One with `replaces` and without `height` stands on the finest ground of the map at its middle; until that is loaded, the plain buildings stay. Here an invented object (`real: false`) has one too: the host says where it stands. |
+| `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`, without `clears`. An object with another `map` (`wgs84`) is left out without a note. One with `replaces` and without `height` stands on the finest ground of the map at its middle; until that is loaded, the plain buildings stay. When the server refuses a file of that ground three times (for example 403 or 500), the next coarser ground counts, or without any the plain buildings stay; the file is asked for again after 5 minutes, and at once with Retry. Here an invented object (`real: false`) has one too: the host says where it stands. |
 | `id` | Of this object at this place. The same model at two places is two entries with two ids. |
 | `model` | The address of `model.glb`, relative to the page: http, https or blob, on another origin with CORS. |
 | `sha256` | Of `model.glb`, in lowercase hex. |
