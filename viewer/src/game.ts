@@ -1071,7 +1071,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const run = races?.run;
         return playingMode({
           racing: !!run && !run.finished && !run.out,
-          designing: !!designer?.on || (!!nav?.mapOpen && !!races?.editor),
+          // (while a counted run or its result shows, the map edits no race)
+          designing: !!designer?.on || (!!nav?.mapOpen && !!races?.editor && (!run || races.testing)),
           placing: placing() || (!!nav?.mapOpen && !!objectEditor?.isOpen),
           driving: !!driving?.active,
           onTrain: !!ride,
