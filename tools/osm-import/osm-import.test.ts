@@ -138,6 +138,7 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
       ...area(21, [1, 7], [2, 8], [[11, 3], [12, 3], [13, 4]]), // a lake with the box in its hole
       ...area(22, [1, 9, 11], [9, 10, 12], [[11, 3], [12, 3]]), // a canton
       ...area(23, [1, 9, 11], [9, 10, 13], [[11, 3], [12, 3]]), // a municipality
+      ...area(24, [1, 7], [2, 8], [[11, 3], [99, 3]]), // a lake that the extract has only a part of
     ]),
   ];
   const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));

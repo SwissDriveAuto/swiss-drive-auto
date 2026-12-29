@@ -433,7 +433,12 @@ function reaches(lines: readonly (readonly LonLat[])[], box: BboxWgs84, area: bo
   return area && holds;
 }
 
-const isClosed = (refs: readonly number[]): boolean => refs.length > 3 && refs[0] === refs.at(-1);
+/** Whether ways join into closed outlines: every end meets another. An extract cut at a border lacks some ways of the areas on it. */
+function isClosed(ways: readonly OsmWay[]): boolean {
+  const loose = new Set<number>();
+  for (const { refs } of ways) for (const end of [refs[0]!, refs.at(-1)!]) if (!loose.delete(end)) loose.add(end);
+  return !loose.size;
+}
 
 /** The part of an extract around a box. `dates`: also when its ways and nodes were edited last. */
 export async function readExtract(file: string, bbox: BboxWgs84, log: (line: string) => void = () => {}, { dates = false }: { dates?: boolean } = {}): Promise<OsmExtract> {
@@ -489,7 +494,7 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
               before = sides;
             }
             waySides.add(id, all);
-            if (across || (all === ALL_SIDES && isClosed(r))) maybeWays.set(id, wayOf(id, r, tags(), edited));
+            if (across || (all === ALL_SIDES && r[0] === r.at(-1))) maybeWays.set(id, wayOf(id, r, tags(), edited));
           },
           relation: (read) => {
             const r = read();
@@ -534,10 +539,10 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       for (const r of x.refs) maybeNodes.delete(r);
     };
     const before = [out.ways.size, out.relations.length] as const;
-    for (const x of maybeWays.values()) if (reaches([line(x)], bbox, isClosed(x.refs))) keep(x);
+    for (const x of maybeWays.values()) if (reaches([line(x)], bbox, isClosed([x]))) keep(x);
     for (const r of maybeAreas) {
       const ways = wayRefs(r).flatMap((x) => maybeWays.get(x) ?? []);
-      if (!reaches(ways.map(line), bbox, true)) continue;
+      if (!reaches(ways.map(line), bbox, isClosed(ways))) continue;
       out.relations.push(r);
       ways.forEach(keep);
     }
