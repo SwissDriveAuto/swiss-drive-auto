@@ -253,7 +253,10 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   });
   host.container.append(labels.root);
 
-  /** What a person looks past at a train: only buildings and the ground hide it. */
+  /** The roofs of the platforms are lower than this over the middle of a train, m: from above they do not hide it. */
+  const PLATFORM_ROOFS = 6;
+  const seen = new Vector3();
+  /** What hides a train: only buildings and the ground. */
   const walls = world.subset((name) => name === 'house' || name === 'interior' || name.startsWith('buildings/'));
   const aimHost: AimHost = {
     clear(from, to) {
@@ -265,7 +268,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
           const h = ground(from.x + (to.x - from.x) * k, from.z + (to.z - from.z) * k);
           if (h !== undefined && h > from.y + (to.y - from.y) * k + 0.3) return false;
         }
-      return !walls.blocks(from, to);
+      const over = from.y - to.y;
+      return !walls.blocks(from, over > PLATFORM_ROOFS ? seen.lerpVectors(to, from, PLATFORM_ROOFS / over) : to);
     },
     canGo: (train, dir) => !!game.worldPkg?.trains.canGo(train, dir),
   };
@@ -318,6 +322,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       if (!door) hud.setNote(t('game.train.noExit'));
       else {
         walker.fly = false;
+        hud.setNote('');
         jumps.put(door.x, door.y + 0.1, door.z, door.yaw);
       }
       return true;

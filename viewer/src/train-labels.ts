@@ -7,10 +7,8 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import type { Part } from './split-layout.ts';
 import { personColour } from './people.ts';
 
-/** The label stands this far above the middle of the train, m. */
-const ABOVE = 3.2;
-/** It stays inside this part of the picture (shares of the height), and this far from its sides, px. */
-const INSIDE = { top: 0.2, bottom: 0.7, side: 130 } as const;
+/** The label stands this far above the place that is looked at, and stays inside this part of the picture (shares of the height), this far from its sides, px. */
+const PLACE = { above: 0.1, top: 0.25, bottom: 0.7, side: 130 } as const;
 
 interface View {
   root: HTMLElement;
@@ -74,11 +72,10 @@ export class TrainLabels {
     const part = this.parts?.[person];
     const el = this.views[person]?.label;
     if (!part || !el) return;
-    p.copy(at).y += ABOVE;
-    p.project(camera);
-    const side = Math.min(INSIDE.side, part.width / 2);
+    p.copy(at).project(camera);
+    const side = Math.min(PLACE.side, part.width / 2);
     const x = Math.max(side, Math.min(part.width - side, ((p.x + 1) / 2) * part.width));
-    const y = Math.max(part.height * INSIDE.top, Math.min(part.height * INSIDE.bottom, ((1 - p.y) / 2) * part.height));
+    const y = Math.max(part.height * PLACE.top, Math.min(part.height * PLACE.bottom, ((1 - p.y) / 2 - PLACE.above) * part.height));
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 }

@@ -1,13 +1,14 @@
 /** What the keys do with a train (game-vehicles.ts): start it, go with it, fly away, come back, get off; alone and with two at the screen. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Group, PerspectiveCamera, Vector3 } from 'three';
+import { BoxGeometry, Group, PerspectiveCamera, Vector3 } from 'three';
 import { RAILS_FORMAT, RAILS_VERSION, type RailsFile } from '../../tools/map/world/rails-format.ts';
 import { defaultBindings } from './bindings.ts';
 import type { TrainLine } from './controls-help.ts';
 import type { Seat } from './game-seat.ts';
 import { makeGameVehicles, type GameVehiclesHost } from './game-vehicles.ts';
 import { HALF_BINDINGS } from './input-source.ts';
+import { Collider } from './collider.ts';
 import { RailNet } from './rail-paths.ts';
 import { fakePage, FakeNode } from './test-dom.ts';
 import { Trains } from './trains.ts';
@@ -38,12 +39,13 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   const lines: (TrainLine | undefined)[] = [];
   const races = { racing: false };
   const settings = { bindings: defaultBindings() };
+  const world = new CompositeWorld();
   const area = makeGameVehicles({
     container,
     game: { seats, races, worldPkg: { trains, terrainHeightAt: () => 0 } },
     renderer: { xr: { isPresenting: false } },
     eyeHeight: 1.6,
-    world: new CompositeWorld(),
+    world,
     touch: { inUse: false, sign: () => undefined },
     hud: { setNote: (text: string) => notes.push(text) },
     prefs: { settings, options: () => ({ helpLevel }) },
@@ -79,7 +81,7 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   };
   seats[0]!.walker!.position.set(1000, 0, 6);
   run();
-  return { area, seats, trains, train: trains.list[0]!, races, notes, said, lines, settings, run, stand, label };
+  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, label };
 }
 
 test('the label names the key, the button or the changed key, and the next station in the direction of the look', () => {
@@ -175,4 +177,21 @@ test('two at one screen: each has their own label, train and keys, and flies whe
   assert.deepEqual([!!one.ride, one.walker!.fly, !!two.ride], [false, true, true]);
   assert.ok(g.said.at(-1)!.startsWith('0: '));
   assert.ok(g.lines.every((l) => l === undefined), 'the line of one player is not used');
+});
+
+test('a house hides a train, the roof of a platform does not hide it from above', () => {
+  const g = play();
+  const one = g.seats[0]!;
+  const add = (name: string, [w, h, d]: readonly [number, number, number], y: number, z: number) =>
+    g.world.add({ name, box: { min: { x: 1000 - w / 2, y: y - h / 2, z: z - d / 2 }, max: { x: 1000 + w / 2, y: y + h / 2, z: z + d / 2 } }, make: () => new Collider([new BoxGeometry(w, h, d).translate(1000, y, z)]) });
+  add('buildings/roof', [300, 0.3, 8], 6, 0);
+  const looks = () => {
+    g.stand(0, [1000, 25, 20], [1000, 2, 0]);
+    one.walker!.fly = true;
+    g.run(0.5);
+    return g.label();
+  };
+  assert.notEqual(looks(), '');
+  add('buildings/house', [100, 40, 4], 10, 8);
+  assert.equal(looks(), '');
 });

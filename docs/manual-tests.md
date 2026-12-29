@@ -410,7 +410,7 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T6 | While you ride, look around with the mouse. Ride through a tunnel. | The view is pleasant. In the tunnel you do not get lost. |
 | T7 | Press Space, press it again. Press F to fly away. Fly after the train, look at it and press V. Then get off with V. | You understand each message. It is easy to get back to the train while it goes. In the end you stand at a sensible place. |
 | T8 | Ride to the end of the line. Get off, look along the train the other way and start it. | The way back is clear without help. |
-| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on, flies away, comes back and gets off. The label and the line at the bottom left are enough. |
+| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on, flies away, comes back and gets off. The label and the line of keys are enough. |
 | T10 | On a train, use the keyboard and the gamepad in turn. | The line names the keys or the buttons of the one in your hands. It covers nothing. |
 | T11 | Fly to a waiting train. Look at any part of it and press V. | You go with the train at once, seen from outside. You do not land first. |
 | T12 | Park your vehicle beside a waiting train. Look at the vehicle, then past it at the train. Press V each time. | You get into what you look at. The label is there only for the train. |
