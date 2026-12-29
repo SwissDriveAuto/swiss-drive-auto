@@ -100,7 +100,7 @@ test('an extract keeps the ways that touch the box whole, and the tagged nodes i
 });
 
 test('an extract keeps what crosses or holds the box without a node in it, not what only passes near', async () => {
-  const strings = ['', 'type', 'multipolygon', 'outer', 'inner', 'highway', 'primary', 'natural', 'water'];
+  const strings = ['', 'type', 'multipolygon', 'outer', 'inner', 'highway', 'primary', 'natural', 'water', 'boundary', 'administrative', 'admin_level', '4', '8'];
   const nodes: [number, number][] = [];
   /** Adds the nodes of a line, in thousandths of a degree from the middle of the box, which reaches 10 to each side; a closed line ends on its first node. */
   const line = (...pts: [number, number][]): number[] => {
@@ -128,12 +128,17 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
     way(13, line(...square(20))), // the hole of the second lake; closed, so it counts as an area that holds the box
     way(14, line([0, 0], [100, 0]), road), // a node inside
   ];
-  const lake = (id: number, members: [number, number][]): number[] => bytes(4, [...varint(8), ...varint(id), ...bytes(2, [1, 7]), ...bytes(3, [2, 8]), ...bytes(8, members.map(([, role]) => role)), ...bytes(9, deltas(members.map(([ref]) => ref))), ...bytes(10, members.map(() => 1))]);
+  const area = (id: number, keys: number[], values: number[], members: [number, number][]): number[] => bytes(4, [...varint(8), ...varint(id), ...bytes(2, keys), ...bytes(3, values), ...bytes(8, members.map(([, role]) => role)), ...bytes(9, deltas(members.map(([ref]) => ref))), ...bytes(10, members.map(() => 1))]);
   const block = [
     ...bytes(1, strings.flatMap((s) => bytes(1, text(s)))),
     ...bytes(2, bytes(2, [...bytes(1, deltas(nodes.map((_, i) => i + 1))), ...bytes(8, deltas(nodes.map(([, y]) => 400000000 + y * 10000))), ...bytes(9, deltas(nodes.map(([x]) => -300000000 + x * 10000)))])),
     ...bytes(2, ways.flat()),
-    ...bytes(2, [...lake(20, [[11, 3], [12, 3]]), ...lake(21, [[11, 3], [12, 3], [13, 4]])]),
+    ...bytes(2, [
+      ...area(20, [1, 7], [2, 8], [[11, 3], [12, 3]]), // a lake that holds the box
+      ...area(21, [1, 7], [2, 8], [[11, 3], [12, 3], [13, 4]]), // a lake with the box in its hole
+      ...area(22, [1, 9, 11], [9, 10, 12], [[11, 3], [12, 3]]), // a canton
+      ...area(23, [1, 9, 11], [9, 10, 13], [[11, 3], [12, 3]]), // a municipality
+    ]),
   ];
   const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
   try {
@@ -141,7 +146,7 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
     await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
     const x = await readExtract(file, [-30.01, 39.99, -29.99, 40.01]);
     assert.deepEqual([...x.ways.keys()].sort((a, b) => a - b), [1, 5, 6, 11, 12, 13, 14]);
-    assert.deepEqual(x.relations.map((r) => r.id), [20], 'the box lies in the hole of the other lake');
+    assert.deepEqual(x.relations.map((r) => r.id), [20, 23]);
     assert.deepEqual(new Set(x.positions.keys()), new Set([...x.ways.values()].flatMap((w) => w.refs)), 'every node of what is kept, and no other');
     const map = new LocalMap(x, { id: 'test', fromWgs84: (g) => ({ e: g.lon, n: g.lat }), toWgs84: (p) => ({ lon: p.e, lat: p.n }) });
     assert.deepEqual([...map.areas((t) => t.natural === 'water')].map((a) => [a.id, a.polygons.length]), [['w6', 1], ['r20', 1]]);

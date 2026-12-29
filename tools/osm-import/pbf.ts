@@ -325,6 +325,9 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
 /** Whether a relation is an area (its ways are completed). */
 const isArea = (t: Tags): boolean => t.type === 'multipolygon' || t.type === 'boundary';
 
+/** Whether an area that holds the whole box is read. Of the boundaries only a municipality: that of a country or a canton would bring its rivers and roads from far away, for nothing. */
+const isUsedWhole = (t: Tags): boolean => t.type === 'multipolygon' || (t.boundary === 'administrative' && t.admin_level === '8');
+
 /** The ids of a relation's ways. */
 const wayRefs = (r: OsmRelation): number[] => r.members.flatMap((m) => (m.type === 'way' ? [m.ref] : []));
 
@@ -375,7 +378,7 @@ export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
 type LonLat = readonly [number, number];
 
 /** The sides of the box that a place lies beyond, as a bit set (1 west, 2 east, 4 south, 8 north); 0 in the box. */
-const sidesOf = ([lon, lat]: LonLat, [w, s, e, n]: BboxWgs84): number => (lon < w ? 1 : lon > e ? 2 : 0) | (lat < s ? 4 : lat > n ? 8 : 0);
+const sidesOf = (lon: number, lat: number, box: BboxWgs84): number => (lon < box[0] ? 1 : lon > box[2] ? 2 : 0) | (lat < box[1] ? 4 : lat > box[3] ? 8 : 0);
 const ALL_SIDES = 15;
 
 /**
@@ -390,7 +393,7 @@ class SidesById {
   private last = 0;
 
   add(id: number, sides: number): void {
-    if (this.sides.at(-1) === sides) return;
+    if (this.sides[this.sides.length - 1] === sides) return;
     this.from.push(id);
     this.sides.push(sides);
   }
@@ -420,7 +423,7 @@ function reaches(lines: readonly (readonly LonLat[])[], box: BboxWgs84, area: bo
       const [a, b] = [line[i - 1]!, line[i]!];
       /** On which side of the line through a and b a place lies. */
       const side = (x: number, y: number): number => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
-      if (!(sidesOf(a, box) & sidesOf(b, box))) {
+      if (!(sidesOf(...a, box) & sidesOf(...b, box))) {
         const corners = [side(w, s), side(e, s), side(e, n), side(w, n)];
         if (Math.min(...corners) <= 0 && Math.max(...corners) >= 0) return true;
       }
@@ -465,7 +468,7 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       kinds.push(
         visitBlock(await readBlob(fh, b), {
           node: (id, lon, lat, tags, edited) => {
-            const sides = sidesOf([lon, lat], bbox);
+            const sides = sidesOf(lon, lat, bbox);
             nodeSides.add(id, sides);
             if (sides) return;
             at(id, lon, lat, edited);
@@ -493,7 +496,7 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
             if (!isArea(r.tags)) return;
             const ways = wayRefs(r);
             if (ways.some((x) => out.ways.has(x))) out.relations.push(r);
-            else if (ways.some((x) => maybeWays.has(x)) || ways.reduce((all, x) => all | waySides.get(x), 0) === ALL_SIDES) maybeAreas.push(r);
+            else if (isUsedWhole(r.tags) && (ways.some((x) => maybeWays.has(x)) || ways.reduce((all, x) => all | waySides.get(x), 0) === ALL_SIDES)) maybeAreas.push(r);
           },
         }),
       );
@@ -512,26 +515,23 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
           });
     const missing = new Set<number>();
     for (const x of out.ways.values()) for (const r of x.refs) if (!out.positions.has(r)) missing.add(r);
-    const maybeNodes = new Map<number, { p: [number, number]; edited: number | undefined }>();
-    const maybe = new Set<number>();
-    for (const x of maybeWays.values()) for (const r of x.refs) maybe.add(r);
-    if (missing.size || maybe.size)
+    const outside = missing.size;
+    /** The nodes that only those ways use that may not reach the box. */
+    const maybeNodes = new Set<number>();
+    for (const x of maybeWays.values()) for (const r of x.refs) if (!out.positions.has(r) && !missing.has(r)) maybeNodes.add(r);
+    for (const r of maybeNodes) missing.add(r);
+    if (missing.size)
       for (const [i, b] of blobs.entries())
         if (kinds[i]! & 1)
           visitBlock(await readBlob(fh, b), {
             node: (id, lon, lat, _tags, edited) => {
               if (missing.has(id)) at(id, lon, lat, edited);
-              if (maybe.has(id)) maybeNodes.set(id, { p: [lon, lat], edited });
             },
           });
-    const line = (x: OsmWay): LonLat[] => x.refs.flatMap((r) => (maybeNodes.has(r) ? [maybeNodes.get(r)!.p] : []));
+    const line = (x: OsmWay): LonLat[] => x.refs.flatMap((r) => (out.positions.has(r) ? [out.positions.get(r)!] : []));
     const keep = (x: OsmWay): void => {
-      if (out.ways.has(x.id)) return;
-      out.ways.set(x.id, x);
-      for (const r of x.refs) {
-        const node = maybeNodes.get(r);
-        if (node && !out.positions.has(r)) at(r, ...node.p, node.edited);
-      }
+      if (!out.ways.has(x.id)) out.ways.set(x.id, x);
+      for (const r of x.refs) maybeNodes.delete(r);
     };
     const before = [out.ways.size, out.relations.length] as const;
     for (const x of maybeWays.values()) if (reaches([line(x)], bbox, isClosed(x.refs))) keep(x);
@@ -541,7 +541,11 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       out.relations.push(r);
       ways.forEach(keep);
     }
-    log(`osm: completed with ${missingWays.size} ways and ${missing.size} nodes from outside the box; ${out.ways.size - before[0]} ways and ${out.relations.length - before[1]} areas cross or hold it without a node inside`);
+    for (const r of maybeNodes) {
+      out.positions.delete(r);
+      out.editedNodes?.delete(r);
+    }
+    log(`osm: completed with ${missingWays.size} ways and ${outside} nodes from outside the box; ${out.ways.size - before[0]} ways and ${out.relations.length - before[1]} areas cross or hold it without a node inside`);
     return out;
   } finally {
     await fh.close();
