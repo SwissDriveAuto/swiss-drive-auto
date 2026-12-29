@@ -73,7 +73,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (the top speeds stand in the settings, too)
   ['car-specs.ts', 'settings.spec.ts'],
   // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains)
-  ['game-vehicles.ts', 'drive', 'races.spec.ts', 'race-edit.spec.ts', 'map.spec.ts', 'boxes.spec.ts', 'start.spec.ts', 'jump.spec.ts', 'trains.spec.ts'],
+  ['game-vehicles.ts', 'drive', 'races.spec.ts', 'race-edit.spec.ts', 'map.spec.ts', 'boxes.spec.ts', 'start.spec.ts', 'jump.spec.ts'],
   ['drive-hud.ts guide.ts', 'drive', 'races', 'hud'],
   ['engine-sound.ts', 'drive', 'races', 'settings.spec.ts'],
   ['bike-hud.ts', 'drive', 'boxes.spec.ts', 'races.spec.ts', 'panels.spec.ts'],

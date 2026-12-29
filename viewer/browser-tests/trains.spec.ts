@@ -52,7 +52,7 @@ test('a player with a gamepad starts a train, stops it, goes on and gets off, by
   await game.press('KeyI');
   await expect(line(game), 'and the key again').toHaveText(`V ${text('game.train.do.start')}`);
   await tap(game, 0, BUTTON.y);
-  await expect(line(game)).toHaveText(`A ${text('game.train.do.stop')} · Y ${text('game.train.do.leave')} · Right stick ${text('game.train.do.look')}`);
+  await expect(line(game)).toHaveText(`A ${text('game.train.do.stop')} · Y ${text('game.train.do.leave')} · ${text('bindings.pad.rightStick')} ${text('game.train.do.look')}`);
   await expect(game.page.locator('#message'), 'the note says nothing twice').toBeHidden();
   await game.until('the train goes', (vt) => vt.trains.list[0].v !== 0);
   await tap(game, 0, BUTTON.a);
