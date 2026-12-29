@@ -17,13 +17,14 @@ const [WEST, EAST] = ['2592-1200', '2608-1200'];
 const [E0, N0] = [2608000, 1208500];
 type Ground = (e: number, n: number) => number;
 
-/** What an import of one block makes of the roads: it has the ways with a node within `MARGIN` m of the block. */
+/** What an import of one block makes of the roads: it has the ways that come within `MARGIN` m of the block. */
 function imported(block: string, ways: { tags: OsmWay['tags']; line: [number, number][] }[], ground: Ground) {
   const { crs, cells, rect } = lv95Area([...blockCells(parseBlockId(block))]);
   const osm: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
   const ids = new Map<string, number>();
   ways.forEach(({ tags, line }, i) => {
-    if (!line.some(([e]) => E0 + e >= rect.minE - MARGIN && E0 + e <= rect.maxE + MARGIN)) return;
+    const es = line.map(([e]) => E0 + e);
+    if (Math.max(...es) < rect.minE - MARGIN || Math.min(...es) > rect.maxE + MARGIN) return;
     const refs = line.map(([e, n]) => {
       const key = `${e},${n}`;
       if (!ids.has(key)) ids.set(key, ids.size + 1);
@@ -125,6 +126,24 @@ test('a long bridge without a node near the edge has one height there too', () =
   ];
   const [west, east] = [imported(WEST, ways, ground), imported(EAST, ways, ground)];
   assert.ok(Math.abs(west.built[0]! - east.built[0]!) < 0.05, `${west.built[0]} and ${east.built[0]}`);
+});
+
+test('a bridge over an edge clears a railway that has no node near it', () => {
+  const road = { highway: 'primary' };
+  // across the edge, and beside it without crossing it
+  for (const rail of [[[-75, -2500], [75, 2500]], [[20, -2500], [20, 2500]]] as [number, number][][]) {
+    const ways: Parameters<typeof imported>[1] = [
+      { tags: road, line: [[-200, 0], [-40, 0]] },
+      { tags: { ...road, bridge: 'yes', layer: '1' }, line: [[-40, 0], [40, 0]] },
+      { tags: road, line: [[40, 0], [200, 0]] },
+      { tags: { railway: 'rail' }, line: rail },
+    ];
+    for (const block of [WEST, EAST]) {
+      const deck = imported(block, ways, () => 500).rows.find((r) => r.values.kunstbaute === 'Bruecke' && r.values.uuid!.startsWith('w2-'))!;
+      const heights = deck.line!.filter((_, i) => i % 3 === 2);
+      assert.ok(Math.min(...heights) > 506, `${block}: ${heights}`);
+    }
+  }
 });
 
 test('two imports leave a dead-end bridge over their common edge alike', () => {
