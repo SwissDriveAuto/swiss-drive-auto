@@ -1,6 +1,7 @@
 /** The trains, with a gamepad and with the keys: start one, stop it, go on and get off, with the help on the screen only (game-vehicles.ts, controls-help.ts). */
 import { BUTTON, pads, plug, tap } from './fake-pads.ts';
 import { expect, test, text, type Game } from './game.ts';
+import { SETTINGS_KEY } from '../src/storage-keys.ts';
 
 /** The test map with a straight track 150 m north of its centre, from west to east, and a station at each side. */
 export async function layTrack(game: Game): Promise<void> {
@@ -74,9 +75,9 @@ test('a player with a gamepad starts a train, stops it, goes on and gets off, by
 test('without the help on the screen, short notes name the button', async ({ game }) => {
   await pads(game);
   await layTrack(game);
+  await game.page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ version: 1, options: { helpLevel: 0 } })), SETTINGS_KEY);
   await game.open({ x: 480, y: 140 });
   await waits(game);
-  await game.vt((vt) => vt.applySettings({ ...vt.settings, options: { ...vt.settings.options, helpLevel: 0 } }));
   await plug(game, 0);
   await tap(game, 0, BUTTON.b);
   await tap(game, 0, BUTTON.b);
