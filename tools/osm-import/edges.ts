@@ -6,12 +6,12 @@
  * depends on the roads it leads to, so two imports could give one bridge two
  * heights at the edge between them. So the roads near each kilometre of an
  * edge are graded on their own first, from what both imports have: the ways
- * that cross it or have a node within `MARGIN` m of it, on the ground up to
- * `GROUND` m from it. Their heights on the edge are then fixed for the whole import.
+ * that come within `MARGIN` m of it, on the ground up to `GROUND` m from it. Their heights on the edge are then fixed for the whole import.
  */
 import type { Converter } from '../lib/crs.ts';
 import { BLOCK_SIZE, CELL_SIZE } from '../lib/blocks.ts';
 import type { Rect } from '../lib/geometry.ts';
+import { lineMeetsRect } from '../survey/cut.ts';
 import { landTables, LocalMap, type Row } from './features.ts';
 import { limitGrades } from './grades.ts';
 import { keyOf } from './joins.ts';
@@ -21,7 +21,7 @@ import { roadTables } from './roads.ts';
 type P = [number, number];
 type Ground = (e: number, n: number) => number;
 
-/** Ways with a node this near the area are read, m. */
+/** Ways that come this near the area are read, m. */
 export const MARGIN = 300;
 /** Both imports have the ground this far on each side of an edge, m (one cell, less two pixels). */
 const GROUND = CELL_SIZE - 20;
@@ -87,16 +87,19 @@ const isStructure = (w: OsmWay): boolean => [w.tags.bridge, w.tags.tunnel].some(
 /** The heights on the edges that lie near a bridge or a tunnel; elsewhere the roads follow the terrain, which both sides have. */
 export function edgeHeights(osm: OsmExtract, crs: Converter, cells: readonly Rect[], ground: Ground): EdgeHeight[] {
   const map = new LocalMap(osm, crs);
-  const ways = [...osm.ways.values()].filter((w) => w.tags.highway || w.tags.railway).map((w) => ({ w, pts: map.points(w.refs) }));
-  /** The ways by the kilometre cells their nodes lie in. */
+  const ways = [...osm.ways.values()].filter((w) => w.tags.highway || w.tags.railway).map((w) => ({ w, line: map.points(w.refs).flatMap(([e, n]) => [e, n, 0]) }));
+  /** The ways by the kilometre cells that the box of one of their segments touches. */
   const at = new Map<string, Set<number>>();
   const cell = (v: number): number => Math.floor(v / CELL_SIZE);
-  ways.forEach(({ pts }, i) => {
-    for (const [e, n] of pts) {
-      const k = `${cell(e)},${cell(n)}`;
-      const list = at.get(k);
-      if (list) list.add(i);
-      else at.set(k, new Set([i]));
+  ways.forEach(({ line }, i) => {
+    for (let k = 0; k + 5 < line.length; k += 3) {
+      const [e0, n0, e1, n1] = [cell(line[k]!), cell(line[k + 1]!), cell(line[k + 3]!), cell(line[k + 4]!)];
+      for (let e = Math.min(e0, e1); e <= Math.max(e0, e1); e++)
+        for (let n = Math.min(n0, n1); n <= Math.max(n0, n1); n++) {
+          const list = at.get(`${e},${n}`);
+          if (list) list.add(i);
+          else at.set(`${e},${n}`, new Set([i]));
+        }
     }
   });
   const out: EdgeHeight[] = [];
@@ -104,7 +107,7 @@ export function edgeHeights(osm: OsmExtract, crs: Converter, cells: readonly Rec
     const box = boxOf(edge, MARGIN);
     const near = new Set<number>();
     for (let e = cell(box.minE); e <= cell(box.maxE); e++) for (let n = cell(box.minN); n <= cell(box.maxN); n++) for (const i of at.get(`${e},${n}`) ?? []) near.add(i);
-    const list = [...near].sort((a, b) => a - b).map((i) => ways[i]!).filter(({ pts }) => pts.some(([e, n]) => e >= box.minE && e <= box.maxE && n >= box.minN && n <= box.maxN) || crossings(pts.flatMap(([e, n]) => [e, n, 0]), edge).length > 0);
+    const list = [...near].sort((a, b) => a - b).map((i) => ways[i]!).filter(({ line }) => lineMeetsRect(line, box));
     if (!list.some(({ w }) => isStructure(w))) continue;
     const local = new LocalMap({ positions: osm.positions, nodes: [], ways: new Map(list.map(({ w }) => [w.id, w])), relations: [] }, crs);
     const held = boxOf(edge, GROUND);
