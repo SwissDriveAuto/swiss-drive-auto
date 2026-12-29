@@ -410,7 +410,7 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T6 | While you ride, look around with the mouse. Ride through a tunnel. | The view is pleasant. In the tunnel you do not get lost. |
 | T7 | Press Space, press it again, then get off with V. | You understand each message. You stand at a sensible place. |
 | T8 | Ride to the end of the line. Go back with Space. | The way back is clear without help. |
-| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on and gets off with the line at the bottom left. |
+| T9 | Give a gamepad to a person who does not know the game, near a waiting train. Say nothing. | The person starts the train, stops it, goes on and gets off with the line of keys on the screen. |
 | T10 | On a train, use the keyboard and the gamepad in turn. | The line names the keys or the buttons of the one in your hands. It covers nothing. |
 
 ## X: Across the Swiss border
