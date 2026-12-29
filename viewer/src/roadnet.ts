@@ -1108,10 +1108,33 @@ export class RoadNetwork {
       // a hit within r is the nearest overall: everything closer lies in the cells searched
       if ((best && best.distance <= r) || r >= maxDistance) break;
     }
-    if (best && preferYaw !== undefined) {
-      const diff = Math.atan2(Math.sin(best.yaw - preferYaw), Math.cos(best.yaw - preferYaw));
-      if (Math.abs(diff) > Math.PI / 2) best.yaw = Math.atan2(Math.sin(best.yaw + Math.PI), Math.cos(best.yaw + Math.PI));
-    }
-    return best;
+    return best && RoadNetwork.turned(best, preferYaw);
+  }
+
+  /**
+   * The drivable road that (x, z) lies on, as wide as it is drawn, and that is higher than `above`, or undefined: of
+   * several levels the highest one, and there the nearest road; in the middle of a junction the nearest one that ends
+   * there. Its `yaw` as with `nearest`.
+   */
+  highestAt(x: number, z: number, above: number, preferYaw?: number): RoadHit | undefined {
+    const hits: { hit: RoadHit; y: number }[] = [];
+    // the roads end at the edge of a junction: from its middle the one is looked for whose end touches it
+    const junction = this.junctionAt(x, z, (y) => y <= above);
+    const touches = (h: RoadHit, y: number) => junction !== undefined && Math.abs(y - junction) < CROSS_GAP && this.junctionAt(h.x + (x - h.x) * 0.05, h.z + (z - h.z) * 0.05, (j) => Math.abs(j - junction) >= CROSS_GAP) !== undefined;
+    this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
+      if (!isDrivable(s)) return;
+      const hit = RoadNetwork.project(s, x, z);
+      const y = this.heightOn(s, hit.t);
+      if (y > above && (hit.distance <= this.drawnHalf(s, hit.t) || touches(hit, y))) hits.push({ hit, y });
+    });
+    const top = Math.max(...hits.map((h) => h.y));
+    const best = hits.filter((h) => h.y > top - CROSS_GAP).sort((a, b) => a.hit.distance - b.hit.distance)[0];
+    return best && RoadNetwork.turned(best.hit, preferYaw);
+  }
+
+  /** `hit` with its heading turned to the side of the road closest to `preferYaw`. */
+  private static turned(hit: RoadHit, preferYaw: number | undefined): RoadHit {
+    if (preferYaw !== undefined && Math.cos(hit.yaw - preferYaw) < 0) hit.yaw = Math.atan2(Math.sin(hit.yaw + Math.PI), Math.cos(hit.yaw + Math.PI));
+    return hit;
   }
 }
