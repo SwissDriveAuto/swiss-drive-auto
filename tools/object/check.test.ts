@@ -190,7 +190,13 @@ for (const [name, rule, o] of [
   ['no author', 'author', { ...fields, author: ' ' }],
   ['no size', 'size', without('size')],
   ['a size that is not a number', 'size', { ...fields, size: { width: '2', length: 1, height: 1 } }],
-  ['a licence that does not fit', 'licence', { ...fields, licence: 'CC-BY-NC-4.0' }],
+  ['a licence that does not fit', 'licence', { ...fields, licence: 'CC-BY-ND-4.0' }],
+  ['no derivatives and non-commercial', 'licence', { ...fields, licence: 'CC-BY-NC-ND-4.0' }],
+  ['own work that is non-commercial', 'licence', { ...fields, licence: 'CC-BY-NC-4.0' }],
+  ['a free model from a non-commercial source', 'licence', { ...fields, licence: 'CC-BY-4.0', sources: [TAKEN, { ...TAKEN, licence: 'CC-BY-NC-4.0' }] }],
+  ['a non-commercial source with share-alike', 'licence', { ...fields, licence: 'CC-BY-NC-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-NC-4.0' }, { ...TAKEN, licence: 'CC-BY-NC-SA-4.0' }] }],
+  ['share-alike and non-commercial', 'licence', { ...fields, licence: 'CC-BY-SA-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }, { ...TAKEN, licence: 'CC-BY-NC-4.0' }] }],
+  ['a source without derivatives', 'sources', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-ND-4.0' }] }],
   ["another's licence without a source", 'licence', { ...fields, licence: 'CC-BY-3.0' }],
   ['a source with share-alike', 'licence', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }] }],
   ['two share-alike licences', 'licence', { ...fields, licence: 'LAL-1.3', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }, { ...TAKEN, licence: 'LAL-1.3' }] }],
@@ -216,6 +222,10 @@ test('object.json: what may be', () => {
   passes(checkFiles(folder({ ...fields, real: true, place: PLACE, collision: 'box' })));
   passes(checkFiles(folder({ ...fields, collision: 'none', licence: 'CC-BY-SA-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }, { use: 'measure', title: 'My own photos' }] })));
   passes(checkFiles(folder({ ...fields, licence: 'CC-BY-4.0', sources: [TAKEN] })));
+  for (const [licence, ...more] of [['CC-BY-NC-4.0', 'CC-BY-3.0'], ['CC-BY-NC-3.0'], ['CC-BY-NC-SA-4.0', 'CC-BY-NC-4.0', 'CC0-1.0'], ['CC-BY-NC-SA-3.0']] as const) {
+    const { object, problems } = checkFiles(folder({ ...fields, licence, sources: [licence, ...more].map((id) => ({ ...TAKEN, licence: id })) }));
+    assert.deepEqual([problems, !!LICENCES[object!.licence]!.nonCommercial], [[], true], licence);
+  }
   passes(checkFiles(folder({ ...fields, licence: 'MIT', sources: [{ ...TAKEN, licence: 'MIT' }] }, glb, { 'LICENSE.txt': enc.encode('MIT') })));
   // a field of a later version is only noted
   const later = checkFiles(folder({ ...fields, wheels: 4 }));

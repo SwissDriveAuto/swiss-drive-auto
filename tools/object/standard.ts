@@ -124,18 +124,24 @@ export interface Licence {
   credit?: true;
   /** A changed version keeps this licence. */
   shareAlike?: true;
+  /** Only for use that earns no money. A host that earns some leaves these models out (viewer/ENGINE.md, "Objects made by others"). */
+  nonCommercial?: true;
   /** Its text must be with the files. */
   text?: true;
   /** The terms of open data: a source can have it, a model cannot. */
   data?: true;
 }
-/** The open licences that fit (AGENTS.md, "3D models and textures"), by SPDX id. */
+/** The licences that fit an object, by SPDX id. What this repository ships itself has fewer (AGENTS.md, "3D models and textures"). */
 export const LICENCES: Readonly<Record<string, Licence>> = {
   'CC0-1.0': { name: 'CC0 1.0' },
   'CC-BY-4.0': { name: 'CC BY 4.0', credit: true },
   'CC-BY-3.0': { name: 'CC BY 3.0', credit: true },
   'CC-BY-SA-4.0': { name: 'CC BY-SA 4.0', credit: true, shareAlike: true },
   'CC-BY-SA-3.0': { name: 'CC BY-SA 3.0', credit: true, shareAlike: true },
+  'CC-BY-NC-4.0': { name: 'CC BY-NC 4.0', credit: true, nonCommercial: true },
+  'CC-BY-NC-3.0': { name: 'CC BY-NC 3.0', credit: true, nonCommercial: true },
+  'CC-BY-NC-SA-4.0': { name: 'CC BY-NC-SA 4.0', credit: true, shareAlike: true, nonCommercial: true },
+  'CC-BY-NC-SA-3.0': { name: 'CC BY-NC-SA 3.0', credit: true, shareAlike: true, nonCommercial: true },
   'LAL-1.3': { name: 'Free Art License 1.3', credit: true, shareAlike: true },
   MIT: { name: 'MIT', credit: true, text: true },
   'BSD-2-Clause': { name: 'BSD 2-Clause', credit: true, text: true },
