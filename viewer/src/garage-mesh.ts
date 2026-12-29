@@ -6,13 +6,11 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
+  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, MAX_LAMPS, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
   type Garage, type GarageFloor, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 
-/** Rows of lamps that a garage can have. */
-const MAX_LAMPS = 4;
 /** A lamp every so many metres along x, and its length. */
 const LAMP_EVERY = 6;
 const LAMP_LENGTH = 3;

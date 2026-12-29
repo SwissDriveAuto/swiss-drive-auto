@@ -16,14 +16,12 @@ import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 import { nearestEye, type Eye } from './eyes.ts';
-import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
+import { frameOf, insideRings, MAX_EDGES, openingsOf, ringOf, type Garage } from './garage.ts';
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
 import type { WorldPart } from './world.ts';
 
-/** Edges of openings that the terrain's shader tests, for one garage. */
-export const MAX_EDGES = 96;
 /** The ground is open and the rooms are drawn this near to a camera, m. */
 export const GARAGE_RADIUS = 700;
 /** The ground around the openings is looked at again after so many updates; a change of more than this builds the garage again, m. */

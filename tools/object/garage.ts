@@ -1,0 +1,369 @@
+/**
+ * The rules for the field `garage` of `object.json` (garage-format.ts): first each number (garage-fields.ts), then what
+ * they mean together, on the garage that the engine would build. What no check can see: the real ground, the streets and the walls there.
+ * Browser-safe.
+ */
+import type { Vec2 } from '../house/types.ts';
+import { areaOf, clip, flightsOf, insideRings, LANDING, MAX_EDGES, MAX_LAMPS, onCircle, openingsOf, openLength, ringOf, ROUND_STRAIGHT, SLAB, spiralOf, stairFrame, STREET, type Garage, type GarageFloor, type RoundRamp, type Stair, type StraightRamp } from '../../viewer/src/garage.ts';
+import { garageOf } from '../../viewer/src/object-garage.ts';
+import { checkFields, type Bad } from './garage-fields.ts';
+import { GARAGE_LIMITS as MAX, WAY_SHAPES, type ObjectGarage } from './garage-format.ts';
+import { isNum, isObj, type Rule } from './report.ts';
+import { HEIGHTS, isCollisionShape, type CollisionShape } from './standard.ts';
+
+type Fields = Record<string, unknown>;
+type Range = readonly [min: number, max: number];
+
+/** Steps along an arc, degrees. */
+const ARC = 5;
+/** A gap or an overlap that nobody sees, m. */
+const TINY = 0.05;
+
+const m = (v: number): string => `${+v.toFixed(2)} m`;
+const percent = (v: number): string => `${Math.round(v * 1000) / 10} %`;
+
+export function checkGarage(o: Fields, report: (rule: Rule, field: string, problem: string, fix: string) => void): void {
+  const bad: Bad = (field, problem, fix) => report('garage', field ? `garage.${field}` : 'garage', problem, fix);
+  checkOwner(o, bad);
+  // (what the numbers mean together makes sense only when each is right)
+  if (checkFields(o.garage, bad)) checkMeaning(o, o.garage as ObjectGarage, bad);
+}
+
+/** Who can have a garage, and where. */
+function checkOwner(o: Fields, bad: Bad): void {
+  if (o.kind !== 'landmark' && o.kind !== 'structure') return bad('', 'only a landmark or a structure has a garage', 'Remove "garage", or write "kind": "landmark" when it is a building.');
+  if (o.real !== true) return bad('', 'an invented object has no garage', 'Remove "garage", or write "real": true when the garage really is there.');
+  if (!isObj(o.place)) return bad('', 'a garage needs a place', 'Add "place" with Swiss coordinates and a "height", or remove "garage".');
+  if (o.place.map !== 'lv95') return bad('', 'a garage is only possible on maps with Swiss coordinates', 'Remove "garage". It can come back in a new version of the object when the maps of other countries have garages.');
+  if (!isNum(o.place.height, ...HEIGHTS)) bad('', 'a garage needs a fixed height', 'Add "height" to "place": the metres above the sea (LN02) of the height 0 of the object. Without it the garage would move with the ground of the map.');
+}
+
+// ---------------------------------------------------------------- what they mean together
+
+/** A room in the garage: what it covers, and from which height to which, m below the ground (downwards positive). */
+interface Room {
+  ring: Vec2[];
+  low: number;
+  high: number;
+  what: string;
+}
+
+function checkMeaning(o: Fields, garage: ObjectGarage, bad: Bad): void {
+  const known = { ...garage, ways: garage.ways.filter((w) => (WAY_SHAPES as readonly unknown[]).includes(w.shape)) };
+  /** Where a way is in the list of the file. */
+  const wayAt = known.ways.map((w) => `ways[${garage.ways.indexOf(w)}]`);
+  // in the frame of the object, and with depths below the ground over the garage
+  const g = garageOf('garage', known, { at: [0, 0], heading: 180, height: 0 });
+  const rings = g.floors.map((f) => ringOf(f.outline));
+  if (!checkFloors(g, garage.ground ?? 0, rings, bad)) return;
+  const stairs = g.stairs ?? [];
+  const boxes = stairs.map(boxOf);
+  stairs.forEach((s, i) => checkStair(g, s, `stairs[${i}]`, rings, boxes, i, bad));
+  g.floors.forEach((f, i) => checkRows(f, i, rings[i]!, boxes, bad));
+
+  const discs = g.ramps.map((r) => (r.kind === 'round' ? circle(r.around, r.outside) : stripe(r, 0, lengthOf(r))));
+  const ways = g.ramps.map((r, i) => (r.kind === 'round' ? checkRound(g, r, wayAt[i]!, rings, boxes, bad) : checkStraight(g, r, wayAt[i]!, rings, boxes, bad)));
+  if (ways.includes(false)) return;
+  discs.forEach((d, i) => discs.slice(0, i).forEach((e, k) => {
+    if (overlap(d, e)) bad(wayAt[i]!, `it lies in the same place as ${wayAt[k]}`, 'Move one of them: each way in needs its own room.');
+  }));
+  // (a way in of an unknown shape could lead there)
+  if (known.ways.length === garage.ways.length) g.floors.forEach((_, i) => {
+    if (!g.ramps.some((r) => r.kind === 'round' || r.floor === i)) bad(`floors[${i}]`, 'no vehicle can reach this floor', 'Add a way in that leads to it, or remove the floor.');
+  });
+
+  const openings = openingsOf(g);
+  const edges = openings.flat().length;
+  if (edges > MAX_EDGES) bad('ways', `the openings in the ground have ${edges} edges, at most ${MAX_EDGES} are possible`, 'Use fewer ways in or stairs. A round ramp takes about 70, a straight ramp and a stair 4 each.');
+  const lamps = g.floors.reduce((sum, f) => sum + (f.lamps?.length ?? 0), 0);
+  if (lamps > MAX_LAMPS) bad('floors', `they have ${lamps} rows of lamps together, at most ${MAX_LAMPS} are possible`, 'Use fewer rows: one over each lane is enough.');
+
+  const all = [...rings, ...openings].flat();
+  const box = boundsOf(all);
+  const side = Math.max(box.x[1] - box.x[0], box.y[1] - box.y[0]);
+  if (side > MAX.side) bad('', `it is ${m(side)} long, more than ${MAX.side} m`, 'Look at the numbers: they are metres.');
+  const away = Math.hypot(...all.reduce<Vec2>((best, p) => (Math.hypot(...toObject(g, p)) < Math.hypot(...best) ? toObject(g, p) : best), [Infinity, Infinity]));
+  if (away > MAX.away && !insideRings(rings.slice(0, 1), ...toGarage(g, [0, 0]))) bad('', `it is ${m(away)} away from the middle of the object, more than ${MAX.away} m`, 'A garage lies at its building. Write the points from the origin of the model, not from the corner of a plan, or use "at".');
+  g.noWalls?.forEach((ring, i) => {
+    if (ring.some(([x, y]) => x < box.x[0] - MAX.noWallsOver || x > box.x[1] + MAX.noWallsOver || y < box.y[0] - MAX.noWallsOver || y > box.y[1] + MAX.noWallsOver)) bad(`noWalls[${i}]`, `it reaches more than ${MAX.noWallsOver} m over the garage`, 'Name only the walls of the garage itself. The walls of the houses beside it stay.');
+  });
+  checkSolid(o, g, rings, stairs, wayAt, garage.ground ?? 0, bad);
+}
+
+function checkFloors(g: Garage, ground: number, rings: readonly Vec2[][], bad: Bad): boolean {
+  let good = true;
+  const no: Bad = (...finding) => {
+    good = false;
+    bad(...finding);
+  };
+  g.floors.forEach((f, i) => {
+    const where = `floors[${i}]`;
+    const ring = rings[i]!;
+    if (ring.length > MAX.points) return no(`${where}.outline`, `its arcs give ${ring.length} points, at most ${MAX.points} are possible`, 'Use fewer arcs.');
+    if (ring.length < 3 || Math.abs(areaOf(ring)) < MAX.area) return no(`${where}.outline`, `the hall is smaller than ${MAX.area} m²`, 'Write the corners around the whole hall, in metres.');
+    if (crossesItself(ring)) no(`${where}.outline`, 'the line around the hall crosses itself', 'Write the corners one after the other around the hall. An arc goes from "from" to "to": turn the two around when it runs the wrong way.');
+    if (f.depth > MAX.depth) no(`${where}.depth`, `the floor is ${m(f.depth)} below the ground, more than ${MAX.depth} m`, 'Write how deep it lies below the height 0 of the object, in metres.');
+    const over = i ? g.floors[i - 1]!.depth + SLAB : STREET;
+    const ceiling = f.depth - f.clear;
+    if (ceiling < over - 1e-6)
+      no(`${where}.depth`, i ? `its ceiling is less than ${SLAB} m below the floor above it` : `its ceiling is less than ${STREET} m below the ground`, `The floors go from the highest to the deepest. Here "depth" is at least ${+(over + f.clear - ground).toFixed(2)} with this free height${i ? '' : ', or "ground" is higher: it says how high the ground over the garage is'}.`);
+    const { y } = boundsOf(ring);
+    for (const lamp of f.lamps ?? []) if (lamp <= y[0] || lamp >= y[1]) no(`${where}.lamps`, `the row at z = ${+(0 - lamp).toFixed(2)} is outside the hall`, 'Write the z of each row; it goes along x.');
+  });
+  return good;
+}
+
+function checkRows(f: GarageFloor, index: number, ring: readonly Vec2[], boxes: readonly Vec2[][], bad: Bad): void {
+  (f.rows ?? []).forEach((r, i) => {
+    const where = `floors[${index}].rows[${i}]`;
+    const width = lengthOf(r) / r.count;
+    if (width < MAX.placeWidth[0] || width > MAX.placeWidth[1]) bad(`${where}.count`, `each place would be ${m(width)} wide`, 'Divide the length of the line by the width of one place, about 2.5 m.');
+    const box = rowBox(r);
+    if (!isIn(box, ring)) bad(where, 'its places reach out of the hall', 'They lie to the left of the line, seen from above on the way from "from" to "to". Turn the two around when they lie on the wrong side.');
+    if (boxes.some((b) => overlap(box, b))) bad(where, 'its places lie in the stairs', 'End the row before the stairs, or make two rows.');
+  });
+}
+
+function checkStair(g: Garage, s: Stair, where: string, rings: readonly Vec2[][], boxes: readonly Vec2[][], index: number, bad: Bad): void {
+  const turn = stairFrame(s);
+  const [width, length] = s.size;
+  if (width / g.floors.length < MAX.flight) bad(`${where}.width`, `it has a flight for each floor beside the other, and each would be ${m(width / g.floors.length)} wide`, `Make it at least ${m(MAX.flight * g.floors.length)} wide.`);
+  flightsOf(s, g.floors).forEach((f, i) => {
+    const run = f.box[3] - f.box[1];
+    const slope = (f.to - f.from) / run;
+    if (slope > MAX.stairSlope) bad(`${where}.length`, `the steps to floors[${i}] are too steep: ${m(f.to - f.from)} down on ${m(run)}`, `Make it at least ${+(length - run + (f.to - f.from) / MAX.stairSlope + 0.005).toFixed(2)} long: each flight needs its steps and ${LANDING} m at an end that is not at the ground.`);
+    // the door at the foot of the flight, and a step of room behind it
+    const [y0, y1] = f.down === 1 ? [s.at[1] + length, s.at[1] + length + 1 + TINY] : [s.at[1] - 1 - TINY, s.at[1] - TINY];
+    const middle = s.at[0] + width / 2;
+    const door = rect(middle - 0.5, y0 + TINY, middle + 0.5, y1).map(turn);
+    if (isIn(boxes[index]!, rings[i]!, TINY) && (!isIn(door, rings[i]!) || boxes.some((b) => overlap(door, b)))) bad(where, `its door to floors[${i}] has no room in front of it`, 'Leave 1 m free at both ends of the stairs: the doors are in the middle, for one floor at one end and for the next at the other.');
+  });
+  rings.forEach((ring, i) => {
+    if (!isIn(boxes[index]!, ring, TINY)) bad(where, `it does not lie inside the hall of floors[${i}]`, 'Stairs stand in the hall and lead to every floor. Move them, or make the hall larger.');
+  });
+  if (boxes.slice(0, index).some((b) => overlap(b, boxes[index]!))) bad(where, 'it lies in other stairs', 'Move one of them.');
+}
+
+/** False: it is so wrong that what it means together with the others says nothing. */
+function checkStraight(g: Garage, r: StraightRamp, where: string, rings: readonly Vec2[][], boxes: readonly Vec2[][], bad: Bad): boolean {
+  const { depth, rows } = g.floors[r.floor]!;
+  const ring = rings[r.floor]!;
+  const length = lengthOf(r);
+  // (it is rounded at both ends)
+  const run = length - 2 * ROUND_STRAIGHT;
+  if (run <= 0 || depth / run > MAX.slope + 1e-6) {
+    bad(where, `the ramp is too steep: ${m(depth)} down on ${m(length)}${run > 0 ? `, ${percent(depth / run)}` : ''}. At most ${percent(MAX.slope)} are possible`, `Make it at least ${m(Math.ceil((depth / MAX.slope + 2 * ROUND_STRAIGHT) * 100) / 100)} long: it is flat over the first and the last ${ROUND_STRAIGHT} m.`);
+    if (run <= 0) return false;
+  }
+  const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
+  const foot = ring.some((p, i) => {
+    const q = ring[(i + 1) % ring.length]!;
+    const edge = lengthOf({ from: p, to: q });
+    const [ex, ey] = [(q[0] - p[0]) / edge, (q[1] - p[1]) / edge];
+    const along = (r.to[0] - p[0]) * ex + (r.to[1] - p[1]) * ey;
+    const across = (r.to[1] - p[1]) * ex - (r.to[0] - p[0]) * ey;
+    return Math.abs(across) < TINY && Math.abs(ux * ex + uy * ey) < 0.03 && along - r.width / 2 > -1e-6 && along + r.width / 2 < edge + 1e-6;
+  });
+  if (!foot) {
+    bad(where, `"to" is not at the edge of floors[${r.floor}]`, 'A ramp ends in the middle of its width on a straight side of the outline, at a right angle to it. The side is at least as wide as the ramp.');
+    return false;
+  }
+  const own = stripe(r, 0, length);
+  for (let i = 0; i <= r.floor; i++) if (overlap(own, rings[i]!)) bad(where, `the ramp goes through the hall of floors[${i}]`, 'It lies outside of its hall and of the halls above it, and touches its hall only at "to". Cut it out of the outline.');
+  if (boxes.some((b) => overlap(own, b))) bad(where, 'the ramp goes through the stairs', 'Move one of them.');
+  const room = stripe(r, length, length + MAX.foot);
+  if (!isIn(room, ring) || [...boxes, ...(rows ?? []).map(rowBox)].some((b) => overlap(room, b))) bad(where, 'a car has no room at the foot of the ramp', `Leave ${MAX.foot} m free in the hall behind "to", as wide as the ramp: no wall, no stairs and no parking places.`);
+  return true;
+}
+
+function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2[][], boxes: readonly Vec2[][], bad: Bad): boolean {
+  let good = true;
+  const no: Bad = (...finding) => {
+    good = false;
+    bad(...finding);
+  };
+  const { around, core, divider, outside, top, landing, street } = r;
+  if (divider - core < MAX.roundLane || outside - divider < MAX.roundLane) no(where, `a lane is narrower than ${MAX.roundLane} m`, '"core", "divider" and "outside" are radii from the middle of the ramp, each larger than the one before by the width of a lane.');
+  const inner = (core + divider) / 2;
+  if (inner < MAX.innerRadius) no(where, `the inner lane is too narrow a turn: ${m(inner)} from the middle of the ramp`, `Make "core" and "divider" larger: the middle of the lane is at least ${MAX.innerRadius} m from the middle of the ramp.`);
+  for (const [name, [from, to]] of [['top', top], ['landing', landing]] as const) if (((to - from) * Math.PI * outside) / 180 < 2 * MAX.lane) no(`${where}.${name}`, `it is too short: a car does not get through ${m(((to - from) * Math.PI * outside) / 180)}`, `Make it at least ${Math.ceil((360 * MAX.lane) / (Math.PI * outside))} degrees wide.`);
+  g.floors.reduce((above, f, i) => {
+    const turn = i ? 360 - (landing[1] - landing[0]) : landing[0] + 360 - top[1];
+    const slope = turn > 0 ? (f.depth - above) / ((turn * Math.PI * inner) / 180) : Infinity;
+    if (slope > MAX.slope) no(where, `the way down to floors[${i}] is too steep: ${m(f.depth - above)} on ${Math.max(0, Math.round(turn))} degrees${turn > 0 ? `, ${percent(slope)}` : ''}. At most ${percent(MAX.slope)} are possible in the inner lane`, i ? 'Make "landing" shorter or the ramp larger.' : 'The first turn goes from the end of "top" to the beginning of "landing", against the clock. Make it longer, or the ramp larger.');
+    return f.depth;
+  }, 0);
+  if (street) {
+    const away = -crossOf(street.from, street.to, around) / lengthOf(street);
+    const angle = (Math.atan2(street.to[1] - street.from[1], street.to[0] - street.from[0]) * 180) / Math.PI;
+    if (Math.abs(angle) > 5 || away < core || away > outside - 1 || street.from[0] > around[0] || street.to[0] < around[0]) no(`${where}.street`, 'the line of the street does not lie behind the middle of the ramp', 'It goes from the side -x to the side +x, on the side -z of the wall in the middle and inside the outer wall. When the street is on another side, turn the whole garage with "turn".');
+    else if (top[0] < 90 || top[1] > 200) no(`${where}.top`, 'with a street, one drives in from it', 'Then "top" lies between 90 and 200 degrees, for example [100, 185].');
+  }
+  if (!good) return false;
+
+  // the lanes go under each other, and under the closed part of the street
+  const spiral = spiralOf(r, g.floors);
+  for (let a = top[1] + 10; a <= spiral.end; a += ARC) {
+    const depth = spiral.depthAt(a);
+    const above = a - 360 >= spiral.start ? spiral.depthAt(a - 360) + SLAB : 0;
+    const closed = !!street && [core, inner, divider, (divider + outside) / 2, outside].some((radius) => crossOf(street.from, street.to, onCircle(around, radius, a)) > 0);
+    const free = depth - Math.max(above, closed ? STREET : above);
+    if ((closed || a - 360 >= spiral.start) && free < MAX.clear[0] - 1e-6) {
+      no(where, `at ${Math.round(((a % 360) + 360) % 360)} degrees a lane has only ${m(Math.max(0, free))} free height under ${above > STREET || !closed ? 'the turn above it' : 'the street'}`, `It needs ${m(MAX.clear[0])}. Let the ramp go down earlier (a smaller end of "top"), or make the floors deeper.`);
+      break;
+    }
+  }
+  const disc = circle(around, outside - 3 * TINY);
+  rings.forEach((ring, i) => {
+    const angles = Array.from({ length: Math.floor((landing[1] - landing[0]) / ARC) + 1 }, (_, k) => landing[0] + k * ARC);
+    if (overlap(disc, ring)) no(where, `the ramp lies in the hall of floors[${i}]`, `The outline of each floor goes around the ramp with an arc: { "around": [${around[0]}, ${+(0 - around[1]).toFixed(3)}], "radius": ${outside}, "from": …, "to": … }.`);
+    // (a hall can end before the landing does: there is a wall then)
+    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + 0.3, a)))) no(where, `floors[${i}] does not touch the ramp at its "landing"`, `Its outline needs an arc around the same point with the radius ${outside}, where the ramp is flat: between ${landing[0]} and ${landing[1]} degrees.`);
+    else {
+      const busy = [...boxes, ...(g.floors[i]!.rows ?? []).map(rowBox)];
+      let [run, best] = [0, 0];
+      for (const a of angles) {
+        const p = onCircle(around, outside + MAX.lane, a);
+        run = insideRings([ring], ...p) && insideRings([ring], ...onCircle(around, outside + 0.3, a)) && !busy.some((b) => insideRings([b], ...p)) ? run + 1 : 0;
+        best = Math.max(best, run);
+      }
+      if ((best * ARC * Math.PI * outside) / 180 < 2 * MAX.lane) no(where, `a car has no room where the ramp meets floors[${i}]`, `Leave ${m(MAX.lane)} free in the hall before the ramp, over at least ${m(2 * MAX.lane)}: no wall, no stairs and no parking places.`);
+    }
+  });
+  if (boxes.some((b) => overlap(circle(around, outside + (r.rim ?? 0)), b))) no(where, 'the ramp goes through the stairs', 'Move one of them. The rim counts too.');
+  return good;
+}
+
+// ---------------------------------------------------------------- solid parts of the object
+
+/**
+ * Nothing of the object is solid in the garage: its next version can have the same garage with other solid parts, and a race
+ * that goes through the garage must not break then.
+ */
+function checkSolid(o: Fields, g: Garage, rings: readonly Vec2[][], stairs: readonly Stair[], wayAt: readonly string[], ground: number, bad: Bad): void {
+  const shapes = solidOf(o);
+  if (!shapes.length) return;
+  const rooms: Room[] = g.floors.map((f, i) => ({ ring: rings[i]!, low: f.depth, high: f.depth - f.clear, what: `the hall of floors[${i}]` }));
+  g.ramps.forEach((r, i) => rooms.push(...(r.kind === 'round' ? roundRooms(g, r, wayAt[i]!) : straightRooms(g, r, wayAt[i]!))));
+  stairs.forEach((s, i) => {
+    const turn = stairFrame(s);
+    const [x0, y0, x1, y1] = flightsOf(s, g.floors)[0]!.box;
+    rooms.push(
+      { ring: boxOf(s), low: g.floors.at(-1)!.depth, high: STREET, what: `stairs[${i}]` },
+      { ring: rect(x0, y0, x1, y1).map(turn), low: STREET, high: -MAX.over, what: `stairs[${i}]` },
+      { ring: rect(x0, y0 - MAX.beforeStair, x1, y0).map(turn), low: 0, high: -MAX.over, what: `the ${MAX.beforeStair} m in front of stairs[${i}]` },
+    );
+  });
+  for (const { shape, where } of shapes) {
+    const corners: Vec2[] = shape.shape === 'cylinder' ? circle([shape.at[0], 0 - shape.at[1]], shape.radius) : boxAround([shape.at[0], 0 - shape.at[1]], shape.width - 2 * TINY, shape.length - 2 * TINY);
+    const ring = corners.map((p) => toGarage(g, p));
+    const [high, low] = [ground - shape.height, ground - (shape.shape === 'ramp' ? Math.min(0, shape.low) : 0)];
+    const room = rooms.find((r) => high < r.low - TINY && low > r.high + TINY && overlap(ring, r.ring));
+    if (room) bad('', `the solid part ${where} of the object stands in ${room.what}`, `Leave the garage free of "collision": the halls, the stairs, and ${MAX.over} m over the ramps. Make it smaller or lower, or cut it into parts around the garage. Pillars of the garage itself belong into "rows".`);
+  }
+}
+
+function solidOf({ collision, size }: Fields): { shape: CollisionShape; where: string }[] {
+  if (collision === 'box' && isObj(size)) {
+    const shape = { shape: 'box', at: [0, 0], ...size };
+    return isCollisionShape(shape) ? [{ shape, where: '"collision": "box"' }] : [];
+  }
+  return Array.isArray(collision) ? collision.flatMap((shape: unknown, i) => (isCollisionShape(shape) ? [{ shape, where: `collision[${i}]` }] : [])) : [];
+}
+
+function straightRooms(g: Garage, r: StraightRamp, name: string): Room[] {
+  const f = g.floors[r.floor]!;
+  const { open, length, depthAt } = openLength(r, f);
+  const rooms: Room[] = [{ ring: stripe(r, -MAX.before, 0), low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` }];
+  for (let s = 0; s < length; s++) {
+    const t = Math.min(length, s + 1);
+    rooms.push({ ring: stripe(r, s, t), low: depthAt(t), high: s < open ? depthAt(s) - MAX.over : f.depth - f.clear, what: name });
+  }
+  return rooms;
+}
+
+function roundRooms(g: Garage, r: RoundRamp, name: string): Room[] {
+  const spiral = spiralOf(r, g.floors);
+  const sector = (from: number, to: number, inside: number, outside: number): Vec2[] => [onCircle(r.around, inside, from), onCircle(r.around, outside, from), onCircle(r.around, outside, to), onCircle(r.around, inside, to)];
+  const rooms: Room[] = [];
+  for (let a = spiral.start; a < spiral.end; a += ARC) {
+    const b = Math.min(spiral.end, a + ARC);
+    const cell = sector(a, b, r.core, r.outside);
+    const ring = r.street && a < r.top[1] + 10 ? clip(cell, r.street.from, r.street.to) : cell;
+    if (ring.length > 2) rooms.push({ ring, low: spiral.depthAt(b), high: spiral.depthAt(a) - MAX.over, what: name });
+    if (b <= r.top[1] && !r.street) rooms.push({ ring: sector(a, b, r.outside, r.outside + MAX.before), low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` });
+  }
+  if (r.street) {
+    // from where the lanes begin along the street to the other side
+    const line = clip(circle(r.around, r.outside), r.street.from, r.street.to).filter((p) => Math.abs(crossOf(r.street!.from, r.street!.to, p)) / lengthOf(r.street!) < 1e-6);
+    const from = line.reduce((p, q) => (p[0] < q[0] ? p : q));
+    const away = -crossOf(r.street.from, r.street.to, r.around) / lengthOf(r.street);
+    const to = onCircle(r.around, away / Math.sin((r.top[0] * Math.PI) / 180), r.top[0]);
+    rooms.push({ ring: [from, to, [to[0], to[1] + MAX.before], [from[0], from[1] + MAX.before]], low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` });
+  }
+  return rooms;
+}
+
+// ---------------------------------------------------------------- plane geometry, in the frame of the garage (y to the left of x)
+
+const lengthOf = ({ from, to }: { from: Vec2; to: Vec2 }): number => Math.hypot(to[0] - from[0], to[1] - from[1]);
+/** Positive when `p` lies to the left of the line from `a` to `b`. */
+const crossOf = (a: Vec2, b: Vec2, p: Vec2): number => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const boxAround = ([x, y]: Vec2, width: number, length: number): Vec2[] => rect(x - width / 2, y - length / 2, x + width / 2, y + length / 2);
+const boxOf = (s: Stair): Vec2[] => rect(s.at[0], s.at[1], s.at[0] + s.size[0], s.at[1] + s.size[1]);
+const circle = (around: Vec2, radius: number): Vec2[] => Array.from({ length: 360 / ARC }, (_, i) => onCircle(around, radius, i * ARC));
+const boundsOf = (ring: readonly Vec2[]): { x: Range; y: Range } => {
+  const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+  return { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] };
+};
+
+/** The part of a ramp from `s` to `t` metres after its top, a little smaller: it may touch what lies beside it. */
+function stripe(r: StraightRamp, s: number, t: number): Vec2[] {
+  const length = lengthOf(r);
+  const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
+  const at = (along: number, left: number): Vec2 => [r.from[0] + ux * along - uy * left, r.from[1] + uy * along + ux * left];
+  const half = r.width / 2 - TINY;
+  return [at(s + TINY, -half), at(t - TINY, -half), at(t - TINY, half), at(s + TINY, half)];
+}
+
+/** The places of a row, a little smaller: they may touch the wall. */
+function rowBox(r: { from: Vec2; to: Vec2; depth: number }): Vec2[] {
+  const length = lengthOf(r);
+  const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
+  const at = (along: number, left: number): Vec2 => [r.from[0] + ux * along - uy * left, r.from[1] + uy * along + ux * left];
+  return [at(TINY, TINY), at(length - TINY, TINY), at(length - TINY, r.depth - TINY), at(TINY, r.depth - TINY)];
+}
+
+/** Whether two lines cross (that they touch is no crossing). */
+const crosses = (a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean => crossOf(a, b, c) * crossOf(a, b, d) < -1e-9 && crossOf(c, d, a) * crossOf(c, d, b) < -1e-9;
+const edgesCross = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.some((p, i) => b.some((q, k) => crosses(p, a[(i + 1) % a.length]!, q, b[(k + 1) % b.length]!)));
+const overlap = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.some((p) => insideRings([b], ...p)) || b.some((p) => insideRings([a], ...p)) || edgesCross(a, b);
+const isIn = (a: readonly Vec2[], ring: readonly Vec2[], room = 0): boolean => (room ? grown(a, room) : a).every((p) => insideRings([ring], ...p)) && !edgesCross(a, ring);
+/** A box along the axes, larger on each side. */
+const grown = (box: readonly Vec2[], by: number): Vec2[] => {
+  const { x, y } = boundsOf(box);
+  return rect(x[0] - by, y[0] - by, x[1] + by, y[1] + by);
+};
+
+function crossesItself(ring: readonly Vec2[]): boolean {
+  const n = ring.length;
+  for (let i = 0; i < n; i++)
+    for (let k = i + 1; k < n; k++) {
+      if (crosses(ring[i]!, ring[(i + 1) % n]!, ring[k]!, ring[(k + 1) % n]!)) return true;
+      // the same corner twice: two halls that touch in a point
+      if (Math.hypot(ring[i]![0] - ring[k]![0], ring[i]![1] - ring[k]![1]) < 1e-6) return true;
+    }
+  return false;
+}
+
+/** From the garage to the object and back, here both with y to the left of x: the converter put the object at [0, 0], not turned. */
+const turned = ([x, y]: Vec2, degrees: number): Vec2 => {
+  const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+  return [x * c - y * s, x * s + y * c];
+};
+const toObject = (g: Garage, p: Vec2): Vec2 => {
+  const [x, y] = turned(p, g.heading);
+  return [x + g.at[0], y + g.at[1]];
+};
+const toGarage = (g: Garage, [x, y]: Vec2): Vec2 => turned([x - g.at[0], y - g.at[1]], -g.heading);

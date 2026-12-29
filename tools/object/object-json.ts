@@ -1,5 +1,6 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
+import { checkGarage } from './garage.ts';
 import { isAt, isAtNear, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
 import { HEIGHTS, isCollisionShape, isKind, isNamedMeasure, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
@@ -49,6 +50,7 @@ export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Fin
     checkCollision(o, bad);
     if (o.vehicle !== undefined) bad('vehicle', 'vehicle', 'only the kind "vehicle" has it', 'Remove it, or write "kind": "vehicle".');
   }
+  if (o.garage !== undefined) checkGarage(o, bad);
   for (const field of Object.keys(o)) if (!OBJECT_FIELDS.includes(field)) out.note('json', `${OBJECT_JSON}: ${field}`, 'this check does not know the field and ignores it', 'Look for a typing mistake.');
   return out.problems.length === before ? (o as unknown as ObjectFile) : undefined;
 }
