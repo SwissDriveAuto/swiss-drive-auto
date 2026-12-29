@@ -272,6 +272,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   const walls = world.subset((name) => name === 'house' || name === 'interior' || name.startsWith('buildings/'));
   const aimHost: AimHost = {
     clear(from, to) {
+      // under the ground nobody sees a train through the ceiling, and the key is for the vehicle that is parked there
+      if (game.worldPkg?.garages?.holds(from.x, from.y - eyeHeight, from.z)) return false;
       const ground = game.worldPkg?.terrainHeightAt;
       const under = ground?.(from.x, from.z);
       // (in a tunnel the hill is over the eye)
@@ -292,6 +294,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     return aim;
   }
   const shown = new WeakMap<Seat, TrainShown>();
+  /** When a key of a person was last for a train, in the time of the trains: it stands still within a frame. */
+  const pressedAt = new WeakMap<Seat, number>();
   let starts = 0;
   try {
     starts = Number(storage?.getItem(TRAIN_STARTS_KEY)) || 0;
@@ -304,10 +308,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** The keys and buttons of a person: a half of the keyboard has its own. */
   const bindingsOf = ({ desktop }: Seat): Bindings => (desktop.half ? desktop.keyBindings : prefs.settings.bindings);
   /** The key of an action for a note about a train: the sign on a touch screen, else the button or the key of the device in use. */
-  const trainKeys = (seat: Seat, id: ActionId): string => touch.sign(id) ?? deviceKeys(bindingsOf(seat), id, usesPad(seat), applied.keyLayout);
+  const trainKeys = (seat: Seat, id: ActionId): string => (shared() ? undefined : touch.sign(id)) ?? deviceKeys(bindingsOf(seat), id, usesPad(seat), applied.keyLayout);
   /** The line of keys is on the screen: the notes that say the same stay away. */
-  const lineShows = (): boolean => prefs.options().helpLevel > 0 && !touch.inUse;
   const shared = (): boolean => game.seats.length > 1;
+  /** One player uses a finger: the label is the button. (The split screen has no controls on a touch screen.) */
+  const finger = (): boolean => touch.inUse && !shared();
+  const lineShows = (): boolean => prefs.options().helpLevel > 0 && !finger();
   const tell = (seat: Seat, text: string): void => (shared() ? host.say(seat, text) : hud.setNote(text));
 
   /** What a key does with the train that the person looks at, and on a train; true when it was for the train. */
@@ -318,6 +324,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (!ride) {
       const { train, dir } = aimOf(seat);
       if (a !== 'drive' || !train || !trains.enabled || game.races?.racing) return false;
+      pressedAt.set(seat, trainTime);
+      // (the other person's train sent it away in this very frame)
+      if (!trains.list.includes(train)) {
+        aimOf(seat).clear();
+        return true;
+      }
       const wasMoving = train.moving;
       if (!wasMoving && !trains.start(train, dir)) tell(seat, t('game.train.lineEnds'));
       else {
@@ -327,6 +339,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       return true;
     }
     if (a === 'jump') {
+      pressedAt.set(seat, trainTime);
       const { train } = ride;
       if (train.moving) {
         trains.stop(train);
@@ -336,6 +349,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     }
     // (on the split screen nobody walks: who gets off flies)
     if (a === 'fly' || (a === 'drive' && shared())) {
+      pressedAt.set(seat, trainTime);
       flyAway(seat);
       return true;
     }
@@ -360,8 +374,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     // (on the split screen who drives no vehicle is in the air for all that asks)
     seat.walker!.fly = shared();
     seat.desktop.yaw = seat.desktop.pitch = 0;
-    // no button on the screen stops the train; the one that gets off shows
-    if (touch.inUse || lineShows()) tell(seat, '');
+    // the line says it, or the buttons on the screen show it
+    if (finger() || lineShows()) tell(seat, '');
     else tell(seat, t('game.train.riding', { stop: trainKeys(seat, 'jump'), leave: trainKeys(seat, 'drive'), fly: trainKeys(seat, shared() ? flyAwayAction(bindingsOf(seat), usesPad(seat)) : 'fly') }));
   }
 
@@ -376,6 +390,11 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     desktop.pitch = camera.rotation.x;
     tell(seat, t('game.train.left'));
   }
+
+  /** Whether a press of this frame was for a train already: another reader of the same button leaves it alone. */
+  const usedKey = (seat: Seat): boolean => pressedAt.get(seat) === trainTime;
+  /** Whether the key of the vehicle is for a train now. */
+  const aimsAtTrain = (seat: Seat): boolean => !!aims.get(seat)?.train;
 
   /** The trains of a frame, before the camera that may follow one. */
   function updateTrains(dt: number): void {
@@ -430,7 +449,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     const pad = usesPad(seat);
     const bindings = bindingsOf(seat);
     const layout = applied.keyLayout;
-    const names = fresh || was.pad !== pad || was.touch !== touch.inUse || was.bindings !== bindings || was.layout !== layout;
+    const names = fresh || was.pad !== pad || was.touch !== finger() || was.bindings !== bindings || was.layout !== layout;
     const labelNew = names || was.train !== train || was.dir !== aim.dir || was.moving !== moving || was.s !== s;
     // (the next station changes seldom)
     if (!seat.ride) was.askedAt = -Infinity;
@@ -445,10 +464,10 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     }
     const lineNew = names || was.line !== line || was.stands !== stands;
     if (!labelNew && !lineNew) return;
-    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, pad, touch: touch.inUse, bindings, layout } satisfies TrainShown);
+    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, pad, touch: finger(), bindings, layout } satisfies TrainShown);
     if (labelNew) {
-      const el = labels.label(person, !!train, touch.inUse);
-      if (el && train) appendText(el, labelText(train, aim.dir), { keys: chipsNode(touch.inUse ? [] : deviceChips(bindings, 'drive', pad, layout)) });
+      const el = labels.label(person, !!train, finger());
+      if (el && train) appendText(el, labelText(train, aim.dir), { keys: chipsNode(finger() ? [] : deviceChips(bindings, 'drive', pad, layout)) });
       const other = train && otherWay(train, aim.dir);
       if (el && other) el.append(Object.assign(document.createElement('small'), { textContent: other }));
     }
@@ -501,5 +520,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, updateTrains, updateTrainHelp, updateRide };
+  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
 }

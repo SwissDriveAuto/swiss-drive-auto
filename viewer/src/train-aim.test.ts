@@ -104,3 +104,14 @@ test('the walls are asked a few times a second, and never without a train', () =
   for (let i = 0; i < 60; i++) a.look([t], eye(0, 6), [0, 2, 0]);
   assert.ok(a.asked >= 4 && a.asked <= 6, `${a.asked}`);
 });
+
+test('the walls are not asked every frame when the look goes between two trains', () => {
+  const a = aims();
+  const [one, two] = [train(0, 0), train(0, -40)];
+  for (let i = 0; i < 60; i++) {
+    const t = i % 2 ? one : two;
+    a.look([one, two], eye(0, -20), [0, 2, i % 2 ? 0 : -40]);
+    if (i > 10) assert.equal(a.aim.train, t);
+  }
+  assert.ok(a.asked <= 12, `${a.asked}`);
+});

@@ -19,6 +19,8 @@ const RULES: Record<TrainKind, Omit<MotionRules, 'limit'> & { top: number }> = {
 const STOP_NOW = 1.2;
 /** Trains wait at stations within this of the player, and go again beyond a little more, m. */
 const PARK_WITHIN = 3000;
+/** No train goes away while somebody is this near, m: not only the one whom the trains wait for. */
+const STAYS_WITHIN = 1000;
 /** The nearest stations are looked for again after the player moved this far, m. */
 const LOOK_AGAIN = 150;
 /** The simple shape stands beyond this, and nothing beyond the second, m. */
@@ -282,8 +284,9 @@ export class Trains implements CollisionWorld {
   destination(t: Train): string | undefined {
     if (!t.run || t.braking) return this.nextStop(t, t.dir);
     const m = motionAt(t.run, this.now - t.since);
+    const leg = t.run.legs[m.leg];
     // (it waits after a leg)
-    const to = (t.run.legs[m.leg + (m.standing ? 1 : 0)] ?? t.run.legs[m.leg])?.to;
+    const to = (leg && m.standing && m.s === leg.to ? (t.run.legs[m.leg + 1] ?? leg) : leg)?.to;
     return to === undefined ? undefined : t.route.stops.find((stop) => Math.abs((standAt(t.route, stop, t.model.length) ?? Infinity) - to) < 1)?.name;
   }
 
@@ -295,7 +298,7 @@ export class Trains implements CollisionWorld {
     if (this.picture) return this.draw(eyes);
     if (Math.hypot(player.x - this.looked.x, player.z - this.looked.z) > LOOK_AGAIN) {
       Object.assign(this.looked, { x: player.x, z: player.z });
-      this.park(player);
+      this.park(player, eyes);
     }
     for (const t of this.list) {
       if (!t.run) continue;
@@ -346,11 +349,12 @@ export class Trains implements CollisionWorld {
   }
 
   /** Puts the waiting trains at the stations nearest the player, and takes away those left behind. */
-  private park(player: { x: number; z: number }): void {
+  private park(player: { x: number; z: number }, eyes: readonly { x: number; z: number }[]): void {
     const net = this.net!;
     const far = (t: Train, d: number): boolean => {
       placeOn(t.route, t.s, probe);
-      return Math.hypot(probe.x - player.x, probe.z - player.z) > d;
+      const from = (p: { x: number; z: number }): number => Math.hypot(probe.x - p.x, probe.z - p.z);
+      return from(player) > d && eyes.every((e) => from(e) > STAYS_WITHIN);
     };
     for (let i = this.list.length - 1; i >= 0; i--) {
       const t = this.list[i]!;

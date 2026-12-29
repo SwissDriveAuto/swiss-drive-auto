@@ -165,6 +165,20 @@ describe('the trains', () => {
     assert.ok(placeOn(long.route, long.s).x > 6800);
   });
 
+  it('stay beside somebody else at the screen, far from the one whom they wait for', () => {
+    const w = world();
+    const [t] = w.list;
+    t!.used = true;
+    const at = placeOn(t!.route, t!.s);
+    const beside = new Vector3(at.x, 20, at.z + 15);
+    w.update(5, [eye, beside], { x: at.x + 20000, z: 0 });
+    assert.ok(w.list.includes(t!));
+    w.update(10, [eye, eye.clone().setX(at.x + 20500)], { x: at.x + 20500, z: 0 });
+    const other = new Vector3(at.x + 20900, 20, 0);
+    w.update(15, [other, other], { x: at.x + 20900, z: 0 });
+    assert.ok(!w.list.includes(t!), 'and go when nobody is there');
+  });
+
   it('do not run into each other', () => {
     const w = world();
     const long = w.list.find((t) => t.kind === 'long-distance')!;

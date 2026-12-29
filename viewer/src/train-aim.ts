@@ -17,8 +17,9 @@ const BODY = 1.9;
 const TURN = 0.12;
 /** A train that waits this near, on foot and in the air, but is not looked at, m. */
 const NEAR = { foot: 14, air: 40 } as const;
-/** The walls are asked this often, s. */
+/** The walls are asked this often for a train, and for all trains together at most this often, s. */
 const LOOK_AGAIN = 0.2;
+const ASK_NEXT = 0.05;
 /** A vehicle that was left stands in front of the train: a look at it is for the vehicle, m. */
 const VEHICLE = { reach: 12, size: 1.6, middle: 0.7 } as const;
 
@@ -40,8 +41,8 @@ export class TrainAim {
   near = false;
   private readonly host: AimHost;
   private askedAt = -Infinity;
-  private asked: Train | undefined;
-  private isClear = false;
+  /** What was found for each train, and when. */
+  private readonly found = new WeakMap<Train, { at: number; clear: boolean }>();
   private readonly nearAt = new Vector3();
 
   constructor(host: AimHost) {
@@ -107,14 +108,17 @@ export class TrainAim {
     const wanted = best ?? close;
     this.near = false;
     if (wanted) {
-      if (wanted !== this.asked || now - this.askedAt > LOOK_AGAIN || now < this.askedAt) {
-        this.asked = wanted;
+      let found = this.found.get(wanted);
+      if (now < this.askedAt || (now - (found?.at ?? -Infinity) > LOOK_AGAIN && now - this.askedAt > ASK_NEXT)) {
         this.askedAt = now;
-        this.isClear = this.host.clear(eye, best ? this.at : this.nearAt);
+        if (!found) this.found.set(wanted, (found = { at: now, clear: false }));
+        found.at = now;
+        found.clear = this.host.clear(eye, best ? this.at : this.nearAt);
       }
-      if (!this.isClear) best = undefined;
+      // (an old answer is better than none until the next one)
+      if (!found?.clear) best = undefined;
       else this.near = !best;
-    } else this.asked = undefined;
+    }
     if (best) this.turn(best, car, look);
     this.train = best;
   }

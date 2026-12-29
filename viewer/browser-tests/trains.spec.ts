@@ -179,3 +179,22 @@ test('on the split screen X flies away from a train, as for one player', async (
   await tap(game, 0, BUTTON.x);
   expect(await game.vt((vt) => [!!vt.seats[0].ride, vt.seats[0].walker.fly])).toEqual([false, true]);
 });
+
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 400, height: 844 }, hasTouch: true, isMobile: true });
+  test('the label starts a train, and a button stops it and lets it go on', async ({ game }) => {
+    await layTrack(game);
+    await game.open({ x: 480, y: 140 });
+    await waits(game);
+    await game.page.touchscreen.tap(200, 500);
+    await standBy(game);
+    await label(game).tap();
+    await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 1);
+    const button = game.page.locator('#touch-controls [data-action=jump]');
+    await button.tap();
+    await game.until('the train stands', (vt) => !vt.trains.list[0].moving);
+    await expect(button).toHaveAttribute('title', /^Go on$/i);
+    await game.page.locator('#touch-controls [data-action=drive]').tap();
+    expect(await game.vt((vt) => !!vt.seats[0].ride)).toBe(false);
+  });
+});

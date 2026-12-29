@@ -509,6 +509,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     reportSoon: () => loadArea.reportSoon(),
   });
   const raceArea = makeGameRaces({
+    aimsAtTrain: () => vehicleArea.aimsAtTrain(seat),
     container,
     game,
     userStore,
@@ -743,7 +744,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
     reportSoon: () => loadArea.reportSoon(),
     beside: split.beside,
-    change: (s) => splitFly.change(s),
+    // (the button can be the one of the trains too)
+    change: (s) => void (vehicleArea.usedKey(s) || splitFly.change(s)),
     choosing: (s) => splitVehicles.busy(s),
     teleported(s, label) {
       // (what a plugin hears is about the first person)

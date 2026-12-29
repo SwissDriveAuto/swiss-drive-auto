@@ -38,12 +38,14 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   const said: string[] = [];
   const lines: (TrainLine | undefined)[] = [];
   const races = { racing: false };
+  /** Everybody is in a garage under the ground. */
+  let under = false;
   const settings = { bindings: defaultBindings() };
   const world = new CompositeWorld();
   const area = makeGameVehicles({
     container,
     storage: undefined,
-    game: { seats, races, worldPkg: { trains, terrainHeightAt: () => 0 } },
+    game: { seats, races, worldPkg: { trains, terrainHeightAt: () => 0, garages: { holds: () => under } } },
     renderer: { xr: { isPresenting: false } },
     eyeHeight: 1.6,
     world,
@@ -81,13 +83,13 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
     return el.hidden ? '' : el.children.filter((c) => c.tag !== 'small').map((c) => c.textContent).join('');
   };
   /** The line under it: how to go the other way. */
-  const under = () => {
+  const otherWay = () => {
     const el = container.children[0]!.children[0]!.children[0]!;
     return el.hidden ? '' : (el.children.find((c) => c.tag === 'small')?.textContent ?? '');
   };
   seats[0]!.walker!.position.set(1000, 0, 6);
   run();
-  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, label, under };
+  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, label, under: otherWay, goUnder: () => (under = true) };
 }
 
 test('the label names the key, the button or the changed key, and the next station in the direction of the look', () => {
@@ -234,4 +236,38 @@ test('the destination is the next station, and after it the end of the line', ()
   }
   assert.ok(stood, 'the name stays until the train stands there');
   assert.equal(g.trains.destination(g.train), undefined);
+});
+
+test('a train that the other person has just sent away takes nobody', () => {
+  const g = play(2);
+  const two = g.seats[1]!;
+  g.stand(1, [1000, 20, 25], [1000, 2, 0]);
+  g.run();
+  assert.notEqual(g.label(1), '');
+  g.trains.list.splice(0);
+  assert.equal(g.area.trainAction(two, 'drive'), true, 'nor into the vehicle');
+  assert.ok(!two.ride);
+});
+
+test('a press that was for a train is known until the next frame: a second reader of the button leaves it alone', () => {
+  const g = play(2);
+  const one = g.seats[0]!;
+  g.stand(0, [1000, 20, 25], [1000, 2, 0]);
+  g.run();
+  assert.equal(g.area.aimsAtTrain(one), true);
+  assert.equal(g.area.usedKey(one), false);
+  g.area.trainAction(one, 'drive');
+  assert.equal(g.area.usedKey(one), true);
+  assert.equal(g.area.usedKey(g.seats[1]!), false);
+  g.run();
+  assert.equal(g.area.usedKey(one), false);
+});
+
+test('from a garage under the ground no train is meant', () => {
+  const g = play();
+  g.goUnder();
+  g.stand(0, [1000, 1.6, 6], [1000, 2, 0]);
+  g.run(0.5);
+  assert.equal(g.label(), '');
+  assert.equal(g.area.trainAction(g.seats[0]!, 'drive'), false);
 });

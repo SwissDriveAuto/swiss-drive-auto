@@ -20,6 +20,7 @@ import type { makeSplitRace } from './split-race.ts';
 import type { makeGameWalk } from './game-walk.ts';
 import type { GameFeatures } from './game.ts';
 import type { PadMode, PadState } from './gamepad.ts';
+import { inUse } from './gamepad.ts';
 import type { Hud } from './hud.ts';
 import type { Action } from './input.ts';
 import { t } from './locale.ts';
@@ -309,8 +310,8 @@ export function makeGameControls(host: GameControlsHost) {
         // an editor in the 3D view, the benchmark and the split screen have no controls on a touch screen
         covered || desktop.layer || bench.running || pause.on || split.on
           ? undefined
-          : { mode: seat.ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
-        gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
+          : { mode: seat.ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(prefs.options())) === 'bike', roads: !!game.scenery?.hasRoads, map: !!game.nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished', stands: !!seat.ride && !seat.ride.train.moving },
+        gamepad.active && !!gamepad.raw && inUse(gamepad.raw),
       );
       seat.padIntent = addTouch(gamepad.intent, touch.intent);
       hideIdleCursor();
