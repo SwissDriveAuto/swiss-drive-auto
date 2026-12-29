@@ -555,6 +555,7 @@ Each listener (and each `race.finished` entry) gets its own copy of the payload:
 | `worldReady` | `{ world, house, origin?, stamp? }`: the world package (and house) loaded and the first view ready; `stamp` is the package's `PackageStamp`. |
 | `raceReady` | `{ raceId, race, vehicle, trees, realistic, start, fromGate?, counts, stamp, physics }`: the vehicle is placed on the start line (or before the gate of a test drive), waiting; a run aborted now has no `raceStarted` and no finish, but `raceAborted`. |
 | `raceStarted` | The same fields: the vehicle drove off and the race clock started (`physics` as they are now). |
+| `raceGatePassed` | The fields of `raceReady`, as they are now, and `gate`, `gates`, `time`: the vehicle passed the gate that was next. `gate` counts from 0 in the order of `splits` of `raceFinished`, `gates` is how many there are in all laps with the finish, `time` is s from the start. The last gate sends `raceFinished` instead. So a host knows how far a run came that ended without a finish. |
 | `raceFinished` | `{ raceId, race, vehicle, trees, realistic, start, counts, time, splits, record, paused?, stamp, build?, physics, physicsModified }` |
 | `raceAborted` | The fields of `raceReady`, as they are now, and `reason`: the run ended without a finish. See "The end of a run" below. |
 | `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |

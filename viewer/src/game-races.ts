@@ -274,6 +274,7 @@ export function makeGameRaces(host: GameRacesHost) {
           }
           const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
           if (e.type === 'abort') plugins.events.emit('raceAborted', { ...ev, reason: e.reason });
+          else if (e.type === 'gate') plugins.events.emit('raceGatePassed', { ...ev, gate: e.gate, gates: e.gates, time: e.time });
           else plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }

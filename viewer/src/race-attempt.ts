@@ -26,10 +26,11 @@ export interface RunBegin {
   counts: boolean;
 }
 
-/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, then either `finish` or `abort`: it ended without one. */
+/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, `gate` it passed a gate before the finish, then either `finish` or `abort`: it ended without one. */
 export type RunNotice =
   | ({ type: 'ready' } & RunBegin)
   | ({ type: 'go' } & RunBegin)
+  | ({ type: 'gate'; gate: number; gates: number; time: number } & RunBegin)
   | ({ type: 'abort'; reason: RaceAbortReason } & RunBegin)
   | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; realistic: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean; paused: boolean; build?: RunBuild };
 
@@ -63,6 +64,8 @@ export interface AttemptHost {
   best(a: RaceAttempt): BestRun | undefined;
   /** The clock started. */
   started(a: RaceAttempt): void;
+  /** Run gate `gate` was passed `time` s after the start, and it is not the finish. */
+  passed(a: RaceAttempt, gate: number, time: number): void;
   /** After each event: another gate is next. */
   gates(a: RaceAttempt): void;
   finished(a: RaceAttempt, time: number): void;
@@ -217,6 +220,8 @@ export class RaceAttempt {
     } else if (e.type === 'missed') this.say(t('races.run.missed', { n: e.index + 1 }), 3);
     else if (e.type === 'wrong-way') this.say(t('races.run.wrongWay'), 3);
     else if (e.type === 'finish') host.finished(this, e.time);
+    // (the end of a lap is a gate too; the run has moved on to the next one)
+    if (e.type === 'gate' || e.type === 'lap') host.passed(this, run.next - 1, e.split);
     host.gates(this);
   }
 
