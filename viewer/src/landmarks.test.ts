@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshLambertMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { KINDS } from '../../tools/object/standard.ts';
 import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import { TILE_FLAG_REFINABLE, type WorldManifest } from '../../tools/map/world/types.ts';
@@ -715,6 +716,101 @@ for (const status of [500, 403])
     await until(() => w.landmarks!.shown.length > 0);
     assert.deepEqual([heightOf(w), asked], [20, 3]);
   });
+
+/** Lets the tests decide how late it is, and shortens the pauses between two tries. */
+function clock(t: TestContext): { later(ms: number): void } {
+  const wait = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (f: () => void, ms = 0) => wait(f, ms >= 1000 ? 1 : ms));
+  const real = performance.now.bind(performance);
+  let more = 0;
+  t.mock.method(performance, 'now', () => real() + more);
+  return { later: (ms) => void (more += ms) };
+}
+const PAUSE = 301_000;
+
+for (const kind of ['a landmark', 'an extra object', 'an own object'] as const)
+  for (const how of ['after the pause', 'at once on "Retry"'] as const) {
+    const give = () => (kind === 'a landmark' ? looseLandmark() : kind === 'an extra object' ? { extraObjects: [loose()] } : { ownObjects: true });
+    const again = (w: WorldStreamer, late: { later(ms: number): void }): void => (how === 'after the pause' ? late.later(PAUSE) : w.retryFailed());
+
+    test(`${kind}: the server refuses all ground for a while; it is shown ${how}`, async (t) => {
+      web(t);
+      const late = clock(t);
+      let refuses = true;
+      let asked = 0;
+      const { w, at, frames, until, plain, warnings } = world(t, { ...give(), more: levels(1), ground: (file) => { if (file === WEST_FILE) asked++; if (refuses) throw new LoadError(file, { status: 403 }); return file.startsWith('t/0/') ? 20 : 23; } });
+      at.set(500, 600, 500);
+      if (kind === 'an own object') w.landmarks!.setOwn([ownLoose()]);
+      await until(() => plain()[0] === WHOLE && warnings().length > 0);
+      await frames(20);
+      assert.deepEqual([w.landmarks!.shown, plain(), asked, w.landmarks!.comingNear(500, 500, 600)], [[], PLAIN, 3, false], 'no endless asking');
+      // still refused: three tries more, and nothing new to tell
+      again(w, late);
+      await until(() => asked === 6);
+      await frames(20);
+      assert.deepEqual([w.landmarks!.shown, asked, warnings().length], [[], 6, 1]);
+      refuses = false;
+      again(w, late);
+      await until(() => w.landmarks!.shown.length > 0);
+      assert.deepEqual([heightOf(w), plain()], [23, SWAPPED]);
+    });
+
+    test(`${kind}: the server refuses the fine ground for a while; it goes from the coarser to the fine one ${how}`, async (t) => {
+      web(t);
+      const late = clock(t);
+      let refuses = true;
+      const { w, at, frames, until, plain } = world(t, { ...give(), more: levels(1), ground: (file) => { if (file.startsWith('t/0/')) return 20; if (refuses) throw new LoadError(file, { status: 500 }); return 23; } });
+      at.set(500, 600, 500);
+      if (kind === 'an own object') w.landmarks!.setOwn([ownLoose()]);
+      await until(() => w.landmarks!.shown.length > 0);
+      await frames();
+      assert.equal(heightOf(w), 20);
+      refuses = false;
+      again(w, late);
+      await until(() => (assert.equal(w.landmarks!.shown.length, 1, 'it stays drawn'), heightOf(w) === 23));
+      assert.deepEqual(plain(), SWAPPED);
+    });
+  }
+
+test('an object whose ground is refused holds back no other one with what it would cost to draw', async (t) => {
+  web(t);
+  const late = clock(t);
+  let refuses = true;
+  const before = BUDGET.triangles;
+  t.after(() => Object.assign(BUDGET, { triangles: before }));
+  // (room for the most that one can have, and not for one that is there beside it)
+  Object.assign(BUDGET, { triangles: KINDS.landmark.triangles });
+  const { w, until, warnings, frames } = world(t, { ownObjects: true, more: levels(1), ground: (file) => { if (refuses && (file === WEST_FILE || file.startsWith('t/0/'))) throw new LoadError(file, { status: 403 }); return 23; } });
+  const first = { ...ownLoose({ replaces: [replaced(NEIGHBOUR)] }), id: 'own-first' };
+  w.landmarks!.setOwn([first]);
+  await until(() => warnings().length > 0);
+  w.landmarks!.setOwn([first, ownLoose({ at: EAST.at })]);
+  await until(() => ownDrawn(w));
+  // it gets its ground: there is room for both, and none goes in and out
+  refuses = false;
+  late.later(PAUSE);
+  await until(() => w.landmarks!.shown.length === 2);
+  const there = [...w.landmarks!.ready];
+  await frames(20);
+  assert.deepEqual(w.landmarks!.ready, there);
+});
+
+test('an own object in the place of an extra object is moved: that one stays hidden while the ground is read, and comes back when it cannot be', async (t) => {
+  web(t);
+  const { w, late, at, frames, until } = world(t, { extraObjects: [extra()], ownObjects: true, more: levels(1), ground: (file) => (file.startsWith('t/0/') ? undefined : file === WEST_FILE ? 23 : undefined), late: (file) => file === 't/1/1_0.bin' });
+  at.set(500, 600, 500);
+  const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id);
+  const well = () => w.landmarks!.ready.some((l) => l.id === 'well');
+  w.landmarks!.setOwn([{ ...ownLoose(), insteadOf: 'well' }]);
+  await until(() => ownDrawn(w) && well());
+  assert.deepEqual(w['landmarks']!.isCovered(w.landmarks!.ready.find((l) => l.id === 'well')!), true);
+  w.landmarks!.moveOwn('own-new', EAST);
+  await frames();
+  assert.deepEqual([all(), late.length, w.landmarks!.isCovered(w.landmarks!.ready.find((l) => l.id === 'well')!)], [[], 1, true]);
+  for (const send of late.splice(0)) send();
+  await until(() => !w.landmarks!.isCovered(w.landmarks!.ready.find((l) => l.id === 'well')!));
+  assert.equal(ownDrawn(w), false);
+});
 
 test('an own object that is moved is hidden until the ground of its new place is known, and the plain buildings are there', async (t) => {
   web(t);

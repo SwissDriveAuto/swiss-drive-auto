@@ -94,6 +94,14 @@ export interface Landmark {
   rank: number;
   /** It is not shown, as the height of the ground under it is not known: `waits` for it, or `lost`: it cannot be read. */
   ground?: 'waits' | 'lost';
+  /** It was drawn when it was moved to where it `waits`: the extra object that it stands for does not come back meanwhile. */
+  holds?: boolean;
+}
+
+/** The ground at a point: its height, if any of it could be read; `again`: when finer ground, refused by the server now, is worth another try (`performance.now()`). */
+export interface FoundGround {
+  height: number | undefined;
+  again: number | undefined;
 }
 
 interface Item extends LandmarkEntry {
@@ -115,6 +123,8 @@ interface Item extends LandmarkEntry {
   foot?: number;
   /** While that ground is read: ends it. */
   asks?: AbortController;
+  /** The server refused it, or a finer one than that of `foot`: when it is asked for again. */
+  again?: number | undefined;
   /** Its shapes, for as long as it is near. */
   shapes?: Group;
 }
@@ -130,8 +140,8 @@ export interface LandmarkLayerOptions {
   ground(x: number, z: number): number | undefined;
   /** Whether the map has ground there, loaded or not. A map that grows can have it later. */
   hasGround(x: number, z: number): boolean;
-  /** The height of the finest ground that the map has there, at once when it is known; undefined: none of it can be read. */
-  finestGround(x: number, z: number, signal: AbortSignal): number | undefined | Promise<number | undefined>;
+  /** The finest ground that the map has there and that can be read, at once when it is known. */
+  finestGround(x: number, z: number, signal: AbortSignal): FoundGround | Promise<FoundGround>;
   /** Gives the model the light, the snow and the haze of the buildings, once, and makes it ready to be drawn without a pause. */
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
@@ -162,7 +172,7 @@ export class LandmarkLayer {
   private hiders: readonly Item[] = [];
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
-  /** The player's own objects whose ground could not be read somewhere: told once. */
+  /** Those whose ground could not be read, now or there: told once. */
   private readonly noGround = new Set<string>();
   /** Ids that came twice: told once. */
   private readonly twice = new Set<string>();
@@ -273,9 +283,9 @@ export class LandmarkLayer {
     this.hiders = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length);
   }
 
-  /** Whether an object of the player's own is drawn in the place of this extra object: then it is neither drawn nor solid. */
+  /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. */
   private covered({ id, extra }: Item): boolean {
-    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && s.state.root.visible);
+    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && (s.state.root.visible || (!!s.state.holds && !!s.asks)));
   }
 
   /**
@@ -343,7 +353,10 @@ export class LandmarkLayer {
     const { at, heading, height } = entry.place;
     item.extra!.entry = entry;
     item.extra!.ground = this.groundOf(entry);
-    if (at[0] !== item.at[0] || at[1] !== item.at[1]) delete item.foot;
+    if (at[0] !== item.at[0] || at[1] !== item.at[1]) {
+      delete item.foot;
+      delete item.again;
+    }
     item.loose = item.extra!.replaces.length > 0 && height === undefined;
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
     this.chosen = undefined;
@@ -438,9 +451,10 @@ export class LandmarkLayer {
     if (this.known) this.areas?.update(eyes, near);
     if (this.known && this.nextOwn) this.takeOwn();
     const chosen = this.choose(eyes, near);
+    const now = performance.now();
     let next: { item: Item; d: number } | undefined;
     for (const item of this.items) {
-      if (waitsForGround(item) && !item.asks && !this.groundless(item)) this.settle(item, item.state as Landmark);
+      if (item.loose && isModel(item.state) && !item.asks && (waitsForGround(item) || (item.again ?? Infinity) <= now) && !this.groundless(item)) this.askGround(item, item.state);
       const d = nearestEye(eyes, item.x, item.z);
       if (item.extra) {
         if (!chosen.has(item)) this.letGo(item);
@@ -458,6 +472,11 @@ export class LandmarkLayer {
     }
     // one after the other, the nearest first: each costs a part of a frame when it is read and when it is first drawn
     if (next && !this.loading(false)) this.load(next.item);
+  }
+
+  /** Asks at once for all ground that could not be read (a player's "Retry"). */
+  retryGround(): void {
+    for (const item of this.items) if (item.loose && isModel(item.state) && (item.asks || item.again !== undefined || item.state.ground === 'lost')) this.askGround(item, item.state);
   }
 
   /** It stands on the ground, and the map has none there (it ends beside it, or that part is not there yet): what the map has stays, and nothing waits for it. */
@@ -493,7 +512,8 @@ export class LandmarkLayer {
       const { cost, most } = item.extra!;
       if (keys.some((k) => sum[k] + (cost ?? most)[k] > BUDGET[k])) continue;
       items.add(item);
-      if (cost) for (const k of keys) sum[k] += cost[k];
+      // (one without ground is not drawn, perhaps for long; one that waits for it keeps its room)
+      if (cost && !(isModel(item.state) && item.state.ground === 'lost')) for (const k of keys) sum[k] += cost[k];
       // (one that loads counts as one object at least)
       else sum.objects++;
     }
@@ -541,38 +561,52 @@ export class LandmarkLayer {
    * less: walls go into the ground, as deep as each map has them. Until it is known, the model is not shown.
    */
   private settle(item: Item, state: Landmark): void {
+    const holds = state.root.visible || !!state.holds;
     item.asks?.abort();
     delete item.asks;
     delete state.ground;
+    delete state.holds;
     const y = item.loose ? item.foot : item.height;
     if (y !== undefined) return this.lift(state.root, y);
     if (!item.loose) return;
     state.ground = 'waits';
+    state.holds = holds;
     // (the map can get ground there: `update` asks again)
-    if (this.groundless(item)) return;
+    if (!this.groundless(item)) this.askGround(item, state);
+  }
+
+  /** Reads the ground under it, also once more when the server refused it: until that is there, all stays as it is. */
+  private askGround(item: Item, state: Landmark): void {
+    item.asks?.abort();
+    // (`again` stays until there is an answer: who is let go meanwhile asks when it comes back)
     const asks = (item.asks = new AbortController());
-    const take = (foot: number | undefined): void => {
+    const take = ({ height, again }: FoundGround): void => {
       // (moved meanwhile, or let go)
       if (asks.signal.aborted) return;
       delete item.asks;
-      if (foot === undefined) return this.lostGround(item, state);
-      item.foot = foot;
+      item.again = again;
+      if (height === undefined) return item.foot === undefined ? this.lostGround(item, state) : undefined;
+      item.foot = height;
+      if (state.ground === 'lost') this.chosen = undefined;
       delete state.ground;
-      this.lift(state.root, foot);
+      delete state.holds;
+      this.lift(state.root, height);
     };
-    const foot = this.o.finestGround(item.x, item.z, AbortSignal.any([asks.signal, this.closed.signal]));
-    if (foot instanceof Promise) void foot.then(take, () => take(undefined));
-    else take(foot);
+    const found = this.o.finestGround(item.x, item.z, AbortSignal.any([asks.signal, this.closed.signal]));
+    if (found instanceof Promise) void found.then(take, () => take({ height: undefined, again: undefined }));
+    else take(found);
   }
 
-  /** The ground under it cannot be read. An own object stays loaded: it can be moved to where that is possible. */
+  /** The ground under it cannot be read. It stays loaded when that can change: the server may give it later, and an own object can be moved. */
   private lostGround(item: Item, state: Landmark): void {
     const err = new Error('the ground under it cannot be read');
-    if (item.extra?.area !== OWN) {
+    if (item.again === undefined && item.extra?.area !== OWN) {
       this.letGo(item);
       return this.fail(item, err);
     }
     state.ground = 'lost';
+    delete state.holds;
+    this.chosen = undefined;
     if (!this.noGround.has(item.id)) this.tellMissing(item, err);
     this.noGround.add(item.id);
   }
