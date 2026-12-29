@@ -531,6 +531,20 @@ function kept<T>(files: Map<string, Promise<T>>, file: string, most: number, rea
   return reading;
 }
 
+/** Waits, or rejects as soon as `signal` ends it. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const stop = (): void => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+
 const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
 /** The texture coordinates and triangles of version 2 terrain tiles, shared by every tile of a post count (one GPU buffer each). */
@@ -963,7 +977,8 @@ export class WorldStreamer implements Scenery {
         origin: m.origin,
         world: opts.world,
         ground: (x, z) => this.terrainHeightAt(x, z),
-        finestGround: this.lastingHeight,
+        hasGround: (x, z) => this.tree.loadableAt(x, z) !== undefined,
+        finestGround: (x, z, signal) => this.readGround(x, z, signal),
         adopt: async (root) => {
           for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) {
             const { material } = mesh;
@@ -1405,13 +1420,52 @@ export class WorldStreamer implements Scenery {
     return it?.state === 'ready' ? it.heights?.at(x, z) : undefined;
   };
 
-  /** The same for what takes it only once: where that terrain cannot be read, for good, what is there counts. */
-  private readonly lastingHeight = (x: number, z: number): number | undefined => {
-    // (a joined block has only its coarsest ground at first)
-    if (this.loadingAt(x, z)) return undefined;
-    const n = this.tree.finestAt(x, z);
-    return n && this.isLost(`terrain:${n.id}`) ? this.terrainHeightAt(x, z) : this.finestHeight(x, z);
-  };
+  /**
+   * Reads the height of the finest ground that can be drawn at a point, for what takes it once. What it reads is kept apart
+   * from the tiles of the world: it changes neither what is drawn nor what one stands on. A tile that cannot be read leaves
+   * it to the next coarser one; undefined: there is none.
+   */
+  private async readGround(x: number, z: number, signal: AbortSignal): Promise<number | undefined> {
+    for (let n = this.tree.loadableAt(x, z); n; n = this.tree.loadableAt(x, z, n.level - 1)) {
+      const it = this.items.get(`terrain:${n.id}`);
+      const heights = (it?.state === 'ready' && it.heights) || (await this.readHeights(n, signal));
+      if (heights) return heights.at(x, z);
+    }
+    return undefined;
+  }
+
+  /** The heights of a terrain tile from its file; undefined: it is missing or broken. Without an answer it asks again, until `signal`. */
+  private async readHeights(n: TileNode, signal: AbortSignal): Promise<HeightField | undefined> {
+    for (let tries = 1, lost = 0; ; tries++) {
+      let buf: ArrayBuffer | undefined;
+      try {
+        buf = await this.source.fetch(n.file, signal);
+      } catch (err) {
+        signal.throwIfAborted();
+        const { reason, retryAfterMs = 0 } = failureOf(err);
+        if ((reason === 'missing' || reason === 'broken') && ++lost >= LOST_TRIES) return undefined;
+        await pause(Math.max(retryAfterMs, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (tries - 1))), signal);
+        continue;
+      }
+      try {
+        return buf && (await this.heightsIn(buf, n.box));
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
+  private async heightsIn(buf: ArrayBuffer, box: Box3Like): Promise<HeightField | undefined> {
+    const { posts } = this.manifest;
+    if (this.separateImagery) return HeightField.fromPositions(terrainPositions(decodeTerrain(await gunzip(buf)), box), posts);
+    // version 1: a model
+    const { scene } = await this.opts.loader.parseAsync(stripGlbImages(buf), '');
+    const meshes: Mesh[] = [];
+    scene.traverse((o) => void ((o as Mesh).isMesh && meshes.push(o as Mesh)));
+    const heights = meshes[0] && HeightField.fromPositions(meshes[0].geometry.getAttribute('position').array, posts);
+    disposeObject(scene);
+    return heights;
+  }
 
   /** How near to a view the doors and windows are put on the real ground, m (0: they are not shown). */
   private openingsReach(view: StreamView): number {
@@ -1847,7 +1901,7 @@ export class WorldStreamer implements Scenery {
    * Shows each landmark whose model is there when every plain building that it stands for is drawn now, and leaves
    * exactly those out of the picture; else the plain ones are drawn, all of them. So it is one or the other in every
    * frame: never both, never none. When the player removed one of them, or put a house there, the landmark is gone and
-   * what is left is plain. One that stands on the ground waits for the finest ground there. Beyond the detailed buildings the far boxes stand for it, as for every building.
+   * what is left is plain. Beyond the detailed buildings the far boxes stand for it, as for every building.
    *
    * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
    * model is there or not.
@@ -1873,7 +1927,7 @@ export class WorldStreamer implements Scenery {
         });
         there.push([it, list.filter((j) => j >= 0)]);
       }
-      const show = !gone && !l.waits && found.size === l.replaces.length;
+      const show = !gone && found.size === l.replaces.length;
       l.root.visible = show;
       if (show) for (const [it, list] of there) out.set(it, [...(out.get(it) ?? []), ...list]);
     }
@@ -2323,11 +2377,6 @@ export class WorldStreamer implements Scenery {
           wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority, bytes: t.bytes });
         }
       }
-    }
-    // and under the models in the place of buildings that stand on it, until each has its height
-    for (const p of this.landmarks?.awaitedGround() ?? []) {
-      const t = this.tree.finestAt(p.x, p.z);
-      if (t && !wanted.has(`terrain:${t.id}`)) wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: this.urgency(t.box, 1000, 0, 3000), bytes: t.bytes });
     }
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the cameras
     const ground = this.manifest.ground;
