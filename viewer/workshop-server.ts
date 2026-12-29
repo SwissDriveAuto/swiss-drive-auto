@@ -76,8 +76,8 @@ function shownOf(there: Awaited<ReturnType<typeof readObjects>>, landmarks: Read
       hidden[reason] = (hidden[reason] ?? 0) + 1;
       continue;
     }
-    const { id, kind, name, size, author, licence, sources, collision, place } = object;
-    const entry: ExtraObject = { id, kind, name, size, author, licence, sources, collision, place: place!, model: `${WORKSHOP_API}models/${model.sha256}`, sha256: model.sha256, state: 'normal' };
+    const { id, kind, name, size, author, licence, sources, collision, place, reality } = object;
+    const entry: ExtraObject = { id, kind, name, size, author, licence, sources, collision, place: place!, model: `${WORKSHOP_API}models/${model.sha256}`, sha256: model.sha256, state: 'normal', ...(reality ? { reality } : {}) };
     if (others) others.push(entry);
     else squares.set(square!, [entry]);
   }
@@ -92,7 +92,7 @@ function shownOf(there: Awaited<ReturnType<typeof readObjects>>, landmarks: Read
     hidden,
     notes,
     version: createHash('sha256').update(JSON.stringify([...squares])).digest('hex').slice(0, 16),
-    credits: objects.map(({ object: { name, author, licence, sources }, licenceText }) => ({ name, author, licence, sources, ...(licenceText ? { text: licenceText.sha256 } : {}) })),
+    credits: objects.map(({ object: { name, author, licence, sources, reality }, licenceText }) => ({ name, author, licence, sources, ...(reality ? { reality } : {}), ...(licenceText ? { text: licenceText.sha256 } : {}) })),
     models: new Map(objects.map(({ model }) => [model.sha256, model])),
     texts: new Map(objects.flatMap(({ licenceText }) => (licenceText ? [[licenceText.sha256, licenceText] as const] : []))),
   };

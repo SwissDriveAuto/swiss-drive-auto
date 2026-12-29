@@ -4,7 +4,8 @@
  * must look. Drag turns the view, the wheel zooms. A vehicle is shown as the game shows it: its wheels turn, and the ones
  * in front steer.
  *
- * It shows only names and numbers, and the problems in the words of the check, so it has no texts to translate.
+ * It shows only names and numbers, what is made up or gone in the words of the credits, and the problems in the words of
+ * the check, so it has no texts of its own to translate.
  * `window.shown` tells a test when the picture is there.
  */
 import {
@@ -37,6 +38,7 @@ import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import { Vehicle, type VehicleEnv } from './vehicle.ts';
 import { readVehicle, type VehicleLook } from './vehicle-file.ts';
+import { realityTexts } from './works-credits.ts';
 
 const text = document.getElementById('text')!;
 
@@ -93,7 +95,8 @@ async function show(): Promise<void> {
   const object = (await answer.json()) as ObjectFile;
   const { width, length, height } = object.size;
   document.title = object.name;
-  text.textContent = `${object.name} · ${width} × ${length} × ${height} m`;
+  const { reality } = object;
+  text.textContent = [`${object.name} · ${width} × ${length} × ${height} m`, ...(reality ? [...realityTexts(reality), ...(reality.note ? [reality.note] : [])] : [])].join('\n');
 
   const scene = new Scene();
   scene.background = new Color(0xa9c4dc);

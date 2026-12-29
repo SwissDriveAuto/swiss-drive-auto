@@ -44,4 +44,8 @@ export const credits = {
   'credits.works.more': 'More works',
   'credits.works.software': 'Software',
   'credits.work.changes': 'Changes: {changes}',
+  'credits.work.madeUp': 'Made-up building',
+  'credits.work.former': 'Former building',
+  'credits.work.insideMadeUp': 'The inside is made up',
+  'credits.work.insideFormer': 'The inside is as it once was',
 } as const;

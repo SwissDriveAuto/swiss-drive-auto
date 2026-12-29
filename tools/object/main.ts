@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** object — checks and shows a 3D object made for the map. See docs/make-an-object.md. */
 import { parseArgs } from 'node:util';
-import { LOOK_YOURSELF, type ObjectReport } from './check.ts';
+import { LOOK_YOURSELF, realityToShow, type ObjectReport } from './check.ts';
 import { checkPath } from './files.ts';
 import { bytesText, type Finding } from './report.ts';
 import { showObject } from './show.ts';
@@ -32,10 +32,12 @@ export interface RunOptions {
 export function formatReport({ problems, notes, object, model }: ObjectReport): string[] {
   const lines = (kind: string, list: readonly Finding[]): string[] => list.flatMap((f) => [`${kind}  ${f.where}: ${f.problem}`, `         ${f.fix}`]);
   const facts = model && `${model.triangles} triangles, ${model.materials} material(s), ${model.images.length ? model.images.map((i) => `image ${i.width} × ${i.height}`).join(', ') : 'no image'}, ${bytesText(model.bytes)}`;
+  const shown = object && realityToShow(object);
   return [
     ...lines('problem', problems),
     ...lines('note   ', notes),
     ...(facts ? [`model.glb: ${facts}`] : []),
+    ...(shown ? [`Shown as: outside ${shown.outside}${shown.inside ? `, inside ${shown.inside}` : ''}. Look yourself if that is true: the check cannot see it.`] : []),
     object ? `OK: "${object.name}" (${object.id}) fits the standard. ${LOOK_YOURSELF}` : `Not yet: ${problems.length} problem(s) to correct.`,
   ];
 }

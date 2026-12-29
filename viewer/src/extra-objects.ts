@@ -7,7 +7,7 @@
  * An entry has the fields of `object.json` (docs/make-an-object.md) and is checked by the same rules. What is solid is
  * in the entry, never in the model, so it is there before the model is, and the same for everybody.
  */
-import { isNamedMeasure, KINDS, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { isNamedMeasure, KINDS, realityToShow, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace, type ObjectReality } from '../../tools/object/standard.ts';
 import { openContentCache, type ContentCache } from './content-cache.ts';
 import type { Eye } from './eyes.ts';
 import { messageOf, patiently } from './model-folder.ts';
@@ -17,7 +17,7 @@ import { sha256Hex } from './sha256.ts';
 import type { WorkCredit } from './works-credits.ts';
 
 /** An object at a place. The fields of its `object.json` keep their names; others that it has are ignored. */
-export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'collision'> {
+export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'collision' | 'reality'> {
   /** Of this object at this place: the same model at two places needs two. a to z, 0 to 9 and single dashes. */
   id: string;
   /** Where it stands; only `map: 'lv95'` is shown, others are left out without a note. */
@@ -198,18 +198,19 @@ function isIn(b: ObjectArea, raw: unknown): boolean {
 /** The credits of these objects, each work once: the object, and the works of others that are in it or, for OpenStreetMap, that it was measured with. */
 export function objectCredits(objects: readonly ExtraObject[]): WorkCredit[] {
   const out = new Map<string, WorkCredit>();
-  const add = (title: string, author: string, id: string, url?: string, object?: string): void => {
+  const add = (title: string, author: string, id: string, url?: string, object?: string, reality?: ObjectReality): void => {
     const name = LICENCES[id]!.name;
     // (the terms of open data are not on the list of licences)
     const licence = id.startsWith('LicenseRef-') ? { licence: name } : { licence: name, licenceUrl: `https://spdx.org/licenses/${id}.html` };
-    const key = [title, author, id].join('\n');
+    // (a real and a made-up one can have the same name)
+    const key = [title, author, id, ...(reality ? [JSON.stringify(reality)] : [])].join('\n');
     // (the nearest of several is the one to go to)
     const at = out.get(key)?.object ?? object;
     const link = url ?? out.get(key)?.url;
-    out.set(key, { title, author, ...licence, ...(link ? { url: link } : {}), ...(at ? { object: at } : {}) });
+    out.set(key, { title, author, ...licence, ...(link ? { url: link } : {}), ...(at ? { object: at } : {}), ...(reality ? { reality } : {}) });
   };
-  for (const { id, name, author, licence, sources } of objects) {
-    add(name, author, licence, undefined, id);
+  for (const { id, name, author, licence, sources, reality } of objects) {
+    add(name, author, licence, undefined, id, realityToShow({ reality }));
     for (const s of sources) if (s.use !== 'measure' || isNamedMeasure(s)) add(s.title, s.author ?? s.title, s.licence!, s.url);
   }
   return [...out.values()];

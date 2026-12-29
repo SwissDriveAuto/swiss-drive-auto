@@ -12,7 +12,7 @@ import { readExtraModel } from './extra-object-file.ts';
 import type { ExtraObject } from './extra-objects.ts';
 
 /** What of the object is kept. It never stands in for buildings and stops nobody: it is a preview. */
-export type OwnModel = Pick<ExtraObject, 'kind' | 'name' | 'size' | 'sources'> & Partial<Pick<ExtraObject, 'author' | 'licence'>>;
+export type OwnModel = Pick<ExtraObject, 'kind' | 'name' | 'size' | 'sources'> & Partial<Pick<ExtraObject, 'author' | 'licence' | 'reality'>>;
 
 /** Why a file cannot be shown, for a sentence in the player's language (`edit.own.problem.…`). */
 export type OwnProblem =
@@ -55,8 +55,8 @@ function readZip(bytes: Uint8Array): OwnFile {
   const glb = files?.get(MODEL_GLB);
   if (object?.kind === 'vehicle' || problems.some((p) => VEHICLE.has(p.rule))) return { problems: [{ why: 'vehicle' }], details: problems.map(detail) };
   if (!object || !glb) return refused(problems, limits);
-  const { kind, name, size, author, licence, sources } = object satisfies ObjectFile;
-  return { object: { kind, name, size, author, licence, sources }, glb: glb.slice() };
+  const { kind, name, size, author, licence, sources, reality } = object satisfies ObjectFile;
+  return { object: { kind, name, size, author, licence, sources, ...(reality ? { reality } : {}) }, glb: glb.slice() };
 }
 
 function readGlb(name: string, glb: Uint8Array): OwnFile {

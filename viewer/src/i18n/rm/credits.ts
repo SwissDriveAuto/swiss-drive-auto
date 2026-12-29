@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Ulteriuras ovras',
   'credits.works.software': 'Software',
   'credits.work.changes': 'Midadas: {changes}',
+  'credits.work.madeUp': 'Edifizi inventà',
+  'credits.work.former': 'Edifizi d’antruras',
+  'credits.work.insideMadeUp': 'L’intern è inventà',
+  'credits.work.insideFormer': 'L’intern è quel d’antruras',
 };

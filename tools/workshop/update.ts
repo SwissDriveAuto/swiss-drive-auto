@@ -5,7 +5,7 @@ import { mapPool } from '../lib/http.ts';
 import { checkFiles } from '../object/check.ts';
 import { checkObjectJson } from '../object/object-json.ts';
 import { bytesText, Findings } from '../object/report.ts';
-import { isNamedMeasure, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace } from '../object/standard.ts';
+import { isMapData, isNamedMeasure, KINDS, LICENCE_TXT, MODEL_GLB, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace } from '../object/standard.ts';
 import { throwIfStopped, WorkshopError } from './errors.ts';
 import { filesOf, fileNames, locked, notWithdrawn, objectsOf, readFileOf, readState, removeOwn, removeUnfinished, writeOwn, writeState, type Note, type State, type StoredObject, type WorkshopObjects } from './folder.ts';
 import { ALL, chooser, type Choice } from './list.ts';
@@ -83,7 +83,7 @@ function candidateOf(released: ReleasedObject, record: { country?: string; place
 }
 
 /** The object as it is kept, without the signs that turn the direction of writing. */
-function clean(object: ObjectFile): ObjectFile {
+function clean({ reality, ...object }: ObjectFile): ObjectFile {
   return {
     ...object,
     name: foreign(object.name),
@@ -94,7 +94,10 @@ function clean(object: ObjectFile): ObjectFile {
       ...(url === undefined ? {} : { url }),
       // (of what only gave the measures, the standard looks at these two only for OpenStreetMap)
       ...(use === 'measure' && !isNamedMeasure({ use, licence }) ? {} : { ...(author === undefined ? {} : { author: foreign(author) }), licence: licence! }),
+      // (the credits say by it that a map gave a made-up building its outline)
+      ...(reality?.outside === 'made-up' && use === 'measure' && isMapData({ licence }) ? { licence: licence! } : {}),
     })),
+    ...(reality ? { reality: { outside: reality.outside, ...(reality.inside === undefined ? {} : { inside: reality.inside }), ...(reality.note === undefined ? {} : { note: foreign(reality.note) }) } } : {}),
   };
 }
 

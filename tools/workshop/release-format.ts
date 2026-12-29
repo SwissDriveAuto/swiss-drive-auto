@@ -9,7 +9,7 @@
  *   files/<aa>/<sha256>.<ext>          models, licence texts, places and credits, by their hash
  */
 import { fileKey, type IndexedFile } from '../blocks/publish-format.ts';
-import { isNamedMeasure, LICENCES, LICENCE_TXT, MODEL_GLB, OBJECT_FIELDS, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace, type ObjectSource } from '../object/standard.ts';
+import { isMapData, isNamedMeasure, realityToShow, LICENCES, LICENCE_TXT, MODEL_GLB, OBJECT_FIELDS, PACKAGE_LIMITS, type ObjectFile, type ObjectPlace, type ObjectReality, type ObjectSource } from '../object/standard.ts';
 import { isObj } from '../object/report.ts';
 import { WorkshopError } from './errors.ts';
 import { isCountry, isId } from './list.ts';
@@ -221,18 +221,29 @@ export const foreign = (words: string): string => words.replace(/[\u061c\u200e\u
 const licenceName = (id: string): string => (Object.hasOwn(LICENCES, id) ? `${LICENCES[id]!.name} (https://spdx.org/licenses/${id}.html)` : id);
 const USED: Readonly<Record<ObjectSource['use'], string>> = { model: 'Made from', texture: 'Texture from', measure: 'Measured with' };
 
+/** What a map gives a made-up building is its outline and its height. */
+const usedFor = (s: ObjectSource, reality: ObjectReality | undefined): string => (s.use === 'measure' && reality?.outside === 'made-up' && isMapData(s) ? 'Outline and height from' : USED[s.use]);
+const OUTSIDE = { real: undefined, 'made-up': 'Made-up building', former: 'Former building' } as const;
+const INSIDE = { real: undefined, 'made-up': 'The inside is made up', former: 'The inside is as it once was' } as const;
+function realityLines(shown: ObjectReality | undefined): string[] {
+  if (!shown) return [];
+  const { outside, inside, note } = shown;
+  return [OUTSIDE[outside], inside && inside !== outside ? INSIDE[inside] : undefined, note === undefined ? undefined : `Note: ${foreign(note)}`].flatMap((line) => (line ? [`  ${line}`] : []));
+}
+
 /**
  * Plain text for the players, of objects that passed the check. The names are words of strangers: each stays on its line
  * (the standard allows no line break in them). `textFile`: how the file with the text of a licence is called there.
  */
 export function creditsText(objects: readonly ReleasedObject[], withPlaces: boolean, textFile: (sha256: string) => string = (sha256) => fileKey(sha256, LICENCE_TXT)): string {
-  const parts = objects.map(({ id, name, author, licence, sources, files }) => [
+  const parts = objects.map(({ id, name, author, licence, sources, files, reality }) => [
     `${foreign(name)} (${id})`,
+    ...realityLines(realityToShow({ reality })),
     `  Author: ${foreign(author)}`,
     `  Licence: ${licenceName(licence)}`,
     ...(files[LICENCE_TXT] ? [`  Text of the licence: ${textFile(files[LICENCE_TXT].sha256)}`] : []),
     // (the standard looks at the author and the licence only when a part of that work is in the model, or when it is OpenStreetMap)
-    ...sources.map((s) => `  ${USED[s.use]}: ${(s.use === 'measure' && !isNamedMeasure(s) ? [s.title] : [s.title, s.author, licenceName(s.licence!), s.url]).filter((v) => v !== undefined).map(foreign).join(', ')}`),
+    ...sources.map((s) => `  ${usedFor(s, reality)}: ${(s.use === 'measure' && !isNamedMeasure(s) ? [s.title] : [s.title, s.author, licenceName(s.licence!), s.url]).filter((v) => v !== undefined).map(foreign).join(', ')}`),
   ]);
   if (withPlaces) parts.push([`Where the objects stand: ${PLACES_CREDIT} 1.0 (https://opendatacommons.org/licenses/odbl/1-0/)`]);
   return `${[['Credits of the 3D objects'], ...parts].map((lines) => lines.join('\n')).join('\n\n')}\n`;

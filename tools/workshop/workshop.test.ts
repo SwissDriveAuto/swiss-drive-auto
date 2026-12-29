@@ -6,6 +6,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileKey } from '../blocks/publish-format.ts';
 import { testFolder } from '../lib/test-folder.ts';
+import { checkObjectJson } from '../object/object-json.ts';
+import { Findings } from '../object/report.ts';
 import { readObjects, removeObjects } from './folder.ts';
 import { ALL, checkChoice, chooser, LIST_LIMITS, parseList } from './list.ts';
 import { run } from './main.ts';
@@ -83,6 +85,70 @@ test('a broken list is refused with the reason', () => {
     [{ ...LIST, objects: Array.from({ length: LIST_LIMITS.entries + 1 }, () => 'a') }, /at most 10000/],
   ];
   for (const [list, reason] of cases) assert.throws(() => parseList(bytesOf(list)), code('list', reason));
+});
+
+// ---- made-up and former buildings ----
+
+const building = { kind: 'landmark', real: false, collision: 'replaced' };
+const replacing = { ...PLACE, replaces: [{ id: 'B1', at: PLACE.at, size: [12, 8] }] };
+const outline = { use: 'measure', title: 'Outlines of the map', licence: 'LicenseRef-swisstopo' };
+
+test('a made-up and a former building keep their mark through a release, an update and the credits', async () => {
+  const note = 'Here \u202euntil 1962. <b onclick="alert(1)">Colours</b> are a guess.';
+  const { dir, update } = await setup({
+    ...OBJECTS,
+    'd-made-up': { fields: { ...building, name: 'Tower', sources: [outline, { use: 'measure', title: 'A dream' }], reality: { outside: 'made-up', inside: 'made-up' } }, place: replacing },
+    'e-former': { fields: { ...building, name: 'Hall', collision: 'none', sources: [{ use: 'measure', title: 'A postcard' }], reality: { outside: 'former', inside: 'made-up', note, more: '\u202e' } }, place: PLACE },
+    'f-inside': { fields: { kind: 'landmark', real: true, collision: 'none', reality: { outside: 'real', inside: 'made-up' } }, place: PLACE },
+    // each says something that is not possible: left out, never shown as real
+    'g-unmarked': { fields: building, place: replacing },
+    'h-real': { fields: { ...building, real: true, reality: { outside: 'made-up' } }, place: replacing },
+    'i-nowhere': { fields: { ...building, collision: 'none', reality: { outside: 'made-up' } } },
+  });
+  const now = await update();
+  assert.deepEqual(ids(now), ['a-fountain', 'b-tower', 'c-bench', 'd-made-up', 'e-former', 'f-inside']);
+  assert.deepEqual(now.notes.map(({ id, kind }) => [id, kind]), [['g-unmarked', 'standard'], ['h-real', 'standard'], ['i-nowhere', 'standard']]);
+  const clean = note.replace('\u202e', '');
+  assert.deepEqual(now.objects.map(({ object }) => object.reality), [undefined, undefined, undefined, { outside: 'made-up', inside: 'made-up' }, { outside: 'former', inside: 'made-up', note: clean }, { outside: 'real', inside: 'made-up' }]);
+  assert.deepEqual(now.objects.map(({ object }) => 'reality' in object), [false, false, false, true, true, true]);
+  // what is kept passes the check again: a host checks it once more
+  for (const { object } of now.objects.slice(3)) {
+    const out = new Findings();
+    assert.ok(checkObjectJson(object, false, out), JSON.stringify(out.problems));
+  }
+  assert.ok(now.credits.includes('Tower (d-made-up)\n  Made-up building\n  Author'), now.credits);
+  assert.ok(now.credits.includes('  Outline and height from: Outlines of the map\n  Measured with: A dream\n'));
+  assert.ok(now.credits.includes(`Hall (e-former)\n  Former building\n  The inside is made up\n  Note: ${clean}\n`));
+  assert.ok(now.credits.includes('  The inside is made up\n  Author'));
+  assert.equal(now.credits.match(/Made-up|Former|made up|Note/g)!.length, 5);
+  assert.deepEqual((await readObjects(dir))!.objects.map(({ object }) => object.reality), now.objects.map(({ object }) => object.reality));
+  assert.deepEqual((await update()).changes, { new: [], changed: [], removed: [] });
+});
+
+test('an older program refuses a folder with a building that is made up or gone, and reads every other one', async () => {
+  const { site, dir, update } = await setup({ ...OBJECTS, 'f-inside': { fields: { kind: 'landmark', real: true, collision: 'none', reality: { outside: 'real', inside: 'made-up' } }, place: PLACE } });
+  // (what the reader from before the mark asks of the file)
+  const old = (): boolean => saved(dir).format === 'yourmap-workshop-objects' && saved(dir).version === 1;
+  await update();
+  assert.ok(old());
+  const marked = { fields: { ...building, reality: { outside: 'made-up' } }, place: replacing };
+  site.release({ ...OBJECTS, 'd-made-up': marked });
+  await update();
+  assert.ok(!old());
+  assert.deepEqual(ids(await readObjects(dir)), ['a-fountain', 'b-tower', 'c-bench', 'd-made-up']);
+  assert.deepEqual((await update()).changes, { new: [], changed: [], removed: [] });
+  // gone again, withdrawn, and removed
+  site.release(OBJECTS);
+  await update();
+  assert.ok(old());
+  site.release({ 'd-made-up': marked });
+  await update();
+  assert.ok(!old());
+  site.withdraw(sha256(model('d-made-up')));
+  await update();
+  assert.deepEqual([old(), ids(await readObjects(dir))], [true, []]);
+  await removeObjects(dir);
+  assert.deepEqual(files(dir), []);
 });
 
 // ---- downloading ----
