@@ -290,6 +290,8 @@ interface Watch {
   last: number;
   /** The altitude is the rule's, over all that stands there. */
   rests?: boolean;
+  /** The altitude is still the safe bound, not the rule's: it is none that the player chose. */
+  early?: boolean;
 }
 
 export class Teleporter {
@@ -357,6 +359,10 @@ export class Teleporter {
     const aim = opts.roads || (mode === 'fly' && opts.above !== undefined) ? 'ground' : opts.aim;
     // a teleport that replaces one still waiting: the player is held over its point, so the way back (and the altitude
     // kept) is from before that one
+    // (the same for a flight that is still over the safe bound: else each teleport before the tiles are there takes the
+    // bound of the one before it as the player's altitude, and one stays far too high)
+    const early = this.watch?.early && this.stays(this.watch) ? this.watch.kept : undefined;
+    const altitude = this.pending?.y ?? early ?? p.y;
     const back = this.pending?.from ?? { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode };
     this.pending?.resolve(false);
     this.pending = undefined;
@@ -365,17 +371,17 @@ export class Teleporter {
     const safe = highest(h.bound(x, z), h.queries.top(x, z), h.ground(x, z));
     // (a height above the ground needs the ground: held until it is loaded)
     if (mode === 'fly' && !opts.roads && !far && opts.above === undefined) {
-      const y = flyAltitude(back.y, safe);
+      const y = flyAltitude(altitude, safe);
       h.place({ mode, x, z, yaw, y, how: 'point' });
-      this.watch = { x, z, kept: back.y, above: undefined, aim, y, since: undefined, readySince: undefined, last: -Infinity };
-      h.note(teleportedText('fly', label || undefined, y > back.y + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - back.y) })] : []));
+      this.watch = { x, z, kept: altitude, above: undefined, aim, y, since: undefined, readySince: undefined, last: -Infinity, early: true };
+      h.note(teleportedText('fly', label || undefined, y > altitude + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - altitude) })] : []));
       return Promise.resolve(true);
     }
     // walking, driving and flying to a height above the ground: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: back.y, hy, yaw, turned: opts.yaw !== undefined, above: opts.above, aim, roads: !!opts.roads || mode === 'drive', label, since: undefined, far, from: back, resolve };
+      this.pending = { x, z, y: altitude, hy, yaw, turned: opts.yaw !== undefined, above: opts.above, aim, roads: !!opts.roads || mode === 'drive', label, since: undefined, far, from: back, resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(label ? t('map.teleport.loadingTo', { place: label }) : t('map.teleport.loading'));
     });
@@ -414,17 +420,24 @@ export class Teleporter {
       const p = placeFor(mode, hold, { y: this.wanted(hold.x, hold.z, hold.above, hold.y), yaw: hold.yaw }, this.host.queries, hold.aim);
       if (p.mode === 'walk' && hold.turned) p.yaw = hold.yaw;
       // not loaded in time: over the safe bound, down to the height wanted once it is (`follow`)
-      if (p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads)) p.y = flyAltitude(p.y!, this.host.bound(hold.x, hold.z));
+      const early = p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads);
+      if (early) p.y = flyAltitude(p.y!, this.host.bound(hold.x, hold.z));
       this.host.place(p);
       const note = placementText(p, hold.label || undefined, now - hold.since >= TELEPORT.holdMs ? [t('map.teleport.stillLoading')] : []);
       const back = p.how === 'over' && this.host.backKey?.(mode);
       this.host.note(back ? `${note} · ${t(mode === 'drive' ? 'map.teleport.backToCar' : 'map.teleport.backToWalk', { keys: back })}` : note);
       // (over an object the altitude from before does not count: from its ground up)
-      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: p.how === 'over' ? this.host.ground(p.x, p.z)! : hold.y, above: p.how === 'over' ? undefined : hold.above, aim: hold.aim, y: p.y!, since: now, readySince: undefined, last: -Infinity };
+      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: p.how === 'over' ? this.host.ground(p.x, p.z)! : hold.y, above: p.how === 'over' ? undefined : hold.above, aim: hold.aim, y: p.y!, since: now, readySince: undefined, last: -Infinity, early };
       hold.resolve(true);
     }
     this.follow(now, finished);
     return false;
+  }
+
+  /** The player is still where the teleport put them. */
+  private stays(w: Watch): boolean {
+    const p = this.host.player();
+    return this.host.mode() === 'fly' && Math.hypot(p.x - w.x, p.z - w.z) <= TELEPORT.moved && Math.abs(p.y - w.y) <= 0.5;
   }
 
   /** Flying after a teleport: the altitude follows the rule as the tiles at the point load, until the player moves. */
@@ -432,8 +445,7 @@ export class Teleporter {
     const w = this.watch;
     if (!w) return;
     w.since ??= now;
-    const p = this.host.player();
-    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > TELEPORT.moved || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
+    if (!this.stays(w) || now - w.since > TELEPORT.watchMs) {
       this.watch = undefined;
       return;
     }
@@ -443,10 +455,12 @@ export class Teleporter {
     w.readySince ??= now;
     const y = flyOver(w.x, w.z, this.wanted(w.x, w.z, w.above, w.kept), this.host.queries, w.aim);
     // up at once; down (from the safe bound to the rule) only once the trees there have had time to appear
-    if (y > w.y + 0.3 || (y < w.y - 0.3 && (finished || now - w.readySince >= TELEPORT.settleMs))) {
+    const settled = finished || now - w.readySince >= TELEPORT.settleMs;
+    if (y > w.y + 0.3 || (y < w.y - 0.3 && settled)) {
       this.host.setFlyY(y);
       w.y = y;
     }
+    if (settled) w.early = false;
     w.rests = finished;
   }
 

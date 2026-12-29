@@ -255,6 +255,32 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: several teleports before the tiles are there keep the altitude from before the first one', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    // (a page behind another tab draws nothing: no update in between)
+    for (let i = 0; i < 3; i++) void t.go(40, 0);
+    assert.equal(me.y, 185);
+    void t.go(300, 0);
+    t.update(0);
+    loaded = true;
+    t.update(300);
+    t.update(600 + TELEPORT.settleMs);
+    assert.equal(me.y, 110, 'nothing stands there: the altitude from the beginning');
+
+    // an altitude that the player chose, or that is the rule's, is theirs
+    loaded = false;
+    void t.go(40, 0);
+    h.setFlyY(h.player().y + 20);
+    void t.go(300, 0);
+    assert.equal(me.y, 205);
+    loaded = true;
+    t.update(5000);
+    t.update(5300 + TELEPORT.settleMs);
+    assert.equal(me.y, 205);
+  });
+
   it('flying behind a loading screen: the altitude settles as soon as all is finished', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
