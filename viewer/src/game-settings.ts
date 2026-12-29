@@ -231,10 +231,8 @@ export function makeGameSettings(host: GameSettingsHost) {
     driveKeysEl.classList.toggle('for-train', !!trainLine);
   }
 
-  /** Per frame: the line of keys for a train (undefined: none), with the names of the device in use. The page is written to only when it changes. */
+  /** The line of keys for a train (undefined: none), with the names of the device in use. */
   function showTrainLine(line: TrainLine | undefined, pad: boolean): void {
-    const was = trainLine;
-    if (was?.line.at === line?.at && (!line || (was!.pad === pad && (line.at !== 'ride' || (was!.line as typeof line).stands === line.stands)))) return;
     trainLine = line && { line, pad };
     renderKeyLine();
   }

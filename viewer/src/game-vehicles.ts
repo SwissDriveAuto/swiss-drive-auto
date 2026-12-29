@@ -7,7 +7,7 @@ import { rampLean } from './bike.ts';
 import { padText, type ActionId, type Bindings } from './bindings.ts';
 import { Driving } from './drive.ts';
 import { compassPoint } from './compass.ts';
-import { appendText, chipsNode, deviceChips, deviceKeys, renderTrainKeys, type TrainLine } from './controls-help.ts';
+import { appendText, chipsNode, deviceChips, deviceKeys, flyAwayAction, renderTrainKeys, type TrainLine } from './controls-help.ts';
 import { seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
@@ -16,6 +16,7 @@ import type { Hud } from './hud.ts';
 import type { Action } from './input.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
+import { TRAIN_STARTS_KEY } from './storage-keys.ts';
 import type { Part } from './split-layout.ts';
 import type { TouchControls } from './touch-controls.ts';
 import { TrainAim, type AimHost } from './train-aim.ts';
@@ -31,6 +32,13 @@ export const TURN_SPEED = 1.8;
 export const PAD_TURN = 2.6;
 export const PAD_PITCH = 1.8;
 
+/** The texts that name where a train goes: `{place}`, or `{direction}`. */
+type WayKey = 'game.train.to' | 'game.train.towards' | 'game.train.label.to' | 'game.train.label.towards' | 'game.train.other.to' | 'game.train.other.towards';
+/** The next station of a train that somebody is on is asked this often, s. */
+const ASK_AGAIN = 0.5;
+/** The label says how to go the other way until so many trains were started. */
+const STARTS_TOLD = 3;
+
 /** What stands on the screen about trains for one person: it is written again only when this changes. */
 interface TrainShown {
   train: Train | undefined;
@@ -38,6 +46,9 @@ interface TrainShown {
   moving: boolean;
   s: number;
   line: TrainLine['at'] | undefined;
+  /** Where the train goes that they are on, and when that was asked, s. */
+  to: string;
+  askedAt: number;
   stands: boolean;
   pad: boolean;
   touch: boolean;
@@ -47,6 +58,7 @@ interface TrainShown {
 
 export interface GameVehiclesHost {
   container: HTMLElement;
+  storage: Storage | undefined;
   game: Pick<GameState, 'disposed' | 'worldPkg' | 'scenery' | 'seats' | 'nav' | 'races'>;
   renderer: WebGLRenderer;
   scene: Scene;
@@ -75,7 +87,7 @@ export interface GameVehiclesHost {
 
 export function makeGameVehicles(host: GameVehiclesHost) {
   const { game, renderer, scene, eyeHeight, world, graphics, touch, hud, prefs, applied, jumps } = host;
-  const { keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
+  const { storage, keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
   const { usePhysics, useVehicleLooks, useVehicleOptions, tellVehicleProblem } = applied;
 
   /** The time of the trains, s: it stands still while the map is open. */
@@ -280,6 +292,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     return aim;
   }
   const shown = new WeakMap<Seat, TrainShown>();
+  let starts = 0;
+  try {
+    starts = Number(storage?.getItem(TRAIN_STARTS_KEY)) || 0;
+  } catch {
+    // (blocked: it counts for this visit)
+  }
   const eye = new Vector3();
   const look = new Vector3();
 
@@ -300,8 +318,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (!ride) {
       const { train, dir } = aimOf(seat);
       if (a !== 'drive' || !train || !trains.enabled || game.races?.racing) return false;
-      if (!train.moving && !trains.start(train, dir)) tell(seat, t('game.train.lineEnds'));
-      else getOn(seat, train);
+      const wasMoving = train.moving;
+      if (!wasMoving && !trains.start(train, dir)) tell(seat, t('game.train.lineEnds'));
+      else {
+        if (!wasMoving) countStart();
+        getOn(seat, train);
+      }
       return true;
     }
     if (a === 'jump') {
@@ -340,7 +362,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     seat.desktop.yaw = seat.desktop.pitch = 0;
     // no button on the screen stops the train; the one that gets off shows
     if (touch.inUse || lineShows()) tell(seat, '');
-    else tell(seat, t('game.train.riding', { stop: trainKeys(seat, 'jump'), leave: trainKeys(seat, 'drive'), fly: trainKeys(seat, shared() ? 'drive' : 'fly') }));
+    else tell(seat, t('game.train.riding', { stop: trainKeys(seat, 'jump'), leave: trainKeys(seat, 'drive'), fly: trainKeys(seat, shared() ? flyAwayAction(bindingsOf(seat), usesPad(seat)) : 'fly') }));
   }
 
   /** From the train into the air, where the camera is; the train goes on. */
@@ -382,6 +404,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     for (let i = 0; i < game.seats.length; i++) {
       const seat = game.seats[i]!;
       const { walker, ride, driving, camera } = seat;
+      if (seat.driveHud && !driving?.active) seat.driveHud.rideSpeed = ride && !shared() && !covered ? ride.train.v : undefined;
       const aim = aimOf(seat);
       const none = off || !walker || !!driving?.active || (shared() && hides(seat));
       if (none || ride) aim.clear();
@@ -398,7 +421,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   /** Writes the label and the line of a person, when something of them changed. */
   function showHelp(person: number, seat: Seat, aim: TrainAim, at: TrainLine['at'] | undefined, fresh: boolean): void {
     let was = shown.get(seat);
-    if (!was) shown.set(seat, (was = { train: undefined, dir: 1, moving: false, s: 0, line: undefined, stands: false, pad: false, touch: false, bindings: undefined, layout: undefined }));
+    if (!was) shown.set(seat, (was = { train: undefined, dir: 1, moving: false, s: 0, line: undefined, to: '', askedAt: -Infinity, stands: false, pad: false, touch: false, bindings: undefined, layout: undefined }));
     const { train } = aim;
     const moving = !!train?.moving;
     const s = train && !moving ? train.s : 0;
@@ -409,28 +432,60 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     const layout = applied.keyLayout;
     const names = fresh || was.pad !== pad || was.touch !== touch.inUse || was.bindings !== bindings || was.layout !== layout;
     const labelNew = names || was.train !== train || was.dir !== aim.dir || was.moving !== moving || was.s !== s;
+    // (the next station changes seldom)
+    if (!seat.ride) was.askedAt = -Infinity;
+    else if (line && (Math.abs(trainTime - was.askedAt) > ASK_AGAIN || was.stands !== stands)) {
+      was.askedAt = trainTime;
+      const { train: t } = seat.ride;
+      const to = wayText(t, t.dir, game.worldPkg?.trains.destination(t), 'game.train.to', 'game.train.towards');
+      if (to !== was.to) {
+        was.to = to;
+        was.line = undefined;
+      }
+    }
     const lineNew = names || was.line !== line || was.stands !== stands;
     if (!labelNew && !lineNew) return;
-    Object.assign(was, { train, dir: aim.dir, moving, s, line, stands, pad, touch: touch.inUse, bindings, layout } satisfies TrainShown);
+    Object.assign(was, { train, dir: aim.dir, moving, s, line, to: was.to, askedAt: was.askedAt, stands, pad, touch: touch.inUse, bindings, layout } satisfies TrainShown);
     if (labelNew) {
       const el = labels.label(person, !!train, touch.inUse);
       if (el && train) appendText(el, labelText(train, aim.dir), { keys: chipsNode(touch.inUse ? [] : deviceChips(bindings, 'drive', pad, layout)) });
+      const other = train && otherWay(train, aim.dir);
+      if (el && other) el.append(Object.assign(document.createElement('small'), { textContent: other }));
     }
     if (!lineNew) return;
-    const what: TrainLine | undefined = line === 'ride' ? { at: line, stands, shared: shared() } : line && { at: line };
+    const what: TrainLine | undefined = line === 'ride' ? { at: line, to: was.to, stands, shared: shared() } : line && { at: line };
     // (a player alone has it in the place of the keys of the car)
     if (person === 0) applied.showTrainLine(shared() ? undefined : what, pad);
     const el = labels.line(person, shared() && !!what);
     if (el && what && shared()) renderTrainKeys(el, bindings, what, pad, layout);
   }
 
-  /** What the button does with a train: it gets on one that goes, and starts one that stands, in the direction that it names. */
-  function labelText(train: Train, dir: 1 | -1): string {
-    if (train.moving) return t('game.train.label.getOn');
-    const place = game.worldPkg?.trains.nextStop(train, dir);
-    if (place) return t('game.train.label.to', { place });
+  /** Where a train goes, in a text for a station and one for a direction of the compass (no station that way). */
+  function wayText(train: Train, dir: 1 | -1, place: string | undefined, to: WayKey, towards: WayKey): string {
+    if (place) return t(to, { place });
     const at = train.end(dir);
-    return t('game.train.label.towards', { direction: compassPoint((Math.atan2(at.dx * dir, -at.dz * dir) * 180) / Math.PI) });
+    return t(towards, { direction: compassPoint((Math.atan2(at.dx * dir, -at.dz * dir) * 180) / Math.PI) });
+  }
+
+  /** What the button does with a train: it gets on one that goes, and rides one that stands in the direction that it names. */
+  const labelText = (train: Train, dir: 1 | -1): string =>
+    train.moving ? t('game.train.label.getOn') : wayText(train, dir, game.worldPkg?.trains.nextStop(train, dir), 'game.train.label.to', 'game.train.label.towards');
+
+  /** How to go the other way: under the label of the first trains only, and where there is a way back. */
+  function otherWay(train: Train, dir: 1 | -1): string {
+    const trains = game.worldPkg?.trains;
+    const back = -dir as 1 | -1;
+    if (starts >= STARTS_TOLD || train.moving || !trains?.canGo(train, back) || prefs.options().notes > 0) return '';
+    return wayText(train, back, trains.nextStop(train, back), 'game.train.other.to', 'game.train.other.towards');
+  }
+
+  function countStart(): void {
+    starts++;
+    try {
+      storage?.setItem(TRAIN_STARTS_KEY, String(starts));
+    } catch {
+      // (blocked or full: it counts for this visit)
+    }
   }
 
   /** A frame with a train: the camera follows it, and the world loads around it. */

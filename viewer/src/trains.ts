@@ -278,6 +278,15 @@ export class Trains implements CollisionWorld {
     return this.stopsFrom(t, t.s, dir, t.route)[0]?.name;
   }
 
+  /** The station where a train on its way stops next, or would when it goes on; undefined: none before the end of its line. */
+  destination(t: Train): string | undefined {
+    if (!t.run || t.braking) return this.nextStop(t, t.dir);
+    const m = motionAt(t.run, this.now - t.since);
+    // (it waits after a leg)
+    const to = (t.run.legs[m.leg + (m.standing ? 1 : 0)] ?? t.run.legs[m.leg])?.to;
+    return to === undefined ? undefined : t.route.stops.find((stop) => Math.abs((standAt(t.route, stop, t.model.length) ?? Infinity) - to) < 1)?.name;
+  }
+
   /** `now` in s; `eyes`: the cameras; `player`: whom the waiting trains are for. */
   update(now: number, eyes: readonly Vector3[], player: { x: number; z: number }): void {
     this.now = now;

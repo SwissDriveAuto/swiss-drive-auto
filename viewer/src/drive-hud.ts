@@ -3,7 +3,7 @@
  * best time), the guide to the next gate (a chevron with the distance over
  * the gate while it is on screen, else an arrow at the screen edge pointing
  * towards it; see guide.ts) and the minimap close up (minimap.ts). Shown
- * only while driving.
+ * only while driving; on a train, only the speed.
  */
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { Driving } from './drive.ts';
@@ -67,6 +67,16 @@ export class DriveHud {
     this.root.hidden = !on;
     this.minimap.visible = on && this.showMap;
     this.state.classList.toggle('driving', on);
+  }
+
+  /** The speed of a train that the player goes with, m/s, where that of a vehicle stands; undefined: none. Not for who drives. */
+  set rideSpeed(v: number | undefined) {
+    this.root.hidden = v === undefined;
+    if (v === undefined) return;
+    const text = Math.round(Math.abs(v) * 3.6).toString();
+    if (this.speed.textContent !== text) this.speed.textContent = text;
+    if (this.run.textContent) this.run.textContent = '';
+    this.guide.hidden = true;
   }
 
   update(d: Driving, now: number, camera: PerspectiveCamera): void {

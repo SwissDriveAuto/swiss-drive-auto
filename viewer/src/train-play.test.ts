@@ -42,6 +42,7 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   const world = new CompositeWorld();
   const area = makeGameVehicles({
     container,
+    storage: undefined,
     game: { seats, races, worldPkg: { trains, terrainHeightAt: () => 0 } },
     renderer: { xr: { isPresenting: false } },
     eyeHeight: 1.6,
@@ -77,27 +78,33 @@ function play(people = 1, { helpLevel = 1, pad = false } = {}) {
   /** The label of a person; '' while it is hidden. */
   const label = (i = 0) => {
     const el = container.children[0]!.children[i]!.children[0]!;
-    return el.hidden ? '' : el.textContent;
+    return el.hidden ? '' : el.children.filter((c) => c.tag !== 'small').map((c) => c.textContent).join('');
+  };
+  /** The line under it: how to go the other way. */
+  const under = () => {
+    const el = container.children[0]!.children[0]!.children[0]!;
+    return el.hidden ? '' : (el.children.find((c) => c.tag === 'small')?.textContent ?? '');
   };
   seats[0]!.walker!.position.set(1000, 0, 6);
   run();
-  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, label };
+  return { area, seats, trains, train: trains.list[0]!, races, world, notes, said, lines, settings, run, stand, label, under };
 }
 
 test('the label names the key, the button or the changed key, and the next station in the direction of the look', () => {
   const g = play();
   g.stand(0, [1000, 1.6, 6], [1012, 2, 0]);
   g.run();
-  assert.equal(g.label(), 'V Start the train to Bridge');
+  assert.equal(g.label(), 'V Ride the train to Bridge');
   g.stand(0, [1000, 1.6, 6], [988, 2, 0]);
   g.run();
-  assert.equal(g.label(), 'V Start the train, direction W', 'no station on that side');
+  assert.equal(g.label(), 'V Ride the train, direction W', 'no station on that side');
+  assert.equal(g.under(), 'Look along the train the other way to go to Bridge.');
   g.settings.bindings = { ...g.settings.bindings, drive: { keys: ['KeyG'], neg: [], pad: ['b1'] } };
   g.run();
-  assert.equal(g.label(), 'G Start the train, direction W');
+  assert.equal(g.label(), 'G Ride the train, direction W');
   Object.assign(g.seats[0]!.gamepad, { active: true });
   g.run();
-  assert.equal(g.label(), 'B Start the train, direction W');
+  assert.equal(g.label(), 'B Ride the train, direction W');
   g.run(0.1, true);
   assert.equal(g.label(), '', 'a box is open');
 });
@@ -108,12 +115,12 @@ test('start in the air, fly away, come back while it goes, stop, and get off on 
   one.walker!.fly = true;
   g.stand(0, [990, 25, 25], [1000, 2, 0]);
   g.run();
-  assert.equal(g.label(), 'Y Start the train to Bridge');
+  assert.equal(g.label(), 'Y Ride the train to Bridge');
   assert.equal(g.area.trainAction(one, 'drive'), true);
   assert.equal(one.walker!.fly, false);
   g.run(20);
   assert.ok(g.train.v > 10);
-  assert.deepEqual(g.lines.at(-1), { at: 'ride', stands: false, shared: false });
+  assert.deepEqual(g.lines.at(-1), { at: 'ride', to: 'To Bridge', stands: false, shared: false });
   assert.equal(g.label(), '');
   // away, where the camera is, and the train goes on
   assert.equal(g.area.trainAction(one, 'fly'), true);
@@ -129,7 +136,7 @@ test('start in the air, fly away, come back while it goes, stop, and get off on 
   assert.equal(g.train.moving, true, 'it goes on as before');
   g.area.trainAction(one, 'jump');
   g.run(60);
-  assert.deepEqual(g.lines.at(-1), { at: 'ride', stands: true, shared: false });
+  assert.deepEqual(g.lines.at(-1), { at: 'ride', to: 'To Bridge', stands: true, shared: false });
   g.area.trainAction(one, 'drive');
   assert.deepEqual([!!one.ride, one.walker!.fly], [false, false]);
 });
@@ -164,7 +171,7 @@ test('two at one screen: each has their own label, train and keys, and flies whe
   g.stand(0, [1000, 20, 25], [1010, 2, 0]);
   g.stand(1, [1000, 20, 25], [1000, 20, 60]);
   g.run();
-  assert.deepEqual([g.label(0), g.label(1)], ['1 Start the train to Bridge', '']);
+  assert.deepEqual([g.label(0), g.label(1)], ['1 Ride the train to Bridge', '']);
   assert.equal(g.area.trainAction(two, 'drive'), false);
   g.area.trainAction(one, 'drive');
   g.run(5);
@@ -194,4 +201,37 @@ test('a house hides a train, the roof of a platform does not hide it from above'
   assert.notEqual(looks(), '');
   add('buildings/house', [100, 40, 4], 10, 8);
   assert.equal(looks(), '');
+});
+
+test('how to go the other way stands under the label of the first three trains only', () => {
+  const g = play();
+  const one = g.seats[0]!;
+  for (let i = 0; i < 3; i++) {
+    g.stand(0, [1000, 1.6, 6], [1012, 2, 0]);
+    g.run();
+    assert.equal(g.under(), 'Look along the train the other way for direction W.');
+    g.area.trainAction(one, 'drive');
+    g.run();
+    g.area.trainAction(one, 'jump');
+    g.run(3);
+    g.area.trainAction(one, 'drive');
+    assert.ok(!one.ride);
+  }
+  g.stand(0, [1000, 1.6, 6], [1012, 2, 0]);
+  g.run();
+  assert.notEqual(g.label(), '');
+  assert.equal(g.under(), '');
+});
+
+test('the destination is the next station, and after it the end of the line', () => {
+  const g = play();
+  g.trains.start(g.train, g.trains.nextStop(g.train, 1) ? 1 : -1);
+  assert.equal(g.trains.destination(g.train), 'Bridge');
+  let stood = false;
+  for (let i = 0; i < 300 && g.trains.destination(g.train); i++) {
+    g.run(1);
+    stood ||= g.train.v === 0;
+  }
+  assert.ok(stood, 'the name stays until the train stands there');
+  assert.equal(g.trains.destination(g.train), undefined);
 });

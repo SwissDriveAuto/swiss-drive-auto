@@ -7,8 +7,8 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import type { Part } from './split-layout.ts';
 import { personColour } from './people.ts';
 
-/** The label stands this far below the place that is looked at (the boxes of the game are at the top), and stays inside this part of the picture (shares of the height), this far from its sides, px. */
-const PLACE = { below: 0.08, top: 0.45, bottom: 0.68, side: 130 } as const;
+/** The label stands on the train, at the place that is looked at, inside this part of the picture (shares of the height; the boxes of the game are at the top), this far from its sides, px. */
+const PLACE = { top: 0.3, bottom: 0.68, side: 130 } as const;
 
 interface View {
   root: HTMLElement;
@@ -75,7 +75,7 @@ export class TrainLabels {
     p.copy(at).project(camera);
     const side = Math.min(PLACE.side, part.width / 2);
     const x = Math.max(side, Math.min(part.width - side, ((p.x + 1) / 2) * part.width));
-    const y = Math.max(part.height * PLACE.top, Math.min(part.height * PLACE.bottom, ((1 - p.y) / 2 + PLACE.below) * part.height));
+    const y = Math.max(part.height * PLACE.top, Math.min(part.height * PLACE.bottom, ((1 - p.y) / 2) * part.height));
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 }

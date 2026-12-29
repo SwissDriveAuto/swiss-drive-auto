@@ -840,6 +840,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   const vehicleArea = makeGameVehicles({
     container,
+    storage: settingsStorage,
     game,
     renderer,
     scene,

@@ -3151,6 +3151,27 @@ kbd {
   outline: none;
 }
 
+/* the hints about a train (controls-help.ts): each stays whole, and the point before the first one of a line is cut off */
+.train-keys {
+  overflow: hidden;
+}
+.train-keys > div {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.2em;
+}
+.train-keys span {
+  white-space: nowrap;
+}
+.train-keys span::before {
+  content: '·';
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+}
+#drive-keys.for-train {
+  max-width: 100%;
+}
 /* the trains (train-labels.ts): a label at the train that a person looks at, and on the split screen their line of keys */
 .train-part {
   position: fixed;
@@ -3181,6 +3202,11 @@ kbd {
   margin-right: 4px;
   border-color: currentColor;
   font: 600 14px ui-monospace, monospace;
+}
+.train-label small {
+  display: block;
+  color: #cfd8e3;
+  font: 13px/1.35 system-ui, sans-serif;
 }
 .train-label.touch {
   min-height: 44px;
