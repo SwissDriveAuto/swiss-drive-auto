@@ -33,10 +33,10 @@ function person(x: number) {
 
 function setup() {
   const people = [person(0), person(100)];
-  const world = { loaded: true, racing: false };
+  const world = { loaded: true, racing: false, trainSpeed: true };
   const said: string[] = [];
   const game = { seats: people.map((p) => p.seat), worldPkg: { drivableAt: () => ({ ok: world.loaded }) }, scenery: { terrainHeightAt: () => 4 }, races: { get racing() { return world.racing; } } };
-  const fly = makeSplitFly({ game, eyeHeight: 1.6, flySpeed: () => 10, say: (_s: Seat, text: string) => said.push(text) } as unknown as SplitFlyHost);
+  const fly = makeSplitFly({ game, eyeHeight: 1.6, flySpeed: () => 10, trainSpeed: () => world.trainSpeed, say: (_s: Seat, text: string) => said.push(text) } as unknown as SplitFlyHost);
   return { people, one: people[0]!, two: people[1]!, world, game, said, fly };
 }
 
@@ -84,7 +84,7 @@ test('the keys and the gamepad fly; the display has the speed and the height', (
   two.keys.set('forward', 1);
   for (let i = 0; i < 60; i++) fly.fly(two.seat, 1 / 60, false);
   assert.ok(Math.abs(position.z - -3) < 1e-6, `10 m to the north (${position.z})`);
-  const { speed, height } = fly.flight(two.seat)!;
+  const { speed = 0, height } = fly.flight(two.seat)!;
   assert.ok(Math.abs(speed - 10) < 0.1 && Math.abs(height - 9) < 1e-6, `${speed} ${height}`);
   // (Shift, L3)
   two.pad = { ...NO_PAD_INTENT, climb: 1, fast: true };
@@ -131,4 +131,15 @@ test('before a race everybody is back in their vehicle, or it says who has no ro
   two.noRoad = '';
   assert.equal(fly.landAll(), undefined);
   assert.deepEqual([one.seat.driving!.active, two.seat.driving!.active], [true, true]);
+});
+
+test('on a train they read its speed, unless that is switched off', () => {
+  const { two, fly, world } = setup();
+  fly.action(two.seat, 'drive');
+  Object.assign(two.seat, { ride: { train: { v: -30 } } });
+  assert.equal(fly.flight(two.seat)!.speed, 30);
+  world.trainSpeed = false;
+  assert.equal(fly.flight(two.seat)!.speed, undefined);
+  two.seat.ride = undefined;
+  assert.equal(fly.flight(two.seat)!.speed, 0, 'their own stays');
 });

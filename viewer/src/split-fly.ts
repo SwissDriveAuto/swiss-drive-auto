@@ -17,15 +17,17 @@ export interface SplitFlyHost {
   eyeHeight: number;
   /** The speed of the settings, m/s. */
   flySpeed(): number;
+  /** Whether the speed of a train shows to who goes with it. */
+  trainSpeed(): boolean;
   /** From the train that somebody goes with into the air. */
   leaveTrain(seat: Seat): void;
   /** Says something in the part of the person. */
   say(seat: Seat, text: string): void;
 }
 
-/** What somebody in the air reads: m/s, and metres above the ground. */
+/** What somebody in the air reads: m/s (undefined: hidden), and metres above the ground. */
 export interface Flight {
-  speed: number;
+  speed: number | undefined;
   height: number;
 }
 
@@ -42,7 +44,7 @@ export function hoverBehind(seat: Seat, { x, y, z }: { x: number; y: number; z: 
 
 export type SplitFly = ReturnType<typeof makeSplitFly>;
 
-export function makeSplitFly({ game, eyeHeight, flySpeed, leaveTrain, say }: SplitFlyHost) {
+export function makeSplitFly({ game, eyeHeight, flySpeed, trainSpeed, leaveTrain, say }: SplitFlyHost) {
   /** Whose empty vehicle does not stand yet. */
   const settling = new Set<Seat>();
   const speeds = new WeakMap<Seat, number>();
@@ -139,7 +141,7 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, leaveTrain, say }: Spl
       if (!seatFlies(seat)) return undefined;
       const { x, y, z } = seat.walker!.position;
       const ground = game.scenery?.terrainHeightAt(x, z);
-      return { speed: seat.ride ? Math.abs(seat.ride.train.v) : (speeds.get(seat) ?? 0), height: ground === undefined ? 0 : Math.max(0, y - ground) };
+      return { speed: seat.ride ? (trainSpeed() ? Math.abs(seat.ride.train.v) : undefined) : (speeds.get(seat) ?? 0), height: ground === undefined ? 0 : Math.max(0, y - ground) };
     },
   };
 }

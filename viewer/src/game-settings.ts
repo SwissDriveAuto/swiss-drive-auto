@@ -237,6 +237,9 @@ export function makeGameSettings(host: GameSettingsHost) {
     renderKeyLine();
   }
 
+  /** Fades that line out, or shows it again. */
+  const quietTrainLine = (on: boolean): void => void driveKeysEl.classList.toggle('quiet', on);
+
   function useDetails(w: NonNullable<GameState['worldPkg']>, o: Options): void {
     w.farBuildings = o.farBuildings;
     w.treeDetail = o.treeDetail;
@@ -514,6 +517,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     showPicture,
     renderHelpPanels,
     showTrainLine,
+    quietTrainLine,
     usePhysics,
     useVehicleLooks,
     useControls,

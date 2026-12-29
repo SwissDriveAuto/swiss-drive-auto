@@ -1,6 +1,6 @@
 /** The trains, with a gamepad and with the keys, on foot and in the air: aim at one, start it, stop it, fly away, come back and get off, with the help on the screen only (game-vehicles.ts, train-aim.ts, train-labels.ts). */
 import { SETTINGS_KEY } from '../src/storage-keys.ts';
-import { BUTTON, pads, plug, tap } from './fake-pads.ts';
+import { BUTTON, pads, plug, stick, tap } from './fake-pads.ts';
 import { expect, test, text, type Game } from './game.ts';
 
 /** The test map with a straight track 150 m north of its centre, from west to east, and a station at each side. */
@@ -179,6 +179,63 @@ test('on the split screen X flies away from a train, as for one player', async (
   await tap(game, 0, BUTTON.x);
   expect(await game.vt((vt) => [!!vt.seats[0].ride, vt.seats[0].walker.fly])).toEqual([false, true]);
 });
+
+/** The left stick to the side for a moment: it does nothing on a train. */
+async function push(game: Game): Promise<void> {
+  await stick(game, 0, 0.6);
+  await game.page.waitForTimeout(100);
+  await stick(game, 0, 0);
+}
+
+/** Starts the waiting train with the button of the gamepad, and waits until it goes. */
+async function ride(game: Game): Promise<void> {
+  await pads(game);
+  await layTrack(game);
+  await game.open({ x: 480, y: 140 });
+  await waits(game);
+  await plug(game, 0);
+  await push(game);
+  await standBy(game, await otherStation(game));
+  await tap(game, 0, BUTTON.y);
+  await game.until('the train goes', (vt) => Math.abs(vt.trains.list[0].v) > 1);
+}
+
+for (const width of [1280, 400]) {
+  test.describe(`${width} px wide`, () => {
+    test.use({ viewport: { width, height: width === 400 ? 800 : 720 } });
+    test('who only watches a ride: the line of keys fades out and is back with a touch, and the speed can be switched off', async ({ game }, info) => {
+      const picture = (name: string) => game.page.screenshot({ path: info.outputPath(`train-${name}-${width}.png`) });
+      const speedBox = game.page.locator('#drive-dash');
+      await ride(game);
+      await expect(line(game)).toHaveCSS('opacity', '1');
+      await expect(speedBox).toBeVisible();
+      await picture('line-speed');
+      await expect(line(game), 'nobody touches anything').toHaveCSS('opacity', '0', { timeout: 12000 });
+      await expect(line(game), 'a screen reader still has it').toContainText(text('game.train.do.stop'));
+      await picture('faded-speed');
+      await push(game);
+      await expect(line(game), 'the gamepad').toHaveCSS('opacity', '1', { timeout: 1000 });
+      await expect(line(game)).toHaveCSS('opacity', '0', { timeout: 12000 });
+      await game.page.mouse.move(width / 2, 500);
+      await expect(line(game), 'the mouse').toHaveCSS('opacity', '1', { timeout: 1000 });
+
+      const page = await game.settings('World');
+      const box = page.locator('#opt-trainSpeed');
+      await box.scrollIntoViewIfNeeded();
+      await expect(box).toBeChecked();
+      await box.uncheck();
+      await picture('setting');
+      await game.press('Escape');
+      await expect(page).toBeHidden();
+      await expect(line(game)).toHaveCSS('opacity', '1');
+      await expect(speedBox).toBeHidden();
+      await picture('line-no-speed');
+      await expect(line(game)).toHaveCSS('opacity', '0', { timeout: 12000 });
+      await picture('faded-no-speed');
+      expect(await game.page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).options.trainSpeed, SETTINGS_KEY), 'remembered').toBe(false);
+    });
+  });
+}
 
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 400, height: 844 }, hasTouch: true, isMobile: true });

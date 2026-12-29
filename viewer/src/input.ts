@@ -28,6 +28,9 @@ export class DesktopInput implements KeyTaker {
   layer: Layer | undefined;
   /** When a key of theirs last went down or repeated (`usesPad` in game-seat.ts). */
   usedAt = 0;
+  /** When their mouse last moved, or a button or the wheel of it was used. */
+  private mouseAt = 0;
+  private mouse = { x: NaN, y: NaN };
   private paused = false;
   /** The pointer that looks around, the last one put on the picture (several fingers may be on it). */
   private drag: { x: number; y: number; id: number; touch: boolean } | null = null;
@@ -52,13 +55,21 @@ export class DesktopInput implements KeyTaker {
     // Hold a mouse button and drag to look. This works everywhere, including remote
     // desktops where pointer lock reports no movement. L toggles pointer lock for
     // looking without holding a button.
+    const moved = (e: PointerEvent): void => {
+      // (a browser also sends a move when only the page changes under a mouse that stands still)
+      if (e.movementX || e.movementY || e.clientX !== this.mouse.x || e.clientY !== this.mouse.y) this.mouseAt = performance.now();
+      this.mouse = { x: e.clientX, y: e.clientY };
+    };
+    canvas.addEventListener('wheel', () => void (this.mouseAt = performance.now()), { passive: true });
     canvas.addEventListener('pointerdown', (e) => {
+      this.mouseAt = performance.now();
       if (this.paused) return;
       if (document.pointerLockElement === canvas) return;
       this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === 'touch' };
       canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
+      moved(e);
       if (this.paused) return;
       if (document.pointerLockElement === canvas) {
         look(e.movementX, e.movementY);
@@ -80,6 +91,11 @@ export class DesktopInput implements KeyTaker {
   use(source: InputSource): void {
     this.source = source;
     this.keys.clear();
+  }
+
+  /** When they last did something with the keys or the mouse; now, while something is held down. */
+  get activeAt(): number {
+    return this.keys.size || this.dragging ? performance.now() : Math.max(this.usedAt, this.mouseAt);
   }
 
   /** The half of the keyboard that the person has, if they share it. */
