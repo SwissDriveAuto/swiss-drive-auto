@@ -205,7 +205,8 @@ export function objectCredits(objects: readonly ExtraObject[]): WorkCredit[] {
     const key = [title, author, id].join('\n');
     // (the nearest of several is the one to go to)
     const at = out.get(key)?.object ?? object;
-    out.set(key, { title, author, ...licence, ...(url ? { url } : {}), ...(at ? { object: at } : {}) });
+    const link = url ?? out.get(key)?.url;
+    out.set(key, { title, author, ...licence, ...(link ? { url: link } : {}), ...(at ? { object: at } : {}) });
   };
   for (const { id, name, author, licence, sources } of objects) {
     add(name, author, licence, undefined, id);

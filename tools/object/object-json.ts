@@ -1,6 +1,6 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
-import { isAt, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
+import { isAt, isAtNear, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
 import { HEIGHTS, isCollisionShape, isKind, isNamedMeasure, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
 
@@ -126,7 +126,7 @@ function checkPlace(o: Record<string, unknown>, bad: Bad): void {
 
 /** A building of the map, or a piece of ground (`named`: with a number). */
 function checkBox(r: unknown, field: string, named: boolean, from: readonly [number, number], map: PlaceMap, bad: Bad): void {
-  const good = isObj(r) && (!named || isText(r.id, 80)) && isPair(r.at) && isAt(map, r.at) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
+  const good = isObj(r) && (!named || isText(r.id, 80)) && isPair(r.at) && isAtNear(map, r.at) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
   if (!good) return bad('place', field, named ? 'not a building' : 'not a piece of ground', `Write { ${named ? '"id": "…", ' : ''}"at": [${map === 'lv95' ? 'east, north' : 'longitude, latitude'}], "size": [width, depth] }: ${named ? 'its number in the map, ' : ''}the middle of its box and the size of its box in metres.`);
   if (metresBetween(map, from, r.at as [number, number]) > MAX_SIDE) bad('place', field, 'it is far from the landmark', 'Look at the coordinates: a landmark changes only what stands where it is.');
 }

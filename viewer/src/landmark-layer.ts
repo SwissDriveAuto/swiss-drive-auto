@@ -90,10 +90,6 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
-  /** Of one in the place of buildings: its `place.height`; undefined: it stands on the ground. */
-  height?: number;
-  /** One in the place of buildings that has no height yet, as the finest ground there is not loaded: the plain buildings stay. */
-  waits: boolean;
   /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
   rank: number;
 }
@@ -111,7 +107,9 @@ interface Item extends LandmarkEntry {
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
   base(): number | undefined;
-  /** It replaces buildings and has no height of its own: the finest ground at its middle, taken once (`settle`). */
+  /** It replaces buildings and has no height of its own: it stands on the finest ground at its middle. Of a landmark this is known once its file was read. */
+  loose?: boolean;
+  /** The height of that ground, taken once for each place. */
   foot?: number;
   /** Its shapes, for as long as it is near. */
   shapes?: Group;
@@ -126,8 +124,10 @@ export interface LandmarkLayerOptions {
   world: CompositeWorld;
   /** The height of the ground, when it is there. */
   ground(x: number, z: number): number | undefined;
-  /** The height of the finest ground that the map has there, when it is loaded (`awaitedGround` says where it is needed). */
-  finestGround(x: number, z: number): number | undefined;
+  /** Whether the map has ground there, loaded or not. A map that grows can have it later. */
+  hasGround(x: number, z: number): boolean;
+  /** Reads the height of the finest ground that the map has there; undefined: none of it can be read. */
+  finestGround(x: number, z: number, signal: AbortSignal): Promise<number | undefined>;
   /** Gives the model the light, the snow and the haze of the buildings, once, and makes it ready to be drawn without a pause. */
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
@@ -221,6 +221,7 @@ export class LandmarkLayer {
         ...listed, ...this.standing(listed),
         read: (signal) => readExtra(entry, signal),
         extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), ground: this.groundOf(entry) },
+        loose: !!place.replaces && place.height === undefined,
         ...(this.failed.has(id) ? { state: 'failed' } : {}),
       });
     }
@@ -329,10 +330,7 @@ export class LandmarkLayer {
     // (the same list stays the same array: what was found for it is kept by it)
     if (JSON.stringify(replaces) === JSON.stringify(extra!.replaces)) return;
     extra!.replaces = replaces;
-    if (!isModel(state)) return;
-    state.replaces = replaces;
-    // (with buildings, `settle` says it)
-    state.waits = false;
+    if (isModel(state)) state.replaces = replaces;
   }
 
   private putOwn(item: Item, entry: PluginObject): void {
@@ -340,14 +338,14 @@ export class LandmarkLayer {
     item.extra!.entry = entry;
     item.extra!.ground = this.groundOf(entry);
     if (at[0] !== item.at[0] || at[1] !== item.at[1]) delete item.foot;
+    item.loose = item.extra!.replaces.length > 0 && height === undefined;
     Object.assign(item, { at, heading, height }, this.standing({ at, ...(height === undefined ? {} : { height }) }));
     this.chosen = undefined;
     if (!isModel(item.state)) return;
     this.turnTo(item.state.root, entry.place);
-    if (height === undefined) delete item.state.height;
-    else item.state.height = height;
     // (on free ground the height comes in `stand`)
-    if (item.state.replaces.length) this.settle(item, item.state);
+    if (item.loose) this.settle(item, item.state.root);
+    else if (item.state.replaces.length) this.lift(item.state.root, height!);
   }
 
   /** Puts the root of a model over its place; its height comes in `stand`. */
@@ -392,8 +390,8 @@ export class LandmarkLayer {
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
-    for (const { id, root, replaces, waits } of this.ready)
-      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(...(waits ? [] : [new Box3().setFromObject(root).max.y]), ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    for (const { id, root, replaces } of this.ready)
+      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
     return tops.length ? Math.max(...tops) : undefined;
   }
 
@@ -443,12 +441,12 @@ export class LandmarkLayer {
         this.stand(item, d <= Math.min(near, EXTRA_SHAPES));
         continue;
       }
-      if (!item.state && d <= near && d < (next?.d ?? Infinity)) next = { item, d };
+      if (!item.state && !this.groundless(item) && d <= near && d < (next?.d ?? Infinity)) next = { item, d };
       else if (d > near + KEEP) this.letGo(item);
       this.stand(item, d <= Math.max(near, SEEN * item.reach));
     }
     for (const item of chosen) {
-      if (item.state) continue;
+      if (item.state || this.groundless(item)) continue;
       if (this.loading(true) >= EXTRA_LOADS) break;
       this.load(item);
     }
@@ -456,18 +454,14 @@ export class LandmarkLayer {
     if (next && !this.loading(false)) this.load(next.item);
   }
 
-  /** Where the finest ground is needed, for the models in the place of buildings that stand on it: it is loaded for them, whatever level is drawn. */
-  awaitedGround(): { x: number; z: number }[] {
-    return this.items.flatMap(({ state, extra, foot, height, x, z }) => {
-      if (foot !== undefined) return [];
-      if (isModel(state)) return state.replaces.length && state.height === undefined ? [{ x: state.root.position.x, z: state.root.position.z }] : [];
-      return state instanceof AbortController && extra?.replaces.length && height === undefined ? [{ x, z }] : [];
-    });
+  /** It stands on the ground, and the map has none there (it ends beside it, or that part is not there yet): what the map has stays, and nothing waits for it. */
+  private groundless({ loose, x, z }: Item): boolean {
+    return !!loose && !this.o.hasGround(x, z);
   }
 
-  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn or for its ground. */
+  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn. */
   comingNear(x: number, z: number, within: number): boolean {
-    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra) || (isModel(i.state) && i.state.waits)) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
+    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra && !this.groundless(i))) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
   }
 
   private loading(extra: boolean): number {
@@ -521,7 +515,6 @@ export class LandmarkLayer {
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */
   private stand(item: Item, near: boolean): void {
-    if (isModel(item.state) && item.state.replaces.length) this.settle(item, item.state);
     const model = isModel(item.state) && !item.state.replaces.length ? item.state.root : undefined;
     if (!model && !item.shapes && !(near && item.collision)) return;
     const y = this.hidden(item) ? undefined : item.base();
@@ -534,24 +527,37 @@ export class LandmarkLayer {
   }
 
   /**
-   * The height of a model in the place of buildings: its own, else that of the finest ground at its middle. The ground is
-   * asked once: it gets coarser with the distance, and the plain buildings beside the model do not move with it. The foot of
-   * the buildings that it stands for would be there at once, but says less: walls go into the ground, as deep as each map has them.
+   * The height of a model in the place of buildings that has none of its own: that of the finest ground at its middle. It is
+   * read once, and apart from the ground that is drawn and driven on: that one gets coarser with the distance, and the plain
+   * buildings beside the model do not move with it. The foot of the buildings that it stands for says less: walls go into
+   * the ground, as deep as each map has them.
    */
-  private settle(item: Item, model: Landmark): void {
-    const { position } = model.root;
-    const y = model.height ?? (item.foot ??= this.o.finestGround(position.x, position.z));
-    model.waits = y === undefined;
-    if (y === undefined || position.y === y) return;
-    position.y = y;
-    model.root.updateMatrixWorld(true);
+  private async footOf(item: Item, signal: AbortSignal): Promise<number | undefined> {
+    const { x, z } = item;
+    const foot = item.foot ?? (await this.o.finestGround(x, z, signal));
+    if (foot !== undefined && item.x === x && item.z === z) item.foot = foot;
+    return foot;
+  }
+
+  /** An own object that was put somewhere else: it keeps its height until the ground there is known. */
+  private settle(item: Item, root: Group): void {
+    const { x, z } = item;
+    void this.footOf(item, this.closed.signal)
+      .then((foot) => {
+        if (foot !== undefined && item.loose && item.x === x && item.z === z && isModel(item.state) && item.state.root === root) this.lift(root, foot);
+      })
+      .catch(() => undefined);
+  }
+
+  private lift(root: Group, y: number): void {
+    if (root.position.y === y) return;
+    root.position.y = y;
+    root.updateMatrixWorld(true);
   }
 
   private place(root: Group, y: number | undefined): void {
     root.visible = y !== undefined;
-    if (y === undefined || root.position.y === y) return;
-    root.position.y = y;
-    root.updateMatrixWorld(true);
+    if (y !== undefined) this.lift(root, y);
   }
 
   private drawShapes(item: Item): Group {
@@ -575,8 +581,16 @@ export class LandmarkLayer {
     item.state = abort;
     const current = (): boolean => item.state === abort && !this.closed.signal.aborted;
     void (async () => {
-      const { place, root, cost } = await item.read(AbortSignal.any([abort.signal, this.closed.signal]));
+      const signal = AbortSignal.any([abort.signal, this.closed.signal]);
+      const { place, root, cost } = await item.read(signal);
       if (!current()) return this.free(root);
+      root.position.y = place.height ?? 0;
+      if (!item.extra && place.replaces && place.height === undefined) {
+        item.loose = true;
+        // (the list says only about where it stands)
+        Object.assign(item, { x: place.at[0] - this.o.origin.e0, z: this.o.origin.n0 - place.at[1] });
+      }
+      if (item.loose && !(await this.readyToStand(item, root, signal))) return;
       if (cost) item.extra!.cost = cost;
       this.chosen = undefined;
       root.name = `landmark ${item.id}`;
@@ -585,14 +599,15 @@ export class LandmarkLayer {
       await this.o.adopt(root);
       if (!current()) return this.free(root);
       // (an own object can stand somewhere else since it was first given, also higher)
-      const { height } = item.extra?.entry.place ?? place;
-      if (item.extra) this.turnTo(root, item.extra.entry.place);
+      const last = item.extra?.entry.place ?? place;
+      root.position.y = last.height ?? item.foot ?? root.position.y;
+      this.turnTo(root, last);
       this.root.add(root);
       const state = item.extra?.entry.state;
-      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), waits: true, ...(height === undefined ? {} : { height }) };
+      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
-      if (landmark.replaces.length) this.settle(item, landmark);
-      else landmark.waits = false;
+      // (moved while it was made ready)
+      if (item.loose && item.foot === undefined) this.settle(item, root);
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
     })().catch((err: unknown) => {
       if (!current()) return;
@@ -601,6 +616,23 @@ export class LandmarkLayer {
       this.chosen = undefined;
       this.log(`"${item.id}" is not shown, ${item.collision ? 'its simple shapes are' : 'what the map has there is'}: ${messageOf(err)}`, item.extra && EXTRA);
     });
+  }
+
+  /** Puts a model on the ground before it is shown; false: this is not possible (now), and `root` is freed. */
+  private async readyToStand(item: Item, root: Group, signal: AbortSignal): Promise<boolean> {
+    const mine = item.state;
+    let foot: number | undefined;
+    if (!this.groundless(item)) foot = await this.footOf(item, signal).catch(() => undefined);
+    if (foot !== undefined && item.state === mine && !this.closed.signal.aborted) {
+      root.position.y = foot;
+      return true;
+    }
+    this.free(root);
+    if (item.state !== mine || this.closed.signal.aborted) return false;
+    if (!this.groundless(item)) throw new Error('the ground under it cannot be read');
+    // (the map can get ground there: then it is loaded again)
+    item.state = undefined;
+    return false;
   }
 
   private async readLandmark(entry: LandmarkEntry, source: LandmarkSource, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group }> {

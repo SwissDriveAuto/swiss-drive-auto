@@ -251,6 +251,19 @@ test('a place: Swiss coordinates in their rectangle, degrees everywhere else', (
   for (let lat = -90; lat <= 90; lat += 0.5) for (let lon = -180; lon <= 180; lon += 0.5) if (mapFor(lat, lon) === 'lv95') assert.ok(lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.7, `${lat}, ${lon}`);
 });
 
+test('a place at the edge of the Swiss coordinates has one form, and what it names may lie over the edge', () => {
+  // the point is a millimetre inside; rounded, its longitude is outside
+  const edge = [5.862517328947056, 46.94] as const;
+  assert.deepEqual(placeAt(edge[1], edge[0]), { map: 'lv95', at: [2_480_000, 1_199_975.43] });
+  breaks(checkFiles(folder(inWorld(edge as never))), 'place');
+  for (let k = 0; k < 200; k++) passes(checkFiles(folder({ ...fields, real: true, place: { ...placeAt(edge[1], edge[0] - 1e-7 + k * 1e-9), heading: 0 } })));
+  const over = [2_479_999, 1_200_000];
+  const landmark = (at: number[], place: Json = {}): Json => ({ ...fields, kind: 'landmark', real: true, collision: 'replaced', place: { map: 'lv95', at: [2_480_001, 1_200_000], heading: 0, height: 400, replaces: [{ id: 'B1', at, size: [12, 8] }], ...place } });
+  passes(checkFiles(folder(landmark(over, { clears: { buildings: [{ id: 'B2', at: over, size: [5, 5] }], pitches: [{ at: over, size: [5, 5] }] } }))));
+  breaks(checkFiles(folder(landmark([2_479_400, 1_200_000]))), 'place');
+  breaks(checkFiles(folder(landmark(over, { at: over }))), 'place');
+});
+
 test('object.json: a place in degrees', () => {
   const one = { id: 'osm-w1', at: [7.3587, 48.078], size: [12, 8] };
   const replacing = { kind: 'landmark', collision: 'replaced' };

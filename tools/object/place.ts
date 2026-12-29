@@ -3,7 +3,7 @@
  * rectangle, which also has a strip outside the border, and degrees (`wgs84`) everywhere else. Browser-safe.
  */
 import { wgs84ToLv95 } from '../lib/lv95.ts';
-import { LV95, type ObjectPlace } from './standard.ts';
+import { LV95, MAX_SIDE, type ObjectPlace } from './standard.ts';
 
 /** Where degrees can be. */
 export const WGS84 = { lon: [-180, 180], lat: [-90, 90] } as const;
@@ -18,22 +18,31 @@ const NEAR_LV95 = { lon: [5, 12], lat: [45, 49] } as const;
 const DEGREE = 111_320;
 
 const within = (v: number, [min, max]: readonly [number, number]): boolean => v >= min && v <= max;
-const inLv95 = (e: number, n: number): boolean => within(e, LV95.e) && within(n, LV95.n);
+const inLv95 = (e: number, n: number, over = 0): boolean => within(e, [LV95.e[0] - over, LV95.e[1] + over]) && within(n, [LV95.n[0] - over, LV95.n[1] + over]);
 const round = (v: number, digits: number): number => Math.round(v * 10 ** digits) / 10 ** digits;
 
-/** Whether these two numbers can be the `at` of a place (or of a building) in this system. It does not say that the system is the right one there: see `mapFor`. */
+/** The Swiss coordinates of a point in degrees; undefined: it is outside their rectangle. */
+function swiss([lon, lat]: readonly [number, number]): readonly [e: number, n: number] | undefined {
+  if (!within(lon, NEAR_LV95.lon) || !within(lat, NEAR_LV95.lat)) return undefined;
+  const { e, n } = wgs84ToLv95({ lon, lat });
+  return inLv95(e, n) ? [e, n] : undefined;
+}
+
+/** Whether these two numbers can be the `at` of a place in this system. It does not say that the system is the right one there: see `mapFor`. */
 export const isAt = (map: PlaceMap, [x, y]: readonly [number, number]): boolean => (map === 'lv95' ? inLv95(x, y) : within(x, WGS84.lon) && within(y, WGS84.lat));
+
+/** The same for what a place names, a building or a piece of ground: the place decides about the system, and these may lie a little over the edge of the Swiss coordinates. */
+export const isAtNear = (map: PlaceMap, at: readonly [number, number]): boolean => (map === 'lv95' ? inLv95(...at, MAX_SIDE) : isAt(map, at));
 
 /** A point in degrees as the standard writes it: `map` and `at` of a place. Undefined: these are no degrees. */
 export function placeAt(lat: number, lon: number): Pick<ObjectPlace, 'at'> & { map: PlaceMap } | undefined {
-  // (rounded first, so that the written numbers are on the same side of the edge)
-  const at = [round(lon, 7), round(lat, 7)] as const;
-  if (!isAt('wgs84', at)) return undefined;
-  if (within(at[0], NEAR_LV95.lon) && within(at[1], NEAR_LV95.lat)) {
-    const { e, n } = wgs84ToLv95({ lon: at[0], lat: at[1] });
-    if (inLv95(e, n)) return { map: 'lv95', at: [round(e, 2), round(n, 2)] };
-  }
-  return { map: 'wgs84', at };
+  const exact = [lon, lat] as const;
+  if (!isAt('wgs84', exact)) return undefined;
+  const at = swiss(exact);
+  if (at) return { map: 'lv95', at: [round(at[0], 2), round(at[1], 2)] };
+  const short = [round(lon, 7), round(lat, 7)] as const;
+  // (at the edge, the rounded point can be on the other side)
+  return { map: 'wgs84', at: swiss(short) ? exact : short };
 }
 
 /** The system for a point in degrees. Undefined: these are no degrees. */
