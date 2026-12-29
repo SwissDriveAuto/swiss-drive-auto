@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Kiti darbai',
   'credits.works.software': 'Programinė įranga',
   'credits.work.changes': 'Pakeitimai: {changes}',
+  'credits.work.madeUp': 'Išgalvotas pastatas',
+  'credits.work.former': 'Buvęs pastatas',
+  'credits.work.insideMadeUp': 'Vidus išgalvotas',
+  'credits.work.insideFormer': 'Vidus toks, koks buvo anksčiau',
 };

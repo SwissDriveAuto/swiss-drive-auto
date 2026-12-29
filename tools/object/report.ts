@@ -3,7 +3,7 @@
 /** The rules an object can break; the text of a problem may change, these stay. */
 export type Rule =
   | 'zip' | 'zip-size' | 'path' | 'files'
-  | 'json' | 'format' | 'id' | 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'real' | 'place' | 'collision' | 'vehicle'
+  | 'json' | 'format' | 'id' | 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'real' | 'place' | 'collision' | 'vehicle' | 'reality'
   | 'glb' | 'file-size' | 'outside-link' | 'content' | 'compression' | 'geometry' | 'triangles' | 'materials' | 'images' | 'image-size' | 'model-size' | 'origin'
   | 'part' | 'wheel' | 'vehicle-size' | 'paint';
 

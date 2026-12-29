@@ -92,7 +92,7 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
-  /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
+  /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object, and one that is made up or gone. */
   rank: number;
   /** It is not shown, as the height of the ground under it is not known: `waits` for it, or `lost`: it cannot be read. */
   ground?: 'waits' | 'lost';
@@ -666,7 +666,7 @@ export class LandmarkLayer {
       this.turnTo(root, last);
       this.root.add(root);
       const state = item.extra?.entry.state;
-      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
+      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : !state ? 1 : (item.extra?.entry.reality?.outside ?? 'real') === 'real' ? 2 : 3, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
       // (the ground is read only now: who waits for it holds back no other model)

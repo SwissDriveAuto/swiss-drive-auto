@@ -411,10 +411,10 @@ export class Landmark {
    * Writes the two files. `ground`: the height (LN02) that is 0 in the model; what lies deeper is its foot. The origin is
    * the middle of what stands there, as the standard asks. A landmark that replaces nothing says where its front looks
    * (`heading`; north here is its back) and what is solid (`collision`, or a
-   * function that makes it from the origin of the model). `clears`: what is gone from the map. `materials`:
-   * its own kinds of surface, as in KINDS, with more of a `MakeMaterial`.
+   * function that makes it from the origin of the model). `clears`: what is gone from the map. `reality`: for a building
+   * that is made up or gone. `materials`: its own kinds of surface, as in KINDS, with more of a `MakeMaterial`.
    */
-  write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced', clears, materials: own = {} }, folder = path.join(MODELS, id)) {
+  write({ id, name, ground, sheet, year = 2024, notes = [], heading = 180, collision = 'replaced', clears, reality, materials: own = {} }, folder = path.join(MODELS, id)) {
     const all = [...this.surfaces.values()].flat().flatMap((t) => t.points);
     const box = (points) => [0, 1, 2].map((k) => points.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])], [Infinity, -Infinity]));
     const height = box(all)[2][1] - ground;
@@ -477,7 +477,7 @@ export class Landmark {
         ...(sheet ? [{ use: 'model', title: `swissBUILDINGS3D 3.0, sheet ${sheet}, ${year} (the shapes)`, author: '© swisstopo', url: 'https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0', licence: 'LicenseRef-swisstopo' }] : []),
         ...notes.map((title) => ({ use: 'measure', title })),
       ],
-      real: true,
+      real: !reality || reality.outside === 'real',
       place: {
         map: 'lv95',
         at: place(turned),
@@ -490,6 +490,7 @@ export class Landmark {
         ...(clears ? { clears } : {}),
       },
       collision: typeof collision === 'function' ? collision(middle) : collision,
+      ...(reality ? { reality } : {}),
     };
     mkdirSync(folder, { recursive: true });
     writeFileSync(path.join(folder, 'model.glb'), writeGlb([node], materials, `${id}.mjs`));

@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Još dela',
   'credits.works.software': 'Softver',
   'credits.work.changes': 'Izmene: {changes}',
+  'credits.work.madeUp': 'Izmišljena zgrada',
+  'credits.work.former': 'Nekadašnja zgrada',
+  'credits.work.insideMadeUp': 'Unutrašnjost je izmišljena',
+  'credits.work.insideFormer': 'Unutrašnjost je kakva je nekad bila',
 };

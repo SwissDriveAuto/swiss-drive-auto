@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Vepra të tjera',
   'credits.works.software': 'Programe',
   'credits.work.changes': 'Ndryshime: {changes}',
+  'credits.work.madeUp': 'Ndërtesë e trilluar',
+  'credits.work.former': 'Ndërtesë që nuk ekziston më',
+  'credits.work.insideMadeUp': 'Brendësia është e trilluar',
+  'credits.work.insideFormer': 'Brendësia është si dikur',
 };

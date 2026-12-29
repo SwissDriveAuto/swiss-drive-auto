@@ -40,7 +40,7 @@ export interface WorkshopState {
   problem?: WorkshopProblem;
 }
 
-export interface WorkshopCredit extends Pick<ExtraObject, 'name' | 'author' | 'licence' | 'sources'> {
+export interface WorkshopCredit extends Pick<ExtraObject, 'name' | 'author' | 'licence' | 'sources' | 'reality'> {
   /** The SHA-256 of the text of its licence, when the licence asks for it. */
   text?: string;
 }

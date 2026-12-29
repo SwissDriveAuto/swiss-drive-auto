@@ -74,7 +74,7 @@ export const isKind = (v: unknown): v is ModelKind => typeof v === 'string' && O
 
 /** Of the whole object, unpacked, with `source/`; a zip may not be larger either. */
 export const PACKAGE_LIMITS = { bytes: 30 * MB, files: 200, path: 200, json: 64 * KB } as const;
-export const MAX_TEXT = { name: 80, author: 80, title: 200, url: 500 } as const;
+export const MAX_TEXT = { name: 80, author: 80, title: 200, url: 500, note: 300 } as const;
 /** The largest side an object may have, m. */
 export const MAX_SIDE = 500;
 /** How far a part may go into the ground, m, so that the object also stands on a slope. */
@@ -239,6 +239,32 @@ export interface ClearedPlace {
 /** Where LV95 coordinates can be. */
 export const LV95 = { e: [2_480_000, 2_840_000], n: [1_070_000, 1_300_000] } as const;
 
+/** What a side of a building is: as it really stands there; invented; or as it once was, when that is gone. */
+export const REALITY_WORDS = ['real', 'made-up', 'former'] as const;
+export type RealityWord = (typeof REALITY_WORDS)[number];
+/** The kinds that can have `reality`: first only buildings. Another kind is a word here, and its own rule for where it can stand (object-json.ts, `checkReality`). */
+export const REALITY_KINDS: readonly ModelKind[] = ['landmark'];
+
+/** Which side of a building is real. An object without it is as `real` says, and nobody has said anything about its inside. */
+export interface ObjectReality {
+  /** Not `real`: then the object has `"real": false` and a place, which every check from before this field refuses. So an older program leaves it out. */
+  outside: RealityWord;
+  /** Left out: the model has no inside. */
+  inside?: RealityWord;
+  /** One line, words of the author. Always there when a side is `former`: when it stood there, and what is a guess. */
+  note?: string;
+}
+
+/** What a game or a page has to say about an object, next to its name: undefined for nothing, because it is all real or has no `reality`. The note is a stranger's: show it as text. */
+export function realityToShow({ reality }: { readonly reality?: ObjectReality }): ObjectReality | undefined {
+  if (!reality || (reality.outside === 'real' && (reality.inside ?? 'real') === 'real')) return undefined;
+  const { outside, inside, note } = reality;
+  return { outside, ...(inside === undefined ? {} : { inside }), ...(note === undefined ? {} : { note }) };
+}
+
+/** Whether a source of an object with an invented outside may give measures: only the map, for the outline and the height. */
+export const isMapData = ({ licence }: Pick<ObjectSource, 'licence'>): boolean => typeof licence === 'string' && Object.hasOwn(LICENCES, licence) && !!LICENCES[licence]!.data;
+
 /** `object.json`. */
 export interface ObjectFile {
   format: typeof OBJECT_FORMAT;
@@ -252,7 +278,7 @@ export interface ObjectFile {
   /** An id of `LICENCES`. */
   licence: string;
   sources: readonly ObjectSource[];
-  /** True: it looks like one that really stands somewhere. False: invented. */
+  /** True: it looks like one that really stands somewhere. False: invented, or gone (`reality` says which). */
   real: boolean;
   /** Only for an object that exists once. */
   place?: ObjectPlace;
@@ -260,5 +286,7 @@ export interface ObjectFile {
   collision: 'none' | 'box' | 'replaced' | readonly CollisionShape[];
   /** Only for the kind `vehicle`, and necessary there. */
   vehicle?: VehicleType;
+  /** Only for a building at a place, when a side of it is made up or gone. */
+  reality?: ObjectReality;
 }
-export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision', 'vehicle'] satisfies (keyof ObjectFile)[];
+export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision', 'vehicle', 'reality'] satisfies (keyof ObjectFile)[];

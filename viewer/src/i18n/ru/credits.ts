@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Другие работы',
   'credits.works.software': 'Программы',
   'credits.work.changes': 'Изменения: {changes}',
+  'credits.work.madeUp': 'Вымышленное здание',
+  'credits.work.former': 'Здание, которого больше нет',
+  'credits.work.insideMadeUp': 'Интерьер вымышлен',
+  'credits.work.insideFormer': 'Интерьер такой, каким был раньше',
 };
