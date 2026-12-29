@@ -1,7 +1,8 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
+import { isAt, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
-import { HEIGHTS, isCollisionShape, isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
+import { HEIGHTS, isCollisionShape, isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v);
@@ -100,13 +101,17 @@ function checkVehicleFields(o: Record<string, unknown>, bad: Bad): void {
   if (o.place !== undefined) bad('place', 'place', 'a vehicle has no place', 'Remove "place".');
 }
 
-const inLv95 = (at: readonly number[]): boolean => isNum(at[0], ...LV95.e) && isNum(at[1], ...LV95.n);
-
 function checkPlace(o: Record<string, unknown>, bad: Bad): void {
   const p = o.place;
   if (o.real !== true) return bad('place', 'place', 'an invented object has no place', 'Remove "place", or write "real": true.');
-  if (!isObj(p) || typeof p.map !== 'string' || !isSlug(p.map) || !isPair(p.at) || !isNum(p.heading, 0, 360)) return bad('place', 'place', 'not a place', 'Write { "map": "lv95", "at": [east, north], "heading": 0 }: Swiss coordinates in metres, and the direction of its front in degrees from north, clockwise.');
-  if (p.map === 'lv95' && !inLv95(p.at)) bad('place', 'place.at', 'not in Switzerland', 'Write first east (it starts with 2), then north (it starts with 1), both with seven digits.');
+  if (!isObj(p) || !isPlaceMap(p.map) || !isPair(p.at) || !isNum(p.heading, 0, 360)) return bad('place', 'place', 'not a place', 'Write { "map": "lv95", "at": [east, north], "heading": 0 }: Swiss coordinates in metres, and the direction of its front in degrees from north, clockwise. Far from Switzerland write "map": "wgs84" and "at": [longitude, latitude] in degrees.');
+  if (!isAt(p.map, p.at)) {
+    if (p.map === 'lv95') bad('place', 'place.at', 'not in the area of the Swiss coordinates', 'Write first east (it starts with 2), then north (it starts with 1), both with seven digits. Far from Switzerland write "map": "wgs84" and "at": [longitude, latitude] in degrees.');
+    else bad('place', 'place.at', 'not a longitude and a latitude', 'Write first the longitude (-180 to 180, east is positive), then the latitude (-90 to 90, north is positive), in degrees.');
+  } else if (p.map === 'wgs84') {
+    const { map, at } = placeAt(p.at[1], p.at[0])!;
+    if (map === 'lv95') bad('place', 'place.map', 'a place in or near Switzerland has Swiss coordinates', `Write "map": "lv95" and "at": [${at.join(', ')}], and every other "at" in "place" in Swiss coordinates too.`);
+  }
   if (p.height !== undefined && !isNum(p.height, ...HEIGHTS)) bad('place', 'place.height', 'not a height', 'Write the metres above the sea of the height 0 of the model, or leave it out: then it stands on the ground.');
   if (p.clears !== undefined) checkClears(o, p.clears, p.at, p.map, bad);
   if (p.replaces === undefined) return;
@@ -114,18 +119,17 @@ function checkPlace(o: Record<string, unknown>, bad: Bad): void {
   // (the ground of the map is not the same at every distance, but the plain buildings stay where they are)
   if (p.height === undefined) bad('place', 'place.height', 'a landmark that replaces buildings needs its height', 'Write the metres above the sea (LN02) of the height 0 of the model.');
   if (!Array.isArray(p.replaces) || !p.replaces.length || p.replaces.length > MAX_REPLACED) return bad('place', 'place.replaces', `not a list of 1 to ${MAX_REPLACED}`, 'Name each building of the map that the model stands for, and no other.');
-  p.replaces.forEach((r: unknown, i) => checkBox(r, `place.replaces[${i}]`, true, p.at as number[], p.map as string, bad));
+  p.replaces.forEach((r: unknown, i) => checkBox(r, `place.replaces[${i}]`, true, p.at as [number, number], p.map as PlaceMap, bad));
 }
 
 /** A building of the map, or a piece of ground (`named`: with a number). */
-function checkBox(r: unknown, field: string, named: boolean, from: readonly number[], map: string, bad: Bad): void {
-  const good = isObj(r) && (!named || isText(r.id, 80)) && isPair(r.at) && (map !== 'lv95' || inLv95(r.at)) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
-  if (!good) return bad('place', field, named ? 'not a building' : 'not a piece of ground', `Write { ${named ? '"id": "…", ' : ''}"at": [east, north], "size": [width, depth] }: ${named ? 'its number in the map, ' : ''}the middle of its box and the size of its box, in metres.`);
-  const to = r.at as number[];
-  if (Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!) > MAX_SIDE) bad('place', field, 'it is far from the landmark', 'Look at the coordinates: a landmark changes only what stands where it is.');
+function checkBox(r: unknown, field: string, named: boolean, from: readonly [number, number], map: PlaceMap, bad: Bad): void {
+  const good = isObj(r) && (!named || isText(r.id, 80)) && isPair(r.at) && isAt(map, r.at) && isPair(r.size) && r.size.every((v) => isNum(v, 0.1, MAX_SIDE));
+  if (!good) return bad('place', field, named ? 'not a building' : 'not a piece of ground', `Write { ${named ? '"id": "…", ' : ''}"at": [${map === 'lv95' ? 'east, north' : 'longitude, latitude'}], "size": [width, depth] }: ${named ? 'its number in the map, ' : ''}the middle of its box and the size of its box in metres.`);
+  if (metresBetween(map, from, r.at as [number, number]) > MAX_SIDE) bad('place', field, 'it is far from the landmark', 'Look at the coordinates: a landmark changes only what stands where it is.');
 }
 
-function checkClears(o: Record<string, unknown>, clears: unknown, at: readonly number[], map: string, bad: Bad): void {
+function checkClears(o: Record<string, unknown>, clears: unknown, at: readonly [number, number], map: PlaceMap, bad: Bad): void {
   if (o.kind !== 'landmark') return bad('place', 'place.clears', 'only a landmark takes something away', 'Remove it, or write "kind": "landmark".');
   const lists = isObj(clears) ? Object.entries(clears) : [];
   if (!lists.length || !lists.every(([name, l]) => ['buildings', 'pitches'].includes(name) && Array.isArray(l) && l.length > 0 && l.length <= MAX_REPLACED)) return bad('place', 'place.clears', 'it does not say what is gone', `Write { "buildings": […], "pitches": […] }, one or both, each with 1 to ${MAX_REPLACED} entries.`);

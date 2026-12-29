@@ -198,9 +198,9 @@ export const HEIGHTS: readonly [min: number, max: number] = [-500, 5000];
 
 /** Where the one real object stands, in the fields of a placed object (viewer/src/object-doc.ts). */
 export interface ObjectPlace {
-  /** The system of the coordinates: `lv95` for all of Switzerland. */
+  /** The system of the coordinates: `lv95` in its rectangle (`LV95`: Switzerland and a strip around it), `wgs84` everywhere else (place.ts, `placeAt`). */
   map: string;
-  /** The model's origin: east and north, m. */
+  /** The model's origin: east and north, m; with `wgs84` longitude and latitude, degrees. So is every `at` below. */
   at: readonly [east: number, north: number];
   /** Where its front looks: degrees clockwise from grid north. */
   heading: number;

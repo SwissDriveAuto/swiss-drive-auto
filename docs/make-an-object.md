@@ -79,12 +79,21 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `licence` | Your own work: `CC0-1.0` (everybody may do everything) or `CC-BY-4.0` (they must name you). A changed model: its own licence |
 | `sources` | What you used; `[]` for nothing. See below |
 | `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it |
-| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
+| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. For a place in another country see [below](#a-place-anywhere-in-the-world). A landmark that stands for buildings of the map also has `height` and `replaces`: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
 | `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 24 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
 
 The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }`, `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }` and `{ "shape": "ramp", "at": [x, z], "width": 2, "length": 4, "low": 0, "height": 1, "up": "-z" }`. A ramp is a box with a sloping top, on which people walk up stairs, stands and slopes, and which stops vehicles as a box does: `height` is its high side, which `up` names (`-x`, `+x`, `-z` or `+z`), and `low` the height of the side across from it (down to -5).
 
 A model and its place are two things: the same bench can stand at many places. Without `place`, each player decides where it stands.
+
+### A place anywhere in the world
+
+Each point has one way to be written:
+
+- **In Switzerland and just outside of its border** (east 2480000 to 2840000, north 1070000 to 1300000): `"map": "lv95"`, `"at": [east, north]` in metres.
+- **Everywhere else:** `"map": "wgs84"`, `"at": [longitude, latitude]` in degrees, for example `[7.3586, 48.0779]`. East comes first, as on every map of this standard. Maps on the web show the latitude first: turn the two around. West and south are negative.
+
+`heading` is from true north there. In `replaces` and `clears`, each `at` is in the same system as that of the place; each `size` stays in metres. The check refuses degrees where Swiss coordinates are possible, and says what to write. A game without a map of the place leaves the object out.
 
 ### Sources
 
@@ -186,5 +195,5 @@ A material of a landmark with an emissive colour (`shines` in `building.mjs`, wi
 ## For programmers
 
 - The rules are in [`tools/object/standard.ts`](../tools/object/standard.ts), the check in [`tools/object/check.ts`](../tools/object/check.ts). `checkZip(bytes)` and `checkFiles(files)` run in a browser and on a server: package export `./tools/object-check` ([viewer/ENGINE.md](../viewer/ENGINE.md), "Objects made by others").
-- The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object.
+- The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object. `placeAt(latitude, longitude)` of the same export writes a point as the standard wants it (`map` and `at`), `mapFor(latitude, longitude)` says only the system; both give `undefined` for numbers that are no degrees. The limits are `LV95` and `WGS84`.
 - The game loads [vehicles](make-a-vehicle.md), landmarks ([viewer/ENGINE.md](../viewer/ENGINE.md#landmarks)) and the objects that a host gives ([Extra objects](../viewer/ENGINE.md#extra-objects)). The object catalogue loads the other objects later ([#24](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/24)). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.

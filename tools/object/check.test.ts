@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { zipSync, type Zippable } from 'fflate';
 import { testFolder } from '../lib/test-folder.ts';
 import { isCalming, OBJECT_KINDS } from '../map/world/objects-format.ts';
-import { checkFiles, checkZip, KINDS, LICENCES, OBJECT_JSON, PACKAGE_LIMITS, type ObjectReport, type Rule } from './check.ts';
+import { checkFiles, checkZip, KINDS, LICENCES, mapFor, OBJECT_JSON, PACKAGE_LIMITS, placeAt, type ObjectReport, type Rule } from './check.ts';
 import { checkPath } from './files.ts';
 import { imageHeader } from './image-size.ts';
 import { run } from './main.ts';
@@ -210,7 +210,7 @@ for (const [name, rule, o] of [
   ['Google Maps as a source', 'sources', { ...fields, sources: [{ use: 'measure', title: 'Street View', url: 'https://www.google.ch/maps/@1,2' }] }],
   ['real or invented', 'real', without('real')],
   ['an invented object with a place', 'place', { ...fields, place: PLACE }],
-  ['a place outside Switzerland', 'place', { ...fields, real: true, place: { ...PLACE, at: [1_200_000, 2_600_000] } }],
+  ['a place outside the Swiss coordinates', 'place', { ...fields, real: true, place: { ...PLACE, at: [1_200_000, 2_600_000] } }],
   ['a place without a heading', 'place', { ...fields, real: true, place: { map: 'lv95', at: PLACE.at } }],
   ['no collision', 'collision', without('collision')],
   ['an unknown shape', 'collision', { ...fields, collision: [{ shape: 'cone', at: [0, 0], radius: 1, height: 1 }] }],
@@ -232,6 +232,41 @@ test('object.json: what may be', () => {
   passes(later);
   assert.equal(later.notes.length, 1);
   for (const id of Object.keys(LICENCES)) assert.match(id, /^[A-Za-z0-9.-]+$/);
+});
+
+const inWorld = (at: Json, place: Json = {}, more: Json = {}): Json => ({ ...fields, real: true, ...more, place: { map: 'wgs84', at, heading: 0, ...place } });
+
+test('a place: Swiss coordinates in their rectangle, degrees everywhere else', () => {
+  // in Switzerland, outside of its border but in the rectangle, and far away: Colmar, the Pacific, and where the Swiss formulas give nonsense
+  for (const [lat, lon, map] of [[46.95108, 7.43864, 'lv95'], [45.83967, 9.07438, 'lv95'], [48.0779, 7.3586, 'wgs84'], [45.4642, 9.19, 'wgs84'], [-17.5, -179.99, 'wgs84'], [90, 180, 'wgs84']] as const) {
+    assert.equal(mapFor(lat, lon), map, `${lat}, ${lon}`);
+    passes(checkFiles(folder({ ...fields, real: true, place: { ...placeAt(lat, lon), heading: 0 } })));
+  }
+  assert.deepEqual(placeAt(48.0779, 7.3586), { map: 'wgs84', at: [7.3586, 48.0779] });
+  for (const [lat, lon] of [[91, 0], [0, 181], [NaN, 0], [0, Infinity]] as const) assert.equal(placeAt(lat, lon), undefined);
+  // no point of the world but those in the rectangle gets Swiss coordinates
+  for (let lat = -90; lat <= 90; lat += 0.5) for (let lon = -180; lon <= 180; lon += 0.5) if (mapFor(lat, lon) === 'lv95') assert.ok(lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.7, `${lat}, ${lon}`);
+});
+
+test('object.json: a place in degrees', () => {
+  const one = { id: 'osm-w1', at: [7.3587, 48.078], size: [12, 8] };
+  const replacing = { kind: 'landmark', collision: 'replaced' };
+  passes(checkFiles(folder(inWorld([7.3586, 48.0779], { height: 190, replaces: [one] }, replacing))));
+  // over the line of the date
+  passes(checkFiles(folder(inWorld([179.9999, -17], { height: 1, replaces: [{ ...one, at: [-179.9999, -17] }] }, replacing))));
+  for (const [name, o, where, words] of [
+    ['in Switzerland', inWorld([7.43864, 46.95108]), /place\.map/, /"map": "lv95" and "at": \[(2599|2600)\d{3}(\.\d+)?, (1199|1200)\d{3}(\.\d+)?\]/],
+    ['in the strip outside the border', inWorld([9.07438, 45.83967]), /place\.map/, /"lv95"/],
+    ['no degrees', inWorld([190, 10]), /place\.at/, /longitude/],
+    ['latitude too large', inWorld([10, 100]), /place\.at/, /latitude/],
+    ['metres', inWorld([2_600_000, 1_200_000]), /place\.at/, /longitude/],
+    ['another system', inWorld([7.3586, 48.0779], { map: 'utm' }), /place$/, /wgs84/],
+    ['a building far away', inWorld([7.3586, 48.0779], { height: 190, replaces: [{ ...one, at: [7.3686, 48.078] }] }, replacing), /replaces\[0\]/, /./],
+    ['a building in metres', inWorld([7.3586, 48.0779], { height: 190, replaces: [{ ...one, at: [2_600_000, 1_200_000] }] }, replacing), /replaces\[0\]/, /longitude, latitude/],
+  ] as const) {
+    const { problems } = checkFiles(folder(o));
+    assert.ok(problems.length === 1 && problems[0]!.rule === 'place' && where.test(problems[0]!.where) && words.test(problems[0]!.fix), `${name}: ${JSON.stringify(problems)}`);
+  }
 });
 
 /** An invented landmark that stands for one plain building. */
