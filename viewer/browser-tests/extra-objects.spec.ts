@@ -284,6 +284,7 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     expect(await go(50_000, 0)).toBe(false);
     await expect(page.locator('#message')).toContainText(text('map.noMap', { place: 'The old mill' }));
     expect(await vt((v) => v.races.racing)).toBe(true);
+    expect(await example((e) => e.context.playing())).toBe('race');
     const loaded = () => vt((v) => v.worldStreamer.readyAt(700, 250));
     expect(await loaded(), 'its buildings are missing').toBe(false);
     setTimeout(release, 1500);

@@ -73,7 +73,7 @@ import { type AddressTiles, lv95Of, yawOf } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type TeleportTarget } from './plugins.ts';
+import { playingMode, PluginHost, type TeleportTarget } from './plugins.ts';
 import type { SweepItem } from './benchmark-report.ts';
 
 export { DEFAULT_FEATURES } from './game-options.ts';
@@ -1064,6 +1064,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       position() {
         const p = scenery && playerPosition();
         return p ? lv95Of(scenery!.origin, p.x, p.z) : undefined;
+      },
+      playing() {
+        if (!loaded || !playerPosition()) return undefined;
+        const { races, designer, nav, objectEditor, driving, ride, walker } = game;
+        const run = races?.run;
+        return playingMode({
+          racing: !!run && !run.finished && !run.out,
+          // (while a counted run or its result shows, the map edits no race)
+          designing: !!designer?.on || (!!nav?.mapOpen && !!races?.editor && (!run || races.testing)),
+          placing: placing() || (!!nav?.mapOpen && !!objectEditor?.isOpen),
+          driving: !!driving?.active,
+          onTrain: !!ride,
+          flying: !!walker?.fly,
+        });
       },
       showOnMap: mapArea.showOnMap,
       teleport,
