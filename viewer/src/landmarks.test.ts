@@ -1064,6 +1064,23 @@ test('the credits of extra objects: each work once, with the works that are in i
   ]);
 });
 
+test('a made-up building: checked, kept in the entry, named in the credits, and behind a real one', async (t) => {
+  const reality = { outside: 'made-up' } as const;
+  const checked = checkExtraObject({ ...mill({ reality }), real: true });
+  assert.ok(typeof checked === 'object');
+  assert.deepEqual(checked.entry.reality, reality);
+  assert.match(String(checkExtraObject({ ...mill(), reality: { outside: 'invented' } })), /not a word/);
+  assert.match(String(checkExtraObject({ ...mill(), reality: 'made-up' })), /not a list of fields/);
+  assert.ok(!('reality' in (checkExtraObject(mill()) as { entry: object }).entry), 'nothing new without the field');
+  // the same name and author: two entries, and only one is made up
+  assert.deepEqual(objectCredits([mill(), mill({ id: 'other', reality })]).map((c) => [c.object, c.reality]), [['new-mill', undefined], ['other', reality]]);
+
+  web(t);
+  const { w, until, shown } = world(t, { extraObjects: [mill({ id: 'a-made-up', reality }), mill({ id: 'b-real' })] });
+  await until(() => w.landmarks!.ready.length === 2 && shown().length > 0);
+  assert.deepEqual(shown(), ['b-real']);
+});
+
 test('the credits name OpenStreetMap when a model was measured with it', () => {
   const osm = { use: 'measure', title: 'OpenStreetMap', author: 'OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licence: 'ODbL-1.0' } as const;
   const credit = { title: 'OpenStreetMap', author: 'OpenStreetMap contributors', licence: 'ODbL 1.0', licenceUrl: 'https://spdx.org/licenses/ODbL-1.0.html', url: osm.url };
