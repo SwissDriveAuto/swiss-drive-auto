@@ -325,8 +325,11 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
 /** Whether a relation is an area (its ways are completed). */
 const isArea = (t: Tags): boolean => t.type === 'multipolygon' || t.type === 'boundary';
 
-/** Whether an area that holds the whole box is read. Of the boundaries only a municipality: that of a country or a canton would bring its rivers and roads from far away, for nothing. */
+/** Whether an area that holds the whole box is read. Of the boundaries only a municipality: that of a country or a canton would bring its rivers and roads from far away, for nothing. A multipolygon of a kind that no tool uses (an island) is read too: which kinds count is decided where they are used, here and in `tools/osm-additions`. */
 const isUsedWhole = (t: Tags): boolean => t.type === 'multipolygon' || (t.boundary === 'administrative' && t.admin_level === '8');
+
+/** Whether a way is a road tunnel. One without a node near the box is not read: its height comes from the ground at its mouths, which the import does not have so far out. */
+const isRoadTunnel = (t: Tags): boolean => !!t.highway && !!t.tunnel && t.tunnel !== 'no';
 
 /** The ids of a relation's ways. */
 const wayRefs = (r: OsmRelation): number[] => r.members.flatMap((m) => (m.type === 'way' ? [m.ref] : []));
@@ -415,12 +418,13 @@ class SidesById {
 }
 
 /** Whether lines without a node in the box cross it or, as the outline of an area, hold all of it. */
-function reaches(lines: readonly (readonly LonLat[])[], box: BboxWgs84, area: boolean): boolean {
+function reaches(lines: readonly (readonly (LonLat | undefined)[])[], box: BboxWgs84, area: boolean): boolean {
   const [w, s, e, n] = box;
   let holds = false;
   for (const line of lines)
     for (let i = 1; i < line.length; i++) {
-      const [a, b] = [line[i - 1]!, line[i]!];
+      const [a, b] = [line[i - 1], line[i]];
+      if (!a || !b) continue;
       /** On which side of the line through a and b a place lies. */
       const side = (x: number, y: number): number => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
       if (!(sidesOf(...a, box) & sidesOf(...b, box))) {
@@ -458,6 +462,15 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
     const [nodeSides, waySides] = [new SidesById(), new SidesById()];
     const maybeWays = new Map<number, OsmWay>();
     const maybeAreas: OsmRelation[] = [];
+    const last = { node: -Infinity, way: -Infinity };
+    let ordered = true;
+    const checkOrder = (kind: 'node' | 'way', id: number): void => {
+      if (ordered && id < last[kind]) {
+        ordered = false;
+        log(`warning: the extract is not ordered by id (${kind} ${id} comes after ${last[kind]}): ways and areas that cross or hold the box without a node in it can be missing; order it with osmium sort`);
+      }
+      last[kind] = id;
+    };
     const kinds: number[] = [];
     for (const b of blobs) {
       if (b.type === 'OSMHeader') {
@@ -473,6 +486,7 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       kinds.push(
         visitBlock(await readBlob(fh, b), {
           node: (id, lon, lat, tags, edited) => {
+            checkOrder('node', id);
             const sides = sidesOf(lon, lat, bbox);
             nodeSides.add(id, sides);
             if (sides) return;
@@ -481,6 +495,7 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
             if (t) out.nodes.push({ id, tags: t, lon, lat });
           },
           way: (id, refs, tags, edited) => {
+            checkOrder('way', id);
             const r = refs();
             if (r.some((x) => out.positions.has(x))) {
               out.ways.set(id, wayOf(id, r, tags(), edited));
@@ -494,7 +509,9 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
               before = sides;
             }
             waySides.add(id, all);
-            if (across || (all === ALL_SIDES && r[0] === r.at(-1))) maybeWays.set(id, wayOf(id, r, tags(), edited));
+            if (!across && !(all === ALL_SIDES && r[0] === r.at(-1))) return;
+            const t = tags();
+            if (!isRoadTunnel(t)) maybeWays.set(id, wayOf(id, r, t, edited));
           },
           relation: (read) => {
             const r = read();
@@ -533,16 +550,20 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
               if (missing.has(id)) at(id, lon, lat, edited);
             },
           });
-    const line = (x: OsmWay): LonLat[] => x.refs.flatMap((r) => (out.positions.has(r) ? [out.positions.get(r)!] : []));
+    /** Whether ways reach the box: a node that the extract lacks leaves a gap, and an outline with a gap holds nothing. */
+    const reach = (ways: readonly OsmWay[]): boolean => {
+      const lines = ways.map((x) => x.refs.map((r) => out.positions.get(r)));
+      return reaches(lines, bbox, isClosed(ways) && lines.every((l) => l.every(Boolean)));
+    };
     const keep = (x: OsmWay): void => {
       if (!out.ways.has(x.id)) out.ways.set(x.id, x);
       for (const r of x.refs) maybeNodes.delete(r);
     };
     const before = [out.ways.size, out.relations.length] as const;
-    for (const x of maybeWays.values()) if (reaches([line(x)], bbox, isClosed([x]))) keep(x);
+    for (const x of maybeWays.values()) if (reach([x])) keep(x);
     for (const r of maybeAreas) {
       const ways = wayRefs(r).flatMap((x) => maybeWays.get(x) ?? []);
-      if (!reaches(ways.map(line), bbox, isClosed(ways))) continue;
+      if (!reach(ways)) continue;
       out.relations.push(r);
       ways.forEach(keep);
     }

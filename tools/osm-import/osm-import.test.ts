@@ -100,7 +100,7 @@ test('an extract keeps the ways that touch the box whole, and the tagged nodes i
 });
 
 test('an extract keeps what crosses or holds the box without a node in it, not what only passes near', async () => {
-  const strings = ['', 'type', 'multipolygon', 'outer', 'inner', 'highway', 'primary', 'natural', 'water', 'boundary', 'administrative', 'admin_level', '4', '8'];
+  const strings = ['', 'type', 'multipolygon', 'outer', 'inner', 'highway', 'primary', 'natural', 'water', 'boundary', 'administrative', 'admin_level', '4', '8', 'tunnel', 'yes', 'railway', 'rail'];
   const nodes: [number, number][] = [];
   /** Adds the nodes of a line, in thousandths of a degree from the middle of the box, which reaches 10 to each side; a closed line ends on its first node. */
   const line = (...pts: [number, number][]): number[] => {
@@ -112,7 +112,7 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
   };
   const square = (r: number): [number, number][] => [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
   const around = line(...square(40));
-  const way = (id: number, refs: number[], tags: number[] = []): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, tags.slice(0, 1)), ...bytes(3, tags.slice(1)), ...bytes(8, deltas(refs))]);
+  const way = (id: number, refs: number[], tags: number[] = []): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, tags.filter((_, i) => i % 2 === 0)), ...bytes(3, tags.filter((_, i) => i % 2 === 1)), ...bytes(8, deltas(refs))]);
   const [road, water] = [[5, 6], [7, 8]];
   const ways = [
     way(1, line([-50, 0], [50, 3]), road), // crosses
@@ -127,6 +127,9 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
     way(12, around.slice(2)),
     way(13, line(...square(20))), // the hole of the second lake; closed, so it counts as an area that holds the box
     way(14, line([0, 0], [100, 0]), road), // a node inside
+    way(15, line([-50, 1], [50, 1]), [...road, 14, 15]), // a road tunnel: the ground at its mouths is not known
+    way(16, line([-50, 2], [50, 2]), [16, 17, 14, 15]), // a railway tunnel
+    way(17, [...line([-50, 5]), 998, 999, ...line([50, 5])], [16, 17]), // crosses only where the extract lacks its nodes
   ];
   const area = (id: number, keys: number[], values: number[], members: [number, number][]): number[] => bytes(4, [...varint(8), ...varint(id), ...bytes(2, keys), ...bytes(3, values), ...bytes(8, members.map(([, role]) => role)), ...bytes(9, deltas(members.map(([ref]) => ref))), ...bytes(10, members.map(() => 1))]);
   const block = [
@@ -146,11 +149,27 @@ test('an extract keeps what crosses or holds the box without a node in it, not w
     const file = path.join(dir, 'tiny.osm.pbf');
     await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
     const x = await readExtract(file, [-30.01, 39.99, -29.99, 40.01]);
-    assert.deepEqual([...x.ways.keys()].sort((a, b) => a - b), [1, 5, 6, 11, 12, 13, 14]);
+    assert.deepEqual([...x.ways.keys()].sort((a, b) => a - b), [1, 5, 6, 11, 12, 13, 14, 16]);
     assert.deepEqual(x.relations.map((r) => r.id), [20, 23]);
     assert.deepEqual(new Set(x.positions.keys()), new Set([...x.ways.values()].flatMap((w) => w.refs)), 'every node of what is kept, and no other');
     const map = new LocalMap(x, { id: 'test', fromWgs84: (g) => ({ e: g.lon, n: g.lat }), toWgs84: (p) => ({ lon: p.e, lat: p.n }) });
     assert.deepEqual([...map.areas((t) => t.natural === 'water')].map((a) => [a.id, a.polygons.length]), [['w6', 1], ['r20', 1]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('an extract that is not ordered by id gets one warning', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    for (const [ids, warnings] of [[[1, 2, 3, 4], 0], [[3, 1, 4, 2], 1]] as const) {
+      const dense = [...bytes(1, deltas(ids)), ...bytes(8, deltas([0, 1, 2, 3])), ...bytes(9, deltas([0, 1, 2, 3]))];
+      const file = path.join(dir, `${warnings}.osm.pbf`);
+      await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', [...bytes(1, bytes(1, [])), ...bytes(2, bytes(2, dense))])]));
+      const lines: string[] = [];
+      await readExtract(file, [-1, -1, 1, 1], (l) => lines.push(l));
+      assert.equal(lines.filter((l) => l.startsWith('warning: ')).length, warnings, lines.join('\n'));
+    }
   } finally {
     await rm(dir, { recursive: true });
   }
