@@ -65,6 +65,16 @@ export interface RaceStartedEvent {
   physics: PhysicsOptions;
 }
 
+/** `raceGatePassed`: the vehicle passed the gate that was next, but not the last one (that is `raceFinished`). A gate that was missed counts only when the vehicle comes back to it. */
+export interface RaceGatePassedEvent extends RaceStartedEvent {
+  /** The gate, from 0: the checkpoints of every lap in the order of `splits` of `raceFinished`, and the start line at the end of each lap. */
+  gate: number;
+  /** How many gates the run has, all laps, with the finish. */
+  gates: number;
+  /** s from the start. */
+  time: number;
+}
+
 /**
  * Why a run ended without a finish: `given-up` the player ended the race or the test drive; `left-vehicle` they got out;
  * `teleport`; `restart` back to the start line, also by a change of the vehicle; `other-run` another run was started;
@@ -150,6 +160,7 @@ export interface GameEvents {
   worldReady: WorldReadyEvent;
   raceReady: RaceStartedEvent;
   raceStarted: RaceStartedEvent;
+  raceGatePassed: RaceGatePassedEvent;
   raceFinished: RaceFinishedEvent;
   raceAborted: RaceAbortedEvent;
   teleported: TeleportedEvent;

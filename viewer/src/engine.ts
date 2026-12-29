@@ -46,6 +46,7 @@ export type {
   RaceStartedEvent,
   RaceFinishedEvent,
   RaceAbortedEvent,
+  RaceGatePassedEvent,
   RaceAbortReason,
   RaceStartKind,
   PhysicsOptions,
