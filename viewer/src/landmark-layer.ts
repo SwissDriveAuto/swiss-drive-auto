@@ -92,6 +92,8 @@ export interface Landmark {
   replaces: readonly BuildingBox[];
   /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
   rank: number;
+  /** It is not shown, as the height of the ground under it is not known: `waits` for it, or `lost`: it cannot be read. */
+  ground?: 'waits' | 'lost';
 }
 
 interface Item extends LandmarkEntry {
@@ -111,6 +113,8 @@ interface Item extends LandmarkEntry {
   loose?: boolean;
   /** The height of that ground, taken once for each place. */
   foot?: number;
+  /** While that ground is read: ends it. */
+  asks?: AbortController;
   /** Its shapes, for as long as it is near. */
   shapes?: Group;
 }
@@ -126,8 +130,8 @@ export interface LandmarkLayerOptions {
   ground(x: number, z: number): number | undefined;
   /** Whether the map has ground there, loaded or not. A map that grows can have it later. */
   hasGround(x: number, z: number): boolean;
-  /** Reads the height of the finest ground that the map has there; undefined: none of it can be read. */
-  finestGround(x: number, z: number, signal: AbortSignal): Promise<number | undefined>;
+  /** The height of the finest ground that the map has there, at once when it is known; undefined: none of it can be read. */
+  finestGround(x: number, z: number, signal: AbortSignal): number | undefined | Promise<number | undefined>;
   /** Gives the model the light, the snow and the haze of the buildings, once, and makes it ready to be drawn without a pause. */
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
@@ -158,6 +162,8 @@ export class LandmarkLayer {
   private hiders: readonly Item[] = [];
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
+  /** The player's own objects whose ground could not be read somewhere: told once. */
+  private readonly noGround = new Set<string>();
   /** Ids that came twice: told once. */
   private readonly twice = new Set<string>();
   /** The extra objects within the budget, and for which distance and which places of the eyes they were chosen. */
@@ -344,8 +350,7 @@ export class LandmarkLayer {
     if (!isModel(item.state)) return;
     this.turnTo(item.state.root, entry.place);
     // (on free ground the height comes in `stand`)
-    if (item.loose) this.settle(item, item.state.root);
-    else if (item.state.replaces.length) this.lift(item.state.root, height!);
+    this.settle(item, item.state);
   }
 
   /** Puts the root of a model over its place; its height comes in `stand`. */
@@ -390,8 +395,8 @@ export class LandmarkLayer {
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
-    for (const { id, root, replaces } of this.ready)
-      if (replaces.length && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    for (const { id, root, replaces, ground } of this.ready)
+      if (replaces.length && !ground && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
     return tops.length ? Math.max(...tops) : undefined;
   }
 
@@ -435,6 +440,7 @@ export class LandmarkLayer {
     const chosen = this.choose(eyes, near);
     let next: { item: Item; d: number } | undefined;
     for (const item of this.items) {
+      if (waitsForGround(item) && !item.asks && !this.groundless(item)) this.settle(item, item.state as Landmark);
       const d = nearestEye(eyes, item.x, item.z);
       if (item.extra) {
         if (!chosen.has(item)) this.letGo(item);
@@ -459,9 +465,9 @@ export class LandmarkLayer {
     return !!loose && !this.o.hasGround(x, z);
   }
 
-  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn. */
+  /** A model whose place reaches within `within` m of (x, z) is on its way, or waits for its turn or its ground. */
   comingNear(x: number, z: number, within: number): boolean {
-    return this.items.some((i) => (i.state instanceof AbortController || (!i.state && !i.extra && !this.groundless(i))) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
+    return this.items.some((i) => (i.state instanceof AbortController || (((!i.state && !i.extra) || waitsForGround(i)) && !this.groundless(i))) && Math.hypot(i.x - x, i.z - z) - i.reach <= within);
   }
 
   private loading(extra: boolean): number {
@@ -499,6 +505,8 @@ export class LandmarkLayer {
   /** The model goes; its shapes, and that it failed, stay. */
   private letGo(item: Item): void {
     if (!item.state || item.state === 'failed') return;
+    item.asks?.abort();
+    delete item.asks;
     if (item.state instanceof AbortController) item.state.abort();
     else this.drop(item.state);
     item.state = undefined;
@@ -527,26 +535,46 @@ export class LandmarkLayer {
   }
 
   /**
-   * The height of a model in the place of buildings that has none of its own: that of the finest ground at its middle. It is
-   * read once, and apart from the ground that is drawn and driven on: that one gets coarser with the distance, and the plain
-   * buildings beside the model do not move with it. The foot of the buildings that it stands for says less: walls go into
-   * the ground, as deep as each map has them.
+   * The height of a model in the place of buildings. One that has none of its own stands on the finest ground at its middle.
+   * That is read once for each place, and apart from the ground that is drawn and driven on: that one gets coarser with the
+   * distance, and the plain buildings beside the model do not move with it. The foot of the buildings that it stands for says
+   * less: walls go into the ground, as deep as each map has them. Until it is known, the model is not shown.
    */
-  private async footOf(item: Item, signal: AbortSignal): Promise<number | undefined> {
-    const { x, z } = item;
-    const foot = item.foot ?? (await this.o.finestGround(x, z, signal));
-    if (foot !== undefined && item.x === x && item.z === z) item.foot = foot;
-    return foot;
+  private settle(item: Item, state: Landmark): void {
+    item.asks?.abort();
+    delete item.asks;
+    delete state.ground;
+    const y = item.loose ? item.foot : item.height;
+    if (y !== undefined) return this.lift(state.root, y);
+    if (!item.loose) return;
+    state.ground = 'waits';
+    // (the map can get ground there: `update` asks again)
+    if (this.groundless(item)) return;
+    const asks = (item.asks = new AbortController());
+    const take = (foot: number | undefined): void => {
+      // (moved meanwhile, or let go)
+      if (asks.signal.aborted) return;
+      delete item.asks;
+      if (foot === undefined) return this.lostGround(item, state);
+      item.foot = foot;
+      delete state.ground;
+      this.lift(state.root, foot);
+    };
+    const foot = this.o.finestGround(item.x, item.z, AbortSignal.any([asks.signal, this.closed.signal]));
+    if (foot instanceof Promise) void foot.then(take, () => take(undefined));
+    else take(foot);
   }
 
-  /** An own object that was put somewhere else: it keeps its height until the ground there is known. */
-  private settle(item: Item, root: Group): void {
-    const { x, z } = item;
-    void this.footOf(item, this.closed.signal)
-      .then((foot) => {
-        if (foot !== undefined && item.loose && item.x === x && item.z === z && isModel(item.state) && item.state.root === root) this.lift(root, foot);
-      })
-      .catch(() => undefined);
+  /** The ground under it cannot be read. An own object stays loaded: it can be moved to where that is possible. */
+  private lostGround(item: Item, state: Landmark): void {
+    const err = new Error('the ground under it cannot be read');
+    if (item.extra?.area !== OWN) {
+      this.letGo(item);
+      return this.fail(item, err);
+    }
+    state.ground = 'lost';
+    if (!this.noGround.has(item.id)) this.tellMissing(item, err);
+    this.noGround.add(item.id);
   }
 
   private lift(root: Group, y: number): void {
@@ -584,13 +612,11 @@ export class LandmarkLayer {
       const signal = AbortSignal.any([abort.signal, this.closed.signal]);
       const { place, root, cost } = await item.read(signal);
       if (!current()) return this.free(root);
-      root.position.y = place.height ?? 0;
       if (!item.extra && place.replaces && place.height === undefined) {
         item.loose = true;
         // (the list says only about where it stands)
         Object.assign(item, { x: place.at[0] - this.o.origin.e0, z: this.o.origin.n0 - place.at[1] });
       }
-      if (item.loose && !(await this.readyToStand(item, root, signal))) return;
       if (cost) item.extra!.cost = cost;
       this.chosen = undefined;
       root.name = `landmark ${item.id}`;
@@ -600,39 +626,29 @@ export class LandmarkLayer {
       if (!current()) return this.free(root);
       // (an own object can stand somewhere else since it was first given, also higher)
       const last = item.extra?.entry.place ?? place;
-      root.position.y = last.height ?? item.foot ?? root.position.y;
+      root.position.y = last.height ?? 0;
       this.turnTo(root, last);
       this.root.add(root);
       const state = item.extra?.entry.state;
       const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
-      // (moved while it was made ready)
-      if (item.loose && item.foot === undefined) this.settle(item, root);
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
+      // (the ground is read only now: who waits for it holds back no other model)
+      if (item.loose) this.settle(item, landmark);
     })().catch((err: unknown) => {
-      if (!current()) return;
-      item.state = 'failed';
-      if (item.extra) this.failed.add(item.id);
-      this.chosen = undefined;
-      this.log(`"${item.id}" is not shown, ${item.collision ? 'its simple shapes are' : 'what the map has there is'}: ${messageOf(err)}`, item.extra && EXTRA);
+      if (current()) this.fail(item, err);
     });
   }
 
-  /** Puts a model on the ground before it is shown; false: this is not possible (now), and `root` is freed. */
-  private async readyToStand(item: Item, root: Group, signal: AbortSignal): Promise<boolean> {
-    const mine = item.state;
-    let foot: number | undefined;
-    if (!this.groundless(item)) foot = await this.footOf(item, signal).catch(() => undefined);
-    if (foot !== undefined && item.state === mine && !this.closed.signal.aborted) {
-      root.position.y = foot;
-      return true;
-    }
-    this.free(root);
-    if (item.state !== mine || this.closed.signal.aborted) return false;
-    if (!this.groundless(item)) throw new Error('the ground under it cannot be read');
-    // (the map can get ground there: then it is loaded again)
-    item.state = undefined;
-    return false;
+  private fail(item: Item, err: unknown): void {
+    item.state = 'failed';
+    if (item.extra) this.failed.add(item.id);
+    this.chosen = undefined;
+    this.tellMissing(item, err);
+  }
+
+  private tellMissing(item: Item, err: unknown): void {
+    this.log(`"${item.id}" is not shown, ${item.collision ? 'its simple shapes are' : 'what the map has there is'}: ${messageOf(err)}`, item.extra && EXTRA);
   }
 
   private async readLandmark(entry: LandmarkEntry, source: LandmarkSource, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group }> {
@@ -682,6 +698,7 @@ export class LandmarkLayer {
 }
 
 const isModel = (state: Item['state']): state is Landmark => !!state && state !== 'failed' && !(state instanceof AbortController);
+const waitsForGround = ({ state }: Item): boolean => isModel(state) && state.ground === 'waits';
 
 async function readExtra(entry: ExtraObject, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost: ModelCost }> {
   const glb = await fetchExtraModel(entry, signal);

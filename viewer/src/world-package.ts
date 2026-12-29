@@ -1917,7 +1917,7 @@ export class WorldStreamer implements Scenery {
       if (!l.replaces.length || this.landmarks.isCovered(l)) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
-      let gone = l.rank <= 0 && !this.landmarks.previews;
+      let gone = !!l.ground || (l.rank <= 0 && !this.landmarks.previews);
       for (const [it, list] of this.tilesWith(l.replaces)) {
         list.forEach((j, k) => {
           if (j < 0) return;
