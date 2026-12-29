@@ -213,7 +213,7 @@ This is one hall of 50 × 18 m in front of the building, with 28 places. One dri
 |---|---|
 | `floors` | 1 to 4 floors, first the highest |
 | `floors[].depth` | How far the floor is below the height 0 of the model |
-| `floors[].clear` | The free height, 2 to 6 m. It stands on the sign at the entrance |
+| `floors[].clear` | The free height, 2.1 to 6 m. It stands on the sign at the entrance |
 | `floors[].outline` | The corners around the hall. An arc is `{ "around": [x, z], "radius": 13.6, "from": 270, "to": 90 }` |
 | `floors[].rows` | Optional. Parking places side by side: their open ends are on the line, and they lie to the left of it. `count` places, each `length` deep. `pillarEvery: 3` puts a solid pillar at the open end after every third place |
 | `floors[].lamps` | Optional. The z of each row of lamps. The rows go along x. At most 4 rows in the whole garage |
@@ -234,8 +234,9 @@ Other shapes come later: a ramp between two floors, and a level way in at the si
 **What the check asks for:**
 
 - A ramp has at most 20 %. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
+- The free height is at least 2.1 m: the body of a car in the game reaches that high. At the foot of a straight ramp, a car still points down and needs more: 2.4 m for a slope of 15 %, 2.46 m for 20 %. A round ramp needs 2.2 m under the edge of the street.
 - A lane is at least 2.5 m wide, in a round ramp 3 m. The middle of its inner lane is at least 5 m from the middle of the ramp.
-- The ceiling of the first floor is at least 0.5 m below the ground, and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.3 m apart.
+- The ceiling of the first floor is at least 0.5 m below the ground, and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
 - A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free. A hall has at least 50 m².
 - All together is at most 200 m long, at most 20 m deep, and at most 100 m away from the origin of the model.
 - **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp, and not in the 5 m in front of a ramp or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.

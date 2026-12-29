@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
+import { GARAGE_LIMITS } from '../../tools/object/garage-format.ts';
 import { Driving } from './drive.ts';
 import { flightsOf, frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, stairFrame, type Garage, type RoundRamp } from './garage.ts';
 import { Garages } from './garages.ts';
@@ -82,6 +83,21 @@ test('a car drives down a straight ramp, around the hall and out again', () => {
   assert.equal(up.hits, 0);
   assert.ok(up.jump < 0.03);
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(s.d.car.position.x, s.d.car.position.z)) < 0.03);
+});
+
+test('a car gets through the narrowest, steepest and lowest ways in that the check of objects allows', () => {
+  const { slope, lane, footClear, footSlope, clear: [clear] } = GARAGE_LIMITS;
+  for (const steep of [0.05, 0.1, slope]) {
+    const top = 3.2 / steep + 3;
+    const s = scene('straight', (g) => ({ ...g, floors: [{ ...g.floors[0]!, clear: footClear + footSlope * steep }], ramps: [{ kind: 'straight', from: [top, 0], to: [0, 0], width: lane, floor: 0 }] }));
+    const way = [[top + 8, 0], [top, 0], [0, 0], [-40, 0]] as const;
+    put(s, way[0], way[1]);
+    assert.equal(drive(s, way).hits, 0, `${steep}`);
+  }
+  const s = scene('lugano-piazza-castello', (g) => ({ ...g, floors: g.floors.map((f) => ({ ...f, clear })) }));
+  const way: [number, number][] = [[-22, 9.6], [-15, 10], [-12, 7.5], ...circle(11.4, 160, 440), [-6, 11], [-14, 9], [-24, 8]];
+  put(s, way[0]!, way[1]!);
+  assert.equal(drive(s, way).hits, 0);
 });
 
 test('a car drives on the outer lane to both floors, and out on the inner lane', () => {

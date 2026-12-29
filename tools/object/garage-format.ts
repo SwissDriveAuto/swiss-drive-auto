@@ -111,8 +111,13 @@ export const GARAGE_LIMITS = {
   roundLane: 3,
   /** The middle of the inner lane of a round ramp from the middle of the ramp, m: a car of the game turns on 4 m with its wheels at the end. */
   innerRadius: 5,
-  /** The free height, m: a car of the game is up to 1.9 m high. Above 6 m it is no garage, but a mistake. */
-  clear: [2, 6],
+  /** The free height, m: the body of a car reaches up to 2.1 m in the game, and stops under a lower door. Above 6 m it is a mistake. */
+  clear: [2.1, 6],
+  /** The free height at the foot of a straight ramp, m, and how much more for its slope: the car still points down there, and hits the edge of the street in front of it (measured with a car in the game). */
+  footClear: 2.2,
+  footSlope: 1.3,
+  /** The free height of a round ramp under the edge of the street, or under its own beginning, m, for the same reason. */
+  edgeClear: 2.2,
   /** Solid parts of the object leave so much free over the ramps, m: a car and what its camera needs. */
   over: 2.3,
   /** And so much in front of a way in and of a stair, m: a car must reach the ramp straight. */

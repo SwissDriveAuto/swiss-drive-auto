@@ -16,6 +16,8 @@ type Range = readonly [min: number, max: number];
 
 /** Steps along an arc, degrees. */
 const ARC = 5;
+/** So many degrees at the end of the way in of a round ramp have a wall. */
+const WALLED = 6;
 /** A gap or an overlap that nobody sees, m. */
 const TINY = 0.05;
 
@@ -100,8 +102,8 @@ function checkFloors(g: Garage, ground: number, rings: readonly Vec2[][], bad: B
     const where = `floors[${i}]`;
     const ring = rings[i]!;
     if (ring.length > MAX.points) return no(`${where}.outline`, `its arcs give ${ring.length} points, at most ${MAX.points} are possible`, 'Use fewer arcs.');
+    if (crossesItself(ring)) return no(`${where}.outline`, 'the line around the hall crosses itself', 'Write the corners one after the other around the hall. An arc goes from "from" to "to": turn the two around when it runs the wrong way.');
     if (ring.length < 3 || Math.abs(areaOf(ring)) < MAX.area) return no(`${where}.outline`, `the hall is smaller than ${MAX.area} m²`, 'Write the corners around the whole hall, in metres.');
-    if (crossesItself(ring)) no(`${where}.outline`, 'the line around the hall crosses itself', 'Write the corners one after the other around the hall. An arc goes from "from" to "to": turn the two around when it runs the wrong way.');
     if (f.depth > MAX.depth) no(`${where}.depth`, `the floor is ${m(f.depth)} below the ground, more than ${MAX.depth} m`, 'Write how deep it lies below the height 0 of the object, in metres.');
     const over = i ? g.floors[i - 1]!.depth + SLAB : STREET;
     const ceiling = f.depth - f.clear;
@@ -146,7 +148,7 @@ function checkStair(g: Garage, s: Stair, where: string, rings: readonly Vec2[][]
 
 /** False: it is so wrong that what it means together with the others says nothing. */
 function checkStraight(g: Garage, r: StraightRamp, where: string, rings: readonly Vec2[][], boxes: readonly Vec2[][], bad: Bad): boolean {
-  const { depth, rows } = g.floors[r.floor]!;
+  const { depth, clear, rows } = g.floors[r.floor]!;
   const ring = rings[r.floor]!;
   const length = lengthOf(r);
   // (it is rounded at both ends)
@@ -154,6 +156,9 @@ function checkStraight(g: Garage, r: StraightRamp, where: string, rings: readonl
   if (run <= 0 || depth / run > MAX.slope + 1e-6) {
     bad(where, `the ramp is too steep: ${m(depth)} down on ${m(length)}${run > 0 ? `, ${percent(depth / run)}` : ''}. At most ${percent(MAX.slope)} are possible`, `Make it at least ${m(Math.ceil((depth / MAX.slope + 2 * ROUND_STRAIGHT) * 100) / 100)} long: it is flat over the first and the last ${ROUND_STRAIGHT} m.`);
     if (run <= 0) return false;
+  } else {
+    const needed = MAX.footClear + (MAX.footSlope * depth) / run;
+    if (clear < needed) bad(where, `a car hits the edge of the ceiling at the foot of the ramp: ${m(clear)} free height is not enough for a slope of ${percent(depth / run)}`, `Make the ramp longer, or "clear" of floors[${r.floor}] at least ${+(needed + 0.005).toFixed(2)}. When the real garage is lower, say so in the title of a source.`);
   }
   const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
   const foot = ring.some((p, i) => {
@@ -169,7 +174,11 @@ function checkStraight(g: Garage, r: StraightRamp, where: string, rings: readonl
     return false;
   }
   const own = stripe(r, 0, length);
-  for (let i = 0; i <= r.floor; i++) if (overlap(own, rings[i]!)) bad(where, `the ramp goes through the hall of floors[${i}]`, 'It lies outside of its hall and of the halls above it, and touches its hall only at "to". Cut it out of the outline.');
+  const through = rings.slice(0, r.floor + 1).findIndex((other) => overlap(own, other));
+  if (through >= 0) {
+    bad(where, `the ramp goes through the hall of floors[${through}]`, 'It lies outside of its hall and of the halls above it, and touches its hall only at "to". Cut it out of the outline.');
+    return false;
+  }
   if (boxes.some((b) => overlap(own, b))) bad(where, 'the ramp goes through the stairs', 'Move one of them.');
   const room = stripe(r, length, length + MAX.foot);
   if (!isIn(room, ring) || [...boxes, ...(rows ?? []).map(rowBox)].some((b) => overlap(room, b))) bad(where, 'a car has no room at the foot of the ramp', `Leave ${MAX.foot} m free in the hall behind "to", as wide as the ramp: no wall, no stairs and no parking places.`);
@@ -186,7 +195,10 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
   if (divider - core < MAX.roundLane || outside - divider < MAX.roundLane) no(where, `a lane is narrower than ${MAX.roundLane} m`, '"core", "divider" and "outside" are radii from the middle of the ramp, each larger than the one before by the width of a lane.');
   const inner = (core + divider) / 2;
   if (inner < MAX.innerRadius) no(where, `the inner lane is too narrow a turn: ${m(inner)} from the middle of the ramp`, `Make "core" and "divider" larger: the middle of the lane is at least ${MAX.innerRadius} m from the middle of the ramp.`);
-  for (const [name, [from, to]] of [['top', top], ['landing', landing]] as const) if (((to - from) * Math.PI * outside) / 180 < 2 * MAX.lane) no(`${where}.${name}`, `it is too short: a car does not get through ${m(((to - from) * Math.PI * outside) / 180)}`, `Make it at least ${Math.ceil((360 * MAX.lane) / (Math.PI * outside))} degrees wide.`);
+  for (const [name, [from, to], walled] of [['top', top, WALLED], ['landing', landing, 0]] as const) {
+    const open = Math.max(0, ((to - from - walled) * Math.PI * outside) / 180);
+    if (open < 2 * MAX.lane) no(`${where}.${name}`, `it is too short: a car does not get through ${m(open)}`, `Make it at least ${Math.ceil((360 * MAX.lane) / (Math.PI * outside)) + walled} degrees wide.`);
+  }
   g.floors.reduce((above, f, i) => {
     const turn = i ? 360 - (landing[1] - landing[0]) : landing[0] + 360 - top[1];
     const slope = turn > 0 ? (f.depth - above) / ((turn * Math.PI * inner) / 180) : Infinity;
@@ -198,6 +210,13 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
     const angle = (Math.atan2(street.to[1] - street.from[1], street.to[0] - street.from[0]) * 180) / Math.PI;
     if (Math.abs(angle) > 5 || away < core || away > outside - 1 || street.from[0] > around[0] || street.to[0] < around[0]) no(`${where}.street`, 'the line of the street does not lie behind the middle of the ramp', 'It goes from the side -x to the side +x, on the side -z of the wall in the middle and inside the outer wall. When the street is on another side, turn the whole garage with "turn".');
     else if (top[0] < 90 || top[1] > 200) no(`${where}.top`, 'with a street, one drives in from it', 'Then "top" lies between 90 and 200 degrees, for example [100, 185].');
+    else {
+      // (the last degrees of the flat part have a wall already)
+      const end = top[1] - WALLED;
+      const along = (degrees: number): number => (degrees >= 180 ? -Infinity : away / Math.tan((degrees * Math.PI) / 180));
+      const open = along(top[0]) - Math.max(along(end), -Math.sqrt(outside ** 2 - away ** 2));
+      if (open < 2 * MAX.lane) no(`${where}.top`, `the ramp is open to the street over ${m(Math.max(0, open))} only`, `It needs ${2 * MAX.lane} m: begin "top" at a smaller angle or end it at a larger one, for example [100, 185].`);
+    }
   }
   if (!good) return false;
 
@@ -205,11 +224,14 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
   const spiral = spiralOf(r, g.floors);
   for (let a = top[1] + 10; a <= spiral.end; a += ARC) {
     const depth = spiral.depthAt(a);
-    const above = a - 360 >= spiral.start ? spiral.depthAt(a - 360) + SLAB : 0;
+    // (the first turn has one ceiling with the street at its flat part)
+    const first = a - 360 >= spiral.start && a - 360 < top[1] + 30;
+    const above = a - 360 >= spiral.start ? Math.max(spiral.depthAt(a - 360) + SLAB, first ? STREET : 0) : 0;
     const closed = !!street && [core, inner, divider, (divider + outside) / 2, outside].some((radius) => crossOf(street.from, street.to, onCircle(around, radius, a)) > 0);
-    const free = depth - Math.max(above, closed ? STREET : above);
-    if ((closed || a - 360 >= spiral.start) && free < MAX.clear[0] - 1e-6) {
-      no(where, `at ${Math.round(((a % 360) + 360) % 360)} degrees a lane has only ${m(Math.max(0, free))} free height under ${above > STREET || !closed ? 'the turn above it' : 'the street'}`, `It needs ${m(MAX.clear[0])}. Let the ramp go down earlier (a smaller end of "top"), or make the floors deeper.`);
+    const free = depth - Math.max(above, closed ? STREET : 0);
+    const needed = closed || first ? MAX.edgeClear : MAX.clear[0];
+    if ((closed || above) && free < needed - 1e-6) {
+      no(where, `at ${Math.round(((a % 360) + 360) % 360)} degrees a lane has only ${m(Math.max(0, free))} free height under ${closed ? 'the street' : 'the turn above it'}`, `It needs ${m(needed)}. Let the ramp go down earlier (a smaller end of "top"), or make the floors deeper.`);
       break;
     }
   }
