@@ -83,6 +83,8 @@ const OWN = 'own';
 const CHOOSE = 20;
 /** One that is drawn counts as this much nearer than it is, so that two do not take turns. */
 const STAY = 0.8;
+/** An own object that was moved holds the place of the extra object that it stands for this long while its ground is read, ms: without a connection that has no end. */
+const HOLD_MS = 3000;
 
 /** A landmark whose model is there. */
 export interface Landmark {
@@ -94,8 +96,8 @@ export interface Landmark {
   rank: number;
   /** It is not shown, as the height of the ground under it is not known: `waits` for it, or `lost`: it cannot be read. */
   ground?: 'waits' | 'lost';
-  /** It was drawn when it was moved to where it `waits`: the extra object that it stands for does not come back meanwhile. */
-  holds?: boolean;
+  /** It was drawn when it was moved to where it `waits`: until then (`performance.now()`) the extra object that it stands for does not come back. */
+  holds?: number;
 }
 
 /** The ground at a point: its height, if any of it could be read; `again`: when finer ground, refused by the server now, is worth another try (`performance.now()`). */
@@ -285,7 +287,7 @@ export class LandmarkLayer {
 
   /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. */
   private covered({ id, extra }: Item): boolean {
-    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && (s.state.root.visible || (!!s.state.holds && !!s.asks)));
+    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && (s.state.root.visible || (!!s.asks && (s.state.holds ?? 0) > performance.now())));
   }
 
   /**
@@ -561,7 +563,7 @@ export class LandmarkLayer {
    * less: walls go into the ground, as deep as each map has them. Until it is known, the model is not shown.
    */
   private settle(item: Item, state: Landmark): void {
-    const holds = state.root.visible || !!state.holds;
+    const holds = state.root.visible ? performance.now() + HOLD_MS : state.holds;
     item.asks?.abort();
     delete item.asks;
     delete state.ground;
@@ -570,7 +572,7 @@ export class LandmarkLayer {
     if (y !== undefined) return this.lift(state.root, y);
     if (!item.loose) return;
     state.ground = 'waits';
-    state.holds = holds;
+    if (holds !== undefined) state.holds = holds;
     // (the map can get ground there: `update` asks again)
     if (!this.groundless(item)) this.askGround(item, state);
   }

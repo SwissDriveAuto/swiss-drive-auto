@@ -812,6 +812,29 @@ test('an own object in the place of an extra object is moved: that one stays hid
   assert.equal(ownDrawn(w), false);
 });
 
+for (const [name, fault] of [['no network', () => new TypeError('no answer')], ['503', () => new LoadError('busy', { status: 503 })]] as const)
+  test(`an own object in the place of an extra object is moved, and its ground does not come (${name}): that one is back after a short time`, async (t) => {
+    web(t);
+    const late = clock(t);
+    let there = false;
+    const { w, at, frames, until } = world(t, { extraObjects: [extra()], ownObjects: true, more: levels(1), ground: (file) => { if (file === WEST_FILE) return 23; if (!there && file === 't/1/1_0.bin') throw fault(); return 20; } });
+    at.set(500, 600, 500);
+    const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id);
+    w.landmarks!.setOwn([{ ...ownLoose(), insteadOf: 'well' }]);
+    await until(() => ownDrawn(w) && w.landmarks!.ready.length === 2);
+    w.landmarks!.moveOwn('own-new', EAST);
+    await frames();
+    assert.deepEqual(all(), []);
+    // (moved on meanwhile: the time does not begin again)
+    late.later(2000);
+    w.landmarks!.moveOwn('own-new', placed(521, 450));
+    late.later(1500);
+    await until(() => all().join() === 'well');
+    there = true;
+    await until(() => all().join() === 'own-new');
+    assert.equal(ownHeight(w), 20);
+  });
+
 test('an own object that is moved is hidden until the ground of its new place is known, and the plain buildings are there', async (t) => {
   web(t);
   const { w, late, at, frames, until, plain } = world(t, { ownObjects: true, more: levels(1), ground: (file) => (file.startsWith('t/1/1_1') ? undefined : file.startsWith('t/0/') ? undefined : file === WEST_FILE ? 23 : 25), late: (file) => file === 't/1/1_0.bin' });
