@@ -262,7 +262,7 @@ export function realityToShow({ reality }: { readonly reality?: ObjectReality })
   return { outside, ...(inside === undefined ? {} : { inside }), ...(note === undefined ? {} : { note }) };
 }
 
-/** Whether a source of an object with an invented outside may give measures: only the map, for the outline and the height. */
+/** Whether a source has the licence of a map (swisstopo, OpenStreetMap). The credits say of a made-up building that such a one gave its outline and its height. */
 export const isMapData = ({ licence }: Pick<ObjectSource, 'licence'>): boolean => typeof licence === 'string' && Object.hasOwn(LICENCES, licence) && !!LICENCES[licence]!.data;
 
 /** `object.json`. */

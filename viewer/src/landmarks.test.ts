@@ -10,6 +10,8 @@ import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import { TILE_FLAG_REFINABLE, type WorldManifest } from '../../tools/map/world/types.ts';
 import { checkExtraObject, checkPluginObject } from './extra-object-file.ts';
+import { checkObjectJson } from '../../tools/object/object-json.ts';
+import { Findings } from '../../tools/object/report.ts';
 import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea, type PluginObject } from './extra-objects.ts';
 import { encodeGhost, GhostRecorder } from './ghost.ts';
 import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
@@ -257,6 +259,8 @@ for (const [name, o, problem] of [
   ['a record with a height that is none', { json: record({}, { height: 'high' }) }, /height/],
   ['a record with too many buildings', { json: record({}, { replaces: Array.from({ length: 40 }, () => replaced(TOWER)) }) }, /list/],
   ['a record with shapes that are not in the list', { json: record({ collision: [{ shape: 'box', at: [0, 0], width: 4, length: 2, height: 6 }] }, { replaces: undefined }) }, /do not agree/],
+  ['a building that is made up', { json: record({ real: false, reality: { outside: 'made-up' } }) }, /made-up building.*extra object/],
+  ['a building that is gone', { json: record({ real: false, sources: [{ use: 'measure', title: 'A postcard' }], reality: { outside: 'former', note: 'Until 1962.' } }) }, /former building.*extra object/],
   ['another object than the list says', { json: record({ id: 'new-mill' }) }, /do not agree/],
   ['another place than the list says', { list: [{ id: ID, at: [E0 + 900, N0 - 450] }] }, /do not agree/],
 ] as const)
@@ -1079,6 +1083,34 @@ test('a made-up building: checked, kept in the entry, named in the credits, and 
   const { w, until, shown } = world(t, { extraObjects: [mill({ id: 'a-made-up', reality }), mill({ id: 'b-real' })] });
   await until(() => w.landmarks!.ready.length === 2 && shown().length > 0);
   assert.deepEqual(shown(), ['b-real']);
+});
+
+test('a made-up building of a host on free ground keeps its mark; the standard for everybody refuses it', () => {
+  const free = mill({ reality: { outside: 'made-up' }, collision: 'none', place: placed(600, 600) });
+  const checked = checkExtraObject(free);
+  assert.ok(typeof checked === 'object', String(checked));
+  assert.deepEqual(checked.entry.reality, { outside: 'made-up' });
+  assert.match(String(checkExtraObject({ ...free, reality: null })), /not a list of fields/);
+  const out = new Findings();
+  const { model: _m, sha256: _s, ...fields } = free;
+  assert.equal(checkObjectJson({ format: 'yourmap-object', version: 1, ...fields, real: false }, true, out), undefined);
+  assert.deepEqual(out.problems.map((p) => p.where), ['object.json: place.replaces']);
+});
+
+test('a real and a made-up building at one place: the real one is loaded first, and takes over when it comes late', async (t) => {
+  let send: (() => void) | undefined;
+  const asked = web(t, async (url) => {
+    if (url.includes('real')) await new Promise<void>((give) => (send = give));
+    return answer(GLB);
+  });
+  const reality = { outside: 'made-up' } as const;
+  const { w, frames, until, shown, plain } = world(t, { extraObjects: [mill({ id: 'a-made-up', reality, model: 'https://example.org/invented.glb' }), mill({ id: 'b-real', model: 'https://example.org/real.glb' })] });
+  await until(() => shown().length > 0);
+  await frames();
+  assert.deepEqual([asked[0], shown(), plain(), w.landmarks!.extrasShown(500, 500)[0]!.reality], ['https://example.org/real.glb', ['a-made-up'], SWAPPED, reality]);
+  send!();
+  await until(() => shown()[0] === 'b-real');
+  assert.deepEqual([shown(), plain()], [['b-real'], SWAPPED]);
 });
 
 test('the credits name OpenStreetMap when a model was measured with it', () => {

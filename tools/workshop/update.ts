@@ -94,7 +94,7 @@ function clean({ reality, ...object }: ObjectFile): ObjectFile {
       ...(url === undefined ? {} : { url }),
       // (of what only gave the measures, the standard looks at these two only for OpenStreetMap)
       ...(use === 'measure' && !isNamedMeasure({ use, licence }) ? {} : { ...(author === undefined ? {} : { author: foreign(author) }), licence: licence! }),
-      // (a made-up building names the map that it was measured on by its licence, and is checked again)
+      // (the credits say by it that a map gave a made-up building its outline)
       ...(reality?.outside === 'made-up' && use === 'measure' && isMapData({ licence }) ? { licence: licence! } : {}),
     })),
     ...(reality ? { reality: { outside: reality.outside, ...(reality.inside === undefined ? {} : { inside: reality.inside }), ...(reality.note === undefined ? {} : { note: foreign(reality.note) }) } } : {}),

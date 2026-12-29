@@ -19,7 +19,9 @@ import { sha256 } from './source.ts';
 const STATE_FILE = 'objects.json';
 const LOCK_FILE = 'update.lock';
 const STATE_FORMAT = formatId('workshop-objects');
-const STATE_VERSION = 1;
+/** The second only while an object is made up or gone outside: a program from before that mark reads only the first, so it refuses the folder and never shows such an object as real. */
+const STATE_VERSIONS = [1, 2] as const;
+const versionFor = (objects: readonly StoredObject[]): (typeof STATE_VERSIONS)[number] => (objects.some(({ object }) => (object.reality?.outside ?? 'real') !== 'real') ? 2 : 1);
 
 /** Something that the player may want to know. `kind` stays the same, so a page can say it in its own language; `text` is English. */
 export interface Note {
@@ -117,7 +119,7 @@ export async function readState(dir: string): Promise<State> {
     if (err instanceof SyntaxError) return wrong();
     throw err;
   }
-  if (!isObj(json) || json.format !== STATE_FORMAT || json.version !== STATE_VERSION) return wrong();
+  if (!isObj(json) || json.format !== STATE_FORMAT || !(STATE_VERSIONS as readonly unknown[]).includes(json.version)) return wrong();
   const { release, objects, notes, written, withdrawn = [] } = json;
   const isFile = (f: unknown): boolean => isObj(f) && isSha256(f.sha256) && Number.isInteger(f.size);
   const isStored = (o: unknown): boolean => isObj(o) && isObj(o.object) && isId(o.object.id) && isObj(o.files) && isFile(o.files[MODEL_GLB]) && (o.files[LICENCE_TXT] === undefined || isFile(o.files[LICENCE_TXT]));
@@ -128,7 +130,7 @@ export async function readState(dir: string): Promise<State> {
 }
 
 export const writeState = (dir: string, { release, objects, notes, written, withdrawn }: State): Promise<void> =>
-  writeAtomic(path.join(dir, STATE_FILE), `${JSON.stringify({ format: STATE_FORMAT, version: STATE_VERSION, release, objects, notes, written, ...(withdrawn.length ? { withdrawn } : {}) })}\n`);
+  writeAtomic(path.join(dir, STATE_FILE), `${JSON.stringify({ format: STATE_FORMAT, version: versionFor(objects), release, objects, notes, written, ...(withdrawn.length ? { withdrawn } : {}) })}\n`);
 
 export const writeOwn = (dir: string, name: string, bytes: Uint8Array): Promise<void> => writeAtomic(path.join(dir, name), bytes);
 

@@ -359,6 +359,10 @@ test('object.json: a made-up and a former building, the examples of the guide', 
   // nothing measured, no source, no inside; and one that is gone in the place of what stands there today
   passes(checkFiles(folder({ ...MADE_UP, sources: [], reality: { outside: 'made-up' } })));
   passes(checkFiles(folder({ ...FORMER, place: MADE_UP.place, collision: 'replaced', reality: { ...FORMER.reality, inside: 'former' } })));
+  // any source is possible, also a measured one
+  passes(checkFiles(folder({ ...MADE_UP, sources: [{ use: 'measure', title: 'My tape' }] })));
+  // today's building is gone from the picture, and the one from before has other walls
+  passes(checkFiles(folder({ ...FORMER, place: { ...PLACE, clears: { buildings: MADE_UP.place.replaces } } })));
   // only the inside: the outside stays real
   const inside = { ...LANDMARK, reality: { outside: 'real', inside: 'made-up' } };
   assert.deepEqual(realityToShow(checkFiles(folder(inside)).object!), inside.reality);
@@ -392,7 +396,9 @@ test('object.json: what does not fit together in "reality" is said in one clear 
     ['a note of two lines', gone({ note: 'a\nb' }), 'reality.note', /not a note/],
     ['a long note', gone({ note: 'x'.repeat(301) }), 'reality.note', /not a note/],
     ['gone without a source', { ...FORMER, sources: [] }, 'sources', /needs a source/],
-    ['made up and measured', { ...MADE_UP, sources: [{ use: 'measure', title: 'My tape' }] }, 'sources[0]', /not measured/],
+    ['null', made(null), 'reality', /not a list of fields/],
+    ['a note that nobody can see', gone({ note: '\u200b\u2060 \u3164\u202e' }), 'reality.note', /not a note/],
+    ['made up, and another building is gone', { ...MADE_UP, place: { ...MADE_UP.place, clears: { buildings: MADE_UP.place.replaces } } }, 'place.clears', /takes no other thing/],
     ['made up without a place', { ...MADE_UP, place: undefined, collision: 'none' }, 'place', /needs its place/],
     ['made up on free ground', { ...MADE_UP, place: PLACE, collision: 'none' }, 'place.replaces', /in the place of a building/],
     ['a bench', { ...MADE_UP, kind: 'bench', place: PLACE, collision: 'none' }, 'reality', /only a building/],

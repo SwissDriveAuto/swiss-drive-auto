@@ -2,7 +2,7 @@
 import { isSlug } from '../lib/slug.ts';
 import { isAt, isAtNear, isPlaceMap, metresBetween, placeAt, type PlaceMap } from './place.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
-import { HEIGHTS, isCollisionShape, isKind, isMapData, isNamedMeasure, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, REALITY_KINDS, REALITY_WORDS, SOURCE_USES, VEHICLES, type ObjectFile, type RealityWord } from './standard.ts';
+import { HEIGHTS, isCollisionShape, isKind, isNamedMeasure, isVehicleType, KINDS, LICENCES, LICENCE_TXT, MAX_REPLACED, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, REALITY_KINDS, REALITY_WORDS, SOURCE_USES, VEHICLES, type ObjectFile, type RealityWord } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v);
@@ -22,8 +22,8 @@ function webAddress(v: unknown): URL | undefined {
 const isGoogleMap = (u: URL): boolean =>
   /(^|\.)(maps|earth)\.google\.[a-z.]+$/.test(u.hostname) || u.hostname === 'maps.app.goo.gl' || (/(^|\.)(google\.[a-z.]+|goo\.gl)$/.test(u.hostname) && /^\/(maps|earth|streetview)(\/|$)/.test(u.pathname));
 
-/** The object, when every field is right. `files`: whether a file is there. */
-export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Findings): ObjectFile | undefined {
+/** The object, when every field is right. `anyGround`: a made-up building may stand on free ground too (a host decides that for its own game; the standard does not allow it). */
+export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Findings, anyGround = false): ObjectFile | undefined {
   const before = out.problems.length;
   const bad = (rule: Rule, field: string, problem: string, fix: string): void => out.problem(rule, `${OBJECT_JSON}: ${field}`, problem, fix);
   if (!isObj(json)) {
@@ -44,7 +44,7 @@ export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Fin
 
   if (typeof o.real !== 'boolean') bad('real', 'real', 'not true or false', 'Write true when it looks like one that really stands somewhere, false when you invented it.');
   if (o.place !== undefined && o.kind !== 'vehicle') checkPlace(o, bad);
-  if (o.reality !== undefined) checkReality(o, bad, out);
+  if (o.reality !== undefined) checkReality(o, bad, out, anyGround);
   if (o.kind === 'vehicle') checkVehicleFields(o, bad);
   else {
     checkCollision(o, bad);
@@ -111,7 +111,7 @@ const INSIDES: Readonly<Record<RealityWord, readonly RealityWord[]>> = { real: R
 const isReality = (v: unknown): v is RealityWord => (REALITY_WORDS as readonly unknown[]).includes(v);
 
 /** What is real, made up or gone. Whether the words are true, and whether a building stood on the free ground, only a person can say. */
-function checkReality(o: Record<string, unknown>, bad: Bad, out: Findings): void {
+function checkReality(o: Record<string, unknown>, bad: Bad, out: Findings, anyGround: boolean): void {
   const no = (field: string, problem: string, fix: string): void => bad('reality', field, problem, fix);
   const r = o.reality;
   if (!isObj(r)) return no('reality', 'not a list of fields', 'Write { "outside": "made-up", "inside": "made-up" }.');
@@ -127,17 +127,13 @@ function checkReality(o: Record<string, unknown>, bad: Bad, out: Findings): void
   if (typeof o.real === 'boolean' && o.real !== (outside === 'real')) no('real', o.real ? `a ${outside} building is not real` : 'a building with a real outside is real', `Write "real": ${!o.real}, or correct "outside" in "reality".`);
 
   const former = outside === 'former' || inside === 'former';
-  if (note !== undefined && !isText(note, MAX_TEXT.note)) no('reality.note', 'not a note', `Write one line of at most ${MAX_TEXT.note} characters.`);
+  if (note !== undefined && !(isText(note, MAX_TEXT.note) && /[^\s\p{Cf}\p{DI}]/u.test(note))) no('reality.note', 'not a note', `Write one line of words, at most ${MAX_TEXT.note} characters.`);
   else if (former && note === undefined) no('reality.note', 'what is gone needs a note', 'Write when it stood there and what is a guess, for example "It stood here from 1890 to 1962. The colours are a guess."');
-  if (Array.isArray(o.sources)) {
-    if (former && !o.sources.length) no('sources', 'what is gone needs a source', 'Name at least one that shows how it looked, for example an old picture or a book.');
-    if (outside === 'made-up') o.sources.forEach((s: unknown, i) => {
-      if (isObj(s) && s.use === 'measure' && !isMapData(s)) no(`sources[${i}]`, 'a made-up building is not measured', `Remove it. Only for the outline and the height of the map, write the "licence" of the map: ${list(Object.keys(LICENCES).filter((licence) => isMapData({ licence })))}.`);
-    });
-  }
+  if (former && Array.isArray(o.sources) && !o.sources.length) no('sources', 'what is gone needs a source', 'Name at least one that shows how it looked, for example an old picture or a book.');
 
   if (!isObj(o.place)) no('place', 'a building with "reality" needs its place', 'Add "place": where it stands in the map.');
-  else if (outside === 'made-up' && o.place.replaces === undefined) no('place.replaces', 'a made-up building stands in the place of a building of the map', 'Name that building in "replaces". On free ground only a building that once stood there is possible: "outside": "former".');
+  else if (outside === 'made-up' && o.place.clears !== undefined) no('place.clears', 'a made-up building takes no other thing of the map away', 'Remove "clears". The building that it stands for is in "replaces".');
+  else if (outside === 'made-up' && !anyGround && o.place.replaces === undefined) no('place.replaces', 'a made-up building stands in the place of a building of the map', 'Name that building in "replaces". On free ground only a building that once stood there is possible: "outside": "former".');
 }
 
 function checkPlace(o: Record<string, unknown>, bad: Bad): void {

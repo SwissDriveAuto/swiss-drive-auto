@@ -15,6 +15,8 @@ export async function readLandmark(json: Uint8Array, glb: Uint8Array): Promise<{
   const { problems, object } = checkFiles(new Map([[OBJECT_JSON, json], [MODEL_GLB, glb], [LICENCE_TXT, new Uint8Array()]]));
   const problem = problems[0];
   if (problem) throw new Error(`${problem.where}: ${problem.problem}`);
+  // (nothing says beside a landmark that it is not real, and it stands before every extra object)
+  if (object?.reality && object.reality.outside !== 'real') throw new Error(`it is a ${object.reality.outside} building, and a landmark is a real one: give it as an extra object`);
   const place = object?.place;
   if (object?.kind !== 'landmark' || place?.map !== 'lv95') throw new Error('it is not a landmark with a place in Switzerland');
   return { object, place, root: await readModel(glb) };

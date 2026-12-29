@@ -136,7 +136,7 @@ test('a made-up and a former building are named as that, in every language; the 
   assert.deepEqual(await seen(undefined), ['Ada']);
   assert.deepEqual(await seen({ outside: 'made-up', inside: 'made-up' }), ['Made-up building', 'Ada']);
   assert.deepEqual(await seen({ outside: 'former', inside: 'made-up', note }), ['Former building', 'The inside is made up', note, 'Ada']);
-  assert.deepEqual(await seen({ outside: 'real', inside: 'former', note }), ['The inside is a former one', note, 'Ada']);
+  assert.deepEqual(await seen({ outside: 'real', inside: 'former', note }), ['The inside is as it once was', note, 'Ada']);
   const words = new Set<string>();
   for (const locale of LOCALES) {
     await useLocale(locale);

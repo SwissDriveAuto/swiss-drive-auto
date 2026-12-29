@@ -169,7 +169,7 @@ Without `reality`, nothing changes: `real` says it all. With it, these rules cou
 
 - The kind is `landmark`, and there is a `place`.
 - `real` is about the outside: `false` for `"made-up"` and `"former"`, `true` for `"real"`.
-- **A made-up building** stands in the place of a building of the map: name it in `replaces`, as [above](#a-landmark-in-the-place-of-plain-buildings). It needs no source. It is not measured, so a source with `"use": "measure"` is only possible for the outline and the height of the map, with the licence of that map: `LicenseRef-swisstopo` or `ODbL-1.0`. Give it an invented name.
+- **A made-up building** stands in the place of a building of the map: name it in `replaces`, as [above](#a-landmark-in-the-place-of-plain-buildings). It needs no source. Do not say that you measured it. When the outline and the height come from the map, name that map with `"use": "measure"` and its licence, `LicenseRef-swisstopo` or `ODbL-1.0`: the credits then say "Outline and height from". It cannot have `clears`, which would take other buildings away. Give it an invented name.
 - **A former building** needs a `note` and at least one source. It stands in the place of what is there today (`replaces`), or on free ground where it once stood.
 - **Only the inside is made up:** `"real": true` and `"reality": { "outside": "real", "inside": "made-up" }`.
 
@@ -226,7 +226,7 @@ A former building on free ground:
 }
 ```
 
-**What the check cannot see,** so a person must look: whether a made-up building is clearly different from the real one; whether the building in `replaces` is really in the map; whether a building stood on the free ground, and is gone; whether the note and the sources are true, and the note says when it stood there and what is a guess; whether something marked as real is real.
+**What the check cannot see,** so a person must look: whether a made-up building is clearly different from the real one; whether the building in `replaces` is really in the map; whether a building stood on the free ground, and is gone; whether the note and the sources are true (also that a made-up building does not say it was measured), and the note says when it stood there and what is a guess; whether something marked as real is real.
 
 ## What is gone
 

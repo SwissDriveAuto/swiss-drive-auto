@@ -89,7 +89,7 @@ const now = await updateObjects({
 - After an update, files of objects that are gone are deleted: give the new objects to whoever shows them.
 - A host that reads releases itself (`openRelease`, `verified`) must call `listWithdrawn(source)` first, before every release. When it throws, take nothing new. Leave out each object whose `files['model.glb'].sha256` is on the list, delete your copy, and remember the hashes: only add to them.
 - Errors are a `WorkshopError` with a `code`, and notes have a `kind`. Both stay the same, so translate by them; the texts are English. Errors of the disk come as they are.
-- `object.reality` marks a [made-up or a former building](../../docs/make-an-object.md#a-made-up-or-a-former-building). Show it: `realityToShow(object)` of `./tools/object-check` gives the words. The credits name it. A version of this code from before the field leaves out what is made up or gone outside, with a note (`standard`).
+- `object.reality` marks a [made-up or a former building](../../docs/make-an-object.md#a-made-up-or-a-former-building). Show it: `realityToShow(object)` of `./tools/object-check` gives the words. The credits name it. A version of this code from before the field leaves out what is made up or gone outside, with a note (`standard`), and refuses a folder that has such an object (`folder`: its `objects.json` then has version 2).
 - Names, authors, titles and the note in `reality` are words of strangers. Show them, the notes and the credits as text, never as HTML.
 - The credits name the file with the text of a licence. Show that text too where the licence asks for it.
 

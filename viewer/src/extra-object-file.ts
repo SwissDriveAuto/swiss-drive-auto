@@ -19,8 +19,8 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
   if (!isObj(raw)) return no('it is not a list of fields');
   const { id, kind, name, size, author, licence, sources, collision, place, model, sha256, state, reality } = raw as Record<keyof ExtraObject, unknown>;
   const out = new Findings();
-  // (an invented object without `reality` may stand on a map of a host, and a licence text is a matter of whoever passes the model on)
-  const object = checkObjectJson({ format: OBJECT_FORMAT, version: OBJECT_VERSION, id, kind, name, size, author, licence, sources, collision, place, real: !isObj(reality) || reality.outside === 'real', reality }, true, out);
+  // (an invented object may stand on a map of a host, also a made-up building on free ground, and a licence text is a matter of whoever passes the model on)
+  const object = checkObjectJson({ format: OBJECT_FORMAT, version: OBJECT_VERSION, id, kind, name, size, author, licence, sources, collision, place, real: !isObj(reality) || reality.outside === 'real', reality }, true, out, true);
   const problem = out.problems[0];
   if (problem || !object) return no(problem ? `${problem.where}: ${problem.problem}` : 'it is not an object');
   if (!object.place) return no('it has no place');

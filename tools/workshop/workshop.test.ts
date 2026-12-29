@@ -97,7 +97,7 @@ test('a made-up and a former building keep their mark through a release, an upda
   const note = 'Here \u202euntil 1962. <b onclick="alert(1)">Colours</b> are a guess.';
   const { dir, update } = await setup({
     ...OBJECTS,
-    'd-made-up': { fields: { ...building, name: 'Tower', sources: [outline], reality: { outside: 'made-up', inside: 'made-up' } }, place: replacing },
+    'd-made-up': { fields: { ...building, name: 'Tower', sources: [outline, { use: 'measure', title: 'A dream' }], reality: { outside: 'made-up', inside: 'made-up' } }, place: replacing },
     'e-former': { fields: { ...building, name: 'Hall', collision: 'none', sources: [{ use: 'measure', title: 'A postcard' }], reality: { outside: 'former', inside: 'made-up', note, more: '\u202e' } }, place: PLACE },
     'f-inside': { fields: { kind: 'landmark', real: true, collision: 'none', reality: { outside: 'real', inside: 'made-up' } }, place: PLACE },
     // each says something that is not possible: left out, never shown as real
@@ -117,12 +117,38 @@ test('a made-up and a former building keep their mark through a release, an upda
     assert.ok(checkObjectJson(object, false, out), JSON.stringify(out.problems));
   }
   assert.ok(now.credits.includes('Tower (d-made-up)\n  Made-up building\n  Author'), now.credits);
-  assert.ok(now.credits.includes('  Outline and height from: Outlines of the map\n'));
+  assert.ok(now.credits.includes('  Outline and height from: Outlines of the map\n  Measured with: A dream\n'));
   assert.ok(now.credits.includes(`Hall (e-former)\n  Former building\n  The inside is made up\n  Note: ${clean}\n`));
   assert.ok(now.credits.includes('  The inside is made up\n  Author'));
   assert.equal(now.credits.match(/Made-up|Former|made up|Note/g)!.length, 5);
   assert.deepEqual((await readObjects(dir))!.objects.map(({ object }) => object.reality), now.objects.map(({ object }) => object.reality));
   assert.deepEqual((await update()).changes, { new: [], changed: [], removed: [] });
+});
+
+test('an older program refuses a folder with a building that is made up or gone, and reads every other one', async () => {
+  const { site, dir, update } = await setup({ ...OBJECTS, 'f-inside': { fields: { kind: 'landmark', real: true, collision: 'none', reality: { outside: 'real', inside: 'made-up' } }, place: PLACE } });
+  // (what the reader from before the mark asks of the file)
+  const old = (): boolean => saved(dir).format === 'yourmap-workshop-objects' && saved(dir).version === 1;
+  await update();
+  assert.ok(old());
+  const marked = { fields: { ...building, reality: { outside: 'made-up' } }, place: replacing };
+  site.release({ ...OBJECTS, 'd-made-up': marked });
+  await update();
+  assert.ok(!old());
+  assert.deepEqual(ids(await readObjects(dir)), ['a-fountain', 'b-tower', 'c-bench', 'd-made-up']);
+  assert.deepEqual((await update()).changes, { new: [], changed: [], removed: [] });
+  // gone again, withdrawn, and removed
+  site.release(OBJECTS);
+  await update();
+  assert.ok(old());
+  site.release({ 'd-made-up': marked });
+  await update();
+  assert.ok(!old());
+  site.withdraw(sha256(model('d-made-up')));
+  await update();
+  assert.deepEqual([old(), ids(await readObjects(dir))], [true, []]);
+  await removeObjects(dir);
+  assert.deepEqual(files(dir), []);
 });
 
 // ---- downloading ----
