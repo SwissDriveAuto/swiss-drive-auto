@@ -142,6 +142,10 @@ export class FakeNode extends FakeTarget {
   append(...nodes: (FakeNode | string)[]): void {
     for (const n of nodes) {
       const node = typeof n === 'string' ? Object.assign(new FakeNode('#text'), { textContent: n }) : n;
+      if (node.tag === '#fragment') {
+        this.append(...node.children);
+        continue;
+      }
       node.remove();
       node.parent = this;
       this.children.push(node);
@@ -225,7 +229,7 @@ export class FakeNode extends FakeTarget {
 }
 
 const win = new FakeTarget();
-const page = { body: new FakeNode('body'), activeElement: undefined as unknown as FakeNode, createElement, querySelector: (selector: string) => page.body.all().find((n) => n.matches(selector)) ?? null };
+const page = { createDocumentFragment: () => new FakeNode('#fragment'), body: new FakeNode('body'), activeElement: undefined as unknown as FakeNode, createElement, querySelector: (selector: string) => page.body.all().find((n) => n.matches(selector)) ?? null };
 // a template parses its markup into one drawing: enough for the engine's icons (`iconSvg`)
 function createElement(tag: string): FakeNode {
   const node = new FakeNode(tag);

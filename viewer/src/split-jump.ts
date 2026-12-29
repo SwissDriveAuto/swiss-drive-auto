@@ -4,7 +4,7 @@
  * hurry for it as it does for the jump of one player (`WorldStreamer.coverView`): that would make the others stutter.
  */
 import { coverScreen } from './cover-screen.ts';
-import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
+import { seatFlies, seatPosition, seatYaw, type Seat } from './game-seat.ts';
 import { JUMP_WAIT, JumpWait } from './jump-wait.ts';
 import { t } from './locale.ts';
 import { TELEPORT, Teleporter, type TeleportHost } from './teleport.ts';
@@ -98,13 +98,15 @@ export class SplitJump {
 
   private pose(): { x: number; y: number; z: number; yaw: number } {
     const { x, y, z } = seatPosition(this.seat);
-    return { x, y, z, yaw: seatFlies(this.seat) ? this.seat.desktop.yaw : this.seat.driving!.vehicle.yaw };
+    return { x, y, z, yaw: seatFlies(this.seat) ? seatYaw(this.seat) : this.seat.driving!.vehicle.yaw };
   }
 
   /** The vehicle onto the road at (x, z), or who flies to the height `y` there. */
   private put(x: number, y: number, z: number, yaw: number): void {
     const { walker, desktop, driving } = this.seat;
     if (seatFlies(this.seat)) {
+      // (else the train takes them back)
+      this.seat.ride = undefined;
       walker!.position.set(x, y, z);
       desktop.yaw = yaw;
       return;

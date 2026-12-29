@@ -129,6 +129,42 @@ export function drivePadHints(b: Bindings): { id: ActionId; text: string; label:
   return DRIVE_IDS.map((id) => ({ id, text: padText(b, id), label: driveLabel(id) })).filter((h) => h.text);
 }
 
+/** What the line of keys is about: a train that waits near and is not looked at, or the one that the player goes with (`to`: where it goes, a text; `stands`: the same key lets it go on; `shared`: on the split screen nobody walks, who gets off flies). */
+export type TrainLine = { at: 'near' } | { at: 'ride'; to: string; stands: boolean; shared?: boolean };
+
+/** The names of an action on the device in use; what has none there is named on the other one. */
+export function deviceChips(b: Bindings, id: ActionId, pad: boolean, layout?: ReadonlyMap<string, string>): string[][] {
+  const button = padHintText(b, id);
+  const chips = keyChips(b, id, layout);
+  return button && (pad || !chips.length) ? [[button]] : chips;
+}
+
+/** The same as text for a note, or "(not bound)". */
+export const deviceKeys = (b: Bindings, id: ActionId, pad: boolean, layout?: ReadonlyMap<string, string>): string => (pad && padHintText(b, id)) || keyText(b, id, layout) || padHintText(b, id) || t('bindings.notBound');
+
+/** Looking around: the stick by its name when both of its axes do it. */
+function lookChips(b: Bindings, pad: boolean, layout?: ReadonlyMap<string, string>): string[][] {
+  const sources = [...b.turn.pad, ...b.look.pad].map((s) => parsePad('axis', s));
+  if (pad && sources.length === 2 && sources.every((r) => r?.type === 'axis' && !r.dir && (r.index === 2 || r.index === 3))) return [[t('bindings.pad.rightStick')]];
+  return [...deviceChips(b, 'turn', pad, layout), ...deviceChips(b, 'look', pad, layout)];
+}
+
+/** The action whose key takes somebody from a train into the air: on a half of the keyboard, which has no key for flying, the one that gets in and out. */
+export const flyAwayAction = (b: Bindings, pad: boolean): 'fly' | 'drive' => (deviceChips(b, 'fly', pad).length ? 'fly' : 'drive');
+
+/** The line near a train and on it: each key with what it does; one without keys is a sentence. */
+export function trainHints(b: Bindings, line: TrainLine, pad: boolean, layout?: ReadonlyMap<string, string>): { chips: string[][]; label: string }[] {
+  if (line.at === 'near') return [{ chips: [], label: t('game.train.near') }];
+  const hint = (id: ActionId, label: EngineKey) => ({ chips: deviceChips(b, id, pad, layout), label: t(label) });
+  const hints = [
+    { chips: [], label: line.to },
+    hint('jump', line.stands ? 'game.train.do.goOn' : 'game.train.do.stop'),
+    ...(line.shared ? [hint(flyAwayAction(b, pad), 'game.train.do.fly')] : [hint('drive', 'game.train.do.leave'), hint('fly', 'game.train.do.fly')]),
+    { chips: lookChips(b, pad, layout), label: t('game.train.do.look') },
+  ];
+  return hints.filter((h) => h.chips.length || h.label === line.to);
+}
+
 // ---------------------------------------------------------------- DOM
 
 function kbd(text: string): HTMLElement {
@@ -235,6 +271,21 @@ export function renderDriveKeys(el: HTMLElement, b: Bindings, layout?: ReadonlyM
     appendText(pad, t('bindings.help.hint', { action: h.label }), { keys: kbd(h.text) });
   });
   el.append(pad);
+}
+
+/** Fills the same line near a train and on it, for the device in use. A hint never breaks, and the points between them go away at the end of a line (style.css). */
+export function renderTrainKeys(el: HTMLElement, b: Bindings, line: TrainLine, pad: boolean, layout?: ReadonlyMap<string, string>): void {
+  const row = document.createElement('div');
+  trainHints(b, line, pad, layout).forEach(({ chips, label }, i) => {
+    const hint = document.createElement('span');
+    if (chips.length) appendText(hint, t('bindings.help.hint', { action: label }), { keys: chipsNode(chips) });
+    else hint.append(label);
+    if (i) row.append(' ');
+    row.append(hint);
+  });
+  const clip = Object.assign(document.createElement('div'), { className: 'train-keys' });
+  clip.append(row);
+  el.replaceChildren(clip);
 }
 
 /** The pad binding of an action for a hint: "RT", "Menu (hold)" for a long press; "" when unbound. */

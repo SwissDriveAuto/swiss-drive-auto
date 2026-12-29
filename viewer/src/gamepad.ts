@@ -395,9 +395,16 @@ interface Rumble {
 }
 
 /** Polls the browser's gamepads once per frame and feeds the mapper; actions go to `onAction`. */
+/** A stick pushed this far is in use: more than one that does not stand quite in its middle. */
+const USED_STICK = 0.4;
+/** Whether a button is down or a stick pushed. */
+export const inUse = (pad: PadState): boolean => pad.buttons.some((b) => b.pressed) || pad.axes.slice(0, 4).some((a) => Math.abs(a) > USED_STICK);
+
 export class GamepadInput {
   readonly mapper: PadMapper;
   intent: PadIntent = NO_PAD_INTENT;
+  /** When a button was last down or a stick pushed (`usesPad` in game-seat.ts). */
+  usedAt = 0;
   /** The pad's name, while one is active. */
   name = '';
   private readonly onAction: (a: Action) => void;
@@ -455,6 +462,7 @@ export class GamepadInput {
     // the person pressed a button to get this gamepad: it is in use
     const joined = fresh && !!fixed && !!this.pad;
     if (joined) this.mapper.active = true;
+    if (this.pad && (joined || inUse(this.pad))) this.usedAt = performance.now();
     const frame = this.mapper.update(this.pad, mode, performance.now(), silent || fresh, layer);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? t('bindings.pad.gamepad')) : '';

@@ -23,7 +23,8 @@ describe('the halves of the keyboard', () => {
       assert.deepEqual(bound, ACTIONS.filter((a) => actionOwner(a.id) === 'seat' && a.id !== 'fly').map((a) => a.id), half);
       const both = ['drive', 'drive-map'];
       for (const group of ['drive', 'foot']) {
-        const ids = ACTIONS.filter((a) => a.group === group || both.includes(a.id)).map((a) => a.id);
+        // (`jump` stops a train; it shares its key with `climb`, which does nothing there)
+        const ids = ACTIONS.filter((a) => a.id !== 'jump' && (a.group === group || both.includes(a.id))).map((a) => a.id);
         const all = ids.flatMap((id) => [...HALF_BINDINGS[half][id].keys, ...HALF_BINDINGS[half][id].neg]);
         assert.equal(new Set(all).size, all.length, `no key does two things (${group === 'drive' ? 'driving' : 'in the air'})`);
       }
@@ -121,7 +122,7 @@ describe('the keyboard of several people', () => {
     assert.equal(down('Slash').defaultPrevented, true);
     assert.equal(down('Slash', { repeat: true }).defaultPrevented, true);
     assert.equal(down('KeyR', { ctrlKey: true }).defaultPrevented, false);
-    assert.deepEqual(actions, []);
+    assert.deepEqual(actions, ['two jump'], 'once, not for each repeat');
   });
 
   it('lets a key of nobody ask for what is nobody’s own, with the own keys of the first person', () => {

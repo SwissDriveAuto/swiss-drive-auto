@@ -85,6 +85,16 @@ export class CompositeWorld implements CollisionWorld {
     return best;
   }
 
+  blocks(from: Vector3, to: Vector3): boolean {
+    for (const p of this.parts) {
+      const { min, max } = p.box;
+      if (Math.max(from.x, to.x) < min.x || Math.min(from.x, to.x) > max.x || Math.max(from.z, to.z) < min.z || Math.min(from.z, to.z) > max.z || Math.max(from.y, to.y) < min.y || Math.min(from.y, to.y) > max.y) continue;
+      if (this.keep && !this.keep(p.name)) continue;
+      if (this.worldOf(p).blocks?.(from, to)) return true;
+    }
+    return false;
+  }
+
   pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical = false): { x: number; z: number } | undefined {
     let px = 0;
     let pz = 0;

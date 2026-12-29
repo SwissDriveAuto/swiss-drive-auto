@@ -2,6 +2,13 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+- **Trains start from anywhere beside them, also from the air.** One looks at any part of a train and presses the key of the vehicle (V, or Y on a gamepad): a label at the train says it, with the next station or the direction. During the ride the next station and the speed are on the screen. The same key gets on a train that goes, F (X) flies away from it while it goes on, and two people on the split screen can do it too. Before, one had to stand at an end of the train.
+- Near a waiting train and on a train, a line on the screen says what each key does, as in the car. It names the buttons of a gamepad when that was used last. With the help on "none" there are only the label and the short notes, and they name the buttons too.
+- The new setting "Speed while you ride a train" (page "World", on by default) hides the speed of the train, also on the split screen. A vehicle always shows its speed.
+- `Options` has the new field `trainSpeed`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true`.
+
 ## 0.4.0 — 2026-12-29
 
 Turning placed objects exactly, own buildings in the place of plain ones, more for plugins to know about races and the player, objects with non-commercial licences, and underground garages as an experiment. Everything here is compared with 0.3.0. One change is breaking, and only for hosts that earn money and take objects from people.

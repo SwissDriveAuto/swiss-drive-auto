@@ -15,6 +15,8 @@ export interface CollisionWorld {
    * For clearance tests, includeVertical counts flat ceilings as contact with a zero horizontal push.
    */
   pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical?: boolean): { x: number; z: number } | undefined;
+  /** Whether a surface stands between two places; absent: nothing here hides what is behind it. */
+  blocks?(from: Vector3, to: Vector3): boolean;
 }
 
 /** Positions (and optional indices) of geometries that are already in world space. */
@@ -107,6 +109,14 @@ export class Collider implements CollisionWorld {
       if (best === undefined || hit.point.y > best) best = hit.point.y;
     }
     return best;
+  }
+
+  blocks(from: Vector3, to: Vector3): boolean {
+    this.ray.origin.copy(from);
+    this.ray.direction.subVectors(to, from);
+    const length = this.ray.direction.length();
+    this.ray.direction.divideScalar(length || 1);
+    return !!this.bvh.raycastFirst(this.ray, DoubleSide, 0, length);
   }
 
   pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical = false): { x: number; z: number } | undefined {

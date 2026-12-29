@@ -52,6 +52,8 @@ export const physicsOf = (o: Options, racing: boolean): PhysicsOptions =>
   racing ? { carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, kartTopSpeed: KART_TOP_SPEED_KMH, treeCollisions: true } : { carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, kartTopSpeed: KART_TOP_SPEED_KMH, treeCollisions: o.treeCollisions };
 
 export interface GameRacesHost {
+  /** Whether the first player looks at a train: the button that starts a race is for the train then. */
+  aimsAtTrain(): boolean;
   container: HTMLElement;
   game: Pick<GameState, 'disposed' | 'worldPkg' | 'seats' | 'walker' | 'driving' | 'nav' | 'roadEditor' | 'objectEditor' | 'addressTiles'>;
   userStore: UserStore | undefined;
@@ -221,7 +223,7 @@ export function makeGameRaces(host: GameRacesHost) {
       },
       vehicle: () => host.vehicle(),
       // a finger taps the panel's buttons
-      startKeys: () => (touch.inUse ? { key: '', pad: '' } : { key: boundKeys('race-start').split(' / ')[0]!, pad: padText(bindings(), 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
+      startKeys: () => (touch.inUse ? { key: '', pad: '' } : { key: boundKeys('race-start').split(' / ')[0]!, pad: host.aimsAtTrain() ? '' : padText(bindings(), 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
       ...(players && playersDialog ? { driver: () => players.current, openPlayers: () => playersDialog.open() } : {}),
       editOnMap(id) {
         void r.edit(id).then(() => {

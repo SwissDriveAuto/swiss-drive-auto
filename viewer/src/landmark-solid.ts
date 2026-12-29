@@ -60,6 +60,14 @@ export class LandmarkSolid implements CollisionWorld {
     return g === undefined ? undefined : g + y!;
   }
 
+  blocks(from: Vector3, to: Vector3): boolean {
+    const y = this.base();
+    if (y === undefined) return false;
+    this.low.copy(from).y -= y;
+    this.high.copy(to).y -= y;
+    return this.collider.blocks(this.low, this.high);
+  }
+
   pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical = false): { x: number; z: number } | undefined {
     const y = this.base();
     if (y === undefined) return undefined;

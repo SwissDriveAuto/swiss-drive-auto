@@ -297,7 +297,7 @@ body {
 #attribution[hidden] {
   display: none;
 }
-.yourmap-game:not(.driving) #drive-keys {
+.yourmap-game:not(.driving) #drive-keys:not(.for-train) {
   display: none;
 }
 #help p,
@@ -3149,4 +3149,79 @@ kbd {
 }
 .yourmap-game button.chosen:focus-visible {
   outline: none;
+}
+
+/* the hints about a train (controls-help.ts): each stays whole, and the point before the first one of a line is cut off */
+.train-keys {
+  overflow: hidden;
+}
+.train-keys > div {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.2em;
+}
+.train-keys span {
+  white-space: nowrap;
+}
+.train-keys span::before {
+  content: '·';
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+}
+/* (in one line where the window has the room, also past the column) */
+#drive-keys.for-train {
+  width: max-content;
+  max-width: calc(100vw - 20px);
+}
+/* the trains (train-labels.ts): a label at the train that a person looks at, and on the split screen their line of keys */
+.train-part {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.train-part > [hidden] {
+  display: none;
+}
+.train-part > .panel {
+  position: absolute;
+}
+.train-label {
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(36ch, 90%);
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid var(--person, #ffd23f);
+  color: #fff;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  text-align: center;
+  will-change: transform;
+}
+.train-label kbd {
+  margin-right: 4px;
+  border-color: currentColor;
+  font: 600 14px ui-monospace, monospace;
+}
+.train-label small {
+  display: block;
+  color: #cfd8e3;
+  font: 13px/1.35 system-ui, sans-serif;
+}
+.train-label.touch {
+  min-height: 44px;
+  pointer-events: auto;
+}
+.train-line {
+  top: 10px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 130px);
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  border: 1px solid var(--person);
+  padding: 5px 12px;
+  text-align: center;
 }
