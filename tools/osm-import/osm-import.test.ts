@@ -99,6 +99,57 @@ test('an extract keeps the ways that touch the box whole, and the tagged nodes i
   }
 });
 
+test('an extract keeps what crosses or holds the box without a node in it, not what only passes near', async () => {
+  const strings = ['', 'type', 'multipolygon', 'outer', 'inner', 'highway', 'primary', 'natural', 'water'];
+  const nodes: [number, number][] = [];
+  /** Adds the nodes of a line, in thousandths of a degree from the middle of the box, which reaches 10 to each side; a closed line ends on its first node. */
+  const line = (...pts: [number, number][]): number[] => {
+    const first = nodes.length + 1;
+    const closed = pts.length > 2 && String(pts[0]) === String(pts.at(-1));
+    const own = closed ? pts.slice(0, -1) : pts;
+    nodes.push(...own);
+    return [...own.map((_, i) => first + i), ...(closed ? [first] : [])];
+  };
+  const square = (r: number): [number, number][] => [[-r, -r], [r, -r], [r, r], [-r, r], [-r, -r]];
+  const around = line(...square(40));
+  const way = (id: number, refs: number[], tags: number[] = []): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, tags.slice(0, 1)), ...bytes(3, tags.slice(1)), ...bytes(8, deltas(refs))]);
+  const [road, water] = [[5, 6], [7, 8]];
+  const ways = [
+    way(1, line([-50, 0], [50, 3]), road), // crosses
+    way(2, line([-50, 20], [50, 20]), road), // passes north of the box
+    way(3, line([-50, 0], [0, 50]), road), // passes a corner
+    way(4, line([-50, -5], [-5, -50]), road), // passes another corner
+    way(5, line([-15, 0], [0, 15]), road), // cuts a corner off
+    way(6, line(...square(30)), water), // holds the box
+    way(7, line([-30, -30], [30, -30], [30, 30], [-30, 30], [-30, 20], [20, 20], [20, -20], [-30, -20], [-30, -30]), water), // bends round the box
+    way(8, line([-30, -30], [30, -30], [30, 30], [-30, 30]), road), // runs round the box, no area
+    way(11, around.slice(0, 3)), // the two halves of an outline round the box
+    way(12, around.slice(2)),
+    way(13, line(...square(20))), // the hole of the second lake; closed, so it counts as an area that holds the box
+    way(14, line([0, 0], [100, 0]), road), // a node inside
+  ];
+  const lake = (id: number, members: [number, number][]): number[] => bytes(4, [...varint(8), ...varint(id), ...bytes(2, [1, 7]), ...bytes(3, [2, 8]), ...bytes(8, members.map(([, role]) => role)), ...bytes(9, deltas(members.map(([ref]) => ref))), ...bytes(10, members.map(() => 1))]);
+  const block = [
+    ...bytes(1, strings.flatMap((s) => bytes(1, text(s)))),
+    ...bytes(2, bytes(2, [...bytes(1, deltas(nodes.map((_, i) => i + 1))), ...bytes(8, deltas(nodes.map(([, y]) => 400000000 + y * 10000))), ...bytes(9, deltas(nodes.map(([x]) => -300000000 + x * 10000)))])),
+    ...bytes(2, ways.flat()),
+    ...bytes(2, [...lake(20, [[11, 3], [12, 3]]), ...lake(21, [[11, 3], [12, 3], [13, 4]])]),
+  ];
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    const file = path.join(dir, 'tiny.osm.pbf');
+    await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
+    const x = await readExtract(file, [-30.01, 39.99, -29.99, 40.01]);
+    assert.deepEqual([...x.ways.keys()].sort((a, b) => a - b), [1, 5, 6, 11, 12, 13, 14]);
+    assert.deepEqual(x.relations.map((r) => r.id), [20], 'the box lies in the hole of the other lake');
+    assert.deepEqual(new Set(x.positions.keys()), new Set([...x.ways.values()].flatMap((w) => w.refs)), 'every node of what is kept, and no other');
+    const map = new LocalMap(x, { id: 'test', fromWgs84: (g) => ({ e: g.lon, n: g.lat }), toWgs84: (p) => ({ lon: p.e, lat: p.n }) });
+    assert.deepEqual([...map.areas((t) => t.natural === 'water')].map((a) => [a.id, a.polygons.length]), [['w6', 1], ['r20', 1]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
 // ---- areas
 
 test('ways join into rings whichever way they run; open ones are left out', () => {
