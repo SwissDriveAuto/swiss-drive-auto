@@ -1,4 +1,4 @@
-/** One run of the browser tests at a time in a checkout: a second one would empty the `results` folder of the first. */
+/** One run of the browser tests at a time in a checkout: a second one would empty the `test-results` folder of the first. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 function alive(pid: number): boolean {

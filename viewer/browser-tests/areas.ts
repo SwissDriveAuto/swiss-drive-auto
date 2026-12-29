@@ -233,7 +233,7 @@ const onlyTypes = (names: string): boolean => /^\{[^}]*\}$/.test(names.trim()) &
 
 export function readImporters(root: string): Importers {
   const out = new Map<string, Set<string>>();
-  for (const found of globSync('{viewer,tools,examples}/**/*.ts', { cwd: root, exclude: (f) => /(^|\/)(node_modules|dist|results)$/.test(String(f)) })) {
+  for (const found of globSync('{viewer,tools,examples}/**/*.ts', { cwd: root, exclude: (f) => /(^|\/)(node_modules|dist|test-results)$/.test(String(f)) })) {
     const file = found.replaceAll(path.sep, '/');
     if (file.endsWith('.test.ts')) continue;
     for (const [, names, from, call] of readFileSync(path.join(root, file), 'utf8').matchAll(IMPORT)) {
