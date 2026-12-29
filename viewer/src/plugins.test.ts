@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { EventBus, PluginHost, SlotRegistry, type ContextBase, type GamePlugin, type SettingsChangedEvent, type TeleportedEvent } from './plugins.ts';
+import { EventBus, playingMode, PluginHost, SlotRegistry, type ContextBase, type GamePlugin, type SettingsChangedEvent, type TeleportedEvent } from './plugins.ts';
 import { defaultSettings, DEFAULT_OPTIONS } from './settings.ts';
 import { newRace } from './race-model.ts';
 
@@ -405,4 +405,14 @@ describe('PluginHost', () => {
     );
     assert.deepEqual(out, ['a slot failed']);
   });
+});
+
+it('what the player does: a race before all, an editor before the way of moving', () => {
+  const none = { racing: false, designing: false, placing: false, driving: false, onTrain: false, flying: false };
+  const order = [['racing', 'race'], ['designing', 'design'], ['placing', 'place'], ['driving', 'drive'], ['onTrain', 'train'], ['flying', 'fly']] as const;
+  for (const [i, [name, mode]] of order.entries()) {
+    assert.equal(playingMode({ ...none, [name]: true }), mode);
+    assert.equal(playingMode({ ...none, ...Object.fromEntries(order.slice(i).map(([n]) => [n, true])) }), mode);
+  }
+  assert.equal(playingMode(none), 'walk');
 });
