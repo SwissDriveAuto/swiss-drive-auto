@@ -278,6 +278,8 @@ const LINES_RADIUS = 1500;
 /** Files of road lines kept for the road tool (`roadLinesAt`), and of land cover for the course of a race (`hardGroundFileAt`). */
 const LINE_FILES_KEPT = 12;
 const GROUND_FILES_KEPT = 4;
+/** Terrain tiles whose heights are kept for `readGround`. */
+const GROUND_READS_KEPT = 12;
 /** The land cover says where hard ground is only in tiles with pixels up to this, m: a coarser one makes a road wider than it is. */
 const HARD_GROUND_PIXEL = 4;
 const HYSTERESIS = 1.2;
@@ -529,6 +531,14 @@ function kept<T>(files: Map<string, Promise<T>>, file: string, most: number, rea
   reading.catch(() => files.delete(file));
   for (const old of [...files.keys()].slice(0, -most)) files.delete(old);
   return reading;
+}
+
+/** The heights of a terrain tile as its file has them, also while the islands of roundabouts in it are level. */
+function ownHeights({ heights: g, islands }: Item): HeightField | undefined {
+  if (!g || !islands) return g;
+  const own = g.heights.slice();
+  for (const p of islands.values()) p.posts.forEach((k, i) => (own[k] = p.own[i]!));
+  return new HeightField(g.x0, g.z0, g.dx, g.dz, g.n, own);
 }
 
 /** Waits, or rejects as soon as `signal` ends it. */
@@ -1420,21 +1430,53 @@ export class WorldStreamer implements Scenery {
     return it?.state === 'ready' ? it.heights?.at(x, z) : undefined;
   };
 
+  /** The ground that was read for places, by file: its heights, or until when it counts as lost; `users`: who waits for it. */
+  private readonly groundReads = new Map<string, { heights?: HeightField; lostUntil?: number; users: number; reading: Promise<HeightField | undefined>; abort: AbortController }>();
+
   /**
-   * Reads the height of the finest ground that can be drawn at a point, for what takes it once. What it reads is kept apart
-   * from the tiles of the world: it changes neither what is drawn nor what one stands on. A tile that cannot be read leaves
-   * it to the next coarser one; undefined: there is none.
+   * The height of the finest ground that can be drawn at a point, for what takes it once; at once when its tile is known.
+   * What it reads is kept apart from the tiles of the world: it changes neither what is drawn nor what one stands on. A tile
+   * that cannot be read leaves it to the next coarser one; undefined: there is none.
    */
-  private async readGround(x: number, z: number, signal: AbortSignal): Promise<number | undefined> {
-    for (let n = this.tree.loadableAt(x, z); n; n = this.tree.loadableAt(x, z, n.level - 1)) {
-      const it = this.items.get(`terrain:${n.id}`);
-      const heights = (it?.state === 'ready' && it.heights) || (await this.readHeights(n, signal));
-      if (heights) return heights.at(x, z);
-    }
-    return undefined;
+  private readGround(x: number, z: number, signal: AbortSignal, maxLevel = Infinity): number | undefined | Promise<number | undefined> {
+    const n = this.tree.loadableAt(x, z, maxLevel);
+    if (!n) return undefined;
+    const it = this.items.get(`terrain:${n.id}`);
+    const read = this.groundReads.get(n.file);
+    const heights = (it?.state === 'ready' && ownHeights(it)) || read?.heights;
+    if (heights) return heights.at(x, z);
+    const coarser = () => this.readGround(x, z, signal, n.level - 1);
+    if ((read?.lostUntil ?? 0) > performance.now()) return coarser();
+    return this.sharedHeights(n, signal).then((h) => (h ? h.at(x, z) : coarser()));
   }
 
-  /** The heights of a terrain tile from its file; undefined: it is missing or broken. Without an answer it asks again, until `signal`. */
+  /** The heights of a tile, read once for all who want them at the same time, and stopped when none of them does any more. */
+  private async sharedHeights(n: TileNode, signal: AbortSignal): Promise<HeightField | undefined> {
+    signal.throwIfAborted();
+    const reads = this.groundReads;
+    let read = reads.get(n.file);
+    if (!read || read.lostUntil !== undefined) {
+      const abort = new AbortController();
+      read = { users: 0, abort, reading: this.readHeights(n, abort.signal) };
+      reads.set(n.file, read);
+      for (const [file, { users }] of [...reads].slice(0, -GROUND_READS_KEPT)) if (!users) reads.delete(file);
+    }
+    const mine = read;
+    mine.users++;
+    try {
+      const heights = await Promise.race([mine.reading, new Promise<never>((_, stop) => signal.addEventListener('abort', () => stop(signal.reason as Error), { once: true }))]);
+      if (heights) mine.heights = heights;
+      else mine.lostUntil = performance.now() + LOST_RETRY_MS;
+      return heights;
+    } finally {
+      if (!--mine.users && !mine.heights && mine.lostUntil === undefined) {
+        mine.abort.abort();
+        reads.delete(n.file);
+      }
+    }
+  }
+
+  /** The heights of a terrain tile from its file; undefined: it is missing or broken, or the server refused it several times. Without an answer, or when the server is busy, it asks again, until `signal`. */
   private async readHeights(n: TileNode, signal: AbortSignal): Promise<HeightField | undefined> {
     for (let tries = 1, lost = 0; ; tries++) {
       let buf: ArrayBuffer | undefined;
@@ -1443,7 +1485,7 @@ export class WorldStreamer implements Scenery {
       } catch (err) {
         signal.throwIfAborted();
         const { reason, retryAfterMs = 0 } = failureOf(err);
-        if ((reason === 'missing' || reason === 'broken') && ++lost >= LOST_TRIES) return undefined;
+        if (reason !== 'network' && reason !== 'busy' && ++lost >= LOST_TRIES) return undefined;
         await pause(Math.max(retryAfterMs, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (tries - 1))), signal);
         continue;
       }

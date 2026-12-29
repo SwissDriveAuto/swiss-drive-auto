@@ -12,6 +12,7 @@ import { checkExtraObject, checkPluginObject } from './extra-object-file.ts';
 import { OBJECT_AREA, objectCredits, type ExtraObject, type ExtraObjects, type ObjectArea, type PluginObject } from './extra-objects.ts';
 import { encodeGhost, GhostRecorder } from './ghost.ts';
 import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
+import { LoadError } from './load-failure.ts';
 import { LIST_TIMES } from './model-folder.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
@@ -577,15 +578,11 @@ for (const kind of ['a landmark', 'an extra object'] as const)
     assert.deepEqual([push(444.8, 450), push(484.8, 446), push(462, 430)], before, 'solid as before');
     // what one drives on is what it would be without the object
     assert.deepEqual([w.terrainHeightAt(460, 450), fineTiles(w)], [20, []]);
-    // away and back: a landmark does not ask again; the extra objects far away were forgotten
+    // away and back: nothing is asked again
     at.set(9000, 600, 500);
     await frames();
     assert.equal(w.landmarks!.ready.length, 0);
     at.set(500, 600, 500);
-    if (kind === 'an extra object') {
-      await until(() => late.length > 0);
-      for (const send of late.splice(0)) send();
-    }
     await until(() => shown().length > 0);
     assert.deepEqual([heightOf(w), late.length, warnings()], [23, 0, []]);
   });
@@ -707,6 +704,18 @@ test('objects that wait for their ground hold back no other model', async (t) =>
   assert.deepEqual(w.landmarks!.shown.sort(), ['new-tower', 'well'], 'the others wait');
 });
 
+for (const status of [500, 403])
+  test(`a fine ground file that always answers ${status}: after some tries the next coarser one counts`, async (t) => {
+    web(t);
+    const wait = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', (f: () => void, ms = 0) => wait(f, ms >= 1000 ? 1 : ms));
+    let asked = 0;
+    const { w, at, until } = world(t, { extraObjects: [loose()], more: levels(1), ground: (file) => { if (file !== WEST_FILE) return 20; asked++; throw new LoadError(file, { status }); } });
+    at.set(500, 600, 500);
+    await until(() => w.landmarks!.shown.length > 0);
+    assert.deepEqual([heightOf(w), asked], [20, 3]);
+  });
+
 test('an own object that is moved is hidden until the ground of its new place is known, and the plain buildings are there', async (t) => {
   web(t);
   const { w, late, at, frames, until, plain } = world(t, { ownObjects: true, more: levels(1), ground: (file) => (file.startsWith('t/1/1_1') ? undefined : file.startsWith('t/0/') ? undefined : file === WEST_FILE ? 23 : 25), late: (file) => file === 't/1/1_0.bin' });
@@ -723,6 +732,59 @@ test('an own object that is moved is hidden until the ground of its new place is
   w.landmarks!.moveOwn('own-new', placed(520, 700));
   await frames();
   assert.deepEqual([ownDrawn(w), plain()], [false, PLAIN]);
+});
+
+test('dragging an own object reads a ground file once, and it stays drawn; a read for the place before is stopped', async (t) => {
+  web(t);
+  const asked: string[] = [];
+  const { w, late, stopped, at, frames, until } = world(t, { ownObjects: true, more: levels(1), ground: (file) => (asked.push(file), file.startsWith('t/0/') ? 20 : file === WEST_FILE ? 23 : 25), late: (file) => file === 't/1/1_0.bin' });
+  at.set(500, 600, 500);
+  w.landmarks!.setOwn([ownLoose(), { ...ownLoose(), id: 'own-z' }]);
+  await until(() => ownDrawn(w));
+  for (let x = 459; x > 450; x--) {
+    w.landmarks!.moveOwn('own-new', placed(x, 450));
+    await frames(1);
+    assert.ok(ownDrawn(w), `at ${x}`);
+  }
+  assert.equal(asked.filter((f) => f === WEST_FILE).length, 1, 'also for two objects at the same time');
+  // over a tile whose file is on its way: one read, which goes on
+  for (let x = 520; x < 525; x++) w.landmarks!.moveOwn('own-new', placed(x, 450));
+  await frames();
+  assert.deepEqual([late.length, stopped], [1, []]);
+  w.landmarks!.moveOwn('own-new', placed(460, 450));
+  await frames(1);
+  assert.deepEqual([ownDrawn(w), ownHeight(w), stopped], [true, 23, ['t/1/1_0.bin']]);
+});
+
+test('an object with its middle exactly on the edge of two tiles, or of the map, stands on the ground there', async (t) => {
+  web(t);
+  const { w, until } = world(t, { ownObjects: true, more: levels(1), ground: (file) => (file.startsWith('t/0/') ? 20 : 23) });
+  w.landmarks!.setOwn([ownLoose(placed(500, 450))]);
+  await until(() => ownDrawn(w));
+  for (const [x, z] of [[500, 500], [1000, 450], [0, 0], [1000, 1000]] as const) {
+    w.landmarks!.moveOwn('own-new', placed(x, z));
+    await until(() => ownDrawn(w) && ownHeight(w) === 23);
+  }
+});
+
+test('on the island of a roundabout: the ground of the map, whatever was loaded first, also while the islands are level', async (t) => {
+  web(t);
+  const arc = (from: number, to: number) => Array.from({ length: 13 }, (_, i) => ((from + ((to - from) * i) / 12) * Math.PI) / 180).map((a) => [500 + 12 * Math.cos(a), 500 + 12 * Math.sin(a)]);
+  // (a road that lies 10 m under the ground of the map)
+  const road = (points: number[][]) => ({ surface: 'paved', width: 7, carried: false, points: points.flatMap(([x, z]) => [x!, 10, z!]), profile: points.flatMap((_, i) => [i && (i * Math.hypot(points[1]![0]! - points[0]![0]!, points[1]![1]! - points[0]![1]!)), 10, 0]) });
+  const lines = [road(arc(0, 90)), road(arc(90, 180)), road(arc(180, 360)), road([[512, 500], [560, 500]]), road([[500, 512], [500, 560]]), road([[440, 500], [488, 500]])];
+  const { w, until } = world(t, { ownObjects: true, ground: 20 });
+  assert.equal(w['islands'].addTile('roads', lines as never).length, 1);
+  w['setIslands'](false);
+  const own = (id: string): PluginObject => ({ ...ownLoose(placed(500, 500)), id });
+  w.landmarks!.setOwn([own('own-new')]);
+  await until(() => w.landmarks!.ownRoot('own-new')?.position.y === 20);
+  await until(() => w.terrainHeightAt(500, 500) !== undefined);
+  assert.ok(w.terrainHeightAt(500, 500)! < 11, 'one drives over level ground');
+  w.landmarks!.setOwn([own('own-new'), own('own-late')]);
+  await until(() => !!w.landmarks!.ownRoot('own-late'));
+  assert.deepEqual([ownHeight(w), w.landmarks!.ownRoot('own-late')!.position.y], [20, 20]);
+  assert.ok(w.terrainHeightAt(500, 500)! < 11);
 });
 
 test('two models for one building: a preview is drawn before a landmark, a landmark before an extra object', async (t) => {
