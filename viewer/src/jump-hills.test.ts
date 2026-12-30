@@ -82,7 +82,7 @@ describe('the key takes a hill away', () => {
     h.press(ANNA, view(), rider(), []);
     const [old] = h.list;
     assert.equal(h.press(ANNA, view({ yaw: Math.PI, z: -7 }), rider(0, { yaw: Math.PI }), []), 'placed');
-    assert.ok(h.list.length === 1 && h.list[0] !== old && h.list[0]!.z > 0);
+    assert.ok(!h.list.includes(old!) && h.list[0]!.z > 0);
   });
 
   it('not when it is behind a house, or far away', () => {

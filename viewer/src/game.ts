@@ -1209,6 +1209,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       split,
       splitMaps,
       splitRace,
+      hills,
       openPicture,
       toggleDriving,
       measure,

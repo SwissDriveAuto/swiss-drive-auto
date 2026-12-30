@@ -1,0 +1,87 @@
+/** The little hill that a player puts in front of the vehicle to jump from (game-hills.ts). */
+import { BUTTON, pads, plug, tap } from './fake-pads.ts';
+import { expect, test, text, type Game, type Vt } from './game.ts';
+
+const hills = (game: Game) => game.vt((vt) => vt.hills.map((h: Vt) => ({ x: h.x, y: h.y, z: h.z }))) as Promise<{ x: number; y: number; z: number }[]>;
+/** Writes down the height of each jump and how far it went. */
+const watch = (game: Game) =>
+  game.vt((vt) => {
+    const w = window as any;
+    w.flights = [];
+    let now: any;
+    const look = () => {
+      const d = vt.driving;
+      if (d?.active && !d.grounded) {
+        if (!now) w.flights.push((now = { x: d.x, z: d.z, height: 0, length: 0 }));
+        now.height = Math.max(now.height, d.y - d.ground);
+        now.length = Math.hypot(d.x - now.x, d.z - now.z);
+      } else now = undefined;
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+const flights = (game: Game) => game.page.evaluate(() => (window as any).flights.filter((f: any) => f.height > 0.4)) as Promise<{ height: number; length: number }[]>;
+
+test('a hill: it stands ahead, throws the vehicle up from a crawl, and the same key takes it away', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  await game.drive();
+  await game.press('KeyG');
+  await game.until('the hill is there and drawn', (vt) => vt.hills.length === 1 && vt.scene.getObjectByName('jump-hill'));
+  const [hill] = await hills(game);
+  const at = await game.vt((vt) => ({ x: vt.driving.x, z: vt.driving.z }));
+  expect(hill!.x - at.x, 'ahead, to the east').toBeCloseTo(20, 0);
+  expect(Math.abs(hill!.z - at.z)).toBeLessThan(0.5);
+  await game.press('KeyG');
+  await game.until('gone, and its picture too', (vt) => vt.hills.length === 0 && !vt.scene.getObjectByName('jump-hill'));
+
+  await game.press('KeyG');
+  await watch(game);
+  // from a crawl, right in front of it
+  await game.vt((vt) => vt.placeCar(vt.hills[0].x - 6, vt.hills[0].z, -Math.PI / 2));
+  await game.hold('KeyW', 'the car is behind the hill', (vt) => vt.driving.x > vt.hills[0].x + 14 && vt.driving.grounded);
+  const [jump] = await flights(game);
+  expect(jump!.height).toBeGreaterThan(1);
+  expect(jump!.height).toBeLessThan(2);
+  expect(jump!.length).toBeGreaterThan(8);
+
+  // it is behind now: the next one takes its place
+  await game.press('KeyG');
+  await game.until('another place', `(vt) => vt.hills.length === 1 && vt.hills[0].x > ${hill!.x + 20}`);
+});
+
+test('a hill: the gamepad has a button for it; none in a tunnel, in front of a house and in a race', async ({ game }) => {
+  await pads(game);
+  game.addRace({ id: 'street' });
+  await game.open({ x: 420, y: 20 });
+  await game.drive();
+  await plug(game, 0);
+  await tap(game, 0, BUTTON.right);
+  await game.until('a hill', (vt) => vt.hills.length === 1);
+  await tap(game, 0, BUTTON.right);
+  await game.until('no hill', (vt) => vt.hills.length === 0);
+
+  // (the houses stand on both sides of the street)
+  await game.drive({ x: 430, y: 20, heading: 0 });
+  await game.press('KeyG');
+  await game.note(text('game.hill.blocked'));
+  expect(await hills(game)).toEqual([]);
+
+  await game.drive();
+  await game.press('KeyG');
+  await game.until('a hill again', (vt) => vt.hills.length === 1);
+  await game.vt((vt) => vt.startRace('street'));
+  await game.until('the race is on, and the hill is gone', (vt) => vt.races.racing && vt.hills.length === 0);
+  await game.press('KeyG');
+  await game.page.waitForTimeout(300);
+  expect(await hills(game), 'the key does nothing').toEqual([]);
+
+  await game.vt((vt) => vt.races.abort());
+  await game.open({ x: -150, y: 600 });
+  await game.press('KeyV');
+  await game.until('drives in the tunnel', (vt) => vt.driving?.active);
+  await game.vt((vt) => vt.placeCar(-100, -600, -Math.PI / 2));
+  await game.until('is on the deck', (vt) => vt.driving.grounded);
+  await game.press('KeyG');
+  await game.note(text('game.hill.tunnel'));
+  expect(await hills(game)).toEqual([]);
+});
