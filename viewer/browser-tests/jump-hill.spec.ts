@@ -83,7 +83,7 @@ test('a hill: the gamepad has a button for it; none in a tunnel, in front of a h
   await game.until('drives in the tunnel', (vt) => vt.driving?.active);
   await game.vt((vt) => {
     const d = vt.seats[0].driving;
-    d.placeAt(-100, -600, -Math.PI / 2, d.world.roads.tubeAt(-100, -600, 0, 1.5, true).deck, 'tunnel');
+    d.placeAt(-100, -600, -Math.PI / 2, d.world.roads.tubeAt(-100, -600, 9999, 1.5, true).deck, 'tunnel');
   });
   await game.until('stands in the tunnel', (vt) => vt.seats[0].driving.vehicle.level === 'tunnel' && vt.driving.grounded);
   await game.press('KeyG');
